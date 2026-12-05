@@ -27,6 +27,9 @@ const MOUNT = '/etc/nginx/several-apiservers';
 // Where a two-stage deploy writes, inside the running gateway, the container a release hands over to
 // (deploy/two-stage/deploy-stage.sh); nothing is mounted there.
 const HANDOVER = '/etc/nginx/handover';
+// Where gateway/nginx.conf includes the internal TLS listener from, and where a deployment that runs one mounts
+// gateway/internal-listener/ (its README.md).
+const INTERNAL = '/etc/nginx/internal-listener';
 
 /** The configuration without its comments: nginx's comments run from # to the end of the line. */
 const uncommented = (conf) => conf.split('\n').map((line) => line.replace(/(^|\s)#.*$/, '').trimEnd()).join('\n');
@@ -65,6 +68,9 @@ test('gateway/nginx.conf includes the routes for several apiservers by globs, wh
   const includes = uncommented(main).match(/^\s*include\s+[^;]+;/gm).map((line) => line.trim());
   assert.deepEqual(includes, [
     `include ${MOUNT}/http/*.conf;`,
+    // The internal TLS listener (the case below): a second server for it, then the listener itself inside the server.
+    `include ${INTERNAL}/http/*.conf;`,
+    `include ${INTERNAL}/server/*.conf;`,
     `include ${MOUNT}/server/*.conf;`,
     // The run events' stream: a release handing over (the case below).
     `include ${HANDOVER}/apiserver*.conf;`,
@@ -72,6 +78,9 @@ test('gateway/nginx.conf includes the routes for several apiservers by globs, wh
     `include ${MOUNT}/first/*.conf;`,
     `include ${HANDOVER}/apiserver*.conf;`,
     // The managed runner browser's viewer: a release handing over, and no upstream, so no max_fails (nginx.conf).
+    `include ${HANDOVER}/apiserver*.conf;`,
+    // The sandbox exec, as in /api/events.
+    `include ${MOUNT}/first/*.conf;`,
     `include ${HANDOVER}/apiserver*.conf;`,
     // Inside the /api/ location, as in /api/events.
     `include ${MOUNT}/first/*.conf;`,
@@ -83,6 +92,56 @@ test('gateway/nginx.conf includes the routes for several apiservers by globs, wh
   const server = block(main, /^server\s*\{/m);
   assert.ok(server.includes(`include ${MOUNT}/server/*.conf;`));
   assert.ok(!server.includes(`include ${MOUNT}/http/*.conf;`));
+});
+
+// The internal TLS listener (gateway/internal-listener/README.md): port 443 with TLS for the public name on a private
+// address, for managed runners that share a private network with the deployment. It is the deployment's own choice,
+// made in its own Compose file: the default docker-compose.yml publishes 2086:80 alone (compose-topology.test.mjs), and
+// a gateway told to listen with a certificate it does not have would not start.
+test('gateway/nginx.conf includes the internal TLS listener by globs, which match nothing where nothing is mounted', () => {
+  const server = block(main, /^server\s*\{/m);
+  const d = directives(uncommented(server));
+  // Inside the one server, so every route is the same on both listeners; beside `listen 80`, ahead of every location.
+  const at = d.indexOf(`include ${INTERNAL}/server/*.conf`);
+  assert.equal(at, d.indexOf('server_name _') + 1);
+  assert.equal(d.indexOf('listen 80') + 1, d.indexOf('server_name _'));
+  assert.ok(!d.slice(0, at).some((directive) => directive.includes('location ')), 'a location before the listener');
+  // The second server's glob is outside it.
+  assert.ok(!server.includes(`include ${INTERNAL}/http/*.conf;`));
+  assert.equal(uncommented(main).match(/^\s*listen\s[^;]+;/gm).length, 2, 'the server and the stub_status port, and no other listener');
+
+  // The listener: one port, TLS, the certificate where the deployment mounts it. No HTTP/2: the sandbox exec and the
+  // viewer are HTTP/1.1 upgrades, and a Go client would negotiate HTTP/2 here alone.
+  assert.deepEqual(directives(uncommented(read('gateway/internal-listener/server/listen.conf'))), [
+    'listen 443 ssl',
+    'ssl_certificate /etc/nginx/internal-tls/fullchain.pem',
+    'ssl_certificate_key /etc/nginx/internal-tls/privkey.pem',
+    'ssl_protocols TLSv1.2 TLSv1.3',
+  ]);
+
+  // Nothing mounts either directory by default, and no default port is 443.
+  const compose = read('docker-compose.yml');
+  assert.doesNotMatch(compose, /internal-listener|internal-tls/);
+  assert.doesNotMatch(compose, /^\s*- "[^"]*:443"$/m);
+
+  // certbot's hook puts the certificate where the listener reads it, checks before it reloads, and writes the metric
+  // the expiry alert reads into the one textfile directory node-exporter serves (docker-compose.yml).
+  const hook = read('gateway/internal-listener/renew-hook.sh');
+  assert.match(hook, /^tls_dir="\$deploy_dir\/data\/gateway-internal-tls"$/m);
+  assert.match(hook, /^metrics_dir="\$deploy_dir\/data\/pg-archive\/metrics"$/m);
+  assert.ok(compose.includes('      - ./data/pg-archive/metrics:/textfile:ro'));
+  assert.ok(hook.indexOf('docker exec orbit-gateway nginx -t\n') < hook.indexOf('docker exec orbit-gateway nginx -s reload\n'));
+  assert.ok(hook.indexOf('nginx -s reload\n') < hook.indexOf('echo "orbit_gateway_internal_tls_not_after_seconds $not_after"'));
+
+  // The firewall refuses by what the client asked for, the listener's port on the address it was given, and the unit
+  // that runs it at boot waits for Docker, whose DOCKER-USER chain carries the jump.
+  const firewall = read('gateway/internal-listener/firewall.sh');
+  assert.ok(firewall.includes('set -- -i "$interface" -p tcp -m conntrack --ctorigdst "$address" --ctorigdstport "$PORT" --ctdir ORIGINAL -j "$CHAIN"'));
+  assert.match(firewall, /^PORT=443$/m);
+  assert.ok(firewall.includes('echo "-A $CHAIN -p tcp -j REJECT --reject-with tcp-reset"'));
+  const unit = read('gateway/internal-listener/orbit-gateway-internal-firewall.service');
+  assert.match(unit, /^After=docker\.service\nRequires=docker\.service$/m);
+  assert.match(unit, /^ExecStart=\/usr\/local\/sbin\/orbit-gateway-internal-firewall \S+ \S+ \S+$/m);
 });
 
 test('a release hands each route to the apiserver or web over by the variable it proxies to, set after its own line', () => {
@@ -203,11 +262,12 @@ test('both routes proxy exactly as the /api/ location does, to their upstream, a
     assert.ok(d.includes('proxy_connect_timeout 2s'));
     assert.deepEqual(d.filter((x) => !/^(proxy_pass|error_page) /.test(x) && x !== 'proxy_connect_timeout 2s').sort(), api);
   }
-  // Nothing else is routed there: the four locations, and the streams' fallback, which only nginx sends to.
+  // Nothing else is routed there: the four locations, the streams' fallback, which only nginx sends to, and the
+  // sandbox exec, a WebSocket over every apiserver.
   assert.deepEqual(uncommented(routes).match(/^location \S+ \S+/gm), ['location ~ ^/api/sessions/(?<orbit_stream_session>[^/]+)/events$',
     'location ~ ^/api/guest-sessions/(?<orbit_stream_session>[^/]+)/stream$',
     'location ~ ^/api/shared/(?<orbit_stream_session>[^/]+)(?:/sessions/[^/]+)?/stream$',
-    'location @orbit_stream_any_apiserver {', 'location = /api/runner/link-token']);
+    'location @orbit_stream_any_apiserver {', 'location = /api/runner/link-token', 'location ~ ^/api/sandboxes/[^/]+/exec/?$']);
 });
 
 test('a stream the gateway could not open is opened once more on any apiserver, a GET only (task 34wTlHHwbkvPyPDtw1Z88)', () => {
