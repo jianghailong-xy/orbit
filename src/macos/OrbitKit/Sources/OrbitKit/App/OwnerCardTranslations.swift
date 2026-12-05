@@ -444,7 +444,7 @@ public extension ProjectDoneSubject {
                           verificationMethod: $0.verificationMethod)
             },
             derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt, acceptedGaps: acceptedGaps,
-            upstreamRef: upstreamRef, projectID: projectID, nonCodeMark: nonCodeMark,
+            upstreamRef: upstreamRef, projectID: projectID,
             criteriaMovedOut: criteriaMovedOut, translation: translation)
     }
 

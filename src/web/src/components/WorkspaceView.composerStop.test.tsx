@@ -35,9 +35,10 @@ vi.mock('../api', async (importOriginal) => {
 });
 // jsdom has no IndexedDB, and a cached transcript would seed the window instead of the stub.
 // A short wait for the server's answer, so the Stop timeout case runs in real time.
+const answerLimit = vi.hoisted(() => ({ ms: 60 }));
 vi.mock('../lib/pendingSend', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/pendingSend')>();
-  return { ...actual, answerDeadline: () => actual.answerDeadline(60) };
+  return { ...actual, answerDeadline: () => actual.answerDeadline(answerLimit.ms) };
 });
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
@@ -394,6 +395,53 @@ describe('Stop in the composer', { timeout: 60_000 }, () => {
       expect(document.body.textContent).toContain(STOP_NOT_ANSWERED);
       await waitForUi(() => expect((stop() as HTMLButtonElement).disabled).toBe(false));
     } finally {
+      await act(async () => clearToasts());
+      await act(async () => toastRoot.unmount());
+      toasts.remove();
+    }
+  });
+
+  it('asks again, busy and without an error, when the Stop met the next turn starting', async () => {
+    // A Stop pressed as a turn ends and hands the session to the follow-up queued behind it is refused
+    // SESSION_NEXT_TURN_STARTING, which the server says to retry in 2 s. Drawn as "Couldn't stop the session", it
+    // read as a Stop that failed while the next turn ran on.
+    const { ToastViewport } = await import('./ToastViewport');
+    const { clearToasts } = await import('../lib/toastStore');
+    session = { ...parkedAndIdle(), engineTurnActive: true };
+    answerLimit.ms = 5_000;
+    const base = fetchMock.getMockImplementation()!;
+    let refused = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!String(url).includes('/interrupt') || refused) return base(url);
+      refused = true;
+      const body = {
+        statusCode: 409,
+        code: 'SESSION_NEXT_TURN_STARTING',
+        message: 'the next turn is already starting',
+        // The server says 2 s; a shorter wait here keeps the test quick and checks that the one it names is honoured.
+        retryAfterSeconds: 0.2,
+      };
+      return { ok: false, status: 409, statusText: 'Conflict', text: async () => JSON.stringify(body), json: async () => body };
+    });
+    await mountSession();
+    const toasts = document.createElement('div');
+    document.body.appendChild(toasts);
+    const toastRoot = createRoot(toasts);
+    await act(async () => toastRoot.render(<MemoryRouter><ToastViewport /></MemoryRouter>));
+    try {
+      await waitForUi(() => expect(stop()).not.toBeNull());
+      await click(stop()!);
+      await waitForUi(() => expect(interrupts()).toBe(1));
+      await waitForUi(() => expect((stop() as HTMLButtonElement).disabled, 'busy while it waits to ask again').toBe(true));
+      await click(stop()!);
+      expect(interrupts(), 'a press meanwhile files nothing').toBe(1);
+      await waitForUi(() => expect(interrupts()).toBe(2));
+      await act(async () => {});
+      // An earlier test's Stop can time out into the shared toast store meanwhile, so this looks for its own words.
+      expect(document.body.textContent).not.toContain('the next turn is already starting');
+      expect((stop() as HTMLButtonElement).disabled, 'then waits on the engine as any Stop does').toBe(true);
+    } finally {
+      answerLimit.ms = 60;
       await act(async () => clearToasts());
       await act(async () => toastRoot.unmount());
       toasts.remove();

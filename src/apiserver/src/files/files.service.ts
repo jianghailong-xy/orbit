@@ -177,6 +177,16 @@ function weekStart(now: Date, weeksAgo: number): string {
 /** What `file_upload` says of a file it was told is a test report and could not read as one. */
 export const NOT_A_TEST_REPORT = 'Not a Playwright JSON or JUnit XML report, so this was kept as a plain file, with no test summary.';
 
+/** A folder bundle as a transcript's link to it draws it (`folderOf`). Ids are public ids. */
+export interface FolderView {
+  id: string;
+  /** The folder's name: its manifest's, without the `.json`. */
+  name: string | null;
+  label: string | null;
+  /** Every file in it, by path. */
+  files: { id: string; path: string; mimeType: string; sizeBytes: number; expiredAt: Date | null }[];
+}
+
 /** One file as the agents' doors describe it (`file_upload`, `file_fetch`, `file_list`). */
 export interface FileView {
   id: string;
@@ -679,6 +689,37 @@ export class FilesService implements OnApplicationBootstrap {
   async describeFile(where: Prisma.AttachmentWhereInput): Promise<FileView | null> {
     const row = await this.prisma.attachment.findFirst({ where, select: FILE_VIEW_SELECT });
     return row && fileView(row);
+  }
+
+  /**
+   * What a link to a file opens in a transcript: null when the owner's row `id` is a single file, or the folder when it is
+   * a bundle's manifest, with its files by path. Read from rows, like the evidence card, so an expired folder still lists
+   * what was in it; null for a row that is not the owner's, which the route answers as 404 itself.
+   */
+  async folderOf(ownerId: string, id: string): Promise<FolderView | null | undefined> {
+    const row = await this.prisma.attachment.findFirst({
+      where: { id, ownerId },
+      select: { id: true, fileBundleId: true, fileName: true, label: true },
+    });
+    if (!row) return undefined;
+    if (row.fileBundleId !== row.id) return null;
+    const files = await this.prisma.attachment.findMany({
+      where: { ownerId, fileBundleId: row.id, id: { not: row.id } },
+      orderBy: [{ fileName: 'asc' }, { id: 'asc' }],
+      select: { id: true, fileName: true, mimeType: true, sizeBytes: true, expiredAt: true },
+    });
+    return {
+      id: uuidToBase62(row.id),
+      name: row.fileName?.replace(/\.json$/, '') ?? null,
+      label: row.label,
+      files: files.map((file) => ({
+        id: uuidToBase62(file.id),
+        path: file.fileName ?? '',
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        expiredAt: file.expiredAt,
+      })),
+    };
   }
 
   /**

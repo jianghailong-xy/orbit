@@ -1297,8 +1297,6 @@ struct BackgroundTrayView: View {
     var revealJob: ((String) -> Bool)? = nil
     /// The owner's stop of a running bg_run job (R3).
     var stopJob: ((String) async throws -> Void)? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
     @State private var open = false
     @State private var expandedID: String? = nil
     /// Which of the rotating names shows, counted up for good and read modulo their number.
@@ -1307,7 +1305,10 @@ struct BackgroundTrayView: View {
     var body: some View {
         if let row {
             VStack(spacing: 0) {
-                if open { header } else { folded(row) }
+                if open { header } else {
+                    FoldedBandRowHeader(row: row, icon: "terminal", paused: paused, showSettledMark: true,
+                                        open: $open, turn: $turn)
+                }
                 if open {
                     Divider().opacity(0.5)
                     // Web parity (.bg-tray-list: max-height 320px + overflow auto): cap the open
@@ -1367,6 +1368,36 @@ struct BackgroundTrayView: View {
         (runningCount > 0 ? "\(runningCount) running · " : "") + "\(procs.count) total"
     }
 
+    // MARK: the open list's header
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "terminal").font(.orbitMeta).foregroundStyle(.secondary)
+            Text("Background processes").font(.orbitLabel.weight(.semibold))
+            Text(countText).font(.orbitMeta).foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(open ? "Hide background processes" : "Show background processes")
+    }
+}
+
+struct FoldedBandRowHeader: View {
+    let row: BackgroundRowRule.Row
+    let icon: String
+    let paused: Bool
+    let showSettledMark: Bool
+    @Binding var open: Bool
+    @Binding var turn: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    var body: some View { folded(row) }
+
     // MARK: the folded row
 
     /// The names in turn while two or more run (and no failure is shown), else nil.
@@ -1393,7 +1424,7 @@ struct BackgroundTrayView: View {
         let item = current(row)
         let names = rotating(row)
         return HStack(spacing: 8) {
-            Image(systemName: "terminal").font(.orbitMeta).foregroundStyle(.secondary)
+            Image(systemName: icon).font(.orbitMeta).foregroundStyle(.secondary)
             Text(row.label).font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
             ZStack(alignment: .leading) {
                 Text(item.name)
@@ -1414,7 +1445,7 @@ struct BackgroundTrayView: View {
                 }
                 .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
-            BackgroundRowMarkView(mark: item.mark)
+            if showSettledMark || item.mark == .running { BackgroundRowMarkView(mark: item.mark) }
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
         }
@@ -1444,23 +1475,6 @@ struct BackgroundTrayView: View {
         let paused: Bool
     }
 
-    // MARK: the open list's header
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "terminal").font(.orbitMeta).foregroundStyle(.secondary)
-            Text("Background processes").font(.orbitLabel.weight(.semibold))
-            Text(countText).font(.orbitMeta).foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            Image(systemName: open ? "chevron.down" : "chevron.right")
-                .font(.orbitMeta.weight(.semibold)).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 30)
-        .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(open ? "Hide background processes" : "Show background processes")
-    }
 }
 
 /// The folded row's mark: the list row's own spinner and SF Symbols (`BackgroundRow.statusIcon`).

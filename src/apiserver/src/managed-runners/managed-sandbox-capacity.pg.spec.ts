@@ -6,19 +6,21 @@
  *
  *   (1) a sandbox holds its own size, and Orbit keeps no pool for the sandboxes: no capacity row is written, and the
  *       one migration 2111 deleted is not made again;
- *   (2) a third running sandbox is refused with the running ones listed, a create or a wake;
+ *   (2) a third running sandbox is refused with the running ones listed, a create or a wake; a sandbox queued for
+ *       room (§16) counts among the running;
  *   (3) a sixth kept one is not refused: the kept limit is 1000, and a create at the limit (a small one, set by the
  *       case) recycles the account's oldest stopped sandbox, by its last stop, in the create's transaction, and
  *       never one that holds compute;
  *   (4) the size refusals are these and no others: a cpu that is no positive number of half cores, a cpu above the
- *       administrators' largest, an older runner's memory that is not what the cpu gives (all 400), and a volume
- *       over the disk ceiling; nothing is written, and no refusal names a total;
+ *       administrators' largest, and an older runner's memory or disk that is not what the cpu gives (all 400);
+ *       nothing is written, and no refusal names a total;
  *   (5) twenty concurrent creates for one account never pass the running cap or the kept limit and never recycle one
  *       sandbox twice, nor do creates, wakes and stops at once;
  *   (6) each half of a reservation is released exactly once on each path;
  *   (7) memory follows CPU at the profile's memoryGiBPerCore: the default create is 1 core and 4 GiB, 4 cores are
  *       16 GiB, another ratio gives another memory, and a wake with a new cpu resizes the memory with it; an older
- *       runner's memory is accepted when it is the derived one and refused otherwise;
+ *       runner's memory is accepted when it is the derived one and refused otherwise; and so does the disk, at
+ *       diskGiBPerCore: 1 core is 10 GiB, 4 cores are 40 GiB, and a wake keeps the volume as it was made;
  *   (8) the administrators' "Largest sandbox (CPU cores)" (`sandbox_deployment_setting`): 16 cores with no row; a
  *       change holds from the next create and the next wake, read in their own transactions; cleared, any cpu is
  *       admitted.
@@ -53,7 +55,7 @@ import {
 } from './managed-sandbox-capacity';
 
 const URL = process.env.COORDINATOR_PG_URL;
-/** The size of a sandbox that asks for none: 1 core, the 4 GiB that follow it, 10 GiB of disk. */
+/** The size of a sandbox that asks for none: 1 core, and the 4 GiB of memory and 10 GiB of disk that follow it. */
 const SANDBOX_SIZE_DEFAULTS = sandboxSizes(undefined).defaults;
 
 interface Refusal {
@@ -217,6 +219,21 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
 
     // Another account's cap is its own.
     await w.create(await w.account());
+
+    // A sandbox queued for room counts among the running (§16.4, §12.7): one running and one queued refuse a third
+    // create and a wake at once, and the refusal lists the queued one as queued.
+    const other = await w.account();
+    const asleep = await w.create(other);
+    await w.stop(other, asleep.id);
+    const running = await w.create(other);
+    const queued = await w.create(other);
+    await db.managedSandbox.update({ where: { id: queued.id }, data: { state: 'QUEUED', queuedFrom: 'UNPACKING', queuedAt: new Date() } });
+    const fourth = await refusal(w.create(other));
+    assert.equal(fourth.code, 'SANDBOX_RUNNING_LIMIT');
+    assert.equal(fourth.message, 'An account runs at most 2 sandboxes at once, and 2 are running or queued. Stop one first.');
+    assert.deepEqual(Object.fromEntries(fourth.sandboxes!.map((s) => [s.id, s.state])), { [running.id]: 'RESOLVING', [queued.id]: 'QUEUED' });
+    assert.equal((await refusal(w.wake(other, asleep.id))).code, 'SANDBOX_RUNNING_LIMIT');
+    assert.deepEqual(await w.counts(other), { running: 2, kept: 3, rows: 3 }, 'neither refusal wrote anything');
   });
 
   await t.test('(3) a sixth kept sandbox is not refused; at the kept limit a create recycles the oldest stopped one', async () => {
@@ -299,7 +316,7 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     await w.create(full);
     await w.create(full);
     assert.equal((await refusal(w.admit(full, {}, 3))).code, 'SANDBOX_RUNNING_LIMIT');
-    assert.equal((await refusal(w.admit(full, { diskGiB: 21 }, 3))).code, 'SANDBOX_SIZE_OVER_CEILING');
+    assert.equal((await refusal(w.admit(full, { diskGiB: 21 }, 3))).code, 'SANDBOX_DISK_FOLLOWS_CPU');
     assert.deepEqual([(await w.row(asleep.id)).state, await w.recycled(full)], ['STOPPED', []]);
 
     // A wake takes no new volume: it is not held to the limit and recycles nothing.
@@ -343,7 +360,7 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     assert.equal((await w.row(theirs.id)).state, 'STOPPED');
   });
 
-  await t.test('(4) the size refusals: a cpu that is no half core, one above the largest, a memory that is not the cpu\'s, a disk over its ceiling', async () => {
+  await t.test('(4) the size refusals: a cpu that is no half core, one above the largest, a memory or a disk that is not the cpu\'s', async () => {
     const w = await environment();
     const accountId = await w.account();
     // A cpu that is not a positive number of cores in steps of 0.5: 400, in those words.
@@ -358,20 +375,24 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     assert.deepEqual([large.status, large.code, large.largestCpu], [400, 'SANDBOX_OVER_LARGEST', 16]);
     assert.equal(large.message, 'The largest sandbox here is 16 cores (set by an administrator).');
     assert.deepEqual(Object.keys(large).sort(), ['code', 'largestCpu', 'message', 'status'], 'the largest sandbox, and no cluster figure');
-    // The disk keeps its ceiling, and its refusal.
-    for (const diskGiB of [21, 0, 1.5]) {
-      const refused = await refusal(w.create(accountId, { diskGiB }));
-      assert.deepEqual([refused.status, refused.code, refused.dimension], [409, 'SANDBOX_SIZE_OVER_CEILING', 'diskGiB'], `disk ${diskGiB}`);
-      assert.match(refused.message, /^A sandbox's disk is a whole number of GiB from 1 to 20;/);
-      assert.deepEqual(Object.keys(refused).sort(), ['ceiling', 'code', 'dimension', 'message', 'status'], 'the disk\'s own ceiling, and no cluster figure');
+    // The disk has no ceiling of its own: an older runner's disk that is not what the cpu gives is refused, 400.
+    for (const over of [{ diskGiB: 21 }, { diskGiB: 0 }, { diskGiB: 1.5 }, { diskGiB: 20 }, { cpuMillis: 2000, diskGiB: 10 }]) {
+      const refused = await refusal(w.create(accountId, over));
+      assert.deepEqual([refused.status, refused.code], [400, 'SANDBOX_DISK_FOLLOWS_CPU'], JSON.stringify(over));
+      assert.equal(refused.message, 'Disk follows CPU at 10 GiB per core; set cpu instead.');
+      assert.deepEqual(Object.keys(refused).sort(), ['code', 'diskGiBPerCore', 'message', 'status'], 'the ratio, and no cluster figure');
     }
     assert.deepEqual(await w.counts(accountId), { running: 0, kept: 0, rows: 0 }, 'a refusal writes nothing');
 
-    // No ceiling of 2 cores or 8 GiB is left: every half core up to the largest is admitted, with the memory it gives.
-    for (const [cpuMillis, memoryMiB] of [[500, 2048], [2500, 10_240], [16_000, 65_536]] as const) {
+    // No ceiling of 2 cores, 8 GiB or 20 GiB of disk is left: every half core up to the largest is admitted, with the
+    // memory and the disk it gives.
+    for (const [cpuMillis, memoryMiB, diskGiB] of [[500, 2048, 5], [2500, 10_240, 25], [16_000, 65_536, 160]] as const) {
       const other = await w.account();
-      const made = await w.create(other, { cpuMillis, diskGiB: 20 });
-      assert.deepEqual([made.cpu, made.memoryMiB, made.reservedCpu, made.reservedMemoryMiB, made.reservedDiskGiB], [cpuMillis, memoryMiB, cpuMillis, memoryMiB, 20]);
+      const made = await w.create(other, { cpuMillis });
+      assert.deepEqual(
+        [made.cpu, made.memoryMiB, made.diskGiB, made.reservedCpu, made.reservedMemoryMiB, made.reservedDiskGiB],
+        [cpuMillis, memoryMiB, diskGiB, cpuMillis, memoryMiB, diskGiB],
+      );
     }
 
     // Many accounts at the largest: Orbit refuses none of them for a total; the namespace's quota is the only one.
@@ -613,13 +634,55 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
         stateDeadlineAt: new Date(Date.now() + 60_000), ...over,
       }, sizes)).created;
     const made = await create();
-    assert.deepEqual([made.reservedCpu, made.reservedMemoryMiB, made.reservedEphemeralMiB, made.reservedDiskGiB], [500, 1024, 512, 10], 'the profile\'s default cpu, its memory at 2 GiB per core, and its ephemeral figure');
+    assert.deepEqual([made.reservedCpu, made.reservedMemoryMiB, made.reservedEphemeralMiB, made.reservedDiskGiB], [500, 1024, 512, 5], 'the profile\'s default cpu, its memory at 2 GiB per core, its disk at 10, and its ephemeral figure');
     assert.deepEqual(sized(await create({ cpuMillis: 4000 })), [4000, 8192, 4000, 8192]);
     const stated = await refusal(create({ cpuMillis: 4000, memoryMiB: 16_384 }));
     assert.equal(stated.message, 'Memory follows CPU at 2 GiB per core; set cpu instead.');
     await w.stop(profiled, made.id);
     const woken = await wakeSandbox(db, { accountId: profiled, sandboxId: made.id, runsForSessionId: null, stateDeadlineAt: new Date(Date.now() + 60_000), cpuMillis: 3000 }, sizes);
     assert.deepEqual([woken.reservedCpu, woken.reservedMemoryMiB, woken.reservedEphemeralMiB], [3000, 6144, 512]);
+  });
+
+  await t.test('(7b) disk follows CPU at the profile\'s diskGiBPerCore on create, and a wake keeps the volume as it was made', async () => {
+    const w = await environment();
+    const accountId = await w.account();
+    const disk = (row: { cpu: number; diskGiB: number; reservedDiskGiB: number }) => [row.cpu, row.diskGiB, row.reservedDiskGiB];
+
+    // The default create is 1 core and 10 GiB; half a core is 5 GiB, 4 cores are 40 GiB.
+    const one = await w.create(accountId);
+    assert.deepEqual(disk(one), [1000, 10, 10]);
+    const four = await w.create(accountId, { cpuMillis: 4000 });
+    assert.deepEqual(disk(four), [4000, 40, 40]);
+    for (const id of [one.id, four.id]) await w.stop(accountId, id);
+    assert.deepEqual(disk(await w.create(accountId, { cpuMillis: 500 })), [500, 5, 5]);
+
+    // An older runner's disk: the derived one is accepted, with the default core when it names no cpu.
+    const older = await w.account();
+    assert.deepEqual(disk(await w.create(older, { cpuMillis: 2000, diskGiB: 20 })), [2000, 20, 20]);
+    assert.deepEqual(disk(await w.create(older, { diskGiB: 10 })), [1000, 10, 10]);
+
+    // A wake with a new cpu resizes memory, never the volume: it keeps the disk it was made with, up or down.
+    const waker = await w.account();
+    const target = await w.create(waker);
+    await w.stop(waker, target.id);
+    const bigger = await w.wake(waker, target.id, { cpuMillis: 4000 });
+    assert.deepEqual([bigger.cpu, bigger.memoryMiB, bigger.diskGiB, bigger.reservedDiskGiB], [4000, 16_384, 10, 10]);
+    await w.stop(waker, target.id);
+    const smaller = await w.wake(waker, target.id, { cpuMillis: 500 });
+    assert.deepEqual([smaller.cpu, smaller.memoryMiB, smaller.diskGiB, smaller.reservedDiskGiB], [500, 2048, 10, 10]);
+
+    // The ratio is the profile's: at 3 GiB per core, half a core is rounded up to a whole 2 GiB.
+    const sizes = sandboxSizes({ sizes: { diskGiBPerCore: 3 } });
+    const profiled = await w.account();
+    const create = async (over: Partial<NewSandbox> = {}) =>
+      (await createSandbox(db, {
+        accountId: profiled, deploymentId: 'deploy-a', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
+        stateDeadlineAt: new Date(Date.now() + 60_000), ...over,
+      }, sizes)).created;
+    assert.deepEqual(disk(await create()), [1000, 3, 3]);
+    assert.deepEqual(disk(await create({ cpuMillis: 1500 })), [1500, 5, 5]);
+    const stated = await refusal(create({ cpuMillis: 1000, diskGiB: 10 }));
+    assert.equal(stated.message, 'Disk follows CPU at 3 GiB per core; set cpu instead.');
   });
 
   await t.test('(8) the administrators\' largest sandbox: 16 cores by default, changed and cleared without a restart', async () => {

@@ -833,6 +833,18 @@ export const fetchAttachmentObjectUrl = async (id: string): Promise<string> => {
   return userFileUrl(await attachmentBlob(res, id));
 };
 
+/** A folder bundle a link opens (`GET /attachments/:id/folder`): its files by path, ids public. */
+export interface AttachmentFolder {
+  id: string;
+  name: string | null;
+  label: string | null;
+  files: { id: string; path: string; mimeType: string; sizeBytes: number; expiredAt: string | null }[];
+}
+
+/** The folder a link to `id` opens, or null when it is one file. */
+export const fetchAttachmentFolder = async (id: string): Promise<AttachmentFolder | null> =>
+  (await api<{ folder: AttachmentFolder | null }>(`/attachments/${encodeURIComponent(id)}/folder`)).folder;
+
 /** Pin a file, or take its pin away. A pin brings back a file with a tombstone whose bytes remain; once they have gone, 410. */
 export const setAttachmentPinned = (id: string, pinned: boolean): Promise<EvidenceFilePinAnswer> =>
   api<EvidenceFilePinAnswer>(`/attachments/${encodeURIComponent(id)}/pin`, { method: pinned ? 'PUT' : 'DELETE' });
@@ -2030,7 +2042,13 @@ export const uploadGuestAttachment = async (id: string, file: File): Promise<{ i
 /** A guest's message: words and the images they uploaded here, a turn of the owner's session (resumed when it has
  *  ended). */
 export const sendGuestTurn = (id: string, body: { clientTurnId: string; content: string; attachmentIds?: string[] }) =>
-  api<{ turnId: string; revived: boolean }>(`${guestPath(id)}/turns`, { method: 'POST', body });
+  api<{ turnId: string; revived: boolean; placement?: SessionTurnPlacement }>(`${guestPath(id)}/turns`, {
+    method: 'POST',
+    body,
+  });
+/** Withdraw one of the guest's own messages still waiting in the queue (only before the runner picks it up). */
+export const cancelGuestTurn = (id: string, turnId: string) =>
+  api(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}`, { method: 'DELETE' });
 
 /** The public attachment route: no bearer, so a browser can be sent straight to it. */
 export const sharedAttachmentUrl = (token: string, id: string): string =>

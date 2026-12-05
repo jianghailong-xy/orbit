@@ -25,7 +25,9 @@ import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 
 const repo = path.resolve(import.meta.dirname, '..');
-const PLATFORMS = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64'];
+// Every asset build-binaries.sh publishes: the Windows binaries and their launcher ship unsigned for now.
+const PLATFORMS = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'windows-x64', 'windows-arm64',
+  'launcher-windows-x64', 'launcher-windows-arm64'];
 const PASSWORD = 'fixture-p12-password-that-must-never-be-printed';
 
 // `go build` writes a stand-in binary carrying the source stamp the script checks for; `go run
@@ -116,7 +118,7 @@ test('the darwin binaries are signed before they are compressed, so the manifest
       const vouched = readFileSync(path.join(f.dir, `dist-bin/version.json.vouched.orbit-${platform}.gz`));
       assert.ok(served.equals(vouched), `${platform}: /dl serves other bytes than version.json vouches for`);
       const binary = gunzipSync(served).toString();
-      if (platform.startsWith('linux')) {
+      if (!platform.startsWith('darwin')) {
         assert.doesNotMatch(binary, /FIXTURE-SIGNATURE/, `${platform} must not be signed`);
         continue;
       }

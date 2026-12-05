@@ -386,7 +386,6 @@ import {
   enableWorkspaceIsolation,
   setWorkspaceWorktree,
   getSession,
-  interruptSession,
   listApprovals,
   completeProjectSessions,
   mergeSessionToMain,
@@ -735,7 +734,7 @@ import {
   STOP_NOT_ANSWERED,
   withPendingSend,
 } from '../lib/pendingSend';
-import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer } from '../lib/stopAnswer';
+import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer, stopSession } from '../lib/stopAnswer';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -5170,8 +5169,11 @@ export function WorkspaceView({
   }, [taskOverProjectTitle, foldUnderTask, taskHost]);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
-  // already open. Read by the effect below, so it is written first.
-  const columnPrev = useRef<{ projectId: string | null; selectedId: string | null }>({ projectId: null, selectedId: null });
+  // already open. Read by the effect below, so it is written first. It starts from what the console
+  // mounted with: a page the tab kept (lib/conversationProjectPage) read back by a reload was not named
+  // by the reader just now, and beside a conversation outside its project it closes instead of going
+  // to the project's coordinator.
+  const columnPrev = useRef<{ projectId: string | null; selectedId: string | null }>({ projectId: columnProjectId, selectedId });
   const columnEntered = useRef(false);
   useEffect(() => {
     const prev = columnPrev.current;
@@ -8144,7 +8146,7 @@ export function WorkspaceView({
     mutationFn: async (id: string) => {
       const deadline = answerDeadline();
       try {
-        return await interruptSession(id, undefined, { stopBackgroundWork: true, signal: deadline.signal });
+        return await stopSession(id, deadline.signal);
       } catch (e) {
         if (deadline.signal.aborted && isSendNotAnswered(e)) throw new Error(STOP_NOT_ANSWERED);
         throw e;

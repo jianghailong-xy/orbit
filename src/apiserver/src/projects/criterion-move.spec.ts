@@ -343,7 +343,6 @@ async function doneCheckOfA(store: Store) {
     jobs: [],
     criteriaDigest: standardSetVersion(stated).digest,
     stateDigest: '',
-    nonCode: false,
   };
   return doneReadiness(state, []);
 }
@@ -422,8 +421,8 @@ test('into a new project: created with the title and goal given, and it receives
 
 /**
  * Record as done over A as the move left it: A's stated criteria and serving tasks read from the
- * store, through the real `readProjectDoneCheck` and `recordProjectDone`. A is marked non-code here
- * so that landing — which this spec is not about, and which `doneCheckOfA` above assumes — reads
+ * store, through the real `readProjectDoneCheck` and `recordProjectDone`. None of A's tasks delivers
+ * a commit, so landing — which this spec is not about, and which `doneCheckOfA` above assumes — reads
  * nothing; what is left is the criteria and the set's confirmation. `written` collects what the
  * press stores on the project row.
  */
@@ -439,7 +438,7 @@ function recordDoneOver(store: Store, written: Row[]) {
   const projectA = () => store.project.find((row) => row.id === A)!;
   const client = {
     project: {
-      findFirst: async () => ({ ...projectA(), nonCode: true }),
+      findFirst: async () => ({ ...projectA() }),
       update: async ({ data }: { data: Row }) => {
         written.push(data);
         Object.assign(projectA(), data);
@@ -463,7 +462,7 @@ function recordDoneOver(store: Store, written: Row[]) {
     // still moving, as Postgres would here.
     $queryRaw: async (...args: unknown[]) => (renderRawQuery(args).text.includes('FROM "task"')
       ? []
-      : [{ status: projectA().status, non_code: true }]),
+      : [{ status: projectA().status }]),
   };
   return new ProjectAcceptanceService({
     ...client,

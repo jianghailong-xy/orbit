@@ -11,6 +11,10 @@
  *    pool's ratio for each resource, storage against usable less headroom; the volumes holding a storage share; and a
  *    pool the profile does not name left out of all of them;
  *  - sandboxes: by state, what they hold, and the accounts at the running and kept caps;
+ *  - the sandbox queue (docs/sandbox-design.md §16.7), from sandboxes the real lifecycle queued behind a quota that
+ *    refuses by size: its length by kind, the oldest wait and what is asked for; queued compute left out of the
+ *    reserved figure and a queued sandbox counted at the running cap; and, from the history lines the lifecycle wrote
+ *    as each left the queue, the wait histogram and the count of each ending;
  *  - the store: the bytes of s3 blobs whose bytes are still kept, and no local one;
  *  - Drive accounts: at 80% and 100% of the quota that applies (their own, else the default), the highest ratio, and
  *    neither an unlimited nor a closed account;
@@ -37,6 +41,7 @@ import {
 } from '../managed-runners/managed-sandbox-capacity';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { queueWorld } from '../test-support/sandbox-queue-world';
 import { readCapacityGauges, type CapacitySources } from './capacity-metrics';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -175,6 +180,99 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, reservedDiskGiB: { gt: 0 }, NOT: { state: 'PURGED' } } }), SANDBOX_KEPT_CAP);
     const recycled = (await readCapacityGauges(prisma, sources)).sandboxes!;
     assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { running: 2, kept: 1 });
+  });
+
+  await t.test('the sandbox queue: length, oldest wait and demand now; the wait histogram and the endings from its history', async () => {
+    const sources: CapacitySources = { pools: null, sandboxes: true };
+    const read = async () => (await readCapacityGauges(prisma, sources)).sandboxes!;
+    const SECOND = 1000;
+    const w = await queueWorld(prisma);
+    const [x, a, c, k] = [await w.account(), await w.account(), await w.account(), await w.account()];
+    const asleep = await w.stopped(k, (await w.made(k)).id);
+    const before = await read();
+    assert.deepEqual([before.queue.length, before.queue.oldestWaitSeconds], [{ create: 0, wake: 0 }, 0], 'nothing is queued yet');
+
+    // One core of room, held. Three creates and a wake are queued behind it, a second apart.
+    w.quota({ 'requests.cpu': '1' });
+    const holder = await w.made(x);
+    const large = await w.made(a, { cpuMillis: 2000 });
+    w.later(SECOND);
+    const second = await w.made(x);
+    w.later(SECOND);
+    const waking = await w.lifecycle.wake({ accountId: k, sandboxId: asleep.id, runsForSessionId: null });
+    w.later(SECOND);
+    const last = await w.made(c);
+    assert.deepEqual([holder.state, large.state, second.state, waking.state, last.state], ['RUNNING', 'QUEUED', 'QUEUED', 'QUEUED', 'QUEUED']);
+
+    const queued = await read();
+    const delta = <K extends string>(now: Record<K, number>, then: Record<K, number>) =>
+      Object.fromEntries(Object.keys(now).map((key) => [key, now[key as K] - then[key as K]]).filter(([, value]) => value !== 0));
+    assert.deepEqual(queued.queue.length, { create: 3, wake: 1 });
+    assert.equal(queued.states.queued - before.states.queued, 4);
+    // What they ask for together: 2 + 1 + 1 + 1 cores, and the memory that follows each.
+    const rows = await prisma.managedSandbox.findMany({ where: { id: { in: [large.id, second.id, asleep.id, last.id] } } });
+    assert.deepEqual(queued.queue.requested, {
+      cpu: 5, memory: rows.reduce((sum, row) => sum + row.reservedMemoryMiB, 0) * MIB,
+    });
+    assert.ok(queued.queue.requested.memory > 0);
+    // The oldest wait is from the earliest request's own time, whatever queued it: the lifecycle's clock here.
+    const waited = (Date.now() - large.requestedAt.getTime()) / 1000;
+    assert.ok(Math.abs(queued.queue.oldestWaitSeconds - waited) < 30, `${queued.queue.oldestWaitSeconds} s, not about ${waited} s`);
+    // Reserved leaves the queued compute out: of the five, only the holder's core and Pod are room held in the cluster.
+    const held = delta(queued.reserved, before.reserved);
+    assert.deepEqual([held.cpu, held.pods, held.attachments], [1, 1, 1]);
+    // A queued sandbox counts at the running cap: the holder's account has one running and one queued.
+    assert.deepEqual(delta(queued.accountsAtLimit, before.accountsAtLimit), { running: 1 });
+
+    // Each way out of the queue. Cancelled: the agent stops the large one, 3 seconds after it was queued.
+    await w.lifecycle.stop(a, large.id, 'AGENT');
+    await w.settle(large.id);
+    // Started, 47 seconds after it was queued: the holder stops, and the pass 3 seconds on gives its core away.
+    w.later(42 * SECOND);
+    await w.stopped(x, holder.id);
+    w.later(3 * SECOND);
+    await w.lifecycle.queuePass();
+    assert.equal((await w.settle(second.id)).state, 'RUNNING');
+    await w.settle(last.id);
+    // Started, 709 seconds after it was queued: the wake, when that one stops.
+    w.later(11 * 60 * SECOND);
+    await w.stopped(x, second.id);
+    w.later(3 * SECOND);
+    await w.lifecycle.queuePass();
+    assert.equal((await w.settle(asleep.id)).state, 'RUNNING');
+    // Timed out: the last create reaches the 30 minutes.
+    const waiting = await w.settle(last.id);
+    assert.equal(waiting.state, 'QUEUED');
+    w.later(waiting.stateDeadlineAt!.getTime() - w.clock.now.getTime());
+    for (let step = 0; step < 3; step += 1) {
+      for (const id of await w.lifecycle.due(100)) if (id === last.id) await w.lifecycle.advance(id);
+      w.later(SECOND);
+    }
+    assert.equal((await w.row(last.id)).state, 'FAILED');
+    // Cannot fit: on another deployment, alone in its namespace, a request the quota refuses twice 30 seconds apart.
+    const other = await queueWorld(prisma);
+    other.quota({ 'requests.cpu': '2' });
+    const tooLarge = await other.made(await other.account(), { cpuMillis: 4000 });
+    other.later(30 * SECOND);
+    await other.lifecycle.queuePass();
+    assert.equal((await other.row(tooLarge.id)).state, 'FAILED');
+
+    const lines = await prisma.managedSandboxEvent.findMany({
+      where: { sandboxId: { in: [large.id, second.id, asleep.id, last.id, tooLarge.id] }, kind: 'QUEUE_ENDED' }, orderBy: { at: 'asc' },
+    });
+    const ended = (id: string) => lines.filter((line) => line.sandboxId === id).map((line) => `${line.queueOutcome} ${line.waitedMs}`);
+    assert.deepEqual([ended(large.id), ended(second.id), ended(asleep.id), ended(last.id).at(-1), ended(tooLarge.id)],
+      [['CANCELLED 3000'], ['STARTED 47000'], ['STARTED 709000'], 'TIMED_OUT 1800000', ['CANNOT_FIT 30000']]);
+
+    const after = await read();
+    assert.deepEqual(after.queue.length, { create: 0, wake: 0 });
+    assert.equal(after.queue.oldestWaitSeconds, 0, '0 with none queued');
+    assert.deepEqual(after.queue.requested, { cpu: 0, memory: 0 });
+    assert.deepEqual(delta(after.queue.ended, before.queue.ended), { started: 2, timed_out: 1, cancelled: 1, cannot_fit: 1 });
+    // The histogram counts only the two that started: 47 s is under the 1-minute bound, 709 s under the 20-minute one.
+    assert.deepEqual(after.queue.wait.buckets.map((count, index) => count - before.queue.wait.buckets[index]), [0, 0, 1, 1, 1, 1, 2, 2]);
+    assert.equal(after.queue.wait.count - before.queue.wait.count, 2);
+    assert.equal(after.queue.wait.sumSeconds - before.queue.wait.sumSeconds, 47 + 709);
   });
 
   await t.test('the store: the bytes of s3 blobs still kept, and no local one', async () => {

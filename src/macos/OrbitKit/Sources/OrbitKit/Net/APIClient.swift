@@ -530,6 +530,22 @@ public final class APIClient: @unchecked Sendable {
         return try decoder.decode(Completed.self, from: data).completed
     }
     public func restoreSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/restore", body: Optional<Empty>.none) }
+    /// A missing route means sandbox support is off. The caller stops polling this server.
+    public func sessionSandboxes(_ sessionID: String) async throws -> [SessionSandbox]? {
+        do {
+            let rows: [SessionSandbox] = try await getCancellable("sandboxes", query: [
+                URLQueryItem(name: "runsForSessionId", value: sessionID)
+            ])
+            return SessionSandbox.ordered(rows, for: sessionID)
+        } catch APIError.http(status: 404, body: _) {
+            return nil
+        }
+    }
+
+    public func stopSandbox(_ id: String) async throws {
+        let _: SessionSandbox = try await postEmpty("sandboxes/\(id)/stop")
+    }
+
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
@@ -792,6 +808,13 @@ public final class APIClient: @unchecked Sendable {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
                                               attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+    }
+
+    /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
+    /// picks it up). Web parity: `cancelGuestTurn`.
+    public func cancelGuestTurn(_ sessionID: String, turnId: String) async throws {
+        _ = try await send(makeRequest("guest-sessions/\(sessionID)/turns/\(turnId)", method: "DELETE",
+                                       body: Optional<Empty>.none))
     }
 
     // MARK: personal access tokens — listed and revoked here, issued only on the web
@@ -1089,12 +1112,6 @@ public final class APIClient: @unchecked Sendable {
     public func startCriterionCheck(projectID: String, criterionID: String) async throws {
         try await postRaw("projects/\(projectID)/criteria/\(criterionID)/checks",
                           body: Empty())
-    }
-
-    /// The owner's non-code mark (How it runs' Delivers row), written by the owner's PATCH.
-    public func setProjectNonCode(_ projectID: String, nonCode: Bool) async throws {
-        _ = try await send(makeRequest("projects/\(projectID)", method: "PATCH",
-                                       body: ProjectNonCodeBody(nonCode: nonCode)))
     }
 
     /// "Met by: …" — the set restated with one criterion's mode changed. A change of mode is a
@@ -2634,6 +2651,14 @@ public final class APIClient: @unchecked Sendable {
 
     /// `DELETE /attachments/:id` — removing a task input. Runs already started keep their copy.
     public func deleteAttachment(_ id: String) async throws { try await deleteRaw("attachments/\(id)") }
+
+    /// The folder bundle a link to `id` opens (`GET /attachments/:id/folder`), or nil when the id
+    /// is one file. Owner-only: another account's id (or an unknown one) is a 404, which the caller
+    /// treats as "not a folder" — the link stays a chip, as on web.
+    public func attachmentFolder(_ id: String) async throws -> AttachmentFolder? {
+        let data = try await send(makeRequest("attachments/\(id)/folder", method: "GET", body: Optional<Empty>.none))
+        return try decoder.decode(AttachmentFolderResponse.self, from: data).folder
+    }
 
     /// Fetch an attachment's raw bytes (GET /attachments/:id). Bearer-guarded, so an `<img src>`
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.

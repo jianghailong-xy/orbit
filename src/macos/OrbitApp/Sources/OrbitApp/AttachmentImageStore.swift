@@ -130,6 +130,27 @@ final class AttachmentImageStore {
         }
     }
 
+    /// Reads of the folder route in flight or answered, by attachment id. A bundle's files never
+    /// change once it is made, so an answered read is kept for the page's life; a failed one is
+    /// forgotten, so the next link to it asks again (web's `readFolderOnce`).
+    private var folderReads: [String: Task<AttachmentFolder?, Error>] = [:]
+
+    /// The folder bundle a link to `id` opens, or nil when it is one file (or the read failed —
+    /// the link keeps its chip either way). Never asked on a guest view: the route is the owner's
+    /// alone, and a guest's links stay chips, as on the public and guest web pages.
+    func folder(for id: String) async -> AttachmentFolder? {
+        guard guestSessionID == nil else { return nil }
+        if let read = folderReads[id] { return try? await read.value }
+        let read = Task { try await api.attachmentFolder(id) }
+        folderReads[id] = read
+        do {
+            return try await read.value
+        } catch {
+            folderReads.removeValue(forKey: id)
+            return nil
+        }
+    }
+
     /// A pin brought back a file a read was told had gone. Asked again, for whatever is drawing its
     /// placeholder; a file nothing has asked about has nothing to redraw.
     func cameBack(_ id: String) async {

@@ -4,21 +4,23 @@ import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@or
 
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
-import { coresText, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
+import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue } from './sandbox-queue';
+import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
  * Orbit Cloud sandbox admission (docs/sandbox-design.md §5): what each sandbox holds, and the per-account caps.
  *
  * Orbit keeps no total for the sandboxes. How much CPU, memory, storage, Pods and volumes all of them may hold
  * together is the namespace's ResourceQuota `sandbox-budget`, which the cluster operator sets and Orbit neither
- * writes nor reads; a Pod or a volume it refuses ends a create, or a wake, as SANDBOX_NO_CAPACITY
- * (sandbox-lifecycle.ts). What one namespace's quota cannot say lives here: the caps per account and the size of
- * each sandbox.
+ * writes nor reads; a Pod or a volume it refuses puts a create, or a wake, in the no-room queue, and at the queue's
+ * limit ends it as SANDBOX_NO_CAPACITY (sandbox-lifecycle.ts, sandbox-queue.ts; §16). What one namespace's quota
+ * cannot say lives here: the caps per account and the size of each sandbox.
  *
  * CPU is the one size a create or a wake chooses, in half cores; memory follows it at the profile's
- * `memoryGiBPerCore` (sandbox-sizes.ts). No CPU or memory ceiling is held here or in the profile: the largest sandbox
- * is the administrators' setting (Admin → Sandboxes, sandbox-admin-setting.ts), read in the transaction of every
- * create and wake, and with it cleared the namespace's quota is the only bound. A volume keeps the profile's ceiling.
+ * `memoryGiBPerCore`, and a create's volume at its `diskGiBPerCore` (sandbox-sizes.ts). No CPU, memory or disk
+ * ceiling is held here or in the profile: the largest sandbox is the administrators' setting (Admin → Sandboxes,
+ * sandbox-admin-setting.ts), read in the transaction of every create and wake, and with it cleared the namespace's
+ * quota is the only bound. A wake keeps the volume it has: it is never resized.
  *
  * A sandbox records what it holds in its `reserved_*` columns, in two halves:
  *   compute (CPU, memory, ephemeral, one Pod, one attachment): taken on create and on wake, given back in the
@@ -26,7 +28,10 @@ import { coresText, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMI
  *   disk (its volume's size): taken on create, given back in the transaction that purges it, or that deletes the
  *   volume of a sandbox that failed before it first ran.
  * So a row holding compute is a running sandbox and a row holding disk is a kept one: the caps count those columns,
- * and a sandbox's Pods are sized from them (managed-sandbox-pods.ts).
+ * and a sandbox's Pods are sized from them (managed-sandbox-pods.ts). A sandbox queued for room keeps its columns
+ * (§16.1): they are its place under the running cap and the size its Pods will be made at, so a queued sandbox counts
+ * as one of the account's 2 and is never the one recycled. Every release makes a queue pass due, in its own
+ * transaction (§16.3).
  *
  * Every create, wake, stop and delete of one account runs in `inSandboxAccount`, which takes a transaction advisory
  * lock on the account first. That order (account, then the sandbox row) is the only one.
@@ -60,8 +65,8 @@ export const SANDBOX_LOCK_NAMESPACE = 4002020;
 export const SANDBOX_RUNNING_LIMIT = 'SANDBOX_RUNNING_LIMIT';
 /** A create at the kept limit with no stopped sandbox to recycle: every kept one holds compute. */
 export const SANDBOX_KEPT_LIMIT = 'SANDBOX_KEPT_LIMIT';
-/** A volume larger than the profile's disk ceiling, or no whole number of GiB. */
-export const SANDBOX_SIZE_OVER_CEILING = 'SANDBOX_SIZE_OVER_CEILING';
+/** An older runner's `diskGiB` that is not what the CPU gives. */
+export const SANDBOX_DISK_FOLLOWS_CPU = 'SANDBOX_DISK_FOLLOWS_CPU';
 /** A CPU that is no positive number of half cores. */
 export const SANDBOX_CPU_INVALID = 'SANDBOX_CPU_INVALID';
 /** A CPU above the administrators' "Largest sandbox (CPU cores)". */
@@ -149,9 +154,10 @@ async function listHolding(tx: Prisma.TransactionClient, where: Prisma.ManagedSa
 async function refuseAtRunningCap(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
   const running = await listHolding(tx, { accountId, reservedPods: { gt: 0 } });
   if (running.length < SANDBOX_RUNNING_CAP) return;
+  // A queued sandbox holds its place, so it counts (§16.4) and is listed with the running ones.
   refuse(
     SANDBOX_RUNNING_LIMIT,
-    `An account runs at most ${SANDBOX_RUNNING_CAP} sandboxes at once, and ${running.length} are running. Stop one first.`,
+    `An account runs at most ${SANDBOX_RUNNING_CAP} sandboxes at once, and ${running.length} are running or queued. Stop one first.`,
     { sandboxes: running },
   );
 }
@@ -201,13 +207,23 @@ async function refuseOverLargest(tx: Prisma.TransactionClient, cpuMillis: number
   });
 }
 
-function checkDisk(diskGiB: number, ceiling: number): void {
-  if (Number.isInteger(diskGiB) && diskGiB >= 1 && diskGiB <= ceiling) return;
-  refuse(
-    SANDBOX_SIZE_OVER_CEILING,
-    `A sandbox's disk is a whole number of GiB from 1 to ${ceiling}; ${diskGiB} was asked for.`,
-    { dimension: 'diskGiB', ceiling },
-  );
+/**
+ * The disk a create's CPU gives. `diskGiB` is what a runner from before disk followed CPU may still send: accepted when
+ * it is that disk, refused 400 otherwise, and nothing was written.
+ */
+function diskOfCpu(cpuMillis: number, diskGiB: number | undefined, sizes: SandboxSizes): number {
+  const derived = diskGiBOfCpu(cpuMillis, sizes.diskGiBPerCore);
+  if (derived > ROW_INT_MAX) {
+    throw new BadRequestException({ code: SANDBOX_CPU_INVALID, message: `A sandbox of ${coresText(cpuMillis)} is more than Orbit can record.` });
+  }
+  if (diskGiB !== undefined && diskGiB !== derived) {
+    throw new BadRequestException({
+      code: SANDBOX_DISK_FOLLOWS_CPU,
+      message: `Disk follows CPU at ${sizes.diskGiBPerCore} GiB per core; set cpu instead.`,
+      diskGiBPerCore: sizes.diskGiBPerCore,
+    });
+  }
+  return derived;
 }
 
 /** The row's columns a create is given; its size, reservation and state are decided here. */
@@ -215,12 +231,26 @@ export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
   | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
-> & Partial<Pick<SandboxSize, 'cpuMillis' | 'diskGiB'>> & {
+> & Partial<Pick<SandboxSize, 'cpuMillis'>> & {
   /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
   memoryMiB?: number;
+  /** What a runner from before disk followed CPU may still send: accepted only when it is what the CPU gives. */
+  diskGiB?: number;
   /** When it was created, on the lifecycle's clock: the row's `createdAt` and its history's first line. Absent, now. */
   at?: Date;
+  /** The no-room queue at the call (§16.1); absent, the request is never queued here. */
+  queue?: QueueAtCall;
 };
+
+/**
+ * What a create or a wake needs to be queued at the call (§16.1, §16.2): whether this apiserver's canary is waiting
+ * for room (§16.6), which is no room for anything, and when the queue's limit would end the request. With it, the
+ * compute gate is applied in the call's own transaction, which is how a receipt can say QUEUED at once.
+ */
+export interface QueueAtCall {
+  noRoom: boolean;
+  endsAt: Date;
+}
 
 /**
  * At the kept limit a create is not refused (§5): the account's oldest stopped sandbox, by its last stop, is PURGED
@@ -276,9 +306,9 @@ export interface CreatedSandbox {
 }
 
 /**
- * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest, a volume
- * over its ceiling, or a third running; at the kept limit, recycle the account's oldest stopped one; then write its
- * row, RESOLVING, holding compute and disk. Its memory is its CPU's (sandbox-sizes.ts). Whether the cluster has room is Kubernetes'
+ * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest, or a third
+ * running; at the kept limit, recycle the account's oldest stopped one; then write its row, RESOLVING, holding compute
+ * and disk. Its memory and its disk are its CPU's (sandbox-sizes.ts). Whether the cluster has room is Kubernetes'
  * to say, when the volume and the Pods are made. `keptLimit` is the limit a spec sets in place of 1000.
  */
 export async function createSandbox(
@@ -287,19 +317,36 @@ export async function createSandbox(
   sizes: SandboxSizes = sandboxSizes(undefined),
   keptLimit: number = SANDBOX_KEPT_CAP,
 ): Promise<CreatedSandbox> {
-  const { cpuMillis, memoryMiB, diskGiB, at, ...row } = input;
+  const { cpuMillis, memoryMiB, diskGiB, at, queue, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
-    const size: SandboxSize = { ...computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes), diskGiB: diskGiB ?? sizes.defaults.diskGiB };
+    const compute = computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
+    const size: SandboxSize = { ...compute, diskGiB: diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
-    checkDisk(size.diskGiB, sizes.diskCeilingGiB);
     await refuseAtRunningCap(tx, row.accountId);
     const recycled = await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
-    const compute = computeOfSize(size, sizes.ephemeralMiB);
+    const held = computeOfSize(size, sizes.ephemeralMiB);
+    // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
+    // waits for room, it is written QUEUED and has asked Kubernetes for nothing.
+    const queued = queue !== undefined
+      && (queue.noRoom || await queuedAheadNoLarger(tx, row.deploymentId, 'compute', { ...held, diskGiB: size.diskGiB }));
     const created = await tx.managedSandbox.create({
-      data: { ...row, ...(at ? { createdAt: at } : {}), cpu: size.cpuMillis, memoryMiB: size.memoryMiB, diskGiB: size.diskGiB, ...compute, reservedDiskGiB: size.diskGiB },
+      data: {
+        ...row,
+        ...(at ? { createdAt: at, requestedAt: at } : {}),
+        cpu: size.cpuMillis,
+        memoryMiB: size.memoryMiB,
+        diskGiB: size.diskGiB,
+        ...held,
+        reservedDiskGiB: size.diskGiB,
+        ...(queued ? { state: 'QUEUED' as const, queuedFrom: 'RESOLVING' as const, queuedAt: at ?? new Date(), stateDeadlineAt: queue.endsAt } : {}),
+      },
     });
     await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'CREATED', at: at ?? created.createdAt, sessionId: created.createdBySessionId });
+    if (queued) {
+      await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'QUEUED', at: created.queuedAt! });
+      await sandboxQueueJoined(tx, created.deploymentId, created.queuedAt!);
+    }
     return { created, recycled };
   });
 }
@@ -318,12 +365,14 @@ export interface SandboxWake {
   ttlMinutes?: number;
   /** When the wake is asked for, as its line of history says it; absent: now. */
   at?: Date;
+  /** The no-room queue at the call (§16.1); absent, the wake is never queued here. */
+  queue?: QueueAtCall;
 }
 
 /**
  * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
- * is WAKING, running for the waking session or for none (S17). Its disk it already holds. It may come back with
- * more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
+ * is WAKING, running for the waking session or for none (S17). Its disk it already holds, at the size it was made
+ * with: a volume is never resized. It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
  * 30-day state, and the compute reserved is the new size's, before any Pod is made for it. One that asks for no new
  * size keeps the CPU and memory its row has, whatever ratio it was made at. Either way the run's CPU is held to the
  * administrators' largest as it is now.
@@ -348,15 +397,28 @@ export async function wakeSandbox(
     await refuseOverLargest(tx, size.cpuMillis);
     await refuseAtRunningCap(tx, wake.accountId);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
-    await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'WOKEN', at: wake.at ?? new Date(), sessionId: wake.runsForSessionId });
+    const at = wake.at ?? new Date();
+    // The compute gate, at the call (§16.2), as a create's.
+    const queued = wake.queue !== undefined
+      && (wake.queue.noRoom || await queuedAheadNoLarger(tx, found.deploymentId, 'compute', { ...compute, diskGiB: found.diskGiB }));
+    await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'WOKEN', at, sessionId: wake.runsForSessionId });
+    if (queued) {
+      await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'QUEUED', at });
+      await sandboxQueueJoined(tx, found.deploymentId, at);
+    }
     return tx.managedSandbox.update({
       where: { id: found.id },
       data: {
         ...compute,
         cpu: size.cpuMillis,
         memoryMiB: size.memoryMiB,
-        state: 'WAKING',
-        stateDeadlineAt: wake.stateDeadlineAt,
+        ...(queued
+          ? { state: 'QUEUED', queuedFrom: 'WAKING', queuedAt: at, stateDeadlineAt: wake.queue!.endsAt, stopsAt: null }
+          : { state: 'WAKING', queuedFrom: null, queuedAt: null, stateDeadlineAt: wake.stateDeadlineAt }),
+        // A new request: its place in the queue's order is this call's, and it has waited for nothing yet (§16.2, §16.4).
+        requestedAt: at,
+        queuedMs: 0,
+        queueEmptyRefusedAt: null,
         runsForSessionId: wake.runsForSessionId,
         ...(wake.ttlMinutes === undefined ? {} : { ttlMinutes: wake.ttlMinutes }),
         // A wake runs what the volume holds: it never seeds (§7.1), so no earlier seed's outcome stands for it.
@@ -374,28 +436,31 @@ export async function wakeSandbox(
 /**
  * Give back a sandbox's compute, in the transaction (`inSandboxAccount`'s) that marked it STOPPED, FAILED or PURGED.
  * True when it was given back now; false, with nothing changed, when it holds none or is in another state, so a
- * second release of the same compute does nothing.
+ * second release of the same compute does nothing. A release makes a queue pass due, in this transaction (§16.3):
+ * `at` is the releasing lifecycle's clock.
  */
-export async function releaseSandboxCompute(tx: Prisma.TransactionClient, sandboxId: string): Promise<boolean> {
+export async function releaseSandboxCompute(tx: Prisma.TransactionClient, sandboxId: string, at: Date = new Date()): Promise<boolean> {
   const held = await tx.managedSandbox.findFirst({
     where: { id: sandboxId, reservedPods: { gt: 0 }, state: { in: ['STOPPED', 'FAILED', 'PURGED'] } },
   });
   if (!held) return false;
   // Compare-and-set on what was read: of two releases at once, one matches the row.
   const { count } = await tx.managedSandbox.updateMany({ where: { id: sandboxId, reservedPods: held.reservedPods }, data: NO_COMPUTE });
+  if (count === 1) await sandboxQueuePassDue(tx, held.deploymentId, at);
   return count === 1;
 }
 
 /**
  * Give back a sandbox's disk, in the transaction (`inSandboxAccount`'s) that purges it, or that deletes the
  * volume of one that FAILED before it first ran. A sandbox that has run and stopped or failed keeps them. True when
- * given back now; false, with nothing changed, otherwise.
+ * given back now; false, with nothing changed, otherwise. As a release of compute does, it makes a queue pass due.
  */
-export async function releaseSandboxDisk(tx: Prisma.TransactionClient, sandboxId: string): Promise<boolean> {
+export async function releaseSandboxDisk(tx: Prisma.TransactionClient, sandboxId: string, at: Date = new Date()): Promise<boolean> {
   const held = await tx.managedSandbox.findFirst({
     where: { id: sandboxId, reservedDiskGiB: { gt: 0 }, OR: [{ state: 'PURGED' }, { state: 'FAILED', hasRun: false }] },
   });
   if (!held) return false;
   const { count } = await tx.managedSandbox.updateMany({ where: { id: sandboxId, reservedDiskGiB: held.reservedDiskGiB }, data: { reservedDiskGiB: 0 } });
+  if (count === 1) await sandboxQueuePassDue(tx, held.deploymentId, at);
   return count === 1;
 }
