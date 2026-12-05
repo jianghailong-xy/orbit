@@ -345,3 +345,45 @@ test('Intelligence: the model is unchanged by adding accounts', () => {
     assert.equal(after.account, after.provider === 'claude' ? 'A' : undefined, size);
   }
 });
+
+// ───────────────────────────── running SubAgent children (T9): a tie-break, never ahead of quota or expiry ─────────────────────────────
+
+const sonnetOn = (accounts: SubagentAccount[]) =>
+  routeSubagent(input('balance', [claude(accounts[0], accounts.slice(1))], { caller: { size: 'M' } })).account;
+
+test('load breaks a tie between accounts equal in quota and expiry, and the primary yields only to such an account', () => {
+  const same = () => weekly(30, 100 * HOUR);
+  // A is Automatic's pick. With equal B, the one with fewer children runs: A while B carries as many, B once A carries more.
+  assert.equal(sonnetOn([{ ...account('A', same(), true), load: 1 }, { ...account('B', same()), load: 1 }]), 'A');
+  assert.equal(sonnetOn([{ ...account('A', same(), true), load: 2 }, { ...account('B', same()), load: 1 }]), 'B');
+  assert.equal(sonnetOn([{ ...account('A', same(), true), load: 0 }, { ...account('B', same()), load: 3 }]), 'A');
+});
+
+test('quota beats load: the account with fewer children but more of its quota used does not take the run', () => {
+  const a = { ...account('A', weekly(30, 100 * HOUR), true), load: 5 };
+  // B carries no children but has used more of its quota: A, the primary with room, keeps the run.
+  assert.equal(sonnetOn([a, { ...account('B', weekly(60, 100 * HOUR)), load: 0 }]), 'A');
+  // Of two accounts neither primary and equal but for quota, the one with more room wins though it carries more children.
+  const d = routeSubagent(input('balance', [claude(weekly(95, 100 * HOUR, { fableUtilization: 100 }), [
+    { ...account('B', weekly(60, 100 * HOUR)), load: 0 },
+    { ...account('C', weekly(10, 100 * HOUR)), load: 4 },
+  ])], { caller: { model: FABLE } }));
+  assert.equal(d.account, 'C');
+  // Expiry beats load the same way: B resets sooner and carries more children, and still runs Fable ahead of C.
+  const e = routeSubagent(input('balance', [claude(weekly(95, 100 * HOUR, { fableUtilization: 100 }), [
+    { ...account('B', weekly(30, 10 * HOUR)), load: 9 },
+    { ...account('C', weekly(30, 100 * HOUR)), load: 0 },
+  ])], { caller: { model: FABLE } }));
+  assert.equal(e.account, 'B');
+});
+
+test('A at Fable 100% and B at 20% still routes Fable to B with children running on B', () => {
+  const a = { ...weekly(40, 72 * HOUR, { fableUtilization: 100 }), load: 0 };
+  const b = { ...account('B', weekly(10, 120 * HOUR, { fableUtilization: 20 })), load: 6 };
+  for (const mode of ['balance', 'intelligence'] as const) {
+    const named = routeSubagent(input(mode, [claude(a, [b])], { caller: { model: FABLE } }));
+    assert.deepEqual([named.model, named.account], [FABLE, 'B'], mode);
+    const tiered = routeSubagent(input(mode, [claude(a, [b])]));
+    assert.deepEqual([tiered.model, tiered.account], [FABLE, 'B'], mode);
+  }
+});
