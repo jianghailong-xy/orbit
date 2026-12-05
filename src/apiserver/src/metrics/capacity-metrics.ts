@@ -53,7 +53,9 @@ import { SANDBOX_KEPT_CAP, SANDBOX_RUNNING_CAP } from '../managed-runners/manage
  * sandbox state this build does not know is counted under `other`.
  *
  * READ ONCE PER {@link CAPACITY_GAUGES_TTL_MS} PER PROCESS, as fleet-metrics.ts reads its gauges: one read is kept and
- * every scrape inside the TTL is answered from it, and scrapes that arrive during a read wait for it. Every apiserver
+ * every scrape inside the TTL is answered from it, and scrapes that arrive during a read wait for it. The queue's
+ * figures of this moment (`orbit_sandbox_queue_length`, `_oldest_wait_seconds` and `_requested`) are the exception:
+ * every scrape reads them, from the QUEUED rows alone, so a queue shorter than the TTL is not hidden by a kept read. Every apiserver
  * reads the same rows, so a dashboard takes their `max`, never their `sum`. A read that fails is not kept: that scrape
  * says `orbit_capacity_gauges_up 0`, and the next one reads again.
  *
@@ -142,6 +144,13 @@ export interface CapacityGauges {
 }
 
 type GaugeReader = Pick<PrismaClient, '$queryRaw'>;
+
+type SandboxGauges = NonNullable<CapacityGauges['sandboxes']>;
+/** The queue's figures of this moment, read at every scrape (readSandboxQueueNow). */
+type SandboxQueueNow = Pick<SandboxGauges['queue'], 'length' | 'oldestWaitSeconds' | 'requested'>;
+/** The sandbox gauges a read keeps for CAPACITY_GAUGES_TTL_MS: all but the queue's figures of this moment. */
+type KeptSandboxGauges = Omit<SandboxGauges, 'queue'> & { queue: Omit<SandboxGauges['queue'], keyof SandboxQueueNow> };
+type KeptGauges = Omit<CapacityGauges, 'sandboxes'> & { sandboxes: KeptSandboxGauges | null };
 
 const MIB = 2 ** 20;
 const GIB = 2 ** 30;
@@ -245,6 +254,9 @@ interface SandboxRow {
   disk_gib: number;
   accounts_running: number;
   accounts_kept: number;
+}
+
+interface SandboxQueueNowRow {
   queued: Record<SandboxQueueKind, Record<SandboxQueueCause, number>> | null;
   oldest_wait_seconds: number;
   queued_cpu_millis: number;
@@ -265,7 +277,7 @@ interface SandboxQueueEndedRow {
  * no-room queue (§16.7). A queued sandbox's compute is its place, not room held in the cluster, so it is left out of
  * what is reserved and counted as what is waiting; its disk is counted, as its volume's is whenever it has one.
  */
-async function readSandboxes(db: GaugeReader): Promise<NonNullable<CapacityGauges['sandboxes']>> {
+async function readSandboxes(db: GaugeReader): Promise<KeptSandboxGauges> {
   // Running and kept are counted as admission counts them (managed-sandbox-capacity.ts: refuseAtRunningCap, createSandbox).
   const [row] = await db.$queryRaw<SandboxRow[]>(Prisma.sql`
     SELECT (SELECT jsonb_object_agg(g."state", g.n)
@@ -276,13 +288,6 @@ async function readSandboxes(db: GaugeReader): Promise<NonNullable<CapacityGauge
            COALESCE(sum(reserved_pods) FILTER (WHERE "state" <> 'QUEUED'), 0)::int AS pods,
            COALESCE(sum(reserved_attachments) FILTER (WHERE "state" <> 'QUEUED'), 0)::int AS attachments,
            COALESCE(sum(reserved_disk_gib), 0)::float8 AS disk_gib,
-           jsonb_build_object(
-             'create', jsonb_build_object(${Prisma.join(SANDBOX_QUEUE_CAUSES.map((cause) => Prisma.sql`${cause}::text, (count(*) FILTER (WHERE "state" = 'QUEUED' AND queued_from IS DISTINCT FROM 'WAKING' AND lower(COALESCE(queue_cause::text, 'QUOTA')) = ${cause}))::int`))}),
-             'wake', jsonb_build_object(${Prisma.join(SANDBOX_QUEUE_CAUSES.map((cause) => Prisma.sql`${cause}::text, (count(*) FILTER (WHERE "state" = 'QUEUED' AND queued_from = 'WAKING' AND lower(COALESCE(queue_cause::text, 'QUOTA')) = ${cause}))::int`))})
-           ) AS queued,
-           GREATEST(COALESCE(extract(epoch FROM now() - min(requested_at) FILTER (WHERE "state" = 'QUEUED')), 0), 0)::float8 AS oldest_wait_seconds,
-           COALESCE(sum(reserved_cpu) FILTER (WHERE "state" = 'QUEUED'), 0)::float8 AS queued_cpu_millis,
-           COALESCE(sum(reserved_memory_mib) FILTER (WHERE "state" = 'QUEUED'), 0)::float8 AS queued_memory_mib,
            (SELECT count(*) FROM (
               SELECT 1 FROM managed_sandbox WHERE reserved_pods > 0
                GROUP BY account_id HAVING count(*) >= ${SANDBOX_RUNNING_CAP}) a)::int AS accounts_running,
@@ -318,12 +323,6 @@ async function readSandboxes(db: GaugeReader): Promise<NonNullable<CapacityGauge
     },
     accountsAtLimit: { running: n(row?.accounts_running), kept: n(row?.accounts_kept) },
     queue: {
-      length: Object.fromEntries(SANDBOX_QUEUE_KINDS.map((kind) => [
-        kind,
-        Object.fromEntries(SANDBOX_QUEUE_CAUSES.map((cause) => [cause, n(row?.queued?.[kind]?.[cause])])),
-      ])) as Record<SandboxQueueKind, Record<SandboxQueueCause, number>>,
-      oldestWaitSeconds: n(row?.oldest_wait_seconds),
-      requested: { cpu: n(row?.queued_cpu_millis) / 1000, memory: n(row?.queued_memory_mib) * MIB },
       wait: {
         buckets: SANDBOX_QUEUE_WAIT_BUCKETS.map((_le, index) => n(ended?.buckets?.[index])),
         sumSeconds: n(ended?.wait_sum_ms) / 1000,
@@ -339,6 +338,32 @@ async function readStoreUsedBytes(db: GaugeReader): Promise<number> {
   const [row] = await db.$queryRaw<Array<{ bytes: number }>>(Prisma.sql`
     SELECT COALESCE(sum(size_bytes), 0)::float8 AS bytes FROM file_blob WHERE "storage" = 's3' AND bytes_deleted_at IS NULL`);
   return Number(row?.bytes ?? 0);
+}
+
+/**
+ * The queue as it is now (§16.7): its length by kind and cause, its oldest wait and what it asks for. Read at every
+ * scrape, never kept, so a queue that lasts less than CAPACITY_GAUGES_TTL_MS still shows in `orbit_sandbox_queue_length`.
+ * It reads only the QUEUED rows, through the index on ("state", state_deadline_at).
+ */
+async function readSandboxQueueNow(db: GaugeReader): Promise<SandboxQueueNow> {
+  const [row] = await db.$queryRaw<SandboxQueueNowRow[]>(Prisma.sql`
+    SELECT jsonb_build_object(
+             'create', jsonb_build_object(${Prisma.join(SANDBOX_QUEUE_CAUSES.map((cause) => Prisma.sql`${cause}::text, (count(*) FILTER (WHERE queued_from IS DISTINCT FROM 'WAKING' AND lower(COALESCE(queue_cause::text, 'QUOTA')) = ${cause}))::int`))}),
+             'wake', jsonb_build_object(${Prisma.join(SANDBOX_QUEUE_CAUSES.map((cause) => Prisma.sql`${cause}::text, (count(*) FILTER (WHERE queued_from = 'WAKING' AND lower(COALESCE(queue_cause::text, 'QUOTA')) = ${cause}))::int`))})
+           ) AS queued,
+           GREATEST(COALESCE(extract(epoch FROM now() - min(requested_at)), 0), 0)::float8 AS oldest_wait_seconds,
+           COALESCE(sum(reserved_cpu), 0)::float8 AS queued_cpu_millis,
+           COALESCE(sum(reserved_memory_mib), 0)::float8 AS queued_memory_mib
+      FROM managed_sandbox WHERE "state" = 'QUEUED'`);
+  const n = (value: unknown) => Number(value ?? 0);
+  return {
+    length: Object.fromEntries(SANDBOX_QUEUE_KINDS.map((kind) => [
+      kind,
+      Object.fromEntries(SANDBOX_QUEUE_CAUSES.map((cause) => [cause, n(row?.queued?.[kind]?.[cause])])),
+    ])) as Record<SandboxQueueKind, Record<SandboxQueueCause, number>>,
+    oldestWaitSeconds: n(row?.oldest_wait_seconds),
+    requested: { cpu: n(row?.queued_cpu_millis) / 1000, memory: n(row?.queued_memory_mib) * MIB },
+  };
 }
 
 /** Open accounts against the quota that applies to each (DriveQuotaService.quotaOf), from the stored Drive figure. */
@@ -361,6 +386,18 @@ async function readDriveAccounts(db: GaugeReader, defaultQuotaBytes: number | un
 
 /** Every gauge `sources` has a limit for, each in one read-only statement. */
 export async function readCapacityGauges(db: GaugeReader, sources: CapacitySources): Promise<CapacityGauges> {
+  const [kept, queueNow] = await Promise.all([readKeptGauges(db, sources), sources.sandboxes ? readSandboxQueueNow(db) : null]);
+  return withQueueNow(kept, queueNow);
+}
+
+function withQueueNow(kept: KeptGauges, queueNow: SandboxQueueNow | null): CapacityGauges {
+  const { sandboxes } = kept;
+  if (!sandboxes || !queueNow) return { ...kept, sandboxes: null };
+  return { ...kept, sandboxes: { ...sandboxes, queue: { ...sandboxes.queue, ...queueNow } } };
+}
+
+/** All but the queue's figures of this moment: what one read keeps for CAPACITY_GAUGES_TTL_MS. */
+async function readKeptGauges(db: GaugeReader, sources: CapacitySources): Promise<KeptGauges> {
   const { storeQuotaBytes } = sources;
   const [pool, sandboxes, store, drive] = await Promise.all([
     sources.pools ? readPool(db, sources.pools) : null,
@@ -373,14 +410,22 @@ export async function readCapacityGauges(db: GaugeReader, sources: CapacitySourc
 
 const log = new Logger('CapacityMetrics');
 
-let kept: { gauges: CapacityGauges; readAt: number } | null = null;
-let reading: Promise<CapacityGauges> | null = null;
+let kept: { gauges: KeptGauges; readAt: number } | null = null;
+let reading: Promise<KeptGauges> | null = null;
 
-/** The gauges as of at most CAPACITY_GAUGES_TTL_MS ago, reading them when they are older; one read at a time. */
+/**
+ * The gauges: the queue's figures of this moment read now, the rest as of at most CAPACITY_GAUGES_TTL_MS ago, read
+ * again when they are older; one such read at a time.
+ */
 export async function cachedCapacityGauges(db: GaugeReader, sources: CapacitySources, now: () => number = Date.now): Promise<CapacityGauges> {
+  const [gauges, queueNow] = await Promise.all([keptGauges(db, sources, now), sources.sandboxes ? readSandboxQueueNow(db) : null]);
+  return withQueueNow(gauges, queueNow);
+}
+
+async function keptGauges(db: GaugeReader, sources: CapacitySources, now: () => number): Promise<KeptGauges> {
   if (kept && now() - kept.readAt < CAPACITY_GAUGES_TTL_MS) return kept.gauges;
   if (!reading) {
-    reading = readCapacityGauges(db, sources).then(
+    reading = readKeptGauges(db, sources).then(
       (gauges) => {
         kept = { gauges, readAt: now() };
         reading = null;

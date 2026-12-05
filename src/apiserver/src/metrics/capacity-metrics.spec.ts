@@ -26,7 +26,8 @@ import {
 
 /**
  * The capacity gauges: each family served only where its limit exists, in the units its HELP names, from closed label
- * sets whatever the database answers, read at most once per CAPACITY_GAUGES_TTL_MS per process, and saying so when the
+ * sets whatever the database answers, read at most once per CAPACITY_GAUGES_TTL_MS per process (all but the queue's
+ * figures of this moment, which every scrape reads), and saying so when the
  * read failed. What the SQL counts is held against PostgreSQL in capacity-metrics.pg.spec.ts.
  */
 
@@ -60,8 +61,11 @@ const EVERYTHING: CapacitySources = {
 };
 const NOTHING: CapacitySources = { pools: null, sandboxes: false };
 
-/** A database that answers each of the five reads by the table it names (or fails), counting them. */
-function database(options: { fail?: boolean; delayMs?: number; sandboxRow?: unknown; endedRow?: unknown } = {}) {
+/** The read of the queue's figures of this moment, which no scrape answers from a kept read. */
+const QUEUE_NOW = 'queue now';
+
+/** A database that answers each of the six reads by the table it names (or fails), counting them. */
+function database(options: { fail?: boolean; delayMs?: number; sandboxRow?: unknown; endedRow?: unknown; queueRow?: () => unknown } = {}) {
   const db = {
     reads: [] as string[],
     statements: [] as Array<{ text: string; values: readonly unknown[] }>,
@@ -69,12 +73,15 @@ function database(options: { fail?: boolean; delayMs?: number; sandboxRow?: unkn
     $queryRaw: async (...args: unknown[]) => {
       const { text, values } = renderRawQuery(args);
       db.statements.push({ text, values });
-      const table = ['managed_runner_capacity', 'managed_sandbox_event', 'managed_sandbox', 'file_blob', 'drive_usage'].find((name) => text.includes(name));
+      const table = text.includes(`FROM managed_sandbox WHERE "state" = 'QUEUED'`)
+        ? QUEUE_NOW
+        : ['managed_runner_capacity', 'managed_sandbox_event', 'managed_sandbox', 'file_blob', 'drive_usage'].find((name) => text.includes(name));
       db.reads.push(table ?? text);
       if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
       if (db.fail) throw new Error('the database is down');
       if (table === 'managed_runner_capacity') return [POOL_ROW];
       if (table === 'managed_sandbox') return [options.sandboxRow ?? SANDBOX_ROW];
+      if (table === QUEUE_NOW) return [options.queueRow?.() ?? options.sandboxRow ?? SANDBOX_ROW];
       if (table === 'managed_sandbox_event') return [options.endedRow ?? QUEUE_ENDED_ROW];
       if (table === 'file_blob') return [STORE_ROW];
       if (table === 'drive_usage') return [DRIVE_ROW];
@@ -309,16 +316,21 @@ test('a scrape within the TTL is answered from the last read; the first after it
   const db = database();
   let now = 1_000_000;
   const clock = () => now;
+  const keptReads = () => db.reads.filter((read) => read !== QUEUE_NOW).length;
+  const queueReads = () => db.reads.filter((read) => read === QUEUE_NOW).length;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
-  assert.equal(db.reads.length, 5, 'one statement for each source, and one more for the queue\'s history lines');
+  assert.equal(keptReads(), 5, 'one statement for each source, and one more for the queue\'s history lines');
+  assert.equal(queueReads(), 1, 'and one for the queue as it is now');
   now += 15_000;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
   now += CAPACITY_GAUGES_TTL_MS - 15_001;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
-  assert.equal(db.reads.length, 5, 'every scrape inside the TTL is answered from the kept read');
+  assert.equal(keptReads(), 5, 'every scrape inside the TTL is answered from the kept read');
+  assert.equal(queueReads(), 3, 'but each reads the queue as it is now');
   now += 1;
   await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
-  assert.equal(db.reads.length, 10, 'the first scrape past the TTL reads again');
+  assert.equal(keptReads(), 10, 'the first scrape past the TTL reads again');
+  assert.equal(queueReads(), 4);
   assert.ok(CAPACITY_GAUGES_TTL_MS >= 15_000 && CAPACITY_GAUGES_TTL_MS <= 30_000, 'cached for 15 to 30 s');
 });
 
@@ -326,8 +338,31 @@ test('scrapes that arrive during a read wait for it rather than reading too', as
   resetCapacityGauges();
   const db = database({ delayMs: 30 });
   const bodies = await Promise.all([1, 2, 3, 4].map(() => renderCapacityMetrics(asReader(db), EVERYTHING)));
-  assert.equal(db.reads.length, 5);
+  assert.equal(db.reads.filter((read) => read !== QUEUE_NOW).length, 5);
   assert.equal(new Set(bodies).size, 1);
+});
+
+test('a queue shorter than the TTL shows: each scrape reads the queue as it is now, whatever read is kept', async () => {
+  resetCapacityGauges();
+  const empty = { queued: { create: { quota: 0, scheduler: 0, behind: 0 }, wake: { quota: 0, scheduler: 0, behind: 0 } }, oldest_wait_seconds: 0, queued_cpu_millis: 0, queued_memory_mib: 0 };
+  let queueRow: unknown = empty;
+  const db = database({ queueRow: () => queueRow });
+  let now = 1_000_000;
+  const clock = () => now;
+  const length = (body: string) => samplesOf(body).filter((line) => line.startsWith('orbit_sandbox_queue_length{'))
+    .reduce((sum, line) => sum + Number(line.split(' ')[1]), 0);
+  assert.equal(length(await renderCapacityMetrics(asReader(db), EVERYTHING, clock)), 0);
+  // Five seconds on, one create is queued for room; it runs ten seconds later, well inside the 30 s a read is kept.
+  now += 5_000;
+  queueRow = { ...empty, queued: { ...empty.queued, create: { quota: 0, scheduler: 1, behind: 0 } }, oldest_wait_seconds: 2, queued_cpu_millis: 500, queued_memory_mib: 2_048 };
+  const queued = await renderCapacityMetrics(asReader(db), EVERYTHING, clock);
+  assert.match(queued, /^orbit_sandbox_queue_length\{kind="create",cause="scheduler"\} 1$/m);
+  assert.match(queued, /^orbit_sandbox_queue_oldest_wait_seconds 2$/m);
+  assert.match(queued, /^orbit_sandbox_queue_requested\{resource="cpu"\} 0.5$/m);
+  now += 10_000;
+  queueRow = empty;
+  assert.equal(length(await renderCapacityMetrics(asReader(db), EVERYTHING, clock)), 0);
+  assert.equal(db.reads.filter((read) => read !== QUEUE_NOW).length, 5, 'the rest came from the one kept read');
 });
 
 test('a read that failed says up 0 and is not kept: the next scrape reads again', async () => {
