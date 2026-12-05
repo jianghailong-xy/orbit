@@ -33,7 +33,9 @@ const (
 	driveDirectHeader   = "X-Orbit-Direct"
 )
 
-// driveGrant is the door's answer for one chunk: HELD (the staging names it already), DOOR, or DIRECT with the PUT to make.
+// driveGrant is the door's answer for one chunk: HELD (the staging names it already), DOOR, or DIRECT with the PUT to
+// make. A DIRECT PUT goes to the chunk's own name in the bucket and can only create it; when the bucket answers that an
+// object is there already, the chunk is asked about again and gets a key of its own (driveGrantAgain).
 type driveGrant struct {
 	Index   int               `json:"idx"`
 	Status  string            `json:"status"`
@@ -51,6 +53,10 @@ type driveGranted struct {
 // errDriveDirectBadBody is the bucket refusing bytes that do not hash to the granted name: a bad body, not a bucket
 // that is failing, so the breaker does not count it.
 var errDriveDirectBadBody = errors.New("the bucket refused the chunk's bytes: they do not match its sha256")
+
+// errDriveDirectTaken is the bucket refusing a PUT to a chunk's own name because an object is there already (412):
+// another writer's, or bytes the store keeps. The bucket is working, so the breaker does not count it either.
+var errDriveDirectTaken = errors.New("the bucket already holds an object at the chunk's name")
 
 // driveDirect is this process's direct transfer: its own HTTP client, so a presigned request carries none of the
 // runner's headers, and the breaker. The zero value is ready.
@@ -111,6 +117,9 @@ func (d *driveDirect) http() *http.Client {
 				DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 				MaxIdleConnsPerHost: 2 * drivePutInFlight,
 				IdleConnTimeout:     90 * time.Second,
+				// A chunk is its bytes as stored. The bucket serves whatever Content-Encoding a writer sent with them,
+				// and a client that had asked for gzip would try to unpack the chunk.
+				DisableCompression: true,
 			},
 			// A presigned URL is for one host; nothing it answers is followed.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -148,8 +157,8 @@ func (d *driveDirect) do(parent context.Context, method, address string, headers
 		if progress != nil {
 			progress.add(-counted.Load())
 		}
-		// The caller giving up is not the bucket failing, and neither is a body the bucket rightly refused.
-		if parent.Err() == nil && err != errDriveDirectBadBody {
+		// The caller giving up is not the bucket failing, and neither is a PUT the bucket rightly refused.
+		if parent.Err() == nil && err != errDriveDirectBadBody && err != errDriveDirectTaken {
 			d.failed()
 		}
 	}()
@@ -179,6 +188,9 @@ func (d *driveDirect) do(parent context.Context, method, address string, headers
 		answer, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		if resp.StatusCode == http.StatusBadRequest && bytes.Contains(answer, []byte("<Code>BadDigest</Code>")) {
 			return nil, errDriveDirectBadBody
+		}
+		if method == http.MethodPut && resp.StatusCode == http.StatusPreconditionFailed {
+			return nil, errDriveDirectTaken
 		}
 		return nil, fmt.Errorf("direct %s of a chunk: the bucket answered %d", method, resp.StatusCode)
 	}
@@ -241,6 +253,48 @@ func (t *Transport) driveGrants(ctx context.Context, stagingID string, run []dri
 	return grants
 }
 
+// driveGrantAgain asks about a chunk whose PUT to its own name the bucket refused because an object is there. The door
+// answers HELD when the account holds those bytes by now, or DIRECT with a key of the new grant's own, where the chunk
+// is sent again. Anything else is DOOR.
+func (t *Transport) driveGrantAgain(ctx context.Context, stagingID string, refused driveGranted) driveGrant {
+	door := driveGrant{Index: refused.chunk.Index, Status: "DOOR"}
+	ask := map[string]interface{}{
+		"idx": refused.chunk.Index, "sha256": refused.chunk.SHA256, "size": refused.chunk.Size, "refused": refused.grant.Grant,
+	}
+	var answer struct {
+		Chunks []driveGrant `json:"chunks"`
+	}
+	err := driveWrite(ctx, t, "/stagings/"+url.PathEscape(stagingID)+"/chunk-grants", map[string]interface{}{"chunks": []interface{}{ask}}, &answer)
+	if err != nil || len(answer.Chunks) != 1 {
+		return door
+	}
+	if grant := answer.Chunks[0]; grant.Status == "HELD" || grant.Status == "DIRECT" && grant.URL != "" && grant.Grant != "" {
+		return grant
+	}
+	return door
+}
+
+// putDriveChunkDirect sends a chunk to the bucket as its DIRECT grant says, and answers the grant that holds it now:
+// DIRECT, the one whose PUT the bucket took, to be confirmed; or HELD, when the bucket had an object at the chunk's name
+// and the account turned out to hold those bytes. An error sends the chunk through the door.
+func (t *Transport) putDriveChunkDirect(ctx context.Context, stagingID string, job driveGranted, data []byte, progress *driveProgress) (driveGrant, error) {
+	_, err := t.direct.do(ctx, http.MethodPut, job.grant.URL, job.grant.Headers, data, 0, progress)
+	if err != errDriveDirectTaken {
+		return job.grant, err
+	}
+	again := t.driveGrantAgain(ctx, stagingID, job)
+	switch again.Status {
+	case "HELD":
+		if progress != nil {
+			progress.add(int64(job.chunk.Size))
+		}
+		return again, nil
+	case "DIRECT":
+		_, err = t.direct.do(ctx, http.MethodPut, again.URL, again.Headers, data, 0, progress)
+	}
+	return again, err
+}
+
 // driveConfirm tells the door these chunks' direct PUTs finished, and answers the ones it did not keep: they go
 // through the door.
 func (t *Transport) driveConfirm(ctx context.Context, stagingID string, sent []driveGranted) []driveGranted {
@@ -288,8 +342,8 @@ func (t *Transport) stageDriveChunk(ctx context.Context, stagingID string, chunk
 		}
 		return nil
 	case "DIRECT":
-		if _, err := t.direct.do(ctx, http.MethodPut, grant.URL, grant.Headers, data, 0, progress); err == nil {
-			if len(t.driveConfirm(ctx, stagingID, []driveGranted{{chunk, grant}})) == 0 {
+		if took, err := t.putDriveChunkDirect(ctx, stagingID, driveGranted{chunk, grant}, data, progress); err == nil {
+			if took.Status == "HELD" || len(t.driveConfirm(ctx, stagingID, []driveGranted{{chunk, took}})) == 0 {
 				return nil
 			}
 			progress = nil // counted once already

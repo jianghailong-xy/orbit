@@ -256,8 +256,10 @@ func putDriveFile(ctx context.Context, t *Transport, tool fileToolContext, local
 
 // sendDriveFile writes an open local file to Drive path p, which drive_put and drive_sync share: the
 // folder made first, the file created or overwritten (the previous version kept), its 8 MiB chunks hashed, the ones the
-// account does not hold staged, one commit naming them all. A non-nil progress counts the bytes as they go up, and a
-// chunk that need not be sent as sent. It answers the commit and the entry's Drive path.
+// account does not hold staged, one commit naming them all. The file is hashed a run of chunks ahead of the ones being
+// sent, by a reader of its own: its first bytes go up at once, and it is not held for the time a core takes to hash all
+// of it. A non-nil progress counts the bytes as they go up, and a chunk that need not be sent as sent. It answers the
+// commit and the entry's Drive path.
 func sendDriveFile(ctx context.Context, t *Transport, file io.ReaderAt, p string, writer driveWriter, progress *driveProgress) (driveCommitResult, string, error) {
 	handleID, err := randomUUID()
 	if err != nil {
@@ -288,37 +290,59 @@ func sendDriveFile(ctx context.Context, t *Transport, file io.ReaderAt, p string
 	if err := driveWrite(ctx, t, "/stagings", map[string]interface{}{"entryId": entry.ID}, &staging); err != nil {
 		return driveCommitResult{}, "", err
 	}
-	chunks, err := hashDriveChunks(file)
-	if err != nil {
-		return driveCommitResult{}, "", err
-	}
-	// Ask which chunks the account holds and send only the others; a server without the question is sent them all.
-	held, err := driveHeld(ctx, t, chunks)
-	if isTransportHTTPStatus(err, http.StatusNotFound) {
-		held, err = map[string]bool{}, nil
-	}
-	if err != nil {
-		return driveCommitResult{}, "", err
-	}
-	var send, skipped []driveChunk
+	hashing, stopHashing := context.WithCancel(ctx)
+	hashed := make(chan driveHashedRun, 1)
+	go hashDriveChunks(hashing, file, hashed)
+	defer func() {
+		// The file is the caller's to close: nothing reads it after this.
+		stopHashing()
+		for range hashed {
+		}
+	}()
+	chunks, skipped := []driveChunk{}, []driveChunk(nil)
 	queued := map[string]bool{}
-	for _, chunk := range chunks {
-		switch {
-		case queued[chunk.SHA256]:
-			// The same bytes again: already going up, or counted as held.
-		case held[chunk.SHA256]:
-			skipped = append(skipped, chunk)
-		default:
-			send = append(send, chunk)
+	askHeld := true
+	// The next run's chunks to send: the ones the account does not hold, each content once. A server without the held
+	// question is sent them all.
+	next := func() ([]driveChunk, error) {
+		run, more := <-hashed
+		if !more {
+			return nil, io.EOF
+		}
+		if run.err != nil {
+			return nil, run.err
+		}
+		var held map[string]bool
+		if askHeld {
+			var err error
+			if held, err = driveHeld(ctx, t, run.chunks); isTransportHTTPStatus(err, http.StatusNotFound) {
+				askHeld, err = false, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		chunks = append(chunks, run.chunks...)
+		var send []driveChunk
+		for _, chunk := range run.chunks {
+			switch {
+			case queued[chunk.SHA256]:
+				// The same bytes again: already going up, or counted as held.
+			case held[chunk.SHA256]:
+				skipped = append(skipped, chunk)
+			default:
+				send = append(send, chunk)
+				queued[chunk.SHA256] = true
+				continue
+			}
 			queued[chunk.SHA256] = true
-			continue
+			if progress != nil {
+				progress.add(int64(chunk.Size))
+			}
 		}
-		queued[chunk.SHA256] = true
-		if progress != nil {
-			progress.add(int64(chunk.Size))
-		}
+		return send, nil
 	}
-	if err := putDriveChunks(ctx, t, file, staging.ID, send, progress); err != nil {
+	if err := putDriveChunks(ctx, t, file, staging.ID, next, progress); err != nil {
 		return driveCommitResult{}, "", err
 	}
 	body := map[string]interface{}{
@@ -331,7 +355,7 @@ func sendDriveFile(ctx context.Context, t *Transport, file io.ReaderAt, p string
 	result, err := commitDriveFile(ctx, t, commitID, body)
 	if driveDoorFailure(err).Code == "DRIVE_CHUNK_NOT_HELD" && len(skipped) > 0 {
 		// Swept between the question and the commit: send what was skipped (already counted) and commit again.
-		if err := putDriveChunks(ctx, t, file, staging.ID, skipped, nil); err != nil {
+		if err := putDriveChunks(ctx, t, file, staging.ID, driveChunkRuns(skipped), nil); err != nil {
 			return driveCommitResult{}, "", err
 		}
 		result, err = commitDriveFile(ctx, t, commitID, body)
@@ -342,34 +366,73 @@ func sendDriveFile(ctx context.Context, t *Transport, file io.ReaderAt, p string
 	return result, entry.Path, nil
 }
 
-// hashDriveChunks reads a file once for its 8 MiB chunks' hashes.
-func hashDriveChunks(file io.ReaderAt) ([]driveChunk, error) {
-	chunks := []driveChunk{}
+// driveHashedRun is the next run of a file's chunks with their hashes, or why the file could not be read further.
+type driveHashedRun struct {
+	chunks []driveChunk
+	err    error
+}
+
+// hashDriveChunks reads a file once, in order, for its 8 MiB chunks' hashes, and hands them over a run at a time. It
+// closes runs when it ends: at the file's end, after a read that failed (handed over as the last run), or when ctx is
+// done.
+func hashDriveChunks(ctx context.Context, file io.ReaderAt, runs chan<- driveHashedRun) {
+	defer close(runs)
+	hand := func(run driveHashedRun) bool {
+		select {
+		case runs <- run:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
 	buf := make([]byte, driveChunkSize)
-	for {
-		n, err := file.ReadAt(buf, int64(len(chunks))*driveChunkSize)
+	var run []driveChunk
+	for index := 0; ctx.Err() == nil; index++ {
+		n, err := file.ReadAt(buf, int64(index)*driveChunkSize)
 		if err != nil && err != io.EOF {
-			return nil, err
+			hand(driveHashedRun{err: err})
+			return
 		}
 		if n > 0 {
 			digest := sha256.Sum256(buf[:n])
-			chunks = append(chunks, driveChunk{Index: len(chunks), Size: n, SHA256: hex.EncodeToString(digest[:])})
+			run = append(run, driveChunk{Index: index, Size: n, SHA256: hex.EncodeToString(digest[:])})
 		}
 		if n < len(buf) {
-			return chunks, nil
+			if len(run) > 0 {
+				hand(driveHashedRun{chunks: run})
+			}
+			return
 		}
+		if len(run) == driveGrantRun {
+			if !hand(driveHashedRun{chunks: run}) {
+				return
+			}
+			run = nil
+		}
+	}
+}
+
+// driveChunkRuns hands these chunks over a run at a time, as putDriveChunks takes them.
+func driveChunkRuns(chunks []driveChunk) func() ([]driveChunk, error) {
+	return func() ([]driveChunk, error) {
+		if len(chunks) == 0 {
+			return nil, io.EOF
+		}
+		run := chunks[:min(driveGrantRun, len(chunks))]
+		chunks = chunks[len(run):]
+		return run, nil
 	}
 }
 
 // errDriveFileChanged is a local file whose bytes are no longer the ones drive_put hashed.
 var errDriveFileChanged = errors.New("the file changed while it was being sent")
 
-// putDriveChunks stages these chunks of a hashed file, up to drivePutInFlight at a time, each sender reading into a
-// buffer of its own. A run of chunks is granted, then each goes where its grant says: nowhere when the account holds
-// it, straight to the bucket, or through the door, which also takes whatever the direct way did not deliver. Direct
-// PUTs are confirmed as they finish, apart from the senders, so a confirm does not hold a sender up. The first failure
-// stops the rest.
-func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stagingID string, chunks []driveChunk, progress *driveProgress) error {
+// putDriveChunks stages chunks of a file as next names them, a run at a time until it answers io.EOF, up to
+// drivePutInFlight at once, each sender reading into a buffer of its own. A run of chunks is granted, then each goes
+// where its grant says: nowhere when the account holds it, straight to the bucket, or through the door, which also
+// takes whatever the direct way did not deliver. Direct PUTs are confirmed as they finish, apart from the senders, so a
+// confirm does not hold a sender up. The first failure stops the rest.
+func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stagingID string, next func() ([]driveChunk, error), progress *driveProgress) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	failed := make(chan error, 1)
@@ -388,27 +451,32 @@ func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stag
 		}
 		return buf[:n], nil
 	}
-	next := make(chan driveGranted)
+	jobs := make(chan driveGranted)
 	sent := make(chan driveGranted, driveGrantRun)
 	var senders, confirmers sync.WaitGroup
-	for i := 0; i < drivePutInFlight && i < len(chunks); i++ {
+	for i := 0; i < drivePutInFlight; i++ {
 		senders.Add(1)
 		go func() {
 			defer senders.Done()
-			buf := make([]byte, driveChunkSize)
-			for job := range next {
+			var buf []byte
+			for job := range jobs {
 				if job.grant.Status == "HELD" {
 					if progress != nil {
 						progress.add(int64(job.chunk.Size))
 					}
 					continue
 				}
+				if buf == nil {
+					buf = make([]byte, driveChunkSize)
+				}
 				data, err := read(buf, job.chunk)
 				if err == nil && job.grant.Status == "DIRECT" {
-					if _, err := t.direct.do(ctx, http.MethodPut, job.grant.URL, job.grant.Headers, data, 0, progress); err == nil {
-						select {
-						case sent <- job:
-						case <-ctx.Done():
+					if took, err := t.putDriveChunkDirect(ctx, stagingID, job, data, progress); err == nil {
+						if took.Status == "DIRECT" {
+							select {
+							case sent <- driveGranted{job.chunk, took}:
+							case <-ctx.Done():
+							}
 						}
 						continue
 					}
@@ -457,17 +525,23 @@ func putDriveChunks(parent context.Context, t *Transport, file io.ReaderAt, stag
 		}()
 	}
 dispatch:
-	for start := 0; start < len(chunks); start += driveGrantRun {
-		run := chunks[start:min(start+driveGrantRun, len(chunks))]
+	for ctx.Err() == nil {
+		run, err := next()
+		if err != nil {
+			if err != io.EOF {
+				fail(err)
+			}
+			break
+		}
 		for i, grant := range t.driveGrants(ctx, stagingID, run) {
 			select {
-			case next <- driveGranted{run[i], grant}:
+			case jobs <- driveGranted{run[i], grant}:
 			case <-ctx.Done():
 				break dispatch
 			}
 		}
 	}
-	close(next)
+	close(jobs)
 	senders.Wait()
 	close(sent)
 	confirmers.Wait()

@@ -20,8 +20,11 @@ import (
 // The signature every URL the fake door grants carries: no error or log may ever show it.
 const fakeSignature = "X-Amz-Signature=5ecre7"
 
-// directDoor is a door with direct transfer and the bucket behind it: it grants a presigned PUT to incoming/<grant>,
-// keeps a confirmed chunk only when the bucket holds the granted bytes, and redirects a read that asks for it.
+// directDoor is a door with direct transfer and the bucket behind it: it grants a presigned PUT to the chunk's own
+// name, files/<sha256>, that can only create it and carries the grant as metadata, and a PUT to incoming/<grant> to a
+// chunk asked about again after the bucket refused the first. It keeps a confirmed chunk only when the bucket holds the
+// granted bytes under that grant, and redirects a read that asks for it. The bucket refuses a body that does not match
+// its signed checksum, and then a PUT to a name it holds, as RGW does.
 type directDoor struct {
 	t      *testing.T
 	door   *httptest.Server
@@ -30,15 +33,19 @@ type directDoor struct {
 	noGrants    bool   // the grant route is not there
 	noStaging   bool   // the staging is not there
 	grantStatus string // "" for DIRECT
+	again       string // what a chunk asked about again is answered, "" for DIRECT
 	resend      bool   // confirms answer RESEND
 	doorFails   int    // what the door's own chunk routes answer, or 0
 	bucketFails int    // what the bucket answers, with the request's whole URL in the body, or 0
 	bucketHangs time.Duration
 	badDigest   bool
-	blob        []byte // what reads serve
+	blob        []byte          // what reads serve
+	encoding    string          // the Content-Encoding the bucket serves a chunk with, as a writer may have set
+	taken       map[string]bool // the names the bucket holds an object at
 
 	mu         sync.Mutex
 	grantCalls int
+	askedAgain int      // the grants asked naming the one the bucket refused
 	confirms   []string // the grant each confirm named
 	doorPuts   int
 	doorReads  int
@@ -47,7 +54,7 @@ type directDoor struct {
 }
 
 func newDirectDoor(t *testing.T) *directDoor {
-	d := &directDoor{t: t, bucketPuts: map[string][]byte{}}
+	d := &directDoor{t: t, bucketPuts: map[string][]byte{}, taken: map[string]bool{}}
 	d.bucket = httptest.NewServer(http.HandlerFunc(d.serveBucket))
 	d.door = httptest.NewServer(http.HandlerFunc(d.serveDoor))
 	t.Cleanup(d.bucket.Close)
@@ -65,6 +72,9 @@ func (d *directDoor) serveBucket(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get(name) != "" {
 			d.t.Errorf("the bucket was sent the mount's %s header", name)
 		}
+	}
+	if asked := r.Header.Get("Accept-Encoding"); asked != "" {
+		d.t.Errorf("the bucket was asked for an encoding of a chunk: %s", asked)
 	}
 	body, _ := io.ReadAll(r.Body)
 	if d.bucketHangs > 0 {
@@ -89,9 +99,25 @@ func (d *directDoor) serveBucket(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, "<?xml version=\"1.0\"?><Error><Code>BadDigest</Code></Error>")
 			return
 		}
-		d.bucketPuts[strings.TrimPrefix(r.URL.Path, "/bucket/incoming/")] = body
+		grant := strings.TrimPrefix(r.URL.Path, "/bucket/incoming/")
+		if name, own := strings.CutPrefix(r.URL.Path, "/bucket/files/"); own {
+			grant = r.Header.Get("x-amz-meta-orbit-grant")
+			if grant == "" || r.Header.Get("If-None-Match") != "*" {
+				d.t.Errorf("a PUT to a chunk's own name without the condition and the grant its URL signed")
+			}
+			if d.taken[name] {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				fmt.Fprint(w, "<?xml version=\"1.0\"?><Error><Code>PreconditionFailed</Code></Error>")
+				return
+			}
+			d.taken[name] = true
+		}
+		d.bucketPuts[grant] = body
 	case http.MethodGet:
 		d.bucketGets++
+		if d.encoding != "" {
+			w.Header().Set("Content-Encoding", d.encoding)
+		}
 		_, _ = w.Write(d.blob)
 	}
 }
@@ -106,10 +132,11 @@ func (d *directDoor) serveDoor(w http.ResponseWriter, r *http.Request) {
 	reply := func(v interface{}) { _ = json.NewEncoder(w).Encode(v) }
 	var body struct {
 		Chunks []struct {
-			Idx    int    `json:"idx"`
-			SHA256 string `json:"sha256"`
-			Size   int    `json:"size"`
-			Grant  string `json:"grant"`
+			Idx     int    `json:"idx"`
+			SHA256  string `json:"sha256"`
+			Size    int    `json:"size"`
+			Grant   string `json:"grant"`
+			Refused string `json:"refused"`
 		} `json:"chunks"`
 	}
 	if r.Method == http.MethodPost {
@@ -133,16 +160,27 @@ func (d *directDoor) serveDoor(w http.ResponseWriter, r *http.Request) {
 		if c.Size < DirectMinBytes {
 			d.t.Errorf("a chunk of %d bytes was asked a grant", c.Size)
 		}
-		if d.grantStatus != "" {
-			reply(map[string]interface{}{"chunks": []interface{}{map[string]interface{}{"idx": c.Idx, "status": d.grantStatus}}})
+		raw, _ := hex.DecodeString(c.SHA256)
+		headers := map[string]string{"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(raw), "x-amz-sdk-checksum-algorithm": "SHA256"}
+		status, grant, key := d.grantStatus, fmt.Sprintf("grant-%d", c.Idx), "files/"+c.SHA256
+		if c.Refused != "" {
+			// Asked again: the grant the bucket refused is named, and the chunk gets a key of its own.
+			if c.Refused != grant {
+				d.t.Errorf("chunk %d was asked about again naming grant %q, want %q", c.Idx, c.Refused, grant)
+			}
+			d.askedAgain++
+			status, grant = d.again, fmt.Sprintf("again-%d", c.Idx)
+			key = "incoming/" + grant
+		} else {
+			headers["if-none-match"], headers["x-amz-meta-orbit-grant"] = "*", grant
+		}
+		if status != "" {
+			reply(map[string]interface{}{"chunks": []interface{}{map[string]interface{}{"idx": c.Idx, "status": status}}})
 			return
 		}
-		raw, _ := hex.DecodeString(c.SHA256)
-		grant := fmt.Sprintf("grant-%d", c.Idx)
 		reply(map[string]interface{}{"chunks": []interface{}{map[string]interface{}{
-			"idx": c.Idx, "status": "DIRECT", "grant": grant,
-			"url":     d.bucket.URL + "/bucket/incoming/" + grant + "?X-Amz-Algorithm=AWS4-HMAC-SHA256&" + fakeSignature,
-			"headers": map[string]string{"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(raw), "x-amz-sdk-checksum-algorithm": "SHA256"},
+			"idx": c.Idx, "status": "DIRECT", "grant": grant, "headers": headers,
+			"url": d.bucket.URL + "/bucket/" + key + "?X-Amz-Algorithm=AWS4-HMAC-SHA256&" + fakeSignature,
 		}}})
 	case r.Method == http.MethodPost && route == "/stagings/s1/chunk-confirms":
 		c := body.Chunks[0]
@@ -216,6 +254,48 @@ func TestAHeldChunkIsNotSent(t *testing.T) {
 	}
 	if len(d.bucketPuts) != 0 || d.doorPuts != 0 || len(d.confirms) != 0 {
 		t.Fatalf("a held chunk was sent: %d to the bucket, %d through the door, %d confirms", len(d.bucketPuts), d.doorPuts, len(d.confirms))
+	}
+}
+
+// The bucket holds an object at the chunk's name already (another writer's, or bytes the store keeps): the PUT is
+// refused with 412, and the chunk is asked about once more, naming the refused grant.
+func TestAChunkWhoseNameTheBucketHoldsIsAskedAboutAgain(t *testing.T) {
+	data := bigChunk('a')
+	for name, again := range map[string]string{"a key of its own": "", "held by now": "HELD", "the door": "DOOR"} {
+		t.Run(name, func(t *testing.T) {
+			d := newDirectDoor(t)
+			d.taken[hexOf(data)], d.again = true, again
+			c := d.client(Config{})
+			// More chunks than failures open the breaker: a bucket that refuses a name it holds is working.
+			sent := 2 * directFailures
+			if name == "the door" {
+				sent = 1 // a door that answers DOOR has direct off, and is not asked for a while
+			}
+			for i := 0; i < sent; i++ {
+				if err := c.PutChunk(context.Background(), "s1", i, hexOf(data), data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantConfirms, wantDoor := 0, 0
+			switch name {
+			case "a key of its own":
+				wantConfirms = sent
+				for i := 0; i < sent && i < len(d.confirms); i++ {
+					if grant := fmt.Sprintf("again-%d", i); !bytes.Equal(d.bucketPuts[grant], data) || d.confirms[i] != grant {
+						t.Errorf("chunk %d: the bucket holds %d bytes under %s, and the confirm named %q", i, len(d.bucketPuts[grant]), grant, d.confirms[i])
+					}
+				}
+			case "the door":
+				wantDoor = 1
+			}
+			if d.askedAgain != sent || len(d.confirms) != wantConfirms || d.doorPuts != wantDoor {
+				t.Fatalf("asked again %d times (want %d), %d confirms (want %d), %d door PUTs (want %d)",
+					d.askedAgain, sent, len(d.confirms), wantConfirms, d.doorPuts, wantDoor)
+			}
+			if len(c.direct.failures) != 0 || (name != "the door" && !c.direct.usable()) {
+				t.Fatalf("a 412 counted toward the breaker: %d failures", len(c.direct.failures))
+			}
+		})
 	}
 }
 
@@ -360,6 +440,12 @@ func TestAReadComesFromTheBucketAndFromTheDoorWhenThatFails(t *testing.T) {
 	if got := read(); got != string(d.blob) || d.bucketGets != 1 || d.doorReads != 0 {
 		t.Fatalf("read %q with %d bucket reads and %d door reads", got, d.bucketGets, d.doorReads)
 	}
+	// A chunk is its bytes as stored, whatever encoding its writer told the bucket they are in.
+	d.encoding = "gzip"
+	if got := read(); got != string(d.blob) || d.bucketGets != 2 || d.doorReads != 0 {
+		t.Fatalf("read %q with %d bucket reads and %d door reads of a chunk served as gzip", got, d.bucketGets, d.doorReads)
+	}
+	d.encoding = ""
 	// The bucket refusing: the door's bytes, and one failure for the breaker, none for the door's health.
 	d.bucketFails = http.StatusForbidden
 	if got := read(); got != string(d.blob) || d.doorReads != 1 {

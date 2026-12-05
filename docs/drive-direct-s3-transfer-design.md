@@ -1,8 +1,10 @@
 # Drive: chunk bytes straight between runners and S3
 
 Status: proposal, 2026-12-04, revised the same day after a review by Fable 5.2 (§10), and again with the apiserver half
-(step 3), which follows the RGW spike of step 2 where it corrected §3.1 and §4.1. Builds the "presigned chunk
-transfer" that [drive-technical-design.md](drive-technical-design.md) §5.5 and §12 decision 6 left out of v1.
+(step 3), which follows the RGW spike of step 2 where it corrected §3.1 and §4.1. Revised on 2026-12-05 with step 4b:
+a new chunk is PUT straight to its own name and the confirm copies nothing (§3.1, §4, §9 decisions 8 and 9), as the
+RGW spike of that step found it safe. Builds the "presigned chunk transfer" that
+[drive-technical-design.md](drive-technical-design.md) §5.5 and §12 decision 6 left out of v1.
 
 ## 1. Why
 
@@ -61,24 +63,45 @@ commits, change groups and undo. It stops carrying the bytes.
 
 ## 3. Design
 
-### 3.1 Writing: grant, PUT to a key of its own, confirm
+### 3.1 Writing: grant, PUT to the chunk's own name, confirm
 
 ```
 writer ──POST /runner/drive/stagings/:id/chunk-grants  {chunks: [{idx, sha256, size}, …]}──▶ apiserver
         ◀── {chunks: [{idx, status: HELD | DOOR | DIRECT, and for DIRECT grant, url, headers, expiresAt}, …]}
-writer ──PUT url → incoming/<grantId> (≤ 8 MiB, with `headers`)──▶ RGW     (DIRECT only)
+writer ──PUT url → files/<xx>/<sha256> (≤ 8 MiB, with `headers`; creates the object or is refused)──▶ RGW
 writer ──POST /runner/drive/stagings/:id/chunk-confirms {chunks: [{idx, sha256, size, grant}, …]}──▶ apiserver
         ◀── {chunks: [{idx, status: KEPT | RESEND}, …]}
 writer ──POST /runner/drive/commit (unchanged)──▶ apiserver
+
+only when RGW answered the PUT 412, because an object is at the name already:
+writer ──POST …/chunk-grants {chunks: [{idx, sha256, size, refused: <the grant RGW refused>}]}──▶ apiserver
+        ◀── HELD, or DIRECT with a url for incoming/<grantId>: PUT there, then confirm with that grant
 ```
 
-**Why every grant gets a key of its own.** Objects under `files/` are named by their sha256 and shared by every
-account with the same bytes. Reading a chunk is allowed to any account whose versions or stagings name it
-(`namesChunk`, `drive.service.ts:618-623`: "content addressing is not authorisation"). So a staging chunk row must
-only ever be written for an account that showed it had the bytes. If the writer PUT straight to `files/<sha>` and
-the confirm only checked that the object exists, account B could take a grant for a sha256 of A's, send nothing,
-confirm, and read A's bytes. The KEPT or RESEND answer would also tell anyone whether a given chunk exists in the
-deployment. A key per grant, `incoming/<grantId>`, exists only if this grant's holder sent bytes RGW accepted.
+**Where the PUT goes.** Since step 4b (the owner's choice of 2026-12-04, §9 decision 8) a chunk the account does
+not hold is PUT straight to its content's name, `files/<xx>/<sha256>`, and the confirm copies nothing. Until then
+every grant had a key of its own, `incoming/<grantId>`, which the confirm copied to the name inside RGW; that copy
+cost the direct path a third of its throughput (step 4's walk). The key of its own remains for one case, a chunk
+whose name is already taken.
+
+**What must stay true.** Objects under `files/` are named by their sha256 and shared by every account with the same
+bytes. Reading a chunk is allowed to any account whose versions or stagings name it (`namesChunk`,
+`drive.service.ts:618-623`: "content addressing is not authorisation"). So a staging chunk row must only ever be
+written for an account that showed it had the bytes. A confirm that only checked that `files/<sha>` exists would
+let account B take a grant for a sha256 of A's, send nothing, confirm, and read A's bytes; and its KEPT or RESEND
+would tell anyone whether a given chunk exists in the deployment. Two signed headers close this on the direct path
+(the spike of step 4b held RGW 20.2.5 to each, 73 checks):
+
+- **`If-None-Match: *`.** The PUT can only create the object. When one is at the name, whoever wrote it, RGW
+  answers `412 PreconditionFailed` and leaves it as it is: bytes, checksum and metadata. Of several such PUTs to one
+  name at once exactly one is answered 200, the one that finishes first.
+- **`x-amz-meta-orbit-grant: <grantId>`.** The object the PUT creates carries the grant, and a HEAD returns it. The
+  header is signed, so it cannot be left out, changed or doubled (`403`). RGW hashed the body against the signed
+  checksum before it kept anything (§4.1). So an object at a chunk's name that carries grant G was written through
+  G's URL with bytes that hash to the name, and by nothing else.
+
+The confirm keeps a chunk for a grant only when the object carries **that grant**. B's grant never appears on an
+object unless B sent the bytes.
 
 **The grant** (one request, at most 64 chunks):
 
@@ -91,48 +114,102 @@ deployment. A key per grant, `incoming/<grantId>`, exists only if this grant's h
    other accounts.
 3. **DOOR**: direct is off or tripped (§4.1), the store is local, or the size is under the direct threshold
    (§3.3). The writer uses today's `PUT …/chunks/:idx`.
-4. **DIRECT**: otherwise. The server signs a PUT URL for `incoming/<grantId>`, valid for 5 minutes. `grantId`, answered as `grant`, is
-   a random 128-bit id followed by an HMAC over it and (owner, staging, idx, sha256, size), so it cannot be forged or
-   reused for another chunk. The HMAC key is derived from `JWT_SECRET`, so every apiserver of a deployment checks the
-   grants of the others, and nothing is stored per grant. The confirm sends the chunk's `sha256` and `size` again
-   beside the `grant`; the HMAC is what holds them to the grant.
+4. **DIRECT**: otherwise, a PUT URL for `files/<xx>/<sha256>`, valid for 5 minutes. `grantId`, answered as `grant`,
+   is a random 128-bit id followed by an HMAC over it and (kind, owner, staging, idx, sha256, size), so it cannot be
+   forged or reused for another chunk; `kind` says whether the grant is to the chunk's name or to a key of its own,
+   so one cannot be passed off as the other. The HMAC key is derived from `JWT_SECRET`, so every apiserver of a
+   deployment checks the grants of the others. The confirm sends the chunk's `sha256` and `size` again beside the
+   `grant`; the HMAC is what holds them to the grant.
+   The server writes one **`drive_direct_grant` row** per such grant (its random id, the owner, sha256, size and
+   when the URL closes) before it answers. A PUT that is never confirmed leaves an object at a content's name that
+   no `file_blob` row names; this row is the only thing that finds it again (§4.3).
+5. **Asked again** (`refused` names a grant of step 4 for this same chunk, checked by its HMAC): HELD if the
+   account holds the bytes by now, DOOR if direct is off, otherwise DIRECT with a PUT URL for `incoming/<grantId>`,
+   a key of the new grant's own, which signs neither the condition nor metadata. No row is written for it.
+
+**The grant never looks at what the deployment keeps.** Step 4 answers the chunk's own name whether or not an
+object is there, and whether or not another account holds the content: the answer for a sha256 somebody keeps is
+the answer for one nobody keeps, so a grant tells an account nothing of another's files. (The first plan for step
+4b gave `incoming/` straight away when a `file_blob` row had the bytes. The path in the URL would then have said,
+to anyone naming a sha256, whether the deployment keeps it: the leak that led to `incoming/` in the first place.
+Dropped on 2026-12-04, §9 decision 9.) Step 5 does not look either: it takes the writer's word that its PUT was
+refused, and gives a key from which nothing can be claimed without the bytes.
 
 Quota: one `quota.assertRoom` for the sum of the batch's DIRECT and DOOR bytes, not one call per chunk against
-the same cached figure. The grant also updates the staging's `touchedAt`, as `putChunk` does
-(`drive-chunks.service.ts:144`), so a long batch doesn't look idle to the sleep hold (technical design §8.1).
-**The grant stamps nothing on `file_blob`**: a caller who names a sha256 without sending its bytes must not be
-able to hold released bytes from deletion (§4.3).
+the same cached figure, **plus what the account's open grants may still write**: the sizes of its
+`drive_direct_grant` rows whose URL has not closed (§4.3). The grant also updates the staging's `touchedAt`, as
+`putChunk` does (`drive-chunks.service.ts:144`), so a long batch doesn't look idle to the sleep hold (technical
+design §8.1). **The grant stamps nothing on `file_blob`**: a caller who names a sha256 without sending its bytes
+must not be able to hold released bytes from deletion (§4.3).
 
 **The PUT.** The signed headers are `host`, `content-length` (the exact size), `x-amz-checksum-sha256` (the
-sha256 in base64) and `x-amz-sdk-checksum-algorithm: SHA256`, with `UNSIGNED-PAYLOAD` as the payload line (§4.1).
-The grant's `headers` are the two `x-amz-*` ones, which the writer sends as given; `content-length` is the body's.
-RGW refuses a body of another length (`403 SignatureDoesNotMatch`) or hash (`400 BadDigest`), and a refused PUT
-stores nothing. `BadDigest` means a bad body, not RGW down, so the writer's breaker (§3.4) does not count it.
+sha256 in base64), `x-amz-sdk-checksum-algorithm: SHA256` and, to a chunk's name, `if-none-match: *` and
+`x-amz-meta-orbit-grant`, with `UNSIGNED-PAYLOAD` as the payload line (§4.1). The grant's `headers` are all but
+`host` and `content-length`, which the writer sends as given; `content-length` is the body's. RGW refuses a body of
+another length (`403 SignatureDoesNotMatch`) or hash (`400 BadDigest`), and a refused PUT stores nothing.
+`BadDigest` means a bad body, and `412` a name that is taken, not RGW down, so the writer's breaker (§3.4) counts
+neither.
+
+**When RGW answers 412.** An object is at the name: another writer's, another PUT of this writer's own, bytes the
+chunk door stored, or bytes a row has kept for days. RGW says so only once it has the whole body and has found it
+to match the checksum: the same PUT with other bytes answers `400 BadDigest` whether or not the key exists, and
+`Expect: 100-continue` gets no early answer (§4.1; the probe holds the store to this). So a writer without the
+bytes learns nothing from the bucket either. The writer asks about the chunk once more (step 5) and is HELD, or
+sends it again to `incoming/<grantId>` and confirms that grant. **A chunk another account already keeps is so
+uploaded twice** by an account that does not hold it yet: once refused, once to the key of its own. That is the
+price of answering every account alike; a file whose chunks nobody else keeps, the common case and the one the
+throughput bar measures, is uploaded once and copied never. Chunks of one file that repeat are sent once by
+`drive_put` (it sends distinct contents only); a writer that has one content in two PUTs at the same moment pays the
+second upload for the one that loses.
 
 **The confirm** (one request, at most 8 chunks; the writer confirms as its PUTs finish, not once per 64). First
-every chunk's grant is checked: its HMAC against (owner, staging, idx, sha256, size). One that does not match
+every chunk's grant is checked: its HMAC against (kind, owner, staging, idx, sha256, size). One that does not match
 refuses the request, `400 DRIVE_CHUNK_GRANT_INVALID`. Then for each chunk:
 
 1. If the staging already has this chunk row (same idx, sha256 and size), answer KEPT: this is a repeated confirm.
 2. If direct is off or its probe has not passed on this apiserver (§4.1), answer RESEND.
 3. Check quota again (`assertRoom`); a chunk that no longer fits refuses the request, `507 DRIVE_STORAGE_FULL`, as
    the door does.
-4. HEAD `incoming/<grantId>` with `x-amz-checksum-mode: ENABLED`. Absent answers RESEND. A size other than the
-   grant's, or an `x-amz-checksum-sha256` that is missing or is not the name, answers RESEND and deletes the
-   object. A missing checksum is never read as "the store does not return one": it is what a store that checked
-   nothing answers (§4.1).
-5. Only now, with bytes the bucket vouches for, the same steps as `store()` and in its order, in one function both
-   use (`FilesService.keep`): stamp `file_blob.last_referenced_at` if the row exists; if `files/<xx>/<sha>` already
-   holds the bytes, keep it; otherwise CopyObject `incoming/<grantId>` → `files/<xx>/<sha>` with
-   `x-amz-copy-source-if-match: <the ETag the HEAD returned>`, a copy inside RGW that moves no bytes through the
-   apiserver; then upsert the `file_blob` (`storage: 's3'`, clearing `releasedAt`, `bytesDeletedAt` and
-   `offHostPruneAt`).
+4. **A grant to the chunk's name.** HEAD `files/<xx>/<sha256>` with `x-amz-checksum-mode: ENABLED`. Keep the chunk
+   only when the object is there with the grant's size, an `x-amz-checksum-sha256` equal to the name, and
+   `x-amz-meta-orbit-grant` equal to **this grant**. Anything else answers RESEND: nothing there (the PUT was
+   refused, or never sent), another writer's object, the door's object, which carries no grant and no checksum.
+   **Nothing is deleted**: what is at a content's name may be what a row names. A missing checksum is never read as
+   "the store does not return one": it is what a store that checked nothing answers (§4.1).
+   Then the steps of `store()` in its order, in the one function they share (`FilesService.keep`, here through
+   `storeAtName`): stamp `file_blob.last_referenced_at` if the row exists; the bytes, which are there already, so
+   this is a second HEAD that must show what the first showed (see the races below); then upsert the `file_blob`
+   (`storage: 's3'`, clearing `releasedAt`, `bytesDeletedAt` and `offHostPruneAt`). No CopyObject, no DELETE.
+5. **A grant to a key of its own.** HEAD `incoming/<grantId>` the same way. Absent answers RESEND. A size other
+   than the grant's, or a checksum that is missing or is not the name, answers RESEND and deletes that object.
+   Then `keep` again: stamp; if `files/<xx>/<sha>` already holds the bytes, keep it; otherwise CopyObject
+   `incoming/<grantId>` → `files/<xx>/<sha>` with `x-amz-copy-source-if-match: <the ETag the HEAD returned>`, a
+   copy inside RGW; then the upsert. After step 6, delete `incoming/<grantId>`; a failed delete is left to the
+   lifecycle rule (§4.3).
 6. The staging chunk row and `touchedAt`, then flag usage and call `quota.noteAdded`. This is the tail `putChunk`
-   runs after `store()`, in one function that both paths call (`DriveChunksService.holdChunk`).
-7. Delete `incoming/<grantId>`. A failed delete is left to the lifecycle rule (§4.3).
+   runs after `store()`, in one function that both paths call (`DriveChunksService.holdChunk`). Then, for a grant
+   to the chunk's name, its `drive_direct_grant` row is deleted: the staging row and the `file_blob` row point at
+   the bytes and count them from here on.
 
-Confirm is idempotent: a confirm repeated after step 7 finds the staging chunk row of step 1 and answers KEPT. Two
-confirms of one grant at once both answer KEPT: the one that finds the object already gone looks for the row again.
+Confirm is idempotent: a repeated confirm finds the staging chunk row of step 1 and answers KEPT, and two confirms
+of one grant at once both answer KEPT.
+
+**The races, one by one.** B is an account without the bytes, A one that has them; G_A and G_B are their grants.
+
+| What happens | What B's confirm finds | Answer |
+| --- | --- | --- |
+| B takes G_B for a chunk A keeps, sends nothing, confirms | A's object: it carries G_A, or no grant if the door wrote it | RESEND |
+| **B takes G_B before A writes; A PUTs; B confirms, before or after A's confirm** | the object A's PUT created, of B's sha256 and size, with RGW's checksum: it carries G_A | RESEND |
+| B confirms before anything is at the name | nothing | RESEND |
+| B says its PUT was refused and gets `incoming/<G_B′>`, sends nothing, confirms | nothing at that key | RESEND |
+| B sends its PUT with a copy source, a metadata directive or another `x-amz-*` header it did not sign, to turn it into a copy of A's object or rewrite A's object's grant | RGW refuses the request, `403` (spike checks 3 and 15; the probe tries one, §4.1) | nothing to confirm |
+| B sends other bytes of the right length to the name | RGW: `400 BadDigest`, whether or not the key exists | nothing to confirm |
+| A and another writer who has the bytes PUT at once | one `200`, one `412`; the object carries the winner's grant | the winner KEPT; the other asks again |
+| A PUTs, then the chunk door stores the same bytes (its PUT is not conditional), then A confirms | the door's object: same bytes, no grant | RESEND; A sends the chunk through the door, which finds it kept |
+| A's grant, PUT and confirm, while the retention sweep deletes the bytes of an old row for the same sha256 | A's PUT created the name, so the old bytes were deleted before it. `keep` stamps the row, which waits for the sweep's transaction (§4.3), and looks again | KEPT when A's object is there at the second HEAD; RESEND when it is not (the sweep's delete ran again), and A's next grant creates the name again |
+
+In each row B ends with no staging chunk row, so B's commit of the chunk is refused (`DRIVE_CHUNK_NOT_HELD`) and
+B's reads of it answer 404. The spec (`drive-direct.pg.spec.ts` (4), (5), (10)) and the walk on RGW run them.
 
 **Why a separate confirm**, and not "the commit checks the objects": the commit is one transaction, and a 5 GiB
 file is 640 chunks. S3 calls inside it would hold the transaction for seconds. The staging chunk row stays the one
@@ -168,7 +245,15 @@ steady stream of large chunks costs about one extra apiserver request per chunk.
 
 - **`drive_put` and `drive_sync`** (`src/runner-go/drive_tools.go`, `drive_sync.go`): hash a run of chunks, grant
   them, PUT the DIRECT ones with up to 4 in flight, send the DOOR ones through the door, confirm as PUTs finish,
-  commit. Progress (`driveProgress`) counts the bytes PUT to RGW the same way it counts the door's bytes.
+  commit. Progress (`driveProgress`) counts the bytes PUT to RGW the same way it counts the door's bytes, and
+  takes back those of a PUT that was refused.
+- **A 412** (§3.1): the sender that got it asks about that one chunk again, naming the refused grant, and takes
+  HELD or sends the chunk to the URL of the second grant, which is the one it then confirms. Anything else sends
+  the chunk through the door. A 412 is the bucket working, so the breaker does not count it.
+- **A chunk is its bytes as stored.** RGW stores and serves headers outside `x-amz-*` that a writer adds to its PUT
+  (§4.2), `Content-Encoding` among them, and Go's HTTP client would unpack a body served as gzip that it had asked
+  for. The direct clients ask for no encoding (`DisableCompression`), and every chunk read is checked against its
+  sha256 as before.
 - **The mount daemon** (`src/drive-mount/drivefs/wfile.go`, `door/door.go`): it hashes a chunk only once it holds
   one of the 8 upload slots (`wfile.go:794-796`), so it asks for grants one chunk at a time, combined with the
   confirm of the chunk before. The spool, the slots and the bounded memory stay as they are; a slot is held until
@@ -223,33 +308,82 @@ checksum header alone):
   an algorithm header names it. Both headers are signed, so a writer cannot leave the algorithm header out.
 - A HEAD with `x-amz-checksum-mode: ENABLED` returns the checksum RGW computed, and only for an object whose PUT RGW
   checked. So the confirm compares it with the name and answers RESEND when it is **missing** or different (§3.1,
-  step 4). That makes the confirm a second check on every chunk, independent of the probe.
+  steps 4 and 5). That makes the confirm a second check on every chunk, independent of the probe.
 - Signing `x-amz-content-sha256: <hex>` as the payload hash is enforced too (`400 XAmzContentSHA256Mismatch`), but
   keeps no checksum for a HEAD to show, so it is not used. The server-hash fallback this section first described
   (confirm GETs the object, hashes it, copies with `if-match`) is not needed; the `if-match` is kept on the copy.
 
-**Proved at runtime, not once.** The dependence on the algorithm header is RGW's own behaviour, found by test, and a
-spike on one RGW version doesn't cover a later upgrade, or a self-hosted MinIO or R2 that ignores the header. So the
-apiserver probes the direct endpoint itself, at start and every hour, through presigned URLs as a writer has them. It
-PUTs a known body with one byte changed and expects a refusal. It then PUTs that body under a checksum other than
-the signed one, and with no checksum headers, and expects both refused, and expects nothing kept. Then it PUTs the
-right body, expects it accepted, expects HEAD to return the checksum of that body, reads it back through a
-presigned GET, and deletes it. While this apiserver's latest probe has not passed, every grant answers DOOR, every
-confirm of a chunk not kept yet answers RESEND, and reads stream. The probe's result is a log line and the metric
-`orbit_drive_direct_probe_passed` (with `…_timestamp_seconds` and `…_failures_total`).
+**The write to a chunk's own name, as the spike of step 4b found it on RGW 20.2.5** (73 checks in three passes, in
+the test bucket; the report is kept with the task):
+
+- A presigned PUT can sign `if-none-match: *` and `x-amz-meta-orbit-grant`. To a key that exists it answers
+  `412 PreconditionFailed` and the object keeps its ETag, Last-Modified, length, checksum, metadata and bytes. A
+  HEAD returns the metadata (with or without checksum mode), and so does a presigned GET. Leaving either header out,
+  or changing or doubling the metadata, breaks the signature (`403`).
+- Two PUTs to one key at once, and eight: one `200`, the rest `412`. The one that **finishes** first wins, whichever
+  started first, and HEAD shows its grant.
+- **RGW hashes the body before it looks at the condition.** A body that does not match the signed checksum answers
+  `400 BadDigest` whether or not the key exists; `412` comes only after the whole matching body, also under
+  `Expect: 100-continue`. So only a writer that has a chunk's bytes can learn from the bucket that its name is
+  taken. This order is the store's own. VersityGW 1.10, which the specs run against, answers `412` first, without
+  reading the body.
+- An `x-amz-*` header outside the signature is refused, `403 AccessDenied`: a copy source (onto a new key, or onto
+  the object itself with a metadata directive), more metadata, an ACL, customer-key encryption, a storage class,
+  tags, a second checksum. Headers outside `x-amz-*` are not protected (§4.2).
+- The chunk door's own PUT is not conditional. Over an object a direct PUT wrote it leaves the same bytes with no
+  grant and no checksum, and that grant's confirm answers RESEND (§3.1).
+
+**Proved at runtime, not once.** All of the above is RGW's own behaviour, found by test, and a spike on one RGW
+version doesn't cover a later upgrade, or a self-hosted MinIO or R2 that ignores a header. So the apiserver probes
+the direct endpoint itself, at start and every hour, through presigned URLs as a writer has them, signed as a grant
+to a chunk's name is (to a key of the probe's own under `incoming/`):
+
+1. It PUTs a known body with one byte changed and expects a refusal. It then PUTs that body under a checksum other
+   than the signed one, and with no signed headers at all, and expects both refused, and nothing kept.
+2. It PUTs the right body and expects it accepted; expects HEAD to return the checksum of that body **and the
+   metadata the PUT signed**; reads it back through a presigned GET.
+3. With the key there, through a second URL signed with another grant: the changed body must be answered exactly
+   as in step 1, by status and error code (a store that says `412` here would tell a writer without the bytes that
+   a content is kept); the right body must be refused; and a HEAD must show the object as it was, the first
+   grant's.
+4. A PUT that carries a copy source its URL did not sign must copy nothing.
+5. It deletes what it wrote.
+
+While this apiserver's latest probe has not passed, every grant answers DOOR, every confirm of a chunk not kept yet
+answers RESEND, and reads stream. The probe's result is a log line and the metric
+`orbit_drive_direct_probe_passed` (with `…_timestamp_seconds` and `…_failures_total`). Ceph RGW 20.2 passes.
+**VersityGW 1.10 does not**, for the order in step 3, so a deployment on it keeps the door; no second mode sends
+everything through `incoming/` for such a store.
 
 After this change, the only server-side hash of stored bytes is the weekly `files verify`.
 
 ### 4.2 What a URL lets its holder do
 
-- A PUT URL: write `incoming/<grantId>`, with exactly the signed length and hash, for 5 minutes. Nothing becomes
-  part of the drive until a confirm, which checks the grant's HMAC.
+- A PUT URL to a chunk's name: **create** `files/<xx>/<sha256>` with exactly the signed length and hash, carrying
+  the grant, for 5 minutes. It replaces nothing, so it cannot touch bytes another account reads. A PUT URL to
+  `incoming/<grantId>`: write that key, with the signed length and hash. Either way nothing becomes part of the
+  drive until a confirm, which checks the grant's HMAC and what the bucket says of the object.
 - A GET URL: read one chunk this account may already read, for 5 minutes.
+- **What a writer with the bytes learns.** RGW's `412` tells a writer that sent a chunk's right bytes that an object
+  is at that name already: that someone in the deployment, itself included, stored or is storing the same 1 to
+  8 MiB. It does not say who. The `incoming/` path of step 3 did not tell even that. A writer without the bytes
+  learns nothing, from a grant (§3.1) or from the bucket (§4.1).
+- **What a reader sees of the writer.** A presigned GET returns `x-amz-meta-orbit-grant`, so an account reading a
+  chunk sees the grant of whoever first wrote it: random bits and an HMAC, which name nobody. It opens nothing: a
+  confirm also needs the runner credential of the grant's account and the staging the grant was made for.
+- **Headers the signature does not cover.** RGW stores `Content-Encoding`, `Content-Type`, `Cache-Control` and
+  `Content-Disposition` when a writer adds them to its PUT, and serves them to later readers of the chunk; the
+  confirm's CopyObject carried them from `incoming/` to the name as well, so this was true of step 3 too. The bytes
+  and their checksum are unchanged. Readers take a chunk as bytes and check its sha256 (§3.4); nothing renders a
+  chunk in a browser from the bucket.
 - URLs are never written to logs, tool output or errors (§3.4). A test checks that a direct transfer's tool
   result and its error strings contain no `X-Amz-Signature`.
 - **A separate RGW user signs the URLs**, with access to the bucket's `incoming/` and `files/` only. The URL
   carries its access key id, which agent code in the Pod can see. A user of its own can be rotated without
-  touching the apiserver's main store key.
+  touching the apiserver's main store key. Since step 4b it needs `PutObject` on `files/*` as well as on
+  `incoming/*`. Every URL it signs for `files/` is create-only, but the user's own permission is not: its secret,
+  which never leaves the apiserver's environment and sits there beside the store's own, could overwrite a chunk
+  as the store's key can.
 - RGW refuses anonymous requests and has no public bucket policy. The spike checks that an unsigned GET of a known
   key answers 403.
 - **TLS.** The direct endpoint is plain HTTP inside the network (§9, decision 4), so chunk bytes and signed URLs
@@ -261,17 +395,80 @@ After this change, the only server-side hash of stored bytes is the weekly `file
 
 ### 4.3 Retention and quota
 
-- **The sweep cannot delete bytes a confirm is copying.** The sweep deletes bytes only when the blob has been
+- **The sweep cannot delete bytes a confirm is keeping.** The sweep deletes bytes only when the blob has been
   released for the grace period **and** `last_referenced_at` is older than the grace period
-  (`file-retention-sweep.ts:293-298`). The grace period is days. Confirm stamps before it looks at
-  `files/<xx>/<sha>` and copies, as `store()` stamps before it puts, and only after the HEAD of `incoming/<grantId>`
-  showed bytes RGW vouches for: a confirm without bytes stamps nothing, as a grant stamps nothing.
-- **Unconfirmed PUTs are bounded.** A runner could take grants, PUT and never confirm. Those objects are only under
-  `incoming/`, and a bucket lifecycle rule deletes `incoming/` objects after 1 day. The spike checks that RGW runs
-  lifecycle rules. Until then, a runner can hold at most a day of uncounted bytes, limited by its grants (each grant
-  passes `assertRoom` first).
-- **Quota** is checked at grant (the batch's sum) and again at confirm, and counted at confirm, as `putChunk`
-  counts after `store()` today.
+  (`file-retention-sweep.ts`, step 4), under the `file_blob` row's lock. The grace period is days: seven, or the
+  backup retention when that is longer. Confirm stamps before it looks at the bytes for the last time, as `store()`
+  stamps before it puts, and only after a HEAD showed bytes RGW vouches for: a confirm without bytes stamps nothing,
+  as a grant stamps nothing.
+- **Quota** is checked at grant (the batch's sum and the account's open grants) and again at confirm, and counted
+  at confirm, as `putChunk` counts after `store()` today.
+
+**Unconfirmed PUTs under `incoming/`** are bounded as before: a bucket lifecycle rule deletes `incoming/` objects
+after 1 day, and nothing else ever names them.
+
+**Unconfirmed PUTs at a chunk's name** are the new case. A writer can take a grant, PUT, and never confirm. The
+object is then at `files/<xx>/<sha256>` with no `file_blob` row: nothing counts it, the sweep does not know it, and
+a lifecycle rule on `files/` is out of the question, since it would expire kept bytes. Only the grant's
+`drive_direct_grant` row points at it.
+
+*One deleter.* The obvious cleanup, "delete the object when its grant expired unconfirmed and no `file_blob` row
+names the sha256", is unsafe. The chunk door's `store()` puts the bytes **before** the row that names them exists
+(stamp, bytes, row), and its PUT is not conditional. A sweep that found no row and deleted the object could do so
+between another writer's PUT and that writer's row, and leave a row naming bytes that are gone. `store()`'s order
+protects bytes against the one deleter the system has, because that deleter only ever deletes the bytes **of a
+row**, under the row's lock, and leaves a row stamped within the grace period alone. A second deleter that works
+without a row has no lock to take and no stamp to respect. So there is none. Instead:
+
+1. **Settle** (`FileRetentionSweep`, step 2b, hourly). A `drive_direct_grant` row whose URL closed more than an
+   hour ago is a grant nobody confirmed, since a confirm deletes the row. For its sha256,
+   `FilesService.adoptAtName`: if a `file_blob` row has the bytes, nothing is done; otherwise HEAD the name, and if
+   an object is there whose checksum, as RGW computed it, is the name, give it a `file_blob` row through `keep`
+   (stamp, a second HEAD, row), with the object's size. Then the grant's row is deleted. A bucket that cannot be
+   asked leaves the grant for the next sweep. This step deletes no bytes.
+2. **Release and delete, as for any bytes.** The adopted row is named by no attachment, version or staging, so the
+   sweep's step 3 marks it released in the same run, and step 4 deletes the bytes after the grace period, under
+   the row's lock. A writer who stores that content meanwhile stamps the row and holds it, like any other.
+
+So unconfirmed bytes at a name live for **the grace period, seven days or more**, where those under `incoming/`
+live one day.
+
+*The races of the cleanup:*
+
+| Beside the settling | What happens |
+| --- | --- |
+| The grant's PUT is still on its way | The URL closes five minutes after the grant, a PUT must start before that, and the settling waits an hour more. A PUT that takes longer leaves an object nothing points at (below). |
+| The grant's confirm arrives late, after the settling | The object still carries the grant, so the confirm keeps it: `keep` finds the adopted row, stamps it and clears `released_at`. After the bytes went, the confirm finds nothing and answers RESEND. |
+| The chunk door stores the same content at the same moment | Both go through `keep`. Whichever writes the row first, the other's upsert finds it; the door's PUT over the adopted object is the same bytes. |
+| Another grant's confirm for the same content | The same: two `keep`s on one row. |
+| A new grant for the content while the adopted bytes wait for the grace period | Its PUT is refused, 412, and the chunk goes to `incoming/` (§3.1); that confirm's `keep` stamps the adopted row and keeps the object that is there, no copy. |
+| The sweep's delete of a released row's bytes, an adopted row's or any other, and a new writer of that content | The delete holds the row's lock, and every keeper stamps the row first. A `keep` whose stamp comes first stops the delete. One whose stamp comes second waits for it, finds the row saying the bytes are gone, and puts them back (the door), copies them back (`incoming/`) or, for a grant to the name, looks again: an object its own PUT created after the delete is kept, and nothing there answers RESEND. While the object is there a PUT to the name is refused, 412; once it is deleted the next PUT creates it. |
+| A row exists for the sha256, with its bytes | Settling does nothing to it, not even a stamp: the object is what the row names. Bytes a row names are deleted only by step 4, by that row's own dates. |
+| An object without RGW's checksum is at the name | Not adopted: it is not known to be those bytes. It is what a door PUT leaves when its process dies before the row is written, as before this change. |
+
+*What can be left with nothing pointing at it:* an object whose PUT ended more than an hour after its URL closed.
+The signature limits when a PUT may start, and nothing in this design limits how long one that has started may
+take. So a writer that trickles a chunk for over an hour can leave at most 8 MiB at a name for each connection it
+holds that long. Nothing reads such an object and nothing deletes it. The next writer of that content finds the
+name taken and goes through `incoming/`, whose confirm copies over it and writes its row.
+
+*The bound on what an account can leave.* At a grant, the sizes of the account's open grants (rows whose URL has
+not closed) count with what its Drive keeps and what the request asks: **the sum may not pass the quota**, or the
+grant is refused, `507 DRIVE_STORAGE_FULL`. A grant counts from the moment it is given until its confirm, from
+which the chunk counts as kept, or until its URL closes. A chunk asked about again after a 412 counts beside its
+first grant for those five minutes: to let the first go sooner the server would have to ask the bucket what is at
+the name, and the room the account then had would tell it what the deployment keeps. So an account can have at most
+its free room in open grants at any moment, and every five minutes at most that much again; what it leaves at
+names lives for the grace period and is then deleted. This is a limit on the rate, not on the total: an account
+that keeps doing it leaves its free room every five minutes, for as long as it can upload that fast. It gives an
+account no way to occupy the store that it does not have already, since files stored and then deleted for good
+leave their bytes for the grace period too, as fast as the account can upload, and stop counting when they are
+deleted. The sum is read without a lock, as every Drive quota check is (`assertRoom`): requests racing at the
+limit can pass it by what they carry.
+
+*A closed account.* The row has no foreign key to the account, because it must outlive it for as long as bytes may
+be at the name. The purge of a closed account clears the row's `owner_id` (`account-purge.ts`, `PERSON_COLUMNS`);
+an account is closed for a week before it is purged, and a grant is settled within about two hours.
 
 ## 5. What the apiserver does per chunk, before and after
 
@@ -281,7 +478,8 @@ After this change, the only server-side hash of stored bytes is the weekly `file
 | Bytes through the apiserver | 8 MiB in, and 8 MiB out to RGW if the bytes are new | none |
 | Apiserver disk | 8 MiB in `tmp/` | none |
 | Apiserver requests | 1 PUT | about 1 (a grant and a confirm, combined across chunks) |
-| Apiserver → RGW requests | PUT if new; HEAD first if a row exists (`files.service.ts:378`) | HEAD, CopyObject if new, DELETE |
+| Apiserver → RGW requests | PUT if new; HEAD first if a row exists (`files.service.ts:378`) | two HEADs of the chunk's name; for a chunk whose name was taken: HEAD, CopyObject if the bytes are not kept, DELETE |
+| Apiserver → PostgreSQL | the `file_blob` and staging rows | the same, and one `drive_direct_grant` row inserted at the grant and deleted at the confirm |
 
 ## 6. Cost and risks
 
@@ -332,8 +530,16 @@ Ceph's disks are the fix: SSD OSDs, more OSDs, and keeping RGW's pool off the OS
 3. **Apiserver**: grant, confirm, redirect, probe, the setting (unset: nothing changes).
 4. **Runner** `drive_put`/`drive_sync`, then the **mount daemon**. Measure §5.5's small-file budget with the 1 MiB
    threshold, and 1 GiB and 5 GiB throughput, against step 0.
-5. **Production**: the signing RGW user, the lifecycle rule, `ORBIT_DRIVE_S3_DIRECT_ENDPOINT`, and the runner
-   Pods' and nodes' reach to RGW written into the deployment doc. Then run the measurements again.
+   **4b.** Step 4 measured the direct path under the bar: every new chunk was written twice, by the writer's PUT
+   to `incoming/` and by the confirm's CopyObject. The owner chose to write a new chunk once, at its own name
+   (§9.8). A spike on RGW first (§4.1), then the grant, confirm, probe and cleanup of §3.1 and §4.3, the runner and
+   the mount daemon following a 412, and step 4's walk again. The walk also found `drive_put` hashing a whole file
+   on one core before its first PUT (2.7 s of a 13.2 s put of 1 GiB from the Pod, where a core hashes 0.42 GB/s);
+   it now hashes a run of chunks ahead of the ones being sent, as §3.4 describes, and asks `chunks/held` a run at a
+   time.
+5. **Production**: the signing RGW user (which now needs `PutObject` on `files/*` as well, §4.2), the lifecycle
+   rule on `incoming/`, `ORBIT_DRIVE_S3_DIRECT_ENDPOINT`, and the runner Pods' and nodes' reach to RGW written into
+   the deployment doc. Then run the measurements again.
 
 Acceptance for step 4: a 5 GiB `drive_put` and a 5 GiB `cp` into the mount on a Cloud runner, with sha256 equal
 after reading back, and throughput at least the step-0 path (1) at 4 in flight, less 20 %. Also: the small-file
@@ -364,6 +570,19 @@ it then; **open** means it is still the owner's, and is asked before the step th
 6. **Decided:** direct transfer is offered to self-hosted S3 stores too. Any deployment turns it on by setting
    `ORBIT_DRIVE_S3_DIRECT_ENDPOINT`, and the integrity probe guards it. There is no Orbit-Cloud-only switch.
 7. **Open, before step 5:** browsers stay on the door path this round (recommended), or RGW gets a public name now.
+8. **Decided, 2026-12-04, after step 4's walk:** a chunk nobody holds is written straight to its own name,
+   `files/<xx>/<sha256>`, with no `incoming/` object and no CopyObject at confirm (§3.1). The bar stays at
+   81.4 MB/s. The two other options, lowering the bar and leaving direct transfer off, were not chosen.
+9. **Decided by the project's coordinator, 2026-12-04, while step 4b was built** (the owner's choice in 8 left
+   these open):
+   - *No lookup.* The grant does not look at what other accounts or the bucket keep. A chunk the account does not
+     hold always gets the URL to its own name, and learns that the name is taken only from RGW's 412, which takes
+     the right bytes to get (§3.1, §4.2). Content another account already keeps is therefore sent twice by the
+     second account: once to the name, refused, and once to `incoming/`.
+   - *One deleter.* An unconfirmed object at a name is not deleted by a job of its own. It gets a `file_blob` row
+     nothing holds, and the retention sweep deletes it after the grace period (§4.3). Unconfirmed bytes at a name
+     therefore live seven days or more, not one.
+   - *The bound.* An account's open grants count in its quota check at the grant (§4.3).
 
 ## 10. Review
 
@@ -371,10 +590,14 @@ Fable 5.2 reviewed the first draft on 2026-12-04 and answered "ship with changes
 finding. The ones that changed the design:
 
 - **Blocker:** the first draft PUT straight to `files/<sha>` and confirmed by HEAD. Any account could then claim
-  another's chunk by its sha256, and the confirm's answer told whether a chunk existed. Now every grant PUTs to
-  `incoming/<grantId>` (§3.1).
+  another's chunk by its sha256, and the confirm's answer told whether a chunk existed. Step 3 closed it by
+  sending every grant's PUT to `incoming/<grantId>`. Step 4b writes to `files/<sha>` again and closes it another
+  way (§3.1): the PUT can only create the name and marks the object with its grant, both signed, a confirm keeps a
+  chunk only for the grant on the object, and neither a grant nor a confirm says what the deployment keeps.
 - The grant stamped `last_referenced_at` for anyone naming a sha256; now only confirm stamps.
 - Unconfirmed PUTs were free storage; now `incoming/` expires after a day and quota is checked again at confirm.
+  Since step 4b an unconfirmed PUT at a name is given a row and deleted after the grace period, and open grants
+  count at the grant (§4.3).
 - The hash check was a one-time spike; now the apiserver probes it at runtime and falls back to the door.
 - The fallback had a swap race between hash and copy; now the copy uses `if-match`.
 - Step 0 could not separate Cloudflare from the apiserver from RGW; now it has four paths and three
