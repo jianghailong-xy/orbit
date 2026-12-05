@@ -1741,7 +1741,8 @@ struct TranscriptView: View {
 
     /// A turn the bar may point back at: asked already, and the head of a round rather than a line inside one.
     private func namesAQuestion(_ b: UserBubble) -> Bool {
-        !b.queued && StickySummary.isAnchor(text: b.text, note: b.note, itemCard: b.itemCard,
+        // A turn Orbit wrote is a line inside the answer, as on the web (`OrbitEventLine`, no round).
+        !b.queued && !OrbitEvent.drawsWritten(b) && StickySummary.isAnchor(text: b.text, note: b.note, itemCard: b.itemCard,
                                             taskStart: b.taskStart, startedCard: b.startedCard,
                                             sessionMessage: b.sessionMessage, ownerAnswer: b.ownerAnswer,
                                             coordinatorDelivery: b.coordinatorDelivery,

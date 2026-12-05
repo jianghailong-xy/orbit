@@ -39,4 +39,30 @@ public enum OrbitEvent {
     public static func draws(_ bubble: UserBubble) -> Bool {
         draws(text: bubble.text, note: bubble.note, hasAttachments: !bubble.attachments.isEmpty)
     }
+
+    /// Whether a delivered turn is one Orbit wrote in words of its own (`authoredByOrbit`, recorded beside
+    /// the echo by the turn's key) with nothing attached: when no card or line of its own knows it, it is
+    /// still nobody's message (owner 2026-12-05), so this line, never the reader's bubble. Web parity:
+    /// `Transcript.tsx`'s `orbitWrittenTurn`.
+    public static func drawsWritten(_ bubble: UserBubble) -> Bool {
+        bubble.authoredByOrbit && bubble.attachments.isEmpty
+            && !bubble.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// What the line names for such a turn: its first line, less the frame Orbit's words open with —
+    /// `[…]`, `From Orbit · `, `[Orbit] ` (web `orbitWrittenName`).
+    public static func writtenName(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var name = String(trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+            .trimmingCharacters(in: .whitespaces)
+        if name.hasPrefix("[Orbit]") { name = String(name.dropFirst("[Orbit]".count)).trimmingCharacters(in: .whitespaces) }
+        if name.hasPrefix("From Orbit · ") { name = String(name.dropFirst("From Orbit · ".count)) }
+        if name.hasPrefix("[") {
+            name = String(name.dropFirst())
+            if name.hasPrefix("Orbit:") { name = String(name.dropFirst("Orbit:".count)).trimmingCharacters(in: .whitespaces) }
+            if name.hasSuffix("]") { name = String(name.dropLast()) }
+        }
+        name = name.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? unnamed : name
+    }
 }

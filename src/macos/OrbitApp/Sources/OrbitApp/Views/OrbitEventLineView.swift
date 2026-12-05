@@ -11,6 +11,8 @@ import OrbitKit
 /// to the web's.
 struct OrbitEventLineView: View {
     let note: String
+    /// What the line names, when it is not the note's blocks (`OrbitEvent.writtenName`).
+    var name: String? = nil
     var ts: String?
     var undelivered: Bool = false
     /// How far a turn written into the running turn has got (`BackgroundWakeCard.steerState`).
@@ -80,7 +82,7 @@ struct OrbitEventLineView: View {
     }
 
     private var nameText: some View {
-        Text(OrbitEvent.name(note)).font(.orbitLabel).foregroundStyle(Color.primary.opacity(0.75))
+        Text(name ?? OrbitEvent.name(note)).font(.orbitLabel).foregroundStyle(Color.primary.opacity(0.75))
     }
 
     @ViewBuilder

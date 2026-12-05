@@ -30,13 +30,14 @@ import io.orbitd.android.ui.LocalOrbitColors
  * the block's name, when, and Details opening the raw blocks the agent read. Never the reader's own row (owner rule 2026-11-16).
  */
 @Composable
-internal fun OrbitEventLine(note: String, ts: String?, steerState: String? = null, undelivered: Boolean = false) {
+internal fun OrbitEventLine(note: String, ts: String?, steerState: String? = null, undelivered: Boolean = false, named: String? = null) {
     var open by rememberSaveable(note) { mutableStateOf(false) }
     // The web opens the raw blocks with the fold: they are all there is to see.
     var raw by rememberSaveable(note) { mutableStateOf(true) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val label = MaterialTheme.typography.bodySmall
-    val name = remember(note) { OrbitEvent.name(describeNote(note)) }
+    // A turn Orbit wrote in words of its own names its first line (`OrbitEvent.writtenName`); a note, its blocks.
+    val name = remember(note, named) { named ?: OrbitEvent.name(describeNote(note)) }
     val mark = @Composable { Text(OrbitEvent.mark, Modifier.clearAndSetSemantics { testTag = "orbit-event:mark" }, color = secondary,
         style = MaterialTheme.typography.labelLarge) }
     val title = @Composable { Text(OrbitEvent.title, style = label, color = secondary, maxLines = 1) }

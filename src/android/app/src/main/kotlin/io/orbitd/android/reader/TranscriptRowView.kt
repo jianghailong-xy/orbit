@@ -145,6 +145,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         val wakeLines = cards.isNotEmpty() && cards.all { card -> WAKE_LINE_KEYS.any { card.key.endsWith(it) } } &&
             (words.isBlank() || cards.any { it.key.endsWith(":watch") })
         val orbitOnly = cards.isEmpty() && OrbitEvent.draws(words, note, (shown.fields["attachments"] as? JsonArray).orEmpty().isNotEmpty())
+        // Orbit wrote it in words of its own and no card or line knows it (a sandbox's state, a reply's unreachable files): the same
+        // line, opening to its words, after the two text lines below that know theirs (web `orbitWrittenTurn`, owner 2026-12-05).
+        val echoed = shown.fields.string("text")
+        val orbitWritten = !orbitOnly && cards.isEmpty() && !RunnerUpdateNow.isResume(echoed) && OwnerRequests.resolutionTurnLabel(echoed) == null &&
+            OrbitEvent.drawsWritten(shown.fields["authoredByOrbit"] == JsonPrimitive(true), echoed,
+                (shown.fields["attachments"] as? JsonArray).orEmpty().isNotEmpty())
         // A SubAgent's end draws nothing: like Claude Code's built-in Agent, the SubAgent is one card from start to end, and that card
         // draws how it ended (SubagentCardEnd, joined by run id). Its card still keeps the turn from being the reader's bubble or the From
         // Orbit line; only a job's news written beside it draws, as it always has.
@@ -153,6 +159,16 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         val drawn = if (wakeLines) cards.filterNot { it.key.endsWith(":subagent") || it.key.endsWith(":wake") && BgJob.wakeupsOnly(it.source) == null }
             else cards
         if (wakeLines && drawn.isEmpty()) return
+        if (orbitWritten) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag(row.key)) {
+                val delivery = event.turnId?.let { LocalSteerDeliveries.current[it] } ?: shown.fields.string("delivery")
+                val undelivered = delivery == "failed"
+                OrbitEventLine(echoed!!.trim(), event.ts, BackgroundWakeCard.steerReceipt(
+                    BackgroundWakeCard.steerState(shown.fields["steer"] == JsonPrimitive(true), delivery, undelivered)), undelivered,
+                    named = OrbitEvent.writtenName(echoed))
+            }
+            return
+        }
         if (wakeLines || orbitOnly) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag(row.key), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (orbitOnly) {
