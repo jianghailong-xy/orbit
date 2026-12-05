@@ -16,10 +16,9 @@ RUN's file server (`src/runner-go/mountfs`) on the VM.
   `results.jsonl`.
 
 mountlab needs `orbit/mountfs`, which is on RUN's branch and not yet on this one. Build both binaries in a tree that
-has it: this branch plus RUN's `src/runner-go/mountfs` and `src/runner-go/go.mod` at `316bfb7748`, with
-`run-316bfb7748-epoch.patch` applied (RUN's first stream was epoch 0; plan §6.5 says 1, and SUP's daemon refuses a
-reattach otherwise). Then `CGO_ENABLED=0 go build -trimpath -o bin/X ./X` here, and `SUP_LAB_BIN=<that bin>
-python3 sup_lab.py bins`.
+has it: this branch with RUN's `src/runner-go` at `a2e67e28fd` laid over it
+(`git checkout a2e67e28fd -- src/runner-go`), then `CGO_ENABLED=0 go build -trimpath -o bin/X ./X` here, and
+`SUP_LAB_BIN=<that bin> python3 sup_lab.py bins`.
 
 Order: `setup`, `pod false`, `bins`, `mount stale reattach local`, `access-cached`, `pod true`, `bins`, `access`,
 then `stop` last (it deletes the Pod).
