@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountSandboxView, SandboxEventView, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
+import queuePayloads from '../../test/sandboxQueuePayloads.json';
 import { chartNumber, coreHoursLine, dayLabel, historyTime, imageLine, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
 
@@ -314,7 +315,7 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       const { image: name, digest } = imageLine(sandbox);
       return `${name}${digest ? ` @${digest}` : ''}`;
     };
-    expect(facts(live)).toMatch(/^Running · \dh \d+m left · 1\.2 GB of 10 GB · orbit-sandbox @[0-9a-f]{12}$/);
+    expect(facts(live)).toMatch(/^Running · \dh \d+m left · 1\.2 GB of 20 GB · orbit-sandbox @[0-9a-f]{12}$/);
     expect(facts(other)).toMatch(/ · web-builder:2 @[0-9a-f]{12}$/);
     expect(facts(kept)).toBe(`Stopped: its time ran out · Disk kept until ${day(kept.purgeAt!)} · 50 MB of 5 GB · ${image(kept)}`);
     expect(facts(failed)).toBe(`Failed: stopped (AGENT) before it first ran · ${image(failed)}`);
@@ -467,5 +468,108 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(text(popup()!.querySelector('.orbit-popconfirm-description'))).toBe(
       'No sandbox is running. Agents cannot create or wake a sandbox until you turn this on again.',
     );
+  });
+});
+
+/**
+ * Queued sandboxes in Settings → Sandboxes (docs/sandbox-design.md §16.8), over `src/test/sandboxQueuePayloads.json`:
+ * what a real apiserver answered for sandboxes its lifecycle queued (apiserver
+ * managed-runners/sandbox-queue-wire.pg.spec.ts). A wake (it ran earlier, so it has a share of this month) and a create
+ * wait; then the create is stopped and a smaller sandbox runs beside the waiting wake.
+ */
+describe('Settings → Sandboxes: sandboxes waiting for room', () => {
+  const queue = queuePayloads as unknown as {
+    accountQueued: AccountSandboxView[];
+    usageQueued: SandboxUsageView;
+    accountRunningAndQueued: AccountSandboxView[];
+    usageRunningAndQueued: SandboxUsageView;
+    history: Record<'started' | 'timedOut' | 'stopped' | 'tooLarge', SandboxEventView[]>;
+  };
+  const wake = byPurpose(queue.accountQueued, 'Run the apiserver pg specs for the canary fix');
+  const create = byPurpose(queue.accountQueued, 'Build the web client');
+  const small = byPurpose(queue.accountRunningAndQueued, 'Try the release build on Ubuntu 24.04');
+  const timedOut = byPurpose(queue.accountQueued, 'Load the fixture database');
+  const tooLarge = byPurpose(queue.accountQueued, 'Build every package at once');
+  const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const serve = (rows: AccountSandboxView[], usage: SandboxUsageView) => {
+    vi.setSystemTime(new Date(usage.asOf));
+    vi.mocked(listAccountSandboxes).mockResolvedValue(rows);
+    vi.mocked(sandboxUsage).mockResolvedValue(usage);
+  };
+  const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+
+  beforeEach(() => serve(queue.accountQueued, queue.usageQueued));
+
+  it('adds nothing to the figure and counts none as running; the line ends with how many wait', async () => {
+    await mount();
+    expect(text(container.querySelector('.sandbox-hero-now > span'))).toBe('Nothing running now · 2 waiting for room');
+    expect(container.querySelector('.sandbox-hero-now .sandbox-state-mark')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    serve(queue.accountRunningAndQueued, queue.usageRunningAndQueued);
+    await mount();
+    expect(text(container.querySelector('.sandbox-hero-now > span'))).toBe(
+      '1 running now · 0.5 cores · adds 0.5 core-hours an hour · 1 waiting for room',
+    );
+  });
+
+  it('lists a waiting one on this month\'s bill only with a share already, as "Queued · position 2", with no Stop', async () => {
+    expect(queue.usageQueued.months[0].sandboxes.map((share) => share.sandboxId)).not.toContain(create.id);
+    await mount();
+    expect(text(billOf(wake).querySelector('.sandbox-account-facts'))).toBe('Queued · position 2 · for Fix the flaky migration test');
+    expect(offered(billOf(wake))).toEqual([]);
+    expect(billOf(create)).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(container);
+    serve(queue.accountRunningAndQueued, queue.usageRunningAndQueued);
+    await mount();
+    expect([...container.querySelectorAll<HTMLElement>('.sandbox-bill-row')].map((row) => row.dataset.sandboxId)).toEqual([small.id, wake.id]);
+  });
+
+  it('under All sandboxes: ordered with those on their way, waiting since and until when, and Stop waiting behind ⋯', async () => {
+    await mount();
+    await openAllSandboxes();
+    const order = [...container.querySelectorAll<HTMLElement>('.sandbox-trouble-row')].map((row) => row.dataset.sandboxState);
+    expect(order).toEqual(['QUEUED', 'QUEUED', 'FAILED', 'FAILED', 'FAILED']);
+    for (const sandbox of [wake, create]) {
+      const { image, digest } = imageLine(sandbox);
+      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toBe(
+        `Queued: waiting for room since ${hhmm(sandbox.queuedAt!)} · until ${hhmm(sandbox.queueEndsAt!)} · 1 GB disk · ${image}${digest ? ` @${digest}` : ''}`,
+      );
+    }
+    await click(rowOf(create).querySelector(`[aria-label="More for ${create.purpose}"]`));
+    expect(menuItems().map(text)).toEqual(['Stop waiting', 'Delete…']);
+    await click(menuItems()[0]);
+    expect(popup()).toBeNull();
+    expect(stopSandbox).toHaveBeenCalledWith(create.id);
+  });
+
+  it('offers no Stop waiting on one that no longer waits', async () => {
+    await mount();
+    await openAllSandboxes();
+    await click(rowOf(timedOut).querySelector(`[aria-label="More for ${timedOut.purpose}"]`));
+    expect(menuItems().map(text)).toEqual(['Delete…']);
+  });
+
+  it('says in History when it was queued and how each wait ended', async () => {
+    const histories = { [wake.id]: queue.history.started, [timedOut.id]: queue.history.timedOut, [create.id]: queue.history.stopped, [tooLarge.id]: queue.history.tooLarge };
+    vi.mocked(sandboxHistory).mockImplementation(async (id: string) => histories[id]);
+    await mount();
+    await openAllSandboxes();
+    const said = async (sandbox: AccountSandboxView) => {
+      await click(button(rowOf(sandbox), 'History'));
+      return [...rowOf(sandbox).querySelectorAll('.sandbox-history-what')].map((el) => text(el).replace(/ (by|for) Fix the flaky migration test$/, ''));
+    };
+    expect(await said(wake)).toEqual(['Created', 'Queued for room', 'Started after 12 min in the queue', 'Stopped: stopped by an agent', 'Woken', 'Queued for room']);
+    expect(await said(timedOut)).toContain('Left the queue after 30 min: no room');
+    expect(await said(create)).toContain('Left the queue: stopped');
+    expect(await said(tooLarge)).toContain('Left the queue: too large to fit');
+  });
+
+  it('counts a waiting one among those turning the switch off will stop', async () => {
+    serve(queue.accountRunningAndQueued, queue.usageRunningAndQueued);
+    await mount();
+    await click(theSwitch());
+    expect(text(popup()!.querySelector('.orbit-popconfirm-description'))).toMatch(/^2 running sandboxes will stop\./);
   });
 });

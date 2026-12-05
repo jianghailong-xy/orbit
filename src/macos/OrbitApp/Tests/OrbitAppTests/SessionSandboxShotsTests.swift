@@ -26,6 +26,23 @@ final class SessionSandboxShotsTests: XCTestCase {
         #endif
         let capture = try JSONDecoder().decode(Capture.self, from: Data(contentsOf: file))
         let session = try XCTUnwrap(capture.list.first?.runsForSessionId)
+        // A sandbox waiting for room (§16.8), from the queue's own capture.
+        struct Queue: Decodable { let listRunningAndQueued: [SessionSandbox] }
+        #if os(iOS)
+        let queueFile = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "sandboxQueuePayloads", withExtension: "json"))
+        #else
+        let queueFile = file.deletingLastPathComponent().appendingPathComponent("sandboxQueuePayloads.json")
+        #endif
+        let queued = try JSONDecoder().decode(Queue.self, from: Data(contentsOf: queueFile)).listRunningAndQueued
+        let waiting = try XCTUnwrap(queued.first { $0.state == "QUEUED" })
+        // One running and the waiting one, as the panel orders them; the four that ended are left out of the picture.
+        let live = queued.filter { $0.state == "RUNNING" || $0.state == "QUEUED" }.map { original in
+            var row = original
+            row.runsForSessionId = session
+            return row
+        }
+        XCTAssertEqual(live.count, 2)
+        XCTAssertEqual(waiting.queuePosition, 2)
         let running = capture.accountList.filter { $0.state == "RUNNING" }.map { original in
             var row = original
             row.runsForSessionId = session
@@ -39,7 +56,10 @@ final class SessionSandboxShotsTests: XCTestCase {
             ("Another session", capture.accountList.filter { $0.runsForSessionId != session }, false),
             ("Route disabled (404)", nil, false),
             ("Opened list", capture.list, true),
-            ("After deletion", capture.listAfterDelete, true)
+            ("After deletion", capture.listAfterDelete, true),
+            ("Queued beside a running one", live, true),
+            ("Queued beside a running one, folded", live, false),
+            ("Only a queued one, folded", live.filter { $0.state == "QUEUED" }, false)
         ]
         let deletedAt = try XCTUnwrap(capture.listAfterDelete.first(where: \.deleted)?.purgedAt)
         let now = try XCTUnwrap(RelativeTime.parse(deletedAt)).addingTimeInterval(60)

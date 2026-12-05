@@ -2233,8 +2233,10 @@ type Manifest struct {
 	MinimumCapabilityRevision int    `json:"minimumCapabilityRevision,omitempty"`
 	MinimumSchemaRevision     int    `json:"minimumSchemaRevision,omitempty"`
 	ContractDigest            string `json:"contractDigest,omitempty"`
-	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", …). A control plane older than
-	// the field publishes none; downloadAndSwap then installs unverified, with a warning.
+	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", "windows-x64", …), plus
+	// "launcher-windows-<arch>" for the orbit-launcher.exe install.ps1 places beside orbit.exe, which
+	// a self-update leaves as it is. A control plane older than the field publishes none;
+	// downloadAndSwap then installs unverified, with a warning.
 	Assets map[string]ManifestAsset `json:"assets,omitempty"`
 	// RunsAssignedRelease says a runner of this release runs the release its control plane assigns
 	// it (assignedManifest) rather than whatever /dl/version.json names — so it is a release that can
