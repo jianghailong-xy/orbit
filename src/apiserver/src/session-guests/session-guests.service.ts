@@ -234,8 +234,9 @@ export class SessionGuestsService {
   /**
    * Stamp the guest's live invitation removed (REMOVED by the owner, or LEFT), and withdraw in the same transaction
    * the guest's turns still queued and undelivered on the session, matched on `external_sender_id`: PENDING messages
-   * and PENDING steers no runner holds yet. Taken under the session lock createTurn and the runner's claim take, so a
-   * turn is either withdrawn here or already on its way, never both. False when there was no live invitation.
+   * and PENDING steers no runner holds yet, and turns HELD on their translation, which no runner will ever hold.
+   * Taken under the session lock createTurn and the runner's claim take, so a turn is either withdrawn here or
+   * already on its way, never both. False when there was no live invitation.
    */
   private async endInvitation(sessionId: string, guestId: string, reason: 'REMOVED' | 'LEFT'): Promise<boolean> {
     const withdrawn = await withTransactionRetry(this.prisma, async (tx) => {
@@ -276,6 +277,12 @@ export class SessionGuestsService {
       if (take.length > 0) {
         await tx.conversationTurn.deleteMany({ where: { id: { in: take.map((t) => t.id) }, sessionId, status: 'PENDING' } });
       }
+      // A turn HELD for its translation (Settings › Translation) is undelivered too, so it goes with the
+      // invitation (§6 rule 6). A translation that finishes after this commit meets no row: releaseHeldTurn
+      // and the FAILED write both match on status HELD, so the late answer delivers nothing.
+      const held = await tx.conversationTurn.deleteMany({
+        where: { sessionId, externalSenderSource: 'ORBIT_GUEST', externalSenderId: guestId, status: 'HELD' },
+      });
       // The last queued message gone from a session that was only waiting for it: back to waiting for the next.
       if (turn === 'QUEUED') {
         const executable = await tx.conversationTurn.count({
@@ -285,7 +292,7 @@ export class SessionGuestsService {
           await tx.session.update({ where: { id: sessionId }, data: { turnState: null, lastTurnAt: new Date() } });
         }
       }
-      return take.length;
+      return take.length + held.count;
     }, loggedRetry(this.logger, 'sessionGuests.endInvitation'));
     if (withdrawn === null) return false;
     if (withdrawn > 0) {
