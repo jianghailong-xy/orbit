@@ -73,6 +73,7 @@ const CARD_FIELDS: Record<keyof TurnCards, true> = {
   evidenceReview: true,
   evidenceSendBack: true,
   sessionOpening: true,
+  scheduledRun: true,
   sessionMessage: true,
   sessionReplies: true,
   externalSender: true,
