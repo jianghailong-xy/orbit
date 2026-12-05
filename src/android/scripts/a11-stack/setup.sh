@@ -112,8 +112,10 @@ cmd_build() {
   verify_trees
   [ "$(git -C "$WT" show "$REV:package-lock.json" | sha256sum | cut -d' ' -f1)" = "$WANT_LOCK_SHA256" ] || die "lockfile changed"
   rm -rf "$SRC"; mkdir -p "$SRC"
+  # docs/help, where a server has it: the apiserver reads its help library from there at boot and does not listen without it.
+  local help=(); git -C "$WT" cat-file -e "$REV:docs/help" 2>/dev/null && help=(docs/help)
   git -C "$WT" archive "$REV" package.json package-lock.json tsconfig.base.json src/shared src/apiserver \
-    scripts/worktree-dependencies.mjs | tar -x -C "$SRC"
+    scripts/worktree-dependencies.mjs "${help[@]}" | tar -x -C "$SRC"
   git -C "$WT" rev-parse "$REV^{commit}" > "$S/SOURCE_SHA"
   if [ -n "${NM_SRC:-}" ]; then
     nm_src_ok "$NM_SRC" || die "NM_SRC=$NM_SRC: no node_modules installed from lockfile $WANT_LOCK_SHA256"
