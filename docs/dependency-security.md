@@ -480,6 +480,38 @@ machine that already installed DSH keeps the old tree until the supported versio
 residual is why the reachability analysis above matters: there the high advisory stays present but unreachable,
 while every fresh install takes the patched tree.
 
+## FSEvents for the mount's watcher on macOS (2026-12-06)
+
+A mount of a session's worktree (`docs/sandbox-worktree-mount-plan.md` §6.7.9) watches the worktree on a Mac with one
+FSEvents stream (`src/runner-go/mountfs/fsevents_darwin.go`). FSEvents is a CoreServices API that delivers events
+through a C callback, and `FSEventStreamCreate` takes its latency as a `double`. The release builds have no cgo
+(`scripts/build-binaries.sh`), and `golang.org/x/sys`'s trampolines pass only integer arguments and make no
+callbacks. The other macOS mechanism, kqueue, needs an open descriptor per watched file, so it cannot tell a change
+to a file's contents without holding every file of the tree open.
+
+| Module | Version | Purpose | License |
+| --- | --- | --- | --- |
+| `github.com/ebitengine/purego` | v0.11.3 | Loads CoreServices and CoreFoundation with `dlopen`, calls the FSEvents and run-loop functions, and makes the stream's callback; imported by the darwin build of `mountfs` only. New in `src/runner-go/go.mod`. | Apache-2.0 |
+
+- **Source and integrity.** The Ebitengine project's module, used by Ebitengine itself to reach Cocoa and Metal
+  without cgo. Its `go.mod` requires nothing and asks for go 1.25.0, so `src/runner-go/go.mod` keeps its `go` line,
+  and `go.sum` gains its two hashes and nothing else.
+- **What it changes beyond the watcher.** Without cgo, purego links its `internal/fakecgo` into the darwin binary: it
+  sets the runtime's `iscgo` and gives it pure-Go versions of `runtime/cgo`'s hooks, so the Go runtime starts its
+  threads with `pthread_create` and `os.Setenv` also calls libc's `setenv`, as in a cgo build. This holds for the
+  whole macOS runner from its start, whether or not a mount ever runs. Linux and Windows builds do not import purego.
+- **Reach.** The runner loads only the two system frameworks, by their fixed paths, when the first mount starts. It
+  passes FSEvents one path, the worktree root's final path (`F_GETPATH`), and reads back the paths and flags FSEvents
+  reports. A path is only a hint: the runner reads the object again through its own walk (§3.1) before the sandbox
+  sees anything (§6.7.9).
+- **Known vulnerabilities.** govulncheck (2026-12-06) scanned the darwin/arm64 build of `mountfs` with go1.27.1 and
+  reports none in purego. Its other findings are the standard library's and `golang.org/x/text`'s, recorded above.
+- **Updates.** Dependabot's existing `gomod` entry for `/src/runner-go` covers it.
+
+Decision: taken by the mount's RUN-MAC build task, with no override or audit exception, and put to the project's
+coordinator for the owner. The alternative is a cgo build of the macOS runner, built on a Mac rather than
+cross-compiled; the watcher would then call FSEvents directly and purego would be removed.
+
 ## Verification
 
 Run from a clean checkout:

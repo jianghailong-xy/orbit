@@ -1,8 +1,8 @@
-//go:build !linux && !windows
+//go:build !linux && !windows && !darwin
 
 package mountfs
 
-// See walk_other.go: no watcher off Linux yet.
+// See walk_other.go: no watcher on this system.
 
 type watcher struct{}
 
