@@ -121,12 +121,12 @@ class SessionSandboxTest {
 
     /** A sandbox waiting for room (§16.8), as a real apiserver answered it (sandbox-queue-wire.pg.spec.ts): a smaller
      *  one running beside a queued wake. */
-    @Test fun aQueuedOneSaysItsPlaceAndUntilWhen() {
+    @Test fun aQueuedOneSaysItsPlaceAndSinceWhen() {
         fun queued(key: String) = queue[key]!!.jsonArray.map { SessionSandbox.of(it.jsonObject) }
         val waiting = queued("listRunningAndQueued").single { it.state == "QUEUED" }
-        val until = DateTimeFormatter.ofPattern("HH:mm").format(Instant.parse(waiting.queueEndsAt!!).atZone(ZoneId.systemDefault()))
+        val since = DateTimeFormatter.ofPattern("HH:mm").format(Instant.parse(waiting.queuedAt!!).atZone(ZoneId.systemDefault()))
         assertEquals("Queued", waiting.stateLine(capturedNow))
-        assertEquals("Waiting for room · position 2 · until $until", waiting.timeLine(capturedNow))
+        assertEquals("Waiting for room · position 2 · since $since", waiting.timeLine(capturedNow))
         assertTrue(waiting.transitioning)
         assertEquals(listOf(2, 3), queued("listQueued").mapNotNull { it.queuePosition }.sorted())
         // Listed with the running one.

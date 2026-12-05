@@ -110,11 +110,11 @@ export function stateLine(row: SandboxView): string {
 /** "14:32", in the reader's own time zone. */
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-/** "1h 50m left" for a running one; "Waiting for room · position 2 · until 14:32" for a queued one (§16.8); "Disk kept
- *  until Jan 3, 2027" for a stopped one; null when it has none of these. */
+/** "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35
+ *  no time it stops waiting); "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
 export function timeLine(row: SandboxView, now: number): string | null {
   if (row.state === 'QUEUED') {
-    return ['Waiting for room', row.queuePosition && `position ${row.queuePosition}`, row.queueEndsAt && `until ${clock(row.queueEndsAt)}`]
+    return ['Waiting for room', row.queuePosition && `position ${row.queuePosition}`, row.queuedAt && `since ${clock(row.queuedAt)}`]
       .filter(Boolean)
       .join(' · ');
   }
@@ -148,11 +148,10 @@ export function historyTime(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { ...DAY, hour: 'numeric', minute: '2-digit' });
 }
 
-/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02 · until 14:32". */
+/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35). */
 export function queuedLine(row: SandboxView): string {
   const since = row.queuedAt ? ` since ${clock(row.queuedAt)}` : '';
-  const until = row.queueEndsAt ? ` · until ${clock(row.queueEndsAt)}` : '';
-  return `${STATE_WORDS.QUEUED}: waiting for room${since}${until}`;
+  return `${STATE_WORDS.QUEUED}: waiting for room${since}`;
 }
 
 /** A queued sandbox on this month's by-sandbox list: "Queued · position 2". */
@@ -160,12 +159,19 @@ export function queuedPlaceLine(row: SandboxView): string {
   return row.queuePosition ? `${STATE_WORDS.QUEUED} · position ${row.queuePosition}` : STATE_WORDS.QUEUED;
 }
 
-/** "45 s", "12 min", "12 min 5 s": a wait as the server's notices say it (apiserver sandbox-deadlines.ts `spokenDuration`). */
-function waitLine(ms: number): string {
+/**
+ * "45 s", "12 min", "12 min 5 s", and hours where it waited hours, "2 h 10 min": a wait as the server's notices say it
+ * (apiserver sandbox-queue.ts `spokenWait`).
+ */
+export function waitLine(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   if (minutes === 0) return `${seconds} s`;
+  if (minutes >= 60) {
+    const rest = minutes % 60;
+    return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+  }
   return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
 }
 
@@ -175,6 +181,7 @@ function queueEndLine(event: SandboxEventView): string {
   switch (event.queueOutcome) {
     case 'STARTED':
       return `Started${after} in the queue`;
+    // Written only before S35, when the queue had a limit; such a line keeps its words.
     case 'TIMED_OUT':
       return `Left the queue${after}: no room`;
     case 'CANCELLED':

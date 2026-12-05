@@ -37,10 +37,10 @@ data class SessionSandbox(
     val stopsAt: String?,
     val diskUsedBytes: String?,
     val diskGiB: Int,
-    /** While `QUEUED` for room (§16.5): its place in line, and when it stops waiting. Null in any other state, and
-     *  absent from an apiserver that predates the queue. */
+    /** While `QUEUED` for room (§16.5): its place in line, and since when it has waited. Null in any other state, and
+     *  absent from an apiserver that predates the queue. Since S35 it waits until room frees: no time it stops waiting. */
     val queuePosition: Int? = null,
-    val queueEndsAt: String? = null,
+    val queuedAt: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
@@ -85,14 +85,14 @@ data class SessionSandbox(
             return "$size of $diskGiB GB"
         }
 
-    /** "1h 50m left" for a running one; "Waiting for room · position 2 · until 14:32" for a queued one (§16.8); "Disk
-     *  kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
+    /** "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
+     *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
     fun timeLine(now: Instant): String? {
         if (state == "QUEUED") {
             return listOfNotNull(
                 "Waiting for room",
                 queuePosition?.let { "position $it" },
-                queueEndsAt?.let(::parse)?.let { "until " + CLOCK.format(it.atZone(ZoneId.systemDefault())) },
+                queuedAt?.let(::parse)?.let { "since " + CLOCK.format(it.atZone(ZoneId.systemDefault())) },
             ).joinToString(" · ")
         }
         if (state == "RUNNING" && stopsAt != null) {
@@ -140,7 +140,7 @@ data class SessionSandbox(
             diskUsedBytes = row.text("diskUsedBytes"),
             diskGiB = (row["diskGiB"] as? JsonPrimitive)?.intOrNull ?: 0,
             queuePosition = (row["queuePosition"] as? JsonPrimitive)?.intOrNull,
-            queueEndsAt = row.text("queueEndsAt"),
+            queuedAt = row.text("queuedAt"),
         )
 
         /** The session's own rows (an apiserver from before the query answers the whole account's), in the panel's order:
