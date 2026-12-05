@@ -10,12 +10,6 @@ import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.servi
 /** The project disappeared between the committed task read and the wake's authorization. */
 export const DISPATCH_REFUSED_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
-/**
- * The project still exists and its automation switch is off at authorization time — the same
- * refusal, about the same column, its four siblings spell this way.
- */
-export const DISPATCH_REFUSED_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
 /** What one refused start's delivery answered, for a caller that has to say what happened. */
 export interface DispatchRefusalDelivery {
   taskId: string;
@@ -42,8 +36,8 @@ export interface DispatchRefusalDelivery {
  *
  * AND WHAT HAPPENS WHEN IT CANNOT BE
  * ==================================
- * Exactly what happens to every delivery on that carrier: no conversation, an ended one, a switched
- * off coordinator or a conversation still holding an unread message is REFUSED, with the code, in
+ * Exactly what happens to every delivery on that carrier: no conversation, an ended one or a
+ * conversation still holding an unread message is REFUSED, with the code, in
  * the ledger, and the key goes back. The refusal itself does not depend on it — it is on the task,
  * which is what the detail and the list show.
  *
@@ -104,12 +98,9 @@ export class TaskDispatchRefusalProducer {
   readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: DISPATCH_REFUSED_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: DISPATCH_REFUSED_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

@@ -2700,7 +2700,6 @@ export class ProjectsService {
       coordinatorInstructions: buildCoordinatorInstructions(
         project.title,
         project.id,
-        project.coordinatorEnabled,
         // Read on its own rather than with the project, whose payload is returned as it is.
         modelRoutingEnabled(await this.prisma.user.findUnique({
           where: { id: ownerId },
@@ -5003,9 +5002,8 @@ export class ProjectsService {
       select: {
         id: true,
         title: true,
-        // Which of the two instruction texts the opening says (`coordinator-opening.ts`), and
-        // whether it asks for a tier: the owner's smart model selection, the switch delivery reads.
-        coordinatorEnabled: true,
+        // Whether the opening asks for a tier: the owner's smart model selection, the switch
+        // delivery reads (`coordinator-opening.ts`).
         owner: { select: { preferences: true } },
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
@@ -5107,7 +5105,6 @@ export class ProjectsService {
           prompt: buildCoordinatorOpening(
             project.title,
             project.id,
-            project.coordinatorEnabled,
             modelRoutingEnabled(project.owner),
             openingHandoff,
           ),
@@ -5526,9 +5523,9 @@ export class ProjectsService {
       error: 'Conflict',
       code: START_COORDINATOR_UNAVAILABLE,
       message: landing
-        ? 'Automatic needs a coordinator, and the workspace this project’s tasks run in cannot '
+        ? 'A project starts with a coordinator, and the workspace this project’s tasks run in cannot '
           + 'open one: it is disabled, deleted or not on a runner. Nothing was started.'
-        : 'Automatic needs a coordinator, and this project has nowhere to open one: none of its '
+        : 'A project starts with a coordinator, and this project has nowhere to open one: none of its '
           + 'tasks is assigned to a workspace. Nothing was started.',
       requiredAction: 'Assign the project’s tasks to a workspace on a runner.',
     });

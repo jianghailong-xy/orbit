@@ -154,8 +154,8 @@ test('unit L4: the account owner confirms a move, and the task moves', { skip, c
     const [projectA, projectB, projectC] = [randomUUID(), randomUUID(), randomUUID()];
     for (const [id, name] of [[projectA, 'A'], [projectB, 'B'], [projectC, 'C']]) {
       await admin.query(
-        `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-         VALUES ($1,$2,$3,true,now())`,
+        `INSERT INTO "project" ("id","owner_id","title","updated_at")
+         VALUES ($1,$2,$3,now())`,
         [id, ownerId, `${label} project ${name}`],
       );
       await admin.query(

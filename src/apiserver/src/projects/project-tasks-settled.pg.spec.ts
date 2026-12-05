@@ -144,7 +144,6 @@ async function fixture(stack: Stack, label: string, taskCount: number): Promise<
           contentHash: '0'.repeat(64),
         })),
       },
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
     },
   });

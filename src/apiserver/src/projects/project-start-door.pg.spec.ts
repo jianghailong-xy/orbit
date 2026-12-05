@@ -359,7 +359,6 @@ test('the owner starts a project in one write, once', {
         title: `${label} 的项目`,
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: sessionId,
-        coordinatorEnabled: true,
         ...(options.maxConcurrentTasks ? { maxConcurrentTasks: options.maxConcurrentTasks } : {}),
       },
     });
@@ -579,7 +578,7 @@ test('the owner starts a project in one write, once', {
     }));
     assert.ok(told[0].content.includes(
       `It runs with: tasks land on the project branch project/five-at-once-${uuidToBase62(started.id).slice(0, 8)} first · `
-        + 'Automatic on · at most 5 tasks at a time · merge check `npm test`.',
+        + 'at most 5 tasks at a time · merge check `npm test`.',
     ), told[0].content);
     assert.ok(!told[0].content.includes('Different from what the start asked for'),
       'everything is what was asked for, so nothing is named as different');
@@ -722,7 +721,7 @@ test('the owner starts a project in one write, once', {
     const [message] = told;
     assert.match(message.content, /^From Orbit · project started/);
     assert.ok(message.content.includes(
-      'It runs with: tasks land directly into main · Automatic on · at most 2 tasks at a time · '
+      'It runs with: tasks land directly into main · at most 2 tasks at a time · '
         + 'merge check `make check`. Different from what the start asked for: the integration line. '
         + 'Its integration line had already started, so it stays where it was.',
     ), message.content);
@@ -798,7 +797,7 @@ test('the owner starts a project in one write, once', {
     const told = await startedTurns(byRule.sessionId);
     assert.equal(told.length, 1, 'and its coordinator was told, once');
     assert.ok(told[0].content.includes(`It runs with: tasks land on the project branch ${
-      branch.slice('refs/heads/'.length)} first · Automatic on · at most 7 tasks at a time · no merge check.`),
+      branch.slice('refs/heads/'.length)} first · at most 7 tasks at a time · no merge check.`),
     told[0].content);
     assert.deepEqual((await queuedCard(byRule.sessionId))?.settings, settings);
 

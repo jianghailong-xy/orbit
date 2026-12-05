@@ -424,7 +424,7 @@ test('a project’s main branch is chosen by its owner, remembered per account a
       [f.sessionId],
     );
     assert.equal(told.length, 1);
-    assert.ok(told[0].content.includes('It runs with: tasks land directly into master · Automatic on'),
+    assert.ok(told[0].content.includes('It runs with: tasks land directly into master · at most 2 tasks at a time'),
       told[0].content);
 
     // A project branch takes a main branch too: the branch it is merged into.
@@ -807,7 +807,7 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     assert.equal(upstreamOf(stored.payload.settings), 'refs/heads/master', 'the request keeps it as suggested');
     const view = await openItems.list(f.ownerId, f.projectId);
     assert.equal(view.startRequest?.detailLine,
-      'Directly into master · Automatic on · 2 tasks at a time · merge check set');
+      'Directly into master · 2 tasks at a time · merge check set');
     assert.equal(await bindingOf(f), undefined, 'a suggestion binds nothing and records nothing');
 
     // A start that answers it on a client with no Main branch row: the project is bound on main —
@@ -856,7 +856,7 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     } as never);
     assert.equal(upstreamOf(plain.settings), undefined);
     assert.equal((await openItems.list(nowhere.ownerId, nowhere.projectId)).startRequest?.detailLine,
-      'Directly into main · Automatic on · 2 tasks at a time · no merge check',
+      'Directly into main · 2 tasks at a time · no merge check',
       'a request that suggests no main branch reads as it always has');
   });
 

@@ -256,7 +256,7 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'finished work is seen where it is',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
       ...(options.started ? { startedAt: new Date() } : {}),
     },
   });

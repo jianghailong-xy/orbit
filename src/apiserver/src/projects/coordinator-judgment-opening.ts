@@ -20,8 +20,9 @@ import { spanInWords } from './evidence-undecided';
  * WHY THIS IS NOT `coordinator-opening.ts`
  * ========================================
  * That one is the opening of a user-origin conversation, and it is written for a reader who will
- * answer it: with the project's Automatic switch off it says "推进靠的是跟人对话" and
- * "没有任何自动的环会替你决定什么时候动". Both are true there and false here. This session was
+ * answer it: with the project's Automatic switch off it said "推进靠的是跟人对话" and
+ * "没有任何自动的环会替你决定什么时候动", until every project was Automatic. Both were true there and
+ * are false here. This session was
  * decided on by something automatic — a fact `CoordinatorWakeService` claimed — and there is
  * nobody on the other end of it. Reusing that opening would open every judgment by telling it two
  * things that are not so, which is the mistake 60dece5e removed from the OLD opening (it described
@@ -245,7 +246,7 @@ export function describeWakeFact(fact: WakeFact): string {
         `This project’s integration line was merged into ${branch} as ${String(detail.mergedSha ?? '').slice(0, 10)}, `
         + `carrying ${count === 1 ? '1 task' : `${count} tasks`}. `
         + (detail.automatic === true
-          ? 'Nobody pressed Merge: the project’s Automatic setting confirmed it.'
+          ? 'Nobody pressed Merge: Orbit confirmed it after a clean merge check.'
           : 'The account owner confirmed it.')
       );
     }
@@ -731,6 +732,7 @@ export function buildCoordinatorDeliveryMessage(
       criterion?: { key?: unknown; text?: unknown } | null;
       escalationSeconds?: unknown;
       waited?: { submittedAt?: unknown } | null;
+      recordedOnly?: unknown;
       files?: CitedFileLine[];
     };
     const taskId = uuidToBase62(fact.subjectId);
@@ -743,9 +745,14 @@ export function buildCoordinatorDeliveryMessage(
       : '';
     // A revision that waited while this conversation was paused, handed over now that it is back
     // (`CompletionEvidenceProducer.deliverWaiting`): said in so many words, because nothing else in
-    // the message tells the coordinator it is old and still nobody's.
+    // the message tells the coordinator it is old and still nobody's. One that was only recorded —
+    // every revision of a project while it was Manual — was sent to no conversation at all
+    // (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED), and is told as that.
     const waited = typeof detail.waited?.submittedAt === 'string'
-      ? `This revision was submitted at ${detail.waited.submittedAt} while you were unavailable. `
+      ? (detail.recordedOnly === true
+        ? `This revision was submitted at ${detail.waited.submittedAt} and was recorded without being sent `
+          + 'to a coordinator. '
+        : `This revision was submitted at ${detail.waited.submittedAt} while you were unavailable. `)
         + 'It waited for you; nobody has decided it yet.\n\n'
       : '';
     return (
@@ -757,8 +764,8 @@ export function buildCoordinatorDeliveryMessage(
           + `“${String(criterion.text)}”\n\n`
         : '')
       + (detail.files?.length ? `${citedFilesBlock(detail.files)}\n\n` : '')
-      + 'This project has Automatic on: whether a task is done is yours to decide from its evidence, and it is '
-      + 'not handed to the account owner first. '
+      + 'Whether a task is done is yours to decide from its evidence, and it is not handed to the account owner '
+      + 'first. '
       + `First read revision ${revision} of the evidence with task_evidence_list (taskId: ${taskId}) — what it `
       + 'claims it achieved (claim), which checks it cites (checks), and what it admits it did not prove (gaps); '
       + `when you need to, read the task’s description and comments with task_get (taskId: ${taskId}). `

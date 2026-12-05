@@ -953,7 +953,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
   //        ingestion transaction maintains it, and the session payload and the counts endpoint
   //        decide freshness against it when they read.
   //   0290 dropped `project_dispatch_authority_fanout` — the 0122 AFTER trigger on `project` that
-  //        rewrote `dispatch_authority` on every task of a project whose `coordinator_enabled` had
+  //        rewrote `dispatch_authority` on every task of a project whose Automatic switch had
   //        just flipped, in the caller's transaction. Read against every claim above: it is two
   //        `DROP`s, one trigger and one function, and it carries no DML at all — so no task row is
   //        read, locked or written by it, and the 0177 pair, `task_executable_acceptance_pair`,
@@ -3832,7 +3832,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
       // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
       '2209_managed_runner_max_concurrent_four',
-      // 2210 makes every project Automatic: coordinator_enabled true with a config_revision bump on the Manual
+      // 2210 makes every project Automatic: the Automatic column true with a config_revision bump on the Manual
       // projects (their completion contracts refresh through the existing trigger), the column default true,
       // LEGACY_AUTOMATIC_OFF pauses rewritten to OWNER, and one project_orphan_notice row per started Manual project
       // whose coordinator conversation is over. Task rows are only read (to name the notice's task); no task,
@@ -3843,7 +3843,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // managed_sandbox (requested_at filled from created_at) with an index, two nullable columns of
       // managed_sandbox_event, and the new table managed_sandbox_queue, which has no foreign key. The sandbox tables
       // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
-      '2215_managed_sandbox_queue'],
+      '2215_managed_sandbox_queue',
+      // One partial index on subagent_run (owner_id) where status is RUNNING: no table, column, trigger or fence.
+      '2216_subagent_run_running_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

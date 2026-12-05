@@ -172,7 +172,7 @@ test('evidence that cites a file', { skip: !URL, concurrency: 1, timeout: 600_00
     const coordinator = await sessionOf(`coordinating ${title}`, undefined, who);
     await db.project.create({
       data: {
-        id, ownerId: who.ownerId, title, coordinatorEnabled: true, coordinatorWorkspaceId: who.workspaceId,
+        id, ownerId: who.ownerId, title, coordinatorWorkspaceId: who.workspaceId,
         coordinatorSessionId: coordinator,
       },
     });

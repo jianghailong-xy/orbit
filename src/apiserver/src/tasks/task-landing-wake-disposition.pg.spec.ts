@@ -28,7 +28,6 @@ import { type WakeFact, criterionSubjectId, criterionUnlandedFact } from '../pro
 import { CoordinatorWakeService } from '../projects/coordinator-wake.service';
 import { CRITERION_READY_CONSUMER, CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import {
-  CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED,
   CriterionUnlandedProducer,
 } from '../projects/criterion-unlanded.producer';
 import { criteriaFromDefinitions } from '../projects/project-acceptance';
@@ -188,7 +187,6 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -258,7 +256,6 @@ async function fixture(
       ownerId,
       title: `${label} 落地唤醒项目`,
       goal: '干完了但没落 main，也值得唤醒',
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -755,66 +752,6 @@ test('the only thing that moves between waking somebody and recording it is wher
       assert.equal(rows[0]!.status, 'DELIVERED');
       assert.equal(rows[0]!.sessionId, f.coordinatorSessionId);
       await assertProjectNeverSettled(stack, f);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('finished work off main under a switched-off coordinator is refused once and wakes nobody',
-  { skip, timeout: 240_000 }, async () => {
-    const stack = await connect();
-    try {
-      // ── the control, and it is what makes the negative mean anything ──────────────────────────
-      // "Nobody was woken" is true of a switched-off project, of a rule that never reads landing,
-      // and of a delivery that never happened. So the same shape runs first with the switch ON.
-      const on = await fixture(stack, 'switch-on');
-      const [live] = await state(stack, on, ['开关开着，活干完了但还在分支上']);
-      const liveWork = await serve(stack, on, live!.key, '开关开着时干完的那件活', FINISHES);
-      await finish(stack, on, liveWork, 'switched-on');
-
-      const control = await unlandedWakes(stack.db, on.projectId);
-      assert.equal(control.length, 1, 'the control never reached the wake ledger');
-      assert.equal(control[0]!.status, 'DELIVERED');
-      assert.equal(
-        (await coordinatorMessages(stack.db, on)).length, 1,
-        'the control never reached a coordinator, so the negative below proves nothing',
-      );
-      await assertProjectNeverSettled(stack, on);
-
-      // ── and now the same shape with the switch off ────────────────────────────────────────────
-      const off = await fixture(stack, 'switch-off', { coordinatorEnabled: false });
-      const [dark] = await state(stack, off, ['开关关着，活干完了但还在分支上']);
-      const darkWork = await serve(stack, off, dark!.key, '开关关着时干完的那件活', FINISHES);
-      await finish(stack, off, darkWork, 'switched-off');
-
-      // Not "zero rows": the ledger claims before it authorizes, so a fact that travelled the whole
-      // way and was refused leaves EXACTLY ONE row saying so. Asserting an empty table here would
-      // be green over a producer nobody calls, and green over a rule that decided for itself
-      // whether the switch was on.
-      const refused = await unlandedWakes(stack.db, off.projectId);
-      assert.equal(refused.length, 1, 'the unlanded criterion never reached the wake ledger');
-      assert.equal(refused[0]!.status, 'REFUSED');
-      assert.equal(refused[0]!.refusalCode, CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(refused[0]!.sessionId, null);
-      assert.equal(refused[0]!.consumerType, null);
-      assert.notEqual(refused[0]!.status, 'SESSION_OPENED');
-      assert.notEqual(refused[0]!.status, 'DELIVERED');
-      assert.deepEqual(
-        await judgmentSessions(stack.db, off.ownerId), [],
-        'a switched-off coordinator was woken about a merge',
-      );
-      assert.deepEqual(
-        await coordinatorMessages(stack.db, off), [],
-        'a switched-off project\'s standing conversation was written to anyway',
-      );
-
-      // The switch is not read by the door that delivers: the work finished exactly as it would
-      // have with the switch on, and only the wake was refused.
-      assert.equal(
-        (await stack.db.task.findUniqueOrThrow({ where: { id: darkWork } })).status,
-        TaskStatus.DONE,
-      );
-      await assertProjectNeverSettled(stack, off);
     } finally {
       await stack.db.$disconnect();
     }

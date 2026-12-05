@@ -493,7 +493,7 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
     const a2 = await liveSession(a, 'A, two');
     const b1 = await liveSession(b, 'B, one');
     // a2 coordinates a project with its coordinator on: the only session of the call the spend fuse is asked about.
-    await prisma.project.create({ data: { ownerId: a.ownerId, title: 'coordinated by A, two', coordinatorSessionId: a2.sessionId, coordinatorEnabled: true } });
+    await prisma.project.create({ data: { ownerId: a.ownerId, title: 'coordinated by A, two', coordinatorSessionId: a2.sessionId } });
     const here: Record<string, NormalizedRunEvent[]> = {};
     const there: Record<string, NormalizedRunEvent[]> = {};
     const watched = [a1, a2, b1].flatMap(({ sessionId }) => {

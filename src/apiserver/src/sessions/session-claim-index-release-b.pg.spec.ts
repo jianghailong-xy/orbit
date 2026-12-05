@@ -183,7 +183,7 @@ async function world(db: PrismaClient, label: string, started: boolean): Promise
   await db.workspace.create({ data: { id: w.agentId, ownerId: w.ownerId, runnerId: w.runnerId, name: `${label}-agent`, enabled: true } });
   await db.project.create({
     data: {
-      id: w.projectId, ownerId: w.ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 500,
+      id: w.projectId, ownerId: w.ownerId, title: label, maxConcurrentTasks: 500,
       ...(started ? { startedAt: new Date() } : {}),
     },
   });

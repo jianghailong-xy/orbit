@@ -222,7 +222,7 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
       { sessionId: seedSessionId, workspaceId },
     );
     // A project is created un-started. Every project is Automatic (2210), so what keeps the
-    // coordinator idle is the start, not `coordinator_enabled`: nothing moves until the owner
+    // coordinator idle is the start, not the Automatic switch: nothing moves until the owner
     // confirms what would settle the project — so T8 replays the product's order, which now has
     // that confirmation in front of the first dispatch rather than behind the last task.
     const created = await stack.db.project.findUniqueOrThrow({
@@ -237,10 +237,9 @@ suite('T8 replays create → auto-dispatch → failed attempt → judgment work 
     });
     const started = await stack.db.project.findUniqueOrThrow({
       where: { id: project.id },
-      select: { coordinatorEnabled: true, startedAt: true },
+      select: { startedAt: true },
     });
     assert.ok(started.startedAt, 'confirming the standard set is what starts the work below');
-    assert.equal(started.coordinatorEnabled, true, 'every project is Automatic');
     await establishProjectContractForPgTest(db, ownerId, project.id, 'T8 integrated replay');
 
     // Create the edge before releasing it. The production signoff service owns the instant

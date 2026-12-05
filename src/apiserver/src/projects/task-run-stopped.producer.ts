@@ -16,9 +16,6 @@ import { findIdleRuns } from './task-run-idle';
 /** The project disappeared between the committed read and the wake's authorization. */
 export const RUN_STOPPED_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
-/** The same refusal, about the same column, its siblings spell this way. */
-export const RUN_STOPPED_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
 /**
  * What ended, which is what names one stop: a turn somebody delivered, as `/turn-complete` reports
  * it, or a turn the engine started itself, which never gets there and is known by its `TURN_END`.
@@ -173,19 +170,16 @@ export class TaskRunStoppedProducer {
   }
 
   /**
-   * Its siblings' shape: the switch, then `convergence.authorizeWake` last, because it records the
+   * Its siblings' shape: the project, then `convergence.authorizeWake` last, because it records the
    * fact's audit row and no refusal may follow it. A property rather than a method, because handed
    * across bare a method loses its `this`.
    */
   readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: RUN_STOPPED_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: RUN_STOPPED_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

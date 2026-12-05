@@ -200,7 +200,7 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'finished work is seen where it is',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId, startedAt: new Date(),
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId, startedAt: new Date(),
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });

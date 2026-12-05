@@ -36,6 +36,7 @@ import io.orbitd.android.core.guests.GuestConversation
 import io.orbitd.android.core.guests.guestStream
 import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
+import io.orbitd.android.core.guests.GuestOwnTurn
 import io.orbitd.android.core.guests.GuestQueuedTurn
 import io.orbitd.android.core.guests.GuestSession
 import io.orbitd.android.core.guests.GuestState
@@ -57,6 +58,7 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -138,7 +140,9 @@ private fun GuestConversationView(model: GuestConversation) {
                 // A guest page names nothing outside the conversation: its links are drawn as their words.
                 items(rows, key = { it.key }) { row ->
                     val queued = view.queued[row.event.seq]
-                    if (queued == null) TranscriptRowView(row, full, null, {})
+                    val held = view.held[row.event.seq]
+                    if (held != null) GuestHeldMessage(held, model)
+                    else if (queued == null) TranscriptRowView(row, full, null, {})
                     else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                         TranscriptRowView(row, full, null, {})
                         GuestQueuedLine(queued) { model.cancelQueued(queued.turnId) }
@@ -150,6 +154,23 @@ private fun GuestConversationView(model: GuestConversation) {
             }
         }
         GuestComposer(model, owner)
+    }
+}
+
+/** The guest's own message held for its translation (board docs/mocks/guest-held-message, frames 5–6; iOS `UserBubbleView` with the
+ * owner's own foot): the words the guest wrote in the same grey bubble every send is drawn in, and under it the "Translating…" chip or
+ * the failure line with Retry · Send as written · Cancel (`UserTranslationFoot`, the owner's copy). Still pending, so no time. */
+@Composable
+private fun GuestHeldMessage(turn: GuestOwnTurn, model: GuestConversation) {
+    val state = turn.translation ?: return
+    Box(Modifier.testTag("guest-held")) {
+        UserTurnColumn {
+            val atts = turn.attachments.map { "orbit-attachment:${it.id}" to "Attachment" }
+            UserTurnAttachments(atts, emptyList(), {})
+            if (turn.content.isNotBlank()) UserWordsBubble(turn.content, null, {})
+            UserTranslationFoot(state, flipped = false, onFlip = {}, retry = { model.retryHeld(turn.turnId) },
+                sendAsWritten = { model.sendHeldAsWritten(turn.turnId) }, cancel = { model.cancelHeld(turn.turnId) }, stacked = true)
+        }
     }
 }
 

@@ -19,7 +19,7 @@ const notifyHelp = `orbit notify — alert this account's devices with a line yo
 Usage:
   orbit notify --message TEXT [--json]
 
-In a task run of an Automatic project this goes to the project's coordinator, not to the owner's devices. Read recipient in the result to see who got it: coordinator, or owner when Orbit fell back.
+In a task run of a project this goes to the project's coordinator, not to the owner's devices. Read recipient in the result to see who got it: coordinator, or owner when Orbit fell back.
 
 Pushes one line to the phones and Macs registered to the runner's owner. Inside a session
 the alert is titled with that session and a tap on it opens the session; run headless it is

@@ -15,7 +15,6 @@ import { ownerConfirmationPrincipalRefusal } from '../tasks/task-owner-confirmat
 import {
   INTEGRATION_RETRY_IN_FLIGHT,
   INTEGRATION_RETRY_NOT_APPLICABLE,
-  INTEGRATION_RETRY_NOT_AUTOMATIC,
   INTEGRATION_RETRY_OWNER_ONLY,
   INTEGRATION_RETRY_OWNER_BLOCKER,
   INTEGRATION_RETRY_OWNER_ITEM,
@@ -37,7 +36,6 @@ const SLOW = { name: 'TASK_ACCEPTANCE', command: 'go test ./...', expectedExitCo
 
 function facts(over: Partial<IntegrationRetryFacts> = {}): IntegrationRetryFacts {
   return {
-    coordinatorEnabled: true,
     taskStatus: 'DONE',
     newestLanding: { id: 'job-1', generation: 1, state: 'CHECK_FAILED', checks: [RED] },
     openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT' }],
@@ -78,7 +76,7 @@ test('a failed landing is classified off its structured result, never off its ou
   assert.deepEqual([...RETRYABLE_LANDING_FAILURE_CLASSES], ['CHECK_FAILED', 'CHECK_TIMED_OUT', 'BASELINE_RED', 'ERROR']);
 });
 
-test('Automatic: a red, a timed-out or an errored landing of a DONE task is rerun, handling the coordinator\'s items', () => {
+test('a red, a timed-out or an errored landing of a DONE task is rerun, handling the coordinator\'s items', () => {
   for (const [state, checks, expected] of [
     ['CHECK_FAILED', [RED], 'CHECK_FAILED'],
     ['CHECK_FAILED', [SLOW], 'CHECK_TIMED_OUT'],
@@ -127,21 +125,17 @@ test('the owner door reruns only the owner\'s item and attributes the decision t
   }
 });
 
-test('not Automatic: a failure nobody handed over is the owner\'s; one the owner handed back is the coordinator\'s', () => {
+test('a failure opened with no coordinator is the owner\'s; with none open, the coordinator may retry', () => {
   const ownersFromBirth = refusalOf(facts({
-    coordinatorEnabled: false,
     openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'NO_COORDINATOR' }],
   }));
   assert.equal(ownersFromBirth.status, 409);
   assert.equal(ownersFromBirth.code, INTEGRATION_RETRY_OWNER_ITEM);
-  assert.match(ownersFromBirth.message, /not Automatic/);
+  assert.match(ownersFromBirth.message, /the project had no coordinator conversation/);
 
-  const closed = refusalOf(facts({ coordinatorEnabled: false, openItems: [] }));
-  assert.equal(closed.status, 403);
-  assert.equal(closed.code, INTEGRATION_RETRY_NOT_AUTOMATIC);
-
-  // "Ask the coordinator again" put the item back in front of the coordinator: the decision came with it.
-  assert.equal(decideIntegrationRetry(facts({ coordinatorEnabled: false })).ok, true);
+  // Every project is Automatic (docs/all-projects-automatic-design.md §2.5 item 7): with no item
+  // and no blocker of the owner's on it, a failed landing is the coordinator's to retry.
+  assert.equal(decideIntegrationRetry(facts({ openItems: [] })).ok, true);
 });
 
 test('escalated to the owner, or an owner blocker open on the task: refused', () => {
@@ -189,8 +183,6 @@ test('a RUNNING landing whose runner stopped reporting is retried as the ERROR i
   assert.deepEqual(decideIntegrationRetry(facts({ newestLanding: silent, openItems: [] })), {
     ok: true, retryOfJobId: 'job-2', failureClass: 'ERROR', handle: [], endsTimedOutJob: true,
   });
-  assert.equal(refusalOf(facts({ newestLanding: silent, openItems: [], coordinatorEnabled: false })).code,
-    INTEGRATION_RETRY_NOT_AUTOMATIC);
   // The account owner: no item of theirs is needed — nothing has opened one, and the press decides.
   assert.deepEqual(decideIntegrationRetry(facts({ requester: 'OWNER', newestLanding: silent, openItems: [] })), {
     ok: true, retryOfJobId: 'job-2', failureClass: 'ERROR', handle: [], endsTimedOutJob: true,
@@ -469,7 +461,6 @@ const CANDIDATE = '01a0f5d0-0000-7000-8000-00000000000a';
 
 function candidate(over: Partial<PromotionRetryFacts> = {}): PromotionRetryFacts {
   return {
-    coordinatorEnabled: true,
     promotionState: 'BLOCKED',
     newestJob: { id: 'check-1', kind: 'CHECK_PROMOTION', generation: 1, state: 'CHECK_FAILED', checks: [RED] },
     openItems: [{ id: 'item-9', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT' }],
@@ -496,12 +487,12 @@ test('a blocked candidate whose check was red, timed out or errored is checked a
       newestJob: { id: 'job-4', kind, generation: 2, state, checks },
     })), { ok: true, retryOfJobId: 'job-4', failureClass: expected, handle: ['item-9'] }, `${kind} ${state}`);
   }
-  // Closed by hand already, with Automatic on: the coordinator may still check it again.
+  // Closed by hand already: the coordinator may still check it again.
   assert.deepEqual(decidePromotionRetry(candidate({ openItems: [] })),
     { ok: true, retryOfJobId: 'check-1', failureClass: 'CHECK_FAILED', handle: [] });
 });
 
-test('a candidate that is the owner\'s — escalated, or theirs from birth without Automatic — is refused; one handed back is not', () => {
+test('a candidate that is the owner\'s — escalated, or theirs from birth with no coordinator — is refused', () => {
   const escalated = candidateRefusal(candidate({
     openItems: [{ id: 'item-9', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'ESCALATED' }],
   }));
@@ -511,17 +502,9 @@ test('a candidate that is the owner\'s — escalated, or theirs from birth witho
   assert.match(escalated.message, /Ask the coordinator again/);
 
   const ownersFromBirth = candidateRefusal(candidate({
-    coordinatorEnabled: false,
     openItems: [{ id: 'item-9', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'OWNER', assigneeReason: 'NO_COORDINATOR' }],
   }));
   assert.equal(ownersFromBirth.code, INTEGRATION_RETRY_OWNER_ITEM);
-
-  const nobodyHandedIt = candidateRefusal(candidate({ coordinatorEnabled: false, openItems: [] }));
-  assert.equal(nobodyHandedIt.status, 403);
-  assert.equal(nobodyHandedIt.code, INTEGRATION_RETRY_NOT_AUTOMATIC);
-
-  // "Ask the coordinator again" put the item in front of the coordinator, and the decision with it.
-  assert.equal(decidePromotionRetry(candidate({ coordinatorEnabled: false })).ok, true);
 });
 
 test('the owner\'s item about a blocked merge offers "Ask the coordinator again" while there is a conversation to ask; the merge card never does', () => {
@@ -645,7 +628,7 @@ test('a timed-out check is not a licence to touch a candidate whose merge is in 
   assert.equal(ownerNoItemBlocked.code, INTEGRATION_RETRY_OWNER_ONLY);
 });
 
-test('a blocked candidate\'s item names the door that checks it again, and that the merge stays the owner\'s or Automatic\'s', () => {
+test('a blocked candidate\'s item names the door that checks it again, and that the merge stays the owner\'s or the platform\'s', () => {
   const told = openItemMessage({
     id: '01a0f5c9-0000-7000-8000-000000000005',
     kind: 'INTEGRATION_CHECK_FAILED',
@@ -657,7 +640,7 @@ test('a blocked candidate\'s item names the door that checks it again, and that 
   });
   assert.match(told, /No task stands behind this item/);
   assert.match(told, /integration_retry \(projectId: 34Y7My8sqhKLWtmCQYv1l, promotionId: /);
-  assert.match(told, /the merge is still confirmed by the account owner on the card, or done automatically by the Automatic setting under its usual rule/);
+  assert.match(told, /the merge is still confirmed by the account owner on the card, or done by the platform itself under its usual rule/);
   assert.match(told, /this item shows as being handled and stays open/);
   assert.match(told, /if the check passes, it is marked handled \(HANDLED\) automatically/);
   assert.match(told, /it is marked superseded \(RETRIED\), and the new failure opens an item of its own/);
@@ -757,8 +740,8 @@ test('a task landing\'s item says the rerun leaves it open and handled, and how 
 /**
  * What the handling door does NOT reach (§4.7 H1–H4). It reruns a check or a landing and ends the
  * items about it, and every act that stays the account owner's stays exactly where it was: merging
- * into main (the candidate it re-checks is merged by the owner's card or the Automatic setting's own
- * rule, never by this door — and a candidate waiting on that card is refused here), confirming an
+ * into main (the candidate it re-checks is merged by the owner's card or the platform's own rule,
+ * never by this door — and a candidate waiting on that card is refused here), confirming an
  * OWNER_CONFIRMED task, and changing or confirming the acceptance criteria. Pinned beside the door so a
  * later change to it has to read them.
  */

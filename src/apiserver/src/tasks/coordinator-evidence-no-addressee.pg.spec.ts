@@ -18,7 +18,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CompletionEvidenceProducer } from '../projects/completion-evidence.producer';
 import { CompletionInputRouter } from '../projects/completion-input-router.service';
 import { CoordinatorConvergenceService } from '../projects/coordinator-convergence.service';
-import { CoordinatorDeliveryService } from '../projects/coordinator-delivery.service';
+import {
+  CoordinatorDeliveryService,
+  DELIVERY_NO_COORDINATOR_SESSION,
+} from '../projects/coordinator-delivery.service';
 import { CoordinatorJudgmentService } from '../projects/coordinator-judgment.service';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -65,26 +68,29 @@ import { seedToolCalls } from '../test-support/tool-call-events';
  *
  * WHAT THE DEFINED BEHAVIOUR IS, IN ALL THREE
  * ===========================================
- * Nobody is told, which since that date is true of every revision in a project whose coordinator
- * switch is off — every project here — and the fact is never dropped: the question belongs to the
- * derived read, `TaskCompletionEvidenceService.pending`, which is what
- * `GET /api/tasks/evidence-decisions/pending` returns and what the decision card is drawn from. A
- * question with no reader is still a question, and the read that recomputes it from the ledger
- * cannot lose one. (Since 2026-09-29 an Automatic project's coordinator is handed the revision to
- * decide; where it cannot be — no conversation, or one that is a run of the task — the owner is
- * asked at once, which `projects/automatic-evidence-to-coordinator.pg.spec.ts` holds.)
+ * Every project is Automatic (docs/all-projects-automatic-design.md): a revision is handed to the
+ * project's coordinator to decide, and in these three states there is none that may — so nobody is
+ * told, and the fact is never dropped: the question belongs to the derived read,
+ * `TaskCompletionEvidenceService.pending`, which is what `GET /api/tasks/evidence-decisions/pending`
+ * returns and what the decision card is drawn from. A question with no reader is still a question,
+ * and the read that recomputes it from the ledger cannot lose one. What the ledger holds differs:
  *
- * So every case below asserts both halves: what the ledger recorded — a consumed fact, or no fact at
- * all — with nothing said to any conversation, and then that the evidence is still in front of a
- * session that CAN settle it, and that settling it there really does take it off the list.
+ *   1. no conversation: the delivery is refused, `DELIVERY_NO_COORDINATOR_SESSION`;
+ *   2. no project: no fact at all;
+ *   3. the run as coordinator: recorded, consumed, because the producer finds no session that may
+ *      decide it.
+ *
+ * So every case below asserts both halves: what the ledger recorded, with nothing said to any
+ * conversation about it, and then that the evidence is still in front of a session that CAN settle
+ * it, and that settling it there really does take it off the list.
  *
  * HOW EACH "NOTHING HAPPENED" IS KEPT FROM BEING VACUOUS
  * ======================================================
  * Every row a read must still return is paired, in the same fixture, with the answer that takes it
  * off, and case 2 counts its sibling's wake row in the same breath as the unfiled task's none. The
- * silence of the conversations is the one claim these fixtures cannot pair, because nothing here
- * delivers any more: its positive is (c) of `projects/decision-facts-no-coordinator-turn.pg.spec.ts`,
- * the same delivery unit writing a turn on a parked conversation like the ones below.
+ * silence of the conversations is paired too: in case 1 the next revision, once a coordinator is
+ * opened, is said to it, and in case 2 the sibling's revision is said to its project's coordinator —
+ * the same stack writing a turn on a parked conversation like the ones that stay silent.
  *
  * Not destructive: every case owns freshly generated ids and asserts over its own rows.
  */
@@ -141,9 +147,9 @@ async function connect(): Promise<Stack> {
     new TaskDispatchRefusalProducer(prisma, convergence(), deliveries()),
     new DependentReadyProducer(prisma, convergence(), deliveries()),
     new ProjectSettledUnmergedProducer(prisma, convergence(), deliveries()),
-    // The evidence door's own: what hands an Automatic project's revisions to its coordinator.
-    // No project here is Automatic, so it hands over nothing — and it is here so that is a fact
-    // about the projects rather than about a router built without it.
+    // The evidence door's own: what hands a project's revisions to its coordinator. It is here so
+    // that "nobody was told" is a fact about the three states rather than about a router built
+    // without it — and the paired deliveries below are its.
     new CompletionEvidenceProducer(prisma, convergence(), deliveries()),
   );
   return { db, evidence: new TaskCompletionEvidenceService(prisma, undefined, router) };
@@ -363,7 +369,7 @@ function asked(
   return queue.pending.filter((row) => taskIds.includes(row.taskId)).map((row) => row.taskId);
 }
 
-test('a project nobody has opened a coordinator for records the fact and tells no one',
+test('a project nobody has opened a coordinator for tells no one and asks the owner, until one is opened',
   { skip, timeout: 300_000 }, async () => {
     const stack = await connect();
     try {
@@ -393,14 +399,12 @@ test('a project nobody has opened a coordinator for records the fact and tells n
       );
       assert.equal(first.revision, '1');
 
-      // (1) The fact is RECORDED. It reaches the ledger and ends against its named consumer
-      // exactly as it does when there is somebody to tell — a missing recipient is not a refused
-      // wake, and a reader of this table is not told one thing about the world in place of another.
+      // (1) The fact reaches the ledger, and its delivery is refused for the one reason there is:
+      // no conversation to hand it to.
       const recorded = await evidenceWakes(stack.db, taskId);
       assert.equal(recorded.length, 1, 'the evidence revision never reached the wake ledger');
-      assert.equal(recorded[0]!.status, 'CONSUMED');
-      assert.equal(recorded[0]!.consumerType, 'JUDGMENT_REQUEST_DERIVER');
-      assert.equal(recorded[0]!.refusalCode, null);
+      assert.equal(recorded[0]!.status, 'REFUSED');
+      assert.equal(recorded[0]!.refusalCode, DELIVERY_NO_COORDINATOR_SESSION);
 
       // (2) And nobody was told anything — not the conversation this account has open, not any
       // other, and nothing was opened to carry it either.
@@ -413,9 +417,9 @@ test('a project nobody has opened a coordinator for records the fact and tells n
         'the delivery opened a conversation for a project that has none',
       );
 
-      // (3) The defined behaviour: the evidence is on the derived read, in front of a session that
-      // may answer it. This is the surface the decision rail renders, so "nobody was told" is not
-      // "nobody can find out".
+      // (3) The defined behaviour: the owner is asked. The evidence is on the derived read, in
+      // front of a session that may answer it. This is the surface the decision rail renders, so
+      // "nobody was told" is not "nobody can find out".
       const queue = await stack.evidence.pending(w.ownerId, reader);
       const row = queue.pending.find((pending) => pending.taskId === taskId);
       assert.ok(row, 'the evidence of a project with no coordinator fell off the pending read');
@@ -426,9 +430,9 @@ test('a project nobody has opened a coordinator for records the fact and tells n
       // The standard the server bound at submit: the declared criterion, keyed as project_get prints it.
       assert.deepEqual(row.criterion, { key: uuidToBase62(criterionKey), text: STANDARD });
 
-      // (4) The person opens the coordinator, and the NEXT revision is recorded exactly like the
-      // first and told to that conversation no more than the first was told to anybody. Until
-      // 2026-09-10 this was the paired positive for (2); the delivery it paired with is gone.
+      // (4) The person opens the coordinator, and the NEXT revision is handed to that
+      // conversation, once — so the silence in (2) was the missing conversation, not a stack that
+      // tells nobody.
       await stack.db.project.update({
         where: { id: projectId },
         data: { coordinatorSessionId: standing },
@@ -446,21 +450,32 @@ test('a project nobody has opened a coordinator for records the fact and tells n
       assert.equal(second.revision, '2');
       const wakes = await evidenceWakes(stack.db, taskId);
       assert.deepEqual(
-        wakes.map((row) => [row.status, row.consumerType]),
-        [['CONSUMED', 'JUDGMENT_REQUEST_DERIVER'], ['CONSUMED', 'JUDGMENT_REQUEST_DERIVER']],
+        wakes.map((wake) => [wake.status, wake.refusalCode]),
+        [['REFUSED', DELIVERY_NO_COORDINATOR_SESSION], ['DELIVERED', null]],
       );
       assert.deepEqual(
-        await everythingSaid(stack.db, w.ownerId), [],
-        'a project WITH a coordinator conversation was told about the revision',
+        (await everythingSaid(stack.db, w.ownerId)).map((turn) => turn.sessionId), [standing],
+        'the coordinator opened for the project was told about the next revision other than once',
+      );
+      // While it holds that revision, the owner is not asked: the read in (3), one revision on.
+      assert.deepEqual(
+        asked(await stack.evidence.pending(w.ownerId, reader), [taskId]), [],
+        'the owner is asked about a revision the coordinator holds',
       );
 
-      // (5) And the negative control for (3): answering it takes it off the same read. Without
-      // this, "the row is still there" would also be true of a read that filters nothing.
+      // (5) And the negative control for (3): the coordinator answers it, which settles the task,
+      // and nobody is asked any more. Without this, "the row is on the read" in (3) would also be
+      // true of a read that filters nothing.
       await stack.evidence.decide(
         w.ownerId,
         taskId,
-        { type: CreatorType.USER, id: w.ownerId },
-        { decidingSessionId: reader, evidenceRevision: '2', decision: 'CONFIRM' },
+        { type: CreatorType.AGENT, id: w.workspaceId },
+        { decidingSessionId: standing, evidenceRevision: '2', decision: 'CONFIRM' },
+      );
+      assert.equal(
+        (await stack.db.task.findUniqueOrThrow({ where: { id: taskId } })).status,
+        TaskStatus.DONE,
+        'the coordinator\'s answer did not settle the task',
       );
       assert.deepEqual(
         asked(await stack.evidence.pending(w.ownerId, reader), [taskId]), [],
@@ -487,7 +502,7 @@ test('a task in no project derives no fact at all, and is still asked about',
 
       // Its sibling, filed under a project that HAS a standing conversation: the same account, the
       // same stack, the same submission — so the wake count below that must be zero for the unfiled
-      // task is one that this task moves.
+      // task is one that this task moves, and the silence about it is one the sibling breaks.
       const standing = await conversation(stack.db, w, '协调：兄弟项目');
       const { projectId, criterionKey } = await project(stack.db, w, 'unfiled', standing);
       const filed = await task(stack.db, w, 'filed', projectId, criterionKey);
@@ -518,30 +533,33 @@ test('a task in no project derives no fact at all, and is still asked about',
       );
       const sibling = await evidenceWakes(stack.db, filed);
       assert.equal(sibling.length, 1, 'the sibling in a project never reached the wake ledger');
-      assert.equal(sibling[0]!.status, 'CONSUMED');
+      assert.equal(sibling[0]!.status, 'DELIVERED', `refused with ${sibling[0]!.refusalCode}`);
       assert.equal(sibling[0]!.projectId, projectId);
 
-      // (2) And neither was said out loud — not even the sibling, whose project names a standing
-      // conversation to say it to.
-      assert.deepEqual(
-        await everythingSaid(stack.db, w.ownerId), [],
-        'an evidence revision was delivered to a conversation',
-      );
+      // (2) And it was said out loud to nobody, while the sibling was handed to its project's
+      // coordinator, once: the silence is the unfiled task's, not the stack's.
+      const said = await everythingSaid(stack.db, w.ownerId);
+      assert.deepEqual(said.map((turn) => turn.sessionId), [standing],
+        'the sibling was handed to its coordinator other than once, or something else was said');
+      assert.ok((said[0]!.content ?? '').includes(uuidToBase62(filed)), 'what was said is not the sibling');
+      assert.ok(!(said[0]!.content ?? '').includes(uuidToBase62(unfiled)),
+        'an evidence revision of a task in no project was said to a conversation');
 
       // (3) The defined behaviour: it is still asked about, and it is decidable — the derived read
       // holds a task in no project to its OWN stated standard. Since 2026-10-03 (the B line,
       // `evidence-review.ts`) it is asked where its owner card is drawn: a task in no project with
       // no dispatching session has it in its run, the one conversation left to draw it in, and
-      // nobody else's read carries it — the sibling stays on this reader's.
+      // nobody else's read carries it. Nor does anybody's carry the sibling, which its coordinator
+      // holds.
       const queue = await stack.evidence.pending(w.ownerId, reader);
       assert.deepEqual(
-        asked(queue, [unfiled, filed]), [filed],
-        'the evidence of a task in no project is broadcast to a reader that draws no card for it',
+        asked(queue, [unfiled, filed]), [],
+        'a reader that draws no card for either was asked about one of them',
       );
-      // (The sibling, a project's task, is not on the run's read: a run is not asked what the door
-      // would refuse it, and a project's row is drawn only in its coordinator conversation.)
+      // (The sibling, a project's task, is not on the run's read either: a run is not asked what
+      // the door would refuse it, and a project's row is drawn only in its coordinator conversation.)
       const inRun = await stack.evidence.pending(w.ownerId, unfiledRun);
-      assert.deepEqual(asked(inRun, [unfiled]), [unfiled],
+      assert.deepEqual(asked(inRun, [unfiled, filed]), [unfiled],
         'the evidence of a task in no project fell off the read of the run its card is drawn in');
       const row = inRun.pending.find((pending) => pending.taskId === unfiled)!;
       assert.equal(row.projectId, null);
@@ -554,7 +572,8 @@ test('a task in no project derives no fact at all, and is still asked about',
       assert.deepEqual(row.criterion, { key: uuidToBase62(unfiled), text: STANDARD });
 
       // (4) Answering it — the owner, pressing that card in the app — takes it off, and leaves the
-      // sibling on: the read filters by the answer, not by having run out of rows.
+      // sibling where it was: undecided, with its coordinator. The read filters by the answer, not
+      // by having run out of rows.
       await stack.evidence.decide(
         w.ownerId,
         unfiled,
@@ -566,14 +585,18 @@ test('a task in no project derives no fact at all, and is still asked about',
         asked(await stack.evidence.pending(w.ownerId, unfiledRun), [unfiled]), [],
         'the answered evidence is still being asked about in the run',
       );
-      assert.deepEqual(
-        asked(await stack.evidence.pending(w.ownerId, reader), [unfiled, filed]), [filed],
-        'answering one question answered the other one too, or neither',
-      );
       assert.equal(
         (await stack.db.task.findUniqueOrThrow({ where: { id: unfiled } })).status,
         TaskStatus.DONE,
         'a confirmed task in no project was not settled by its own criterion',
+      );
+      assert.equal(
+        await stack.db.taskEvidenceDecision.count({ where: { taskId: filed } }), 0,
+        'answering one question answered the other one too',
+      );
+      assert.equal(
+        (await stack.db.task.findUniqueOrThrow({ where: { id: filed } })).status,
+        TaskStatus.IN_PROGRESS,
       );
     } finally {
       await stack.db.$disconnect();

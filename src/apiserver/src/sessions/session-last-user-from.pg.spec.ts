@@ -198,7 +198,7 @@ test('a session row names the session that sent the message it previews', {
     const projectId = randomUUID();
     await prisma.project.create({
       data: {
-        id: projectId, ownerId, title: `${label} project`, coordinatorEnabled: true, coordinatorWorkspaceId,
+        id: projectId, ownerId, title: `${label} project`, coordinatorWorkspaceId,
       },
     });
     await establishProjectContractForPgTest(prisma, ownerId, projectId, label);

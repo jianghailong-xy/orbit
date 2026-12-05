@@ -13,8 +13,9 @@ import { fakeReceiptStore } from './task-run-receipt-fake';
  * `orbit task start` — is refused until the owner has started it; the owner's own Run is not.
  *
  * Started is `project.started_at` (migration 0331), which only a start writes. Until then it was read
- * off `coordinator_enabled` and whether a confirmation existed, so the Automatic switch started a
- * project too; it says how a project runs now, not whether it has started.
+ * off the Automatic switch and whether a confirmation existed, so the switch started a project too.
+ * Every project is Automatic now (2026-12-04), and that says how a project runs, not whether it has
+ * started.
  */
 
 const uuid = (tag: string): string => `00000000-0000-4000-8000-${tag.padStart(12, '0')}`;
@@ -27,7 +28,6 @@ interface ProjectRow {
   ownerId: string;
   title: string;
   status: 'OPEN' | 'DONE' | 'CANCELLED';
-  coordinatorEnabled: boolean;
   startedAt: Date | null;
   criteria: number;
 }
@@ -39,7 +39,6 @@ function unstarted(overrides: Partial<ProjectRow> = {}): ProjectRow {
     ownerId: OWNER,
     title: '分享能力',
     status: 'OPEN',
-    coordinatorEnabled: false,
     startedAt: null,
     criteria: 9,
     ...overrides,
@@ -152,8 +151,8 @@ test("the owner's own Run still starts it", async () => {
   assert.deepEqual(started, [TASK]);
 });
 
-test('the Automatic switch alone does not start it: task_start is still refused', async () => {
-  const { service, started } = serviceFor(unstarted({ coordinatorEnabled: true }));
+test('Automatic alone does not start it: task_start is still refused', async () => {
+  const { service, started } = serviceFor(unstarted());
   await assert.rejects(
     () => taskStart(service, 'trigger-1'),
     (error: unknown) => {
@@ -167,8 +166,7 @@ test('the Automatic switch alone does not start it: task_start is still refused'
 
 test('task_start starts it once the project has been started, however it runs', async () => {
   const cases: Array<[string, ProjectRow | null, string | null]> = [
-    ['started, Automatic on', unstarted({ startedAt: STARTED_AT, coordinatorEnabled: true }), PROJECT],
-    ['started, Automatic off', unstarted({ startedAt: STARTED_AT }), PROJECT],
+    ['started', unstarted({ startedAt: STARTED_AT }), PROJECT],
     ['no criteria, so no card to press', unstarted({ criteria: 0 }), PROJECT],
     // Finished, so no card either. (A CANCELLED one is refused outright, by every door:
     // `project-cancelled-dispatch.spec.ts`.)

@@ -61,7 +61,6 @@ export const RETURN_ALREADY_SENT_BACK_CODE = 'CONFIRMATION_RETURN_ALREADY_SENT_B
 export const RETURN_TASK_SETTLED_CODE = 'CONFIRMATION_RETURN_TASK_SETTLED';
 export const RETURN_RUN_ENDED_CODE = 'CONFIRMATION_RETURN_RUN_ENDED';
 export const RETURN_LIMIT_CODE = 'CONFIRMATION_RETURN_LIMIT';
-export const RETURN_COORDINATOR_DISABLED_CODE = 'COORDINATOR_DISABLED';
 export const RETURN_PROJECT_FUSE_PAUSED_CODE = 'PROJECT_FUSE_PAUSED';
 const RECORD_A_REVIEW_FOR_THE_OWNER = 'RECORD_A_REVIEW_FOR_THE_OWNER';
 
@@ -580,13 +579,6 @@ async function bindReviewDelivery(
     throw new ReviewDeliveryRefused('SENT_BACK', 'the owner already sent this report back to its run');
   }
   if (review.reviewerKind === 'PROJECT_COORDINATOR' && review.projectId) {
-    const project = await tx.project.findUnique({
-      where: { id: review.projectId },
-      select: { coordinatorEnabled: true },
-    });
-    if (!project?.coordinatorEnabled) {
-      throw new ReviewDeliveryRefused('AUTOMATIC_OFF', 'Automatic was switched off for the project');
-    }
     if ((await openFuseEpisodeId(tx, review.projectId)) !== null) {
       throw new ReviewDeliveryRefused('COORDINATOR_PAUSED', 'the project\'s coordinator is paused');
     }
@@ -840,15 +832,6 @@ async function returnRoute(
       + 'and put what is left under needsYou or notChecked, so the owner decides');
   }
   if (standing.review.reviewerKind === 'PROJECT_COORDINATOR' && standing.review.projectId) {
-    const project = await tx.project.findUnique({
-      where: { id: standing.review.projectId },
-      select: { coordinatorEnabled: true },
-    });
-    if (!project?.coordinatorEnabled) {
-      refuse(409, RETURN_COORDINATOR_DISABLED_CODE, RECORD_A_REVIEW_FOR_THE_OWNER,
-        'Automatic is off for this project, so its coordinator does not send work back; record a review for '
-        + 'the owner instead');
-    }
     if ((await openFuseEpisodeId(tx, standing.review.projectId)) !== null) {
       refuse(409, RETURN_PROJECT_FUSE_PAUSED_CODE, RECORD_A_REVIEW_FOR_THE_OWNER,
         'this project\'s coordinator is paused, so what it starts is held; the card goes to the owner instead');

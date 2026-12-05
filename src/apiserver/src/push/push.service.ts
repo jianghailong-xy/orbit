@@ -723,7 +723,7 @@ export class PushService {
           runSource: true,
           parentSessionId: true,
           coordinatorForProject: { select: { id: true } },
-          task: { select: { project: { select: { coordinatorEnabled: true } } } },
+          task: { select: { projectId: true } },
         },
       });
       if (!session) return;
@@ -875,7 +875,7 @@ export class PushService {
         });
         if (!session) return { delivered: false, reason: 'session not found' };
         const project = session.task?.project;
-        if (!alreadyClaimed && project?.coordinatorEnabled && project.coordinatorSessionId !== input.sessionId) {
+        if (!alreadyClaimed && project && project.coordinatorSessionId !== input.sessionId) {
           const now = new Date();
           const wait = agentNotifyWait(session.agentNotifiedAt ?? null, now);
           if (wait !== null) return { delivered: false, reason: `rate limited — try again in ${wait}s` };
@@ -887,7 +887,7 @@ export class PushService {
           const dueAt = new Date(now.getTime() + project.exceptionEscalationSeconds * 1000);
           const fused = await openFuseEpisodeId(this.prisma, project.id);
           const hold = runItemHold({
-            kind: 'NOTIFY', project: { automatic: true, coordinatorEnabled: true },
+            kind: 'NOTIFY',
             coordinatorSessionId: project.coordinatorSessionId, coordinatorSession: coordinator,
             answered: false, delivery: fused ? 'REFUSED' : 'PENDING', deliveryRefusal: fused ? 'COORDINATOR_PAUSED' : null,
             deliveredTurn: null, stoppedWithoutAnswer: false, dueAt,
