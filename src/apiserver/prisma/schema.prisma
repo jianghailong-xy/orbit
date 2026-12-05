@@ -11929,7 +11929,7 @@ model ManagedSandboxExec {
   /// Set: the row is a worktree mount (docs/sandbox-worktree-mount-plan.md §6.6.3), its `commandId` the mount's id and
   /// its `sessionId` the session that mounted. `managed_sandbox_exec_live_mount_key`, a unique index on `sandbox_id`
   /// WHERE `mount_mode` IS NOT NULL AND `state` = 'RUNNING', holds a sandbox to one live mount; it lives only in
-  /// migration 2220, since Prisma models no partial index.
+  /// migration 2224, since Prisma models no partial index.
   mountMode     ManagedSandboxMountMode? @map("mount_mode")
   /// Which attach holds a mount's row: each `op=mount-attach` raises it, and the relay it replaced sees so (§6.5).
   mountHolder   Int                     @default(0) @map("mount_holder")

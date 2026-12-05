@@ -1,4 +1,4 @@
--- 2220 — a sandbox's worktree mount, as the exec relay records it (docs/sandbox-worktree-mount-plan.md §6.5, §6.6.3;
+-- 2224 — a sandbox's worktree mount, as the exec relay records it (docs/sandbox-worktree-mount-plan.md §6.5, §6.6.3;
 -- task API of §6.11).
 --
 -- A mount is a `managed_sandbox_exec` row, as a command is: `mount_mode` set says the row is one, its `command_id` is
@@ -18,8 +18,7 @@
 -- kept on the row; nothing else has a place for them.
 --
 -- Every column is nullable or has a constant default, so no row is rewritten; the index is built over a table of a
--- few thousand rows at most. Every statement can run twice. 2220: main is at 2209, and no branch on the host used
--- 2215-2229 when it was written.
+-- few thousand rows at most. Every statement can run twice. 2224 sorts after main's 2222 and the reserved sandboxes v1 2223.
 
 DO $$ BEGIN
   CREATE TYPE "managed_sandbox_mount_mode" AS ENUM ('READ_WRITE', 'READ_ONLY');

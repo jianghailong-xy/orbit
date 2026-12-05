@@ -8,7 +8,7 @@ import { EXEC_STALE_MS, ExecAttachRefused, requireAttachRoom, requireExecSandbox
 
 /**
  * A sandbox's worktree mount, as the exec relay records it (docs/sandbox-worktree-mount-plan.md §6.2.3, §6.5, §6.6.3;
- * migration 2220): a `managed_sandbox_exec` row with `mount_mode` set, whose `command_id` is the mount's id and whose
+ * migration 2224): a `managed_sandbox_exec` row with `mount_mode` set, whose `command_id` is the mount's id and whose
  * `session_id` is the session that mounted.
  *
  *   - One live mount per sandbox: a second is refused 409 SANDBOX_MOUNT_EXISTS, naming the session that holds the

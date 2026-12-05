@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215 and 2220; docs/sandbox-design.md §10, §16.9), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215 and 2224; docs/sandbox-design.md §10, §16.9), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -12,7 +12,7 @@
  *   (5) the migrations' SQL can run a second time and changes nothing;
  *   (6) a sandbox's history lines and runs go with it, and 2200 gives a sandbox made before it the history and the
  *       last run its columns still say, once;
- *   (7) 2220's worktree mount (docs/sandbox-worktree-mount-plan.md §6.6.3): a command's row has no mount mode, and a
+ *   (7) 2224's worktree mount (docs/sandbox-worktree-mount-plan.md §6.6.3): a command's row has no mount mode, and a
  *       sandbox is held to one live mount row by `managed_sandbox_exec_live_mount_key`.
  *
  * Not destructive: every row belongs to a user this run creates.
@@ -30,7 +30,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2220_managed_sandbox_mount']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2224_managed_sandbox_mount']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -182,7 +182,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual([await db.managedSandboxEvent.count({ where: { sandboxId: purged.id } }), await db.managedSandboxRun.count({ where: { sandboxId: purged.id } })], [0, 0]);
   });
 
-  await t.test('(7) 2220: a sandbox has one live mount row, whatever else it has', async () => {
+  await t.test('(7) 2224: a sandbox has one live mount row, whatever else it has', async () => {
     const index = (await sql.query<{ indexdef: string }>(`SELECT indexdef FROM pg_indexes WHERE indexname = 'managed_sandbox_exec_live_mount_key'`)).rows[0];
     assert.match(index?.indexdef ?? '', /^CREATE UNIQUE INDEX managed_sandbox_exec_live_mount_key ON public\.managed_sandbox_exec USING btree \(sandbox_id\) WHERE \(\(mount_mode IS NOT NULL\) AND \(state = 'RUNNING'::managed_sandbox_exec_state\)\)$/);
     const accountId = await makeUser('mount');
