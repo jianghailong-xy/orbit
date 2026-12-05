@@ -1,15 +1,18 @@
 {
   "settings": {
     "largestCpu": 16,
-    "memoryGiBPerCore": 4
+    "memoryGiBPerCore": 4,
+    "diskGiBPerCore": 10
   },
   "lowered": {
     "largestCpu": 4,
-    "memoryGiBPerCore": 4
+    "memoryGiBPerCore": 4,
+    "diskGiBPerCore": 10
   },
   "cleared": {
     "largestCpu": null,
-    "memoryGiBPerCore": 4
+    "memoryGiBPerCore": 4,
+    "diskGiBPerCore": 10
   },
   "invalid": {
     "status": 400,

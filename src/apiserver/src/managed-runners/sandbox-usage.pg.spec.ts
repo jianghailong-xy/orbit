@@ -74,7 +74,7 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     await ready(w);
     const cycled = await w.running(accountId, null);
     assert.equal(cycled.cpu, 1000, 'the default size is one core');
-    const neverRan = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    const neverRan = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
     at(w, '2026-12-02T11:30:00.000Z');
     await w.lifecycle.stop(accountId, cycled.id, 'OWNER');
     await w.lifecycle.stop(accountId, neverRan.id, 'OWNER');

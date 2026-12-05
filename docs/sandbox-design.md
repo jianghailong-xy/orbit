@@ -172,8 +172,9 @@ example 16 cores, and it should support configuration in Admin."
 | # | What | Decision |
 | --- | --- | --- |
 | S23 | Memory follows CPU | **CPU is the one size an agent chooses**, a positive number of cores in steps of 0.5, 1 by default. Memory is not chosen: it is CPU × `memoryGiBPerCore`, a profile value that is **4** unless the profile says otherwise, so 1 core has 4 GiB and 4 cores have 16 GiB. `memoryGiB` and `--memory` are no longer inputs (§7.1). |
-| S24 | The largest sandbox | **No ceiling is fixed in the profile or the code.** The most CPU one sandbox may ask for is **"Largest sandbox (CPU cores)" in Admin → Sandboxes**, **16** by default, which an administrator raises, lowers or clears (no limit). It holds from the next create and the next wake, with no restart (§5). Disk is as it was: 10 GiB, at most 20. |
+| S24 | The largest sandbox | **No ceiling is fixed in the profile or the code.** The most CPU one sandbox may ask for is **"Largest sandbox (CPU cores)" in Admin → Sandboxes**, **16** by default, which an administrator raises, lowers or clears (no limit). It holds from the next create and the next wake, with no restart (§5). |
 | S25 | .3's memory total | The quota's memory on .3 is **32 GiB**, raised from 24 GiB (§5, §13 Q8). Its CPU is still 4 cores of requests. |
+| S26 | Disk follows CPU | The owner's decision of 2026-12-05. **A sandbox's disk is not chosen either:** it is CPU × `diskGiBPerCore`, a profile value that is **10** unless the profile says otherwise, so 1 core has 10 GiB, 0.5 cores 5 GiB and 4 cores 40 GiB (rounded up to a whole GiB). It is fixed when the sandbox is created: a wake with another `cpu` resizes memory, never the volume. The disk's default of 10 and ceiling of 20 are gone, and `diskGiB` and `--disk` are no longer inputs (§7.1). |
 
 ## Owner decision (2026-12-04): Settings → Sandboxes leads with usage
 
@@ -293,7 +294,7 @@ written as every account setting is: the owner's `PATCH /users/me/preferences`, 
 
 ### 4.2 Storage on Ceph RBD (S14)
 
-- **One PVC per sandbox,** `sandbox-<id>`, of `diskGiB` (default 10, ceiling 20), labelled with the sandbox and the
+- **One PVC per sandbox,** `sandbox-<id>`, of `diskGiB` (CPU × `diskGiBPerCore`, 10 GiB per core; S26), labelled with the sandbox and the
   deployment. Its StorageClass, `sandbox-data-xfs`, is the runners' class but for two settings:
   - same pool, Ceph-CSI build, XFS, `rbd-nbd` mounter and mount options;
   - `reclaimPolicy: Delete`, so the purge removes the RBD image with the claim;
@@ -364,9 +365,9 @@ with `IMAGE_TOO_LARGE`.
   - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. A sandbox of 4 cores
     requests 4 CPU and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
   - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
-    (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; disk 10 GiB, at most 20; ephemeral 1 GiB;
-    `cpuLimitFactor` 2. The profile holds **no CPU or memory ceiling**: one that still names `cpuMillis.ceiling` or
-    `memoryMiB` is refused with what replaced it. The largest sandbox is the administrator's setting (§5).
+    (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 10, so 10 GiB of disk; ephemeral 1 GiB;
+    `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still names `cpuMillis.ceiling`,
+    `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the administrator's setting (§5).
   - **What goes first when the node runs short of memory** follows from the requests. A sandbox holds its whole memory
     as its request and never exceeds it. .3's runner Pods are Burstable with requests of 250m and 1 GiB and limits of
     2 CPU and 4 GiB. Kubelet eviction takes Pods over their request first, and the kernel's `oom_score_adj` is lower
@@ -516,8 +517,8 @@ start:
   24–26 MiB resident per volume (up to 55 MiB under I/O) and about 20 MiB for the containerd shim, which the operator
   leaves room for.
 - **Per account and per sandbox, in Orbit,** because one namespace's quota cannot say them:
-  - each sandbox's size: its CPU, the memory that follows it and its disk, with the disk's ceiling (the profile's
-    `sandbox.sizes`; §4.2, §4.3);
+  - each sandbox's size: its CPU, and the memory and the disk that follow it (the profile's `sandbox.sizes`; §4.2,
+    §4.3);
   - **the largest sandbox** (S24), in CPU cores: `sandbox_deployment_setting` (one row, migration 2202), edited at
     **Admin → Sandboxes** as "Largest sandbox (CPU cores)". No row is the default, **16**; an administrator raises it,
     lowers it, or clears it for no limit. Admission reads it in the transaction of every create and every wake, so a
@@ -526,10 +527,10 @@ start:
     Lowering it stops nothing that runs. With it cleared, the namespace's quota is the only bound
     (`SANDBOX_NO_CAPACITY`). Only an administrator reads or writes it (`GET` and `PUT /admin/sandboxes`, 403 for
     anyone else, no personal access token, 404 on a server without sandboxes); an ordinary account learns it only
-    from that refusal. Memory has no setting: it follows the ratio;
-  - the other size refusals, both 400: a `cpu` that is not a positive number of cores in steps of 0.5
-    (`SANDBOX_CPU_INVALID`), and a `memoryGiB` from an older runner that is not what its `cpu` gives
-    (`SANDBOX_MEMORY_FOLLOWS_CPU`, §7.1). A disk over its ceiling is still 409 `SANDBOX_SIZE_OVER_CEILING`;
+    from that refusal. Memory and disk have no setting: they follow their ratios;
+  - the other size refusals, all 400: a `cpu` that is not a positive number of cores in steps of 0.5
+    (`SANDBOX_CPU_INVALID`), and a `memoryGiB` or a `diskGiB` from an older runner that is not what its `cpu` gives
+    (`SANDBOX_MEMORY_FOLLOWS_CPU`, `SANDBOX_DISK_FOLLOWS_CPU`, §7.1);
   - at most **2 running** and **1000 kept** (running plus stopped; S22);
   - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
   - a create at 1000 kept is **not refused**. It recycles: in the create's own transaction, under the account's
@@ -697,7 +698,7 @@ from their own terminal (S17) runs for no session.
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?` (cores in steps of 0.5, default 1; memory follows at 4 GiB per core), `diskGiB?`, `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
+| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?` (cores in steps of 0.5, default 1; memory follows at 4 GiB per core and disk at 10 GiB per core), `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
 | `sandbox_wake` | `id`, `ttlMinutes?`, `cpu?` (a new size for the run, and its memory with it, up to the largest sandbox; absent, as before) | a receipt at once, state `WAKING`; woken as for create |
 | `sandbox_list` | none | the account's sandboxes that are not purged, this session's first, with purpose, state, disk used (as last measured while running), purge date and the session each runs for |
 | `sandbox_extend` | `id`, `minutes` | the new stop time, or a refusal past 8 h for this run |
@@ -781,7 +782,7 @@ from their own terminal (S17) runs for no session.
 
 **As built (T14).** `src/runner-go/sandbox_cli.go`, `sandbox_copy.go`, and the package `src/runner-go/sandboxtar`:
 - **Flags.** `create` needs `--purpose` (§5) and refuses without it before anything is sent. The sizes are `--cpu`
-  (cores; memory follows it, and there is no `--memory`, S23) and `--disk` (GiB), with `--ttl-minutes` and `--seed`.
+  (cores; memory and disk follow it, and there is no `--memory` or `--disk`, S23, S26), with `--ttl-minutes` and `--seed`.
   `extend` takes `--minutes`. Every control command takes `--json`, and `list` prints each sandbox's purpose with the
   rest of it.
 - **Catalogue.** The six control commands are in the catalogue beside their tools. They are listed and pre-approved
@@ -1135,7 +1136,7 @@ Accepted when:
    them deletes storage. A full disk gives ENOSPC and does not stop the sandbox.
 6. **Deadlines and failures.** A forced stall in each pre-running state ends in `FAILED` at its deadline, with its
    reservation released. A failure before the first run leaves no PVC; a failure in `WAKING` keeps it.
-7. **Caps.** A third running sandbox, one larger than the administrator's limit (S24) and a disk over its ceiling are
+7. **Caps.** A third running sandbox and one larger than the administrator's limit (S24) are
    refused with §5's reasons. A sixth kept one is
    not: the kept limit is 1000, and a create at the limit purges the account's oldest stopped sandbox (its PVC
    deleted, its row `PURGED` with `RECYCLED`, that line in its history) and succeeds. A running sandbox is never

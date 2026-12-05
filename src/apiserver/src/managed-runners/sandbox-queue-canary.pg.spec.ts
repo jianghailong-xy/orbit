@@ -180,14 +180,14 @@ test('the sandbox queue: the canary waits with it and runs ahead of it', { skip:
 
     // A deploy: a new apiserver of the same deployment starts with the pool full.
     const fresh = await sandboxWorld(db, { sameDeploymentAs: w });
-    assert.deepEqual(await refusalOf(fresh.lifecycle.create({ accountId: a, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 })),
+    assert.deepEqual(await refusalOf(fresh.lifecycle.create({ accountId: a, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' })),
       [503, SANDBOX_RUNTIME_MISSING], 'before its first sweep it has checked nothing');
     const canaries = w.canary.pods.length;
     await fresh.sweepNow();
     assert.equal(fresh.readiness!.waitingForRoom(), true, 'its first canary is refused its Pod');
     assert.equal(await fresh.readiness!.refusal(), null, 'which is not SANDBOX_NETWORK_UNPROVEN');
     assert.deepEqual(failureLogs(fresh.logs), []);
-    const made = await fresh.lifecycle.create({ accountId: a, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    const made = await fresh.lifecycle.create({ accountId: a, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
     assert.deepEqual([made.state, made.queuedFrom], ['QUEUED', 'RESOLVING'], 'a create is queued, not refused');
 
     // It starts nothing on a network it has not proven: its pass ends at the canary while there is no room.

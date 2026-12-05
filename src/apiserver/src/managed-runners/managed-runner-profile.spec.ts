@@ -156,7 +156,7 @@ test('the sandbox section holds no total: no budget, and a size is not held to o
   const parsed = parseManagedRunnerProfile(structuredClone(profile));
   assert.ok(parsed.ok && parsed.profile.backend !== 'docker' && parsed.profile.sandbox && !('budget' in parsed.profile.sandbox), 'and none is read');
   // A size as large as the operator writes it is accepted: no total of Orbit's caps it, and no CPU or memory ceiling.
-  const large = { ...profile, sandbox: { ...profile.sandbox!, sizes: { memoryGiBPerCore: 1024, cpuMillis: { default: 1_000_000 }, diskGiB: { ceiling: 100_000 }, ephemeralMiB: 1024 * 1024 } } };
+  const large = { ...profile, sandbox: { ...profile.sandbox!, sizes: { memoryGiBPerCore: 1024, cpuMillis: { default: 1_000_000 }, diskGiBPerCore: 1024, ephemeralMiB: 1024 * 1024 } } };
   assert.deepEqual(parseManagedRunnerProfile(structuredClone(large)), { ok: true, profile: large });
 });
 
@@ -216,17 +216,15 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['an unknown unpack field', (s) => (s.deadlines.unpacking.copySeconds = 60), /sandbox\.deadlines\.unpacking\.copySeconds is not one of/],
     ['sizes that are no object', (s) => (s.sizes = 4), /sandbox\.sizes must be an object/],
     ['an unknown size', (s) => (s.sizes.gpus = 1), /sandbox\.sizes\.gpus is not a sandbox size/],
-    ['a disk default above its ceiling', (s) => (s.sizes.diskGiB.default = 21), /sandbox\.sizes\.diskGiB\.default must not exceed its ceiling \(20\)/],
-    ['a default above the ceiling it leaves in place', (s) => { delete s.sizes.diskGiB.ceiling; s.sizes.diskGiB.default = 25; }, /sandbox\.sizes\.diskGiB\.default must not exceed its ceiling \(20\)/],
-    ['a ceiling below the default it leaves in place', (s) => { delete s.sizes.diskGiB.default; s.sizes.diskGiB.ceiling = 5; }, /sandbox\.sizes\.diskGiB\.ceiling must not be below its default \(10\)/],
     ['a zero default CPU', (s) => (s.sizes.cpuMillis.default = 0), /sandbox\.sizes\.cpuMillis\.default must be a positive whole number of half cores/],
     ['a default CPU that is no half core', (s) => (s.sizes.cpuMillis.default = 750), /sandbox\.sizes\.cpuMillis\.default must be a positive whole number of half cores \(a multiple of 500\)/],
     ['a CPU ceiling', (s) => (s.sizes.cpuMillis.ceiling = 2000), /sandbox\.sizes\.cpuMillis\.ceiling is not read: the largest sandbox is set in Admin → Sandboxes; remove it/],
     ['a memory figure', (s) => (s.sizes.memoryMiB = { default: 4096, ceiling: 8192 }), /sandbox\.sizes\.memoryMiB is not read: a sandbox's memory follows its CPU at sandbox\.sizes\.memoryGiBPerCore/],
     ['a memory ratio of zero', (s) => (s.sizes.memoryGiBPerCore = 0), /sandbox\.sizes\.memoryGiBPerCore must be a positive whole number/],
     ['a fractional memory ratio', (s) => (s.sizes.memoryGiBPerCore = 2.5), /sandbox\.sizes\.memoryGiBPerCore must be a positive whole number/],
-    ['an unknown disk field', (s) => (s.sizes.diskGiB.floor = 1), /sandbox\.sizes\.diskGiB\.floor is not one of default, ceiling/],
-    ['a fractional disk default', (s) => (s.sizes.diskGiB.default = 1.5), /sandbox\.sizes\.diskGiB\.default must be a positive whole number/],
+    ['a disk figure', (s) => (s.sizes.diskGiB = { default: 10, ceiling: 20 }), /sandbox\.sizes\.diskGiB is not read: a sandbox's disk follows its CPU at sandbox\.sizes\.diskGiBPerCore/],
+    ['a disk ratio of zero', (s) => (s.sizes.diskGiBPerCore = 0), /sandbox\.sizes\.diskGiBPerCore must be a positive whole number/],
+    ['a fractional disk ratio', (s) => (s.sizes.diskGiBPerCore = 2.5), /sandbox\.sizes\.diskGiBPerCore must be a positive whole number/],
     ['a zero ephemeral figure', (s) => (s.sizes.ephemeralMiB = 0), /sandbox\.sizes\.ephemeralMiB must be a positive whole number/],
     ['a CPU limit factor of zero', (s) => (s.sizes.cpuLimitFactor = 0), /sandbox\.sizes\.cpuLimitFactor must be a number of at least 1/],
     ['a size that is no object', (s) => (s.sizes.cpuMillis = 1000), /sandbox\.sizes\.cpuMillis must be an object \(default\)/],
