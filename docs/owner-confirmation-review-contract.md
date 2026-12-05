@@ -1,5 +1,7 @@
 # 确认卡的审查：审查方、先审后呈与审查记录（契约）
 
+> **修订（2026-12-05，项目「Every project is Automatic」）**：项目不再有 Automatic 开关，每个项目都由协调会话运行（迁移 2210 把所有项目的 `coordinator_enabled` 置为真）。下文凡以「Automatic 开着/关着」「非 Automatic」为条件的分支，一律只剩「开着」这一支；`COORDINATOR_DISABLED`、`AUTOMATIC_OFF` 不再产生。旧客户端想关掉它，得到 409 `PROJECT_ALWAYS_AUTOMATIC`。历史修订记录按当时的写法保留。
+
 **状态**：草案，待 owner 在 app 里确认（任务 `34Z35urx0kEB2qZaLeikc`，项目 `34Z2usxH1u0wBMagUPqlM`「确认卡：审查意见、确认后果与少打扰」）。**修订 3**（任务 `34ugU32krhXotXkNdcR90`，项目 `34ugEgaBTN55G7DKcU8jD`，待 owner 在 app 里确认）把 Automatic 项目从「卡片立刻显示、多一栏审查」改成「先持有、再呈上」，并把执行会话的提问和 `notify` 一起纳入：见 §13–§19。确认后冻结为 v1。服务端（任务 `34Z35uusJWkeA99O23btE`）与三端（任务 `34Z35v1nS4l48MjxDIDXX`）都按本文实现，不另造表、状态、错误码或界面用词。实现中要偏离本文，先改本文、在附录 B 写修订记录，再改代码。
 
 **依据**：效果图 `docs/mocks/owner-confirmation-review-ios.html` 第③④台手机与第二排（整页截图 `owner-confirmation-review-ios.png`，第④台单独一张 `owner-confirmation-review-ios-4.png`），以及项目说明里写好的默认决定：首行用方案 B；超时在项目内沿用 `exceptionEscalationSeconds`、项目外 30 分钟；审查方可以退回，这项新权限由 owner 批准。
@@ -73,7 +75,7 @@
 **S2（解析顺序）**：在同一事务里读请求所属任务的行，依次判断：
 
 1. 任务在项目里（`task.project_id` 非空）时：
-   - `project.coordinator_enabled = false`：**没有审查方**，不写审查行。先例是证据投给协调者：`CompletionEvidenceProducer` 只在 Automatic 开着时投递，`coordinatorHolds` 在开关关掉时把卡片还给 owner。开关关着，就由 owner 自己审。
+   - （已取消：不再有「协调会话关着」的项目，这一支不会出现。）
    - 否则审查方是**项目的协调会话**：`reviewer_kind = 'PROJECT_COORDINATOR'`，`reviewer_session_id = project.coordinator_session_id`，这个值可能为空（见 S4）。**任务是谁建的不影响这一条**（修订 3）：Automatic 项目里 owner 在 app 里建的任务，也由协调会话持有。今天的 `resolveReviewer` 先判 `creator_session_id` 为空就返回，这样的任务会绕过协调者，I1 要把这条判断挪到项目分支之后。
 2. 任务不在项目里且 `task.creator_session_id` 为空：**没有审查方**，不写审查行。owner 在 app 里建的任务（用户 API `TasksController.create` 从不写这一列）、用不带会话头的 CLI 建的任务、建它的会话后来被删掉的任务（外键 SET NULL）都是这一种：没有可以请来审的会话。
 
@@ -119,7 +121,7 @@ SessionsService.createTurn(ownerId, reviewerSessionId,
   2. 审查方会话不是这个任务的执行会话，否则 `REVIEWER_IS_THE_RUN`；
   3. 请求仍是任务最新的一条，否则 `SUPERSEDED`；
   4. 请求没有被 owner 退回，否则 `SENT_BACK`；
-  5. 仅 `PROJECT_COORDINATOR`：项目仍是 Automatic，否则 `AUTOMATIC_OFF`；
+  5. （已取消：项目不再有 Automatic 开关，没有 `AUTOMATIC_OFF`。）
   6. 仅 `PROJECT_COORDINATOR`：项目没有进行中的暂停段（`project-fuse.ts#openFuseEpisodeId`），否则 `COORDINATOR_PAUSED`。
   
   全部成立，就把审查行改成 `DELIVERED`，写上 `delivery_turn_client_id` 和 `delivered_at`。
@@ -480,7 +482,7 @@ export interface OwnerConfirmationAnswer {
 | 7 | 字段合法：长度和个数符合 §3.4；`whyNotProven` / `coordinatorChecked` 只出现在 notChecked；`options` / `recommendedOption` 只出现在 needsYou；请求有 `branch_sha` 时 `reviewedSha` 必填，且为 40 位小写十六进制；请求没有 `branch_sha` 时 `reviewedSha` 必须不给 | 400 |
 | 8 | owner 已经对这份请求做了决定时，`needsYou` 必须为空 | 400 `CONFIRMATION_REVIEW_NEEDS_YOU_AFTER_DECISION`，requiredAction `RETURN_IT_IF_SOMETHING_MUST_CHANGE` |
 
-项目在审查期间关掉了 Automatic，审查方照样可以交记录：开关只管新请求有没有审查方（S2）和退回（§8 B5）。卡片这一侧，持有立即结束、按兜底显示（§16 F2）；协调者之后补交的记录按 §13 A7 处理。
+项目不再有 Automatic 开关，审查期间不会被关掉；协调会话结束时，持有立即结束、按兜底显示（§16 F2）；协调者之后补交的记录按 §13 A7 处理。
 
 - 全部通过后，在任务行锁（rank 50）下插入 REVIEW 记录，`recorded_at` 取拿锁后的 `clock_timestamp()`。`reviewed_sha` 照收，不要求等于请求或分支当前的提交；不相等就是 §4 的「已过期」。
 - 提交后发 `TASK_CHANGED`（该任务）和 `publishSessionUpdated(执行会话)`，让卡片和列表行重读。
@@ -654,7 +656,6 @@ confirmationUnderReview?: {
   - `REVIEWER_ENDED`：`The reviewer’s session ended before it answered.`
   - `REVIEWER_STOPPED`：`The reviewer stopped without answering.`
   - `COORDINATOR_PAUSED`：`This project’s coordinator is paused.`
-  - `AUTOMATIC_OFF`：`Automatic was switched off for this project.`
   - `NO_COORDINATOR`：`This project has no coordinator conversation.`
   - `UNREACHABLE`：`The reviewer could not be reached.`
   
@@ -775,7 +776,6 @@ answers?: Array<{ key: string; option?: number | null; text?: string | null }>;
 - 每份请求至多一次 RETURN（唯一键保证）。
 - 同一任务在 owner 最近一次决定之后（没有决定过就从头算），至多退回 `CONFIRMATION_RETURNS_BEFORE_OWNER = 3` 次。第 4 次返回 409 `CONFIRMATION_RETURN_LIMIT`，requiredAction `RECORD_A_REVIEW_FOR_THE_OWNER`：这时应改为交一份 REVIEW，把剩下的问题放进 needsYou 或 notChecked，由 owner 决定。计数方法：该任务的 RETURN 记录中，`recorded_at` 晚于该任务最新一条 `task_owner_decision.decided_at` 的条数。这个上限与 ILC X-C3 的链上限取同一个数，理由也相同：agent 之间来回的环，要在 owner 那里收住。
 - 审查方是 `PROJECT_COORDINATOR` 时：
-  - 项目不是 Automatic，返回 409 `COORDINATOR_DISABLED`；
   - 项目处在暂停段里，返回 409 `PROJECT_FUSE_PAUSED`。按 ILC F7，暂停期间协调会话自己发起的动作要挂起，而退回挂起之后就过时了，所以直接拒绝，卡片照常交给 owner。
 
 **B6（看得见）**：
@@ -799,7 +799,7 @@ answers?: Array<{ key: string; option?: number | null; text?: string | null }>;
 | 10 | 任务已经结算（DONE、CANCELLED、FAILED） | 409 `CONFIRMATION_RETURN_TASK_SETTLED` |
 | 11 | 执行会话已经结束 | 409 `CONFIRMATION_RETURN_RUN_ENDED`，requiredAction `RECORD_A_REVIEW_FOR_THE_OWNER` |
 | 12 | 已到 B5 的次数上限 | 409 `CONFIRMATION_RETURN_LIMIT` |
-| 13 | `PROJECT_COORDINATOR`：项目不是 Automatic / 在暂停段里 | 409 `COORDINATOR_DISABLED` / `PROJECT_FUSE_PAUSED` |
+| 13 | `PROJECT_COORDINATOR`：项目在暂停段里 | 409 `PROJECT_FUSE_PAUSED` |
 | 14 | 审查方不能这样碰执行会话（SRR §2.5）：它比执行会话窄，并且是 Plan 或者不直接相关；或者执行会话跑的是复核任务，而它不是这个项目的协调者或判定会话 | 403 `SESSION_WIDER_THAN_CALLER`，文字说用 `task_confirmation_review` 把要改的写进 needsYou 或 notChecked / 403 `VERIFIER_MESSAGE_REFUSED` |
 | — | 以上都没命中 | 按 B3 退回 |
 
@@ -1213,7 +1213,6 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 | # | 条件 | 确认请求 | 提问 | notify |
 |---|---|---|---|---|
 | 1 | 协调者答过 | `ANSWERED`：有 REVIEW 或 RETURN 记录，后面几行都不看（T1 第 1–3 行） | `ANSWERED`：`REPLIED` | `ANSWERED`：`READ` |
-| 2 | Automatic 被关掉（读的时刻） | 兜底 `AUTOMATIC_OFF` | 同左 | 不判：投递后不再看开关 |
 | 3 | 没有协调会话 | 兜底 `NO_COORDINATOR`（D1 写 `REFUSED`） | 不持有，`approval.coordinator_fallback = NO_COORDINATOR` | 调用时兜底 |
 | 4 | 协调会话已结束 | 兜底 `REVIEWER_ENDED`（`conversationIsOver`，或会话行已删；不读 `reviewer_ended_at`） | 兜底 `REVIEWER_ENDED`（SRR `RECIPIENT_ENDED`） | 调用时兜底；投递后未读时由结局兜底 |
 | 5 | 投递被拒 | 兜底，按 T2 映射 | 不持有，`coordinator_fallback` 写当时的原因，读不出原因时写 `UNREACHABLE` | 调用时兜底 |
@@ -1239,7 +1238,6 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 | `REVIEWER_ENDED` | `The coordinator’s session ended before it answered.` |
 | `REVIEWER_STOPPED` | `The coordinator stopped without answering.` |
 | `COORDINATOR_PAUSED` | `This project’s coordinator is paused.` |
-| `AUTOMATIC_OFF` | `Automatic was switched off for this project.` |
 | `NO_COORDINATOR` | `This project has no coordinator conversation.` |
 | `UNREACHABLE` | `The coordinator could not be reached.` |
 
@@ -1285,7 +1283,7 @@ export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold;
 
 **U1（工具权限审批）**：`AskUserQuestion` 之外的审批，一行都不改：`notifyApprovalRequest`、`needsYouSessions`、会话行计数、飞书审批卡照旧直达 owner，同一个会话里的问题被持有时也一样。这是安全边界，一个 agent 不能给另一个 agent 授权。`ExitPlanMode` 归这一类。
 
-**U2（Automatic 关着的项目）**：没有审查行（S2），确认卡、提问、`notify` 与今天相同。`runItemHold` 不进入。
+**U2**：已取消，不再有 Automatic 关着的项目。
 
 **U3（不在项目里的任务）**：确认请求的审查按 §1–§9 不变：卡片照常显示，`TASK_CREATOR` 审查，不隐藏。提问、`notify` 与今天相同。
 

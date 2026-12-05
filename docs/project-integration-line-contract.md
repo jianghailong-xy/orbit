@@ -1,5 +1,7 @@
 # 项目集成线、例外待办与保险丝契约 v1
 
+> **修订（2026-12-05，项目「Every project is Automatic」）**：项目不再有 Automatic 开关，每个项目都由协调会话运行（迁移 2210 把所有项目的 `coordinator_enabled` 置为真）。下文凡以「Automatic 开着/关着」「非 Automatic」为条件的分支，一律只剩「开着」这一支；`INTEGRATION_RETRY_NOT_AUTOMATIC`、`COORDINATOR_DISABLED`、`AUTOMATIC_OFF` 不再产生。旧客户端想关掉它，得到 409 `PROJECT_ALWAYS_AUTOMATIC`。历史修订记录按当时的写法保留。
+
 **状态**：草案，待 owner 裁决（任务 `34OEE93Dr7CqInQGexkHe`，项目 `34ODoUKJGEsfbgcJDGS4q`）。裁决通过后冻结为 v1。本项目的实现任务按本文实现，不另造表、状态、错误码或事件名；实现需要偏离本文时，先改本文并写修订记录（附录 B），再改代码。
 
 **与既有契约的关系**
@@ -524,8 +526,8 @@ interface UpstreamMovedCommits {
 - 只认该项目**当前**的协调会话，否则 403 `INTEGRATION_RETRY_COORDINATOR_ONLY`（任务自己的会话、别的项目的协调会话、不带头的调用都在此列）；任务不在该项目下 403 `INTEGRATION_RETRY_NOT_THIS_PROJECT`。
 - 任务须为 DONE，且最新一代 `LAND_TASK` 以 `CHECK_FAILED` 或 `ERROR` 结束，或仍 `RUNNING` 但已超时（J-T9：先把它记为 `ERROR`——写 `RUNNER_LOST` 还是 `PUSH_OUTCOME_UNKNOWN` 按 J12 的那条规则判，失败分类都按 `ERROR`），否则 409 `INTEGRATION_RETRY_NOT_APPLICABLE`。`CONFLICT` 也在此列：原样重跑会再冲突一次，冲突只由改过的分支解开（`task_reopen` 返工，或 successor）；`phase = MAIN_SYNC` 的冲突在项目线和 upstream 之间，改的是源分支对 upstream 的吸收，见 §3.1 M3，拒绝文案照此说。最新一代仍 `QUEUED`，或仍 `RUNNING` 且未超时，409 `INTEGRATION_RETRY_IN_FLIGHT`。
 - 失败分类（`landingFailureClass`，只读作业的结构化结果、不读输出）：`CONFLICT`、`CHECK_FAILED`、`CHECK_TIMED_OUT`（某条检查 `timedOut`，即跑到它的预算被 runner 终止）、`BASELINE_RED`、`ERROR`；除 `CONFLICT` 外均属可重跑的失败类。
-- 该任务有 OPEN 的集成类待办归 owner（`ESCALATED`、非 Automatic 的 `NO_COORDINATOR` 等）→ 409 `INTEGRATION_RETRY_OWNER_ITEM`；该任务有未解决、等 owner 的 blocker → 409 `INTEGRATION_RETRY_OWNER_BLOCKER`。
-- 权限：有归协调会话的 OPEN 集成类待办即可——包括 owner 用「Ask the coordinator again」交回的那条，开关不论；没有 OPEN 待办（例如已被 `open_item_resolve` 手工关掉）时由 Automatic（`coordinator_enabled`）回答，关着 → 403 `INTEGRATION_RETRY_NOT_AUTOMATIC`。
+- 该任务有 OPEN 的集成类待办归 owner（`ESCALATED`等）→ 409 `INTEGRATION_RETRY_OWNER_ITEM`；该任务有未解决、等 owner 的 blocker → 409 `INTEGRATION_RETRY_OWNER_BLOCKER`。
+- 权限：有归协调会话的 OPEN 集成类待办即可——包括 owner 用「Ask the coordinator again」交回的那条；没有 OPEN 待办（例如已被 `open_item_resolve` 手工关掉）时同样由协调会话回答。
 
 通过后同一事务：经 `queueLandingRetry` 入队**一个**下一代 `LAND_TASK`——分支取此刻一次 DONE 会交给线的那条（`landingWorkSession`），不是失败那一代的 `source_ref`，因为落地失败后任务可能又跑过、成果已在新分支上——新行写 `retry_of_job_id`、`retry_failure_class`、`retry_reason`、`retry_requested_by_session_id`（迁移 0344，四列同有同无）；该任务归协调会话的 OPEN 集成类待办**不关闭**，记上新一代的 `handling_job_id` 与 `handling_session_id`、`handling_reason`、`handling_started_at`（迁移 0368），读作处理中（§4.7 H1）——它们的 `integration_job_id` 仍指失败那一代，新一代的 `retry_of_job_id` 也指它，两边由此关联。新一代落地则照 J-T5 写回执，先把这些待办写成 `RESOLVED` / `HANDLED`（`resolved_by = COORDINATOR`、发起会话、理由、`resolved_by_job_id`，H2）、再解决其余待办，并照 M-F1 继续项目分支的合并检查；再失败照 J-T7 开新的分类待办（payload 带 `failureClass`、`generation`、`retry`），并把这些待办写成 `SUPERSEDED` / `RETRIED`、`superseded_by_item_id` 指向新待办（H3），负责人照 §4.3 的规则——Automatic 下仍是协调会话，不因重跑升级给 owner；处理期间已被时钟交给 owner 的，新待办仍归 owner（H4）。BLOCKED 候选带 `promotionId` 的重检同理（§4.7 H1）。平台自己仍不重跑（J5）。owner 的用户门是 `POST /projects/:id/tasks/:taskId/integration/retry`（同一规则，requester 记 USER；须有归 owner 的待办，超时的落地除外——还没有任何待办），以及项目落地行作业列表上的 Retry：`POST /projects/:id/integration/jobs/:jobId/retry`，无请求体，只收 `inFlightJobs` 里 `retryable` 的作业（超时的 `LAND_TASK`），理由由服务端按作业事实写成，经同一扇门、限定为该作业，应答为重读的 `ProjectIntegrationView`。超时的晋升作业照样显示超时；`CHECK_PROMOTION` 的超时从带 `promotionId` 的候选重检门重试（§4.7 H1，J-T9），`LAND_PROMOTION` 的超时不从那扇门重试——它答的是已在确认中的合入，由放弃门（J-T10）收口。
 
@@ -950,11 +952,11 @@ M-T9（落地失败 → `BLOCKED`）不在这里：它开的是**新**待办，�
 
 **M6（落地方式）**：`PROJECT_BRANCH` 源用 `git merge --no-ff <source_sha>` 合到 upstream tip，任务提交保持为 main 的祖先；`TASK_BRANCH` 源 rebase 后 fast-forward（附录 A-Q7）。两者都要求落地的树等于最后一次通过检查的树。
 
-**M7（谁对合入 main 说是）**：owner——按卡片。唯一例外是两件事**同时**成立（owner 决定，2026-09-23：「有自己的项目集成分支 + automatic 就可以合并；如果是 main 或非 automatic，就需要人来点」）：这条线是项目自己的分支（`PROJECT_BRANCH`，已过线检查的暂存区，提供「这次落地是干净的」），且项目的 Automatic（`coordinator_enabled`）开着（owner 已经给过的授权，提供「这个项目可以自己动」）。此时由平台自行确认并合入，留收据（M-T11、§3.6 的 `merged.automatic` / `merged.revert`）。任一不成立——`MAIN` 线项目、Automatic 关、检查红、有冲突、项目合入 main 这条路上有仍欠着的集成类待办——都照旧出卡，一个字不改；main 在检查后前进则先在新的 main 上重查（M-T12）。owner 决定 2026-10-15 的依据：此前 14 天，Automatic 开着的项目分支项目出的 154 张卡里，100 张是 main 在检查后动了被交回，46 张是别的任务落项目分支时的异常挡住的。不为凑自动放宽「干净」：前三条在 M-T11 的判据里，main 前进由 runner 在推送前执行（M-T12），声明不了这一点的 runner 不会被交给自动落地（领取也会跳过它）。「落地那一刻」的授权读两次：检查回来 `READY` 时决定出卡还是自动确认，作业被领取、即将下发给 runner 时再读一次——owner 在这之间关掉 Automatic（或线改成了 main、合入 main 这条路上新开了集成类待办），这次落地就交回 owner 出卡，不凭一个已经收回的授权推送。
+**M7（谁对合入 main 说是）**：owner——按卡片。唯一例外是两件事**同时**成立（owner 决定，2026-09-23：「有自己的项目集成分支 + automatic 就可以合并；如果是 main 或非 automatic，就需要人来点」）：这条线是项目自己的分支（`PROJECT_BRANCH`，已过线检查的暂存区，提供「这次落地是干净的」），且项目有协调会话（每个项目都有，提供「这个项目可以自己动」）。此时由平台自行确认并合入，留收据（M-T11、§3.6 的 `merged.automatic` / `merged.revert`）。任一不成立——`MAIN` 线项目、检查红、有冲突、项目合入 main 这条路上有仍欠着的集成类待办——都照旧出卡，一个字不改；main 在检查后前进则先在新的 main 上重查（M-T12）。owner 决定 2026-10-15 的依据：此前 14 天，Automatic 开着的项目分支项目出的 154 张卡里，100 张是 main 在检查后动了被交回，46 张是别的任务落项目分支时的异常挡住的。不为凑自动放宽「干净」：前三条在 M-T11 的判据里，main 前进由 runner 在推送前执行（M-T12），声明不了这一点的 runner 不会被交给自动落地（领取也会跳过它）。「落地那一刻」的授权读两次：检查回来 `READY` 时决定出卡还是自动确认，作业被领取、即将下发给 runner 时再读一次——owner 在这之间关掉 Automatic（或线改成了 main、合入 main 这条路上新开了集成类待办），这次落地就交回 owner 出卡，不凭一个已经收回的授权推送。
 
 **M7 的第二种常设授权（修订 29，§10.5 O-L2）**：上一段说的是交付方式为 `PLATFORM` 的项目，原文不改。交付方式为 `AGENT_PUSH` 的项目（只在 `MAIN` 线上，§1.1），owner 已经常设授权 agent 自己把工作推到 upstream，与 Automatic 的授权同类：代码任务 DONE 时不建晋升候选（不走 M-F2）、不出确认卡；进 main 由观测记下（§10.3 O2、§10.6 O-R1），也不开 `LANDED_WITHOUT_CONFIRMATION`（§10.7）。
 
-语义代价写明：`coordinator_enabled` 原本只管「平台可以自动把例外待办交给协调会话」，现在同一个开关也是「允许平台自主合入 main」的授权——为了让协调会话处理例外而打开 Automatic 的 `PROJECT_BRANCH` 项目，会顺带开始自动合入 main。owner 选择复用这个开关而不是加第二个；Automatic 的说明文案（§7.2 V8）必须说出这一点，`schema.prisma` 里该列的注释同样写明。
+语义代价写明：每个 `PROJECT_BRANCH` 项目都会在检查干净时自动合入 main，不再有开关可关；帮助文章写明这一点。
 
 **M8（合入 main 不等于项目完成）**：卡片显示判据满足数（效果图 4「3 of 6 met on this branch — merging does not close the project」），由客户端从 `project_get` 的判据项计算；DONE 仍由 §3.5 的投影决定。
 
@@ -1120,7 +1122,7 @@ CHECK：`(state = 'OPEN') = (resolved_at IS NULL)`；`kind ∈ {PROMOTION_APPROV
 | `PROMOTION_APPROVAL` | OWNER | 晋升 `READY`（M-T2） | `PA:<promotionId>` | `ProjectPromotionView` 的快照 | 确认 → `APPROVED`；Not now → `DECLINED`；新候选 → `SUPERSEDED`；卡片之外的合入回执（M-T13）→ `RESOLVED / PROMOTION_MOVED_ON` |
 | `COORDINATOR_QUESTION` | OWNER | `ask_owner` 提交（§5.2） | `CQ:<clientQuestionId>` | `{ question, options: [{ label, description? }], recommendedOption?, blocksTaskIds[], ifUnanswered }` | owner 答复 → `ANSWERED`；提问会话撤回 → `WITHDRAWN` |
 | `FUSE_PAUSED` | OWNER | 暂停段插入（§6.3） | `FP:<episodeId>` | `{ dimension, observed, limit, spendToday, heldCount }` | 恢复 → `RESUMED` |
-| `DELIVERY_REVIEW` | COORDINATOR（Automatic 且有活着的协调会话；否则 OWNER） | `CRITERION_UNLANDED` 读到声明外改动、git 拒绝合并，或任务写了保留被质疑的完成判据的理由（`CRITERION_EXEMPTION_ARGUED`；2026-10-14 之前是 owner 的 blocker）。判据下的任务每次重新全部 DONE（比如兄弟任务刚转 DONE）都会再派生这条事实，但一份交付只问一次（2026-10-15 起；owner 的 `ACCEPTANCE_STANDARD_MOVED` blocker 同理）。「这份交付」指任务上次被打回之后交出的东西：它的工作已落地的不再读；git 拒绝合并只认这份交付的 CONFLICT 回执——打回之前被拒的那次合并拒的是被打回的那份，重新交付在自己被 git 拒绝之前不读成 git 拒绝（2026-10-16 起，`wake-disposition.service.ts#deliveriesUnder`）；同一读数在这份交付里答过的（答在这里，或答在旧路由的 blocker 上）不再问；还开着的不重提、照旧挡住合并，但不挡排在后面的任务——先问没被问过的。被打回、重新交付后重新检查（`wake-disposition.service.ts#blockerFor`）。为此被打回过的任务把它的生命周期纪元并进这条事实的版本：哪怕判据下其他任务的状态都没变（比如判据只有它一个任务），重新交付也会再派生一次事实、再读一遍读数、再告诉协调会话；从没被打回过的判据，版本与以前逐字节相同（2026-10-16 起，`coordinator-wake.ts#deliveryVersion`） | `DR:<reason>:<taskId>` | `{ reason, paths[], declaredPaths[], criterionKey, argument? }`（`argument` 只在豁免理由的读数上有：那段理由的原文） | 重开 → `RETRIED`；取消 → `TASK_CLOSED`；取代 → `SUCCESSOR_FILED`；成果落地 → `LANDED`（git 拒绝与豁免理由两种读数；只认这份交付的落地：打回之前的回执关不掉重新交付后问的问题，owner blocker 的落地自动解除同理，2026-10-16 起，`wake-disposition.service.ts#resolveLandedBlockers`）；`open_item_resolve` → `HANDLED`；对账兜底 → 同样按这三个事实写（本节末） |
+| `DELIVERY_REVIEW` | COORDINATOR（有活着的协调会话；否则 OWNER） | `CRITERION_UNLANDED` 读到声明外改动、git 拒绝合并，或任务写了保留被质疑的完成判据的理由（`CRITERION_EXEMPTION_ARGUED`；2026-10-14 之前是 owner 的 blocker）。判据下的任务每次重新全部 DONE（比如兄弟任务刚转 DONE）都会再派生这条事实，但一份交付只问一次（2026-10-15 起；owner 的 `ACCEPTANCE_STANDARD_MOVED` blocker 同理）。「这份交付」指任务上次被打回之后交出的东西：它的工作已落地的不再读；git 拒绝合并只认这份交付的 CONFLICT 回执——打回之前被拒的那次合并拒的是被打回的那份，重新交付在自己被 git 拒绝之前不读成 git 拒绝（2026-10-16 起，`wake-disposition.service.ts#deliveriesUnder`）；同一读数在这份交付里答过的（答在这里，或答在旧路由的 blocker 上）不再问；还开着的不重提、照旧挡住合并，但不挡排在后面的任务——先问没被问过的。被打回、重新交付后重新检查（`wake-disposition.service.ts#blockerFor`）。为此被打回过的任务把它的生命周期纪元并进这条事实的版本：哪怕判据下其他任务的状态都没变（比如判据只有它一个任务），重新交付也会再派生一次事实、再读一遍读数、再告诉协调会话；从没被打回过的判据，版本与以前逐字节相同（2026-10-16 起，`coordinator-wake.ts#deliveryVersion`） | `DR:<reason>:<taskId>` | `{ reason, paths[], declaredPaths[], criterionKey, argument? }`（`argument` 只在豁免理由的读数上有：那段理由的原文） | 重开 → `RETRIED`；取消 → `TASK_CLOSED`；取代 → `SUCCESSOR_FILED`；成果落地 → `LANDED`（git 拒绝与豁免理由两种读数；只认这份交付的落地：打回之前的回执关不掉重新交付后问的问题，owner blocker 的落地自动解除同理，2026-10-16 起，`wake-disposition.service.ts#resolveLandedBlockers`）；`open_item_resolve` → `HANDLED`；对账兜底 → 同样按这三个事实写（本节末） |
 | `LANDING_UNOBSERVED`（修订 29） | COORDINATOR（Automatic 且有活着的协调会话；否则 OWNER，与 `DELIVERY_REVIEW` 同一规则） | 已 DONE 的代码任务：`AGENT_PUSH` 下观测没看到它的工作在线上（§10.6 O-R4）、空分支而有会话报告过工作（§10.5 O-L7 的 `WORK_ELSEWHERE`），或交付身份不明（§10.6 O-T1） | `LU:<taskId>:<deliveredSha>`；身份不明时 `LU:<taskId>:identity` | 原因、交付身份与观测到的两个 tip（§10.7） | 该任务写下落地回执（观测、`merge_receipt`、平台合入）→ `RESOLVED / LANDED`；取消、被接替、`task_reopen`、声明 codeless 的结局见 §10.7。**没有 `HANDLED`**：`open_item_resolve` 拒绝它（`OPEN_ITEM_HAS_ITS_OWN_DOOR`），门见 §4.7 |
 | `LANDED_WITHOUT_CONFIRMATION`（修订 29） | OWNER（`assignee_reason = DEFAULT`；不升级、不提醒、不投递协调会话） | `PLATFORM` 的 `MAIN` 线上，一条落在 upstream 的回执既不是 M9 的、也不是 owner 本人按 Merge 写的：工作没走 owner 确认就进了 main（§10.6 O-R3） | `UL:<taskId>:<receiptId>` | 那张回执的事实（§10.7） | owner 按 Accept → `RESOLVED / ACCEPTED`（`resolved_by = USER`）；任务取消或被接替 → 照 `resolveByFact` 写。**没有 `HANDLED`**：它的门是 Accept，`open_item_resolve` 拒绝它（`OPEN_ITEM_HAS_ITS_OWN_DOOR`）；它从不投递协调会话，「让协调会话再看一次」也拒绝它（`OPEN_ITEM_NOT_RETURNABLE`） |
 
@@ -2640,7 +2642,7 @@ The full record: landing <landingSessionId>.
 
 **W9（协调会话与 owner 的门不变）**：待办交回之后，§4.7 的门表原样适用，包括 `task_comment` + `task_reopen`、修复任务（`fixes_open_item_id`）、`open_item_hand_over`。待办还在任务会话手里时，协调会话与 owner 看得到它（读模型，§12.7），门只有两扇：owner 的叫停门（§4.7，J-T8）与「Chat about this」。`open_item_resolve`、`integration_retry` 在此期间拒绝 409 `OPEN_ITEM_WITH_WORK_SESSION`：两个会话同时修同一个冲突没有赢家。
 
-**W10（Automatic 无关）**：交给任务会话不看 `coordinator_enabled`。解自己的冲突不是授权；进 main 的那一步仍按 M7（附录 A-Q33）。
+**W10**：交给任务会话与项目无关。解自己的冲突不是授权；进 main 的那一步仍按 M7（附录 A-Q33）。
 
 ### 12.6 状态转移
 
@@ -2878,7 +2880,7 @@ P-M1 不加列：它读的 `delivered_sha` 与 `delivered_base_sha` 是修订 29
 | Q30 | 哪些落地失败先交给任务自己的会话（§12.3，修订 42） | 任务落地的 `CONFLICT`（三种 phase）与分类为 `CHECK_FAILED` 的检查失败；基线红、超时、`ERROR` 与项目分支的晋升照旧归协调会话 | 只交 `CONFLICT`，检查失败照旧归协调会话 |
 | Q31 | 任务会话修过之后，要不要重新裁决（§12.5 W6） | 不要：任务保持 DONE，判它的是组合树上重跑的任务验收与落地检查；修复的提交范围记在落地时间线上 | 每次修复都把任务重开一代，新证据、新裁决之后再落（等于今天的 `task_reopen`，只省掉协调会话那一跳） |
 | Q32 | 任务会话最多修几轮（§12.5 W8） | 每个任务段 2 轮，第三次失败归协调会话 | 1 轮；或做成项目设置，由协调者按 §12.15 P-R1 定 |
-| Q33 | 非 Automatic 的项目也先交任务会话吗（§12.5 W10） | 是：解自己的冲突不是授权，进 main 仍按 M7 | 只在 Automatic 的项目里交；其余照旧先到 owner 或协调会话 |
+| Q33 | 所有项目都先交任务会话吗（§12.5 W10） | 是：解自己的冲突不是授权，进 main 仍按 M7 | 只在部分项目里交；其余照旧先到 owner 或协调会话 |
 | Q34 | 落不落地由平台从交付的提交量出来，`nonCode` 与 `codeless` 不再决定落地（§12.15 P-M1–P-M4）。owner 2026-11-20：不用 no-code 给项目贴标签 | 量：DONE 时分支上没有自己的提交就不入队、下游只等 DONE，线到第一份提交出现才开始；两个标记的列保留、不再为落地而读 | 只做 P-M1（零提交不入队），两个标记照旧保留现有含义 |
 | Q35 | 项目分支上的落地检查由协调者直接写、不出卡（§12.15 P-C1） | 是，前提是这条线配了合并检查；`MAIN` 线与合并检查仍要卡 | 维持 L5-b：每次改动一张 owner 卡 |
 | Q36 | 协调者可以声明单个任务免落地检查（§12.15 P-C2）。**涉及 owner 2026-11-18 的决定**（修订 39：在途跳过只开给 owner） | 可以，只在 `PROJECT_BRANCH` 线、带理由、任务验收与合并检查照跑；在途的跳过门仍只归 owner | 不开：免检只靠仓库名单（K2）与 owner 的门 |
