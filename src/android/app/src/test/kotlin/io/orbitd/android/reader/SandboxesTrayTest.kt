@@ -234,7 +234,7 @@ class SandboxesTrayTest {
 
     // MARK: a sandbox waiting for room (§16.8), as a real apiserver answered it (sandbox-queue-wire.pg.spec.ts)
 
-    @Test fun aQueuedRowSaysItsPlaceAndUntilWhenAndStopWaitingStopsItAtOnce() {
+    @Test fun aQueuedRowSaysItsPlaceAndSinceWhenAndStopWaitingStopsItAtOnce() {
         val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
             .map { File(it, QUEUE_FIXTURE) }.first { it.isFile }
         val queue = Wire.json.parseToJsonElement(file.readText()).jsonObject
@@ -242,13 +242,12 @@ class SandboxesTrayTest {
         val waiting = answered.single { it["state"]!!.jsonPrimitive.content == "QUEUED" }
         val session = waiting["runsForSessionId"]!!.jsonPrimitive.content
         val queuedAt = Instant.parse(waiting["queuedAt"]!!.jsonPrimitive.content)
-        val until = DateTimeFormatter.ofPattern("HH:mm")
-            .format(Instant.parse(waiting["queueEndsAt"]!!.jsonPrimitive.content).atZone(ZoneId.systemDefault()))
+        val since = DateTimeFormatter.ofPattern("HH:mm").format(queuedAt.atZone(ZoneId.systemDefault()))
         val door = FakeDoor(answered)
         setTray(door, openId = session, clock = { queuedAt.plusSeconds(360) })
         row().performClick(); settle()
         compose.onNodeWithText("Queued").assertExists()
-        compose.onNodeWithText("Waiting for room · position 2 · until $until", substring = true).assertExists()
+        compose.onNodeWithText("Waiting for room · position 2 · since $since", substring = true).assertExists()
         compose.onNodeWithTag("sandbox-row:${waiting.id()}:stop").assertDoesNotExist()
         compose.onNodeWithText("Stop waiting").assertExists()
         compose.onAllNodesWithText("Delete").assertCountEquals(0)

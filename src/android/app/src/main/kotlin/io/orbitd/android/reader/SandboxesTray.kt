@@ -75,7 +75,7 @@ internal object SandboxesCopy {
  * stopped and failed, then deleted, each newest first; the only action is Stop on a running one, behind its question
  * (owner ruling 2026-12-04: no Delete here — a stopped sandbox is deleted by itself 30 days after its last stop, and
  * Settings keeps Delete), and a deleted row is muted with no actions. A queued one (§16.8) says it waits for room, with
- * its place and until when, and has Stop waiting in Stop's place: the same stop. It reads again every 3 s while any
+ * its place and since when, and has Stop waiting in Stop's place: the same stop. It reads again every 3 s while any
  * sandbox is between states, else every 30 s, and right after a Stop.
  */
 @Composable

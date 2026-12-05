@@ -94,8 +94,8 @@ Refused in Plan and Don't Ask modes.
 Usage:
   orbit sandbox list [--json]
 
-A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and the time it stops waiting
-where a running sandbox shows its stop time. --json prints the server's fields as they are.
+A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and "waiting since" the time it
+joined the queue where a running sandbox shows its stop time. It waits until room frees unless it is stopped. --json prints the server's fields as they are.
 
 Flags:
   --json   Compact JSON.
@@ -371,14 +371,15 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 }
 
 // sandboxQueued reads a sandbox's place in the no-room queue from its view (docs/sandbox-design.md §16.5): whether it
-// is QUEUED, its position, and when it stops waiting.
-func sandboxQueued(view map[string]interface{}) (position int, endsAt string, queued bool) {
+// is QUEUED, its position, and since when it has waited. Since S35 nothing says when it stops waiting: it waits until
+// room frees or it is stopped.
+func sandboxQueued(view map[string]interface{}) (position int, since string, queued bool) {
 	if state, _ := view["state"].(string); state != "QUEUED" {
 		return 0, "", false
 	}
 	n, _ := view["queuePosition"].(float64)
-	endsAt, _ = view["queueEndsAt"].(string)
-	return int(n), sandboxQueueTime(endsAt), true
+	since, _ = view["queuedAt"].(string)
+	return int(n), sandboxQueueTime(since), true
 }
 
 // sandboxQueueTime is a time as the queue's sentences say it: ISO 8601 in UTC, to the second.
@@ -395,25 +396,25 @@ func sandboxQueuedLine(action string, data interface{}) string {
 	if action != "create" && action != "wake" || view == nil {
 		return ""
 	}
-	position, endsAt, queued := sandboxQueued(view)
+	position, _, queued := sandboxQueued(view)
 	if !queued {
 		return ""
 	}
 	id, _ := view["id"].(string)
 	return fmt.Sprintf("Sandbox %s is queued (position %d): Orbit Cloud has no room for it right now. It starts when room frees; "+
-		"`orbit sandbox list` shows when it is RUNNING. It stops waiting at %s.", id, position, endsAt)
+		"`orbit sandbox list` shows when it is RUNNING, and `orbit sandbox stop %s` stops waiting.", id, position, id)
 }
 
-// sandboxListQueuedForReading rewrites a list for a person: a queued sandbox's state says its position, and its stop
-// time is when it stops waiting. `--json` prints the list as the server sent it.
+// sandboxListQueuedForReading rewrites a list for a person: a queued sandbox's state says its position, and where a
+// running one has its stop time it says since when it has waited. `--json` prints the list as the server sent it.
 func sandboxListQueuedForReading(data interface{}) {
 	list, _ := data.(map[string]interface{})
 	rows, _ := list["sandboxes"].([]interface{})
 	for _, row := range rows {
 		view, _ := row.(map[string]interface{})
-		if position, endsAt, queued := sandboxQueued(view); queued {
+		if position, since, queued := sandboxQueued(view); queued {
 			view["state"] = fmt.Sprintf("QUEUED (position %d)", position)
-			view["stopsAt"] = endsAt
+			view["stopsAt"] = "waiting since " + since
 		}
 	}
 }

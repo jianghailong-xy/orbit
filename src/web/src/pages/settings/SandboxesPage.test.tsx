@@ -526,7 +526,7 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
     expect([...container.querySelectorAll<HTMLElement>('.sandbox-bill-row')].map((row) => row.dataset.sandboxId)).toEqual([small.id, wake.id]);
   });
 
-  it('under All sandboxes: ordered with those on their way, waiting since and until when, and Stop waiting behind ⋯', async () => {
+  it('under All sandboxes: ordered with those on their way, waiting since when and never until, and Stop waiting behind ⋯', async () => {
     await mount();
     await openAllSandboxes();
     const order = [...container.querySelectorAll<HTMLElement>('.sandbox-trouble-row')].map((row) => row.dataset.sandboxState);
@@ -534,7 +534,7 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
     for (const sandbox of [wake, create]) {
       const { image, digest } = imageLine(sandbox);
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toBe(
-        `Queued: waiting for room since ${hhmm(sandbox.queuedAt!)} · until ${hhmm(sandbox.queueEndsAt!)} · 1 GB disk · ${image}${digest ? ` @${digest}` : ''}`,
+        `Queued: waiting for room since ${hhmm(sandbox.queuedAt!)} · ${sandbox.diskGiB} GB disk · ${image}${digest ? ` @${digest}` : ''}`,
       );
     }
     await click(rowOf(create).querySelector(`[aria-label="More for ${create.purpose}"]`));
@@ -561,6 +561,7 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
       return [...rowOf(sandbox).querySelectorAll('.sandbox-history-what')].map((el) => text(el).replace(/ (by|for) Fix the flaky migration test$/, ''));
     };
     expect(await said(wake)).toEqual(['Created', 'Queued for room', 'Started after 12 min in the queue', 'Stopped: stopped by an agent', 'Woken', 'Queued for room']);
+    // A line written before S35, when the queue had a limit, keeps its words.
     expect(await said(timedOut)).toContain('Left the queue after 30 min: no room');
     expect(await said(create)).toContain('Left the queue: stopped');
     expect(await said(tooLarge)).toContain('Left the queue: too large to fit');

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { uuidToBase62 } from '@orbit/shared';
 import type { ManagedSandbox, ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
 
 import { sessionHasEnded } from '../common/session-release';
@@ -9,8 +10,7 @@ import type { SandboxKubeClient } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
 import { sandboxSizes } from './sandbox-sizes';
-import { spokenDuration } from './sandbox-deadlines';
-import { queuedNotice, queueLimitFailure, queueLimitWords } from './sandbox-queue';
+import { queuedNotice, spokenWait } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
 
 /**
@@ -262,12 +262,12 @@ export class SandboxSweep {
         ? `Call sandbox_extend to give it more time, up to ${cap.toISOString()} (8 hours from this run's start).`
         : 'It has had the 8 hours one run may have; wake it again after it stops for a new run.';
       await this.tell(row, `ttl:${ttlStop.getTime()}`,
-        `Sandbox ${row.id} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. Its files are kept. ${extend}`);
+        `Sandbox ${uuidToBase62(row.id)} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. Its files are kept. ${extend}`);
       return;
     }
     if (idleStop.getTime() - now.getTime() <= SANDBOX_NOTICE_BEFORE_MS) {
       await this.tell(row, `idle:${lastActiveAt.getTime()}`,
-        `Sandbox ${row.id} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
+        `Sandbox ${uuidToBase62(row.id)} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
         + `It stops at ${idleStop.toISOString()}, in ${minutesUntil(idleStop, now)}, unless something runs in it. Its files are kept, and sandbox_wake starts it again.`);
     }
   }
@@ -279,29 +279,24 @@ export class SandboxSweep {
    */
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     if (!row.runsForSessionId) return;
-    const limitMs = this.lifecycle.deadlines.queuedSeconds * 1000;
     if (event === 'RUNNING') {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ' Its checkout is in /work.' : '';
-      const waited = row.queuedMs > 0 ? ` It waited ${spokenDuration(row.queuedMs)} for room.` : '';
+      const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
       await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
-        `Sandbox ${row.id} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
+        `Sandbox ${uuidToBase62(row.id)} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
     } else if (event === 'QUEUED') {
-      if (row.state !== 'QUEUED' || !row.stateDeadlineAt) return;
-      await this.tell(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(row.id, await this.lifecycle.queuePosition(row), row.stateDeadlineAt));
+      if (row.state !== 'QUEUED') return;
+      await this.tell(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
     } else if (event === 'FAILED') {
-      // A create that reached the queue's limit is told what to do next; its `failure` ends at "room." (§16.5).
-      const next = row.failure === queueLimitFailure(limitMs) ? ' Create it again later, or ask for less cpu.' : '';
-      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${row.id} failed: ${row.failure ?? 'no reason was recorded.'}${next}`);
+      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
     } else if (event === 'NO_CAPACITY') {
-      // A wake that left the queue without running: at the limit, because it cannot fit, or at the limit while this
-      // apiserver's readiness refused for a reason of its own, whose code and sentence its `failure` carries (§16.6).
-      const why = row.failure === null || row.failure === queueLimitFailure(limitMs)
-        ? `Orbit Cloud had no room for it for ${queueLimitWords(limitMs)}, and nothing was stopped to make room. It is still stopped with its files kept; wake it again later, or with less cpu.`
-        : row.failure;
-      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${row.id} was not woken: ${why}`);
+      // A wake that left the queue without running, because it cannot fit: its `failure` says so (§16.4). Since S35
+      // nothing ends one for its wait, so the notices of a request that reached the limit are gone (§16.5).
+      const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
+      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
-        `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
+        `Sandbox ${uuidToBase62(row.id)} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
         + `Wake it with more cpu (sandbox_wake cpu): memory follows CPU at ${sandboxSizes(this.lifecycle.sandbox).memoryGiBPerCore} GiB per core.`);
     }
   }

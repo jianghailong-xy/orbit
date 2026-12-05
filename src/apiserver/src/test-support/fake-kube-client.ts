@@ -6,6 +6,7 @@ import {
   KubeUnreachableError,
   type ConfigMap,
   type JsonPatchOperation,
+  type KubeEvent,
   type KubeExec,
   type KubeExecOptions,
   type KubeObject,
@@ -45,7 +46,11 @@ import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
  * reached — consumed in order by the matching call.
  *
  * `sandboxClient()` is the sandbox manager's client of the same cluster, with `pods/exec`: each exec
- * is kept in `execs`, and the test plays the command's side (`onExec`).
+ * is kept in `execs`, and the test plays the command's side (`onExec`). For a stuck or unschedulable
+ * Pod (docs/sandbox-design.md §16.11, §16.12) a test also scripts the scheduler (`scheduler`: a new
+ * Pod is left Pending and unplaced with a `PodScheduled` condition of its reason, message and time,
+ * until `place`), a placed Pod's containers left waiting (`holdContainers`), and the namespace's
+ * events (`addEvent`), which the client lists by field selector, or is refused 403 (`eventsRefused`).
  */
 
 /** `drivesecrets`: the Secrets of the files namespace, where the manager writes mount credentials (`driveSecrets`). */
@@ -61,7 +66,8 @@ export type FakeKubeOp =
   | 'getPersistentVolume'
   | 'listVolumeAttachments'
   | 'getClusterClass'
-  | 'exec';
+  | 'exec'
+  | 'listEvents';
 
 /** One exec the fake opened: what the client sent, and the command's side of the stream for the test to play. */
 export interface FakeExec {
@@ -142,6 +148,17 @@ export class FakeKubeCluster {
   podPhase = 'Running';
   /** The node a new Pod is scheduled on. */
   podNode = 'node-a';
+  /**
+   * The scheduler. Null: a new Pod is placed on `podNode` at once. Set: a new Pod is stored Pending and placed on no
+   * node, its `PodScheduled` condition `False` with this reason and message since `since()` (the Pod made then too),
+   * until `place` places it, as a scheduler with no room for it leaves it. `pods`, if given, says which new Pods it
+   * leaves so (by name); the others are placed.
+   */
+  scheduler: { reason: string; message: string; since: () => Date; pods?: (name: string) => boolean } | null = null;
+  /** The namespace's events, as `events: list` reads them (`addEvent`). */
+  readonly events: KubeEvent[] = [];
+  /** `events: list` is refused 403, as under a Role without it. */
+  eventsRefused = false;
   /**
    * The kubelet of a deleted Pod stops its containers at once and reports them stopped (exit 0, as a
    * runner that drained on SIGTERM ends). Off, it never does, as on a node that cannot answer.
@@ -233,7 +250,69 @@ export class FakeKubeCluster {
         this.fault('getClusterClass');
         return this.storageClasses.has(name);
       },
+      listEvents: async (fieldSelector) => {
+        this.calls.push({ op: 'listEvents' });
+        this.fault('listEvents');
+        if (this.eventsRefused) {
+          throw new KubeApiError(403, 'Forbidden', `events is forbidden: User "${options.username ?? TEST_MANAGER_USERNAME}" cannot list resource "events" in API group "" in the namespace "${this.namespace}"`);
+        }
+        const terms = fieldSelector.split(',').map((term) => term.split('=').map((part) => part.trim()));
+        const field = (event: KubeEvent, path: string): string | undefined =>
+          path.split('.').reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), event) as string | undefined;
+        return this.events.filter((event) => terms.every(([path, value]) => field(event, path) === value)).map((event) => clone(event));
+      },
     };
+  }
+
+  /**
+   * The scheduler places a Pod it had left unplaced (`scheduler`): on `podNode`, in `podPhase`, its `PodScheduled`
+   * condition `True`, and its volume attached there.
+   */
+  place(name: string): void {
+    this.mutate<Pod>('pods', name, (pod) => {
+      pod.spec.nodeName = this.podNode;
+      const conditions = (pod.status?.conditions ?? []).filter((c) => c.type !== 'PodScheduled');
+      pod.status = { ...pod.status, phase: this.podPhase, conditions: [...conditions, { type: 'PodScheduled', status: 'True', lastTransitionTime: new Date().toISOString() }] };
+      this.attach(pod);
+    });
+  }
+
+  /**
+   * The kubelet leaves a placed Pod's containers waiting with `reason` and `message`: its init containers when `init`,
+   * else its containers, e.g. `ContainerCreating` while a volume will not attach, or `ErrImagePull`.
+   */
+  holdContainers(name: string, waiting: { reason: string; message?: string; init?: boolean }): void {
+    this.mutate<Pod>('pods', name, (pod) => {
+      const list = waiting.init ? 'initContainers' : 'containers';
+      const statuses = (Array.isArray(pod.spec[list]) ? (pod.spec[list] as Array<{ name: string }>) : []).map((c) => ({
+        name: c.name,
+        state: { waiting: { reason: waiting.reason, ...(waiting.message !== undefined ? { message: waiting.message } : {}) } },
+      }));
+      pod.status = { ...pod.status, phase: 'Pending', [waiting.init ? 'initContainerStatuses' : 'containerStatuses']: statuses };
+    });
+  }
+
+  /**
+   * An event about the stored Pod `podName`, as the scheduler, the kubelet or the attach/detach controller records it:
+   * `type` Normal or Warning, at `at`. `host` is the reporting node, `series` the time a repeated event was last seen.
+   */
+  addEvent(podName: string, event: { type: 'Normal' | 'Warning'; reason: string; message: string; at: Date; host?: string; series?: Date; eventTime?: boolean }): KubeEvent {
+    const pod = this.stores.pods.get(podName) as Pod | undefined;
+    if (!pod) throw new Error(`no pod ${podName}`);
+    const made: KubeEvent = {
+      apiVersion: 'v1',
+      kind: 'Event',
+      metadata: { name: `${podName}.${randomUUID().slice(0, 8)}`, namespace: this.namespace, uid: randomUUID() },
+      involvedObject: { kind: 'Pod', name: podName, uid: pod.metadata.uid },
+      type: event.type,
+      reason: event.reason,
+      message: event.message,
+      ...(event.host ? { source: { component: 'kubelet', host: event.host } } : {}),
+      ...(event.eventTime ? { eventTime: event.at.toISOString() } : { firstTimestamp: event.at.toISOString(), lastTimestamp: event.at.toISOString() }),
+      ...(event.series ? { series: { count: 2, lastObservedTime: event.series.toISOString() } } : {}),
+    };
+    this.events.push(made);
+    return clone(made);
   }
 
   private exec(name: string, options: KubeExecOptions): KubeExec {
@@ -477,9 +556,19 @@ export class FakeKubeCluster {
     object.metadata.creationTimestamp ??= new Date().toISOString();
     if (kind === 'pods') {
       const pod = object as unknown as Pod;
-      pod.spec.nodeName ??= this.podNode;
-      pod.status ??= { phase: this.podPhase };
-      this.attach(pod);
+      if (this.scheduler && (!this.scheduler.pods || this.scheduler.pods(pod.metadata.name)) && !pod.spec.nodeName && !pod.status) {
+        // No node has room: Pending, unplaced, and nothing attached (§16.11).
+        const since = this.scheduler.since().toISOString();
+        object.metadata.creationTimestamp = since;
+        pod.status = {
+          phase: 'Pending',
+          conditions: [{ type: 'PodScheduled', status: 'False', reason: this.scheduler.reason, message: this.scheduler.message, lastTransitionTime: since }],
+        };
+      } else {
+        pod.spec.nodeName ??= this.podNode;
+        pod.status ??= { phase: this.podPhase };
+        this.attach(pod);
+      }
     }
     if (kind === 'persistentvolumeclaims') {
       (object as unknown as PersistentVolumeClaim).status ??= { phase: 'Pending' };

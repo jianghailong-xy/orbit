@@ -1728,6 +1728,12 @@ nothing, and the dashboard takes `max by`.
     tell them apart. A counter of unschedulable refusals would need a history line for each attempt, and the table
     records requests, not attempts (§16.1).
 - `orbit_sandbox_queue_oldest_wait_seconds` and the rest are unchanged.
+- **Read at every scrape:** `orbit_sandbox_queue_length`, `_oldest_wait_seconds` and `_requested` are read at each
+  scrape, by one statement over the `QUEUED` rows alone. Every other capacity series is still kept by each process
+  for 30 seconds (`CAPACITY_GAUGES_TTL_MS`), including the cumulative queue series, which lose nothing by lagging.
+  - *Why:* with the kept read, a queue shorter than about 30 seconds never showed in `orbit_sandbox_queue_length`,
+    and a queue S33 forms when the node is full can be that short. A queue shorter than the scrape interval still
+    shows only in `orbit_sandbox_queue_ended_total` and the wait histogram, as any gauge would miss it.
 
 ### 16.8 Clients
 

@@ -1351,7 +1351,7 @@
     {
       "type": "timeseries",
       "title": "Sandbox queue: length",
-      "description": "Sandboxes waiting for room in the namespace's quota, creates and wakes. A queued sandbox holds one of its account's two places and no compute.",
+      "description": "Sandboxes waiting for room, creates and wakes, by why they wait: quota (the namespace's quota refused them), scheduler (the quota admitted their Pod but no node had room for it), behind (queued behind an earlier request with no refusal of their own). A queued sandbox holds one of its account's two places and no compute.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -1362,8 +1362,8 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max by (kind) (orbit_sandbox_queue_length)",
-          "legendFormat": "{{kind}}s queued",
+          "expr": "max by (kind, cause) (orbit_sandbox_queue_length)",
+          "legendFormat": "{{kind}}s queued ({{cause}})",
           "refId": "A",
           "range": true
         }
@@ -1404,7 +1404,7 @@
     {
       "type": "timeseries",
       "title": "Sandbox queue: oldest wait",
-      "description": "How long ago the earliest queued request was asked for. A request waits 30 minutes at most. An oldest wait that stays above 20 minutes is the sign that the quota is too small.",
+      "description": "How long ago the earliest queued request was asked for. A request waits until room frees or it is stopped: there is no limit. An oldest wait that stays above 20 minutes is the sign of too little room: with cause quota, the quota is too small; with cause scheduler, the node is fuller than the quota allows for, so free the node, lower the quota to what it holds, or lower the largest sandbox when one request waits that the node can never hold.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -1589,8 +1589,8 @@
     },
     {
       "type": "timeseries",
-      "title": "Sandbox queue: timeouts an hour",
-      "description": "Requests that left the queue in the last hour, by how. A timeout is a request that found no room for 30 minutes and ended with SANDBOX_NO_CAPACITY.",
+      "title": "Sandbox queue: ended an hour",
+      "description": "Requests that left the queue in the last hour, by how: started, cancelled by a stop, a delete or its session's end, or cannot_fit. timed_out counts only requests that reached the 30-minute limit before it was removed on 2026-12-05.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -1601,19 +1601,9 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "increase(max(orbit_sandbox_queue_ended_total{outcome=\"timed_out\"})[1h:1m])",
-          "legendFormat": "timeouts",
-          "refId": "A",
-          "range": true
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "orbit-prometheus"
-          },
-          "expr": "increase(max by (outcome) (orbit_sandbox_queue_ended_total{outcome!=\"timed_out\"})[1h:1m])",
+          "expr": "increase(max by (outcome) (orbit_sandbox_queue_ended_total)[1h:1m])",
           "legendFormat": "{{outcome}}",
-          "refId": "B",
+          "refId": "A",
           "range": true
         }
       ],

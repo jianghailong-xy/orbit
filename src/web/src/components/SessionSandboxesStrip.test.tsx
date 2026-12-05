@@ -330,7 +330,7 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
   };
   const [queueSession] = Object.keys(queue.sessions);
   const waiting = queue.listRunningAndQueued.find((row) => row.state === 'QUEUED')!;
-  const until = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const since = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const rowOf = (sandbox: SandboxView) => rows().find((row) => row.textContent!.includes(sandbox.purpose!))!;
 
   beforeEach(() => {
@@ -339,8 +339,8 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     vi.mocked(stopSandbox).mockResolvedValue(queue.stopWaitingReply);
   });
 
-  it('says Queued, and where the time left goes, its place and until when in local time; listed with the running one', async () => {
-    expect([waiting.queuePosition, Date.parse(waiting.queueEndsAt!) - Date.parse(waiting.queuedAt!)]).toEqual([2, 30 * 60_000]);
+  it('says Queued, and where the time left goes, its place and since when in local time, never until; listed with the running one', async () => {
+    expect([waiting.queuePosition, 'queueEndsAt' in waiting]).toEqual([2, false]);
     await mount(queueSession);
     await open();
     // The running and the waiting one lead; the four that ended for this session follow.
@@ -348,9 +348,9 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     const row = rowOf(waiting);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
     expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(
-      new RegExp(`^postgres:17 @[0-9a-f]{12} · 1 GB disk · Waiting for room · position 2 · until ${until(waiting.queueEndsAt!)}$`),
+      new RegExp(`^postgres:17 @[0-9a-f]{12} · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
     );
-    expect(until(waiting.queueEndsAt!)).toMatch(/^\d\d:\d\d$/);
+    expect(since(waiting.queuedAt!)).toMatch(/^\d\d:\d\d$/);
   });
 
   it('counts a waiting one apart from the running in the folded header, and keeps the spinner as it was', async () => {

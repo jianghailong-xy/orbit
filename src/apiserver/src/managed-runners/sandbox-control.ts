@@ -46,9 +46,9 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  * Settings → Sandboxes reads three more routes at the owner's door (§9): every sandbox the account has had, one
  * sandbox's history, and the account's core-hours.
  *
- * A sandbox waiting for room (§16.5) answers `state: "QUEUED"` with `queuePosition`, `queuedAt` and `queueEndsAt` at
- * both doors, in a receipt and in every list. A create or a wake queued at the call also carries `message`, the
- * sentence that says so. None of it carries a figure of the quota.
+ * A sandbox waiting for room (§16.5) answers `state: "QUEUED"` with `queuePosition` and `queuedAt` at both doors, in
+ * a receipt and in every list. A create or a wake queued at the call also carries `message`, the sentence that says
+ * so. None of it carries a figure of the quota, or a time at which the waiting stops: since S35 there is none.
  */
 
 export const SANDBOX_REFUSED_IN_MODE = 'SANDBOX_REFUSED_IN_MODE';
@@ -127,10 +127,9 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
-  /** While QUEUED (§16.5): its place in the order of asking, when it last joined the queue, and when it stops waiting. */
+  /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
   queuePosition: number | null;
   queuedAt: string | null;
-  queueEndsAt: string | null;
   /** On the receipt of a create or a wake that was queued at the call: the sentence that says so. */
   message?: string;
 }
@@ -159,7 +158,6 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
     createdAt: row.createdAt.toISOString(),
     queuePosition: queued ? queuePosition : null,
     queuedAt: queued ? row.queuedAt?.toISOString() ?? null : null,
-    queueEndsAt: queued ? row.stateDeadlineAt?.toISOString() ?? null : null,
   };
 }
 
@@ -329,11 +327,11 @@ export class SandboxControl {
     return sandboxView(row, row.state === 'QUEUED' ? await this.lifecycle().queuePosition(row) : null);
   }
 
-  /** A create's or a wake's receipt (§16.5): queued at the call, it says so in `message`, with its position and the time it stops waiting. */
+  /** A create's or a wake's receipt (§16.5): queued at the call, it says so in `message`, with its position. */
   private async receipt(row: ManagedSandbox): Promise<SandboxView> {
     const view = await this.view(row);
-    if (row.state !== 'QUEUED' || view.queuePosition === null || !row.stateDeadlineAt) return view;
-    return { ...view, message: queuedReceiptMessage(view.queuePosition, row.stateDeadlineAt) };
+    if (row.state !== 'QUEUED' || view.queuePosition === null) return view;
+    return { ...view, message: queuedReceiptMessage(view.queuePosition) };
   }
 
   /**

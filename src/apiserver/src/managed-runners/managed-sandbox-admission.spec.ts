@@ -396,6 +396,8 @@ test('the manager\'s Role: Pods, claims and pods/exec get and create, in the san
     { apiGroups: [''], resources: ['pods'], verbs: ['get', 'list', 'watch', 'create', 'delete'] },
     { apiGroups: [''], resources: ['persistentvolumeclaims'], verbs: ['get', 'list', 'create', 'delete'] },
     { apiGroups: [''], resources: ['pods/exec'], verbs: ['get', 'create'] },
+    // §16.12 (S34): a stuck Pod's failure quotes its latest event; list only, no watch, get or create.
+    { apiGroups: [''], resources: ['events'], verbs: ['list'] },
   ]);
   const [cluster] = of('ClusterRole');
   for (const rule of cluster.rules) {

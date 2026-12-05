@@ -20,7 +20,8 @@ The admission webhook's two sandbox configurations are beside the runners' in [.
 
 The Role allows, in `orbit-cloud-sandboxes` only: Pods get, list, watch, create, delete; PVCs get, list, create,
 delete; `pods/exec` **get and create** (a WebSocket exec needs both: the T1 spike measured 403 with either alone on
-k3s v1.36.5, and `kubectl` hides it by falling back to SPDY). The ClusterRole adds only reads: the `gvisor`
+k3s v1.36.5, and `kubectl` hides it by falling back to SPDY); events **list** only, so a Pod that never starts fails
+quoting Kubernetes' latest event about it (docs/sandbox-design.md §16.12). The ClusterRole adds only reads: the `gvisor`
 RuntimeClass and the `sandbox-data-xfs` StorageClass by name (the readiness check of §3), PersistentVolumes and
 VolumeAttachments (a wake waits for the volume's previous attachment to go, §4.2).
 
