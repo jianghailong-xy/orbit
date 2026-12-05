@@ -183,23 +183,23 @@ test('the sandbox queue: order and fairness', { skip: !URL, concurrency: 1, time
   await t.test('(4) volumes: a later request for as many GiB joins the queue without asking; a smaller one may ask', async () => {
     const w = await queueWorld(db);
     const [x, a, b, c] = [await w.account(), await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.storage': '2Gi' });
-    const holder = await w.made(x, { diskGiB: 2 });
+    w.quota({ 'requests.storage': '20Gi' });
+    const holder = await w.made(x, { cpuMillis: 2000 });
     assert.equal(holder.state, 'RUNNING');
     w.later(SECOND);
-    const first = await w.made(a, { diskGiB: 2 });
+    const first = await w.made(a, { cpuMillis: 2000 });
     assert.deepEqual([first.state, first.queuedFrom], ['QUEUED', 'PROVISIONING']);
 
     w.later(SECOND);
     let calls = w.cluster.calls.length;
-    const same = await w.ask(b, { diskGiB: 2 });
+    const same = await w.ask(b, { cpuMillis: 2000 });
     assert.equal(same.state, 'RESOLVING', 'the gate at the call is for compute: nothing is queued for that');
     assert.deepEqual([(await w.settle(same.id)).state, (await w.row(same.id)).queuedFrom], ['QUEUED', 'PROVISIONING']);
     assert.deepEqual(w.asked('persistentvolumeclaims', calls), [], 'as many GiB as an earlier queued request: it did not ask for its volume');
 
     w.later(SECOND);
     calls = w.cluster.calls.length;
-    const smaller = await w.made(c, { diskGiB: 1 });
+    const smaller = await w.made(c, { cpuMillis: 1000 });
     assert.deepEqual([smaller.state, smaller.queuedFrom], ['QUEUED', 'PROVISIONING']);
     assert.deepEqual(w.asked('persistentvolumeclaims', calls), [`sandbox-${smaller.id}`], 'a smaller one asked, and was refused');
     assert.deepEqual(await positions(w, first.id, same.id, smaller.id), [1, 2, 3]);

@@ -197,9 +197,9 @@ export interface ManagedRunnerSandboxProfile {
    */
   deadlines?: SandboxDeadlineProfile;
   /**
-   * The per-sandbox default CPU, the memory each core carries, the disk's default and ceiling, the ephemeral storage
-   * and the CPU limit factor (sandbox-sizes.ts, §4.3, §5), as the operator wrote them: absent, or any of its fields,
-   * today's value applies. It holds no CPU or memory ceiling: the largest sandbox is set in Admin.
+   * The per-sandbox default CPU, the memory and the disk each core carries, the ephemeral storage and the CPU limit
+   * factor (sandbox-sizes.ts, §4.3, §5), as the operator wrote them: absent, or any of its fields, today's value
+   * applies. It holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin.
    */
   sizes?: SandboxSizeProfile;
 }
