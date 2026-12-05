@@ -229,6 +229,9 @@ func TestMountToolLifecycle(t *testing.T) {
 	if p.open.Mode != 2 || len(p.open.Locals) != 1 || !slices.Equal(p.open.Excludes, []string{"dist/"}) {
 		t.Fatal("create options did not reach OPEN")
 	}
+	if _, err := runSandboxTool(s.t, wt.Session, "sandbox_mount", map[string]any{"id": testSandbox, "readOnly": true}); err != nil {
+		t.Fatal("same-mode join must preserve the standing mount's lists", err)
+	}
 	if _, err := runSandboxTool(s.t, wt.Session, "sandbox_mount", map[string]any{"id": testSandbox, "readOnly": false}); err == nil {
 		t.Fatal("changed a live mount's mode")
 	}

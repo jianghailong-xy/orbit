@@ -199,7 +199,8 @@ func (m *sessionMount) acquire(opts mountOptions, standing bool) (mountResult, *
 		if m.live.mode != opts.Mode {
 			return mountResult{}, nil, fmt.Errorf("This session already has this sandbox mounted %s. Unmount it first to change mode.", m.live.mode)
 		}
-		if standing && (!slices.Equal(opts.Exclude, m.record.Options.Exclude) || !slices.Equal(opts.Local, m.record.Options.Local)) {
+		if standing && ((opts.Exclude != nil && !slices.Equal(opts.Exclude, m.record.Options.Exclude)) ||
+			(opts.Local != nil && !slices.Equal(opts.Local, m.record.Options.Local))) {
 			return mountResult{}, nil, errors.New("Unmount this sandbox first to change its exclude or local directories.")
 		}
 		select {
