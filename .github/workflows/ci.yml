@@ -331,6 +331,27 @@ jobs:
         working-directory: src/runner-go
         run: go test -timeout 30m ./...
 
+  # The runner's mount on macOS (finding F11 of docs/sandbox-worktree-mount-plan.md, row CI-MAC). The whole module is not
+  # green on macOS today and no CI has run it there, so this job runs the mount's own tests by name: the mountfs package
+  # and the mount specs of the runner package. Add a spec to the pattern when a task adds one. Not a required check on
+  # main until the coordinator says so.
+  go-runner-macos:
+    name: Go runner (macOS mount specs)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: src/runner-go/go.sum
+      - name: Test the mountfs package
+        working-directory: src/runner-go
+        run: go test -timeout 20m -v ./mountfs/...
+      - name: Test the mount specs of the runner package
+        working-directory: src/runner-go
+        run: go test -timeout 20m -v -run '^TestMount' .
+
   # The runner on Windows: built for amd64 and arm64 with its windowless launcher (cmd/orbit-launcher), vetted, and its tests run less the ones
   # src/runner-go/windows-test-skips.txt lists, each with why it does not run on Windows yet and which part of the
   # Windows work owns it. cmd/windows-tests fails when the list misses a test Windows leaves out, and when a test it
@@ -365,12 +386,21 @@ jobs:
         run: go vet ./...
       - name: Test runner, less the skip list
         run: go run ./cmd/windows-tests run
+      # The mount's file server (plan §6.11 WIN): every spec runs, and none may skip itself.
+      - name: Test the mount's file server
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout 20m -v ./mountfs/ | tee mountfs-test-results.txt
+          ! grep -- '--- SKIP' mountfs-test-results.txt
       - name: Upload the test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-test-results
-          path: src/runner-go/windows-test-results.txt
+          path: |
+            src/runner-go/windows-test-results.txt
+            src/runner-go/mountfs-test-results.txt
           if-no-files-found: warn
 
   # The agent-contract eval's deterministic layer (docs/agent-contract-eval.md): the Orbit Agent Contract's scenarios
@@ -419,9 +449,20 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: src/sandbox-init/go.sum
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - name: Install the worktree measured by the mount cache spec
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test the sandbox supervisor
         working-directory: src/sandbox-init
-        run: go vet ./... && go test -race ./...
+        run: |
+          go vet ./...
+          # Keep the CI user unprivileged and remove its bounding bits for the real daemon launch.
+          sudo setpriv --bounding-set=-all --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env HOME="$HOME" PATH="$PATH" ORBIT_MOUNT_REQUIRE_LAUNCH=1 ORBIT_MEASURE_INSTALLED_TREE=1 \
+            go test -race ./...
 
   swift-core:
     name: Swift core

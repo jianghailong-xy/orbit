@@ -291,6 +291,8 @@ type Transport struct {
 	token      string
 	client     *http.Client
 	leaseOwner string
+	// direct is Drive's direct chunk transfer of this process (drive_direct.go).
+	direct driveDirect
 	// wiki is the client the wiki door's calls go out on (wiki_conn.go): made by the first of them, and
 	// made again when one fails on its way.
 	wikiMu sync.Mutex

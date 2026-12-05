@@ -329,6 +329,8 @@ TestMemoryWatchdogRaisesToolOOMScore | shells/process | Linux only by design: th
 TestMemoryWatchdogSeesToolsThroughTheShellLauncher | shells/process | Linux only by design: kernel OOM kills in a cgroup, read from /proc [kernel_oom_linux_test.go]
 TestMemoryWatchdogWaitsAfterKernelOOMKill | shells/process | Linux only by design: the memory watchdog reads cgroups [memory_watchdog_linux_test.go]
 TestParsePorcelainZPaths | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentDoneEndCarriesNoFailure | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentFailedEndCarriesTheFailureClassification | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
 TestProjectEnsureCoordinatorChildRunsMain | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_ensure_exit_linux_test.go]
 TestProjectEnsureCoordinatorRefusalExitsNonZero | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_ensure_exit_linux_test.go]
 TestProjectSendChildRunsMain | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_send_exit_linux_test.go]

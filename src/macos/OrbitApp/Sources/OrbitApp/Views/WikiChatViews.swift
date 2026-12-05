@@ -927,6 +927,7 @@ private struct WikiChatConversation: View {
                 .sheet(item: $approvalReview) { target in
                     ApprovalReviewSheet(console: console, target: target)
                         .environment(approvalReviewDrafts)
+                        .environment(registry.attachments)
                 }
         }
     }

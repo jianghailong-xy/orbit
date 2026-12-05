@@ -32,8 +32,9 @@ func validName(name string) bool {
 	return utf8.ValidString(name)
 }
 
-// checkCaps applies §4's caps to a path whose full form on the runner would be rootLen bytes of
-// root, a separator and the components joined (E37–E39).
+// checkCaps applies §4's caps to a path whose full form on the runner would be rootLen units of
+// root, a separator and the components joined (E37–E39). A component is capped in bytes; the
+// full path in the OS's own unit (pathLen): bytes, or UTF-16 units on Windows.
 func checkCaps(rootLen, maxFullPath int, comps Path) Errno {
 	if len(comps) > MaxDepth {
 		return ENAMETOOLONG
@@ -43,7 +44,7 @@ func checkCaps(rootLen, maxFullPath int, comps Path) Errno {
 		if len(c) > MaxNameBytes {
 			return ENAMETOOLONG
 		}
-		full += 1 + len(c)
+		full += 1 + pathLen(c)
 	}
 	if full > maxFullPath {
 		return ENAMETOOLONG
@@ -105,6 +106,24 @@ func isDotGit(canon string) bool {
 // E8–E13) and `..namedfork` (E15).
 func hiddenName(canon string) bool {
 	return isDotGit(canon) || canon == "..namedfork"
+}
+
+// explorerActive is E34: on a Windows runner, the files that make Explorer fetch icons from a
+// UNC path the owner never chose are not made, written or renamed to by the mount.
+func explorerActive(name string) bool {
+	if !explorerRules {
+		return false
+	}
+	c := canonical(name)
+	if c == "desktop.ini" {
+		return true
+	}
+	for _, ext := range []string{".lnk", ".url", ".scf", ".library-ms", ".searchconnector-ms"} {
+		if strings.HasSuffix(c, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 var (

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -35,8 +36,24 @@ func TestMountAtMostOnce(t *testing.T) {
 		{"rename", OpRename, RequestBody{Name: "a", ToName: "b"}, "initial", "runner", "runner"},
 		{"exchange", OpRename, RequestBody{Name: "a", ToName: "b", Flags: renameExchange}, "initial", "", "other"},
 	}
+	// What the runner's own chmod sets between the drop and the resend: on Windows a mode is only the
+	// read-only attribute (§5.2).
+	chmodTo := os.FileMode(0664)
+	if runtime.GOOS == "windows" {
+		chmodTo = 0444
+	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			want, refused := c.want, Errno(OK)
+			if runtime.GOOS == "windows" {
+				// A refusal is a reply like any other: the resend gets it again, and nothing is applied.
+				switch c.name {
+				case "symlink":
+					want, refused = "absent", EPERM // E18: a Windows runner makes no symlinks
+				case "exchange":
+					want, refused = "initial", EINVAL // §5.5: RENAME_EXCHANGE has no Windows equivalent
+				}
+			}
 			root := t.TempDir()
 			a := filepath.Join(root, "a")
 			put(t, root, "b", "other")
@@ -52,7 +69,7 @@ func TestMountAtMostOnce(t *testing.T) {
 			// Intercept the reply at the relay after apply. The kernel-side caller still waits.
 			d.send(m)
 			dropped := d.until(MsgTypeReply)
-			if dropped.Body.(*ReplyBody).Errno != 0 {
+			if dropped.Body.(*ReplyBody).Errno != uint32(refused) {
 				t.Fatal(dropped.Body)
 			}
 			raw, err := EncodeMessage(dropped)
@@ -62,7 +79,7 @@ func TestMountAtMostOnce(t *testing.T) {
 			case "runner":
 				put(t, root, "a", "runner")
 			case "chmod":
-				mustOK(t, os.Chmod(a, 0664))
+				mustOK(t, os.Chmod(a, chmodTo))
 			case "touch":
 				mustOK(t, os.Chtimes(a, time.Unix(8, 0), time.Unix(8, 0)))
 			case "mkdir":
@@ -75,9 +92,15 @@ func TestMountAtMostOnce(t *testing.T) {
 			if !bytes.Equal(raw, restored) {
 				t.Fatal("resend did not return the original reply")
 			}
+			if want == "absent" {
+				if _, err := os.Lstat(a); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("a refused request was applied", err)
+				}
+				return
+			}
 			st, err := os.Lstat(a)
 			mustOK(t, err)
-			switch c.want {
+			switch want {
 			case "dir":
 				if !st.IsDir() {
 					t.Fatal(st)
@@ -91,14 +114,14 @@ func TestMountAtMostOnce(t *testing.T) {
 			default:
 				b, err := os.ReadFile(a)
 				mustOK(t, err)
-				if string(b) != c.want {
-					t.Fatalf("file %q want %q", b, c.want)
+				if string(b) != want {
+					t.Fatalf("file %q want %q", b, want)
 				}
 			}
-			if c.after == "chmod" && st.Mode().Perm() != 0664 || c.after == "touch" && st.ModTime().Unix() != 8 {
+			if c.after == "chmod" && st.Mode().Perm() != chmodTo || c.after == "touch" && st.ModTime().Unix() != 8 {
 				t.Fatal("SETATTR applied twice")
 			}
-			if c.op == OpRename {
+			if c.op == OpRename && refused == OK {
 				b, err := os.ReadFile(filepath.Join(root, "b"))
 				mustOK(t, err)
 				if string(b) != "initial" {

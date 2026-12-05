@@ -1,25 +1,30 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package mountfs
 
 import (
 	"errors"
 	"os"
-	"runtime"
 	"time"
 )
 
-// The walk and the watcher exist on Linux only so far: macOS and Windows get theirs with their
-// own tasks (plan §6.11, RUN-MAC and WIN). Until then this file gives the package its shape on
-// those systems, and every mount is refused before anything of it runs (§6.2.3).
+// The walk and the watcher exist on Linux and Windows so far: macOS gets its own with its task
+// (plan §6.11, RUN-MAC). Until then this file gives the package its shape on that system, and
+// every mount is refused before anything of it runs (§6.2.3).
 
 // Supported reports whether this machine can serve a mount.
 func Supported() error {
-	if runtime.GOOS == "windows" {
-		return errors.New("Mounts from a Windows machine wait for the Windows runner's release.")
-	}
 	return errors.New("Mounts from this machine wait for its runner's release: a mount is served from a Linux machine for now.")
 }
+
+func canServe() error { return Supported() }
+
+func pathLen(s string) int { return len(s) }
+
+const (
+	explorerRules  = false
+	symlinksServed = true
+)
 
 const (
 	renameNoReplace = 1
@@ -34,6 +39,7 @@ type objStat struct {
 	size                uint64
 	mtime, atime, ctime int64
 	foreign             bool
+	reparse             bool
 }
 
 type root struct {

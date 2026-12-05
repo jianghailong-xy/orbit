@@ -117,10 +117,6 @@ const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0
 // answers an older runner that sends one that is not what its cpu gives (SANDBOX_MEMORY_FOLLOWS_CPU).
 const sandboxMemoryNotAnInput = "memoryGiB is not an input: memory follows cpu at 4 GiB per core; set cpu instead"
 
-// sandboxDiskNotAnInput answers a call that still names diskGiB, an input until disk followed cpu, as the server
-// answers an older runner that sends one that is not what its cpu gives (SANDBOX_DISK_FOLLOWS_CPU).
-const sandboxDiskNotAnInput = "diskGiB is not an input: disk follows cpu at 10 GiB per core; set cpu instead"
-
 const mountDisclosure = "Untrusted root code in the sandbox can change the worktree. What it writes may be run by the session's engine on " +
 	"the runner without a human step (outside the denied paths above). It may be committed by the turn-end auto-commit " +
 	"and land. It may run on the user's machine. Secrets in the worktree, such as .env, are readable by it, and since " +
@@ -142,6 +138,10 @@ func mountModeProperty() map[string]any {
 func mountListProperty(max int, description string) map[string]any {
 	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": max, "description": description}
 }
+
+// sandboxDiskNotAnInput answers a call that still names diskGiB, an input until disk followed cpu, as the server
+// answers an older runner that sends one that is not what its cpu gives (SANDBOX_DISK_FOLLOWS_CPU).
+const sandboxDiskNotAnInput = "diskGiB is not an input: disk follows cpu at 10 GiB per core; set cpu instead"
 
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}

@@ -458,11 +458,11 @@ func TestSandboxToolsCarryTheQueue(t *testing.T) {
 		if says := strings.Contains(tool["description"].(string), advice); says != (name == "sandbox_create" || name == "sandbox_wake") {
 			t.Errorf("%s says the queue's advice: %v", name, says)
 		}
-		// Mount controls return mount details, not a sandbox lifecycle view.
-		if name == "sandbox_mount" || name == "sandbox_unmount" {
-			continue
+		schema, ok := tool["outputSchema"].(map[string]interface{})
+		if !ok {
+			continue // sandbox_mount and sandbox_unmount answer about the mount, not with a sandbox's view
 		}
-		out := tool["outputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+		out := schema["properties"].(map[string]interface{})
 		if name == "sandbox_list" {
 			out = out["sandboxes"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
 		}

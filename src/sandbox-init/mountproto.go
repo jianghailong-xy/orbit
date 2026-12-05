@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"unicode/utf8"
 )
 
 // Message types (contract §3).
@@ -423,7 +424,7 @@ func (c *cursor) u16str(what string) (string, error) {
 
 // checkComponent applies §3.3's lexical rules to one component (contract §5.1).
 func checkComponent(s string) error {
-	if s == "" || s == "." || s == ".." {
+	if !utf8.ValidString(s) || s == "" || s == "." || s == ".." {
 		return protoErr(protoMalformedPath, "the component %q is not a name", s)
 	}
 	if bytes.IndexByte([]byte(s), '/') >= 0 || bytes.IndexByte([]byte(s), 0) >= 0 {
@@ -570,6 +571,10 @@ func (c *cursor) entries() ([]mountProtoEntry, error) {
 	n, err := c.u32("entry count")
 	if err != nil {
 		return nil, err
+	}
+	// Even the shortest refused entry occupies seven bytes. Bound allocation by the actual frame.
+	if uint64(n) > uint64(len(c.b)-c.off)/7 {
+		return nil, protoErr(protoMalformed, "entry count exceeds the reply length")
 	}
 	out := make([]mountProtoEntry, 0, n)
 	for i := 0; i < int(n); i++ {

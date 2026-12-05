@@ -352,6 +352,19 @@ final class CoordinatorQuestionRecordTests: XCTestCase {
                       "a translation that flattened the link still names the file as asked")
     }
 
+    /// The review sheet draws the question's file card, which requires the attachment image store,
+    /// and a sheet does not inherit the transcript's environment: every host hands the store over
+    /// itself (TestFlight 0.1.261 (18940) trapped opening a question that linked a file).
+    func testEveryReviewSheetHostHandsTheSheetTheAttachmentStore() throws {
+        for path in ["src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift",
+                     "src/macos/OrbitApp/Sources/OrbitApp/Views/WikiChatViews.swift"] {
+            let host = try section(try source(path), from: "ApprovalReviewSheet(console: console, target: target)",
+                                   to: "}")
+            XCTAssertTrue(host.contains(".environment(registry.attachments)"),
+                          "\(path): the review sheet is handed the attachment image store")
+        }
+    }
+
     // MARK: the console's wiring (compiled only on macOS and iOS, so asserted over its source)
 
     private static let consolePath = "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"

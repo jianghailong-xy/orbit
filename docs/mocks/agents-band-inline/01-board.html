@@ -1,0 +1,153 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:Mono;src:url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf)}
+body{margin:0;padding:32px;background:#e7e7ec;font-family:Inter,sans-serif;color:#000;width:1830px}
+h1{font-size:24px;margin:0 0 6px}.sub{color:#555;font-size:15px;margin-bottom:20px;line-height:1.5;max-width:1500px}
+.cols{display:flex;gap:26px}.col{width:413px}.col h2{font-size:18px;margin:0 0 4px}.col .cap{font-size:13px;color:#555;margin:0 0 8px;min-height:54px;line-height:1.4}
+.phone{width:393px;height:852px;border-radius:48px;background:#fff;overflow:hidden;box-shadow:0 0 0 10px #111,0 10px 30px rgba(0,0,0,.25);position:relative;margin:10px;display:flex;flex-direction:column}
+.status{height:54px;flex:none}
+.convo{flex:1;padding:6px 20px;color:#b0b0b5;font-size:15px;line-height:1.5;overflow:hidden;position:relative}
+.convo .bub{background:#e3ebfb;color:#555;border-radius:18px;padding:10px 14px;margin:6px 0 6px 50px}
+.convo:after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,#fff)}
+.band{padding:0 10px 8px;flex:none}
+.bc{border:1px solid #dcdce0;border-radius:14px;background:#fafafa;margin-bottom:6px;font-size:13px;overflow:hidden}
+.bc.hl{box-shadow:0 0 0 3px #a78bfa}
+.line{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:34px;white-space:nowrap}
+.line b{font-size:14.5px;font-weight:600}
+.ico{width:16px;text-align:center;color:#8a8a8e;flex:none}
+.spark{color:#a64ce6}
+.sec{color:#8a8a8e}.tint{color:#0a84ff}.sp{flex:1}
+.chev{color:#8a8a8e;font-weight:600;flex:none}
+.pill{background:#ececf0;border-radius:6px;padding:2px 6px;display:inline-flex;gap:4px;align-items:center;color:#555}
+.chip{border-radius:6px;padding:2px 6px 2px 3px;display:inline-flex;gap:4px;align-items:center;color:#000}
+.chip.c{background:#f7e9e3}.chip.gr{background:#e4e4e8}
+.mk{width:14px;height:14px;border-radius:4px;color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}
+.mk.c{background:#c97b5a}.mk.gr{background:#8e8e93}
+.done-pill{color:#1f9d55;background:#e3f5e9;border-radius:10px;padding:1px 8px}
+.list{max-height:320px;overflow:hidden;position:relative}
+.list.scroll:after{content:"";position:absolute;right:3px;top:6px;width:3px;height:120px;border-radius:2px;background:#c7c7cc}
+.r{border-top:.5px solid #d8d8dd;display:flex;gap:10px;padding:6px 10px}
+.g{width:18px;flex:none;display:flex;justify-content:center;padding-top:1px;color:#aeaeb2;font-weight:700}
+.rb{flex:1;min-width:0}
+.l1{display:flex;align-items:baseline;gap:8px}
+.t{flex:1;min-width:0;font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dur{font-family:Mono;font-size:11.5px;color:#8a8a8e}
+.l2{display:flex;align-items:center;gap:5px;margin-top:3px;font-size:13px;color:#8a8a8e;white-space:nowrap}
+.rc{color:#c4c4c7;font-weight:600;padding-top:1px}
+.sr{border-top:.5px solid #d8d8dd;padding:6px 10px}
+.sr .h{display:flex;gap:8px;align-items:baseline}.sr .h .t{white-space:normal}
+.sr .m{color:#8a8a8e;margin-top:2px}
+.branch{display:flex;gap:8px;align-items:center;padding:0 10px;min-height:34px;font-size:13px}
+.mono{font-family:Mono;font-size:12px;background:#ececf0;border-radius:6px;padding:2px 6px;color:#555}
+.comp{border:1px solid #dcdce0;border-radius:22px;padding:12px 14px;color:#b0b0b5;font-size:15px;height:62px;margin-top:2px}
+.sheet{position:absolute;left:0;right:0;top:60px;bottom:0;background:#f2f2f7;border-radius:30px 30px 0 0;box-shadow:0 -4px 20px rgba(0,0,0,.18)}
+.sheet .bar{display:flex;align-items:center;justify-content:center;height:56px;position:relative;font-weight:600;font-size:17px}
+.sheet .dn{position:absolute;right:16px;background:#fff;border-radius:20px;padding:7px 15px;font-size:15px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.sheet .card{background:#fff;border-radius:20px;margin:10px 16px;padding:0 6px}
+.sheet .r{border-top:.5px solid #d8d8dd}.sheet .r:first-child{border-top:none}
+.sheet .r{padding:10px 8px}.sheet .t{font-weight:400;font-size:16px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.2)}
+.tap{position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(10,132,255,.25);border:2px solid #0a84ff}
+.ann{display:inline-block;width:18px;height:18px;border-radius:50%;background:#e5484d;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:18px;flex:none}
+.notes{font-size:14px;color:#222;line-height:1.55;background:#fff;border-radius:14px;padding:14px 18px;width:420px}
+.notes h3{margin:0 0 6px;font-size:15px}.notes ol{margin:0 0 12px;padding-left:22px}.notes li{margin-bottom:6px}
+.notes .q{margin-top:12px;border-top:1px solid #eee;padding-top:10px}
+.rec{color:#1f9d55;font-weight:600}
+</style></head><body>
+<h1>Agents card in the composer band: open in place, like Sandboxes (iPhone; Mac uses the same view)</h1>
+<div class="sub">Hand-drawn from <code>AgentsBandRow</code>, <code>AgentsSheet</code> and <code>SandboxListCard</code> (src/macos/OrbitApp/…/Console), with the data from your screenshots. The conversation above the band is greyed out; only the band is drawn to scale. The web's Agents strip already opens in place, so this brings iPhone and Mac in line with web as well as with the Sandboxes card.</div>
+<div class="cols">
+
+<!-- 1 today -->
+<div class="col"><h2>Today</h2><div class="cap">Tapping the Agents line opens a sheet over the conversation, while Sandboxes (below it) opens inside its own card.</div>
+<div class="phone">
+ <div class="status"></div>
+ <div class="convo"><div class="bub">Sandbox 29f01fae… is running, until 2026-12-05T01:33:57Z.</div>…</div>
+ <div class="band">
+  <div class="bc"><div class="line"><span class="ico">☑</span><b>Tasks</b><span class="tint" style="overflow:hidden;text-overflow:ellipsis;flex:1">Sandbox copies and exec sessions survive a…</span><span class="done-pill">● Done</span><span class="chev">›</span></div></div>
+  <div class="bc"><div class="line"><span class="ico spark">✦</span><b>Agents</b><span class="sec">13</span><span class="pill">🖥 3</span><span class="chip c"><span class="mk c">C</span>×11</span><span class="chip gr"><span class="mk gr">C</span>×1</span><span class="chip c"><span class="mk c">C</span>×1</span><span class="sp"></span><span class="chev">›</span></div></div>
+  <div class="bc"><div class="line"><span class="ico">▤</span><b>Sandboxes</b><span class="sec">1 running</span><span class="sp"></span><span class="chev">⌄</span></div>
+   <div class="sr"><div class="h"><span class="t">Run runner-go, sandbox-exec pg spec and deploy tests on main…</span><span class="sec">Running</span><span class="tint">Stop</span></div><div class="m">orbit-sandbox @f979903788c3 · 1.5 GB of 20 GB · 1h 53m left</div></div>
+   <div class="sr"><div class="h"><span class="t">Run runner-go, sandbox-exec pg spec and deploy tests…</span><span class="sec">Failed</span></div><div class="m">orbit-sandbox @f979903788c3 · 20 GB disk</div></div>
+  </div>
+  <div class="branch"><span class="mono">ᛘ orbit/ui-4142e4</span><b>8 commits</b><span style="color:#1f9d55">+351</span><span style="color:#e5484d">−144</span></div>
+  <div class="comp">Message…</div>
+ </div>
+ <div class="scrim"></div>
+ <div class="sheet"><div class="bar">Agents<span class="dn">Done</span></div>
+  <div class="card">
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">orbit-prod check of ab4891d56</span><span class="dur">33s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Deploy ab4891d56 to production</span><span class="dur">4m 15s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">orbit-prod check of 8906115ab</span><span class="dur">50s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Finish deploy of 8906115ab</span><span class="dur">31s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Wait, then deploy 8906115ab</span><span class="dur">6m 58s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Deploy 8906115ab to production</span><span class="dur">57s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Check production runs 166102d5f</span><span class="dur">35s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+  </div>
+ </div>
+</div></div>
+
+<!-- A proposed, line kept -->
+<div class="col"><h2>A · Opened, line unchanged <span class="rec">(recommended)</span></h2><div class="cap">The same card grows downward. The line keeps its count and model chips; only › turns to ⌄. 13 rows → it stops at 320 pt and scrolls.</div>
+<div class="phone">
+ <div class="status"></div>
+ <div class="convo"><div class="bub">Sandbox 29f01fae… is running, until 2026-12-05T01:33:57Z.</div></div>
+ <div class="band">
+  <div class="bc"><div class="line"><span class="ico">☑</span><b>Tasks</b><span class="tint" style="overflow:hidden;text-overflow:ellipsis;flex:1">Sandbox copies and exec sessions survive a…</span><span class="done-pill">● Done</span><span class="chev">›</span></div></div>
+  <div class="bc hl"><div class="line"><span class="ico spark">✦</span><b>Agents</b><span class="sec">13</span><span class="pill">🖥 3</span><span class="chip c"><span class="mk c">C</span>×11</span><span class="chip gr"><span class="mk gr">C</span>×1</span><span class="chip c"><span class="mk c">C</span>×1</span><span class="sp"></span><span class="chev">⌄</span></div>
+   <div class="list scroll">
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">orbit-prod check of ab4891d56</span><span class="dur">33s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Deploy ab4891d56 to production</span><span class="dur">4m 15s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">orbit-prod check of 8906115ab</span><span class="dur">50s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Finish deploy of 8906115ab</span><span class="dur">31s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Wait, then deploy 8906115ab</span><span class="dur">6m 58s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Deploy 8906115ab to production</span><span class="dur">57s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Check production runs 166102d5f</span><span class="dur">35s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   </div>
+  </div>
+  <div class="bc"><div class="line"><span class="ico">▤</span><b>Sandboxes</b><span class="tint" style="overflow:hidden;text-overflow:ellipsis;flex:1">Run runner-go, sandbox-exec pg spec…</span><span class="sec">1 running</span><span class="chev">›</span></div></div>
+  <div class="branch"><span class="mono">ᛘ orbit/ui-4142e4</span><b>8 commits</b><span style="color:#1f9d55">+351</span><span style="color:#e5484d">−144</span></div>
+  <div class="comp">Message…</div>
+ </div>
+</div></div>
+
+<!-- B proposed, header like sandboxes -->
+<div class="col"><h2>B · Opened, line becomes a header</h2><div class="cap">The way Sandboxes does it: once opened, the line drops its chips and shows only a count ("13 done", or "1 running · 12 done").</div>
+<div class="phone">
+ <div class="status"></div>
+ <div class="convo"><div class="bub">Sandbox 29f01fae… is running, until 2026-12-05T01:33:57Z.</div></div>
+ <div class="band">
+  <div class="bc"><div class="line"><span class="ico">☑</span><b>Tasks</b><span class="tint" style="overflow:hidden;text-overflow:ellipsis;flex:1">Sandbox copies and exec sessions survive a…</span><span class="done-pill">● Done</span><span class="chev">›</span></div></div>
+  <div class="bc hl"><div class="line"><span class="ico spark">✦</span><b>Agents</b><span class="sec">13 done</span><span class="sp"></span><span class="chev">⌄</span></div>
+   <div class="list scroll">
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">orbit-prod check of ab4891d56</span><span class="dur">33s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Deploy ab4891d56 to production</span><span class="dur">4m 15s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">orbit-prod check of 8906115ab</span><span class="dur">50s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Finish deploy of 8906115ab</span><span class="dur">31s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Wait, then deploy 8906115ab</span><span class="dur">6m 58s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Deploy 8906115ab to production</span><span class="dur">57s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-ws03</div></div><span class="rc">›</span></div>
+   <div class="r"><div class="g">✓</div><div class="rb"><div class="l1"><span class="t">Check production runs 166102d5f</span><span class="dur">35s</span></div><div class="l2"><span class="mk c">C</span>DeepSeek V4.1 Flash · orbit-prod</div></div><span class="rc">›</span></div>
+   </div>
+  </div>
+  <div class="bc"><div class="line"><span class="ico">▤</span><b>Sandboxes</b><span class="tint" style="overflow:hidden;text-overflow:ellipsis;flex:1">Run runner-go, sandbox-exec pg spec…</span><span class="sec">1 running</span><span class="chev">›</span></div></div>
+  <div class="branch"><span class="mono">ᛘ orbit/ui-4142e4</span><b>8 commits</b><span style="color:#1f9d55">+351</span><span style="color:#e5484d">−144</span></div>
+  <div class="comp">Message…</div>
+ </div>
+</div></div>
+
+<div class="col" style="width:440px"><h2>What changes</h2><div class="cap"></div><div class="notes">
+<ol>
+<li><b>Opening.</b> Tapping the Agents line opens the list inside the same card, below the line; tapping again closes it. The › turns to ⌄, as on Sandboxes. No sheet, no Done button.</li>
+<li><b>Rows.</b> Same content as the sheet (status mark, title, time, engine mark, model, machine; a running row adds its current step), in the band's smaller type and with the Sandboxes rows' spacing and dividers.</li>
+<li><b>Height.</b> Same as Sandboxes: the list is as tall as its rows up to 320 pt, then it scrolls. 13 runs show about 5½ rows.</li>
+<li><b>Tapping a row</b> closes the list and scrolls the conversation to that run's block, as the sheet did and as web does.</li>
+<li>Agents and Sandboxes can both be open at once, as Background and Sandboxes already can.</li>
+</ol>
+<div class="q"><b>Open questions</b>
+<ol style="margin-top:6px">
+<li><b>The line when opened:</b> A keeps the chips (what web does, and the counts stay visible while you scroll); B swaps them for a count, as Sandboxes does. <span class="rec">Recommend A.</span></li>
+<li><b>Row type size:</b> drawn at the band's size (title 14.5 pt semibold, like Sandboxes rows). The sheet used 16 pt regular. <span class="rec">Recommend the band size</span>, so the two cards read alike.</li>
+</ol></div>
+</div></div>
+</div>
+</body></html>

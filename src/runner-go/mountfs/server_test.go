@@ -77,7 +77,7 @@ func daemon(t *testing.T, cfg Config) *fakeDaemon {
 }
 func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	t.Helper()
-	if err := Supported(); err != nil {
+	if err := canServe(); err != nil {
 		t.Skip(err)
 	}
 	if cfg.Root == "" {
@@ -87,6 +87,7 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 		cfg.space = func() (uint64, uint64, error) { return 100 << 30, 50 << 30, nil }
 	}
 	cfg.tune.liveness = time.Minute
+	cfg.unreleased = true
 	rand.Read(cfg.K[:])
 	rand.Read(cfg.MountID[:])
 	s, err := New(cfg)
@@ -169,6 +170,19 @@ func (d *fakeDaemon) ping() {
 	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 42}})
 	if d.until(MsgTypePong).Body.(*PingBody).Clock != 42 {
 		d.t.Fatal("PONG did not echo PING")
+	}
+}
+
+// pingUntil pings until done holds. A PONG carries every change the watcher was told of before
+// its drain (§6.3.8); inotify is told at once, ReadDirectoryChangesW when its read completes, so a
+// change made just before a PING may need the next one on Windows.
+func (d *fakeDaemon) pingUntil(done func() bool) {
+	d.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for d.ping(); !done(); d.ping() {
+		if time.Now().After(deadline) {
+			d.t.Fatal("the change never arrived")
+		}
 	}
 }
 func (d *fakeDaemon) cut() {

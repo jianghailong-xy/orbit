@@ -29,6 +29,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentManagedRunnerInstance, CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { DriveChunksService } from './drive-chunks.service';
+import { DriveDirectService } from './drive-direct.service';
 import { DriveQuotaService } from './drive-quota.service';
 import { driveChatOfUnattributedMountWrite, DriveChatTurnFull, type DriveChatTurn } from './drive-chat-change-record';
 import { DriveChatChanges, type DriveChatHeldOp } from './drive-chat-changes';
@@ -38,6 +39,8 @@ import { DriveEnabledGuard } from './drive-switch';
 import { DRIVE_NAME_TAKEN, drivePathSegments, DriveService, type DriveEntryRow, type DriveWriter } from './drive.service';
 import {
   RunnerDriveBatchDto,
+  RunnerDriveChunkConfirmsDto,
+  RunnerDriveChunkGrantsDto,
   RunnerDriveCommitDto,
   RunnerDriveHeldDto,
   RunnerDriveCreateDto,
@@ -121,6 +124,7 @@ export class RunnerDriveController {
     private readonly chunks: DriveChunksService,
     private readonly files: FilesService,
     private readonly chatChanges: DriveChatChanges,
+    private readonly direct: DriveDirectService,
     // DriveModule provides it. A test harness without it reads no Drive quota.
     @Optional() private readonly quota?: DriveQuotaService,
   ) {}
@@ -161,12 +165,13 @@ export class RunnerDriveController {
     @CurrentRunner() runner: Runner,
     @Param('sha256') sha256: string,
     @Headers('range') range: string | undefined,
+    @Headers('x-orbit-direct') direct: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     if (!SHA256_HEX.test(sha256) || !(await this.drive.namesChunk(runner.ownerId, sha256))) {
       throw refusal(HttpStatus.NOT_FOUND, 'DRIVE_CHUNK_NOT_FOUND', 'No such chunk.');
     }
-    return this.serveBlob(sha256, range, res);
+    return this.serveBlob(sha256, range, res, direct === '1');
   }
 
   /** A new file at `path` in its live folder, with an empty first version the handle fills (§3.1). A taken name is 409. */
@@ -268,12 +273,33 @@ export class RunnerDriveController {
     @Param('id', PublicIdPipe) id: string,
     @Param('idx', ParseIntPipe) idx: number,
     @Headers('range') range: string | undefined,
+    @Headers('x-orbit-direct') direct: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.staging(runner, id);
     const chunk = await this.prisma.driveStagingChunk.findFirst({ where: { stagingId: id, idx, ownerId: runner.ownerId } });
     if (!chunk) throw refusal(HttpStatus.NOT_FOUND, 'DRIVE_CHUNK_NOT_FOUND', `This staging has no chunk ${idx}.`);
-    return this.serveBlob(chunk.sha256, range, res);
+    return this.serveBlob(chunk.sha256, range, res, direct === '1');
+  }
+
+  /**
+   * What each of up to 64 chunks of a staging does next (docs/drive-direct-s3-transfer-design.md §3.1): nothing, because
+   * the account holds it (`HELD`); a PUT to the chunk door (`DOOR`); or a PUT straight to the bucket (`DIRECT`), then a
+   * confirm. Without a direct endpoint, or while its integrity probe has not passed, no chunk is `DIRECT`.
+   */
+  @Post('stagings/:id/chunk-grants')
+  @HttpCode(HttpStatus.OK)
+  async chunkGrants(@CurrentRunner() runner: Runner, @Param('id', PublicIdPipe) id: string, @Body() dto: RunnerDriveChunkGrantsDto) {
+    await this.staging(runner, id);
+    return this.direct.grant(runner.ownerId, id, dto.chunks);
+  }
+
+  /** Up to 8 chunks whose direct PUT finished: each is kept (`KEPT`) or must be sent again (`RESEND`). Idempotent. */
+  @Post('stagings/:id/chunk-confirms')
+  @HttpCode(HttpStatus.OK)
+  async chunkConfirms(@CurrentRunner() runner: Runner, @Param('id', PublicIdPipe) id: string, @Body() dto: RunnerDriveChunkConfirmsDto) {
+    await this.staging(runner, id);
+    return this.direct.confirm(runner.ownerId, id, dto.chunks);
   }
 
   /** The handle is alive and, with `dirty`, holds bytes no commit has taken: what the sleep hold reads (§8.1). */
@@ -546,12 +572,23 @@ export class RunnerDriveController {
     return { kind: 'AGENT', runnerId: runner.id, sessionId };
   }
 
-  /** A blob's bytes, or `range` of them, from the store that keeps them. */
-  private async serveBlob(sha256: string, rangeHeader: string | undefined, res: Response): Promise<StreamableFile> {
+  /**
+   * A blob's bytes, or `range` of them, from the store that keeps them. A caller that asked for it (`X-Orbit-Direct: 1`)
+   * is instead sent, 307, to a presigned GET of the bucket's object when direct transfer is on and the bucket keeps the
+   * bytes (design §3.2). It fetches that with a client of its own, and on any failure asks here again without the header.
+   */
+  private async serveBlob(sha256: string, rangeHeader: string | undefined, res: Response, direct = false): Promise<StreamableFile | undefined> {
     const blob = await this.prisma.fileBlob.findUnique({ where: { sha256 }, select: { storage: true, sizeBytes: true, bytesDeletedAt: true } });
     if (!blob) throw new NotFoundException({ code: 'DRIVE_CHUNK_NOT_FOUND', message: 'No such chunk.' });
     const size = Number(blob.sizeBytes);
     const range = rangeOf(rangeHeader, size);
+    const directUrl = direct && blob.storage === 's3' && !blob.bytesDeletedAt ? this.direct.readUrl(sha256) : null;
+    if (directUrl) {
+      res.status(HttpStatus.TEMPORARY_REDIRECT);
+      res.setHeader('Location', directUrl);
+      res.setHeader('Cache-Control', 'no-store');
+      return undefined;
+    }
     const content = blob.bytesDeletedAt ? null : await this.files.storeOf(blob.storage)?.open(sha256, range);
     if (!content) throw new GoneException({ code: DRIVE_CHUNK_GONE, message: 'The bytes of this chunk are not kept any more.' });
     res.setHeader('Content-Type', 'application/octet-stream');

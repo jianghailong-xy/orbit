@@ -30,7 +30,7 @@ type view struct {
 
 // look decides what the mount shows of name in the directory d, whose canonical path is dcanon.
 func (s *Server) look(d *dir, dcanon []string, name string) view {
-	if !utf8.ValidString(name) || len(d.comps) >= MaxDepth || checkCaps(len(s.root.final), s.root.maxFullPath(), childPath(d.comps, name)) != OK {
+	if !utf8.ValidString(name) || len(d.comps) >= MaxDepth || checkCaps(pathLen(s.root.final), s.root.maxFullPath(), childPath(d.comps, name)) != OK {
 		return view{kind: viewHidden} // a name the protocol cannot carry (§3.3)
 	}
 	st, e := d.stat(name)
@@ -43,6 +43,9 @@ func (s *Server) look(d *dir, dcanon []string, name string) view {
 	}
 	if st.foreign {
 		return view{kind: viewRefused, st: st, errno: EXDEV} // E28
+	}
+	if st.reparse {
+		return view{kind: viewRefused, st: st, errno: EACCES} // a Windows reparse point: E17, E23, E24
 	}
 	switch st.typ {
 	case ObjTypeFile:
@@ -134,7 +137,7 @@ func (s *Server) resolve(parent Path, name string, in intent, makesDir bool, com
 	if name == "" {
 		comps = comps[:len(parent)]
 	}
-	if e := checkCaps(len(s.root.final), s.root.maxFullPath(), comps); e != OK {
+	if e := checkCaps(pathLen(s.root.final), s.root.maxFullPath(), comps); e != OK {
 		return nil, e
 	}
 	canon := canonicalPath(comps)
@@ -150,6 +153,9 @@ func (s *Server) resolve(parent Path, name string, in intent, makesDir bool, com
 	}
 	if in != forRead && denied(canon, computed) {
 		return nil, EACCES // E31, E32
+	}
+	if in == forMake && explorerActive(name) {
+		return nil, EACCES // E34
 	}
 	if in == forMake && !portableName(name) {
 		return nil, EINVAL // E40
@@ -306,6 +312,9 @@ func (s *Server) opOpen(b *RequestBody, computed [][]string) *ReplyBody {
 	}
 	st := v.st
 	if b.OpenTruncate {
+		if explorerActive(t.name) {
+			return fail(EACCES) // E34
+		}
 		if st, e = s.truncate(t, v, 0); e != OK {
 			return fail(e)
 		}
@@ -400,6 +409,9 @@ func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
 	}
 	if v.st.nlink > 1 {
 		return fail(EPERM) // E25
+	}
+	if explorerActive(t.name) {
+		return fail(EACCES) // E34
 	}
 	n := int64(len(b.Data))
 	if b.Offset > math.MaxInt64-uint64(n) {
@@ -591,6 +603,9 @@ func (s *Server) opSymlink(b *RequestBody, computed [][]string) *ReplyBody {
 		return fail(e)
 	}
 	defer t.close()
+	if !symlinksServed {
+		return fail(EPERM) // E18: a Windows runner makes no symlinks
+	}
 	if len(b.Target) > maxLinkTarget {
 		return fail(ENAMETOOLONG)
 	}
@@ -714,7 +729,7 @@ func (s *Server) movable(ctx context.Context, t *target, v view, to Path, comput
 			here, there := append(fromCanon[:len(fromCanon):len(fromCanon)], c), append(toCanon[:len(toCanon):len(toCanon)], c)
 			child := s.look(it.d, fromCanon, name)
 			isDir := child.st.typ == ObjTypeDir
-			bad := child.kind == viewHidden || child.kind == viewRefused && child.errno == EXDEV ||
+			bad := child.kind == viewHidden || child.kind == viewRefused && (child.errno == EXDEV || child.st.reparse) ||
 				denied(here, nil) || denied(there, computed) || s.pol.hiddenLast(there, isDir)
 			if child.kind == viewServed && child.st.typ == ObjTypeLink {
 				_, in := linkTarget(it.from, child.target)
@@ -828,6 +843,9 @@ func (s *Server) opSetattr(b *RequestBody, computed [][]string) *ReplyBody {
 	if b.Valid&SetattrSize != 0 {
 		if e := notFile(v); e != OK {
 			return fail(e)
+		}
+		if explorerActive(t.name) {
+			return fail(EACCES) // E34
 		}
 		if _, e := s.truncate(t, v, b.SetSize); e != OK {
 			return fail(e)

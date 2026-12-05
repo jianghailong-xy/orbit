@@ -85,6 +85,9 @@ type Config struct {
 	sleep func(ctx context.Context, d time.Duration) error
 	space func() (total, free uint64, err error)
 	tune  tuning
+	// unreleased serves on a runner whose mounts wait for its release (Supported), so that its
+	// CI can prove the file server there meanwhile. Only the package's own tests set it.
+	unreleased bool
 }
 
 // tuning holds the bounds a spec has to reach without building half a million files.
@@ -221,7 +224,10 @@ type Server struct {
 // New makes §6.7.6's checks of the worktree, opens its root, reads git's configuration and starts
 // the watcher. The mount exists once Open has brought its first stream up.
 func New(cfg Config) (*Server, error) {
-	if err := Supported(); err != nil {
+	if err := Supported(); err != nil && !cfg.unreleased {
+		return nil, err
+	}
+	if err := canServe(); err != nil {
 		return nil, err
 	}
 	clk := &clock{now: cfg.now, sleep: cfg.sleep}
@@ -245,7 +251,7 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	locals, err := parseLocals(cfg.Locals, len(r.final), r.maxFullPath())
+	locals, err := parseLocals(cfg.Locals, pathLen(r.final), r.maxFullPath())
 	if err != nil {
 		r.close()
 		return nil, err
