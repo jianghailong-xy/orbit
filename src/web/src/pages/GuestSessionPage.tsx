@@ -10,13 +10,21 @@ import {
   getGuestEventPage,
   getGuestEventsAfter,
   getGuestSession,
+  getGuestTurns,
   guestStreamUrl,
+  retryGuestTurnTranslation,
   sendGuestTurn,
+  sendGuestTurnAsWritten,
   uploadGuestAttachment,
   type GuestSessionNow,
   type SharedEvent,
 } from '../api';
-import type { SessionTurnPlacement } from '@orbit/shared';
+import {
+  GUEST_TURNS_CHANGED_FRAME,
+  type GuestQueuedTurn,
+  type SessionTurnPlacement,
+  type TranslationActionResponse,
+} from '@orbit/shared';
 import {
   AttachmentResolverContext,
   EventFullCtx,
@@ -28,6 +36,7 @@ import {
   Transcript,
   type TurnImage,
 } from '../components/Transcript';
+import { type TranslationActions, TranslationCtx } from '../components/TranslationParts';
 import { Image } from '../components/ui/Image';
 import { Tooltip } from '../components/ui/Tooltip';
 import {
@@ -75,6 +84,12 @@ interface Drafts {
   thinkStartedAt?: number;
 }
 const NO_DRAFTS: Drafts = { text: '', think: '' };
+
+/** Held for its translation (Settings › Translation, the owner's): still translating, or failed and not sent. */
+const isHeld = (turn: GuestQueuedTurn | undefined) =>
+  turn?.translation?.state === 'TRANSLATING' || turn?.translation?.state === 'FAILED';
+/** What the guest typed: a listed message's `content` is the translation once there is one. */
+const typedWords = (turn: GuestQueuedTurn) => turn.translation?.original ?? turn.content;
 
 /** A message this page sent, drawn at once until the runner's own `user` event for its turn arrives. */
 interface SentTurn {
@@ -169,6 +184,12 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   // Bumped by a send, so the follow loop asks at once for the echo and the run it started.
   const [kick, setKick] = useState(0);
   const [sent, setSent] = useState<SentTurn[]>([]);
+  // The guest's own messages not delivered yet, as the guest door lists them: what a reload still shows, and how a
+  // held one stands.
+  const [queued, setQueued] = useState<GuestQueuedTurn[]>([]);
+  const queuedRef = useRef(queued);
+  // Only the newest read of the list is applied: an older answer arriving late would bring a settled row back.
+  const listReadRef = useRef(0);
   // The turns sent whose echo the follow loop has not read yet, each until when it is asked for every ECHO_POLL_MS.
   const awaitingEchoRef = useRef(new Map<string, number>());
   const afterRef = useRef(0);
@@ -197,24 +218,52 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       : read;
     return all;
   }, [older, data, newer, myName]);
-  // What this page sent and the runner has not echoed yet, drawn below everything read, headed `You` as the echo
-  // will be, with the queue's line under it (QueuedTurnMeta): a message behind a running turn is echoed only when
-  // its own turn starts, which can be minutes, and until then the guest is told it waits and may take it back.
+  // The guest's messages the runner has not echoed yet — what the door lists and what this page just sent — drawn
+  // below everything read, headed `You` as the echo will be: a held one with how its translation stands under it, any
+  // other with the queue's line (QueuedTurnMeta): a message behind a running turn is echoed only when its own turn
+  // starts, which can be minutes, and until then the guest is told it waits and may take it back.
   const waitingTurns = useMemo(() => {
     const echoed = new Set(events.flatMap((e) => (e.type === 'user' && e.turnId ? [e.turnId] : [])));
     const lastSeq = events.reduce((max, e) => Math.max(max, e.seq), 0);
-    const waiting = sent.filter((turn) => !turn.turnId || !echoed.has(turn.turnId));
-    return waiting.map((turn, i) => ({
-      turn,
-      event: {
-        seq: lastSeq + (i + 1) / (waiting.length + 1),
-        type: 'user',
-        turnId: turn.turnId ?? turn.key,
-        ts: turn.ts,
-        payload: { text: turn.text, sentByReader: true },
-      } satisfies SharedEvent,
-    }));
-  }, [events, sent]);
+    const listed = new Map(queued.map((row) => [row.turnId, row]));
+    const mine = new Set(sent.map((turn) => turn.turnId));
+    // A send not answered yet has no turn id, and the list may already carry it: its words are drawn once.
+    const onTheWay = new Set(sent.filter((turn) => !turn.turnId).map((turn) => turn.text));
+    const waiting = [
+      ...queued
+        .filter((row) => !mine.has(row.turnId) && !onTheWay.has(typedWords(row)))
+        .map((row) => ({ key: row.turnId, turn: undefined as SentTurn | undefined, row: row as GuestQueuedTurn | undefined })),
+      ...sent.map((turn) => ({ key: turn.key, turn, row: turn.turnId ? listed.get(turn.turnId) : undefined })),
+    ].filter(({ turn, row }) => {
+      const turnId = turn?.turnId ?? row?.turnId;
+      return !turnId || !echoed.has(turnId);
+    });
+    return waiting.map(({ key, turn, row }, i) => {
+      const held = isHeld(row);
+      const text = turn?.text ?? typedWords(row!);
+      return {
+        key,
+        turnId: turn?.turnId ?? row?.turnId,
+        text,
+        held,
+        placement: turn ? turn.placement : row!.kind === 'steer' ? ('steer' as const) : ('queued' as const),
+        event: {
+          seq: lastSeq + (i + 1) / (waiting.length + 1),
+          type: 'user',
+          turnId: turn?.turnId ?? row?.turnId ?? key,
+          ts: turn?.ts ?? row!.createdAt,
+          payload: {
+            text,
+            sentByReader: true,
+            ...(!turn && row!.attachments.length
+              ? { attachments: row!.attachments.map(({ id, mimeType }) => ({ id, mime: mimeType })) }
+              : {}),
+            ...(held ? { translation: row!.translation } : {}),
+          },
+        } satisfies SharedEvent,
+      };
+    });
+  }, [events, sent, queued]);
   // A sent turn's previews, by the turn id its bubble is drawn under: the key until the send is accepted, then the id.
   const turnImages = useMemo(
     () => Object.fromEntries(sent.flatMap((turn) => (turn.images.length ? [[turn.turnId ?? turn.key, turn.images]] : []))),
@@ -232,6 +281,24 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   // owner's page reads it.
   const sessionLive = !!head && isSessionLive(head);
   const taskActivity = useMemo(() => transcriptTaskActivity(events, sessionLive), [events, sessionLive]);
+
+  const showQueued = useCallback((next: (current: GuestQueuedTurn[]) => GuestQueuedTurn[]) => {
+    const el = scrollRef.current;
+    followRef.current ||= !el || sampleTail(el).bottomGap <= NEAR_BOTTOM;
+    queuedRef.current = next(queuedRef.current);
+    setQueued(queuedRef.current);
+  }, []);
+  // Read the guest's own list again. A read that fails keeps what is drawn; the next change or poll reads again.
+  const readQueued = useCallback(() => {
+    const read = ++listReadRef.current;
+    return getGuestTurns(sessionId)
+      .then((rows) => {
+        if (read === listReadRef.current) showQueued(() => rows);
+      })
+      .catch((e) => {
+        if (isGone(e)) setGone(true);
+      });
+  }, [sessionId, showQueued]);
 
   useEffect(() => {
     if (data) afterRef.current = Math.max(afterRef.current, data.events.at(-1)?.seq ?? 0);
@@ -291,13 +358,16 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     let parked = false;
     // A send that restarts an ended session is not over until the run it started has been seen.
     let expecting = kick > 0;
+    const translating = () => queuedRef.current.some((row) => row.translation?.state === 'TRANSLATING');
     const read = () => {
       if (document.hidden) {
         parked = true;
         return;
       }
       getGuestEventsAfter(sessionId, { after: afterRef.current, limit: NEWER_PAGE })
-        .then((answer) => {
+        .then(async (answer) => {
+          if (stopped) return;
+          await readQueued();
           if (stopped) return;
           const added = answer.events.filter((e) => e.seq > afterRef.current);
           for (const e of added) if (e.type === 'user' && e.turnId) awaitingEchoRef.current.delete(e.turnId);
@@ -314,6 +384,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
           const t = Date.now();
           for (const [turnId, until] of awaitingEchoRef.current) if (until <= t) awaitingEchoRef.current.delete(turnId);
           if (awaitingEchoRef.current.size > 0) delay = Math.min(delay ?? ECHO_POLL_MS, ECHO_POLL_MS);
+          if (translating()) delay ??= WORKING_POLL_MS;
         })
         .catch((e) => {
           if (isGone(e)) {
@@ -336,13 +407,17 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     };
     document.addEventListener('visibilitychange', onVisibility);
     if (delay !== null) timer = setTimeout(read, delay);
+    // The list is read as the loop starts; a message still translating keeps a loop that had nothing else to ask.
+    void readQueued().then(() => {
+      if (!stopped && delay === null && translating()) timer = setTimeout(read, WORKING_POLL_MS);
+    });
     return () => {
       stopped = true;
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     };
     // `now` is read once as where the loop starts; following it would restart the loop on every answer.
-  }, [sessionId, data, gone, kick, follow]);
+  }, [sessionId, data, gone, kick, follow, readQueued]);
 
   // Follow over the guest stream (docs/session-viewer-stream-design.md §3–§4, §7): events after the newest on the
   // page, the reply as it is typed (deltas), and `head` frames for the status and the waiting-on-owner line. A send's
@@ -355,6 +430,8 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
     let stopped = false;
     let everOpened = false;
     let failed = 0;
+    // Whether the guest's own list has been read for the connection open now.
+    let listed = false;
     const take = (e: SharedEvent) => {
       if (!Number.isSafeInteger(e.seq) || e.seq <= afterRef.current) return;
       afterRef.current = e.seq;
@@ -404,6 +481,14 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
           return;
         case 'head':
           setNow((prev) => ({ ...(prev ?? data), ...frame.payload, events: [], after: null }));
+          // A stream says only what changed while it was open: the list is read once it has.
+          if (!listed) {
+            listed = true;
+            void readQueued();
+          }
+          return;
+        case GUEST_TURNS_CHANGED_FRAME:
+          void readQueued();
           return;
         case 'text_delta':
         case 'thinking_delta': {
@@ -425,6 +510,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       if (stopped || document.hidden || es) return;
       const source = new EventSource(guestStreamUrl(sessionId, afterRef.current));
       es = source;
+      listed = false;
       let opened = false;
       source.onopen = () => {
         opened = true;
@@ -467,7 +553,7 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
       close();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [sessionId, data, gone, follow]);
+  }, [sessionId, data, gone, follow, readQueued]);
 
   useEffect(() => {
     if (!head?.title) return;
@@ -518,20 +604,46 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
   };
   // Take back a message still on the queue: it leaves the conversation and its words go back to the composer, unless
   // something new was typed meanwhile. One the runner took first stays, with the server's word why.
-  const cancelQueued = (turn: SentTurn) => {
-    if (!turn.turnId) return;
+  const cancelQueued = (turnId: string, words: string) => {
     setSendError(null);
-    cancelGuestTurn(sessionId, turn.turnId)
+    return cancelGuestTurn(sessionId, turnId)
       .then(() => {
-        setSent((prev) => prev.filter((t) => t.key !== turn.key));
         // Its bubble is gone, so the previews it drew are freed with it.
-        turn.images.forEach((im) => URL.revokeObjectURL(im.url));
-        setDraft((current) => (current.trim() ? current : turn.text));
+        sentRef.current.find((t) => t.turnId === turnId)?.images.forEach((im) => URL.revokeObjectURL(im.url));
+        setSent((prev) => prev.filter((t) => t.turnId !== turnId));
+        listReadRef.current += 1;
+        showQueued((current) => current.filter((row) => row.turnId !== turnId));
+        setDraft((current) => (current.trim() ? current : words));
       })
       .catch((e) => {
         if (isGone(e)) setGone(true);
         else setSendError(e instanceof Error ? e.message : String(e));
       });
+  };
+  // Retry and Send as written on a held message: the answer is written into its row so it moves at once. A refusal
+  // (it was settled elsewhere, or is gone) is said above the composer, and the list is read again either way.
+  const settleHeld = (turnId: string, act: Promise<TranslationActionResponse>, failed: string) => {
+    setSendError(null);
+    return act
+      .then(({ translation }) => {
+        listReadRef.current += 1;
+        showQueued((current) => current.map((row) => (row.turnId === turnId ? { ...row, translation } : row)));
+        awaitingEchoRef.current.set(turnId, Date.now() + ECHO_POLL_FOR_MS);
+        setKick((k) => k + 1);
+      })
+      .catch((e) => setSendError(`${failed}: ${e instanceof Error ? e.message : String(e)}`))
+      .then(readQueued);
+  };
+  // What the foot under a held message can do (UserTranslationFoot). A guest's transcript has no reply to retry.
+  const heldActions: TranslationActions = {
+    on: false,
+    retryTurn: (turnId) =>
+      settleHeld(turnId, retryGuestTurnTranslation(sessionId, turnId), 'Couldn’t retry the translation'),
+    sendAsWritten: (turnId) =>
+      settleHeld(turnId, sendGuestTurnAsWritten(sessionId, turnId), 'Couldn’t send the message'),
+    cancelTurn: (turnId) => cancelQueued(turnId, waitingTurns.find((t) => t.turnId === turnId)?.text ?? ''),
+    canCancelTurn: () => true,
+    retryReply: () => Promise.resolve(),
   };
 
   if (isLoading) {
@@ -708,18 +820,21 @@ function GuestConversation({ sessionId }: { sessionId: string }) {
                 <StreamingDraftsCtx.Provider value={drafts}>
                   <TaskActivityCtx.Provider value={taskActivity}>
                     <Transcript events={events} turnImages={turnImages} streamingAfterSeq={draftsAfter} />
-                    {waitingTurns.map(({ turn, event }) => (
-                      <QueuedUserTurn
-                        key={turn.key}
-                        event={event}
-                        turnImages={turnImages}
-                        queued={
-                          turn.placement === 'queued' || turn.placement === 'steer' ? (
-                            <QueuedTurnMeta placement={turn.placement} onCancel={() => cancelQueued(turn)} />
-                          ) : null
-                        }
-                      />
-                    ))}
+                    <TranslationCtx.Provider value={heldActions}>
+                      {waitingTurns.map(({ key, turnId, text, held, placement, event }) => (
+                        <QueuedUserTurn
+                          key={key}
+                          event={event}
+                          turnImages={turnImages}
+                          // A held message has no queue line: the foot under it says how it stands.
+                          queued={
+                            !held && turnId && (placement === 'queued' || placement === 'steer') ? (
+                              <QueuedTurnMeta placement={placement} onCancel={() => void cancelQueued(turnId, text)} />
+                            ) : null
+                          }
+                        />
+                      ))}
+                    </TranslationCtx.Provider>
                   </TaskActivityCtx.Provider>
                 </StreamingDraftsCtx.Provider>
               </EventFullCtx.Provider>
