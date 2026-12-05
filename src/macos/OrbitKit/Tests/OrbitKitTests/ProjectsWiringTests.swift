@@ -442,7 +442,7 @@ final class ProjectsWiringTests: XCTestCase {
         let cards = code(try appSource("Views/ApprovalCards.swift"))
         let card = try slice(cards, from: "struct StartProjectCard: View {",
                              to: "private struct CriteriaChangeCardView: View")
-        XCTAssertTrue(card.contains("Text(StartProject.howItRunsNote(asked: asked, suggestedOff: asked && !request.settings.automatic))"),
+        XCTAssertTrue(card.contains("Text(StartProject.howItRunsNote(asked: asked))"),
                       "whose settings these are: the coordinator's suggestion, or the default rule's")
         XCTAssertTrue(card.contains(": StartProject.nobodyAskedLine(hasCoordinator: hasCoordinator))"),
                       "a card nobody asked for quotes nobody")
@@ -468,7 +468,7 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(block.contains("if RunSettings.shown(started: document.started) {"))
         XCTAssertTrue(block.contains("sectionHeader(StartProject.howItRuns, detail: RunSettings.appliesFromNextTask)"))
         XCTAssertTrue(block.contains("Text(RunSettings.notLoaded)"))
-        let order = ["lineSetting(", "mainBranchSetting(", "automaticSetting(", "atMostSetting(",
+        let order = ["lineSetting(", "mainBranchSetting(", "coordinatorSetting(", "atMostSetting(",
                      "mergeCheckSetting(", "escalationSetting(", "pauseSetting("]
         let positions = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the block lost one of \(order)")
@@ -484,7 +484,7 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(line.contains("RunSettings.lineMain(main)"), "Directly into the main branch it stands on")
         // Main branch (board ③ ⑧ ⑩): under the line, picked on the start card's sheet and written the
         // moment it is picked, locked with the line, and drawn only for a project with a repository.
-        let branch = try slice(view, from: "private func mainBranchSetting(", to: "private func automaticSetting(")
+        let branch = try slice(view, from: "private func mainBranchSetting(", to: "private func coordinatorSetting(")
         XCTAssertTrue(branch.contains("if let main = RunSettings.storedMainBranch(view),"))
         XCTAssertTrue(branch.contains("let note = RunSettings.mainBranchNote(view, since:"))
         XCTAssertTrue(branch.contains("if view.locked {"))
@@ -495,11 +495,15 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(sheet.contains("remembered: view.lastMainBranch?.branch)"))
         XCTAssertTrue(sheet.contains("notice = await store.updateIntegration(RunSettings.mainBranchWrite(view, to: name))"),
                       "a pick is written at once, and a refusal says Couldn't do that")
-        let option = try slice(view, from: "private func lineOption(", to: "private func automaticSetting(")
+        let option = try slice(view, from: "private func lineOption(", to: "private func coordinatorSetting(")
         XCTAssertTrue(option.contains("store.updateIntegration(RunSettings.lineWrite(view, to: line))"))
-        let automatic = try slice(view, from: "private func automaticSetting(", to: "private func atMostSetting(")
-        XCTAssertTrue(automatic.contains("store.updateAuthorization(automatic: next)"))
-        XCTAssertTrue(automatic.contains("RunSettings.automaticHint("))
+        // Every project is Automatic (docs/mocks/all-projects-automatic ①): the Coordinator row is its
+        // sentence, with no switch and nothing to write.
+        let coordinatorRow = try slice(view, from: "private func coordinatorSetting(", to: "private func atMostSetting(")
+        XCTAssertTrue(coordinatorRow.contains("Text(RunSettings.coordinator)"))
+        XCTAssertTrue(coordinatorRow.contains("RunSettings.automaticHint("))
+        XCTAssertFalse(coordinatorRow.contains("Toggle("), "no switch")
+        XCTAssertFalse(coordinatorRow.contains("updateAuthorization"), "and no write")
         let atMost = try slice(view, from: "private func atMostSetting(", to: "private func mergeCheckSetting(")
         XCTAssertTrue(atMost.contains("Stepper(RunSettings.atMost"))
         XCTAssertTrue(atMost.contains("store.stepConcurrency(to: next)"))
@@ -527,14 +531,15 @@ final class ProjectsWiringTests: XCTestCase {
                       "and what a pause stops is merges into the main branch the project stands on")
 
         // The writes: the integration door, now written from this client too, and the project's own
-        // with `automatic` — never `coordinatorEnabled`, whose off the server also reads as a pause.
+        // with the concurrency limit only — every project is Automatic.
         let model = code(try appSource("ProjectsModel.swift"))
         XCTAssertTrue(model.contains("api.updateProjectAuthorization("))
-        XCTAssertTrue(model.contains("UpdateProjectAuthorizationRequest(automatic: automatic,"))
+        XCTAssertTrue(model.contains("UpdateProjectAuthorizationRequest(maxConcurrentTasks: maxConcurrentTasks,"))
         XCTAssertTrue(model.contains("api.updateProjectIntegration(self.projectID, body)"))
         XCTAssertTrue(model.contains("api.pauseProject(self.projectID)"))
         XCTAssertTrue(model.contains("api.resumeProject(self.projectID)"))
-        XCTAssertFalse(model.contains("coordinatorEnabled:"), "Automatic is written as `automatic`")
+        XCTAssertFalse(model.contains("coordinatorEnabled:"), "no switch is written")
+        XCTAssertFalse(model.contains("automatic:"), "no switch is written")
     }
 
     func testAnOwnerItemOpensItsCardInTheCoordinatorConversation() throws {

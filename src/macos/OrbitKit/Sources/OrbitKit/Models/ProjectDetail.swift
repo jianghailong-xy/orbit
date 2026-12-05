@@ -206,9 +206,9 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     public let instructions: String?
     public let createdAt: String
     public let updatedAt: String?
-    /// The Automatic switch. Nil when the read did not say, which is never a "no".
-    public let coordinatorEnabled: Bool?
-    /// The revision the switch's write is fenced against — a decimal string, compared as text.
+    /// The revision How it runs' writes are fenced against — a decimal string, compared as text. A
+    /// read may still carry `coordinatorEnabled` for installed clients; every project is Automatic,
+    /// so nothing here reads it.
     public let configRevision: String?
     public let coordinatorSessionId: String?
     /// The workspace the coordinator's conversation runs in — the one whose Wiki space the Wiki opens
@@ -272,7 +272,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
 
     public init(id: String, title: String, status: ProjectStatus = .open, goal: String? = nil,
                 instructions: String? = nil, createdAt: String = "", updatedAt: String? = nil,
-                coordinatorEnabled: Bool? = nil, configRevision: String? = nil,
+                configRevision: String? = nil,
                 coordinatorSessionId: String? = nil, coordinatorWorkspaceId: String? = nil, taskCount: Int = 0,
                 acceptanceCriteriaItems: [ProjectCriterion] = [],
                 integration: ProjectIntegrationSettings? = nil,
@@ -288,7 +288,6 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         self.instructions = instructions
         self.createdAt = createdAt
         self.updatedAt = updatedAt
-        self.coordinatorEnabled = coordinatorEnabled
         self.configRevision = configRevision
         self.coordinatorSessionId = coordinatorSessionId
         self.coordinatorWorkspaceId = coordinatorWorkspaceId
@@ -314,7 +313,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, status, goal, instructions, createdAt, updatedAt, coordinatorEnabled,
+        case id, title, status, goal, instructions, createdAt, updatedAt,
              configRevision, coordinatorSessionId, coordinatorWorkspaceId, acceptanceCriteriaItems, integration, tasksByStatus,
              blockers, startedAt, pausedAt, maxConcurrentTasks, derivedDone, doneBy, doneAt,
              acceptedGaps, settingChanges, translation
@@ -330,7 +329,6 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         instructions = try c.decodeIfPresent(String.self, forKey: .instructions)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
-        coordinatorEnabled = try c.decodeIfPresent(Bool.self, forKey: .coordinatorEnabled)
         configRevision = decodeDecimal(c, .configRevision)
         coordinatorSessionId = try c.decodeIfPresent(String.self, forKey: .coordinatorSessionId)
         coordinatorWorkspaceId = try? c.decodeIfPresent(String.self, forKey: .coordinatorWorkspaceId)
@@ -368,7 +366,6 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(instructions, forKey: .instructions)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
-        try c.encodeIfPresent(coordinatorEnabled, forKey: .coordinatorEnabled)
         try c.encodeIfPresent(configRevision, forKey: .configRevision)
         try c.encodeIfPresent(coordinatorSessionId, forKey: .coordinatorSessionId)
         try c.encodeIfPresent(coordinatorWorkspaceId, forKey: .coordinatorWorkspaceId)
@@ -1443,30 +1440,24 @@ public struct UpdateProjectStatusRequest: Codable, Equatable, Sendable {
     }
 }
 
-/// `PATCH /projects/:id` writing How it runs' half of the authorization set — Automatic and the
-/// concurrency limit — fenced on the revision it was read at. Only what changed is sent.
-///
-/// `automatic`, never `coordinatorEnabled`: both write the same column, and the server reads an
-/// older client's `coordinatorEnabled: false` as a pause too — the compatibility an older build is
-/// owed — which a newer client that means only "stop running it for me" must not ask for.
+/// `PATCH /projects/:id` writing How it runs' half of the authorization set — the concurrency
+/// limit — fenced on the revision it was read at. Every project is Automatic, so no `automatic` or
+/// `coordinatorEnabled` is ever sent.
 public struct UpdateProjectAuthorizationRequest: Encodable, Equatable, Sendable {
-    public let automatic: Bool?
     public let maxConcurrentTasks: Int?
     public let expectedConfigRevision: String
 
-    public init(automatic: Bool? = nil, maxConcurrentTasks: Int? = nil, expectedConfigRevision: String) {
-        self.automatic = automatic
+    public init(maxConcurrentTasks: Int? = nil, expectedConfigRevision: String) {
         self.maxConcurrentTasks = maxConcurrentTasks
         self.expectedConfigRevision = expectedConfigRevision
     }
 
     enum CodingKeys: String, CodingKey {
-        case automatic, maxConcurrentTasks, expectedConfigRevision
+        case maxConcurrentTasks, expectedConfigRevision
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encodeIfPresent(automatic, forKey: .automatic)
         try c.encodeIfPresent(maxConcurrentTasks, forKey: .maxConcurrentTasks)
         try c.encode(expectedConfigRevision, forKey: .expectedConfigRevision)
     }

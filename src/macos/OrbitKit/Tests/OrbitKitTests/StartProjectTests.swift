@@ -116,7 +116,6 @@ final class StartProjectTests: XCTestCase {
         XCTAssertEqual(view.count, 5)
         XCTAssertEqual(view.levels?.map { $0.map(\.label) }, [["A"], ["B", "C"], ["D"], ["E"]])
         XCTAssertEqual(view.ownerConfirmed, [StartPlanNamedTask(label: "E", title: "上线")])
-        XCTAssertEqual(view.evidenceJudged, 4)
         XCTAssertEqual(view.startsNow, ["A"])
     }
 
@@ -173,42 +172,28 @@ final class StartProjectTests: XCTestCase {
 
     // MARK: what still comes to the owner
 
-    func testWithAutomaticOnTheOwnerKeepsTheTasksTheyConfirmTheCriteriaAndWhatCannotBeResolved() {
+    /// Every project is Automatic (docs/mocks/all-projects-automatic ③): only what the coordinator
+    /// cannot decide comes to the owner.
+    func testTheOwnerKeepsTheTasksTheyConfirmTheCriteriaAndWhatCannotBeResolved() {
         let p10 = [StartPlanNamedTask(label: "P10", title: "本部署切换到服务端执行")]
-        XCTAssertEqual(StartProject.comesToYou(automatic: true, line: .projectBranch, ownerConfirmed: p10,
-                                               evidenceJudged: 11, escalationSeconds: 7_200), [
+        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: p10,
+                                               escalationSeconds: 7_200), [
             .init(text: "P10 · 本部署切换到服务端执行", detail: "you confirm it"),
             .init(text: "Any change to the criteria"),
             .init(text: "Problems it can’t resolve within 2 h"),
         ])
         // Directly into main, every merge asks the owner whoever runs the project.
-        XCTAssertEqual(StartProject.comesToYou(automatic: true, line: .main, ownerConfirmed: [],
-                                               evidenceJudged: 0, escalationSeconds: 1_800).map(\.text),
+        XCTAssertEqual(StartProject.comesToYou(line: .main, ownerConfirmed: [],
+                                               escalationSeconds: 1_800).map(\.text),
                        ["Each merge into main", "Any change to the criteria",
                         "Problems it can’t resolve within 30 min"])
-    }
-
-    func testWithAutomaticOffEveryDecisionTheCoordinatorWouldHaveMadeComesToTheOwner() {
-        let p10 = [StartPlanNamedTask(label: "P10", title: "本部署切换到服务端执行")]
-        XCTAssertEqual(StartProject.comesToYou(automatic: false, line: .projectBranch, ownerConfirmed: p10,
-                                               evidenceJudged: 11, escalationSeconds: 7_200), [
-            .init(text: "Whether each task is done", detail: "11 reviews"),
-            .init(text: "P10 · 本部署切换到服务端执行", detail: "you confirm it"),
-            .init(text: "Problems along the way", detail: "conflicts, failed checks"),
-            .init(text: "Merging the branch into main"),
-            .init(text: "Any change to the criteria"),
-        ])
-        XCTAssertEqual(StartProject.comesToYou(automatic: false, line: .main, ownerConfirmed: [],
-                                               evidenceJudged: 0, escalationSeconds: 7_200).first,
-                       .init(text: "Whether each task is done"))
         let many = ["A", "B", "C", "D"].map { StartPlanNamedTask(label: $0, title: "\($0) task") }
-        XCTAssertEqual(StartProject.comesToYou(automatic: true, line: .projectBranch, ownerConfirmed: many,
-                                               evidenceJudged: 0, escalationSeconds: 7_200).first,
+        XCTAssertEqual(StartProject.comesToYou(line: .projectBranch, ownerConfirmed: many,
+                                               escalationSeconds: 7_200).first,
                        .init(text: "4 tasks you confirm"))
         XCTAssertEqual(StartProject.within(seconds: 7_200), "2 h")
         XCTAssertEqual(StartProject.within(seconds: 5_400), "2 h")
         XCTAssertEqual(StartProject.within(seconds: 600), "10 min")
-        XCTAssertEqual(StartProject.reviews(1), "1 review")
     }
 
     // MARK: the words that are built
@@ -217,10 +202,10 @@ final class StartProjectTests: XCTestCase {
         XCTAssertEqual(StartProject.askedLine("56m ago"), "The coordinator asked 56m ago")
         XCTAssertEqual(StartProject.nobodyAskedLine(hasCoordinator: true), "Nobody asked yet")
         XCTAssertEqual(StartProject.nobodyAskedLine(hasCoordinator: false), "Nobody asked yet · no coordinator yet")
-        XCTAssertEqual(StartProject.howItRunsNote(asked: true, suggestedOff: true),
+        XCTAssertEqual(StartProject.howItRunsNote(asked: true),
                        "These settings are the coordinator’s suggestion. You can change any of them later on "
                            + "the project page.")
-        XCTAssertEqual(StartProject.howItRunsNote(asked: false, suggestedOff: false),
+        XCTAssertEqual(StartProject.howItRunsNote(asked: false),
                        "You can change any of these later on the project page.")
         XCTAssertEqual(StartProject.barCaption(opensCoordinator: false, startsNow: ["P1a"], criteria: 7,
                                                seal: "7c1e9a42"),
@@ -259,24 +244,22 @@ final class StartProjectTests: XCTestCase {
                            + "merge check set")
     }
 
-    func testTheAutomaticSentenceFollowsTheLineAndTheMergeCheck() {
-        // The start card's own sentence, for the switch, the line and the merge check.
-        XCTAssertEqual(RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: true),
+    func testTheCoordinatorsSentenceFollowsTheLineAndTheMergeCheck() {
+        // The start card's own sentence, for the line and the merge check.
+        XCTAssertEqual(RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true),
                        RunSettings.automaticOnChecked)
-        XCTAssertEqual(RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: false),
+        XCTAssertEqual(RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false),
                        RunSettings.automaticOnUnchecked)
-        XCTAssertEqual(RunSettings.automaticSays(automatic: true, line: .main, hasMergeCheck: true),
+        XCTAssertEqual(RunSettings.automaticSays(line: .main, hasMergeCheck: true),
                        RunSettings.automaticOnMain)
-        XCTAssertEqual(RunSettings.automaticSays(automatic: false, line: .projectBranch, hasMergeCheck: true),
-                       RunSettings.automaticOff)
-        XCTAssertEqual(RunSettings.automaticSays(automatic: false, line: .main, hasMergeCheck: false),
-                       RunSettings.automaticOffMain)
         // How it runs after the start keeps its own sentence and its amber row.
         XCTAssertEqual(RunSettings.automaticHint(.projectBranch), RunSettings.automaticHintProjectBranch)
         XCTAssertEqual(RunSettings.automaticHint(.main), RunSettings.automaticHintMain)
-        XCTAssertTrue(RunSettings.mergeCheckMissing(line: .projectBranch, automatic: true,
-                                                    mergeCheckCommand: "   "))
-        XCTAssertFalse(RunSettings.mergeCheckMissing(line: .main, automatic: true, mergeCheckCommand: nil))
+        XCTAssertTrue(RunSettings.mergeCheckMissing(line: .projectBranch, mergeCheckCommand: "   "))
+        XCTAssertFalse(RunSettings.mergeCheckMissing(line: .projectBranch, mergeCheckCommand: "npm test"))
+        XCTAssertFalse(RunSettings.mergeCheckMissing(line: .main, mergeCheckCommand: nil))
+        XCTAssertFalse(RunSettings.mergeCheckMissing(onLine: nil, mergeCheckCommand: nil),
+                       "nothing merges off a line nobody has decided")
         XCTAssertEqual(RunSettings.tasksAtATime(1), "task at a time")
         XCTAssertEqual(RunSettings.tasksAtATime(3), "tasks at a time")
         // An empty merge check is a setting like any other on the start card.
@@ -286,13 +269,15 @@ final class StartProjectTests: XCTestCase {
         XCTAssertFalse(draft.hasMergeCheck)
     }
 
-    /// Delegating is the owner's default: the draft opens with Automatic on whatever was suggested.
-    func testTheDraftOpensWithAutomaticOnWhateverTheCoordinatorSuggested() {
-        let suggestedOff = ProjectStartSettings(line: .projectBranch, automatic: false, maxConcurrentTasks: 3,
-                                                mergeCheckCommand: "npm test")
-        XCTAssertEqual(StartSettingsDraft(suggestedOff),
-                       StartSettingsDraft(line: .projectBranch, automatic: true, maxConcurrentTasks: 3,
-                                          mergeCheckCommand: "npm test"))
+    /// Every project is Automatic: a suggestion's `automatic`, on or off or left out, draws the same
+    /// card.
+    func testTheDraftReadsNoAutomaticWhateverTheCoordinatorSuggested() {
+        let expected = StartSettingsDraft(line: .projectBranch, maxConcurrentTasks: 3, mergeCheckCommand: "npm test")
+        for automatic in [false, true, nil] as [Bool?] {
+            let suggested = ProjectStartSettings(line: .projectBranch, automatic: automatic, maxConcurrentTasks: 3,
+                                                 mergeCheckCommand: "npm test")
+            XCTAssertEqual(StartSettingsDraft(suggested), expected, "automatic: \(String(describing: automatic))")
+        }
     }
 
     // MARK: what a press sends
@@ -307,7 +292,6 @@ final class StartProjectTests: XCTestCase {
     /// with a project branch (the door refuses it otherwise).
     func testAPressSendsTheSealEverySettingAndTheRequest() throws {
         var draft = StartSettingsDraft(request().settings)
-        draft.automatic = false
         draft.maxConcurrentTasks = 5
         draft.mergeCheckCommand = "  npm test  "
         let branch = try object(StartProject.body(request: request(), draft: draft,
@@ -315,15 +299,15 @@ final class StartProjectTests: XCTestCase {
         XCTAssertEqual(branch["criteriaDigest"] as? String, Self.seal)
         XCTAssertEqual(branch["line"] as? String, "PROJECT_BRANCH")
         XCTAssertEqual(branch["projectBranchName"] as? String, "refs/heads/project/\(Self.project)")
-        XCTAssertEqual(branch["automatic"] as? Bool, false)
         XCTAssertEqual(branch["maxConcurrentTasks"] as? Int, 5)
         XCTAssertEqual(branch["mergeCheckCommand"] as? String, "npm test")
         XCTAssertEqual(branch["requestId"] as? String, "item-1")
-        XCTAssertEqual(Set(branch.keys), ["criteriaDigest", "line", "projectBranchName", "automatic",
+        // Every project is Automatic: the press sends no `automatic` (design §3.4, the DTO is optional).
+        XCTAssertEqual(Set(branch.keys), ["criteriaDigest", "line", "projectBranchName",
                                           "maxConcurrentTasks", "mergeCheckCommand", "requestId",
                                           "landingCheckCommand", "landingCheckTimeoutSeconds", "mergeCheckTimeoutSeconds"])
 
-        draft = StartSettingsDraft(line: .main, automatic: true, maxConcurrentTasks: 3,
+        draft = StartSettingsDraft(line: .main, maxConcurrentTasks: 3,
                                    mergeCheckCommand: "   ")
         let main = try object(StartProject.body(request: request(), draft: draft,
                                                 requestId: nil))
@@ -563,15 +547,69 @@ final class StartProjectTests: XCTestCase {
         XCTAssertNil(cached?.settings)
     }
 
+    /// Every project is Automatic, so a server may stop writing `automatic` (design §4.4): a start
+    /// request, a start's record and a started card with none decode and draw as they did, and so
+    /// does a project read with no `coordinatorEnabled`.
+    func testAStartRequestAndAStartedRecordWithNoAutomaticDecodeAndDraw() throws {
+        let request = try JSONDecoder().decode(ProjectStartRequest.self, from: Data(#"""
+            {"settings":{"line":"PROJECT_BRANCH","projectBranchName":"refs/heads/project/p1",
+              "maxConcurrentTasks":3,"mergeCheckCommand":"npm test"},
+             "why":"B and C build on A","criteriaDigest":"c"}
+            """#.utf8))
+        XCTAssertNil(request.settings.automatic)
+        XCTAssertEqual(StartProject.requestSummary(request.settings),
+                       "The coordinator asked · a project branch · at most 3 at a time")
+        let draft = StartSettingsDraft(request.settings)
+        XCTAssertEqual(draft.automaticSays, RunSettings.automaticOnChecked)
+        let sent = try object(StartProject.body(request: request, draft: draft, requestId: nil))
+        XCTAssertNil(sent["automatic"])
+
+        let record = try JSONDecoder().decode(RecordedStandardSetConfirmation.self, from: Data("""
+        {"criteriaDigest":"\(Self.seal)","criteriaMaterial":[],"confirmedAt":"2026-12-05T08:26:00.000Z",
+         "confirmedById":"u1",
+         "startedWith":{"settings":{"line":"MAIN","upstreamRef":"refs/heads/master","maxConcurrentTasks":2,
+           "mergeCheckCommand":null},"differsFromRequest":["maxConcurrentTasks"]}}
+        """.utf8))
+        let started = try XCTUnwrap(record.startedWith, "a record with no automatic is still a start")
+        XCTAssertNil(started.settings.automatic)
+        XCTAssertEqual(RunSettings.line(started.settings), "Directly into master · 2 tasks at a time · no merge check")
+
+        let card = try XCTUnwrap(ProjectStarted.parseCard(.object([
+            "by": .string("CONFIRMATION"), "projectId": .string("p1"), "projectTitle": .string("Aurora"),
+            "criteriaCount": .int(4), "held": .array([]), "heldCount": .int(0),
+            "settings": .object(["line": .string("PROJECT_BRANCH"), "maxConcurrentTasks": .int(3),
+                                 "mergeCheckCommand": .string("npm test")]),
+            "differsFromRequest": .array([]),
+        ])))
+        XCTAssertEqual(card.settings.map(RunSettings.line), "A project branch · 3 tasks at a time · merge check set")
+
+        // A stored record that still says off draws the same line: no settings line names it.
+        let off = try XCTUnwrap(ProjectStartSettings.parse(.object([
+            "line": .string("MAIN"), "automatic": .bool(false), "maxConcurrentTasks": .int(1),
+        ])))
+        XCTAssertEqual(off.automatic, false)
+        XCTAssertEqual(RunSettings.line(off), "Directly into main · 1 task at a time · no merge check")
+
+        let document = try JSONDecoder().decode(ProjectDocument.self, from: Data(#"""
+            {"id":"p1","title":"Aurora","status":"OPEN","configRevision":"4","maxConcurrentTasks":3,
+             "startedAt":"2026-12-05T08:26:00.000Z"}
+            """#.utf8))
+        XCTAssertEqual(document.started, true)
+        XCTAssertEqual(document.configRevision, "4")
+        XCTAssertEqual(RunSettings.summary(ProjectIntegrationView(line: .projectBranch, ref: "project/aurora"),
+                                           projectID: document.id, maxConcurrentTasks: document.maxConcurrentTasks),
+                       RunSettings.Summary(title: "A project branch · project/aurora", line: "3 tasks at a time"))
+    }
+
     /// "Started" is the project's own `startedAt`, with a third answer for a read that did not say.
     func testStartedIsReadOffStartedAtAndNotOffAutomatic() throws {
         func document(_ json: String) throws -> ProjectCriteriaDocument {
             try JSONDecoder().decode(ProjectCriteriaDocument.self, from: Data(json.utf8))
         }
         XCTAssertEqual(try document(#"{"id":"p1","coordinatorEnabled":true,"startedAt":null}"#).started,
-                       false, "Automatic on is not started")
-        XCTAssertEqual(try document(#"{"id":"p1","coordinatorEnabled":false,"startedAt":"2026-09-29T08:26:00.000Z"}"#).started,
-                       true, "and Automatic off is not unstarted")
+                       false, "an older server's coordinatorEnabled is not started")
+        XCTAssertEqual(try document(#"{"id":"p1","startedAt":"2026-09-29T08:26:00.000Z"}"#).started,
+                       true, "and a read with none still says started")
         XCTAssertNil(try document(#"{"id":"p1","coordinatorEnabled":true}"#).started,
                      "a read that did not carry the field says neither")
     }

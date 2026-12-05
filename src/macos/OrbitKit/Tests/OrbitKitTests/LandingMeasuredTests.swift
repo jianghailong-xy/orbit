@@ -73,30 +73,28 @@ final class LandingMeasuredTests: XCTestCase {
         XCTAssertNil(sent["landingCheckTimeoutSeconds"])
         XCTAssertEqual(sent["mergeCheckCommand"] as? String, "npm test")
         XCTAssertEqual(sent["maxConcurrentTasks"] as? Int, 3)
-        XCTAssertEqual(sent["automatic"] as? Bool, true)
+        XCTAssertNil(sent["automatic"], "every project is Automatic: the press sends no automatic")
         XCTAssertEqual(sent["requestId"] as? String, "item-1")
     }
 
-    /// With no line nothing is decided about where work lands: the Automatic sentence names no
+    /// With no line nothing is decided about where work lands: the coordinator's sentence names no
     /// branch and no merge comes to the owner (web's `runAutomaticSays` / `startComesToYou` with
     /// `line === null`).
     func testANoLineRequestNamesNoBranch() throws {
-        var draft = StartSettingsDraft(try decode(ProjectStartSettings.self, noLineSettings))
+        let draft = StartSettingsDraft(try decode(ProjectStartSettings.self, noLineSettings))
         XCTAssertEqual(draft.automaticSays, "The coordinator decides when each task is done.")
-        draft.automatic = false
-        XCTAssertEqual(draft.automaticSays, "You decide when each task is done.")
-        let items = StartProject.comesToYou(automatic: false, line: draft.line, ownerConfirmed: [],
-                                            evidenceJudged: 0, escalationSeconds: 7_200,
+        let items = StartProject.comesToYou(line: draft.line, ownerConfirmed: [], escalationSeconds: 7_200,
                                             linePending: true)
         XCTAssertFalse(items.contains { $0.text.contains("main") }, "a merge is listed: \(items.map(\.text))")
     }
 
     /// What main's second port asserted beside these (StartProjectTests, 111357a5bc), held on this
-    /// side's types: the request is complete as it is, a merge check left empty goes as null, neither
-    /// Automatic setting lists a merge, and a request that names the project branch still says it merges.
+    /// side's types: the request is complete as it is, a merge check left empty goes as null, no merge
+    /// is listed, and a request that names the project branch still says it merges. A request with no
+    /// `automatic` decodes like one with it.
     func testANoLineRequestIsCompleteAndNamesNoMergeEitherWay() throws {
         let settings = try decode(ProjectStartSettings.self,
-                                  #"{"automatic":true,"maxConcurrentTasks":3,"mergeCheckCommand":null}"#)
+                                  #"{"maxConcurrentTasks":3,"mergeCheckCommand":null}"#)
         let standing = ProjectIntegrationView(upstreamRef: "main", repository: "acme/app", deliveryMode: .platform)
         let draft = StartSettingsDraft(settings, standing: standing)
         XCTAssertTrue(draft.complete, "a request with no line can be started as it is")
@@ -107,13 +105,11 @@ final class LandingMeasuredTests: XCTestCase {
         XCTAssertTrue(sent["mergeCheckCommand"] is NSNull, "no merge check goes as null: \(sent)")
         XCTAssertNil(sent["line"])
         XCTAssertNil(sent["upstreamRef"])
-        for automatic in [true, false] {
-            let items = StartProject.comesToYou(automatic: automatic, line: draft.line, ownerConfirmed: [],
-                                                evidenceJudged: 0, escalationSeconds: 7_200, linePending: true)
-            let text = items.map(\.text).joined(separator: " ")
-            XCTAssertNil(text.range(of: "\\bmain\\b|merge", options: [.regularExpression, .caseInsensitive]), text)
-        }
-        XCTAssertTrue(RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: false)
+        let items = StartProject.comesToYou(line: draft.line, ownerConfirmed: [], escalationSeconds: 7_200,
+                                            linePending: true)
+        let text = items.map(\.text).joined(separator: " ")
+        XCTAssertNil(text.range(of: "\\bmain\\b|merge", options: [.regularExpression, .caseInsensitive]), text)
+        XCTAssertTrue(RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false)
             .contains("merges into main by itself"))
     }
 

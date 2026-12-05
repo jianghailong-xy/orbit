@@ -3677,8 +3677,8 @@ struct StartProjectCard: View {
 
     /// Whether a coordinator asked for this card.
     private var asked: Bool { askedAt != nil }
-    /// A start that turns Automatic on for a project nobody coordinates opens its first coordinator.
-    private var opensCoordinator: Bool { draft.automatic && !hasCoordinator }
+    /// A start for a project nobody coordinates opens its first coordinator.
+    private var opensCoordinator: Bool { !hasCoordinator }
     private var reviewLayout: StartReviewLayout { StartProject.reviewLayout(width: Double(surfaceWidth)) }
     private var compact: Bool { reviewLayout == .compact }
 
@@ -4012,16 +4012,16 @@ struct StartProjectCard: View {
         }
     }
 
-    // MARK: How it runs — Automatic and what still comes to the owner, then one row per setting
+    // MARK: How it runs — what the coordinator does and what still comes to the owner, then one row per setting
 
-    /// Automatic first, with what it leaves the owner listed under it — the switch's consequence —
-    /// then one row per setting (`StartProject.settingRows`), each opening its editor in place, and
+    /// What the coordinator does first, with what still comes to the owner listed under it, then one
+    /// row per setting (`StartProject.settingRows`), each opening its editor in place, and
     /// whose settings these are (docs/design/start-card-system.md, section 5).
     @ViewBuilder
     private func howItRunsSection(editable: Bool) -> some View {
         StartSectionHead(title: StartProject.howItRuns)
         StartPanel {
-            automaticRow(editable: editable)
+            coordinatorRow
             if draft.linePending {
                 // A request that named no line (P-M2, board D1, D8): one sentence where the line, its
                 // main branch, its delivery and its landing check were, and the merge check kept.
@@ -4038,7 +4038,7 @@ struct StartProjectCard: View {
                 settingRow(row, editable: editable)
             }
         }
-        Text(StartProject.howItRunsNote(asked: asked, suggestedOff: asked && !request.settings.automatic))
+        Text(StartProject.howItRunsNote(asked: asked))
             .font(.orbitLabel).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -4049,22 +4049,15 @@ struct StartProjectCard: View {
         onDraft(next)
     }
 
-    /// Automatic, the coordinator a start opens when the project has none, and the list of what
-    /// still comes to the owner.
-    private func automaticRow(editable: Bool) -> some View {
+    /// What the coordinator does, the coordinator a start opens when the project has none, and the
+    /// list of what still comes to the owner. Every project is Automatic, so the row opens with the
+    /// coordinator's sentence and has no switch (docs/mocks/all-projects-automatic ③).
+    private var coordinatorRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // The label is its own Text and the switch trails it, on both platforms: macOS draws a
-            // bare Toggle as a checkbox in front of its label.
-            HStack(spacing: 8) {
-                Text(RunSettings.automatic).font(.orbitProse)
-                Spacer(minLength: 8)
-                Toggle(RunSettings.automatic,
-                       isOn: Binding(get: { draft.automatic },
-                                     set: { on in update { $0.automatic = on } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(!editable)
-            }
+            Text(draft.automaticSays)
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if opensCoordinator {
                 Label(StartProject.opensCoordinator, systemImage: "sparkle")
                     .font(.orbitLabel).foregroundStyle(.secondary)
@@ -4077,9 +4070,8 @@ struct StartProjectCard: View {
 
     /// What still comes to the owner once the project starts with these settings.
     private var comesToYou: some View {
-        let items = StartProject.comesToYou(automatic: draft.automatic, line: draft.line,
+        let items = StartProject.comesToYou(line: draft.line,
                                             ownerConfirmed: plan.ownerConfirmed,
-                                            evidenceJudged: plan.evidenceJudged,
                                             escalationSeconds: escalationSeconds, main: draft.main,
                                             deliveryMode: draft.agentPushes ? .agentPush : .platform,
                                             linePending: draft.linePending)
@@ -6485,7 +6477,7 @@ struct PromotionReviewSheet: View {
         }
     }
 
-    /// C: the receipt — and, for a merge the Automatic setting made, how to take it back.
+    /// C: the receipt — and, for a merge Orbit made by itself, how to take it back.
     private func merged(_ view: ProjectPromotionView) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             CardRow(label: "Commit", value: PromotionCards.mergedLine(view))
