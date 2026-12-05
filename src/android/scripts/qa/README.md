@@ -238,7 +238,25 @@ What one `seed` makes, from an empty database (about 3–4 minutes on a local st
 - **DS3**: A06's 10,000-event "Long conversation" (`../transcript-fixture.py`, one turn per 20 events) in the
   workspace "DS3 · Reader fixture". Its image is uploaded. Its task, session and record links point at the stack's ids.
 - **QA cards**: the workspace "QA · cards", the session "QA · cards (B01 B02 B03)" and the project "QA · coordinator
-  questions (B15)" with its coordinator. These are tooling, not DS1.
+  questions (B15)" with its coordinator. These are tooling, not DS1. Every DS1 task an agent filed (creator AGENT) goes
+  through the runner door. The server takes such a write only from a named session, and only on an answered card for
+  that exact write (`orbit_task_create`). A project's task is filed by that project's coordinator, the only session
+  holding its scope, whose card the server allows in its own Automatic project. Any other is asked for by the cards
+  session and allowed by the seed as the owner, so that session holds one answered card per such task. A session may not
+  declare OWNER_CONFIRMED in an Automatic project, nor outside one without an `ownerConfirmationReason` DS1 does not
+  record, so an agent-filed OWNER_CONFIRMED task is filed under EVIDENCE_JUDGMENT and the owner then sets
+  OWNER_CONFIRMED; the task shows that change and `map.json` notes it.
+- **Every project is Automatic**: a start opens the project's coordinator when it has none. DS1's coordinators are
+  opened by their project's start, after `coordinator/rebind` names their workspace, so their transcripts stay DS1's.
+  DS1's five started projects without one get a coordinator in the first workspace on an online runner, which DS1 does
+  not have; `map.json` notes it.
+- **Wiki spaces**: a space takes only workspaces on its own repository, so each DS1 space and its workspaces share one
+  repository on the unreachable `example.test` (`git@example.test:orbit/orbit.git`), not DS1's `github.com` one; every
+  other workspace keeps a repository of its own. `map.json` notes it.
+- **Sessions that differ by design**: DS1's 14 Completed SUCCEEDED sessions read CANCELLED, because the server reads a
+  runner that releases a session nobody ended as stopped (59721c967e); only a task run ended done settles SUCCEEDED. DS1's
+  coordinators' events differ from their transcripts: the server writes each its brief and tells it about its project.
+  `verify` reports the coordinators as differing.
 
 `<state>/map.json` and `map.tsv` are the DS id → stack id table. For every object they give the manifest id, the
 stack id, what the seed expected, what `verify` read back, and why the two differ from the manifest where they
