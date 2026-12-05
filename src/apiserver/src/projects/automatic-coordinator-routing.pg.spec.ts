@@ -696,10 +696,18 @@ test('a review ends when its task is sent back, cancelled or replaced, and one n
       await receiveOpenItem(stack.db, before.id);
       await age(stack, before.id, 20);
       // Receipt now means taken up: a live coordinator keeps an ITEM it took (§4.6), so the clock
-      // reaches this review once that conversation is down, as it is here for the one sweep.
-      await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { finishedAt: new Date() } });
+      // reaches this review once that conversation is down, as it is here for the one sweep:
+      // released by a failed turn, so it holds no turn (session_turn_state_released_chk), and then
+      // held again exactly as it was.
+      const held = await stack.db.session.findUniqueOrThrow({
+        where: { id: f.coordinatorSessionId }, select: { turnState: true, lastTurnOutcome: true },
+      });
+      await stack.db.session.update({
+        where: { id: f.coordinatorSessionId },
+        data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+      });
       const escalated = await stack.escalation.sweep();
-      await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { finishedAt: null } });
+      await stack.db.session.update({ where: { id: f.coordinatorSessionId }, data: { ...held, finishedAt: null } });
       assert.ok(escalated.some((one) => one.itemId === before.id), 'the silent review did not escalate');
       const after = await reviewOf(silent);
       assert.equal(after.state, 'OPEN');

@@ -505,7 +505,7 @@ test('(5) the landing is NONE outside a project, LINE_THEN_OWNER on a MAIN line 
     const onMainLine = await codeTask(mainLine, 'on-a-main-line');
     assert.deepEqual(await landingOf(onMainLine.taskId), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
     const pausedBranch = await lineProject(s.db, w, 'branch-paused', 'PROJECT_BRANCH');
-    await s.db.project.update({ where: { id: pausedBranch }, data: { pausedAt: new Date() } });
+    await s.db.project.update({ where: { id: pausedBranch }, data: { pausedAt: new Date(), pausedReason: 'OWNER' } });
     const onPausedBranch = await codeTask(pausedBranch, 'on-a-paused-project-branch');
     assert.deepEqual(await landingOf(onPausedBranch.taskId), { landing: 'LINE_THEN_OWNER', startsAfterLanding: true });
 

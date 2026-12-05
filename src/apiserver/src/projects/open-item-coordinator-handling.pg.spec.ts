@@ -584,14 +584,21 @@ async function makeDue(stack: Stack, itemId: string): Promise<void> {
 async function escalate(stack: Stack, itemId: string): Promise<void> {
   await makeDue(stack, itemId);
   // A live coordinator keeps an ITEM it took (§4.6); the clock reaches it once that conversation is
-  // down, as it is here for the one sweep.
+  // down, as it is here for the one sweep: released by a failed turn, so it holds no turn
+  // (session_turn_state_released_chk), and then held again exactly as it was.
   const target = await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: itemId } });
   const { coordinatorSessionId } = await stack.db.project.findUniqueOrThrow({
     where: { id: target.projectId }, select: { coordinatorSessionId: true },
   });
-  await stack.db.session.update({ where: { id: coordinatorSessionId! }, data: { finishedAt: new Date() } });
+  const before = await stack.db.session.findUniqueOrThrow({
+    where: { id: coordinatorSessionId! }, select: { turnState: true, lastTurnOutcome: true },
+  });
+  await stack.db.session.update({
+    where: { id: coordinatorSessionId! },
+    data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: new Date() },
+  });
   const swept = await stack.escalation.sweep();
-  await stack.db.session.update({ where: { id: coordinatorSessionId! }, data: { finishedAt: null } });
+  await stack.db.session.update({ where: { id: coordinatorSessionId! }, data: { ...before, finishedAt: null } });
   assert.ok(swept.some((row) => row.itemId === itemId), 'the clock handed the item to the owner');
 }
 
