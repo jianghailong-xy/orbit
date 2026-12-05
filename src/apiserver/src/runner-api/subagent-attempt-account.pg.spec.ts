@@ -169,7 +169,7 @@ test('a SubAgent attempt records the Claude account it ran on; a resume and acco
   });
 
   await t.test('an id the runner does not report runs on Default and records default', async () => {
-    const sessionId = await parent('cccccccc', null);
+    const sessionId = await parent('cccccccc', null, true);
     const opened = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_unreported' }));
     assert.equal(opened.exec.env?.CLAUDE_CONFIG_DIR, undefined);
     assert.equal((await attemptsOf(opened.runId))[0].account, 'default');
