@@ -614,7 +614,7 @@ test('(d) a landing whose session\'s workspace names no repository reaches the c
     try {
       const w = await world(stack, 'two-repo-landing');
       const b = await secondRepository(stack, w);
-      const p = await project(stack, w, 'MAIN', false);
+      const p = await project(stack, w, 'MAIN');
       await doneCodeTask(stack, w, p.id, 'two-repo-task');
       await codebase(stack, w, p.id, 'second', b.repoUrl);
       await report(stack, w, await onlyClaim(stack, w, 'CHECK_PROMOTION'), cleanCheck(TASK_BRANCH_TIP));
