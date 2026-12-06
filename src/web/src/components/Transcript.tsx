@@ -160,7 +160,10 @@ import { CoordinatorDeliveryLine } from './CoordinatorDeliveryLine';
 import { coordinatorDeliverySentence } from '../lib/coordinatorDelivery';
 import { parseTaskStartCard } from '../lib/taskStartCard';
 import type { TaskStartCard as TaskStart } from '@orbit/shared';
+import type { ScheduledRunCard as ScheduledRunCardData } from '@orbit/shared';
 import { TaskStartCard } from './TaskStartCard';
+import { ScheduledRunCard } from './ScheduledRunCard';
+import { parseScheduledRunOpening } from '../lib/scheduledRunOpening';
 import { parseProjectStarted } from '../lib/projectStarted';
 import { ProjectStartedCard } from './ProjectStartedCard';
 import { parseSessionMessage, parseSessionMessageNarrower } from '../lib/sessionMessage';
@@ -746,6 +749,9 @@ type TextNode = {
   // exact retry. Drawn as the task instead of a bubble, with `text` — the brief written for the
   // agent — folded inside it.
   taskStart?: TaskStart;
+  // A scheduled run's opening turn: the control plane's `<scheduled-run>` block, then the schedule's
+  // prompt (lib/scheduledRunOpening). Drawn as the run it starts, with `text` folded inside it.
+  scheduledRun?: ScheduledRunCardData;
   // The message telling the coordinator its project was started, when the control plane recorded
   // the facts beside the echo (`projectStarted`, lib/projectStarted). Nobody's message either.
   startedCard?: Started;
@@ -1129,6 +1135,7 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !node.ownerAnswer
   && !node.coordinatorDelivery
   && !node.taskStart
+  && !node.scheduledRun
   && !node.startedCard
   && !node.reviewRequest
   && !node.reviewReturn
@@ -1541,6 +1548,7 @@ function buildTranscript(
         const taskStartFromPayload = parseTaskStartCard(p);
         const retriedTaskStart = taskStartForRetry(parent, text);
         const taskStart = taskStartFromPayload ?? retriedTaskStart;
+        const scheduledRun = !parent && !taskStart ? parseScheduledRunOpening(p, text) ?? undefined : undefined;
         const startedCard = parseProjectStarted(p) ?? undefined;
         const sessionMessage = parseSessionMessage(p) ?? undefined;
         const externalSender = parseExternalSender(p.externalSender) ?? undefined;
@@ -1590,6 +1598,7 @@ function buildTranscript(
             ownerAnswer,
             coordinatorDelivery,
             taskStart,
+            scheduledRun,
             startedCard,
             sessionMessage,
             externalSender,
@@ -2387,7 +2396,7 @@ function orbitTurnOf(
 ): Omit<OrbitExchangeSummary, 'seq' | 'lastSeq' | 'reply'> | null {
   if (node.kind !== 'user' || !node.turnHead || node.steer) return null;
   if (node.delivery === 'failed' || node.delivery === 'unconfirmed') return null;
-  if (node.itemCard || node.ownerAnswer || node.taskStart || node.startedCard) return null;
+  if (node.itemCard || node.ownerAnswer || node.taskStart || node.scheduledRun || node.startedCard) return null;
   if (node.reviewRequest || node.reviewReturn) return null;
   const ts = node.ts;
   // Another session's message: a task's run reporting to its coordinator, folded under that task.
@@ -2851,6 +2860,20 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
             ts={node.ts}
             undelivered={node.delivery === 'failed' || node.delivery === 'unconfirmed'}
             attachments={<TurnAttachments node={node} />}
+            queued={queued}
+          />
+        );
+      }
+      // A scheduled run's opening turn: the control plane's block and the schedule's prompt, nobody's
+      // typing either (lib/scheduledRunOpening). Drawn as the run it starts.
+      if (node.scheduledRun) {
+        return (
+          <ScheduledRunCard
+            card={node.scheduledRun}
+            text={node.text}
+            seq={seq}
+            ts={node.ts}
+            undelivered={node.delivery === 'failed' || node.delivery === 'unconfirmed'}
             queued={queued}
           />
         );
