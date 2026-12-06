@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react';
-import { EllipsisOutlined, RightOutlined } from '@ant-design/icons';
+import { RightOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AccountSandboxView } from '@orbit/shared';
-import { deleteSandbox, listAccountSandboxes, sandboxUsage, stopSandbox } from '../../api';
+import { listAccountSandboxes, sandboxUsage, stopSandbox } from '../../api';
 import { AppLink } from '../../components/AppLink';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { Button } from '../../components/ui/Button';
-import { Menu } from '../../components/ui/Menu';
 import { Popconfirm } from '../../components/ui/Popconfirm';
 import { Switch } from '../../components/ui/Switch';
 import { useNow } from '../../components/WatchParts';
@@ -15,7 +14,6 @@ import {
   billName,
   coreHoursLine,
   coreHoursNumber,
-  deleteQuestion,
   deletedLine,
   failureLine,
   groupRank,
@@ -84,11 +82,6 @@ export function SandboxesSettingsPage() {
   const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
   const stop = useMutation({
     mutationFn: (id: string) => stopSandbox(id),
-    onSuccess: refresh,
-    onError: (error: Error) => toast.error(error.message),
-  });
-  const remove = useMutation({
-    mutationFn: (id: string) => deleteSandbox(id),
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   });
@@ -245,8 +238,6 @@ export function SandboxesSettingsPage() {
                     row={row}
                     now={now}
                     coreHours={usage.data ? (totalOf.get(row.id) ?? 0) : null}
-                    onStopWaiting={() => stop.mutate(row.id)}
-                    onDelete={() => remove.mutateAsync(row.id)}
                   />
                 ))}
             </>
@@ -341,26 +332,18 @@ function BillRow({
   );
 }
 
-/** One sandbox under All sandboxes: its state with its reason, its disk and image; total core-hours and ⋯ → Delete,
- *  with Stop waiting before it on a queued one. */
+/** One sandbox under All sandboxes: its state with its reason, its disk and image, and its total core-hours. */
 function SandboxRow({
   row,
   now,
   coreHours,
-  onStopWaiting,
-  onDelete,
 }: {
   row: AccountSandboxView;
   now: number;
   coreHours: number | null;
-  onStopWaiting: () => void;
-  onDelete: () => Promise<unknown>;
 }) {
-  const [asking, setAsking] = useState(false);
-  const moreRef = useRef<HTMLSpanElement>(null);
   const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
-  const question = deleteQuestion(row);
   const gone = row.state === 'PURGED';
   const failed = row.state === 'FAILED' ? failureLine(row) : null;
   const queued = row.state === 'QUEUED';
@@ -378,23 +361,6 @@ function SandboxRow({
       </div>
       <div className="settings-row-control sandbox-account-side">
         <span className="sandbox-bill-hours">{coreHours === null ? '…' : coreHoursLine(coreHours)}</span>
-        <span ref={moreRef}>
-          {gone ? (
-            <Button size="small" variant="text" icon={<EllipsisOutlined />} aria-hidden tabIndex={-1} style={{ visibility: 'hidden' }} />
-          ) : (
-            <Menu
-              side="bottom"
-              align="end"
-              trigger={<Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`More for ${purpose ?? image}`} />}
-              items={[
-                ...(queued ? [{ key: 'stop-waiting', label: 'Stop waiting', onSelect: onStopWaiting }] : []),
-                { key: 'delete', label: 'Delete…', danger: true, onSelect: () => setAsking(true) },
-              ]}
-            />
-          )}
-        </span>
-        <Popconfirm anchor={moreRef} open={asking} onOpenChange={setAsking} title={question.title} description={question.description}
-          confirmText="Delete" danger side="bottom" align="end" onConfirm={onDelete} />
       </div>
     </div>
   );

@@ -1435,6 +1435,9 @@
   gap: 4px;
   margin-top: -3px;
 }
+.sandbox-trouble-row > .sandbox-account-side {
+  margin-top: 1px;
+}
 .sandbox-account-stop {
   display: inline-flex;
   min-width: 60px;

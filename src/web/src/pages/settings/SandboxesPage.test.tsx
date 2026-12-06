@@ -24,10 +24,9 @@ vi.mock('../../api', async (importOriginal) => ({
   listAccountSandboxes: vi.fn(),
   sandboxUsage: vi.fn(),
   stopSandbox: vi.fn(),
-  deleteSandbox: vi.fn(),
 }));
 vi.mock('../../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { api, listAccountSandboxes, sandboxUsage, stopSandbox, deleteSandbox } = await import('../../api');
+const { api, listAccountSandboxes, sandboxUsage, stopSandbox } = await import('../../api');
 const { SandboxesSettingsPage } = await import('./SandboxesPage');
 
 const captured = payloads as unknown as {
@@ -111,7 +110,6 @@ beforeEach(() => {
   vi.mocked(listAccountSandboxes).mockReset().mockResolvedValue(captured.sandboxes);
   vi.mocked(sandboxUsage).mockReset().mockResolvedValue(captured.usage);
   vi.mocked(stopSandbox).mockReset().mockResolvedValue(captured.sandboxesStopping[0]);
-  vi.mocked(deleteSandbox).mockReset().mockResolvedValue(captured.sandboxesStopping[0]);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -319,7 +317,7 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     expect(facts(purged)).toBe(`Deleted on ${day(purged.purgedAt!)}: 30 days after its last stop · 10 GB disk · postgres:17 @${purged.imageDigest!.slice(7, 19)}`);
   });
 
-  it('shows each sandbox\'s total core-hours across all runs, with no History button', async () => {
+  it('shows each sandbox\'s total core-hours across all runs, with no History button or row menu', async () => {
     // Give `live` a higher all-time total than its share of this month, to verify All sandboxes reads usage.sandboxes.
     vi.mocked(sandboxUsage).mockResolvedValue({
       ...captured.usage,
@@ -334,25 +332,9 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     expect(hours(failed)).toBe('0 core-hours');
     expect(hours(purged)).toBe('2.5 core-hours');
     for (const sandbox of captured.sandboxes) {
-      expect(button(rowOf(sandbox), 'History')).toBeUndefined();
+      expect(offered(rowOf(sandbox))).toEqual([]);
       expect(rowOf(sandbox).querySelector('.sandbox-history')).toBeNull();
     }
-  });
-
-  it('offers Delete behind ⋯ on every sandbox that is kept, asking first, and no button on a deleted one', async () => {
-    await mount();
-    await openAllSandboxes();
-    expect(offered(rowOf(live))).toEqual([`More for ${live.purpose}`]);
-    expect(offered(rowOf(failed))).toEqual([`More for ${failed.purpose}`]);
-    expect(offered(rowOf(purged))).toEqual([]);
-
-    await click(rowOf(kept).querySelector(`[aria-label="More for ${kept.purpose}"]`));
-    const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => text(el) === 'Delete…');
-    await click(item);
-    expect(text(popup())).toContain('Delete this sandbox (ubuntu:24.04)?');
-    expect(text(popup())).toContain('It cannot be undone.');
-    await click(button(popup()!, 'Delete'));
-    expect(deleteSandbox).toHaveBeenCalledWith(kept.id);
   });
 });
 
@@ -402,7 +384,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     await openAllSandboxes();
     for (const sandbox of [live, other]) {
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · Disk kept until /);
-      expect(offered(rowOf(sandbox))).toEqual([`More for ${sandbox.purpose}`]);
+      expect(offered(rowOf(sandbox))).toEqual([]);
     }
     // One stopped earlier keeps its own reason.
     expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: its time ran out · /);
@@ -451,14 +433,12 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
   const wake = byPurpose(queue.accountQueued, 'Run the apiserver pg specs for the canary fix');
   const create = byPurpose(queue.accountQueued, 'Build the web client');
   const small = byPurpose(queue.accountRunningAndQueued, 'Try the release build on Ubuntu 24.04');
-  const timedOut = byPurpose(queue.accountQueued, 'Load the fixture database');
   const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const serve = (rows: AccountSandboxView[], usage: SandboxUsageView) => {
     vi.setSystemTime(new Date(usage.asOf));
     vi.mocked(listAccountSandboxes).mockResolvedValue(rows);
     vi.mocked(sandboxUsage).mockResolvedValue(usage);
   };
-  const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 
   beforeEach(() => serve(queue.accountQueued, queue.usageQueued));
 
@@ -488,7 +468,7 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
     expect([...container.querySelectorAll<HTMLElement>('.sandbox-bill-row')].map((row) => row.dataset.sandboxId)).toEqual([small.id, wake.id]);
   });
 
-  it('under All sandboxes: ordered with those on their way, waiting since when and never until, and Stop waiting behind ⋯', async () => {
+  it('under All sandboxes: ordered with those on their way, waiting since when and never until, with total core-hours and no row menu', async () => {
     await mount();
     await openAllSandboxes();
     const order = [...container.querySelectorAll<HTMLElement>('.sandbox-trouble-row')].map((row) => row.dataset.sandboxState);
@@ -498,21 +478,10 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
       expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toBe(
         `Queued: waiting for room since ${hhmm(sandbox.queuedAt!)} · ${sandbox.diskGiB} GB disk · ${image}${digest ? ` @${digest}` : ''}`,
       );
+      expect(offered(rowOf(sandbox))).toEqual([]);
     }
     expect(text(rowOf(wake).querySelector('.sandbox-bill-hours'))).toBe('0.5 core-hours');
     expect(text(rowOf(create).querySelector('.sandbox-bill-hours'))).toBe('0 core-hours');
-    await click(rowOf(create).querySelector(`[aria-label="More for ${create.purpose}"]`));
-    expect(menuItems().map(text)).toEqual(['Stop waiting', 'Delete…']);
-    await click(menuItems()[0]);
-    expect(popup()).toBeNull();
-    expect(stopSandbox).toHaveBeenCalledWith(create.id);
-  });
-
-  it('offers no Stop waiting on one that no longer waits', async () => {
-    await mount();
-    await openAllSandboxes();
-    await click(rowOf(timedOut).querySelector(`[aria-label="More for ${timedOut.purpose}"]`));
-    expect(menuItems().map(text)).toEqual(['Delete…']);
   });
 
   it('counts a waiting one among those turning the switch off will stop', async () => {
