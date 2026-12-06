@@ -58,6 +58,22 @@ class AutomaticAccountTest : ComposerShellTest() {
         assertEquals("1a2b3c4d", created["codexAccount"]?.jsonPrimitive?.content)
     }
 
+    /** iOS ConsoleModel.accountLabel / accountNote: the usage sheet names which of the runner's accounts the session spends, and that
+     * Automatic moves it on where the runner carries a conversation between them. */
+    @Test fun theUsageSheetNamesTheRunnersAccountAndThatAutomaticMovesIt() {
+        twoAccountRunner(capabilities = "\"codex-account-move/v1\"")
+        ComposerShell.session = mapOf("provider" to JsonPrimitive("codex"), "model" to JsonPrimitive("gpt-6"))
+        signIn(); openSession()
+        compose.onNodeWithTag("composer-context").performClick()
+        await { has(hasTestTag("composer-runner-account")) }
+        val row = hasAnyAncestor(hasTestTag("composer-runner-account"))
+        assertTrue(has(hasText("Account") and row, unmerged = true))
+        assertTrue(has(hasText("Default") and row, unmerged = true))
+        assertTrue(has(hasText("Automatic — moves to another account when this one hits its limit") and row, unmerged = true))
+        // No Model row: iOS draws it for Cursor CLI only.
+        assertFalse(has(hasText("Model") and hasAnyAncestor(hasTestTag("composer-context-sheet"))))
+    }
+
     @Test fun aSessionMovesBetweenItsEnginesAccountsWhereTheRunnerCarriesIt() {
         twoAccountRunner(capabilities = "\"codex-account-move/v1\"")
         ComposerShell.session = mapOf("provider" to JsonPrimitive("codex"), "model" to JsonPrimitive("gpt-6"))

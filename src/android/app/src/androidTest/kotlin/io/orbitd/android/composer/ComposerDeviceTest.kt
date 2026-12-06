@@ -110,7 +110,7 @@ class ComposerDeviceTest {
     @Test fun realModelAccountQueueStopPermissionsAndRefresh() = journey("controls") {
         login()
         compose.onNodeWithTag("composer-context").performClick()
-        awaitText("Primary: 23%"); closeSheet()
+        awaitText("23%"); closeSheet()
         modelChip()
         awaitText("Fixture Two"); appClick("Fixture Two")
         compose.waitUntil(5000) { stats()["config"]!!.jsonObject["model"]?.jsonPrimitive?.content == "fixture-model-2" }
@@ -768,14 +768,14 @@ class ComposerDeviceTest {
             compose.onNodeWithText(label).assertIsDisplayed(); capture("usage-${label.hashCode()}")
             closeSheet()
         }
-        choose("Second account"); quota("Primary: 71%")
-        choose("Default"); quota("Primary: 23%")
+        choose("Second account"); quota("71%")
+        choose("Default"); quota("23%")
         choose("Automatic"); quota("No quota reported for this account.")
         // Claude Code's accounts are under Claude Code: the engine first, then the account — the draft lands on its Default.
         compose.onNodeWithTag("new-session-engine").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("engine:claude").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("engine:claude").performClick(); awaitEngine("Claude Code")
-        quota("Primary: 11%")
+        quota("11%")
         choose("Claude account"); quota("No quota reported for this account.")
         choose("Automatic"); clickSendWhenEnabled()
         awaitCreatedSession()
@@ -1124,7 +1124,7 @@ class ComposerDeviceTest {
         compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-pool-account").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-pool-account").assertTextEquals("second@example.test")
         capture("a07c-pool-account")
-        compose.onNodeWithTag("composer-context").performClick(); awaitText("Primary: 41%"); awaitText("Account")
+        compose.onNodeWithTag("composer-context").performClick(); awaitText("41%"); awaitText("Account")
         capture("a07c-pool-usage-sheet")
         closeSheet()
         fun resetRunner(available: Int) = """{"runnerExtra":{"capabilities":["codex-account-move/v1","codex-rate-limit-reset-v1"],
@@ -1147,7 +1147,7 @@ class ComposerDeviceTest {
         capture("a07c-reset-pending")
         compose.onNodeWithText("Close").performClick()
         login(resetRunner(0))
-        compose.onNodeWithTag("composer-context").performClick(); awaitText("Primary: 23%")
+        compose.onNodeWithTag("composer-context").performClick(); awaitText("23%")
         assertTrue("A07-9: no reset section for an account with no credit left", compose.onAllNodesWithText("Reset credit").fetchSemanticsNodes().isEmpty())
         capture("a07c-reset-none-left")
     }

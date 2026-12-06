@@ -324,7 +324,7 @@ class ComposerStackDeviceTest {
         signIn(); openSession("codex")
         compose.waitUntil(30_000) { has(hasTestTag("composer-context") and hasClickAction()) }
         compose.onNode(hasTestTag("composer-context") and hasClickAction()).performClick()
-        awaitText("Reset credit"); awaitText("2 available"); awaitText("Primary: 23%")
+        awaitText("Reset credit"); awaitText("2 available"); awaitText("23%")
         capture("a07c-stack-reset-two")
         fun spend(left: Int) {
             compose.waitUntil(60_000) { compose.onAllNodes(hasText("Use reset credit") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -341,7 +341,7 @@ class ComposerStackDeviceTest {
         capture("a07c-stack-reset-one-left")
         spend(0)
         compose.waitUntil(60_000) { !has(hasText("Reset credit")) }
-        awaitText("Primary: 23%")
+        awaitText("23%")
         capture("a07c-stack-reset-none-left")
         keep("a07c-stack-reset-runner", api("/runners").jsonArray.first { it.jsonObject.field("id") == runner })
     }

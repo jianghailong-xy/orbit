@@ -42,7 +42,8 @@ class ComposerToolbarTest : ComposerShellTest() {
         compose.onNodeWithTag("composer-context").performClick()
         await { has(hasTestTag("composer-context-sheet")) }
         assertTrue(has(hasText("Context and plan usage")))
-        assertTrue(has(hasText("Context: 0 tokens", substring = true)))
+        assertTrue(has(hasText("Context window")))
+        assertTrue(has(hasText("Not reported yet", substring = true)))
     }
 
     @Test fun theModeMenuWritesTheSessionsMode() {
@@ -133,7 +134,8 @@ class ComposerToolbarTest : ComposerShellTest() {
         assertFalse(has(hasTestTag("composer-context") and hasContentDescription("91%", substring = true)))
         compose.onNodeWithTag("composer-context").performClick()
         await { has(hasTestTag("composer-context-sheet")) }
-        assertTrue(has(hasText("Weekly: 91%")))
+        assertTrue(has(hasText("THIRD-PARTY (3P)")))
+        assertTrue(has(hasText("91%")))
         assertFalse("past reset time is dropped by currentUsageRows", has(hasText("Jan 1", substring = true)))
     }
 
