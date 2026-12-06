@@ -22,7 +22,7 @@ function AgentInSession({ sessionId, glyph }: { sessionId: string; glyph: boolea
       {glyph ? (
         <>
           <RobotOutlined className="files-writer-glyph" aria-hidden="true" />
-          {title ?? 'a session'}
+          <span className="files-writer-title">{title ?? 'a session'}</span>
         </>
       ) : (
         full

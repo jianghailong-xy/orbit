@@ -297,10 +297,16 @@ span.files-title-parent {
 .files-writer-glyph {
   margin-right: 6px;
   font-size: 13px;
+  color: var(--text-3);
 }
-.files-row:hover td.files-col-writer a.files-writer-agent {
+.files-list td.files-col-writer a.files-writer-agent:hover,
+.files-list td.files-col-writer a.files-writer-agent:focus-visible {
   color: var(--brand);
+}
+.files-list td.files-col-writer a.files-writer-agent:hover .files-writer-title,
+.files-list td.files-col-writer a.files-writer-agent:focus-visible .files-writer-title {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .files-list td.files-col-size,
 .files-list td.files-col-when {
