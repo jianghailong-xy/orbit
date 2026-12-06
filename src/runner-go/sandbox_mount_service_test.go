@@ -1,0 +1,351 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"orbit/mountfs"
+)
+
+func TestMountStandingRestart(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	for _, standing := range []bool{false, true} {
+		name := "per-call"
+		if standing {
+			name = "standing"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newMountTestRelay(t)
+			configureCLITestRunner(t, f.srv.URL)
+			wt := sessionWorktree(t, "sRestart")
+			scratch := t.TempDir()
+			s, stop := f.service(t, wt, scratch)
+			m, _ := s.mountSlot(testSandbox)
+			opts := mountOptions{Mode: mountRO, Local: []string{"cache"}, Exclude: []string{"hidden/"}}
+			if err := m.configure(mountOptions{Local: opts.Local, Exclude: opts.Exclude}); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err := m.acquire(opts, standing)
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := f.next(t)
+			_, mark := worktreeMountMark(wt.Session, wt.Path)
+			if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("read-only mount set the commit mark", err)
+			}
+			path := filepath.Join(scratch, "sandbox-mounts", testSandbox+".json")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record map[string]any
+			if err := json.Unmarshal(raw, &record); err != nil || record["mountId"] != first.id || record["options"] == nil {
+				t.Fatal("incomplete restart metadata", err)
+			}
+			for k := range record {
+				if !slices.Contains([]string{"mountId", "options", "defaults", "standing", "calls", "pending", "attempts", "endReason"}, k) {
+					t.Fatal("unexpected persistent state", k)
+				}
+			}
+			for _, encoding := range []string{hex.EncodeToString(first.open.K[:]), base64.StdEncoding.EncodeToString(first.open.K[:])} {
+				if strings.Contains(string(raw), encoding) {
+					t.Fatal("persisted mount secret")
+				}
+			}
+			stop()
+			newSvc, stopAgain := f.service(t, wt, scratch)
+			newSvc.restoreMounts()
+			newSlot, _ := newSvc.mountSlot(testSandbox)
+			if standing {
+				second := f.next(t)
+				if second.id == first.id || second.open.K == first.open.K || second.open.LocalKey != first.open.LocalKey || second.open.Mode != 2 || !slices.Equal(second.open.Excludes, opts.Exclude) || len(second.open.Locals) != 1 || !slices.Equal(second.open.Locals[0], mountfs.Path{"cache"}) {
+					t.Fatal("remount identity or options")
+				}
+				newSvc.endSession()
+				stopAgain()
+				if q := f.call(3).query; q.Get("id") != second.id || q.Get("op") != "unmount" {
+					t.Fatal("session end", q)
+				}
+			} else {
+				linkWaitFor(t, 3*time.Second, "retire the per-call record", func() bool {
+					newSlot.mu.Lock()
+					defer newSlot.mu.Unlock()
+					return newSlot.record.ID == "" && newSlot.record.Calls == 0
+				})
+				if f.count() != 2 {
+					t.Fatal("recreated per-call mount", f.count())
+				}
+			}
+			q := f.call(1).query
+			if q.Get("op") != "unmount" || q.Get("id") != first.id {
+				t.Fatal("restart did not unmount exact old id", q)
+			}
+		})
+	}
+}
+
+func TestMountStandingDaemonLoss(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f := newMountTestRelay(t)
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sDaemon")
+	s, _ := f.service(t, wt, t.TempDir())
+	m, _ := s.mountSlot(testSandbox)
+	if err := m.configure(mountOptions{Mode: mountRW, Local: []string{"cache"}}); err != nil {
+		t.Fatal(err)
+	}
+	p := f.next(t)
+	for i := 0; i < 4; i++ {
+		f.row(p.id, "LOST")
+		relayControl(p.conn, map[string]any{"type": "end", "reason": "lost", "message": "daemon exited"})
+		if i == 3 {
+			break
+		}
+		next := f.next(t)
+		if next.id == p.id || next.open.K == p.open.K {
+			t.Fatal("daemon loss reused old identity")
+		}
+		p = next
+	}
+	linkWaitFor(t, 4*time.Second, "remount cap", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.live == nil && !m.record.Standing && strings.Contains(m.record.EndReason, "three remount attempts")
+	})
+	notes, err := s.mountOperation(mountNotesOp, nil)
+	if err != nil || !strings.Contains(notes.(map[string]string)[testSandbox], "ten minutes") {
+		t.Fatal(notes, err)
+	}
+	m.mu.Lock()
+	if len(m.record.Attempts) != 3 || !m.record.takeAttempt(m.record.Attempts[2].Add(10*time.Minute)) {
+		t.Error("remount window did not expire")
+	}
+	m.mu.Unlock()
+}
+
+func TestMountStandingReattachLimit(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f := newMountTestRelay(t)
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sOutage")
+	s, _ := f.service(t, wt, t.TempDir())
+	m, _ := s.mountSlot(testSandbox)
+	_, live, err := m.acquire(mountOptions{Mode: mountRW}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := f.next(t)
+	// Keep the sandbox visible, but refuse every upgrade throughout L.
+	f.mu.Lock()
+	f.attachRefusals = make([]int, 200)
+	for i := range f.attachRefusals {
+		f.attachRefusals[i] = http.StatusServiceUnavailable
+	}
+	f.mu.Unlock()
+	start := time.Now()
+	_ = p.conn.Close(websocket.StatusServiceRestart, "outage")
+	select {
+	case <-live.done:
+	case <-time.After(70 * time.Second):
+		t.Fatal("runner kept the old mount beyond the reattach limit")
+	}
+	var end *mountEnd
+	if !errors.As(live.err, &end) || end.reason != "timeout" || time.Since(start) < 60*time.Second {
+		t.Fatal("old mount did not end at L", live.err)
+	}
+	next := f.next(t)
+	if next.id == p.id || next.open.K == p.open.K {
+		t.Fatal("reused old mount after L")
+	}
+}
+
+func TestMountToolLifecycle(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f := newMountTestRelay(t)
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sSocket")
+	s, _ := f.service(t, wt, t.TempDir())
+	socketDir := shortSocketDir(t)
+	sock := filepath.Join(socketDir, "jobs.sock")
+	stop, err := startBgJobService(t.Context(), s, sock, filepath.Join(socketDir, "token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	t.Setenv(envBgSocket, sock)
+	t.Setenv(envBgToken, s.token)
+	t.Setenv(envSandbox, "on")
+	t.Setenv("ORBIT_SESSION_ID", wt.Session)
+	if _, err := bgSocketCall(sock, "other-token", "sandbox_mount", map[string]any{"id": testSandbox}); err == nil {
+		t.Fatal("accepted another session token")
+	}
+	if r := s.handle(bgSocketRequest{Op: "run", Args: map[string]any{"mount": mountRW}}); r.Error == "" {
+		t.Fatal("accepted a local background job with a mount")
+	}
+	manage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/runner/sandboxes" && r.URL.Path != "/api/runner/sandboxes/"+testSandbox+"/wake" {
+			t.Errorf("unexpected route %s", r.URL.Path)
+		}
+		var body map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+		}
+		if _, ok := body["mount"]; ok {
+			t.Error("runner-owned mount options sent to API")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": testSandbox, "state": "RUNNING"})
+	}))
+	defer manage.Close()
+	control := NewTransport(manage.URL, "test")
+	s.job.notePermissionMode("plan")
+	_, err = runSandboxTool(control, wt.Session, "sandbox_create", map[string]any{"purpose": "Exercise the mount tools", "mount": mountRO, "mountLocal": []string{"cache"}, "mountExclude": []string{"dist/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := f.next(t)
+	if p.open.Mode != 2 || len(p.open.Locals) != 1 || !slices.Equal(p.open.Excludes, []string{"dist/"}) {
+		t.Fatal("create options did not reach OPEN")
+	}
+	if _, err := runSandboxTool(s.t, wt.Session, "sandbox_mount", map[string]any{"id": testSandbox, "readOnly": true}); err != nil {
+		t.Fatal("same-mode join must preserve the standing mount's lists", err)
+	}
+	if _, err := runSandboxTool(s.t, wt.Session, "sandbox_mount", map[string]any{"id": testSandbox, "readOnly": false}); err == nil {
+		t.Fatal("changed a live mount's mode")
+	}
+	for range 2 {
+		opts, err := parseSandboxExecArgs([]string{testSandbox, "--mount=read-only", "--", "pwd"})
+		if err != nil || opts.mount != mountRO {
+			t.Fatal(opts, err)
+		}
+		hold, err := holdCommandMount(opts, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = hold.Close()
+	}
+	var out bytes.Buffer
+	if err := cmdSandboxCLI([]string{"unmount", testSandbox, "--json"}, nil, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if f.count() != 2 {
+		t.Fatal("standing holder was lost or a second mount was opened", f.count())
+	}
+	t.Run("CLI wake options", func(t *testing.T) {
+		configureCLITestRunner(t, manage.URL)
+		if err := cmdSandboxCLI([]string{"wake", testSandbox, "--mount-local", "build", "--mount-exclude", "dist/"}, nil, io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	})
+	opts, err := parseSandboxExecArgs([]string{testSandbox, "--mount", "--", "pwd"})
+	if err != nil || opts.mount != mountRW {
+		t.Fatal(opts, err)
+	}
+	hold, err := holdCommandMount(opts, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = f.next(t)
+	if !strings.Contains(out.String(), "EROFS") || !slices.Equal(p.open.Excludes, []string{"dist/"}) || len(p.open.Locals) != 1 || !slices.Equal(p.open.Locals[0], mountfs.Path{"build"}) {
+		t.Fatal("missing Plan note or wake defaults", out.String())
+	}
+	hold2, err := holdCommandMount(opts, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := func(id uint64) *mountfs.Message {
+		return &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpWrite, ID: id, Floor: id, Body: &mountfs.RequestBody{Path: mountfs.Path{"work.txt"}, Append: true, Data: []byte("x")}}
+	}
+	if got := p.reply(t, req(2)).Errno; got != uint32(mountfs.EROFS) {
+		t.Fatal("Plan write", got)
+	}
+	s.job.notePermissionMode("auto")
+	if got := p.reply(t, req(3)).Errno; got != 0 {
+		t.Fatal("Auto write", got)
+	}
+	// A reclaimed mount can see the new mode before the service adopts the claim's Git environment.
+	cold := &ClaimedSession{WT: wt, SessionID: wt.Session, SandboxEnabled: true, configOnClaim: true, liveMode: s.liveMode}
+	s.adoptClaim(cold)
+	if got := p.reply(t, req(4)).Errno; got != uint32(mountfs.EROFS) {
+		t.Fatal("write before adoption of the full claim", got)
+	}
+	claim := &ClaimedSession{WT: wt, SessionID: wt.Session, SandboxEnabled: true, liveMode: s.liveMode}
+	claim.Agent.Env = map[string]string{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "."}
+	s.adoptClaim(claim)
+	if got := p.reply(t, req(5)).Errno; got != uint32(mountfs.EACCES) {
+		t.Fatal("first write after adoption missed the claim's configured hooks directory", got)
+	}
+	_ = hold.Close()
+	_ = hold2.Close()
+	linkWaitFor(t, 4*time.Second, "last call to unmount", func() bool { return f.count() == 4 })
+	if f.call(3).query.Get("op") != "unmount" {
+		t.Fatal("did not release command mount")
+	}
+	out.Reset()
+	if err := cmdSandboxCLI([]string{"mount", testSandbox, "--read-only", "--local", "cache", "--exclude", "dist/", "--json"}, nil, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	p = f.next(t)
+	if p.open.Mode != 2 || !strings.Contains(out.String(), p.id) {
+		t.Fatal("CLI mount", out.String())
+	}
+	if err := cmdSandboxCLI([]string{"exec", testSandbox, "--", "true"}, nil, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	data, err := runSandboxTool(s.t, wt.Session, "sandbox_list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, _ := json.Marshal(data)
+	if !bytes.Contains(wire, []byte(p.id)) {
+		t.Fatal("mount missing from sandbox_list", string(wire))
+	}
+	s.endSession()
+	stop()
+}
+
+func TestMountRefusalDoesNotMarkWorktree(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f := newFakeRelay(t, func(_ int, w http.ResponseWriter, r *http.Request) { relayRefuse(w, 403, "REFUSED", "refused") })
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sRefused")
+	s := &bgJobService{sessionID: wt.Session, job: &ClaimedSession{SessionID: wt.Session, WT: wt, SandboxEnabled: true},
+		mountCtx: context.Background(), t: NewTransport(f.srv.URL, "test"), scratchDir: t.TempDir()}
+	m, _ := s.mountSlot(testSandbox)
+	if _, _, err := m.acquire(mountOptions{Mode: mountRW}, false); err == nil {
+		t.Fatal("accepted refusal")
+	}
+	if live := m.serving.Load(); live != nil {
+		t.Fatal("refused mount still serves")
+	}
+	_, mark := worktreeMountMark(wt.Session, wt.Path)
+	if _, err := os.Stat(mark); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("refusal set the commit mark", err)
+	}
+	// Wait for the mount's exact-id cleanup before closing the fake relay.
+	linkWaitFor(t, 2*time.Second, "refused mount cleanup", func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.live == nil })
+}

@@ -3849,7 +3849,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2222 creates `drive_direct_grant` (direct chunk transfer: one row per grant to PUT a chunk to its own name in
       // the bucket) with two indexes and no foreign key. No existing table, row or column is touched, and no task,
       // preserved relation, trigger, function or DONE fence is named.
-      '2222_drive_direct_grant'],
+      '2222_drive_direct_grant',
+      // 2224 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
+      // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2224_managed_sandbox_mount'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

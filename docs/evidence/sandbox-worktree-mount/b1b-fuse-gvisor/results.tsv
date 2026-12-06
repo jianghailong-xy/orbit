@@ -1,0 +1,35 @@
+native	grep	0.076	OK	6232 
+native	build	13.399	OK	5234755 bytes 883 
+native	files	0.305	OK	5000 
+native	write	2.959	OK	524288000 bytes (524 MB, 500 MiB) copied, 2.93206 s, 179 MB/s 
+native	grep	0.212	OK	6232 
+native	build	8.986	OK	5234755 bytes 883 
+native	files	0.366	OK	5000 
+native	write	2.513	OK	524288000 bytes (524 MB, 500 MiB) copied, 2.48903 s, 211 MB/s 
+native	grep	0.036	OK	6232 
+native	build	8.664	OK	5234755 bytes 883 
+native	files	0.395	OK	5000 
+native	write	1.497	OK	524288000 bytes (524 MB, 500 MiB) copied, 1.47818 s, 355 MB/s 
+1ms	grep	4.214	OK	6232 
+1ms	build	19.360	FAILED rc=1	/usr/local/go/src/crypto/internal/fips140/aes/aes.go:8:2: package crypto/internal/fips140 is not in std (/usr/local/go/s
+1ms	files	60.029	CAPPED	4021 of 5000 files created by the cap
+1ms	write	8.213	OK	524288000 bytes (524 MB, 500 MiB) copied, 8.15566 s, 64.3 MB/s 
+native	buildnoidx	9.997	OK	5234755 bytes 641 
+native	buildnoidx	8.322	OK	5234755 bytes 641 
+native	buildnoidx	7.432	OK	5234755 bytes 641 
+1ms	buildnoidx	37.454	OK	5234739 bytes 631 
+10ms	grep	29.282	OK	6232 
+10ms	build	144.848	FAILED rc=1	canary.go:4:2: package context is not in std (/usr/local/go/src/context) 
+10ms	buildnoidx	209.029	CAPPED	bash: line 1: 18402 Killed                  timeout -s KILL 209 bash /opt/b1b/w/buildnoidx.sh /mnt/worktree 
+10ms	files	60.011	CAPPED	614 of 5000 files created by the cap
+10ms	write	44.864	OK	524288000 bytes (524 MB, 500 MiB) copied, 44.7164 s, 11.7 MB/s 
+50ms	grep	60.021	CAPPED	bash: line 1: 19900 Killed                  timeout -s KILL 60 bash /opt/b1b/w/grep.sh /mnt/worktree 
+50ms	build	225.037	CAPPED	bash: line 1: 19948 Killed                  timeout -s KILL 225 bash /opt/b1b/w/build.sh /mnt/worktree 
+50ms	buildnoidx	209.015	CAPPED	bash: line 1: 20006 Killed                  timeout -s KILL 209 bash /opt/b1b/w/buildnoidx.sh /mnt/worktree 
+50ms	files	60.010	CAPPED	130 of 5000 files created by the cap
+50ms	write	63.011	CAPPED	160563200 bytes written by the cap
+150ms	grep	60.010	CAPPED	bash: line 1: 20169 Killed                  timeout -s KILL 60 bash /opt/b1b/w/grep.sh /mnt/worktree 
+150ms	build	225.405	CAPPED	bash: line 1: 20217 Killed                  timeout -s KILL 225 bash /opt/b1b/w/build.sh /mnt/worktree 
+150ms	buildnoidx	209.130	CAPPED	bash: line 1: 20269 Killed                  timeout -s KILL 209 bash /opt/b1b/w/buildnoidx.sh /mnt/worktree 
+150ms	files	60.070	CAPPED	41 of 5000 files created by the cap
+150ms	write	63.187	CAPPED	53084160 bytes written by the cap

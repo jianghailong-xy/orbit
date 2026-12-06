@@ -1,6 +1,6 @@
 # How agents use Orbit
 
-> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.15.0, operation catalogue 1.12.0 and primer 1.8.1.
+> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.15.0, operation catalogue 1.13.0 and primer 1.8.1.
 
 This is the person's side of the [Orbit Agent Contract](orbit-agent-contract.md): what an agent in an Orbit session does with Orbit, and why. The agent learns the same rules from its primer, its tools' descriptions and the `guide` tool. The web console and the macOS app show this guide in **Agent tools**: a session's More actions → Agent tools, and Workspace settings → Agent environment → Agent tools, beside what that session or workspace is actually given. The same rows make the playbooks skill Orbit gives Claude Code and Codex, and a test holds this file, the apps' copy and the skill to them.
 
@@ -393,12 +393,36 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 | 1? | `sandbox_list` | `orbit sandbox list` | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
 | 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work. |
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
-| 4 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
-| 5? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
-| 6 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done; its files are kept until the purge date. |
-| 7? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
+| 4? | `sandbox_mount` | `orbit sandbox mount` | none | Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command. |
+| 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
+| 6? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
+| 7? | `sandbox_unmount` | `orbit sandbox unmount` | none | End the mount while the sandbox keeps running. |
+| 8 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done; its files are kept until the purge date. |
+| 9? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
 
 **Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.
+
+#### Worktree mounts
+
+By the owner's decision, mounts from a Mac are not supported for now.
+
+`/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.
+
+What this exposes. Untrusted root code in the sandbox can change the worktree. What it writes may be run by the session's engine on the runner without a human step (outside the denied paths above). It may be committed by the turn-end auto-commit and land. It may run on the user's machine. Secrets in the worktree, such as .env, are readable by it, and since the sandbox reaches the public internet, it can send them anywhere. What it writes is also read by the session's agent, so it can carry instructions meant to steer the agent. The mount is slower than the sandbox's own disk: every created file and every MiB written waits for the runner (5,000 small files take minutes; a 500 MB write takes 25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
+
+In the lab, creating a file took about 50 ms at the Cloud latency and 80 ms at the Mac latency. Creating 5,000 small files took about 4 to 10 minutes. Writing took about 47 ms and 75 ms per MiB, respectively. A first read waits for the bytes over the relay, a few tenths of a second for a package of source files. Later reads can use the cache.
+
+Send bulk file generation and large writes to `/work`, `$HOME`, `$TMPDIR` or a worktree-relative directory backed by the sandbox's disk (`mountLocal` on create, wake or bg_run, `local` on sandbox_mount). Use local directories for `node_modules/`, `.venv/`, `target/` or `dist/`. Local directories use the sandbox's disk at its speed. The runner and the turn-end commit never see their contents. They persist across stops and wakes and are lost when the sandbox is deleted. Keep binaries, shared libraries, caches and outputs there because gVisor refuses mmap on FUSE files. Scripts can run from the mount. Each local directory hides the runner's copy and is kept per worktree. Copy out what the session needs through the mount or with `orbit sandbox cp`.
+
+Keep Go's cache off the mount and use `go build -o /work/bin/app`. For Rust set `CARGO_TARGET_DIR=/work/target`. For Python use `python -m venv /work/venv`.
+
+Ignored files are visible by default. Use the per-mount exclude list to hide them. Keep dependency and build directories on the sandbox volume.
+
+With a healthy relay, watched changes are visible within 2 s on Linux. Unwatched directories and subtrees being rescanned are read from the runner. A background sweep runs every 2 minutes to pick up writes through a hard link outside the watched tree or a shared mapping. Changes that leave size and timestamps unchanged are visible only after a later detectable change. Before starting a command, the mounting session's bg_run and orbit sandbox exec wait up to 3 s for watched changes to be visible. If that barrier cannot confirm freshness, the command starts with a note. When the relay stalls and the daemon's view passes its 750 ms freshness limit, requests that need fresh runner data wait. The daemon gives up on reattach after 60 s and returns EIO. GETATTR on the mount root can use older cached attributes so new sandbox processes can still start.
+
+A runner update or restart, a dead daemon or a relay outage longer than 60 s ends the mount. Programs with open files can get `EIO` or `ENOTCONN` and must reopen the files. While the run and session still live, a standing mount can recover up to three times in ten minutes. A per-call mount ends when its last holder exits and has no automatic recovery. A run stop, the mounting session ending or an explicit unmount also ends the mount.
+
+Locks stay on the side that took them. Run a package manager on only one side at a time. Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. `RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. Engine configuration, git hooks, hook managers' files and CI files are read-only. The mount hides `.git` and nested repositories.
 
 ### `finish-task` — Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by
 
@@ -482,7 +506,7 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Questions for you (8) | `ask_owner`, `notify`, `open_item_hand_over`, `request_owner_action`, `settings_get`, `settings_propose`, `task_request_confirmation`, `withdraw_owner_request` |
 | Wiki (6) | `wiki_draft`, `wiki_get`, `wiki_note`, `wiki_propose`, `wiki_read`, `wiki_search` |
 | Orbit Cloud browser (4) | `browser_clear_logins`, `browser_open`, `browser_request_sign_in`, `browser_status` |
-| Orbit Cloud sandboxes (6) | `sandbox_create`, `sandbox_delete`, `sandbox_extend`, `sandbox_list`, `sandbox_stop`, `sandbox_wake` |
+| Orbit Cloud sandboxes (8) | `sandbox_create`, `sandbox_delete`, `sandbox_extend`, `sandbox_list`, `sandbox_mount`, `sandbox_stop`, `sandbox_unmount`, `sandbox_wake` |
 | Providers (6) | `model_tier_add`, `model_tier_list`, `provider_create`, `provider_delete`, `provider_list`, `provider_update` |
 | Merge receipts (3) | `merge_receipt`, `merge_receipts`, `project_merge_evidence` |
 | Guide (1) | `guide` |
