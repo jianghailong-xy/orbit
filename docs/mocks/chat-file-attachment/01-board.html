@@ -93,12 +93,12 @@ code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:#e6e6ec;pa
   <!-- ② A card -->
   <div class="fr">
     <h2><span class="n">2</span>A · File card</h2>
-    <span class="tag">recommended</span><span class="tag grey">Messages / Files style</span>
+    <span class="tag">chosen 12-06</span><span class="tag grey">Messages / Files style</span>
     <div class="ph">
       <div class="sb"><span>11:51</span><i>●●●● 5G 78</i></div>
       <div class="nav"><div class="glass">‹</div><div class="glass">···</div></div>
       <div class="conv">
-        <div class="card"><div class="ic txt">LOG</div><div class="t"><div class="nm">build-2026-12-05.log</div><div class="k">Log file · Tap to preview</div></div></div>
+        <div class="card"><div class="ic txt">LOG</div><div class="t"><div class="nm">build-2026-12-05.log</div><div class="k">Log file</div></div></div>
         <div class="bub">debug it<div class="en">debug it</div></div>
         <div class="meta">Queued · <u>runner full</u><br>Sent to the agent in English · <u>Hide original</u></div>
       </div>
@@ -110,7 +110,7 @@ code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:#e6e6ec;pa
       <ul>
         <li>a document icon with the <b>extension</b> on it, coloured by kind: text/log grey, PDF red, archive brown, code blue, sheet green</li>
         <li>the <b>name</b> on line one, semibold, truncated in the middle so the extension survives</li>
-        <li>line two is the <b>kind</b> plus what a tap does: <i>Tap to preview</i> for text we read in-app, <i>Tap to open</i> for the rest</li>
+        <li>line two is the <b>kind</b>, or what is happening to it: <i>Opening…</i>, <i>Expired 3 days ago</i>, or on web <i>Couldn't download · Click to retry</i></li>
       </ul>
       It is the same width as an image thumbnail, so images and files line up in one column.
     </div>
@@ -164,8 +164,8 @@ code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:#e6e6ec;pa
       <div class="st">
         <h3>Several files</h3>
         <div class="lane">
-          <div class="card"><div class="ic code">TS</div><div class="t"><div class="nm">sessions.service.ts</div><div class="k">TypeScript · Tap to preview</div></div></div>
-          <div class="card"><div class="ic sheet">CSV</div><div class="t"><div class="nm">usage-november.csv</div><div class="k">Spreadsheet · Tap to preview</div></div></div>
+          <div class="card"><div class="ic code">TS</div><div class="t"><div class="nm">sessions.service.ts</div><div class="k">TypeScript</div></div></div>
+          <div class="card"><div class="ic sheet">CSV</div><div class="t"><div class="nm">usage-november.csv</div><div class="k">Spreadsheet</div></div></div>
         </div>
         <div class="lane" style="flex-direction:row;flex-wrap:wrap;justify-content:flex-end">
           <span class="chip"><span class="x code">TS</span><span class="nm">sessions.service.ts</span></span>
@@ -176,8 +176,8 @@ code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:#e6e6ec;pa
         <h3>Image + file, long name, no name</h3>
         <div class="lane">
           <div class="thumb"></div>
-          <div class="card"><div class="ic txt">TXT</div><div class="t"><div class="nm">runner-crash…-final.txt</div><div class="k">Text file · Tap to preview</div></div></div>
-          <div class="card"><div class="ic txt">FILE</div><div class="t"><div class="nm">Untitled file</div><div class="k">Tap to open</div></div></div>
+          <div class="card"><div class="ic txt">TXT</div><div class="t"><div class="nm">runner-crash…-final.txt</div><div class="k">Text file</div></div></div>
+          <div class="card"><div class="ic txt">FILE</div><div class="t"><div class="nm">Untitled file</div><div class="k">File</div></div></div>
         </div>
         <div class="lane" style="flex-direction:row;flex-wrap:wrap;justify-content:flex-end">
           <span class="chip"><span class="x txt">TXT</span><span class="nm">runner-crash-repro…-final.txt</span></span>
@@ -186,7 +186,7 @@ code{font-family:'JetBrains Mono',monospace;font-size:.9em;background:#e6e6ec;pa
       </div>
     </div>
     <div class="cap" style="margin-top:18px">
-      <b>Same on every client.</b> iPhone, Mac, web and Android draw the same shape. The kind label comes from the MIME type first and the extension second, and an unknown kind just says <i>File</i>.
+      <b>Same on every client.</b> iPhone, Mac, web and Android draw the same shape. The kind label comes from the extension first (a <code>.log</code> arrives as <code>text/plain</code>, and "Log file" says more) and the MIME type second, and an unknown kind just says <i>File</i>. One table, <code>src/shared/src/file-kind.fixture.json</code>, holds every client to it.
       A file sent with no name reads <i>Untitled file</i>, not the bare word "file".
       In dark mode the card or chip uses the secondary system background with the same hairline.
     </div>
