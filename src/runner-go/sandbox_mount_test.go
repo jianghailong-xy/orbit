@@ -1,0 +1,470 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"orbit/mountfs"
+)
+
+func TestMountRetry(t *testing.T) {
+	for _, status := range []int{403, 404, 409, 408, 429, 500, 503, 599} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			var clock testClock
+			var attempts []time.Duration
+			start := clock.Now()
+			refusal := &sandboxDialError{status: status}
+			err := retryMount(t.Context(), clock.Now, func(_ context.Context, delay time.Duration) error {
+				clock.Sleep(delay)
+				return nil
+			}, func(d time.Duration) time.Duration { return d }, func(ctx context.Context) error {
+				attempts = append(attempts, clock.Now().Sub(start))
+				if _, ok := ctx.Deadline(); !ok {
+					t.Fatal("unbounded upgrade/handshake")
+				}
+				return refusal
+			})
+			if status == 403 || status == 404 || status == 409 {
+				if !errors.Is(err, refusal) || !slices.Equal(attempts, []time.Duration{0}) {
+					t.Fatalf("terminal status: %v, attempts %v", err, attempts)
+				}
+				return
+			}
+			var timeout *mountEnd
+			if !errors.As(err, &timeout) || timeout.reason != "timeout" || clock.Now().Sub(start) != 60*time.Second {
+				t.Fatalf("reattach limit: %v, elapsed %v", err, clock.Now().Sub(start))
+			}
+			want := []time.Duration{0, 100 * time.Millisecond, 300 * time.Millisecond, 700 * time.Millisecond, 1500 * time.Millisecond}
+			if len(attempts) < len(want) || !slices.Equal(attempts[:len(want)], want) {
+				t.Fatal(attempts)
+			}
+			for i := len(want); i < len(attempts); i++ {
+				if attempts[i]-attempts[i-1] != time.Second || attempts[i] >= 60*time.Second {
+					t.Fatal(attempts)
+				}
+			}
+		})
+	}
+}
+
+func TestMountModeGate(t *testing.T) {
+	modes := map[string]bool{"": true, "auto": true, "acceptEdits": true, "bypassPermissions": true, "plan": false, "default": false, "dontAsk": false, "future": false}
+	for orbitMode, a := range modes {
+		for engineMode, b := range modes {
+			job := ClaimedSession{liveMode: new(sessionLiveMode)}
+			report := map[string]any{"type": "system", "subtype": "status", "permissionMode": engineMode}
+			claudeNoteEngineMode(&job, report)
+			job.notePermissionMode(orbitMode)
+			for range 2 {
+				if got := job.liveMode.mountRefusal() == ""; got != (a && b) {
+					t.Fatalf("Orbit %q engine %q admitted %v", orbitMode, engineMode, got)
+				}
+				claudeNoteEngineMode(&job, report)
+			}
+		}
+	}
+	if new(sessionLiveMode).mountRefusal() == "" || (*sessionLiveMode)(nil).mountRefusal() == "" {
+		t.Fatal("missing permission source admitted a write")
+	}
+}
+
+// mountTestPeer is the daemon end of the real WebSocket transport. Its tree is
+// acknowledged before the relay announces mounted, just as ctl does.
+type mountTestPeer struct {
+	conn    *websocket.Conn
+	id      string
+	open    mountfs.OpenBody
+	replies chan *mountfs.Message
+}
+
+func (p *mountTestPeer) send(m *mountfs.Message) error {
+	wire, err := mountfs.EncodeMessage(m)
+	if err != nil {
+		return err
+	}
+	for _, f := range mountfs.SplitMessage(wire) {
+		if err := p.conn.Write(context.Background(), websocket.MessageBinary, append([]byte{sandboxKindMount}, f...)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (p *mountTestPeer) read() (*mountfs.Message, error) {
+	var fragments [][]byte
+	for {
+		_, f, err := p.conn.Read(context.Background())
+		if err != nil {
+			return nil, err
+		}
+		if len(f) > 0 && f[0] == sandboxKindControl {
+			continue
+		}
+		if len(f) < 2 || f[0] != sandboxKindMount {
+			return nil, errors.New("expected kind 4 fragment")
+		}
+		fragments = append(fragments, f[1:])
+		if f[1] == 0 {
+			wire, err := mountfs.JoinFragments(fragments)
+			if err != nil {
+				return nil, err
+			}
+			return mountfs.DecodeMessage(wire)
+		}
+	}
+}
+func (p *mountTestPeer) reply(t *testing.T, req *mountfs.Message) *mountfs.ReplyBody {
+	t.Helper()
+	if err := p.send(req); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-p.replies:
+		if m.ID != req.ID || m.Op != req.Op {
+			t.Fatalf("wrong reply %+v", m)
+		}
+		return m.Body.(*mountfs.ReplyBody)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for reply")
+	}
+	return nil
+}
+
+type mountTestRelay struct {
+	*fakeRelay
+	accepted       chan *mountTestPeer
+	mu             sync.Mutex
+	last           *mountTestPeer
+	attachRefusals []int
+}
+
+func newMountTestRelay(t *testing.T) *mountTestRelay {
+	f := &mountTestRelay{accepted: make(chan *mountTestPeer, 16)}
+	f.fakeRelay = newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) { f.handleMount(t, w, r) })
+	f.row("", "")
+	return f
+}
+
+const testSandbox = "sbx-mount"
+
+func (f *mountTestRelay) row(id, state string) {
+	var view any
+	if id != "" {
+		view = map[string]string{"mountId": id, "state": state}
+	}
+	body, _ := json.Marshal([]map[string]any{{"id": testSandbox, "state": "RUNNING", "mount": view}})
+	f.fakeRelay.mu.Lock()
+	f.list = string(body)
+	f.fakeRelay.mu.Unlock()
+}
+func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	op, id := q.Get("op"), q.Get("id")
+	f.mu.Lock()
+	prev := f.last
+	if op == "mount-attach" && len(f.attachRefusals) > 0 {
+		status := f.attachRefusals[0]
+		f.attachRefusals = f.attachRefusals[1:]
+		f.mu.Unlock()
+		relayRefuse(w, status, "TEST", "temporary refusal")
+		return
+	}
+	f.mu.Unlock()
+	conn := relayAccept(t, w, r)
+	if conn == nil {
+		return
+	}
+	defer conn.CloseNow()
+	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8)}
+	switch op {
+	case "unmount":
+		if id != "" && prev != nil && id != prev.id {
+			t.Errorf("unmounted %s while holding %s", id, prev.id)
+		}
+		f.row("", "")
+		relayControl(conn, map[string]any{"type": "unmounted", "id": id})
+		return
+	case "run":
+		relayControl(conn, map[string]any{"type": "started", "id": "cmd", "offset": 0})
+		relayControl(conn, map[string]any{"type": "exit", "code": 0})
+		return
+	case "mount", "mount-attach":
+	default:
+		t.Errorf("unexpected op %s", op)
+		return
+	}
+	m, err := p.read()
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if op == "mount" {
+		open, ok := m.Body.(*mountfs.OpenBody)
+		if !ok {
+			t.Errorf("first message %d", m.Type)
+			return
+		}
+		p.open = *open
+		now := open.T1 + int64(5*time.Second)
+		err = p.send(&mountfs.Message{Type: mountfs.MsgTypeReady, Body: &mountfs.ReadyBody{T2: now, T3: now}})
+		if err == nil {
+			err = p.send(&mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpTree, ID: 1, Floor: 1, Body: &mountfs.RequestBody{}})
+		}
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for {
+			m, err = p.read()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if m.Type == mountfs.MsgTypeReply && m.Op == mountfs.OpTree && m.Flags == 0 {
+				if m.Body.(*mountfs.ReplyBody).Errno != 0 {
+					t.Error("initial tree refused")
+					return
+				}
+				break
+			}
+		}
+	} else {
+		hello, ok := m.Body.(*mountfs.HelloBody)
+		if !ok || prev == nil || id != prev.id || id != hex.EncodeToString(hello.MountID[:]) || m.ID < 2 {
+			t.Error("invalid reattach HELLO")
+			return
+		}
+		p.open = prev.open
+		var nonce [32]byte
+		rand.Read(nonce[:])
+		proof := mountfs.MACDaemonProof(p.open.K[:], hello.MountID[:], m.ID, hello.Nr[:], nonce[:])
+		err = p.send(&mountfs.Message{Type: mountfs.MsgTypeProve, ID: m.ID, Floor: 2, Body: &mountfs.ProveBody{Nd: nonce, Macd: proof, NextID: 3}})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		accept, err := p.read()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if b, ok := accept.Body.(*mountfs.AcceptBody); !ok || b.Macr != mountfs.MACRunnerProof(p.open.K[:], hello.MountID[:], m.ID, hello.Nr[:], nonce[:]) {
+			t.Error("runner did not prove its identity")
+			return
+		}
+	}
+	f.row(id, "RUNNING")
+	f.mu.Lock()
+	f.last = p
+	f.mu.Unlock()
+	relayControl(conn, map[string]any{"type": "mounted"})
+	f.accepted <- p
+	for {
+		m, err := p.read()
+		if err != nil {
+			return
+		}
+		switch m.Type {
+		case mountfs.MsgTypeBarrier:
+			if err := p.send(m); err != nil {
+				return
+			}
+		case mountfs.MsgTypeReply:
+			p.replies <- m
+		case mountfs.MsgTypeEnd:
+			return
+		}
+	}
+}
+func (f *mountTestRelay) next(t *testing.T) *mountTestPeer {
+	t.Helper()
+	select {
+	case p := <-f.accepted:
+		return p
+	case <-time.After(6 * time.Second):
+		t.Fatal("no mount or reattach")
+	}
+	return nil
+}
+func (f *mountTestRelay) service(t *testing.T, wt *Worktree, scratch string) (*bgJobService, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	mode := &sessionLiveMode{orbitMode: "auto", orbitKnown: true}
+	s := &bgJobService{sessionID: wt.Session, job: &ClaimedSession{SessionID: wt.Session, WT: wt, SandboxEnabled: true, liveMode: mode},
+		liveMode: mode, mode: mode.current, mountCtx: ctx, scratchDir: scratch, sessionEnded: make(chan struct{}),
+		t: NewTransport(f.srv.URL, "runner-secret"), token: "test-token"}
+	stop := sync.OnceFunc(func() { cancel(); s.stopSessionMounts() })
+	t.Cleanup(stop)
+	return s, stop
+}
+
+func TestMountRelayReattach(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f := newMountTestRelay(t)
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sReattach")
+	s, _ := f.service(t, wt, t.TempDir())
+	m, _ := s.mountSlot(testSandbox)
+	r, live, err := m.acquire(mountOptions{Mode: mountRW}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := f.next(t)
+	if len(r.Notes) == 0 || p.open.LocalKey != mountfs.LocalKey("runner-1", wt.Path) {
+		t.Fatal("missing clock note or wrong worktree key", r)
+	}
+	req := &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpWrite, ID: 2, Floor: 2, Body: &mountfs.RequestBody{Path: mountfs.Path{"work.txt"}, Append: true, Data: []byte("one\n")}}
+	first := p.reply(t, req)
+	if first.Errno != 0 {
+		t.Fatal(first.Errno)
+	}
+	f.mu.Lock()
+	f.attachRefusals = []int{429, 408, 503}
+	f.mu.Unlock()
+	_ = p.conn.Close(websocket.StatusServiceRestart, "deploy")
+	p = f.next(t)
+	if second := p.reply(t, req); second.Errno != 0 || second.GenAfter != first.GenAfter {
+		t.Fatal(second)
+	}
+	_ = p.conn.Close(websocket.StatusInternalError, "lost relay")
+	p = f.next(t)
+	if second := p.reply(t, req); second.Errno != 0 || second.GenAfter != first.GenAfter {
+		t.Fatal(second)
+	}
+	b, err := os.ReadFile(filepath.Join(wt.Path, "work.txt"))
+	if err != nil || strings.Count(string(b), "one\n") != 1 {
+		t.Fatalf("%q %v", b, err)
+	}
+	if !live.server.Barrier(t.Context()) {
+		t.Fatal("barrier not acknowledged")
+	}
+	m.release(live)
+	if f.call(f.count()-1).query.Get("op") != "unmount" {
+		t.Fatal("last per-call holder did not unmount")
+	}
+}
+
+func TestMountAutomaticCommit(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	wt := sessionWorktree(t, "sMountHook")
+	hooks := t.TempDir()
+	marker := filepath.Join(hooks, "ran")
+	if err := os.WriteFile(filepath.Join(hooks, "post-commit"), []byte("#!/bin/sh\necho ran >> \"$ORBIT_TEST_HOOK_MARK\"\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ORBIT_TEST_HOOK_MARK", marker)
+	mustGit(t, wt.Path, "config", "core.hooksPath", hooks)
+	if err := commitForFinalize(wt, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("unmarked hook did not run", err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	done, err := beginWorktreeMount(wt.Session, wt.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(v string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(wt.Path, "work.txt"), []byte(v), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("after write")
+	if err := commitForFinalize(wt, true); err != nil {
+		t.Fatal(err)
+	}
+	_, mark := worktreeMountMark(wt.Session, wt.Path)
+	if _, err := os.Stat(mark); err != nil {
+		t.Fatal("active mark lost", err)
+	}
+	done()
+	mountCommitStates.Delete(mark) // a new process has only the durable mark
+	write("after restart")
+	if sha, err := saveReleasedWork(wt.Session, wt); err != nil || sha == "" {
+		t.Fatal(sha, err)
+	}
+	for _, file := range []string{mark, marker} {
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(file, err)
+		}
+	}
+	write("after protected commit")
+	if err := commitForFinalize(wt, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("hook was not restored", err)
+	}
+}
+
+func TestMountDescriptionsAndInputs(t *testing.T) {
+	plan, err := os.ReadFile(filepath.Join("..", "..", "docs", "sandbox-worktree-mount-plan.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paragraph := func(start string) string {
+		_, rest, ok := strings.Cut(string(plan), start)
+		if !ok {
+			t.Fatal(start)
+		}
+		lines := strings.Split(rest, "\n")
+		for i, line := range lines[1:] {
+			if !strings.HasPrefix(line, "> ") || strings.HasPrefix(line, "> -") {
+				lines = lines[:i+1]
+				break
+			}
+		}
+		for i, line := range lines {
+			lines[i] = strings.TrimPrefix(line, "> ")
+		}
+		return strings.Join(strings.Fields(strings.ReplaceAll(strings.Join(lines, " "), "\x60", "")), " ")
+	}
+	exposes := paragraph("> - **What this exposes.** ")
+	advice := "Use the mount to read code, " + paragraph("> Use the mount to read code,")
+	if exposes != mountDisclosure || advice != mountAdvice {
+		t.Fatalf("public copy and the design differ\n%q\n%q", exposes, advice)
+	}
+	for _, name := range []string{"sandbox_create", "sandbox_wake", "bg_run", "sandbox_mount"} {
+		op := operationCatalog().ByTool[name]
+		if op == nil {
+			t.Fatal(name)
+		}
+		desc := op.MCP.Description
+		if name != "sandbox_mount" {
+			prop := op.MCP.InputSchema["properties"].(map[string]any)["mount"].(map[string]any)
+			desc = getString(prop, "description")
+		}
+		if !strings.Contains(desc, exposes+" "+advice) {
+			t.Fatal(name, "description")
+		}
+	}
+	var out bytes.Buffer
+	if err := cmdSandboxCLI([]string{"mount", "--help"}, nil, &out, io.Discard); err != nil || !strings.Contains(out.String(), exposes+" "+advice) {
+		t.Fatal("CLI mount help", err)
+	}
+	for _, opts := range []map[string]any{{"mount": "yes"}, {"readOnly": "true"}, {"exclude": []string{"!a"}}, {"local": []string{"../elsewhere"}}, {"local": make([]string, 17)}} {
+		if _, err := mountArgs(opts); err == nil {
+			t.Fatalf("accepted %+v", opts)
+		}
+	}
+}

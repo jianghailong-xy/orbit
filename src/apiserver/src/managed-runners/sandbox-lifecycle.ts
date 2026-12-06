@@ -30,6 +30,7 @@ import {
   sandboxUnpackPodName,
 } from './managed-sandbox-pods';
 import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
+import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
 import {
   parseImageReference,
@@ -208,6 +209,11 @@ export interface SupervisorStatus {
   /** Commands running now, and clients attached to any command (T5): what S12's idle reads. */
   commandsRunning: number;
   attached: number;
+  /**
+   * Its worktree mounts (docs/sandbox-worktree-mount-plan.md §6.6.2). Neither count above includes one: a mount,
+   * attached or not, does not keep a sandbox from idling.
+   */
+  mounts: SupervisorMount[];
   /** The sandbox volume's used and total bytes (statfs), when the supervisor reported them. */
   disk?: { usedBytes: number; totalBytes: number };
 }
@@ -1388,7 +1394,7 @@ export class SandboxLifecycle {
     try {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return `ctl status exited ${exitCode}`;
-      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
       if (typeof status.state !== 'string') return 'ctl status named no state';
       const breaches = Array.isArray(status.breaches)
         ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
@@ -1399,6 +1405,7 @@ export class SandboxLifecycle {
         breaches,
         commandsRunning: typeof status.commandsRunning === 'number' ? status.commandsRunning : 0,
         attached: commands.reduce((n, c) => n + (typeof c.attached === 'number' ? c.attached : 0), 0),
+        mounts: supervisorMounts(status),
         ...(typeof status.disk?.usedBytes === 'number' && typeof status.disk.totalBytes === 'number'
           ? { disk: { usedBytes: status.disk.usedBytes, totalBytes: status.disk.totalBytes } }
           : {}),

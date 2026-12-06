@@ -32,7 +32,7 @@ import (
 // of the canonical catalogue and is emitted with `orbit capabilities --json`, so a client can tell
 // which catalogue answered it.
 
-const operationCatalogVersion = "1.12.0"
+const operationCatalogVersion = "1.13.0"
 
 // sessionStateFieldsNote is how an agent reads the session-state fields session_list and session_get
 // return beside `status` (Agent Contract 1.12.0). They are additive: `status` and its values are unchanged.
@@ -364,7 +364,9 @@ var catalogPlanRunsWrites = map[string]string{
 // Orbit's Plan gate leaves them to it, so the refusal the caller reads is that gate's, which says what to do
 // instead.
 var catalogPlanOwnGates = map[string]string{
-	"bg_run": "the background-job gate (background_gate.go) decides in every mode: Plan refuses the job, with what to do instead",
+	"sandbox_mount":   "the runner enforces a read-only worktree while the session is in Plan",
+	"sandbox_unmount": "ending the mount revokes access to the worktree",
+	"bg_run":          "the background-job gate (background_gate.go) decides in every mode: Plan refuses the job, with what to do instead",
 }
 
 // catalogPlanPreviewArgs names, per MCP tool, the argument that makes a call of it a preview, which writes nothing
@@ -3978,6 +3980,7 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 					"type":        "object",
 					"description": "Extra environment variables, layered over the agent's own. Not taken with sandbox.",
 				},
+				"mount": mountModeProperty(),
 				"sandbox": map[string]interface{}{
 					"type": "string",
 					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
@@ -5663,8 +5666,10 @@ var catalogMetadata = map[string]operationMeta{
 		Object:          objectSandbox,
 		Intent:          "List the account's sandboxes, running and stopped.",
 		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for.",
-		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure and mount when present.",
 	},
+	"sandbox_mount":   {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
+	"sandbox_unmount": {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
 	"sandbox_extend": {
 		Object:          objectSandbox,
 		Intent:          "Add minutes to a running sandbox's time to live, up to 8 hours per run.",
