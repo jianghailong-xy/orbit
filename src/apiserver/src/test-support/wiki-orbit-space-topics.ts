@@ -1,11 +1,11 @@
 /**
  * The topics and categories Orbit's own wiki space holds: what the articles' old seeding wrote into a space with no
- * topic, before space isolation (D2a, D3a) removed it and migration 2208 gave each row its category's title. No product
+ * topic, before space isolation (D2a, D3a) removed it and migration 2226 gave each row its category's title. No product
  * code writes these any more; the specs build "a space that has topics" from them, the shape Orbit's space has in
  * production, to hold that such a space keeps every row, category and path pattern (contract `articles.derivation`).
  */
 
-/** The six categories the seeded rows are filed under, with the titles migration 2208 gave them, in the old order. */
+/** The six categories the seeded rows are filed under, with the titles migration 2226 gave them, in the old order. */
 export const ORBIT_SPACE_CATEGORIES = [
   { key: 'platform', title: 'Platform core' },
   { key: 'runner', title: 'Runner & engines' },

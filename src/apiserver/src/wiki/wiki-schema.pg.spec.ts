@@ -15,7 +15,7 @@
  * an op; and the keyword-search index answers the function it is built on and nothing spelled
  * otherwise. Every assertion is on behaviour — a row written and refused or kept — except the four
  * that are about the catalog itself: the table list, the foreign-key list, the plan, and the columns and
- * the dropped CHECK of migration 2208 (a topic's category is its space's own, with its title).
+ * the dropped CHECK of migration 2226 (a topic's category is its space's own, with its title).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-schema.pg.spec.ts
  *

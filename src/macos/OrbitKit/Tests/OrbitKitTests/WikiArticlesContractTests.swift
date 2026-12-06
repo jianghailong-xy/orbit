@@ -46,7 +46,7 @@ final class WikiArticlesContractTests: XCTestCase {
     }
 
     /// The contract names no closed set of categories and no default topics: a space's categories are its own
-    /// (`articles.categories`, migration 2208), so the client draws whatever keys and titles the server sends.
+    /// (`articles.categories`, migration 2226), so the client draws whatever keys and titles the server sends.
     func testTheContractNamesNoClosedSetOfCategories() throws {
         let articles = try articles()
         let categories = try XCTUnwrap(articles["categories"] as? String, "articles.categories is the rule, not a list")
