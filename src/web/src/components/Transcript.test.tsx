@@ -1843,6 +1843,53 @@ describe('Orbit write tool cards', () => {
     expect(html).not.toContain('分片 0');
   });
 
+  // Antigravity streams call_mcp_tool parameters as a display subset where nested objects inside
+  // `tasks` can arrive as null; the transcript must still render instead of crashing the page.
+  it('renders a batch whose task entries arrived as null without crashing', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Transcript
+          events={[
+            toolEvent('mcp__orbit__task_create_batch', {
+              tasks: [null, null, null],
+            }),
+            {
+              seq: 2,
+              type: 'tool_result',
+              payload: {
+                toolUseId: 't1',
+                content: 'Created 3 tasks',
+              },
+            },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(html).toContain('Create tasks');
+    expect(html).toContain('>3<');
+    expect(html).not.toContain('tool-batch');
+  });
+
+  it('renders valid task entries when a batch mixes null and task objects', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Transcript
+          events={[
+            toolEvent('mcp__orbit__task_create_batch', {
+              tasks: [null, { title: 'A1: Spike', ref: 'a1' }, { title: 'A2: Spec', ref: 'a2', dependsOnRefs: ['a1'] }],
+            }),
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(html).toContain('Create tasks');
+    expect(html).toContain('a chain of 2');
+    expect(html).toContain('A1: Spike');
+    expect(html).toContain('A2: Spec');
+  });
+
   it('names a restructure by its reason rather than its JSON', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>

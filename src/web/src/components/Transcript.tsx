@@ -97,7 +97,7 @@ import { FREE_TRIAL_NOT_SENT_YET } from '../lib/freeModelTrial';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
-import { buildBatchGraph, describeShape, type BatchTaskInput } from '../lib/batchGraph';
+import { buildBatchGraph, describeShape, validBatchTasks, type BatchTaskInput } from '../lib/batchGraph';
 import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
@@ -5339,8 +5339,8 @@ const BATCH_AUTO_OPEN_MAX = 12;
 /** The batch tool's own input, when it named tasks to draw. */
 function batchTasks(node: ToolNode): BatchTaskInput[] | null {
   if (node.name !== 'mcp__orbit__task_create_batch') return null;
-  const tasks = node.input?.tasks;
-  return Array.isArray(tasks) && tasks.length > 0 ? tasks : null;
+  const tasks = validBatchTasks(node.input?.tasks);
+  return tasks.length > 0 ? tasks : null;
 }
 
 /**
@@ -6239,14 +6239,15 @@ function describeTool(
       };
     }
     case 'mcp__orbit__task_create_batch': {
-      const tasks: BatchTaskInput[] = Array.isArray(i.tasks) ? i.tasks : [];
+      const rawTasks = Array.isArray(i.tasks) ? i.tasks : [];
+      const tasks = validBatchTasks(rawTasks);
       const graph = buildBatchGraph(tasks);
       const shape = describeShape(graph);
       return {
         label: 'Create tasks',
         icon: <ApartmentOutlined />,
         tone: 'agent',
-        meta: `${tasks.length}`,
+        meta: `${rawTasks.length}`,
         summary: shape || undefined,
         body: tasks.length ? (
           <div className="tool-batch">
@@ -6257,7 +6258,7 @@ function describeTool(
               {tasks.map((t, n) => (
                 <li key={n} className="dag-op">
                   <span className="dag-op-verb">+</span>
-                  <span className="dag-op-text">{t.title}</span>
+                  <span className="dag-op-text">{typeof t.title === 'string' ? t.title : ''}</span>
                 </li>
               ))}
             </ul>
