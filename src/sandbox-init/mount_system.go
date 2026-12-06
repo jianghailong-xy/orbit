@@ -175,12 +175,10 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 	cmd.Env = []string{"ORBIT_MOUNT_MEMORY_LIMIT=" + strconv.FormatInt(limit, 10)}
 	cmd.ExtraFiles = []*os.File{child, record, notify}
 	cmd.SysProcAttr = &unix.SysProcAttr{Setsid: true}
-	if err = cmd.Start(); err != nil {
+	kill, err := startMountDaemon(cmd, ready, notify, 30*time.Second)
+	if err != nil {
 		return nil, err
 	}
-	exited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(exited) }()
-	kill := func() { _ = cmd.Process.Kill(); <-exited }
 	mounted := false
 	defer func() {
 		if err != nil {
@@ -190,15 +188,6 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 			}
 		}
 	}()
-	// Every Go runtime reads /proc/self/mountinfo as it starts, and under gVisor that read waits on any FUSE
-	// request outstanding on the worktree root. Mount only once the daemon runs: a local bind's lookup of the
-	// root would otherwise wait on a daemon that cannot start, and every new process in the sandbox with it.
-	_ = ready.SetReadDeadline(time.Now().Add(30 * time.Second))
-	var running [1]byte
-	if _, err = io.ReadFull(ready, running[:]); err != nil {
-		return nil, fmt.Errorf("the worktree daemon did not start: %w", err)
-	}
-	_ = ready.SetReadDeadline(time.Time{})
 	r := mountRecord{mountStatus: mountStatus{ID: id, Mode: mountMode(o.Mode), Since: time.Now().UTC()}, PID: cmd.Process.Pid}
 	if err = r.write(record); err != nil {
 		return nil, err
@@ -266,6 +255,28 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 		dir.Close()
 	}
 	return &ctlMountStream{Conn: conn, loaded: loaded, bound: bound, finish: finish}, nil
+}
+
+// startMountDaemon starts cmd, which is given notify, and waits up to wait for the daemon's first byte on ready.
+// On an error after the start, the daemon has been killed and reaped.
+func startMountDaemon(cmd *exec.Cmd, ready, notify *os.File, wait time.Duration) (kill func(), err error) {
+	if err = cmd.Start(); err != nil {
+		return nil, err
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	kill = func() { _ = cmd.Process.Kill(); <-exited }
+	// Every Go runtime reads /proc/self/mountinfo as it starts, and under gVisor that read waits on any FUSE
+	// request outstanding on the worktree root. Mount only once the daemon runs: a local bind's lookup of the
+	// root would otherwise wait on a daemon that cannot start, and every new process in the sandbox with it.
+	_ = ready.SetReadDeadline(time.Now().Add(wait))
+	var running [1]byte
+	if _, err = io.ReadFull(ready, running[:]); err != nil {
+		kill()
+		return nil, fmt.Errorf("the worktree daemon did not start: %w", err)
+	}
+	_ = ready.SetReadDeadline(time.Time{})
+	return kill, nil
 }
 
 func (systemMountCtl) unmount(id string) error {
