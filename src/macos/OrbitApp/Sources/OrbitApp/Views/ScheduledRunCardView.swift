@@ -136,8 +136,7 @@ struct ScheduledRunCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             row(ScheduledRunCardCopy.reported) {
-                keysText
-                    .fixedSize(horizontal: false, vertical: true)
+                keysValue
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let note = card.note, !note.isEmpty {
@@ -166,37 +165,58 @@ struct ScheduledRunCardView: View {
         }
     }
 
-    /// The keys already reported as one wrapping Text: each key a mono segment on a chip-coloured
-    /// highlight — so the row wraps between keys and can never force the card wider than the screen,
-    /// the way loose chip views measured at their ideal widths could. The newest three while folded,
-    /// each with its first-reported date once open, then "+N more".
-    private var keysText: Text {
+    /// The keys already reported: while folded, one wrapping Text of highlighted mono segments — it
+    /// wraps between keys and can never force the card wider than the screen, the way loose chip
+    /// views measured at their ideal widths could. Once open, one row per key with its
+    /// first-reported date beside it: a pair the narrowest phone cannot split, which an inline
+    /// "key date" always could (the web keeps them in one chip). Then "+N more".
+    @ViewBuilder
+    private var keysValue: some View {
         let keys = ScheduledRunCardCopy.keys(card, open: open)
-        guard !(keys.shown.isEmpty && card.reportedMore == 0) else {
-            return Text(ScheduledRunCardCopy.nothingReported).foregroundStyle(.secondary)
-        }
-        var text = Text("")
-        for (index, key) in keys.shown.enumerated() {
-            if index > 0 { text = text + Text("  ") }
-            var chip = AttributedString(key.key)
-            if open {
-                // One unbreakable segment, as the web keeps key and date in one chip: no space
-                // anywhere in it, or a full line breaks the pair — or the date itself — apart.
-                let when = "\u{00A0}" + (key.firstReported.map { ScheduledRunCardCopy.day($0) }
-                                         ?? ScheduledRunCardCopy.baseline)
-                    .replacingOccurrences(of: " ", with: "\u{00A0}")
-                chip += AttributedString(when)
-                if let range = chip.range(of: when) {
-                    chip[range].swiftUI.foregroundColor = .secondary
+        if keys.shown.isEmpty && card.reportedMore == 0 {
+            Text(ScheduledRunCardCopy.nothingReported)
+                .foregroundStyle(.secondary)
+        } else if open {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(keys.shown, id: \.key) { key in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(key.key)
+                            .font(.orbitMeta.monospaced())
+                            .lineLimit(1)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                        Text(key.firstReported.map { ScheduledRunCardCopy.day($0) }
+                                ?? ScheduledRunCardCopy.baseline)
+                            .font(.orbitMeta)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if keys.hidden > 0 {
+                    Text(ScheduledRunCardCopy.more(keys.hidden))
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
                 }
             }
+        } else {
+            foldedKeysText(keys.shown, hidden: keys.hidden)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The folded keys as one wrapping Text of highlighted mono segments, then "+N more".
+    private func foldedKeysText(_ shown: [ScheduledRunCard.ReportedKey], hidden: Int) -> Text {
+        var text = Text("")
+        for (index, key) in shown.enumerated() {
+            if index > 0 { text = text + Text("  ") }
+            var chip = AttributedString(key.key)
             chip.swiftUI.font = .orbitMeta.monospaced()
             chip.swiftUI.backgroundColor = Color.primary.opacity(0.08)
             text = text + Text(chip)
         }
-        if keys.hidden > 0 {
+        if hidden > 0 {
             text = text + Text("  ")
-                + Text(ScheduledRunCardCopy.more(keys.hidden))
+                + Text(ScheduledRunCardCopy.more(hidden))
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
         }
