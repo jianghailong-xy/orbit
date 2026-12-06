@@ -9,6 +9,7 @@ import { projectStartedTurnId } from '../projects/project-started';
 import { BACKGROUND_WAKE_TURN_PREFIX } from '../runner-api/background-job-wake';
 import { ownerSendBackClientTurnId } from '../tasks/task-owner-confirmation';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
+import { acceptanceFailureTurnId, runFailureTurnId } from '../tasks/task-failure-to-creator';
 import { taskRunResumeTurnId } from '../tasks/task-run-identity';
 import { manualRetryTurnKey } from './auto-retry.service';
 import { isOrbitAuthoredTurn, isOrbitAuthoredTurnOf } from './orbit-authored-turn';
@@ -34,6 +35,8 @@ test('every turn the control plane files on its own account is recognised', () =
     ['a project start', projectStartedTurnId(ID, { by: 'CONFIRMATION', confirmationId: ID, criteriaCount: 1, at: new Date() })],
     ["a task run's brief", taskRunResumeTurnId('press-1', SESSION)],
     ['an acceptance round', `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${ID}:0`],
+    ['a standalone task acceptance failure', acceptanceFailureTurnId(ID)],
+    ['a standalone task run failure', runFailureTurnId(SESSION)],
     ["a coordinator's wake delivery", coordinatorDeliveryTurnId('wake-key-1')],
     ["a criteria decision's reply", criteriaDecisionReplyTurnId(ID)],
   ];
