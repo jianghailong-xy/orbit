@@ -217,6 +217,9 @@ class Handler(BaseHTTPRequestHandler):
         session = {'id':SESSION,'title':'Long conversation','workspaceId':WORKSPACE,'status':'RUNNING','runState':'RUNNING','lifecycleState':'OPEN',
                    'branch':'orbit/a06-reading','baseSha':'a'*40,'isolationStatus':'isolated','worktreeDirty':True,
                    'changedFiles':[{'path':'reader.kt','additions':12,'deletions':3}], 'taskId':TASK, 'capabilities':{'canComplete':True}}
+        if state.mode == 'SCHEDULED_RUN':
+            session.update({'title': 'EU-TTP scheduled run', 'status': 'AWAITING_INPUT', 'runState': 'AWAITING_INPUT'})
+            if path.endswith('/background'): return self.reply([])
         if state.mode == 'A06C':
             if state.merge == 'pending' and time.monotonic() - state.merge_at > 1.0: state.merge = 'merged'
             session.update({'status': 'AWAITING_INPUT', 'runState': 'AWAITING_INPUT', 'isolationStatus': 'worktree', 'branch': 'orbit/a06c-reader-85cfd1', 'worktreeDirty': False,

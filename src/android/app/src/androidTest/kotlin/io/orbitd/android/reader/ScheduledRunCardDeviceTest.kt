@@ -1,8 +1,8 @@
 package io.orbitd.android.reader
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Bundle
-import android.content.res.Configuration
 import android.os.Process
 import android.os.SystemClock
 import androidx.compose.ui.test.*
@@ -39,9 +39,8 @@ class ScheduledRunCardDeviceTest {
         File(evidence, "identity.txt").writeText("sha=${BuildConfig.SOURCE_SHA}\ndirty=${BuildConfig.SOURCE_DIRTY}\nsdk=${android.os.Build.VERSION.SDK_INT}\n")
         try {
             login()
-            control("{\"reset\":true,\"mode\":\"SCHEDULED_RUN\"}")
-            awaitText("Long conversation")
-            compose.onNodeWithText("Long conversation").performClick()
+            awaitText("EU-TTP scheduled run")
+            compose.onNodeWithText("EU-TTP scheduled run").performClick()
             awaitText("I'll work out the target business day first")
             val theme = if (compose.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
@@ -78,7 +77,7 @@ class ScheduledRunCardDeviceTest {
     private fun login() {
         compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
         assertTrue(app.session.state.value is AuthState.SignedOut)
-        control("{\"reset\":true}")
+        control("{\"reset\":true,\"mode\":\"SCHEDULED_RUN\"}")
         compose.chooseServer(server)
         compose.onNodeWithText("Email").performTextReplacement("a06@example.test")
         compose.onNodeWithText("Password").performTextReplacement("a06-fixture-password")
