@@ -164,6 +164,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'GET /sandboxes',
   'GET /sandboxes/:id/history',
   'GET /sandboxes/account',
+  'GET /sandboxes/account/page',
   'GET /sandboxes/usage',
   'GET /runners/:id/abandoned-checkouts',
   'GET /runners/:id/abandoned-checkouts/:sessionId',

@@ -15,6 +15,7 @@ import {
   type SubagentRunUpdateRequest,
   type SubagentSize,
   type RunFailure,
+  uuidToBase62,
 } from '@orbit/shared';
 import {
   ArrayMaxSize,
@@ -470,6 +471,8 @@ export function modelLabels(
  */
 export function subagentRunView(
   row: {
+    /** The run's UUID, exposed as its base62 `runId` for matching against transcript receipts. */
+    id?: string;
     toolUseId: string;
     type: string;
     background: boolean;
@@ -499,6 +502,7 @@ export function subagentRunView(
   // A shadow row runs on the parent's engine, whatever it picked; a moved run on its last attempt's.
   const engine = decision.applied === false ? null : attemptsOf(row.attempts).at(-1)?.engine ?? decision.engine ?? null;
   return {
+    ...(row.id ? { runId: uuidToBase62(row.id) } : {}),
     toolUseId: row.toolUseId,
     type: row.type,
     background: row.background,

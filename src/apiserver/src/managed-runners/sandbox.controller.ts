@@ -28,6 +28,7 @@ import {
   SandboxExtendDto,
   SandboxSeedEndDto,
   SandboxWakeDto,
+  type AccountSandboxPage,
   type AccountSandboxView,
   type SandboxCaller,
   type SandboxEventView,
@@ -144,6 +145,7 @@ export class RunnerSandboxController {
  * Settings → Sandboxes reads three more (docs/sandbox-design.md §9):
  *
  *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
+ *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours
  *   GET /sandboxes/usage         the account's core-hours per month and per sandbox
  *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
@@ -172,6 +174,17 @@ export class OwnerSandboxController {
   @Get('account')
   accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
     return this.control.accountList(this.caller(user));
+  }
+
+  @Get('account/page')
+  accountPage(
+    @CurrentUser() user: AuthUser,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+    @Query('scope') scope?: string,
+    @Query('month') month?: string,
+  ): Promise<AccountSandboxPage> {
+    return this.control.accountPage(this.caller(user), { cursor, limit, scope, month });
   }
 
   @Get('usage')

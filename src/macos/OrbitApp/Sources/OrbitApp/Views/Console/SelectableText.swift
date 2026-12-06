@@ -148,7 +148,7 @@ struct SelectableText: UIViewRepresentable {
     func updateUIView(_ tv: UITextView, context: Context) {
         // Before the no-op guard: the store arrives from the environment and the coordinator outlives
         // any single render, so it must be refreshed even when the text itself hasn't changed.
-        context.coordinator.attachments = attachments
+        context.coordinator.attachments = attachments ?? app?.consoleRegistry?.attachments
         context.coordinator.app = app
         context.coordinator.opensOverConsole = context.environment.opensPagesOverConsole
         context.coordinator.opensOverPage = context.environment.opensTasksOverPage

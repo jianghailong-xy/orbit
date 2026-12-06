@@ -349,6 +349,34 @@ final class TailPinningTests: XCTestCase {
         XCTAssertFalse(follows(measured, from: atQuestion))
     }
 
+    func testLargeContentGrowthAtTheTailIsFollowed() {
+        // Late `.beforeWindow` receipts inserted at index 0 (or self-sizing rows / cards expanding
+        // past the 80pt slack) grow contentHeight under a pinned reader whose offset did not move.
+        let atTail = TailScrollSample(offset: 1200, contentHeight: 1800, bottomGap: 0, topInset: 104, bottomInset: 248)
+        let withHeadReceipts = TailScrollSample(offset: 1200, contentHeight: 5300, bottomGap: 3500, topInset: 104,
+                                                bottomInset: 248)
+
+        XCTAssertTrue(pinned(withHeadReceipts, from: atTail, evidence: .reported))
+        XCTAssertTrue(follows(withHeadReceipts, from: atTail))
+
+        // Simultaneous content growth and floating-band inset lift are followed together.
+        let grownAndLifted = TailScrollSample(offset: 1200, contentHeight: 2300, bottomGap: 550, topInset: 104,
+                                              bottomInset: 298)
+        XCTAssertTrue(follows(grownAndLifted, from: atTail))
+
+        // Not if the reader was not pinned, was moving, or had already jumped far off the tail.
+        XCTAssertFalse(follows(withHeadReceipts, from: atTail, pinned: false))
+        XCTAssertFalse(follows(withHeadReceipts, from: atTail, moving: true))
+        let scrolledUpAndGrew = TailScrollSample(offset: 800, contentHeight: 5300, bottomGap: 3900, topInset: 104,
+                                                 bottomInset: 248)
+        XCTAssertFalse(follows(scrolledUpAndGrew, from: atTail))
+        let farUpBefore = TailScrollSample(offset: 300, contentHeight: 1800, bottomGap: 900, topInset: 104,
+                                           bottomInset: 248)
+        let farUpGrew = TailScrollSample(offset: 300, contentHeight: 3800, bottomGap: 2900, topInset: 104,
+                                         bottomInset: 248)
+        XCTAssertFalse(follows(farUpGrew, from: farUpBefore))
+    }
+
     // MARK: - The floor rising under a composer band that floats over the list (iOS 26)
 
     /// The keyboard arriving, as measured on the iOS 26 simulator: the list snapped from a 427.6pt

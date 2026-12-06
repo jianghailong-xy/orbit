@@ -188,6 +188,12 @@ public enum TailPinning {
     /// floating over its bottom, the content kept its place against the frame (offset 1090.3 to
     /// 644), and the tail sat 436 below the composer; the composer then grew a line at a time
     /// (insets 458, 480, 502) under an offset nothing moved again.
+    /// The other larger gap followed is content growing under a pinned reader who was already at the
+    /// tail — late `.beforeWindow` receipts inserted at the head, a tall recap or image/link card
+    /// landing, or self-sizing rows measuring past their estimates on first open. Nobody scrolled
+    /// (`abs(carried) <= slop`) and the previous reading was at the tail (`previous.bottomGap <=
+    /// nearBottom`), so a jump that kept its pin (whose previous reading is already far off the
+    /// tail) still stays put.
     public static func followsGeometry(pinned: Bool,
                                        from previous: TailScrollSample,
                                        to current: TailScrollSample,
@@ -195,12 +201,18 @@ public enum TailPinning {
         guard pinned, !moving, current.bottomGap > subpixel else { return false }
         let lifted = current.bottomInset - previous.bottomInset
         if lifted > subpixel, current.bottomGap <= lifted + nearBottom { return true }
-        guard current.bottomGap <= nearBottom else { return false }
-        let resized = current.contentHeight != previous.contentHeight
         let pushed = current.topInset - previous.topInset
-        guard resized || pushed != 0 else { return false }
         // The offset's movement that the push does not explain: zero when the geometry alone moved.
         let carried = current.offset - previous.offset + pushed
+        let grew = current.contentHeight - previous.contentHeight
+        if grew > subpixel, previous.bottomGap <= nearBottom,
+           current.bottomGap <= grew + max(lifted, 0) + nearBottom,
+           abs(carried) <= slop {
+            return true
+        }
+        guard current.bottomGap <= nearBottom else { return false }
+        let resized = current.contentHeight != previous.contentHeight
+        guard resized || pushed != 0 else { return false }
         return abs(carried) <= slop || current.bottomGap <= pushed + slop
     }
 

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router-dom';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { encodeId, routeId } from '../lib/idCodec';
 import { machineDraftPath } from '../lib/machineSetup';
 import { useFollowFirstSessionProvider, useManagedRunner } from '../lib/managedRunner';
@@ -112,16 +112,32 @@ export function WorkspaceConsole() {
   const sessionNotFound = !!selectedSessionId && !viewRunner && sessionQ.isError;
   // A session that is not yours may be one someone invited you to reply in: the same address then draws the guest
   // view, in this pane (board docs/mocks/share-links/11-guest-one-link, D8/D9). Asked only once the owner's read has
-  // failed, so your own sessions cost nothing more; until the guest door answers, the pane waits.
+  // answered 404 (not on a 502/503 outage, and not when the owner's read already succeeded earlier), so your own
+  // sessions and transient server outages never hit the guest door or unmount WorkspaceView.
+  const ownerNotFound =
+    !!selectedSessionId &&
+    !sessionQ.data &&
+    sessionQ.isError &&
+    sessionQ.error instanceof ApiError &&
+    sessionQ.error.status === 404;
+  // Latch the guest-door check per session id while we stay on it: if WorkspaceView mounts after a guest 404, its
+  // own `sessionQuery` observer refetches `sessionQ`, which briefly clears `sessionQ.isError`. Toggling `enabled`
+  // off and back on would re-fetch an errored `guestQ` (putting it back to pending) and unmount/remount
+  // WorkspaceView in a tight loop.
+  const guestAskedFor = useRef<string | null>(null);
+  if (!selectedSessionId || sessionQ.isSuccess) guestAskedFor.current = null;
+  else if (ownerNotFound) guestAskedFor.current = selectedSessionId;
   const guestQ = useQuery({
     ...guestSessionQuery(selectedSessionId ?? ''),
-    enabled: !!selectedSessionId && sessionQ.isError,
+    enabled: !!selectedSessionId && guestAskedFor.current === selectedSessionId,
   });
   // The guest view stays while the owner's read is asked again: a read that never answered goes back to
   // pending on every refetch (each time the conversation moves), and in that moment the pane would draw
   // your own workspace in its place.
   const asGuest = !!selectedSessionId && !sessionQ.isSuccess && guestQ.isSuccess;
-  const askingGuestDoor = !!selectedSessionId && sessionQ.isError && guestQ.isPending;
+  // Only hold the pane on a spinner while waiting for the guest door's first answer for this session.
+  const askingGuestDoor =
+    ownerNotFound && guestQ.isPending && guestQ.errorUpdateCount === 0 && guestQ.dataUpdatedAt === 0;
   // The owner's managed runner, handed to the console only when it is this console's runner: its
   // state stands above the composer. Nothing waits on it — the console draws as before while it
   // loads, and with the capability missing or off there is none.

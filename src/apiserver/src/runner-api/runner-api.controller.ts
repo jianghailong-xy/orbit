@@ -340,6 +340,11 @@ import { CoordinatorFactQueueService } from '../projects/coordinator-fact-queue.
 import { CoordinatorEvidenceQueueService } from '../projects/coordinator-evidence-queue.service';
 import { EvidenceReviewService } from '../tasks/evidence-review.service';
 import {
+  deliverAcceptanceFailureToCreator,
+  deliverDispatchRefusalToCreator,
+  deliverRunFailureToCreator,
+} from '../tasks/task-failure-to-creator';
+import {
   TASK_ACCEPTANCE_CLIENT_TURN_PREFIX,
   executableAcceptanceFailureReason,
 } from '../tasks/executable-acceptance-round';
@@ -1958,9 +1963,22 @@ export class RunnerApiController {
    * whether its account refused it at admission and, within the bound, dispatches the task again. Never awaited by the
    * runner's request, and never in its way: a failure is logged.
    */
-  private replaceRefusedRun(sessionId: string): void {
-    void this.tasks?.replaceRefusedRun(sessionId).catch((error) =>
-      this.logger.warn(`refused run ${sessionId} not replaced: ${(error as Error)?.message ?? error}`));
+  private replaceRefusedRun(sessionId: string, notifyTaskId?: string | null): void {
+    const replace = this.tasks?.replaceRefusedRun(sessionId);
+    if (!replace) return;
+    void replace
+      .catch((error) => {
+        this.logger.warn(`refused run ${sessionId} not replaced: ${(error as Error)?.message ?? error}`);
+        return null;
+      })
+      .then(async (answer) => {
+        if (answer?.ok || !notifyTaskId || !this.sessions) return;
+        await deliverRunFailureToCreator(this.prisma, this.sessions, notifyTaskId, sessionId)
+          .catch((error) => this.logger.warn(
+            `task failure of ${notifyTaskId} not handed to its creating session: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+      });
   }
 
   /** Insert a device session, regenerating the short code on the rare collision. */
@@ -8490,6 +8508,14 @@ export class RunnerApiController {
       }
       let acceptanceTaskChanged = false;
       let acceptanceTaskCompleted = false;
+      let acceptanceFailed = false;
+      let acceptanceUnavailable: {
+        turnId: string;
+        runSessionId: string;
+        command: string;
+        expectedExitCode: number;
+        reason: string;
+      } | null = null;
       let acceptanceFailureReason: string | null = null;
       let acceptanceFailure: TaskFailure | null = null;
       // The whole EXECUTABLE decision, restored on 2026-09-03 at the account owner's direction:
@@ -8548,6 +8574,7 @@ export class RunnerApiController {
           acceptanceTaskCompleted = derivedStatus === TaskStatus.DONE;
           if (derivedStatus === TaskStatus.FAILED) {
             failSession = true;
+            acceptanceFailed = true;
             // The one place the two numbers are written down, and it is the session's own run
             // outcome rather than a record about the task. Diagnosis is reading the session.
             acceptanceFailureReason =
@@ -8578,13 +8605,22 @@ export class RunnerApiController {
         acceptanceFailureReason = dto.status === RunStatus.FAILED
           ? (dto.result || 'acceptance command did not return a comparable result')
           : 'acceptance command result no longer matches the current declaration';
+        const unavailableCommand = completedTurn?.content ?? lockedAcceptanceTask?.acceptanceCommand ?? '(unknown command)';
+        const unavailableExpected = lockedAcceptanceTask?.acceptanceExpectedExitCode
+          ?? queuedAcceptanceExpectedExitCode
+          ?? 0;
+        acceptanceUnavailable = {
+          turnId: dto.turnId,
+          runSessionId: sessionId,
+          command: unavailableCommand,
+          expectedExitCode: unavailableExpected,
+          reason: acceptanceFailureReason,
+        };
         await postExecutableAcceptanceUnavailableComment(
           tx,
           current.taskId!,
-          completedTurn?.content ?? lockedAcceptanceTask?.acceptanceCommand ?? '(unknown command)',
-          lockedAcceptanceTask?.acceptanceExpectedExitCode
-            ?? queuedAcceptanceExpectedExitCode
-            ?? 0,
+          unavailableCommand,
+          unavailableExpected,
           acceptanceFailureReason,
         );
       }
@@ -9167,6 +9203,8 @@ export class RunnerApiController {
         taskId: current.taskId,
         taskOwnerId: current.ownerId,
         taskCompleted: acceptanceTaskCompleted,
+        acceptanceFailed,
+        acceptanceUnavailable,
         requestsClosed: [...stoppedRequestsClosed, ...requestsClosed],
         reviewToDeliver,
         reviewsAbandoned,
@@ -9222,9 +9260,6 @@ export class RunnerApiController {
         turnCompleted: !finalized.failSession,
         until: dto.failure?.until ?? null,
       });
-      // A task run its account refused at admission is replaced at once (§7.3), off the response path: the runner is
-      // blocked on this reply, and the replacement is a whole dispatch.
-      if (finalized.failSession === true) this.replaceRefusedRun(sessionId);
     }
     if (finalized.applied && !finalized.steer && this.coordinatorHandoffs) {
       void this.coordinatorHandoffs.afterTurn(sessionId, dto.turnId, dto.status).catch((error) => this.logger.warn(
@@ -9304,6 +9339,7 @@ export class RunnerApiController {
         this.logger.warn(`dependents of task ${finalized.taskId} not dispatched after its work settled: ${
           error instanceof Error ? error.message : error}`));
     }
+    let deferredToReplacement = false;
     if (
       finalized.applied
       && !finalized.steer
@@ -9319,9 +9355,46 @@ export class RunnerApiController {
       // The exception item that same transaction opened, handed to whoever is responsible for it
       // (contract §4.4 X-D4 1).
       await this.openItems?.deliverForTasks([finalized.taskId]);
+      // Outside a project there is no coordinator item: hand the failure to the session that created the task.
+      if (this.sessions) {
+        if ('acceptanceFailed' in finalized && finalized.acceptanceFailed) {
+          await deliverAcceptanceFailureToCreator(this.prisma, this.sessions, finalized.taskId)
+            .catch((error) => this.logger.warn(
+              `acceptance failure of task ${finalized.taskId} not handed to its creating session: `
+              + `${error instanceof Error ? error.message : error}`,
+            ));
+        } else if ('acceptanceUnavailable' in finalized && finalized.acceptanceUnavailable) {
+          await deliverAcceptanceFailureToCreator(this.prisma, this.sessions, finalized.taskId, {
+            unavailable: finalized.acceptanceUnavailable,
+          }).catch((error) => this.logger.warn(
+            `unavailable acceptance of task ${finalized.taskId} not handed to its creating session: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+        } else if (!finalized.retryAt && !('releaseOwed' in finalized && finalized.releaseOwed)) {
+          const delivered = await deliverRunFailureToCreator(
+            this.prisma, this.sessions, finalized.taskId, sessionId, { deferToReplacement: Boolean(this.tasks) },
+          ).catch((error) => {
+            this.logger.warn(
+              `task failure of ${finalized.taskId} not handed to its creating session: `
+              + `${error instanceof Error ? error.message : error}`,
+            );
+            return 'SKIPPED' as const;
+          });
+          deferredToReplacement = delivered === 'DEFERRED';
+        }
+      }
       // §12.5 W7: a failed landing this session held, handed back by the finish its failed turn wrote (TURN_FAILED);
       // a MAIN line's item names no task, so the task's delivery above does not find it.
       await this.openItems?.offerLandingFixesTo(sessionId);
+    }
+    // A task run its account refused at admission is replaced at once (§7.3), off the response path: the runner is
+    // blocked on this reply, and the replacement is a whole dispatch. When creator delivery was deferred for a
+    // replacement candidate, notify the creator only if the replacement did not start.
+    if (finalized.applied && !finalized.steer && 'failSession' in finalized && finalized.failSession === true) {
+      this.replaceRefusedRun(
+        sessionId,
+        deferredToReplacement && 'taskId' in finalized ? finalized.taskId : null,
+      );
     }
     // TURN_END events are flushed before /turn-complete, so their control summary can still see
     // RUNNING. Publish the committed row for every applied non-steer completion; task-bound
@@ -10081,7 +10154,7 @@ export class RunnerApiController {
         e.payload = withConfirmationReviewRequest(e.payload, cards?.confirmationReviewRequest ?? null);
         e.payload = withConfirmationReturn(e.payload, cards?.confirmationReturn ?? null);
         e.payload = withConfirmationAnswers(e.payload, cards?.confirmationAnswers ?? null);
-        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'sessionOpening'] as const) {
+        for (const field of ['runNotice', 'evidenceReview', 'evidenceSendBack', 'sessionOpening', 'scheduledRun'] as const) {
           e.payload = withTurnCard(e.payload, field, cards?.[field] ?? null);
         }
         e.payload = withSessionMessage(e.payload, cards?.sessionMessage ?? null);
@@ -11316,8 +11389,24 @@ export class RunnerApiController {
     const releasedFailed = 'releasedFailed' in outcome && outcome.releasedFailed === true;
     await this.accountHealth?.afterRunEnd(sessionId, { failed: releasedFailed, until: dto.failure?.until ?? null });
     // A task run its account refused at admission is replaced at once (§7.3), off the response path: here once the
-    // release has freed the task, which a failed turn's report may not have yet.
-    if (releasedFailed) this.replaceRefusedRun(sessionId);
+    // release has freed the task, which a failed turn's report may not have yet. Outside a project, hand a genuine
+    // run failure to the creating session (independent of whether the task was IN_PROGRESS / reclaimed), deferring
+    // only while a replacement dispatch is attempted.
+    let deferredToReplacement = false;
+    const finalizeDispatchRefused = 'dispatchRefused' in outcome && outcome.dispatchRefused === true;
+    if (releasedFailed && !outcome.retryAt && !finalizeDispatchRefused && outcome.taskId && this.sessions) {
+      const delivered = await deliverRunFailureToCreator(
+        this.prisma, this.sessions, outcome.taskId, sessionId, { deferToReplacement: Boolean(this.tasks) },
+      ).catch((error) => {
+        this.logger.warn(
+          `task failure of ${outcome.taskId} not handed to its creating session: `
+          + `${error instanceof Error ? error.message : error}`,
+        );
+        return 'SKIPPED' as const;
+      });
+      deferredToReplacement = delivered === 'DEFERRED';
+    }
+    if (releasedFailed) this.replaceRefusedRun(sessionId, deferredToReplacement ? outcome.taskId : null);
     // The one-shot wakeups this finalize dropped with its FAILED session, no retry armed: their owner is
     // told, once, now that the drop has committed (contract §4).
     signalDrainedWakeups(this.push, this.logger, outcome.droppedWakeups ?? []);
@@ -11360,7 +11449,15 @@ export class RunnerApiController {
     // because nothing else about a start that never became a run would tell anybody.
     if ('dispatchRefused' in outcome && outcome.dispatchRefused && outcome.taskId) {
       if (!outcome.taskReclaimed) this.realtime.publishTaskChanged(sessionId, outcome.taskId);
-      await this.tasks?.deliverDispatchRefusalAfterCommit(outcome.taskId);
+      if (this.tasks) {
+        await this.tasks.deliverDispatchRefusalAfterCommit(outcome.taskId);
+      } else if (this.sessions) {
+        await deliverDispatchRefusalToCreator(this.prisma, this.sessions, outcome.taskId)
+          .catch((error) => this.logger.warn(
+            `dispatch-refusal creator delivery for ${outcome.taskId} failed: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+      }
     }
     // §12.5 W6: a failed landing handed to this work session while it was on its way to its DONE's end
     // is delivered now that the end is over — the landing-fix turn revives it. Nothing for any other.

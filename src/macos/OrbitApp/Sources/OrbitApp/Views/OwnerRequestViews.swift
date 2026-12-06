@@ -83,6 +83,8 @@ struct OwnerRequestCard: View {
     /// Closes the review sheet this card may be drawn in, so the composer it arms is in view.
     @Environment(\.dismissApprovalReview) private var dismissReview
     @Environment(\.openURL) private var openURL
+    @Environment(\.opensPagesOverConsole) private var overConsole
+    @Environment(\.opensTasksOverPage) private var opensTasksOverPage
 
     init(model: OwnerRequestsModel, request: OwnerRequest, onChat: ((OwnerRequest) -> Void)? = nil) {
         self.model = model
@@ -182,11 +184,21 @@ struct OwnerRequestCard: View {
                         Text(OwnerRequests.holdingUp).foregroundStyle(.secondary)
                         HStack(spacing: 6) {
                             ForEach(request.blocksTaskIds, id: \.self) { id in
-                                Link(destination: DeepLink.url(for: .task(id))) {
+                                // Borderless/plain button rather than SwiftUI `Link`: inside the
+                                // transcript `List`, default-styled `Link`s bind to the whole row, so
+                                // tapping a step's `Open` fired every blocked-task link alongside it.
+                                Button {
+                                    dismissReview()
+                                    appModel.openFromConversation(.task(PublicID.toPublic(id)),
+                                                                  overConsole: overConsole,
+                                                                  overPage: opensTasksOverPage)
+                                } label: {
                                     Text(model.taskTitle(id))
                                         .padding(.horizontal, 8).padding(.vertical, 2)
                                         .background(Color.accentColor.opacity(0.10), in: Capsule())
                                 }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
                             }
                         }
                     }
@@ -708,6 +720,7 @@ struct OwnerRequestKindTag: View {
 struct OwnerRequestSteps: View {
     let steps: [OwnerRequestStep]
     @State private var copied: Int?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -722,7 +735,8 @@ struct OwnerRequestSteps: View {
                         if let link = step.link {
                             valueRow(link) {
                                 if let url = OwnerRequests.openableLink(link) {
-                                    Link("Open", destination: url).font(.orbitLabel.weight(.semibold))
+                                    Button("Open") { openURL(url) }
+                                        .buttonStyle(.borderless).font(.orbitLabel.weight(.semibold))
                                 }
                             }
                         }

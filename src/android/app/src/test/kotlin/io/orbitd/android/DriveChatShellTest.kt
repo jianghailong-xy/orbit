@@ -406,13 +406,14 @@ class DriveChatShellTest {
     @Test fun openingAMarkedRowClearsItsMark() {
         DriveChatFake.withAChat()
         openDrive()
-        await { exists("drive-mark:New") }
+        await { exists("drive-mark:New") && exists("drive-mark:Renamed") }
         compose.onNodeWithTag("drive-entry:Orbit UI migration").performClick()
         await { exists("drive-entry:sign-in-v3.png") }
         compose.onNodeWithContentDescription("Back").performClick()
         await { exists("drive-entry:Datasets") }
+        // Row marks are shown once per folder visit (76bae6561b): leaving the folder commits every mark shown there so neither reappears on return.
         compose.onAllNodesWithTag("drive-mark:New", useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithTag("drive-mark:Renamed", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithTag("drive-mark:Renamed", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun trashAndStorageHaveNoChat() {

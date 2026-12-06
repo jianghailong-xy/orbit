@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -16,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -89,11 +91,15 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     val trashing by app.trashing.ids.collectAsState()
     val recaps = LocalSessionRecaps.current
     val list = rememberLazyListState()
+    val swipeState = rememberRowSwipeState(list)
     val coroutines = rememberCoroutineScope()
+    val currentRefresh by rememberUpdatedState(refresh)
+    val sessionActions = remember(api) { SessionActions(api, app) { currentRefresh() } }
     val folder = data.folders.firstOrNull { ObjectId.same(it.id, route.id) }
     val isFolder = route.destination == Destination.FOLDER
     val onScheduledRuns = isFolder && route.id == ScheduledRunsFolder.ID
     val folderId = if (isFolder && !onScheduledRuns) route.id else null
+    LaunchedEffect(view, workspace, folderId, query) { swipeState.openId = null }
     val folderTitle = if (onScheduledRuns) ScheduledRunsFolderCopy.TITLE else folder?.name.takeIf { isFolder }
     val workspaceName = data.workspaces.firstOrNull { ObjectId.same(it.id, workspace) }?.name ?: "Workspace"
     val runnerOffline = data.runners.firstOrNull { ObjectId.same(it.id, data.workspaces.firstOrNull { w -> ObjectId.same(w.id, workspace) }?.runnerId) }?.online == false
@@ -221,6 +227,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                         } finally { pulling = false }
                     }
                 }, modifier = Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalRowSwipeState provides swipeState) {
                     LazyColumn(Modifier.fillMaxSize().testTag("directory-list"), state = list,
                         contentPadding = PaddingValues(bottom = if (isFolder) 24.dp else SEARCH_FIELD_ROOM)) {
                         if (data.ready && isFolder && folderTitle == null) {
@@ -236,7 +243,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                 // A project is one row on the folder's page, so it counts once.
                                 FolderRow(f, children, children.distinctBy { content.held[it.id]?.let { p -> "project:$p" } ?: it.id }.size, runnerOffline, watching,
                                     onOpen = { open(OrbitRoute(Destination.FOLDER, f.id, workspace, origin = Origin.LIST, sessionView = view.query)) },
-                                    onOptions = { action = DirectoryDialog.EditFolder(f) })
+                                    onOptions = { action = DirectoryDialog.FolderMenu(f) })
                                 RowDivider()
                             }
                             content.groups.forEachIndexed { index, group ->
@@ -254,18 +261,17 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                         else -> ListHeading(group.title)
                                     }
                                 }
-                                if (!(pinned && pinnedCollapsed) && !(needsYou && needsYouCollapsed)) items(group.sessions, key = { it.id }) { session ->
+                                if (!(pinned && pinnedCollapsed) && !(needsYou && needsYouCollapsed)) itemsIndexed(group.sessions, key = { _, it -> it.id }) { rowIndex, session ->
                                     val project = content.projects[session.id]
                                     // A project's row opens its coordinator's conversation (owner 2026-11-11, docs/mocks/project-sessions-column
                                     // board 5), whose bar opens the project's sessions; a project with no coordinator opens them as a page. A row
                                     // whose line says a member waits on you opens that member, onto its waiting card (owner 2026-11-14).
                                     if (project != null) SwipeableProjectRow(project, view, true, onAction = { act ->
-                                        val actions = SessionActions(api, app) { refresh() }
                                         when (act) {
-                                            ProjectRowAction.PAUSE -> actions.pauseProject(project)
-                                            ProjectRowAction.RESUME -> actions.resumeProject(project)
-                                            ProjectRowAction.COMPLETE -> actions.completeProject(project.projectId, project.title)
-                                            ProjectRowAction.PIN, ProjectRowAction.UNPIN -> project.coordinator?.let { actions.pin(it.id, it.pinnedAt == null) }
+                                            ProjectRowAction.PAUSE -> sessionActions.pauseProject(project)
+                                            ProjectRowAction.RESUME -> sessionActions.resumeProject(project)
+                                            ProjectRowAction.COMPLETE -> sessionActions.completeProject(project.projectId, project.title)
+                                            ProjectRowAction.PIN, ProjectRowAction.UNPIN -> project.coordinator?.let { sessionActions.pin(it.id, it.pinnedAt == null) }
                                             ProjectRowAction.MOVE -> project.coordinator?.let { action = DirectoryDialog.Move(it) }
                                         }
                                     }) { SessionProjectRowView(project, {
@@ -276,11 +282,26 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                     }) {
                                         projectMenu = project
                                     } }
-                                    else SessionRow(session, machine, { open(OrbitRoute(Destination.SESSION, session.id, workspace, folderId)) },
-                                        deleted = view == SessionView.TRASH, watching = watching[watchKey(session.id)], mark = content.marks[session.id]) {
-                                        action = DirectoryDialog.SessionMenu(session, view, content.marks[session.id])
+                                    else SwipeableSessionRow(
+                                        session = session,
+                                        view = view,
+                                        hasProjectMark = content.marks[session.id] != null,
+                                        onComplete = { sessionActions.complete(session.id, session.title) },
+                                        onRestore = { sessionActions.restore(session.id, session.title) },
+                                        onPin = { sessionActions.pin(session.id, session.pinnedAt == null) },
+                                        onShare = { action = DirectoryDialog.Share(session) },
+                                        onMove = { action = DirectoryDialog.Move(session) },
+                                        onDelete = { sessionActions.trash(session.id, session.title) },
+                                        onPurge = { action = DirectoryDialog.Purge(session) },
+                                    ) {
+                                        SessionRow(session, machine, { open(OrbitRoute(Destination.SESSION, session.id, workspace, folderId)) },
+                                            deleted = view == SessionView.TRASH, watching = watching[watchKey(session.id)], mark = content.marks[session.id]) {
+                                            action = DirectoryDialog.SessionMenu(session, view, content.marks[session.id])
+                                        }
                                     }
-                                    RowDivider()
+                                    val nextId = group.sessions.getOrNull(rowIndex + 1)?.id
+                                    val hideDivider = swipeState.openId == session.id || (nextId != null && swipeState.openId == nextId)
+                                    RowDivider(Modifier.alpha(if (hideDivider) 0f else 1f))
                                 }
                             }
                             // iOS's overlay on an empty list: Loading…, or that there is nothing. A read that failed says so.
@@ -304,6 +325,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
@@ -332,7 +354,8 @@ private val SEARCH_FIELD_ROOM = 84.dp
 
 /** The hairline between a list's rows, from the rows' leading edge. */
 @Composable
-internal fun RowDivider() = HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+internal fun RowDivider(modifier: Modifier = Modifier) =
+    HorizontalDivider(modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
 @Composable
 fun SearchScreen(api: DirectoryApi, open: (OrbitRoute) -> Unit) {

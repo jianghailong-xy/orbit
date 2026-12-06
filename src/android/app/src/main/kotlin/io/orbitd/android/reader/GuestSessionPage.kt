@@ -94,8 +94,26 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
         }
         !view.loaded -> Box(Modifier.fillMaxSize().padding(16.dp).testTag("guest-loading")) { LoadingMessage(GuestCopy.LOADING) }
         // A turn's images are read through the guest door: the owner's `attachments/:id` answers a guest 404.
-        else -> CompositionLocalProvider(LocalReaderResources provides remember(handle, id) { ReaderResources(app.session, handle, guestSessionId = id) }) {
-            GuestConversationView(model)
+        else -> {
+            val guestImages by rememberUpdatedState(remember(view.events, id, view.thinkingDrafts, view.textDrafts) {
+                sessionImages(view.events, sessionId = id, extraMarkdown = view.thinkingDrafts.values + view.textDrafts.values)
+            })
+            val guestMeta by rememberUpdatedState(remember(view.events) {
+                view.events.flatMap { event ->
+                    (event.fields["attachments"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                        .filterIsInstance<kotlinx.serialization.json.JsonObject>()
+                }.associateBy { io.orbitd.android.navigation.ObjectId.canonical(it.string("id").orEmpty()) }
+            })
+            CompositionLocalProvider(LocalReaderResources provides remember(handle, id) {
+                ReaderResources(app.session, handle, guestSessionId = id, metadata = { source ->
+                    guestMeta[io.orbitd.android.navigation.ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
+                        (it.string("name") ?: it.string("fileName") ?: "Attachment") to
+                            (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
+                    }
+                }, images = { guestImages })
+            }) {
+                GuestConversationView(model)
+            }
         }
     }
 }

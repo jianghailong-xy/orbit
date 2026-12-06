@@ -24,6 +24,7 @@ import type {
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
+  AccountSandboxPage,
   AccountSandboxView,
   BackgroundJobStopResponse,
   SandboxEventView,
@@ -535,6 +536,22 @@ export const deleteSandbox = (id: string): Promise<SandboxView> =>
 
 /** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
 export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
+
+/** One page of the account's sandboxes (or `?scope=active` / `?month=YYYY-MM`), with total count and per-row core-hours (§9). */
+export const listAccountSandboxesPage = (params?: {
+  cursor?: string | null;
+  limit?: number;
+  scope?: 'all' | 'active';
+  month?: string;
+}): Promise<AccountSandboxPage> => {
+  const query = new URLSearchParams();
+  if (params?.cursor) query.set('cursor', params.cursor);
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  if (params?.scope) query.set('scope', params.scope);
+  if (params?.month) query.set('month', params.month);
+  const qs = query.toString();
+  return api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+};
 
 /** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
 export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>

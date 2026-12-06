@@ -42,6 +42,7 @@ class ComposerModelTest {
         /** GET /providers, and how many reads of the runners fail before one answers. */
         var providers = "[]"
         var failRunners = 0
+        var interruptAnswers: MutableList<ApiResponse> = mutableListOf()
         var runners = """[{"id":"r","modelCatalog":{"codex":[{"value":"live-model","label":"Live","reasoningLevels":["low","high"]}]},"engines":[{"engine":"codex","installed":true,"auth":"yes","accounts":[{"id":"default","auth":"yes"},{"id":"expired","auth":"no"}]}]}]"""
         fun auth() = AuthSession(HttpTransport { request ->
             val call = request.api; calls += call
@@ -73,6 +74,10 @@ class ComposerModelTest {
                     if (failPosts-- > 0) throw NetworkException() // Accepted, then response lost.
                     turnHeld?.let { held -> try { held.await() } catch (ended: CancellationException) { turnsEnded++; throw ended } }
                     turnAnswer?.invoke(id) ?: """{"turnId":"turn-$id","kind":"message","status":"PENDING"}"""
+                }
+                call.path.last() == "interrupt" && call.method == HttpMethod.POST -> {
+                    if (interruptAnswers.isNotEmpty()) return@HttpTransport interruptAnswers.removeAt(0)
+                    "{}"
                 }
                 call.path == listOf("runners") -> if (failRunners-- > 0) throw NetworkException() else runners
                 call.path == listOf("providers") -> providers
@@ -1036,5 +1041,29 @@ class ComposerModelTest {
         draft.consumeCreated(); runCurrent()
         assertNull(draft.state.value.draft.createdSessionId)
         assertNull(draft.state.value.notice)
+    }
+
+    /** A Stop that hits `SESSION_NEXT_TURN_STARTING` (409) retries after `retryAfterSeconds` instead of surfacing
+     * "the next turn is already starting" above the composer (web `lib/stopAnswer.ts`). */
+    @Test fun stopRetriesWhenNextTurnIsAlreadyStartingWithoutShowingError() = runTest {
+        val rig = Rig(this); val model = rig.start()
+        val starting = ApiResponse(409, """{"statusCode":409,"code":"SESSION_NEXT_TURN_STARTING","message":"the next turn is already starting","retryAfterSeconds":2}""".toByteArray())
+        rig.interruptAnswers.addAll(listOf(starting, starting, ApiResponse(200, "{}".toByteArray())))
+
+        model.stop(); runCurrent()
+        assertTrue("stop stays busy while waiting to retry", model.state.value.busy)
+        assertNull("must not expose 'the next turn is already starting'", model.state.value.error)
+
+        advanceTimeBy(2_000); runCurrent()
+        assertTrue(model.state.value.busy)
+        assertNull(model.state.value.error)
+
+        advanceTimeBy(2_000); runCurrent()
+        assertFalse(model.state.value.busy)
+        assertNull(model.state.value.error)
+        assertEquals("Stop requested.", model.state.value.notice)
+        val interrupts = rig.calls.filter { it.method == HttpMethod.POST && it.path == listOf("sessions", "s", "interrupt") }
+        assertEquals(3, interrupts.size)
+        assertTrue(interrupts.all { it.body?.decodeToString() == """{"stopBackgroundWork":true}""" })
     }
 }

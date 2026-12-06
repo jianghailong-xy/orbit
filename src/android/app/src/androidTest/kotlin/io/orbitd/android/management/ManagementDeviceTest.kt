@@ -887,7 +887,7 @@ class ManagementDeviceTest {
                 await("Share…")
                 capture("talkback-session-list-row-menu")
                 report.appendLine("its long click -> its menu opened")
-                compose.onNode(hasText("Close") and hasClickAction() and hasAnyAncestor(isDialog())).performSemanticsAction(SemanticsActions.OnClick)
+                back()
                 compose.waitUntil(5_000) { compose.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
                 // Between pages: semantics actions and the back key. On each page: TalkBack's gestures only.
                 compose.onAllNodesWithContentDescription("Open navigation").onFirst().performSemanticsAction(SemanticsActions.OnClick)

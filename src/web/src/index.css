@@ -27770,6 +27770,67 @@ div.landing-jobs-open {
   white-space: normal;
 }
 
+/* A scheduled run's opening turn (components/ScheduledRunCard.tsx): the task start card's shape, with
+   what carries over from earlier runs in a raised table under the title. */
+.src-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 14px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.src-facts dt {
+  color: var(--text-2);
+}
+.src-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+.src-key {
+  display: inline-flex;
+  gap: 6px;
+  margin: 0 4px 3px 0;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--fill-inset);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.src-key-when {
+  color: var(--text-3);
+  font-family: inherit;
+}
+.src-key-more {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.src-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.src-note.is-folded {
+  position: relative;
+  max-height: 4.5em;
+  overflow: hidden;
+}
+.src-note.is-folded::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.5em;
+  background: linear-gradient(transparent, var(--bg-raised));
+}
+.src-prompt {
+  margin-top: 2px;
+}
+
 /* Another Orbit session's message (components/SessionMessageCard.tsx): on the side every turn this
    conversation is handed sits, but a raised card rather than the owner's own tinted bubble — the
    words are another agent's, and the head says whose. */

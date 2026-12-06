@@ -124,8 +124,8 @@ class SessionListPageShellTest {
         compose.onAllNodesWithContentDescription("Options for Plain notes").assertCountEquals(0)
         compose.onNode(plain).performScrollTo().performTouchInput { longClick() }
         await { exists(hasText("Complete") and hasAnyAncestor(isDialog())) }
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
-        compose.waitForIdle()
+        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        await { !exists(isDialog()) }
         compose.onNode(plain).performClick()
         await { exists(hasContentDescription("Back")) && exists(hasContentDescription("Session actions")) }
     }
@@ -145,10 +145,10 @@ class SessionListPageShellTest {
         compose.onNode(plain).openRowMenu()
         await { exists(hasText("Complete") and hasAnyAncestor(isDialog())) }
         compose.onNode(hasText("Complete") and hasAnyAncestor(isDialog())).assertIsEnabled()
-        compose.onNode(hasText("Rename") and hasAnyAncestor(isDialog())).assertIsEnabled()
+        compose.onNode(hasText("Rename…") and hasAnyAncestor(isDialog())).assertIsEnabled()
         compose.onAllNodesWithText("Refresh the directory before making changes.").assertCountEquals(0)
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
-        compose.waitForIdle()
+        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        await { !exists(isDialog()) }
         compose.onNodeWithContentDescription("Start a new session with Alpha").assertIsEnabled().performClick()
         await { NavShell.calls.any { it == "GET workspaces/${NavShell.ALPHA}" } && exists(hasTestTag("composer-input"), unmerged = true) }
         assertFalse("the directory's read is still out", app().realtime.state.value.directoryFresh)

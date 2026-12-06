@@ -36,7 +36,6 @@ class WatchWakeQueueShellTest : ComposerShellTest() {
     }
 
     private fun withdrawals() = ComposerShell.calls.count { it == "DELETE sessions/${ComposerShell.SESSION}/turns/$turnId" }
-    private fun inDialog(text: String) = hasText(text) and hasClickAction() and hasAnyAncestor(isDialog())
 
     @Test fun theSameWakeIsTheTailsDashedLineUntilTheRunnerTakesItThenTheAcceptedHead() {
         before(); listing("queued")
@@ -60,36 +59,22 @@ class WatchWakeQueueShellTest : ComposerShellTest() {
         assertFalse("solid", has(hasTestTag("watch-wake:queued"), unmerged = true))
         assertFalse("nothing withdraws it", has(hasTestTag("watch-wake:withdraw"), unmerged = true))
         assertFalse(shows(WatchWakeQueue.status))
-        compose.onNodeWithTag("composer-plus").performClick()
-        await { shows("Queued messages (0)") }
+        assertFalse("nothing in the pending tray", has(hasTestTag("pending-tray")))
     }
 
-    @Test fun withdrawingAQueuedWakeAsksFirstFromTheComposersQueueAndFromTheLine() {
+    @Test fun withdrawingAQueuedWakeAsksFirstFromTheLine() {
         before(); listing("queued")
         signIn(); openSession()
         await { has(hasTestTag("watch-wake:withdraw")) }
-        // The composer's queue counts it, and its Withdraw asks the line's question.
-        compose.onNodeWithTag("composer-plus").performClick()
-        await { shows("Queued messages (1)") }
-        compose.onNodeWithText("Queued messages (1)").performClick()
-        await { has(inDialog("Withdraw")) }
-        compose.onNode(inDialog("Withdraw")).performClick()
+        compose.onNodeWithTag("watch-wake:withdraw").performClick()
         await { shows(WatchWakeQueue.confirmTitle) }
         assertTrue(shows(WatchWakeQueue.consequence))
-        compose.onNode(inDialog(WatchWakeQueue.keep)).performClick()
+        compose.onNodeWithTag("watch-wake:keep").performClick()
         await { !shows(WatchWakeQueue.confirmTitle) }
         assertEquals("keeping it withdraws nothing", 0, withdrawals())
-        compose.onNode(inDialog("Withdraw")).performClick()
-        await { shows(WatchWakeQueue.confirmTitle) }
-        compose.onNode(inDialog(WatchWakeQueue.withdraw)).performClick()
-        await { withdrawals() == 1 }
-        compose.onNode(inDialog("Close")).performClick()
-
-        // The line's own: asks, then the same DELETE — once the composer is no longer busy with the first.
-        await { !has(isDialog()) && has(hasTestTag("watch-wake:withdraw")) }
         compose.onNodeWithTag("watch-wake:withdraw").performClick()
         await { shows(WatchWakeQueue.confirmTitle) }
         compose.onNodeWithTag("watch-wake:confirm-withdraw").performClick()
-        await { withdrawals() == 2 }
+        await { withdrawals() == 1 }
     }
 }

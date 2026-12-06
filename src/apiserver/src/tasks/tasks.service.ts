@@ -303,6 +303,10 @@ import {
   recordForkDispatchRefusal,
 } from './task-dispatch-refusal';
 import {
+  deliverDispatchRefusalToCreator,
+  deliverTaskMarkedFailedToCreator,
+} from './task-failure-to-creator';
+import {
   TASK_RUN_ACTION,
   TASK_RUN_LEASE_MS,
   readBatchPlan,
@@ -2754,9 +2758,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * on the task whatever this delivery comes to.
    */
   async deliverDispatchRefusalAfterCommit(taskId: string): Promise<void> {
-    if (!this.completionInputs) return;
-    await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
-      this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+    if (this.completionInputs) {
+      await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
+        this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+      );
+    }
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((e) =>
+      this.logger.warn(`dispatch-refusal creator delivery failed: ${e?.message ?? e}`),
     );
   }
 
@@ -11712,6 +11720,20 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // this door just filed is handed to whoever is responsible for it (contract §4.2, §4.4).
     await this.openItems?.resolveByFact([id]);
     await this.openItems?.deliverForTasks([id]);
+    if (
+      updated.status === TaskStatus.FAILED
+      && before.status !== TaskStatus.FAILED
+      && actingSessionId
+      && updated.projectId === null
+      && before.creatorSessionId
+      && before.creatorSessionId !== actingSessionId
+    ) {
+      await deliverTaskMarkedFailedToCreator(
+        this.prisma, this.sessions, id, actingSessionId, updated.updatedAt,
+      ).catch((error) => this.logger.warn(
+        `task failure of ${id} not handed to its creating session: ${(error as Error)?.message ?? error}`,
+      ));
+    }
     // §2.9 LS3 rule 2: a task written CANCELLED settles its open segment. FAILED, a reopen and
     // every retry are deliberately not settlement facts (they keep the segment open for the next
     // generation). Own transaction, after the write committed.
@@ -16423,6 +16445,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       this.prisma, taskId, { code: body.code, message: String(body.message ?? '') }, new Date(),
     ).catch((err) =>
       this.logger.warn(`fork refusal of task ${taskId} not recorded: ${err?.message ?? err}`));
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((err) =>
+      this.logger.warn(`fork refusal of task ${taskId} not handed to its creating session: ${err?.message ?? err}`));
   }
 
   /**

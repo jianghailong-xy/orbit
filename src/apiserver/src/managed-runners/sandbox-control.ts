@@ -23,6 +23,11 @@ import { inSandboxAccount } from './managed-sandbox-capacity';
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
+import {
+  fetchGroupedSandboxPage,
+  parseAccountSandboxPageQuery,
+  SANDBOX_HISTORY_GROUPS,
+} from './sandbox-account-page';
 import { queuedReceiptMessage } from './sandbox-queue';
 import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
@@ -173,6 +178,15 @@ export interface AccountSandboxView extends SandboxView {
   runsForSessionTitle: string | null;
   purgeReason: ManagedSandbox['purgeReason'];
   purgedAt: string | null;
+  /** Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`). */
+  coreHours?: number;
+}
+
+/** One page of an account's sandboxes (`GET /sandboxes/account/page`, §9). */
+export interface AccountSandboxPage {
+  items: AccountSandboxView[];
+  nextCursor: string | null;
+  total: number;
 }
 
 /** One line of a sandbox's history (§9). */
@@ -395,6 +409,93 @@ export class SandboxControl {
       purgeReason: row.purgeReason,
       purgedAt: row.purgedAt?.toISOString() ?? null,
     }));
+  }
+
+  /**
+   * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
+   * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the account's total count;
+   * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
+   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, stopped, failed, deleted; newest first
+   *   within each), with each row's total core-hours computed from its runs.
+   */
+  async accountPage(
+    caller: SandboxCaller,
+    query: { cursor?: string; limit?: string; scope?: string; month?: string },
+    now = new Date(),
+  ): Promise<AccountSandboxPage> {
+    const lifecycle = this.lifecycle();
+    const parsed = parseAccountSandboxPageQuery(query);
+    const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId };
+    const total = await this.prisma.managedSandbox.count({ where: baseWhere });
+
+    let rows: ManagedSandbox[];
+    let nextCursor: string | null = null;
+    if (parsed.month) {
+      rows = await this.prisma.managedSandbox.findMany({
+        where: {
+          ...baseWhere,
+          runs: {
+            some: {
+              startedAt: { lt: parsed.month.end },
+              OR: [{ endedAt: null }, { endedAt: { gt: parsed.month.start } }],
+            },
+          },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+    } else if (parsed.scope === 'active') {
+      rows = await this.prisma.managedSandbox.findMany({
+        where: { ...baseWhere, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      });
+    } else {
+      const page = await fetchGroupedSandboxPage(
+        ({ states, after, take }) =>
+          this.prisma.managedSandbox.findMany({
+            where: {
+              ...baseWhere,
+              state: { in: [...states] },
+              ...(after
+                ? {
+                    OR: [
+                      { createdAt: { lt: after.createdAt } },
+                      { createdAt: after.createdAt, id: { lt: after.id } },
+                    ],
+                  }
+                : {}),
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+          }),
+        parsed.cursor,
+        parsed.limit,
+      );
+      rows = page.rows;
+      nextCursor = page.nextCursor;
+    }
+
+    const [titles, views, runs] = await Promise.all([
+      this.sessionTitles(caller.accountId, rows.map((row) => row.runsForSessionId)),
+      Promise.all(rows.map((row) => this.view(row))),
+      rows.length === 0
+        ? Promise.resolve([])
+        : this.prisma.managedSandboxRun.findMany({
+            where: { sandboxId: { in: rows.map((row) => row.id) } },
+            select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
+          }),
+    ]);
+    const hoursById = new Map(sandboxUsage(runs, now).sandboxes.map((share) => [share.sandboxId, share.coreHours]));
+    return {
+      items: rows.map((row, index) => ({
+        ...views[index],
+        runsForSessionTitle: row.runsForSessionId === null ? null : titles.get(row.runsForSessionId) ?? null,
+        purgeReason: row.purgeReason,
+        purgedAt: row.purgedAt?.toISOString() ?? null,
+        coreHours: hoursById.get(row.id) ?? 0,
+      })),
+      nextCursor,
+      total,
+    };
   }
 
   /** One sandbox's history, oldest first (§9). Another account's sandbox is 404, as one that does not exist is. */

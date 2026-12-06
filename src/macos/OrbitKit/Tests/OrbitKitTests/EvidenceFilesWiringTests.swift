@@ -284,7 +284,7 @@ final class EvidenceFilesWiringTests: XCTestCase {
                        "a single image and a grid's tile")
         XCTAssertLessThan(try offset(of: "else if let expired = store.expiry(id) {", in: markdown),
                           try offset(of: "} else if store.isNotImage(id) {", in: markdown))
-        XCTAssertTrue(markdown.contains("private var expired: ExpiredAttachment? { attachmentID.flatMap { store.expiry($0) } }"),
+        XCTAssertTrue(markdown.contains("private var expired: ExpiredAttachment? { attachmentID.flatMap { store?.expiry($0) } }"),
                       "and a file's card")
         let viewer = try section(try source(Self.viewerPath), from: "private func attachmentPage", to: "private func pageBody")
         XCTAssertLessThan(try offset(of: "store.expiry(attachmentID)", in: viewer), try offset(of: "store.isNotImage(attachmentID)", in: viewer))

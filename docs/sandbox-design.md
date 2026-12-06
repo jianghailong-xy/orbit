@@ -193,7 +193,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
 | S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
 | S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
-| S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). The rows in it are as S27 says. |
+| S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). On 2026-12-06 the owner dropped the per-row History button and the `⋯` menu, showing each sandbox's total core-hours (`GET /sandboxes/usage`'s `sandboxes`) on the right instead. |
 
 ## Owner decision (2026-12-04): no room is a queue
 
@@ -1019,12 +1019,15 @@ secret.
     the lighter step, each printing its total; then one row per earlier month with any usage, its total; opened (by
     the row or its column), its sandboxes and their shares.
   - **History** (S32), folded behind "All sandboxes" with their count: every sandbox the account has had on this deployment, a purged one included
-    (`GET /sandboxes/account`), ordered running (and on their way), stopped, failed, deleted, newest first within
-    each. Each row has its purpose, its state with its reason (a failed one its failure, without the state or code it
-    starts with; a deleted one the date and reason its storage went), the time left or the purge date, its disk and
-    its image in the short form; **History**: created (and by which session), each stop with its reason, each wake
-    (and for which session), a failure in the words recorded, and its delete (`GET /sandboxes/:id/history`, oldest
-    first); and **Delete** behind ⋯ while it is kept, with the confirmation that names what is deleted.
+    (`GET /sandboxes/account/page`, cursor-paginated 50 at a time on demand when opened and loaded automatically while
+    scrolling with a Show more fallback, while the page's live poll reads only `?scope=active` plus the total count;
+    `GET /sandboxes/account` remains for full reads), ordered running (and on
+    their way), stopped, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
+    (a failed one its failure, without the state or code it starts with; a deleted one the date and reason its storage
+    went), the time left or the purge date, its disk and its image in the short form; and its total core-hours over all
+    its runs (from the page's per-row `coreHours` / `GET /sandboxes/usage`'s `sandboxes`, 0 for one that never ran), with
+    no per-row History toggle or `⋯` menu.
+    The server still exposes `GET /sandboxes/:id/history` (oldest first), though the list rows do not open it.
   - Another account's sandbox is `404 sandbox not found` on the history route, as on every sandbox route; the list
     and the usage read only the caller's own.
 - **A queued sandbox (S29)** is shown on each of these as §16.8 says.

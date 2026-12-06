@@ -47,10 +47,13 @@ class SendingBubbleShellTest : ComposerShellTest() {
         assertFalse("no spinner in Send", has(hasAnyAncestor(hasTestTag("composer-send")) and hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate), unmerged = true))
         assertFalse("no strip above the box", shows("Delivery unconfirmed: $words") || shows("Retry saved send"))
         assertFalse("nothing to press while it is out", has(hasText(PendingSendCopy.RETRY) and hasAnyAncestor(sending)))
+        assertFalse("nothing works under a Sending… bubble yet", has(hasTestTag("working-indicator")))
         held.complete(Unit)
         await { !has(sending) }
-        // Taken (the fixture answers PENDING, and no queue listing yet): the ordinary bubble at full strength, nothing in its foot.
+        // Taken (the fixture answers PENDING, and no queue listing yet): the ordinary bubble at full strength, nothing in its foot,
+        // and the working indicator at the tail (iOS SendingBubbleSendTests).
         await { has(sent and inList) }
+        assertTrue("working indicator appears once server accepts the message", has(hasTestTag("working-indicator") and inList))
         assertFalse(has(notSent))
         assertFalse("no Message queued. line above the box", shows("Message queued.") || shows("Message accepted."))
         assertEquals(1, copies())
@@ -69,7 +72,8 @@ class SendingBubbleShellTest : ComposerShellTest() {
         assertTrue(has(hasText(PendingSendCopy.PUT_BACK) and hasAnyAncestor(notSent)))
         assertTrue("the reason, printed: a touch screen has no hover", has(hasText("the session has ended") and hasAnyAncestor(notSent)))
         assertEquals("nothing is put back by itself", "", input())
-        assertFalse("said on the bubble, not above the box", has(hasText("Dismiss error")))
+        assertFalse("said on the bubble, not above the box", has(hasText("Dismiss error")) || has(hasContentDescription("Dismiss error")))
+        assertFalse("nothing works under a Not sent bubble", has(hasTestTag("working-indicator")))
         ComposerShell.answers.remove(turns)
         compose.onNode(hasTestTag("pending-send:retry") and hasAnyAncestor(notSent)).performClick()
         await { !has(notSent) && !has(sending) }
@@ -131,6 +135,7 @@ class SendingBubbleShellTest : ComposerShellTest() {
         await { has(sent and inList) }
         compose.waitForIdle()
         assertEquals("the first message stays visible across navigation", 1, copies())
+        assertTrue("working indicator shows under accepted opening message", has(hasTestTag("working-indicator") and inList))
         assertFalse("no empty state before or with the first message", shows("No messages yet"))
         assertFalse("no loading spinner over the first message", shows("Loading messages…"))
         assertFalse("not reconnecting on first open", has(hasTestTag("reconnecting")))
@@ -143,6 +148,7 @@ class SendingBubbleShellTest : ComposerShellTest() {
         await { app().realtime.state.value.session?.fresh == true && !has(sent) }
         compose.waitForIdle()
         assertEquals("drawn once after settling into held opening", 1, copies())
+        assertFalse("working indicator hides while held for translation", has(hasTestTag("working-indicator")))
         assertFalse("no empty state with held opening turn", shows("No messages yet"))
         assertFalse(has(hasTestTag("reconnecting")))
         assertFalse(shows("Reconnect to send. Your draft is saved."))
