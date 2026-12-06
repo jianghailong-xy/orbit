@@ -909,17 +909,29 @@ function DriveBrowser() {
   const select = (id: string | null) => {
     selectedHere.current = id;
     if (id) changes.opened(id);
-    const next = new URLSearchParams(params);
-    if (id) next.set('file', id);
-    else next.delete('file');
-    setParams(next, { replace: true });
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id) next.set('file', id);
+        else next.delete('file');
+        return next;
+      },
+      { replace: true },
+    );
   };
 
   const entries = listing.data?.entries ?? [];
   // A file linked from the chat (?file=) is opened by the address: its mark clears like any opened row.
   useEffect(() => {
     if (selectedId) changes.opened(selectedId);
+    else selectedHere.current = null;
   }, [selectedId, changes]);
+  // Only put a picked entry in ?file= when its details pane is open; a previewable file there would open the viewer on reload.
+  const selectPicked = (ids: readonly string[]) => {
+    if (ids.length !== 1) return select(null);
+    const one = entries.find((entry) => entry.id === ids[0]);
+    select(one && !isViewable(one) ? one.id : null);
+  };
   // A press on a row: plain opens a folder, opens a file with a preview in the viewer, or selects any other file and
   // shows its details;
   // ⌘/Ctrl toggles it; Shift takes the range from the last one.
@@ -930,7 +942,7 @@ function DriveBrowser() {
       if (from >= 0 && to >= 0) {
         const range = entries.slice(Math.min(from, to), Math.max(from, to) + 1).map((e) => e.id);
         setPicked(range);
-        select(range.length === 1 ? range[0]! : null);
+        selectPicked(range);
         return;
       }
     }
@@ -939,7 +951,7 @@ function DriveBrowser() {
       const base = picked.length > 0 ? picked : selectedId ? [selectedId] : [];
       const next = base.includes(entry.id) ? base.filter((id) => id !== entry.id) : [...base, entry.id];
       setPicked(next);
-      select(next.length === 1 ? next[0]! : null);
+      selectPicked(next);
       return;
     }
     if (entry.kind === 'FOLDER') return openFolder(entry.id);
@@ -974,15 +986,25 @@ function DriveBrowser() {
     select(entry.id);
     setViewing({ id: entry.id, origin });
   };
+  // Drop ?file= when the viewer closes so a refresh does not reopen it; the row stays picked in the list.
+  const closeViewer = () => {
+    if (viewing) setPicked([viewing.id]);
+    setViewing(null);
+    if (selectedId) select(null);
+  };
   // A file with a preview that the address names from a link or a search opens in the viewer, as a press on it would.
   useEffect(() => {
     if (!selected || selectedHere.current === selected.id) return;
     selectedHere.current = selected.id;
-    if (isViewable(selected)) setViewing({ id: selected.id, origin: null });
+    if (isViewable(selected)) {
+      setPicked([selected.id]);
+      setViewing({ id: selected.id, origin: null });
+    }
   }, [selected]);
   // Enter or Space opens the selected file, as Finder's and Google Drive's do, unless a field, a button, a menu or a
   // dialog has the key.
-  const selectedViewable = selected && isViewable(selected) && !viewing && !dialog && !renaming ? selected : null;
+  const activeEntry = pickedIds.length === 1 ? entries.find((entry) => entry.id === pickedIds[0]) ?? null : null;
+  const selectedViewable = activeEntry && isViewable(activeEntry) && !viewing && !dialog && !renaming ? activeEntry : null;
   useEffect(() => {
     if (!selectedViewable) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -992,7 +1014,7 @@ function DriveBrowser() {
       if (target?.isContentEditable) return;
       if (target?.closest('input, textarea, select, button, a, [role="menu"], [role="menuitem"], [role="dialog"], [role="tree"]')) return;
       event.preventDefault();
-      setViewing({ id: selectedViewable.id, origin: null });
+      openViewer(selectedViewable);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -1110,6 +1132,7 @@ function DriveBrowser() {
     try {
       const { trashGroupId } = await trashDriveEntry(entry.id);
       if (selectedId === entry.id) select(null);
+      setPicked((was) => (was.includes(entry.id) ? was.filter((id) => id !== entry.id) : was));
       await client.invalidateQueries({ queryKey: ['drive'] });
       showToast({
         message: 'Moved to Trash',
@@ -1444,9 +1467,9 @@ function DriveBrowser() {
             file={viewed}
             origin={viewing?.origin ?? null}
             onView={(entry) => openViewer(entry, viewing?.origin ?? null)}
-            onClose={() => setViewing(null)}
+            onClose={closeViewer}
             onShare={() => {
-              setViewing(null);
+              closeViewer();
               setDialog({ kind: 'share', entry: viewed, moveToCurrent: false });
             }}
             details={(entry) => (
@@ -1461,7 +1484,7 @@ function DriveBrowser() {
                       .filter((item) => item.key !== 'open')
                       .map((item) =>
                         'onSelect' in item && item.onSelect
-                          ? { ...item, onSelect: () => { setViewing(null); item.onSelect!(); } }
+                          ? { ...item, onSelect: () => { closeViewer(); item.onSelect!(); } }
                           : item,
                       )}
                     trigger={
@@ -1472,12 +1495,12 @@ function DriveBrowser() {
                   />
                 }
                 onShare={(moveToCurrent) => {
-                  setViewing(null);
+                  closeViewer();
                   setDialog({ kind: 'share', entry, moveToCurrent });
                 }}
                 onOpenFolder={openFolder}
                 overlay={false}
-                onClose={() => setViewing(null)}
+                onClose={closeViewer}
               />
             )}
           />
