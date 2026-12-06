@@ -1256,6 +1256,58 @@ public enum PlanUsageSheetLayout {
     }
 }
 
+/// One grouped block of rows for the usage sheet (Option B, board docs/mocks/android-usage-sheet):
+/// Antigravity buckets (`gemini-weekly`, `gemini-5h`, `3p-weekly`, `3p-5h`, or model-specific
+/// buckets like `gemini-argon-wtu-weekly`) are grouped by model family so the window period is not
+/// repeated on two lines; other engines start a new group wherever a row carries a `groupLabel`
+/// (such as a secondary Codex rate-limit bucket). Matches Android's `usageDisplayGroups`.
+public struct PlanUsageDisplayGroup: Equatable, Sendable, Identifiable {
+    public let id: String
+    public let header: String?
+    public let rows: [PlanUsageRow]
+
+    public static func group(_ rows: [PlanUsageRow], provider: String?) -> [PlanUsageDisplayGroup] {
+        guard !rows.isEmpty else { return [] }
+        if provider == "antigravity" {
+            var order: [String] = []
+            var byFamily: [String: [PlanUsageRow]] = [:]
+            for row in rows {
+                let lowered = row.key.lowercased()
+                let family: String
+                if lowered.hasSuffix("-weekly") {
+                    family = String(lowered.dropLast("-weekly".count))
+                } else if lowered.hasSuffix("-5h") {
+                    family = String(lowered.dropLast("-5h".count))
+                } else {
+                    family = lowered
+                }
+                if byFamily[family] == nil { order.append(family) }
+                byFamily[family, default: []].append(row)
+            }
+            return order.map { family in
+                let header: String
+                switch family {
+                case "gemini": header = "Gemini"
+                case "3p": header = "Third-party (3P)"
+                default: header = family
+                }
+                return PlanUsageDisplayGroup(id: family, header: header, rows: byFamily[family] ?? [])
+            }
+        }
+        var groups: [(header: String?, rows: [PlanUsageRow])] = []
+        for row in rows {
+            if row.groupLabel != nil || groups.isEmpty {
+                groups.append((row.groupLabel, [row]))
+            } else {
+                groups[groups.count - 1].rows.append(row)
+            }
+        }
+        return groups.enumerated().map { index, group in
+            PlanUsageDisplayGroup(id: "\(index)-\(group.header ?? "default")", header: group.header, rows: group.rows)
+        }
+    }
+}
+
 private func isApproximateWindow(_ minutes: Int, _ expected: Int) -> Bool {
     Double(minutes) >= Double(expected) * 0.95 && Double(minutes) <= Double(expected) * 1.05
 }
