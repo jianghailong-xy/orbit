@@ -52,7 +52,9 @@ class CardReviewCloseTest : ComposerShellTest() {
         ComposerShell.answers[answerDoor] = { ok(delivered) }
     }
     private val delivered = """{"itemId":"q1","delivery":{"sessionId":"${ComposerShell.SESSION}","turnId":"t1"}}"""
-    private fun fresh() = app().realtime.state.value.session?.fresh == true
+    /** How many snapshot reads have landed, and how many reads of the project's open items have gone out. */
+    private fun reads() = app().realtime.state.value.session?.snapshotReads ?: 0L
+    private fun openItemsAsked() = ComposerShell.calls.count { it == "GET projects/$project/open-items" }
 
     private fun up() = has(hasTestTag("card-review"))
     /** The rule's clock moves on, and what it let run lands. */
@@ -130,8 +132,9 @@ class CardReviewCloseTest : ComposerShellTest() {
         assertFalse("and then it leaves, with nobody closing it", up())
     }
 
-    /** Every re-read takes `fresh` away while it is out, and a coordinator's conversation is re-read as the answer reaches it. By then
-     * the record is the read's, so the review goes on drawing it and the seconds run on: a busy conversation cannot hold it up. */
+    /** A coordinator's conversation is re-read as the answer reaches it, and the read lands inside the two seconds. A re-read on a
+     * live connection keeps `fresh` (RealtimeStore.invalidate, since 325c7673d9), and the record is the read's by then, so the review
+     * goes on drawing it and the seconds run on: a busy conversation cannot hold it up. */
     @Test fun aReadInsideTheTwoSecondsDoesNotStartThemAgain() {
         coordinatorAsks()
         ComposerShell.answers[answerDoor] = { readsAnswered = true; ok(delivered) }
@@ -141,12 +144,14 @@ class CardReviewCloseTest : ComposerShellTest() {
         advance(1_000)
         val read = CompletableDeferred<Unit>()
         ComposerShell.gates["GET projects/$project/open-items"] = read
+        val asked = openItemsAsked()
+        val landed = reads()
         app().realtime.refreshSession()
-        await { !fresh() }
+        await { openItemsAsked() > asked }
         advance(600)
         assertTrue("the record is still what it draws", has(hasTestTag("item:q1:footer-line")))
         read.complete(Unit)
-        await { fresh() }
+        await { reads() > landed }
         advance(600)
         assertFalse(up())
     }
