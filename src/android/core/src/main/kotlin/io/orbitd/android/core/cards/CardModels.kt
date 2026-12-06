@@ -214,7 +214,7 @@ object CardCatalog {
                     task, "sent:${row.text("deliveredAt")}", context = buildJsonObject { put("coordinatorQueue", "sent") }))
             }
             queue.objects("decided").forEach { receipt ->
-                add(receipt(CardFamily.EVIDENCE, "Evidence decision recorded", receipt, id, receipt.text("taskId") ?: "", receipt.text("evidenceRevision") ?: ""))
+                add(receipt(CardFamily.EVIDENCE, EvidenceDecisionReceipt.heading(receipt), receipt, id, receipt.text("taskId") ?: "", receipt.text("evidenceRevision") ?: ""))
             }
         }
         (standing["ownerConfirmation"] as? JsonObject)?.let { view ->
