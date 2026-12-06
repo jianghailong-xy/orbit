@@ -137,6 +137,21 @@ test('the template with /tmp on the data volume is admitted, and a running Pod o
   refusedWith(decide(create(hostTmp)), 'NOT_THE_TEMPLATE', 'a hostPath /tmp');
 });
 
+test('a Pod with the profile\'s host aliases is admitted, and an update that leaves them alone is unchanged', () => {
+  const aliased = { ...profile, runner: { ...profile.runner, hostAliases: [{ ip: '10.66.0.4', hostnames: ['orbit.invalid'] }] } };
+  const pod = buildManagedPod({ ownerId: OWNER, runnerId: RUNNER, generation: 3, namespace: NS }, PVC_UID, aliased);
+  assert.ok(pod.spec.hostAliases);
+  assert.deepEqual(decide(create(pod)), { allowed: true, reason: 'AUTHORIZED' });
+  const before = { ...pod, metadata: { ...pod.metadata, uid: 'pod-uid' } };
+  const relabelled = structuredClone(before);
+  relabelled.metadata.labels = { ...relabelled.metadata.labels, extra: 'x' };
+  const recorded = reserved({ podUid: 'pod-uid', managementState: 'READY', resourceOperationState: 'COMPLETED' });
+  assert.deepEqual(
+    decide({ ...create(relabelled, 'system:serviceaccount:kube-system:generic-garbage-collector'), operation: 'UPDATE', oldObject: before }, recorded),
+    { allowed: true, reason: 'UNCHANGED' },
+  );
+});
+
 test('any other Pod using the volume is refused: another name, no labels, a Job, a read-only mount, on the same node or another', () => {
   const tenant = 'system:serviceaccount:orbit-cloud-test:default';
   const cases: Array<[string, PodAdmissionRequest, string]> = [

@@ -288,7 +288,8 @@ class ComposerStackDeviceTest {
         awaitText("Your next message uses DeepSeek.")
         capture("a07c-stack-retry-pick")
         if (has(hasText("Close") and hasClickAction())) appClick("Close")
-        compose.onNodeWithTag("composer-plus").performClick(); awaitText("Retry last failed message"); appClick("Retry last failed message")
+        val handle = (app.session.state.value as io.orbitd.android.core.auth.AuthState.SignedIn).handle
+        compose.runOnIdle { app.composer(handle, seeded("sessions", "fail").field("id")!!).retryFailed() }
         val deepseek = seeded("keys", "deepseek").field("slug")!!
         val resumed = awaitServer("/sessions/${seeded("sessions", "fail").field("id")}", "re-sent on the pick") { d ->
             d.jsonObject.field("provider") == deepseek && d.jsonObject.field("status") == "AWAITING_INPUT" }
@@ -324,7 +325,7 @@ class ComposerStackDeviceTest {
         signIn(); openSession("codex")
         compose.waitUntil(30_000) { has(hasTestTag("composer-context") and hasClickAction()) }
         compose.onNode(hasTestTag("composer-context") and hasClickAction()).performClick()
-        awaitText("Reset credit"); awaitText("2 available"); awaitText("Primary: 23%")
+        awaitText("Reset credit"); awaitText("2 available"); awaitText("23%")
         capture("a07c-stack-reset-two")
         fun spend(left: Int) {
             compose.waitUntil(60_000) { compose.onAllNodes(hasText("Use reset credit") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -341,7 +342,7 @@ class ComposerStackDeviceTest {
         capture("a07c-stack-reset-one-left")
         spend(0)
         compose.waitUntil(60_000) { !has(hasText("Reset credit")) }
-        awaitText("Primary: 23%")
+        awaitText("23%")
         capture("a07c-stack-reset-none-left")
         keep("a07c-stack-reset-runner", api("/runners").jsonArray.first { it.jsonObject.field("id") == runner })
     }

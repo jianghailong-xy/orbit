@@ -1,5 +1,7 @@
 package io.orbitd.android.composer
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.attachments.decodeAttachmentImage
@@ -115,6 +118,66 @@ internal fun ToolbarPlus(enabled: Boolean, open: () -> Unit) {
         Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(24.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f))
     }
+}
+
+/** The `+` menu's corner radius, measured on iOS (docs/mocks/composer-attach-menu-phone.html). */
+internal val ComposerAddMenuShape = RoundedCornerShape(26.dp)
+
+/**
+ * The `+` menu, shaped and spaced as iOS draws it (docs/mocks/composer-attach-menu-phone.html):
+ * a 26 dp rounded card, at least 250 dp wide, crisp white in light (#FFFFFF, never Material's
+ * lavender surfaceContainer) and elevated charcoal (#252527) in dark, with a hairline border,
+ * soft shadow, 19 dp muted leading icons and 17 sp regular rows.
+ */
+@Composable
+internal fun ComposerAddMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier.widthIn(min = 250.dp).testTag("composer-plus-menu"),
+        offset = DpOffset(0.dp, (-6).dp),
+        shape = ComposerAddMenuShape,
+        containerColor = if (light) Color.White else Color(0xFF252527),
+        tonalElevation = 0.dp,
+        shadowElevation = if (light) 14.dp else 10.dp,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.08f else 0.14f)),
+    ) {
+        Spacer(Modifier.height(2.dp))
+        content()
+        Spacer(Modifier.height(2.dp))
+    }
+}
+
+/** One action row of [ComposerAddMenu]: 19 dp muted leading icon, 16 dp gap, 17 sp regular label (iOS 42.4 pt row). */
+@Composable
+internal fun ComposerAddMenuItem(label: String, @DrawableRes icon: Int, enabled: Boolean = true,
+    modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val alpha = if (enabled) 1f else 0.38f
+    val iconTint = (if (light) Color(0xFF8A8A8E) else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha)
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 43.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(19.dp), tint = iconTint)
+        Text(label, style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha), maxLines = 1, softWrap = false)
+    }
+}
+
+/** The inset hairline separating groups in [ComposerAddMenu] (iOS: 24 dp inset on each side). */
+@Composable
+internal fun ComposerAddMenuDivider() {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+        thickness = 0.75.dp,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.10f else 0.14f),
+    )
 }
 
 /** The width the mode's mark takes before its name, with the space after it: [ToolbarMode]'s spinner or dot. */

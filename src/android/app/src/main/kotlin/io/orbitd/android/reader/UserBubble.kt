@@ -1,6 +1,7 @@
 package io.orbitd.android.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,8 +19,10 @@ import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.DriveChatCopy
 import io.orbitd.android.text.MarkdownText
@@ -60,23 +63,60 @@ internal fun UserWordsBubble(words: String, english: String?, open: (String) -> 
     }
 }
 
-/** A sent image is a fitted thumbnail a tap opens; two or more wrap as square thumbnails. Files are chips a tap opens. */
+/** Something sent with a message: where a tap opens it, what it was called (null when nobody said), and its MIME type. */
+internal data class SentFile(val source: String, val name: String?, val mime: String?)
+
+/** A sent image is a fitted thumbnail a tap opens; two or more wrap as square thumbnails. Files are cards a tap opens. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UserTurnAttachments(images: List<Pair<String, String>>, files: List<Pair<String, String>>, open: (String) -> Unit) {
+internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit) {
+    val (pictures, files) = sent.partition { it.mime?.startsWith("image/") == true }
+    val images = pictures.map { it.source to (it.name ?: "Attachment") }
     if (images.size == 1) TranscriptImage(images[0].first, images[0].second, open, inBubble = true)
     else if (images.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         images.forEach { (source, name) -> TranscriptImage(source, name, open, inBubble = true, square = true) }
     }
     if (files.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        files.forEach { (source, name) ->
-            Row(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(role = Role.Button) { open(source) }.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(painterResource(R.drawable.ic_paperclip), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        files.forEach { SentFileCard(it, open) }
+    }
+}
+
+/**
+ * A file sent with a message, as a card (docs/mocks/chat-file-attachment, option A; iOS `ChatAttachmentFile`, web
+ * `.chat-file.is-card`): a badge for its kind, the name, and the kind under it.
+ */
+@Composable
+private fun SentFileCard(file: SentFile, open: (String) -> Unit) {
+    val kind = FileKind.of(file.name, file.mime)
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.testTag("sent-file").width(260.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        .clickable(role = Role.Button) { open(file.source) }.padding(start = 9.dp, top = 9.dp, bottom = 9.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        FileKindIcon(kind)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(file.name ?: FileKind.UNTITLED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(kind.kind, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/** A sent file's icon: a page in its kind's colour, a folded corner, and the badge along its foot (iOS `FileKindIcon`). */
+@Composable
+private fun FileKindIcon(kind: FileKind) {
+    val color = when (kind.tone) {
+        FileKind.Tone.GREY -> Color(0xFF8E8E93)
+        FileKind.Tone.RED -> Color(0xFFE5483B)
+        FileKind.Tone.BROWN -> Color(0xFFB07A2A)
+        FileKind.Tone.GREEN -> Color(0xFF2F9E5B)
+        FileKind.Tone.BLUE -> Color(0xFF3A7BD5)
+    }
+    Box(Modifier.size(34.dp, 42.dp).clip(RoundedCornerShape(topStart = 5.dp, topEnd = 11.dp, bottomEnd = 5.dp, bottomStart = 5.dp)).background(color)) {
+        Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(RoundedCornerShape(bottomStart = 4.dp)).background(Color.White.copy(alpha = 0.45f)))
+        Text(kind.badge, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp, start = 2.dp, end = 2.dp), color = Color.White,
+            fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
     }
 }
 

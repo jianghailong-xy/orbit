@@ -12,6 +12,14 @@
 // folds to its one-line summary the instant it settles, and a scrollTop the browser clamps to the
 // new, smaller scrollHeight looks exactly like a reader dragging up. So the transcript stopped
 // following a reply that was still being written, once in every turn that thinks.
+//
+// And the slack must not swallow the reader's own scroll up. A trackpad moves a few px per event,
+// so the first events of a scroll up all land inside NEAR_BOTTOM; read as pinned, each was undone
+// by the next streamed update's follow, and while a reply streamed the reader could not get off
+// the tail at all (6px steps: 450px asked, never more than 57px from the end). So a fall the reader
+// drove lets go before the slack is read, unless it left them AT the end — that is a clamp (a row
+// they folded with a click), not a scroll. Nor may the slack take them back the moment they pause:
+// while their hand is on the scroller, only a move back down re-pins inside it.
 
 /** Within this many px of the end still reads as pinned. */
 export const NEAR_BOTTOM = 80;
@@ -58,8 +66,10 @@ export function pinnedToTail(
   current: TailScrollSample,
   readerDriven: boolean,
 ): boolean {
-  if (current.bottomGap <= NEAR_BOTTOM) return true;
+  const fell = current.offset < previous.offset - 1;
+  if (fell && readerDriven && current.bottomGap > 1) return false;
+  if (current.bottomGap <= NEAR_BOTTOM) return wasPinned || !readerDriven || current.offset > previous.offset + 1;
   const resized = current.contentHeight !== previous.contentHeight;
-  if (current.offset < previous.offset - 1 && (readerDriven || !resized)) return false;
+  if (fell && (readerDriven || !resized)) return false;
   return wasPinned;
 }

@@ -137,11 +137,33 @@ final class TailPinningTests: XCTestCase {
                              wasPinned: false))
     }
 
-    func testTheEndItselfRepinsEvenWhileTheReaderDragsUpward() {
-        // 80pt of slack, web's threshold: a small drag inside it doesn't count as leaving the tail.
+    func testAScrollUpInsideTheSlackUnpinsTheTail() {
+        // A trackpad's first readings of a scroll up all land within the 80pt slack. Read as pinned,
+        // each was undone by the next publish's follow, so the reader could never leave the tail.
         let justInsideTheSlack = TailScrollSample(offset: 3240, contentHeight: 4000, bottomGap: 60)
 
-        XCTAssertTrue(pinned(justInsideTheSlack, readerDriven: true))
+        XCTAssertFalse(pinned(justInsideTheSlack, readerDriven: true))
+        XCTAssertFalse(pinned(justInsideTheSlack, readerDriven: true, evidence: .reported))
+    }
+
+    func testATrackpadStepWhileTheReplyStreamsUnpinsTheTail() {
+        let step = TailScrollSample(offset: 3294, contentHeight: 4030, bottomGap: 36)
+
+        XCTAssertFalse(pinned(step, readerDriven: true))
+    }
+
+    func testAReaderPausingInsideTheSlackStaysLetGo() {
+        // The next reading after they let go, with no new movement: the slack must not take them back.
+        let paused = TailScrollSample(offset: 3294, contentHeight: 4030, bottomGap: 36)
+
+        XCTAssertFalse(pinned(paused, from: paused, readerDriven: true, wasPinned: false))
+    }
+
+    func testAClampToTheEndUnderTheReadersHandKeepsTheTailPinned() {
+        // A row the reader folded: their input, but the clamp leaves them at the very end.
+        let clamped = TailScrollSample(offset: 3100, contentHeight: 3800, bottomGap: 0)
+
+        XCTAssertTrue(pinned(clamped, readerDriven: true))
     }
 
     // MARK: - The reported bug, third time round: the viewport changes size under a pinned reader
@@ -325,6 +347,34 @@ final class TailPinningTests: XCTestCase {
         // measured under the question leaves them at it.
         let measured = TailScrollSample(offset: 300, contentHeight: 1507, bottomGap: 468, topInset: 148)
         XCTAssertFalse(follows(measured, from: atQuestion))
+    }
+
+    func testLargeContentGrowthAtTheTailIsFollowed() {
+        // Late `.beforeWindow` receipts inserted at index 0 (or self-sizing rows / cards expanding
+        // past the 80pt slack) grow contentHeight under a pinned reader whose offset did not move.
+        let atTail = TailScrollSample(offset: 1200, contentHeight: 1800, bottomGap: 0, topInset: 104, bottomInset: 248)
+        let withHeadReceipts = TailScrollSample(offset: 1200, contentHeight: 5300, bottomGap: 3500, topInset: 104,
+                                                bottomInset: 248)
+
+        XCTAssertTrue(pinned(withHeadReceipts, from: atTail, evidence: .reported))
+        XCTAssertTrue(follows(withHeadReceipts, from: atTail))
+
+        // Simultaneous content growth and floating-band inset lift are followed together.
+        let grownAndLifted = TailScrollSample(offset: 1200, contentHeight: 2300, bottomGap: 550, topInset: 104,
+                                              bottomInset: 298)
+        XCTAssertTrue(follows(grownAndLifted, from: atTail))
+
+        // Not if the reader was not pinned, was moving, or had already jumped far off the tail.
+        XCTAssertFalse(follows(withHeadReceipts, from: atTail, pinned: false))
+        XCTAssertFalse(follows(withHeadReceipts, from: atTail, moving: true))
+        let scrolledUpAndGrew = TailScrollSample(offset: 800, contentHeight: 5300, bottomGap: 3900, topInset: 104,
+                                                 bottomInset: 248)
+        XCTAssertFalse(follows(scrolledUpAndGrew, from: atTail))
+        let farUpBefore = TailScrollSample(offset: 300, contentHeight: 1800, bottomGap: 900, topInset: 104,
+                                           bottomInset: 248)
+        let farUpGrew = TailScrollSample(offset: 300, contentHeight: 3800, bottomGap: 2900, topInset: 104,
+                                         bottomInset: 248)
+        XCTAssertFalse(follows(farUpGrew, from: farUpBefore))
     }
 
     // MARK: - The floor rising under a composer band that floats over the list (iOS 26)

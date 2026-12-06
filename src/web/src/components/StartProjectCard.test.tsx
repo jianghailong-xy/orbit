@@ -24,8 +24,6 @@ import {
   READY_TO_START,
   RUN_AUTOMATIC_HINT_MAIN,
   RUN_AUTOMATIC_HINT_PROJECT_BRANCH,
-  RUN_AUTOMATIC_OFF,
-  RUN_AUTOMATIC_OFF_MAIN,
   RUN_AUTOMATIC_ON_CHECKED,
   RUN_AUTOMATIC_ON_MAIN,
   RUN_AUTOMATIC_ON_UNCHECKED,
@@ -185,7 +183,6 @@ function requestOf(over: Partial<ProjectStartRequest> = {}): ProjectStartRequest
     settings: {
       line: 'PROJECT_BRANCH',
       projectBranchName: `refs/heads/project/${PROJECT}`,
-      automatic: true,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'cd src/web && npx tsc -b && npx vitest run',
     },
@@ -486,6 +483,10 @@ function action(card: HTMLElement, label: string): HTMLButtonElement {
 }
 const sections = (card: HTMLElement): string[] =>
   [...card.querySelectorAll('.start-card-section')].map((section) => section.textContent ?? '');
+/** How it runs' first panel: the coordinator's sentence, whether the start opens one, and what still
+ *  comes to the owner. It has no row head: every project is Automatic, so there is no switch. */
+const coordinatorPanel = (card: HTMLElement): HTMLElement =>
+  card.querySelector<HTMLElement>('.start-card-settings > .start-card-row:first-child')!;
 const settingRow = (card: HTMLElement, label: string): HTMLElement => {
   const row = [...card.querySelectorAll<HTMLElement>('.start-card-row')]
     .find((each) => each.querySelector('.start-card-row-head > span:first-child')?.textContent === label);
@@ -547,7 +548,7 @@ async function key(init: KeyboardEventInit = {}): Promise<void> {
 // ── the words ───────────────────────────────────────────────────────────────────────────────
 
 describe('the words, as the copy table has them', () => {
-  it('says the card, the lines and Automatic in the owner-approved sentences', () => {
+  it('says the card, the lines and the coordinator in the owner-approved sentences', () => {
     expect(START_PROJECT_TITLE).toBe('Start this project?');
     expect(START_PROJECT_ACTION).toBe('Start the project');
     expect(READY_TO_START).toBe('Ready to start');
@@ -571,31 +572,24 @@ describe('the words, as the copy table has them', () => {
     expect(acceptancePlanChangePlaceholder()).toBe(ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER);
   });
 
-  it('says who asked, what Automatic means for the line and the check, and whose settings these are', () => {
+  it('says who asked, what the coordinator does for the line and the check, and whose settings these are', () => {
     expect(startAskedLine('56m ago')).toBe('The coordinator asked 56m ago');
     expect(startNobodyAskedLine(true)).toBe('Nobody asked yet');
     expect(startNobodyAskedLine(false)).toBe('Nobody asked yet · no coordinator yet');
-    expect(runAutomaticSays(true, 'PROJECT_BRANCH', true)).toBe(RUN_AUTOMATIC_ON_CHECKED);
+    expect(runAutomaticSays('PROJECT_BRANCH', true)).toBe(RUN_AUTOMATIC_ON_CHECKED);
     expect(RUN_AUTOMATIC_ON_CHECKED).toBe(
       'The coordinator decides when each task is done and merges into main once the merge check passes '
       + '— with a receipt you can revert.');
-    expect(runAutomaticSays(true, 'PROJECT_BRANCH', false)).toBe(RUN_AUTOMATIC_ON_UNCHECKED);
+    expect(runAutomaticSays('PROJECT_BRANCH', false)).toBe(RUN_AUTOMATIC_ON_UNCHECKED);
     expect(RUN_AUTOMATIC_ON_UNCHECKED).toContain('merges into main by itself');
-    expect(runAutomaticSays(true, 'MAIN', true)).toBe(RUN_AUTOMATIC_ON_MAIN);
-    expect(runAutomaticSays(false, 'PROJECT_BRANCH', true)).toBe(RUN_AUTOMATIC_OFF);
-    expect(RUN_AUTOMATIC_OFF).toBe('You decide when each task is done and when the branch goes into main.');
-    expect(runAutomaticSays(false, 'MAIN', false)).toBe(RUN_AUTOMATIC_OFF_MAIN);
+    expect(runAutomaticSays('MAIN', true)).toBe(RUN_AUTOMATIC_ON_MAIN);
     expect(START_OPENS_COORDINATOR).toBe(
       'This project has no coordinator yet. Orbit opens one where its tasks run when it starts.');
     expect(RUN_MERGE_CHECK_NONE_SAYS).toBe('Work lands once it rebases cleanly.');
-    expect(startHowItRunsNote(true, true)).toBe(
-      'Automatic is on by default (the coordinator suggested off). The rest is the coordinator’s '
-      + 'suggestion. You can change any of these later on the project page.');
-    expect(startHowItRunsNote(true, false)).toBe(
-      'Automatic is on by default. The rest is the coordinator’s suggestion. You can change any of these '
-      + 'later on the project page.');
-    expect(startHowItRunsNote(false, false)).toBe(
-      'Automatic is on by default. You can change any of these later on the project page.');
+    // The footnote of the approved board (docs/mocks/all-projects-automatic ③).
+    expect(startHowItRunsNote(true)).toBe(
+      'These settings are the coordinator’s suggestion. You can change any of them later on the project page.');
+    expect(startHowItRunsNote(false)).toBe('You can change any of these later on the project page.');
   });
 
   it('says under Start what pressing it does', () => {
@@ -619,17 +613,20 @@ describe('the words, as the copy table has them', () => {
     expect(shortBranch('project/352xNyEH')).toBe('project/352xNyEH');
     expect(shortBranch('project/bg-jobs')).toBe('project/bg-jobs');
     expect(runSettingsLine(requestOf().settings))
-      .toBe('project/34Wvw… · Automatic on · 3 tasks at a time · merge check set');
+      .toBe('project/34Wvw… · 3 tasks at a time · merge check set');
+    expect(runSettingsLine({ line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null }))
+      .toBe('Directly into main · 1 task at a time · no merge check');
+    // A record stored before every project was Automatic still says it; the line does not.
     expect(runSettingsLine({ line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null }))
-      .toBe('Directly into main · Automatic off · 1 task at a time · no merge check');
+      .toBe('Directly into main · 1 task at a time · no merge check');
   });
 });
 
 describe('what still comes to the owner', () => {
   const p10 = [{ label: 'P10', title: '本部署切换到服务端执行' }];
-  it('is, with Automatic on, the tasks they confirm, the criteria and what the coordinator cannot resolve', () => {
+  it('is the tasks they confirm, the criteria and what the coordinator cannot resolve', () => {
     expect(startComesToYou({
-      automatic: true, line: 'PROJECT_BRANCH', ownerConfirmed: p10, evidenceJudged: 11, escalationSeconds: 7_200,
+      line: 'PROJECT_BRANCH', ownerConfirmed: p10, escalationSeconds: 7_200,
     })).toEqual([
       { text: 'P10 · 本部署切换到服务端执行', detail: 'you confirm it' },
       { text: 'Any change to the criteria', detail: null },
@@ -637,31 +634,16 @@ describe('what still comes to the owner', () => {
     ]);
     // Directly into main, every merge asks the owner whoever runs the project.
     expect(startComesToYou({
-      automatic: true, line: 'MAIN', ownerConfirmed: [], evidenceJudged: 0, escalationSeconds: 1_800,
+      line: 'MAIN', ownerConfirmed: [], escalationSeconds: 1_800,
     }).map((item) => item.text)).toEqual([
       'Each merge into main', 'Any change to the criteria', 'Problems it can’t resolve within 30 min',
     ]);
   });
 
-  it('is, with Automatic off, every decision the coordinator would have made', () => {
-    expect(startComesToYou({
-      automatic: false, line: 'PROJECT_BRANCH', ownerConfirmed: p10, evidenceJudged: 11, escalationSeconds: 7_200,
-    })).toEqual([
-      { text: 'Whether each task is done', detail: '11 reviews' },
-      { text: 'P10 · 本部署切换到服务端执行', detail: 'you confirm it' },
-      { text: 'Problems along the way', detail: 'conflicts, failed checks' },
-      { text: 'Merging the branch into main', detail: null },
-      { text: 'Any change to the criteria', detail: null },
-    ]);
-    expect(startComesToYou({
-      automatic: false, line: 'MAIN', ownerConfirmed: [], evidenceJudged: 0, escalationSeconds: 7_200,
-    })[0]).toEqual({ text: 'Whether each task is done', detail: null });
-  });
-
   it('counts the tasks the owner confirms once there are more than a list should name', () => {
     const many = ['A', 'B', 'C', 'D'].map((label) => ({ label, title: `${label} task` }));
     expect(startComesToYou({
-      automatic: true, line: 'PROJECT_BRANCH', ownerConfirmed: many, evidenceJudged: 0, escalationSeconds: 7_200,
+      line: 'PROJECT_BRANCH', ownerConfirmed: many, escalationSeconds: 7_200,
     })[0]).toEqual({ text: '4 tasks you confirm', detail: null });
     expect(startWithin(7_200)).toBe('2 h');
     expect(startWithin(5_400)).toBe('2 h');
@@ -718,7 +700,6 @@ describe('the plan by level', () => {
     expect(view.count).toBe(5);
     expect(view.levels?.map((level) => level.map((task) => task.label))).toEqual([['A'], ['B', 'C'], ['D'], ['E']]);
     expect(view.ownerConfirmed).toEqual([{ label: 'E', title: '上线' }]);
-    expect(view.evidenceJudged).toBe(4);
     expect(view.startsNow).toEqual(['A']);
     // A folded plan is too big to list: it says how many, and nothing about their order.
     const folded = startPlanView({ ...GRAPH, folded: true, taskCount: 900 }, 0);
@@ -727,14 +708,14 @@ describe('the plan by level', () => {
 });
 
 describe('what a press sends', () => {
-  it('opens with Automatic on whatever the coordinator suggested, and the check budget it suggested', () => {
+  it('opens on what the coordinator suggested, its check budget included, and reads no `automatic`', () => {
+    // An older coordinator may still suggest off; every project is Automatic, so the card does not read it.
     const suggestedOff = requestOf({
       settings: { ...requestOf().settings, automatic: false, mergeCheckTimeoutSeconds: 900 },
     });
     expect(startDraftOf(suggestedOff.settings)).toEqual({
       line: 'PROJECT_BRANCH',
       upstream: null,
-      automatic: true,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'cd src/web && npx tsc -b && npx vitest run',
       mergeCheckTimeoutSeconds: 900,
@@ -746,19 +727,17 @@ describe('what a press sends', () => {
     expect(startDraftOf(requestOf().settings).mergeCheckTimeoutSeconds).toBeNull();
   });
 
-  it('words the Automatic sentence and the Comes-to-you list without a branch for a request with no line', () => {
-    expect(runAutomaticSays(true, null, false)).toBe('The coordinator decides when each task is done.');
-    expect(runAutomaticSays(false, null, true)).toBe('You decide when each task is done.');
-    for (const automatic of [true, false]) {
-      const list = startComesToYou({ automatic, line: null, ownerConfirmed: [], evidenceJudged: 0, escalationSeconds: 7_200 });
-      expect(list.map((item) => item.text).join(' ')).not.toMatch(/\bmain\b|merge/i);
-    }
+  it('words the coordinator’s sentence and the Comes-to-you list without a branch for a request with no line', () => {
+    expect(runAutomaticSays(null, false)).toBe('The coordinator decides when each task is done.');
+    expect(runAutomaticSays(null, true)).toBe('The coordinator decides when each task is done.');
+    const list = startComesToYou({ line: null, ownerConfirmed: [], escalationSeconds: 7_200 });
+    expect(list.map((item) => item.text).join(' ')).not.toMatch(/\bmain\b|merge/i);
     // With a line the sentences are today's.
-    expect(runAutomaticSays(true, 'PROJECT_BRANCH', false)).toContain('merges into main by itself');
+    expect(runAutomaticSays('PROJECT_BRANCH', false)).toContain('merges into main by itself');
   });
 
   it('opens a request with no line on no line, and the body carries no line key', () => {
-    const request = requestOf({ settings: { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: null } });
+    const request = requestOf({ settings: { maxConcurrentTasks: 3, mergeCheckCommand: null } });
     const draft = startDraftOf(request.settings, integrationOf());
     expect(draft.line).toBeNull();
     expect(draft.upstream).toBeNull();
@@ -769,13 +748,12 @@ describe('what a press sends', () => {
   it('sends the seal it was asked about, every setting as the card shows it, and the request', () => {
     const request = requestOf();
     expect(startBody(request, {
-      line: 'PROJECT_BRANCH', upstream: null, automatic: false, maxConcurrentTasks: 5, mergeCheckCommand: '  npm test  ',
+      line: 'PROJECT_BRANCH', upstream: null, maxConcurrentTasks: 5, mergeCheckCommand: '  npm test  ',
       mergeCheckTimeoutSeconds: 90, deliveryMode: null,
     }, 'item-1')).toEqual({
       criteriaDigest: SEAL,
       line: 'PROJECT_BRANCH',
       projectBranchName: `refs/heads/project/${PROJECT}`,
-      automatic: false,
       maxConcurrentTasks: 5,
       mergeCheckCommand: 'npm test',
       mergeCheckTimeoutSeconds: 90,
@@ -785,12 +763,11 @@ describe('what a press sends', () => {
     // Directly into main names no branch — the door refuses one — and a blank check is none. An
     // empty budget box is the naming that runs the check on its one-hour default.
     expect(startBody(request, {
-      line: 'MAIN', upstream: null, automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: '   ',
+      line: 'MAIN', upstream: null, maxConcurrentTasks: 3, mergeCheckCommand: '   ',
       mergeCheckTimeoutSeconds: null, deliveryMode: null,
     }, 'item-1')).toEqual({
       criteriaDigest: SEAL,
       line: 'MAIN',
-      automatic: true,
       maxConcurrentTasks: 3,
       mergeCheckCommand: null,
       mergeCheckTimeoutSeconds: null,
@@ -910,11 +887,15 @@ describe('what the card says', () => {
     expect(card().querySelector('.settlement-card-read')).toBeNull();
     expect(card().querySelector('.start-card-quote .start-card-link')).toBeNull();
     expect(card().querySelector('.start-card-note')?.textContent).toBe(startExplanation(4));
-    // Automatic on, what it means with this merge check, and what still comes to the owner.
-    const automatic = settingRow(card(), 'Automatic');
-    expect(automatic.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
-    expect(automatic.textContent).toContain(RUN_AUTOMATIC_ON_CHECKED);
-    expect(automatic.textContent).not.toContain(START_OPENS_COORDINATOR);
+    // How it runs opens with what the coordinator does with this merge check — no switch, no
+    // Automatic — and what still comes to the owner.
+    const panel = coordinatorPanel(card());
+    expect(panel.querySelector('[role="switch"]')).toBeNull();
+    expect(panel.querySelector('.start-card-row-head')).toBeNull();
+    expect(panel.querySelector('.start-card-hint')?.textContent).toBe(RUN_AUTOMATIC_ON_CHECKED);
+    expect(panel.textContent).not.toContain(START_OPENS_COORDINATOR);
+    expect(card().querySelector('[role="switch"]')).toBeNull();
+    expect(card().textContent).not.toMatch(/\bAutomatic\b/u);
     expect(comesToYou(card())).toEqual([
       'E · 上线 · you confirm it',
       'Any change to the criteria',
@@ -924,7 +905,7 @@ describe('what the card says', () => {
     expect(valueOf(card(), 'Tasks land on')).toBe('A project branch');
     expect(valueOf(card(), 'Merge check')).toBe('Set');
     expect(valueOf(card(), 'At most')).toBe('3 tasks at a time');
-    expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true, false));
+    expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true));
     // The plan by level: what starts now, what runs side by side, and who confirms the last one.
     expect(levelsOf(card())).toEqual([
       '1A提醒规则做成两端共用的真源Now',
@@ -944,11 +925,17 @@ describe('what the card says', () => {
     expect(action(card(), OWNER_SEND_BACK_ACTION).querySelector('.approval-kbd')).toBeNull();
   });
 
-  it('opens with Automatic on when the coordinator suggested off, and says so beside it', async () => {
+  it('draws a request an older coordinator filed with Automatic off as any other, and sends no `automatic`', async () => {
     server.row = rowOf('item-1', requestOf({ settings: { ...requestOf().settings, automatic: false } }));
     const { card } = await delivered();
-    expect(settingRow(card(), 'Automatic').querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
-    expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true, true));
+    expect(card().querySelector('[role="switch"]')).toBeNull();
+    expect(coordinatorPanel(card()).querySelector('.start-card-hint')?.textContent).toBe(RUN_AUTOMATIC_ON_CHECKED);
+    expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true));
+    await act(async () => {
+      action(card(), START_PROJECT_ACTION).click();
+    });
+    await until(() => bodies.length === 1, 'the press to reach the door');
+    expect(bodies[0]).not.toHaveProperty('automatic');
   });
 
   it('draws none of the warnings an older request was filed with', async () => {
@@ -958,30 +945,16 @@ describe('what the card says', () => {
     expect(card().querySelector('.start-card-warn')).toBeNull();
   });
 
-  it('lists what comes to the owner with Automatic off, and says an empty merge check plainly', async () => {
+  it('says an empty merge check plainly', async () => {
     const { card } = await delivered();
-    await act(async () => {
-      settingRow(card(), 'Automatic').querySelector<HTMLButtonElement>('[role="switch"]')!.click();
-    });
-    expect(settingRow(card(), 'Automatic').textContent).toContain(RUN_AUTOMATIC_OFF);
-    expect(comesToYou(card())).toEqual([
-      'Whether each task is done · 4 reviews',
-      'E · 上线 · you confirm it',
-      'Problems along the way · conflicts, failed checks',
-      'Merging the branch into main',
-      'Any change to the criteria',
-    ]);
-    // Back on: an empty merge check is a choice like any other — None, what it means, nothing amber.
-    await act(async () => {
-      settingRow(card(), 'Automatic').querySelector<HTMLButtonElement>('[role="switch"]')!.click();
-    });
+    // An empty merge check is a choice like any other — None, what it means, nothing amber.
     await type(await mergeCheckBox(card()), '');
     // What an empty check means is the editor's to say; closed, the row says None and nothing more.
     expect(settingRow(card(), 'Merge check').textContent).toContain(RUN_MERGE_CHECK_NONE_SAYS);
     await press(card(), 'Merge check');
     expect(valueOf(card(), 'Merge check')).toBe('None');
     expect(settingRow(card(), 'Merge check').textContent).not.toContain(RUN_MERGE_CHECK_NONE_SAYS);
-    expect(settingRow(card(), 'Automatic').textContent).toContain(RUN_AUTOMATIC_ON_UNCHECKED);
+    expect(coordinatorPanel(card()).textContent).toContain(RUN_AUTOMATIC_ON_UNCHECKED);
     expect(card().querySelector('.is-warn, .start-card-warn')).toBeNull();
   });
 
@@ -1316,17 +1289,14 @@ describe('the press', () => {
     // The owner changes two settings from the suggestion before pressing.
     await type(await atMostBox(card()), '5');
     await act(async () => {
-      settingRow(card(), 'Automatic').querySelector<HTMLButtonElement>('[role="switch"]')!.click();
-    });
-    await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
     await until(() => bodies.length === 1, 'the press to reach the door');
+    // The whole body: every project is Automatic, so it carries no `automatic`.
     expect(bodies[0]).toEqual({
       criteriaDigest: SEAL,
       line: 'PROJECT_BRANCH',
       projectBranchName: `refs/heads/project/${PROJECT}`,
-      automatic: false,
       maxConcurrentTasks: 5,
       mergeCheckCommand: 'cd src/web && npx tsc -b && npx vitest run',
       mergeCheckTimeoutSeconds: null,
@@ -1385,7 +1355,6 @@ describe('the press', () => {
     // Still on screen, with nothing to start and the conversation still open to it.
     expect(action(card(), START_PROJECT_ACTION).disabled).toBe(true);
     expect(action(card(), OWNER_SEND_BACK_ACTION).disabled).toBe(false);
-    expect(settingRow(card(), 'Automatic').querySelector('[role="switch"]')?.getAttribute('aria-disabled')).toBe('true');
     expect(bodies).toHaveLength(1);
   });
 
@@ -1404,7 +1373,7 @@ describe('the press', () => {
     const { qc, card } = await delivered();
     await type(await atMostBox(card()), '9');
     server.row = rowOf('item-2', requestOf({
-      settings: { line: 'MAIN', automatic: true, maxConcurrentTasks: 2, mergeCheckCommand: null },
+      settings: { line: 'MAIN', maxConcurrentTasks: 2, mergeCheckCommand: null },
       why: 'a single fix',
     }));
     await reread(qc);
@@ -1508,20 +1477,14 @@ describe('the main branch on the card', () => {
     server.integration = integrationOf();
     server.row = rowOf('item-1', suggestingMaster());
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
     expect(mainBranchShown(card())).toBe('master');
     // Nobody chose it before: nothing to say about it, in the editor either.
     await editorOf(card(), 'Main branch');
     expect(settingRow(card(), 'Main branch').querySelector('.start-card-hint')).toBeNull();
-    // Where work goes is master, in the sentence under Automatic and in what comes to the owner.
-    expect(settingRow(card(), 'Automatic').textContent).toContain(
+    // Where work goes is master, in the coordinator's sentence.
+    expect(coordinatorPanel(card()).textContent).toContain(
       'The coordinator decides when each task is done and merges into master once the merge check passes');
-    await act(async () => {
-      settingRow(card(), 'Automatic').querySelector<HTMLButtonElement>('[role="switch"]')!.click();
-    });
-    expect(settingRow(card(), 'Automatic').textContent).toContain(
-      'You decide when each task is done and when the branch goes into master.');
-    expect(comesToYou(card())).toContain('Merging the branch into master');
     expect(card().textContent).not.toMatch(/into main\b/u);
     await mergeCheckBox(card());
     expect(settingRow(card(), 'Merge check').textContent).toContain('Runs before merging into master.');
@@ -1575,7 +1538,7 @@ describe('the main branch on the card', () => {
     const { card } = await delivered();
     expect(mainBranchShown(card())).toBe('main');
     // A project on main says what it always said.
-    expect(settingRow(card(), 'Automatic').textContent).toContain(RUN_AUTOMATIC_ON_CHECKED);
+    expect(coordinatorPanel(card()).textContent).toContain(RUN_AUTOMATIC_ON_CHECKED);
   });
 
   it('starts with the main branch on the card, as a full ref', async () => {
@@ -1592,7 +1555,6 @@ describe('the main branch on the card', () => {
       line: 'PROJECT_BRANCH',
       projectBranchName: `refs/heads/project/${PROJECT}`,
       upstreamRef: 'refs/heads/release/2.4',
-      automatic: true,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'cd src/web && npx tsc -b && npx vitest run',
       mergeCheckTimeoutSeconds: null,
@@ -1621,11 +1583,11 @@ describe('the main branch on the card', () => {
   it('draws no Main branch for a project with no repository, and the press names none', async () => {
     server.integration = integrationOf({ repository: null, branches: null });
     server.row = rowOf('item-1', requestOf({
-      settings: { line: 'MAIN', automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: null },
+      settings: { line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null },
     }));
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Landing check', 'Merge check', 'At most']);
-    expect(settingRow(card(), 'Automatic').textContent).toContain(RUN_AUTOMATIC_ON_MAIN);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'Landing check', 'Merge check', 'At most']);
+    expect(coordinatorPanel(card()).textContent).toContain(RUN_AUTOMATIC_ON_MAIN);
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
@@ -1636,13 +1598,13 @@ describe('the main branch on the card', () => {
   it('draws one sentence for a request with no line, and the press sends no line key', async () => {
     server.integration = integrationOf();
     server.row = rowOf('item-1', requestOf({
-      settings: { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: null },
+      settings: { maxConcurrentTasks: 3, mergeCheckCommand: null },
     }));
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Automatic', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Merge check', 'At most']);
     // Nothing about the line is decided, so no sentence on the card names main.
-    expect(settingRow(card(), 'Automatic').textContent).toContain('The coordinator decides when each task is done.');
-    expect(settingRow(card(), 'Automatic').textContent).not.toMatch(/\bmain\b/);
+    expect(coordinatorPanel(card()).textContent).toContain('The coordinator decides when each task is done.');
+    expect(coordinatorPanel(card()).textContent).not.toMatch(/\bmain\b/);
     expect(card().querySelector('.start-card-comes')?.textContent).not.toMatch(/\bmain\b/);
     expect(card().querySelector('[data-no-line="true"]')?.textContent).toBe('Lands on the project’s branch when a task commits');
     expect(card().querySelector('[data-landing-check="true"]')).toBeNull();
@@ -1709,7 +1671,7 @@ describe('the main branch a press sends', () => {
 
   it('names the main branch only when the card offered one', () => {
     const draft = {
-      line: 'MAIN' as const, automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: '',
+      line: 'MAIN' as const, maxConcurrentTasks: 1, mergeCheckCommand: '',
       mergeCheckTimeoutSeconds: null, deliveryMode: null,
     };
     expect(startBody(requestOf(), { ...draft, upstream: 'master' }, null)).toMatchObject({ upstreamRef: 'refs/heads/master' });
@@ -1758,7 +1720,7 @@ describe('the merge check budget on the card', () => {
 
 /** A request to start a project that lands directly into main, as the coordinator suggests it. */
 const suggestingMain = (): ProjectStartRequest =>
-  requestOf({ settings: { line: 'MAIN', automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: null } });
+  requestOf({ settings: { line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null } });
 
 const deliveryField = (card: HTMLElement): HTMLElement =>
   settingRow(card, 'Delivery').querySelector<HTMLElement>('[role="combobox"]')!;
@@ -1783,7 +1745,7 @@ describe('the delivery mode on the card', () => {
     server.row = rowOf('item-1', suggestingMain());
     const { card } = await delivered();
     // Delivery straight under the line it belongs to, before Main branch (owner decision 2026-11-10).
-    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Delivery', 'Main branch', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'Delivery', 'Main branch', 'Landing check', 'Merge check', 'At most']);
     expect(valueOf(card(), 'Delivery')).toBe('Orbit lands it');
     await mergeCheckBox(card());
     expect(settingRow(card(), 'Merge check').textContent).toContain(
@@ -1810,9 +1772,9 @@ describe('the delivery mode on the card', () => {
       'Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.');
     expect(settingRow(card(), 'Merge check').textContent).not.toContain('again before main');
     // No merge into main asks anybody now (O-L2): the sentence and the list both say so.
-    expect(settingRow(card(), 'Automatic').textContent).toContain(
+    expect(coordinatorPanel(card()).textContent).toContain(
       'The coordinator decides when each task is done. The agent pushes each task’s work to main itself.');
-    expect(settingRow(card(), 'Automatic').textContent).not.toContain('Each merge into main still asks you');
+    expect(coordinatorPanel(card()).textContent).not.toContain('Each merge into main still asks you');
     expect(comesToYou(card())).not.toContain('Each merge into main');
 
     await act(async () => {
@@ -1836,7 +1798,7 @@ describe('the delivery mode on the card', () => {
   it('draws no Delivery on a project branch, and sends no mode', async () => {
     server.integration = integrationOf({ deliveryMode: 'PLATFORM', deliveryModeChosenAt: null });
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
@@ -1880,7 +1842,7 @@ describe('the delivery mode on the card', () => {
 
   it('sends the mode with a main line only', () => {
     const draft = {
-      upstream: null, automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: '', mergeCheckTimeoutSeconds: null,
+      upstream: null, maxConcurrentTasks: 1, mergeCheckCommand: '', mergeCheckTimeoutSeconds: null,
     };
     expect(startBody(suggestingMain(), { ...draft, line: 'MAIN', deliveryMode: 'AGENT_PUSH' }, null))
       .toMatchObject({ line: 'MAIN', deliveryMode: 'AGENT_PUSH' });
@@ -1936,7 +1898,7 @@ describe('the settings, one row each', () => {
   const openRows = (card: HTMLElement): string[] =>
     [...card.querySelectorAll('.start-card-editor')]
       .map((editor) => editor.parentElement!.querySelector('.start-card-row-head > span:first-child')!.textContent ?? '');
-  /** What stands in the settings box beside Automatic: the rows as drawn, with nothing pressed. */
+  /** What stands in the settings box under the coordinator's panel: the rows as drawn, with nothing pressed. */
   const drawn = (card: HTMLElement): string[] =>
     [...card.querySelectorAll('.start-card-settings > .start-card-row')].slice(1).map((row) => row.textContent ?? '');
 
@@ -1952,12 +1914,12 @@ describe('the settings, one row each', () => {
     ]);
     expect(card().querySelectorAll('.start-card-settings > .start-card-row:not(:first-child) :is(.start-card-editor, .start-card-hint)'))
       .toHaveLength(0);
-    // Automatic keeps its switch, its sentence and Comes to you under it.
-    const automatic = settingRow(card(), 'Automatic');
-    expect(automatic.querySelector('[role="switch"]')).not.toBeNull();
-    expect(automatic.querySelector('.start-card-hint')?.textContent)
-      .toBe(runAutomaticSays(true, 'PROJECT_BRANCH', true, LAST_CHOSEN.branch));
-    expect(automatic.querySelector('.start-card-comes')).not.toBeNull();
+    // The coordinator's panel has no switch: its sentence, and Comes to you under it.
+    const panel = coordinatorPanel(card());
+    expect(panel.querySelector('[role="switch"]')).toBeNull();
+    expect(panel.querySelector('.start-card-hint')?.textContent)
+      .toBe(runAutomaticSays('PROJECT_BRANCH', true, LAST_CHOSEN.branch));
+    expect(panel.querySelector('.start-card-comes')).not.toBeNull();
   });
 
   it('opens one editor at a time under its own row, and closes it on a second press', async () => {
@@ -2010,7 +1972,7 @@ describe('the settings, one row each', () => {
   it('draws one line, and no line, landing or delivery row, for a request that named none', async () => {
     server.integration = integrationOf({ deliveryMode: 'PLATFORM' });
     server.row = rowOf('item-1', requestOf({
-      settings: { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: null },
+      settings: { maxConcurrentTasks: 3, mergeCheckCommand: null },
     }));
     const { card } = await delivered();
     expect(drawn(card())).toEqual([

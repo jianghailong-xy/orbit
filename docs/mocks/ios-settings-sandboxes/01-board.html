@@ -1,0 +1,1794 @@
+<!doctype html>
+<!-- Design board: iOS Settings → Sandboxes, 1:1 structural parity with web SandboxesPage.tsx.
+     Render with: node docs/mocks/ios-settings-sandboxes/render.mjs -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS Settings · Sandboxes</title>
+<style>
+  :root {
+    --page-bg: #f4f5f7;
+    --sheet-bg: #ffffff;
+    --ink-1: #111827;
+    --ink-2: #4b5563;
+    --ink-3: #6b7280;
+    --line: #e5e7eb;
+    --line-soft: #f0f1f4;
+    --badge-bg: #eef2ff;
+    --badge-ink: #2563eb;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Liberation Sans", "DejaVu Sans", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--page-bg);
+    color: var(--ink-1);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .board {
+    width: 1960px;
+    margin: 0 auto;
+    padding: 36px 40px 48px;
+    background: var(--sheet-bg);
+  }
+
+  .b-head {
+    margin-bottom: 28px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .b-title {
+    margin: 0 0 6px;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink-1);
+  }
+  .b-sub {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--ink-2);
+  }
+
+  .stage {
+    padding: 24px 0 32px;
+    border-bottom: 1px solid var(--line);
+  }
+  .stage:last-child { border-bottom: 0; padding-bottom: 0; }
+  .stage-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink-1);
+  }
+  .stage-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #111827;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .stage-row {
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+  }
+  .phones {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+    flex: none;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+  }
+  .col-cap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+    width: 100%;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+  .pill.dark { background: #1f2937; color: #f9fafb; }
+  .pill.warn { background: #fff7ed; color: #c2410c; }
+  .pill.muted { background: #f3f4f6; color: #4b5563; }
+
+  .side {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .note-box {
+    background: #f9fafb;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .note-box h4 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink-1);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .note-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--ink-2);
+  }
+  .note-list li {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+  }
+  .mk {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    margin-top: 1px;
+  }
+  .mk.amber { background: #d97706; }
+  .mk.slate { background: #475569; }
+  .note-list b { color: var(--ink-1); }
+  .note-list code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: #eef0f4;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #111827;
+  }
+
+  /* =========================================================
+     iPhone Bezel & Native iOS Settings Sheet Styling
+     ========================================================= */
+  .phone {
+    --ios-bg: #f2f2f7;
+    --ios-card: #ffffff;
+    --ios-card-alt: #f2f2f7;
+    --ios-ink: #000000;
+    --ios-ink-2: #636366;
+    --ios-ink-3: #8e8e93;
+    --ios-sep: #dcdce0;
+    --ios-accent: #007aff;
+    --ios-accent-soft: #9ac5ff;
+    --ios-green: #28a745;
+    --ios-red: #ff3b30;
+    --ios-amber: #b35a00;
+    --ios-switch-off: #e5e5ea;
+    --ios-switch-on: #34c759;
+    --ios-btn-bg: #f2f2f7;
+    --ios-btn-border: #d1d1d6;
+    --ios-grid: #e5e5ea;
+    --ios-bar-track: #e9e9ee;
+    --ios-history-bg: #f5f5f8;
+    --ios-sheet-chrome: rgba(242, 242, 247, 0.92);
+    --ios-close-bg: #e5e5ea;
+
+    position: relative;
+    width: 393px;
+    border-radius: 50px;
+    padding: 11px;
+    background: #1c1c1e;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(0,0,0,0.08);
+    flex: none;
+  }
+  .phone.dark {
+    --ios-bg: #000000;
+    --ios-card: #1c1c1e;
+    --ios-card-alt: #2c2c2e;
+    --ios-ink: #ffffff;
+    --ios-ink-2: #aeaeb2;
+    --ios-ink-3: #8e8e93;
+    --ios-sep: #38383a;
+    --ios-accent: #0a84ff;
+    --ios-accent-soft: #4e9cff;
+    --ios-green: #30d158;
+    --ios-red: #ff453a;
+    --ios-amber: #ff9f0a;
+    --ios-switch-off: #39393d;
+    --ios-switch-on: #30d158;
+    --ios-btn-bg: #2c2c2e;
+    --ios-btn-border: #48484a;
+    --ios-grid: #2c2c2e;
+    --ios-bar-track: #2c2c2e;
+    --ios-history-bg: #242426;
+    --ios-sheet-chrome: rgba(0, 0, 0, 0.92);
+    --ios-close-bg: #2c2c2e;
+  }
+
+  .screen {
+    position: relative;
+    width: 371px;
+    border-radius: 40px;
+    background: var(--ios-bg);
+    color: var(--ios-ink);
+    overflow: hidden;
+    padding-bottom: 24px;
+    font-family: var(--font-sans);
+  }
+
+  /* Status bar */
+  .sb {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 46px;
+    padding: 12px 24px 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ios-ink);
+  }
+  .sb-island {
+    width: 108px;
+    height: 28px;
+    border-radius: 16px;
+    background: #000;
+  }
+  .sb-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sb-bat {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 4px;
+    height: 13px;
+    border-radius: 3.5px;
+    background: var(--ios-ink);
+    color: var(--ios-bg);
+    font-size: 9px;
+    font-weight: 700;
+  }
+
+  /* Sheet navigation bar */
+  .nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 44px;
+    padding: 0 14px;
+    position: relative;
+  }
+  .nav-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 16px;
+    color: var(--ios-accent);
+    font-weight: 400;
+  }
+  .nav-title {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ios-ink);
+    white-space: nowrap;
+  }
+  .nav-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--ios-close-bg);
+    color: var(--ios-ink-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  /* Page subtitle */
+  .pg-desc {
+    margin: 4px 20px 14px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--ios-ink-2);
+  }
+
+  /* Settings home avatar */
+  .me {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0 6px;
+  }
+  .av {
+    position: relative;
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: linear-gradient(155deg, #8c9bb5, #61708a);
+    color: #fff;
+    font-size: 28px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .av-pen {
+    position: absolute;
+    right: -3px;
+    bottom: -2px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--ios-close-bg);
+    box-shadow: 0 0 0 2px var(--ios-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ios-ink);
+  }
+  .me-name { font-size: 16px; font-weight: 600; }
+
+  /* Inset grouped Form sections */
+  .sec-h {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 18px 26px 7px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ios-ink-2);
+  }
+  .sec-h.first { padding-top: 8px; }
+  .sec-h-meta { font-size: 13px; font-weight: 500; color: var(--ios-ink-3); }
+  .sec-h-meta.amber { color: var(--ios-amber); }
+
+  .sec-f {
+    padding: 6px 26px 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--ios-ink-3);
+  }
+
+  .card {
+    margin: 0 14px;
+    background: var(--ios-card);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  /* Generic settings list row */
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 46px;
+    padding: 10px 14px 10px 16px;
+    gap: 12px;
+  }
+  .row + .row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50px;
+    right: 0;
+    height: 0.5px;
+    background: var(--ios-sep);
+  }
+  .row.bare + .row.bare::before,
+  .row.full-sep + .row::before {
+    left: 16px;
+  }
+  .row.hl {
+    background: rgba(0, 122, 255, 0.08);
+    box-shadow: inset 0 0 0 1.5px rgba(0, 122, 255, 0.55);
+    border-radius: 10px;
+    margin: 3px 4px;
+    padding: 8px 10px 8px 12px;
+  }
+  .row.hl::before, .row.hl + .row::before { display: none; }
+  .ic {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ios-ink);
+  }
+  .ic svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .row-body { flex: 1; min-width: 0; }
+  .row-t { font-size: 15.5px; line-height: 1.3; color: var(--ios-ink); }
+  .row-sub { font-size: 12.5px; line-height: 1.35; color: var(--ios-ink-2); margin-top: 2px; }
+  .row-v { flex: none; font-size: 15px; color: var(--ios-ink-3); font-variant-numeric: tabular-nums; }
+  .row-v.green { color: var(--ios-green); font-weight: 500; }
+  .row-v.amber { color: var(--ios-amber); }
+  .chev {
+    flex: none;
+    width: 8px;
+    height: 13px;
+    fill: none;
+    stroke: var(--ios-ink-3);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.6;
+  }
+
+  /* Native iOS toggle */
+  .tg {
+    flex: none;
+    position: relative;
+    width: 51px;
+    height: 31px;
+    border-radius: 16px;
+    background: var(--ios-switch-off);
+  }
+  .tg::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+  }
+  .tg.on { background: var(--ios-switch-on); }
+  .tg.on::after { left: auto; right: 2px; }
+
+  /* Conversation-changed line */
+  .changed-line {
+    padding: 0 16px 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ios-ink-3);
+  }
+  .changed-line .undo {
+    color: var(--ios-accent);
+    font-weight: 500;
+    margin-left: 4px;
+  }
+
+  /* =========================================================
+     Sandboxes Usage Hero & Charts (1:1 with SandboxesPage.tsx)
+     ========================================================= */
+  .hero {
+    padding: 16px;
+  }
+  .hero-label {
+    font-size: 12.5px;
+    color: var(--ios-ink-2);
+  }
+  .hero-fig {
+    margin-top: 2px;
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ios-ink);
+  }
+  .hero-unit {
+    font-size: 14px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--ios-ink-2);
+    margin-left: 5px;
+  }
+  .hero-now {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 10px;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--ios-ink);
+  }
+  .hero-last {
+    margin-top: 4px;
+    font-size: 12.5px;
+    color: var(--ios-ink-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* State dots (exact semantics of Settings.css .sandbox-state-mark) */
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    box-sizing: border-box;
+    border: 1.5px solid var(--ios-ink-3);
+  }
+  .dot.live { background: var(--ios-green); border-color: var(--ios-green); }
+  .dot.pending { background: transparent; border-color: var(--ios-green); }
+  .dot.stopped { background: transparent; border-color: var(--ios-ink-3); }
+  .dot.failed { background: var(--ios-red); border-color: var(--ios-red); }
+  .dot.purged { background: transparent; border-style: dashed; border-color: var(--ios-ink-3); opacity: 0.65; }
+
+  /* Bar chart (Daily & Monthly) */
+  .chart {
+    margin-top: 14px;
+  }
+  .chart.month {
+    margin-top: 0;
+    padding: 14px 14px 10px;
+    border-bottom: 0.5px solid var(--ios-sep);
+  }
+  .chart-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ios-ink-2);
+    margin-bottom: 14px;
+  }
+  .chart-wrap {
+    position: relative;
+    padding-left: 26px;
+  }
+  .chart-plot {
+    position: relative;
+    height: 92px;
+    display: grid;
+    align-items: end;
+    gap: 2.5px;
+  }
+  .chart-plot.months {
+    height: 86px;
+    gap: 14px;
+    padding: 0 8px;
+  }
+  .grid-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--ios-grid);
+    pointer-events: none;
+  }
+  .grid-line span {
+    position: absolute;
+    left: -26px;
+    top: -7px;
+    width: 22px;
+    text-align: right;
+    font-size: 10px;
+    color: var(--ios-ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .bar-slot {
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 2;
+  }
+  .bar {
+    position: relative;
+    width: 100%;
+    max-width: 8px;
+    border-radius: 3px 3px 0 0;
+    background: var(--ios-accent);
+  }
+  .bar.now { background: var(--ios-accent-soft); }
+  .chart-plot.months .bar {
+    max-width: 24px;
+    border-radius: 4px 4px 0 0;
+  }
+  .bar.selected {
+    box-shadow: 0 0 0 2px var(--ios-card), 0 0 0 3.5px var(--ios-accent);
+  }
+  .bar-val {
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    margin-bottom: 3px;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--ios-ink-2);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .chart-axis {
+    display: grid;
+    margin-top: 6px;
+    font-size: 10px;
+    color: var(--ios-ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .chart-axis span { text-align: center; white-space: nowrap; }
+  .chart-axis span.now { color: var(--ios-ink); font-weight: 600; }
+
+  .hero-note {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 0.5px solid var(--ios-sep);
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--ios-ink-3);
+  }
+
+  /* Running & pending row */
+  .sb-row {
+    position: relative;
+    padding: 12px 14px;
+  }
+  .sb-row + .sb-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 0.5px;
+    background: var(--ios-sep);
+  }
+  .sb-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+  }
+  .sb-top .dot { margin-top: 5px; }
+  .sb-text { flex: 1; min-width: 0; }
+  .sb-name {
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--ios-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sb-name.muted { color: var(--ios-ink-2); font-weight: 400; }
+  .sb-facts {
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--ios-ink-2);
+  }
+  .sb-facts .fail { color: var(--ios-red); }
+  .sb-facts .slink {
+    color: var(--ios-ink-2);
+    text-decoration: underline;
+    text-decoration-color: var(--ios-sep);
+    text-underline-offset: 2px;
+  }
+  .sb-bottom {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 9px;
+    padding-left: 17px;
+  }
+  .share-bar {
+    width: 58px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--ios-bar-track);
+    overflow: hidden;
+    flex: none;
+  }
+  .share-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--ios-accent);
+  }
+  .sb-hrs {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ios-ink);
+    font-variant-numeric: tabular-nums;
+    flex: 1;
+  }
+  .ios-btn {
+    padding: 4px 11px;
+    border-radius: 8px;
+    background: var(--ios-btn-bg);
+    border: 0.5px solid var(--ios-btn-border);
+    color: var(--ios-ink);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.25;
+  }
+  .ios-btn.subtle {
+    background: transparent;
+    border-color: transparent;
+    color: var(--ios-accent);
+    padding: 3px 6px;
+  }
+  .ios-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    border-radius: 6px;
+    color: var(--ios-ink-2);
+    font-weight: 700;
+    letter-spacing: 1px;
+    font-size: 12px;
+  }
+
+  /* Month fold row */
+  .m-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+  .m-row + .m-row::before,
+  .m-shares + .m-row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 14px;
+    right: 14px;
+    height: 0.5px;
+    background: var(--ios-sep);
+  }
+  .fold-ch {
+    font-size: 11px;
+    color: var(--ios-ink-3);
+    width: 12px;
+    text-align: center;
+  }
+  .m-name { flex: 1; color: var(--ios-ink); font-weight: 500; }
+  .m-val { font-size: 13px; color: var(--ios-ink-2); font-variant-numeric: tabular-nums; }
+  .m-shares {
+    padding: 0 14px 12px 34px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .m-share {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+  .m-share-n {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ios-ink-2);
+  }
+  .m-share-h { color: var(--ios-ink-2); font-variant-numeric: tabular-nums; flex: none; }
+
+  /* History fold & inline timeline */
+  .hist-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px;
+    font-size: 14px;
+    color: var(--ios-ink-2);
+  }
+  .hist-head .cnt { margin-left: auto; color: var(--ios-ink-3); font-variant-numeric: tabular-nums; font-size: 13px; }
+  .hist-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 6px;
+    padding-left: 17px;
+  }
+  .hist-log {
+    margin: 8px 0 2px 17px;
+    padding: 9px 11px;
+    border-radius: 10px;
+    background: var(--ios-history-bg);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .hist-item { display: flex; flex-direction: column; gap: 1px; }
+  .hist-time { color: var(--ios-ink-3); font-variant-numeric: tabular-nums; font-size: 11px; }
+  .hist-what { color: var(--ios-ink); }
+  .hist-what .slink { color: var(--ios-accent); text-decoration: underline; text-underline-offset: 2px; }
+
+  /* Floating iOS context menu */
+  .ios-menu {
+    position: absolute;
+    right: 16px;
+    top: 150px;
+    width: 172px;
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 12px 30px rgba(0,0,0,0.22), 0 0 0 0.5px rgba(0,0,0,0.08);
+    overflow: hidden;
+    z-index: 10;
+  }
+  .ios-menu-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    font-size: 14px;
+    color: #000;
+  }
+  .ios-menu-item + .ios-menu-item { border-top: 0.5px solid #dcdce0; }
+  .ios-menu-item.danger { color: #ff3b30; }
+
+  /* Native iOS Alert overlay */
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.34);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    z-index: 12;
+  }
+  .ios-alert {
+    width: 270px;
+    border-radius: 14px;
+    background: rgba(248, 248, 248, 0.96);
+    box-shadow: 0 18px 40px rgba(0,0,0,0.24);
+    text-align: center;
+    overflow: hidden;
+  }
+  .ios-alert.standalone {
+    width: 100%;
+    max-width: 310px;
+    background: #fff;
+    border: 1px solid var(--line);
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+  }
+  .ios-alert-body { padding: 18px 16px 16px; }
+  .ios-alert-t { font-size: 16px; font-weight: 600; color: #000; margin-bottom: 5px; }
+  .ios-alert-d { font-size: 12.5px; line-height: 1.4; color: #3c3c43; }
+  .ios-alert-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-top: 0.5px solid #d1d1d6;
+  }
+  .ios-alert-btn {
+    padding: 11px 8px;
+    font-size: 15.5px;
+    color: #007aff;
+    font-weight: 500;
+  }
+  .ios-alert-btn + .ios-alert-btn { border-left: 0.5px solid #d1d1d6; }
+  .ios-alert-btn.danger { color: #ff3b30; font-weight: 600; }
+
+  .empty-row {
+    padding: 14px 16px;
+    font-size: 13.5px;
+    color: var(--ios-ink-3);
+  }
+
+  .alert-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: center;
+    width: 100%;
+  }
+
+  /* Decision cards in Part 3 */
+  .dec-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .dec {
+    background: #f9fafb;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .dec-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink-1);
+    margin-bottom: 6px;
+  }
+  .dec-p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--ink-2);
+  }
+  .dec-p b { color: var(--ink-1); }
+  .dec-p code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: #eef0f4;
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #111827;
+  }
+</style>
+</head>
+<body>
+<div class="board">
+  <header class="b-head">
+    <h1 class="b-title">iOS Settings → Sandboxes · Design Mockup</h1>
+    <p class="b-sub">
+      1:1 structural parity with Web mobile (<code>SandboxesPage.tsx</code>, <code>SandboxUsageCharts.tsx</code>, <code>sandboxRows.ts</code>) rendered in native iOS Settings sheet style (<code>SettingsSheet.swift</code>).
+      Section order: <b>Enable sandboxes</b> → <b>This month usage + By day chart</b> → <b>Running and pending</b> → <b>By month</b> → <b>History (All sandboxes)</b>.
+    </p>
+  </header>
+
+  <!-- =========================================================
+       PART 1: Entry & Core Sandboxes Page (Light)
+       ========================================================= -->
+  <section class="stage" id="part-1">
+    <div class="stage-label">
+      <span class="stage-num">1</span>
+      Entry in Settings Home &amp; Full Sandboxes Page (Light Mode)
+    </div>
+    <div class="stage-row">
+      <div class="phones">
+        <!-- Phone 1: Settings Home -->
+        <div class="col">
+          <div class="col-cap"><span class="pill">A</span> Settings Home (Personal group)</div>
+          <div class="phone">
+            <div class="screen" style="min-height: 770px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span style="width: 30px;"></span>
+                <span class="nav-title"></span>
+                <span class="nav-close">×</span>
+              </div>
+              <div class="me">
+                <div class="av">A<span class="av-pen"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 20l1-4.2L15.6 5.2a2 2 0 0 1 2.8 0l.4.4a2 2 0 0 1 0 2.8L8.2 19 4 20z"/></svg></span></div>
+                <div class="me-name">Alex</div>
+              </div>
+
+              <div class="sec-h first">Personal</div>
+              <div class="card">
+                <div class="row">
+                  <span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/><circle cx="12" cy="12" r="6.6"/></svg></span>
+                  <div class="row-body"><div class="row-t">General</div></div>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+                <div class="row">
+                  <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3.4A5.6 5.6 0 0 0 6.4 9v3.7l-1.7 3c-.4.7.1 1.4.8 1.4h13c.7 0 1.2-.7.8-1.4l-1.7-3V9A5.6 5.6 0 0 0 12 3.4z"/><path d="M9.7 19.6a2.4 2.4 0 0 0 4.6 0"/></svg></span>
+                  <div class="row-body"><div class="row-t">Notifications</div></div>
+                  <span class="row-v">On</span>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+                <div class="row">
+                  <span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M5.4 18.6 7 17M17 7l1.6-1.6"/></svg></span>
+                  <div class="row-body"><div class="row-t">Appearance</div></div>
+                  <span class="row-v">System</span>
+                  <svg class="chev" viewBox="0 0 10 16" style="width:9px;height:14px;"><path d="M1.6 6 5 2.6 8.4 6M1.6 10 5 13.4 8.4 10"/></svg>
+                </div>
+                <div class="row">
+                  <span class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9V3z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15V3.5z"/></svg></span>
+                  <div class="row-body"><div class="row-t">Storage</div></div>
+                  <span class="row-v">1.8 GB</span>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+                <div class="row hl">
+                  <span class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.6"/><rect x="3" y="14" width="18" height="6" rx="1.6"/><circle cx="7" cy="7" r="0.8" fill="currentColor"/><circle cx="7" cy="17" r="0.8" fill="currentColor"/><path d="M11 7h6M11 17h6"/></svg></span>
+                  <div class="row-body"><div class="row-t" style="font-weight: 500;">Sandboxes</div></div>
+                  <span class="row-v green">2 running</span>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+                <div class="row">
+                  <span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.2 20.6c.9-4 4-6.2 7.8-6.2s6.9 2.2 7.8 6.2"/></svg></span>
+                  <div class="row-body"><div class="row-t">Profile</div></div>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+                <div class="row">
+                  <span class="ic"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></svg></span>
+                  <div class="row-body"><div class="row-t">Shared links</div></div>
+                  <span class="row-v">4 active</span>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+                <div class="row">
+                  <span class="ic"><svg viewBox="0 0 24 24"><circle cx="7.2" cy="12" r="3.9"/><path d="M11.1 12h9.6l-1.9 2.2M16.8 12v2.6"/></svg></span>
+                  <div class="row-body"><div class="row-t">Access tokens</div></div>
+                  <span class="row-v">2 active</span>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+              </div>
+
+              <div class="sec-h"><span>Machines</span><span class="sec-h-meta">2 of 2 online</span></div>
+              <div class="card">
+                <div class="row">
+                  <span class="dot live"></span>
+                  <div class="row-body">
+                    <div class="row-t" style="font-weight: 600;">Orbit Cloud</div>
+                    <div class="row-sub">Ready · Claude Code, Codex</div>
+                  </div>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+                <div class="row bare">
+                  <span class="dot live"></span>
+                  <div class="row-body">
+                    <div class="row-t">studio-mac</div>
+                    <div class="row-sub">macOS · 1 of 6 running</div>
+                  </div>
+                  <svg class="chev" viewBox="0 0 9 15"><path d="M1.4 1.2 7.4 7.5l-6 6.3"/></svg>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phone 2: Sandboxes Top Half -->
+        <div class="col">
+          <div class="col-cap"><span class="pill">B</span> Sandboxes · Top (Switch, Hero, Running &amp; Pending)</div>
+          <div class="phone">
+            <div class="screen" style="min-height: 770px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span class="nav-back">‹ Settings</span>
+                <span class="nav-title">Sandboxes</span>
+                <span class="nav-close">×</span>
+              </div>
+              <p class="pg-desc">Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.</p>
+
+              <!-- 1. Enable sandboxes -->
+              <div class="card">
+                <div class="row bare">
+                  <div class="row-body"><div class="row-t">Enable sandboxes</div></div>
+                  <span class="tg on"></span>
+                </div>
+              </div>
+              <div class="sec-f">Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.</div>
+
+              <!-- 2. Usage Hero + Daily chart -->
+              <div class="card" style="margin-top: 14px;">
+                <div class="hero">
+                  <div class="hero-label">December 2026 so far</div>
+                  <div class="hero-fig">32.51<span class="hero-unit">core-hours</span></div>
+                  <div class="hero-now"><span class="dot live"></span><span>2 running now · 4 cores · adds 4 core-hours an hour</span></div>
+                  <div class="hero-last">November 2026: 35.4 core-hours</div>
+                  <div class="chart" id="daily-light"></div>
+                  <div class="hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.</div>
+                </div>
+              </div>
+
+              <!-- 3. Running and pending -->
+              <div class="sec-h">Running and pending</div>
+              <div class="card">
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot live"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Verify the alerts switch merged with main: push …</div>
+                      <div class="sb-facts">Running · 2h 24m left · for <span class="slink">Add notification settings to the Lark integration</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-bottom">
+                    <span class="share-bar"><i style="width: 100%;"></i></span>
+                    <span class="sb-hrs">5.49 core-hours</span>
+                    <span class="ios-btn">Stop</span>
+                  </div>
+                </div>
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot live"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Run the claim-mode and schedule-grant pg spe…</div>
+                      <div class="sb-facts">Running · 3h 41m left · for <span class="slink">Task: Condition guards: hold a condition-started run</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-bottom">
+                    <span class="share-bar"><i style="width: 56%;"></i></span>
+                    <span class="sb-hrs">3.06 core-hours</span>
+                    <span class="ios-btn">Stop</span>
+                  </div>
+                </div>
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot live"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Run the wiki pg specs for the space import</div>
+                      <div class="sb-facts">Copying checkout · for <span class="slink">Clearer error messages</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-bottom">
+                    <span class="share-bar"><i style="width: 0%;"></i></span>
+                    <span class="sb-hrs">0 core-hours</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phone 3: Sandboxes Lower Half -->
+        <div class="col">
+          <div class="col-cap"><span class="pill">C</span> Sandboxes · Scrolled (By month &amp; History)</div>
+          <div class="phone">
+            <div class="screen" style="min-height: 770px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span class="nav-back">‹ Settings</span>
+                <span class="nav-title">Sandboxes</span>
+                <span class="nav-close">×</span>
+              </div>
+
+              <!-- 4. By month -->
+              <div class="sec-h first">By month</div>
+              <div class="card">
+                <div class="chart month" id="month-light"></div>
+                <div class="m-row">
+                  <span class="fold-ch">▾</span>
+                  <span class="m-name">November 2026</span>
+                  <span class="m-val">35.4 core-hours</span>
+                </div>
+                <div class="m-shares">
+                  <div class="m-share">
+                    <span class="m-share-n">Load-test the gateway with 200 sessions</span>
+                    <span class="m-share-h">21.95 core-hours</span>
+                  </div>
+                  <div class="m-share">
+                    <span class="m-share-n">Run the web suite for the drive move</span>
+                    <span class="m-share-h">13.45 core-hours</span>
+                  </div>
+                </div>
+                <div class="m-row">
+                  <span class="fold-ch">▸</span>
+                  <span class="m-name">October 2026</span>
+                  <span class="m-val">12.4 core-hours</span>
+                </div>
+              </div>
+
+              <!-- 5. History (collapsed) -->
+              <div class="sec-h">History</div>
+              <div class="card">
+                <div class="hist-head">
+                  <span class="fold-ch">▸</span>
+                  <span>All sandboxes</span>
+                  <span class="cnt">16</span>
+                </div>
+              </div>
+
+              <div class="sec-f" style="margin-top: 10px;">
+                Pull down to refresh. While any sandbox is starting, copying, waking or stopping, the page refreshes every 3 s (30 s when settled; usage every 60 s).
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Callout notes for Part 1 -->
+      <aside class="side">
+        <div class="note-box">
+          <h4>1:1 Web Mobile Parity</h4>
+          <ul class="note-list">
+            <li><span class="mk">A</span><span><b>Settings Home placement:</b> Inside <b>Personal</b>, right after <b>Storage</b> and before <b>Profile</b> — matching <code>PERSONAL_PAGES</code> on web. Hidden when <code>sandboxesAvailable != true</code>. Uses <code>server.rack</code> (same SF Symbol as <code>SessionSandboxesBand</code>).</span></li>
+            <li><span class="mk">B</span><span><b>Enable sandboxes first:</b> Toggle in its own inset-grouped card at the top, description in the section footer (standard iOS <code>Form</code> pattern, matching General &amp; Notifications). Turning it on saves immediately; turning it off asks first.</span></li>
+            <li><span class="mk">B</span><span><b>Usage Hero &amp; By day chart:</b> Exact web figure, active-cores live line, previous month comparison, 31-day bar chart (peak + Today labeled, Today in lighter tint), and UTC footnote. Tapping a bar highlights that day's exact core-hours &amp; sandbox count.</span></li>
+            <li><span class="mk">B</span><span><b>Running and pending:</b> Solid green dot for metered states (<code>RUNNING</code>, <code>SEEDING</code>); green ring for queued/starting/waking/stopping. Tapping the session title dismisses the sheet and opens that session. <b>Stop</b> appears only on <code>RUNNING</code> rows.</span></li>
+            <li><span class="mk">C</span><span><b>By month &amp; History:</b> 6–12 month bar chart (tapping an earlier bar or its row expands that month's per-sandbox shares), followed by <b>History → All sandboxes</b> collapsed by default.</span></li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       PART 2: History Expanded, Confirmations & Edge States
+       ========================================================= -->
+  <section class="stage" id="part-2">
+    <div class="stage-label">
+      <span class="stage-num">2</span>
+      History Expanded, Menus, Confirmations &amp; Off / Empty State
+    </div>
+    <div class="stage-row">
+      <div class="phones">
+        <!-- Phone 4: History Expanded -->
+        <div class="col">
+          <div class="col-cap"><span class="pill">D</span> History → All sandboxes (expanded + inline timeline)</div>
+          <div class="phone">
+            <div class="screen" style="min-height: 760px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span class="nav-back">‹ Settings</span>
+                <span class="nav-title">Sandboxes</span>
+                <span class="nav-close">×</span>
+              </div>
+
+              <div class="sec-h first">History</div>
+              <div class="card">
+                <div class="hist-head" style="border-bottom: 0.5px solid var(--ios-sep);">
+                  <span class="fold-ch">▾</span>
+                  <span style="color: var(--ios-ink); font-weight: 500;">All sandboxes</span>
+                  <span class="cnt">16</span>
+                </div>
+
+                <!-- Running -->
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot live"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Run the claim-mode and schedule-grant pg specs</div>
+                      <div class="sb-facts">Running · 3h 41m left · 4.1 GB of 10 GB · orbit-sandbox @cb431e6fe6ae</div>
+                    </div>
+                  </div>
+                  <div class="hist-actions">
+                    <span class="ios-btn subtle">History</span>
+                    <span class="ios-more">···</span>
+                  </div>
+                </div>
+
+                <!-- Queued with open ··· menu -->
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot pending"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Build the Linux runner release artifacts</div>
+                      <div class="sb-facts">Queued: waiting for room since 14:02 · until 14:32 · 10 GB disk · orbit-sandbox @cb431e6fe6ae</div>
+                    </div>
+                  </div>
+                  <div class="hist-actions">
+                    <span class="ios-btn subtle">History</span>
+                    <span class="ios-more" style="background: rgba(0,122,255,0.12); color: var(--ios-accent);">···</span>
+                  </div>
+                </div>
+
+                <!-- Stopped -->
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot stopped"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Settings → Sandboxes walk test</div>
+                      <div class="sb-facts">Stopped: idle for 15 minutes · Disk kept until Jan 2, 2027 · 1.3 GB of 10 GB · orbit-sandbox @cb431e6fe6ae</div>
+                    </div>
+                  </div>
+                  <div class="hist-actions">
+                    <span class="ios-btn subtle">History</span>
+                    <span class="ios-more">···</span>
+                  </div>
+                </div>
+
+                <!-- Failed + expanded history -->
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot failed"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Run runner-go, shared, web and apiserver checks</div>
+                      <div class="sb-facts"><span class="fail">Failed: no room on the cluster for 8 cores right now</span> · orbit-sandbox @cb431e6fe6ae</div>
+                    </div>
+                  </div>
+                  <div class="hist-actions">
+                    <span class="ios-btn subtle">Hide history</span>
+                    <span class="ios-more">···</span>
+                  </div>
+                  <div class="hist-log">
+                    <div class="hist-item">
+                      <span class="hist-time">Dec 4, 2026, 12:06 PM</span>
+                      <span class="hist-what">Created by <span class="slink">Clearer error messages</span></span>
+                    </div>
+                    <div class="hist-item">
+                      <span class="hist-time">Dec 4, 2026, 12:06 PM</span>
+                      <span class="hist-what">Failed: PROVISIONING: no room on the cluster for 8 cores right now.</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Purged / Deleted -->
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot purged"></span>
+                    <div class="sb-text">
+                      <div class="sb-name muted">Settings walk re-enabled create probe</div>
+                      <div class="sb-facts">Deleted on Dec 3, 2026: by you · 10 GB disk · orbit-sandbox @cb431e6fe6ae</div>
+                    </div>
+                  </div>
+                  <div class="hist-actions">
+                    <span class="ios-btn subtle">History</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Native iOS Menu preview anchored below the Queued row's ··· -->
+              <div class="ios-menu" style="top: 374px; right: 16px;">
+                <div class="ios-menu-item"><span>Stop waiting</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></svg></div>
+                <div class="ios-menu-item danger"><span>Delete…</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M7 7l1 13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1l1-13"/></svg></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phone 5: Confirmations -->
+        <div class="col">
+          <div class="col-cap"><span class="pill warn">E</span> Native Confirmation Alerts (3 actions)</div>
+          <div class="phone">
+            <div class="screen" style="min-height: 760px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span class="nav-back">‹ Settings</span>
+                <span class="nav-title">Sandboxes</span>
+                <span class="nav-close">×</span>
+              </div>
+              <p class="pg-desc">Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.</p>
+              <div class="card">
+                <div class="row bare">
+                  <div class="row-body"><div class="row-t">Enable sandboxes</div></div>
+                  <span class="tg on"></span>
+                </div>
+              </div>
+              <div class="sec-f">Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.</div>
+
+              <!-- Overlay with all 3 native confirmations stacked clearly -->
+              <div class="scrim" style="flex-direction: column; gap: 16px; justify-content: flex-start; padding-top: 96px;">
+                <div class="ios-alert">
+                  <div class="ios-alert-body">
+                    <div class="ios-alert-t">Turn sandboxes off?</div>
+                    <div class="ios-alert-d">2 running sandboxes will stop. Each keeps its disk for 30 days. Agents cannot create or wake a sandbox until you turn this on again.</div>
+                  </div>
+                  <div class="ios-alert-btns">
+                    <div class="ios-alert-btn">Cancel</div>
+                    <div class="ios-alert-btn danger">Turn off</div>
+                  </div>
+                </div>
+
+                <div class="ios-alert">
+                  <div class="ios-alert-body">
+                    <div class="ios-alert-t">Stop this sandbox?</div>
+                    <div class="ios-alert-d">It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was.</div>
+                  </div>
+                  <div class="ios-alert-btns">
+                    <div class="ios-alert-btn">Cancel</div>
+                    <div class="ios-alert-btn danger">Stop</div>
+                  </div>
+                </div>
+
+                <div class="ios-alert">
+                  <div class="ios-alert-body">
+                    <div class="ios-alert-t">Delete this sandbox (orbit-sandbox)?</div>
+                    <div class="ios-alert-d">This deletes its disk (1.3 GB of 10 GB used) and everything on it now, not after 30 days. It cannot be undone.</div>
+                  </div>
+                  <div class="ios-alert-btns">
+                    <div class="ios-alert-btn">Cancel</div>
+                    <div class="ios-alert-btn danger">Delete</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phone 6: Off & Empty State + Conversation-changed line -->
+        <div class="col">
+          <div class="col-cap"><span class="pill muted">F</span> Switched Off, Empty &amp; Conversation-Changed</div>
+          <div class="phone">
+            <div class="screen" style="min-height: 760px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span class="nav-back">‹ Settings</span>
+                <span class="nav-title">Sandboxes</span>
+                <span class="nav-close">×</span>
+              </div>
+              <p class="pg-desc">Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.</p>
+
+              <!-- Switch OFF + SettingChangedLineView -->
+              <div class="card">
+                <div class="row bare">
+                  <div class="row-body"><div class="row-t">Enable sandboxes</div></div>
+                  <span class="tg"></span>
+                </div>
+                <div class="changed-line">Turned off from Fix CI runner quota · 2m ago ·<span class="undo">Undo</span></div>
+              </div>
+              <div class="sec-f">Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.</div>
+
+              <!-- Hero with 0 running -->
+              <div class="card" style="margin-top: 14px;">
+                <div class="hero">
+                  <div class="hero-label">December 2026 so far</div>
+                  <div class="hero-fig">0<span class="hero-unit">core-hours</span></div>
+                  <div class="hero-now" style="color: var(--ios-ink-2);"><span>Nothing running now</span></div>
+                  <div class="chart" id="daily-empty"></div>
+                  <div class="hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.</div>
+                </div>
+              </div>
+
+              <div class="sec-h">Running and pending</div>
+              <div class="card">
+                <div class="empty-row">No sandbox is running or starting.</div>
+              </div>
+
+              <div class="sec-h">History</div>
+              <div class="card">
+                <div class="empty-row">No sandbox yet. An agent creates one when a check needs it.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Callout notes for Part 2 -->
+      <aside class="side">
+        <div class="note-box">
+          <h4>Interactions &amp; Edge States</h4>
+          <ul class="note-list">
+            <li><span class="mk">D</span><span><b>All sandboxes grouping:</b> Ordered Running/Pending → Stopped → Failed → Deleted (newest first within each). Every state uses the exact dot semantics from web: filled green, green ring, grey ring, filled red, dashed muted ring.</span></li>
+            <li><span class="mk">D</span><span><b>Inline History &amp; <code>···</code> menu:</b> Tapping <b>History</b> loads <code>GET /sandboxes/:id/events</code> on demand and expands a muted rounded timeline inside the row. Purged rows keep <b>History</b> but omit <code>···</code>. Queued rows include <b>Stop waiting</b> above <b>Delete…</b>.</span></li>
+            <li><span class="mk amber">E</span><span><b>Native <code>orbitConfirmation</code>:</b> All three destructive confirmations reuse the exact copy from <code>sandboxRows.ts</code> (Turn off, Stop, Delete) — alert on iPhone, anchored popover on iPad.</span></li>
+            <li><span class="mk slate">F</span><span><b>Settings from conversation:</b> Wires <code>SettingsFromConversation.place("sandboxesEnabled")</code> to <code>.sandboxes</code> so agent-proposed changes show <code>SettingChangedLineView</code> with Undo and deep-link straight to the Enable sandboxes row.</span></li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       PART 3: Dark Mode & Decisions
+       ========================================================= -->
+  <section class="stage" id="part-3">
+    <div class="stage-label">
+      <span class="stage-num">3</span>
+      Dark Mode Parity &amp; Open Decisions
+    </div>
+    <div class="stage-row">
+      <div class="phones">
+        <!-- Phone 7: Dark Mode Top -->
+        <div class="col">
+          <div class="col-cap"><span class="pill dark">G</span> Dark Mode · Top</div>
+          <div class="phone dark">
+            <div class="screen" style="min-height: 750px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span class="nav-back">‹ Settings</span>
+                <span class="nav-title">Sandboxes</span>
+                <span class="nav-close">×</span>
+              </div>
+              <p class="pg-desc">Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service.</p>
+
+              <div class="card">
+                <div class="row bare">
+                  <div class="row-body"><div class="row-t">Enable sandboxes</div></div>
+                  <span class="tg on"></span>
+                </div>
+              </div>
+              <div class="sec-f">Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.</div>
+
+              <div class="card" style="margin-top: 14px;">
+                <div class="hero">
+                  <div class="hero-label">December 2026 so far</div>
+                  <div class="hero-fig">32.51<span class="hero-unit">core-hours</span></div>
+                  <div class="hero-now"><span class="dot live"></span><span>2 running now · 4 cores · adds 4 core-hours an hour</span></div>
+                  <div class="hero-last">November 2026: 35.4 core-hours</div>
+                  <div class="chart" id="daily-dark"></div>
+                  <div class="hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.</div>
+                </div>
+              </div>
+
+              <div class="sec-h">Running and pending</div>
+              <div class="card">
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot live"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Verify the alerts switch merged with main: push …</div>
+                      <div class="sb-facts">Running · 2h 24m left · for <span class="slink">Add notification settings to the Lark integration</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-bottom">
+                    <span class="share-bar"><i style="width: 100%;"></i></span>
+                    <span class="sb-hrs">5.49 core-hours</span>
+                    <span class="ios-btn">Stop</span>
+                  </div>
+                </div>
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot live"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Run the claim-mode and schedule-grant pg spe…</div>
+                      <div class="sb-facts">Running · 3h 41m left · for <span class="slink">Task: Condition guards</span></div>
+                    </div>
+                  </div>
+                  <div class="sb-bottom">
+                    <span class="share-bar"><i style="width: 56%;"></i></span>
+                    <span class="sb-hrs">3.06 core-hours</span>
+                    <span class="ios-btn">Stop</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phone 8: Dark Mode Bottom -->
+        <div class="col">
+          <div class="col-cap"><span class="pill dark">H</span> Dark Mode · By month &amp; History</div>
+          <div class="phone dark">
+            <div class="screen" style="min-height: 750px;">
+              <div class="sb">
+                <span>9:41</span>
+                <div class="sb-island"></div>
+                <div class="sb-icons"><span class="sb-bat">82</span></div>
+              </div>
+              <div class="nav">
+                <span class="nav-back">‹ Settings</span>
+                <span class="nav-title">Sandboxes</span>
+                <span class="nav-close">×</span>
+              </div>
+
+              <div class="sec-h first">By month</div>
+              <div class="card">
+                <div class="chart month" id="month-dark"></div>
+                <div class="m-row">
+                  <span class="fold-ch">▾</span>
+                  <span class="m-name">November 2026</span>
+                  <span class="m-val">35.4 core-hours</span>
+                </div>
+                <div class="m-shares">
+                  <div class="m-share">
+                    <span class="m-share-n">Load-test the gateway with 200 sessions</span>
+                    <span class="m-share-h">21.95 core-hours</span>
+                  </div>
+                  <div class="m-share">
+                    <span class="m-share-n">Run the web suite for the drive move</span>
+                    <span class="m-share-h">13.45 core-hours</span>
+                  </div>
+                </div>
+                <div class="m-row">
+                  <span class="fold-ch">▸</span>
+                  <span class="m-name">October 2026</span>
+                  <span class="m-val">12.4 core-hours</span>
+                </div>
+              </div>
+
+              <div class="sec-h">History</div>
+              <div class="card">
+                <div class="hist-head" style="border-bottom: 0.5px solid var(--ios-sep);">
+                  <span class="fold-ch">▾</span>
+                  <span style="color: var(--ios-ink); font-weight: 500;">All sandboxes</span>
+                  <span class="cnt">16</span>
+                </div>
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot failed"></span>
+                    <div class="sb-text">
+                      <div class="sb-name">Run runner-go, shared, web and apiserver checks</div>
+                      <div class="sb-facts"><span class="fail">Failed: no room on the cluster for 8 cores right now</span> · orbit-sandbox @cb431e6fe6ae</div>
+                    </div>
+                  </div>
+                  <div class="hist-actions">
+                    <span class="ios-btn subtle">Hide history</span>
+                    <span class="ios-more">···</span>
+                  </div>
+                  <div class="hist-log">
+                    <div class="hist-item">
+                      <span class="hist-time">Dec 4, 2026, 12:06 PM</span>
+                      <span class="hist-what">Created by <span class="slink">Clearer error messages</span></span>
+                    </div>
+                    <div class="hist-item">
+                      <span class="hist-time">Dec 4, 2026, 12:06 PM</span>
+                      <span class="hist-what">Failed: PROVISIONING: no room on the cluster for 8 cores right now.</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="sb-row">
+                  <div class="sb-top">
+                    <span class="dot purged"></span>
+                    <div class="sb-text">
+                      <div class="sb-name muted">Settings walk re-enabled create probe</div>
+                      <div class="sb-facts">Deleted on Dec 3, 2026: by you · 10 GB disk · orbit-sandbox @cb431e6fe6ae</div>
+                    </div>
+                  </div>
+                  <div class="hist-actions">
+                    <span class="ios-btn subtle">History</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Decisions panel -->
+      <aside class="side">
+        <div class="dec-grid">
+          <div class="dec">
+            <div class="dec-h"><span class="mk">1</span> Settings Home Row Trailing Value</div>
+            <p class="dec-p">
+              <b>Proposed (shown in A):</b> Show <code>Off</code> when disabled, <code>N running</code> (green) or <code>N queued</code> when active, and blank when enabled &amp; idle — keeps the home list calm unless something is running or turned off.<br>
+              <b>Alternative:</b> Always show <code>On</code> / <code>Off</code> (like Notifications) or this month's core-hours (like Storage shows bytes).
+            </p>
+          </div>
+          <div class="dec">
+            <div class="dec-h"><span class="mk">2</span> Row Actions in History → All sandboxes</div>
+            <p class="dec-p">
+              <b>Proposed (shown in D):</b> Keep the visible <b>History</b> toggle + <code>···</code> menu (<b>Stop waiting</b> on queued, <b>Delete…</b> on non-purged) for 1:1 web mobile parity, and additionally support native trailing swipe-to-delete on non-purged rows.
+            </p>
+          </div>
+          <div class="dec">
+            <div class="dec-h"><span class="mk">3</span> Charts &amp; Touch Inspection</div>
+            <p class="dec-p">
+              <b>Proposed:</b> Draw both <b>By day</b> and <b>By month</b> charts in SwiftUI (matching the exact 3-tick gridlines, 2-step accent opacity for current day/month, and peak + Today labels). On iOS, tapping any day bar shows an inline callout pill above the chart (since there is no hover); tapping an earlier month bar expands/collapses its row below.
+            </p>
+          </div>
+          <div class="dec">
+            <div class="dec-h"><span class="mk slate">Scope</span> Implementation Touchpoints</div>
+            <p class="dec-p">
+              <b>OrbitKit:</b> Add <code>.sandboxes</code> to <code>SettingsPage</code> &amp; <code>SettingsHome.Row</code>; add <code>AccountSandbox</code> / <code>SandboxUsage</code> / <code>SandboxEvent</code> models + API methods (<code>GET /sandboxes</code>, <code>GET /sandboxes/usage</code>, <code>GET /sandboxes/:id/events</code>, <code>DELETE /sandboxes/:id</code>); port pure formatting &amp; chart helpers from <code>sandboxRows.ts</code>; wire <code>SettingsFromConversation.place("sandboxesEnabled")</code>.<br>
+              <b>OrbitApp (iOS):</b> Add <code>SandboxesSettingsPage</code> in a dedicated view file, hook into <code>SettingsSheet.swift</code>, gate row visibility on <code>user.sandboxesAvailable == true</code>, and add OrbitKit parity tests.
+            </p>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</div>
+
+<script>
+  const DAILY = [
+    [1, 1.4], [2, 0.4], [3, 3.3], [4, 1.7], [5, 0.2], [7, 1.1], [8, 4.9],
+    [9, 2.8], [10, 2.0], [11, 0.3], [12, 0.1], [13, 1.5], [14, 5.7], [15, 3.7],
+    [16, 1.2], [17, 0.7], [18, 0.45], [19, 0.69]
+  ];
+  const MONTHS = [
+    { label: 'Jul', val: 0 },
+    { label: 'Aug', val: 0 },
+    { label: 'Sep', val: 0 },
+    { label: 'Oct', val: 12.4, text: '12' },
+    { label: 'Nov', val: 35.4, text: '35', selected: true },
+    { label: 'Dec', val: 32.51, text: '33', now: true },
+  ];
+
+  function renderDaily(id, data, top, today) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const byDay = new Map(data);
+    const busiest = data.reduce((best, cur) => (!best || cur[1] > best[1] ? cur : best), null);
+    let bars = '';
+    let axis = '';
+    for (let d = 1; d <= 31; d++) {
+      const v = byDay.get(d) ?? 0;
+      const pct = v > 0 ? Math.max(3, (v / top) * 100) : 0;
+      const isToday = d === today;
+      const showVal = (busiest && busiest[0] === d) || (isToday && v > 0);
+      bars += `<span class="bar-slot">${
+        v > 0
+          ? `<span class="bar${isToday ? ' now' : ''}" style="height:${pct.toFixed(1)}%">${
+              showVal ? `<span class="bar-val">${v}</span>` : ''
+            }</span>`
+          : ''
+      }</span>`;
+      const showLbl = isToday || (d % 7 === 1 && Math.abs(d - today) > 2);
+      axis += `<span class="${isToday ? 'now' : ''}">${showLbl ? (isToday ? 'Today' : `Dec ${d}`) : ''}</span>`;
+    }
+    el.innerHTML = `
+      <div class="chart-title">By day</div>
+      <div class="chart-wrap">
+        <div class="chart-plot" style="grid-template-columns: repeat(31, 1fr);">
+          <div class="grid-line" style="bottom: 100%;"><span>${top}</span></div>
+          <div class="grid-line" style="bottom: 50%;"><span>${top / 2}</span></div>
+          <div class="grid-line" style="bottom: 0;"><span>0</span></div>
+          ${bars}
+        </div>
+        <div class="chart-axis" style="grid-template-columns: repeat(31, 1fr);">${axis}</div>
+      </div>
+    `;
+  }
+
+  function renderMonths(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const top = 40;
+    const bars = MONTHS.map((m) => {
+      const pct = m.val > 0 ? Math.max(4, (m.val / top) * 100) : 0;
+      return `<span class="bar-slot">${
+        m.val > 0
+          ? `<span class="bar${m.now ? ' now' : ''}${m.selected ? ' selected' : ''}" style="height:${pct.toFixed(1)}%"><span class="bar-val">${m.text}</span></span>`
+          : ''
+      }</span>`;
+    }).join('');
+    const axis = MONTHS.map((m) => `<span class="${m.now ? 'now' : ''}">${m.label}</span>`).join('');
+    el.innerHTML = `
+      <div class="chart-wrap">
+        <div class="chart-plot months" style="grid-template-columns: repeat(6, 1fr);">
+          <div class="grid-line" style="bottom: 100%;"><span>40</span></div>
+          <div class="grid-line" style="bottom: 50%;"><span>20</span></div>
+          <div class="grid-line" style="bottom: 0;"><span>0</span></div>
+          ${bars}
+        </div>
+        <div class="chart-axis" style="grid-template-columns: repeat(6, 1fr); padding: 0 8px;">${axis}</div>
+      </div>
+    `;
+  }
+
+  renderDaily('daily-light', DAILY, 6, 19);
+  renderDaily('daily-dark', DAILY, 6, 19);
+  renderDaily('daily-empty', [], 1, 19);
+  renderMonths('month-light');
+  renderMonths('month-dark');
+</script>
+</body>
+</html>

@@ -116,7 +116,7 @@ internal fun ProjectMergeCardView(merge: ProjectMergeModel, shape: ProjectMergeC
                         color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     timedOutDoors()
                 } else {
-                    // What a pass leads to, drawn as the merging card's note: the Automatic setting merges it, or it becomes the card that asks.
+                    // What a pass leads to, drawn as the merging card's note: Orbit merges it, or it becomes the card that asks.
                     PromotionCards.onPassLine(view)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     queuedFoot()
                 }
@@ -195,7 +195,7 @@ private fun Asking(view: JsonObject, criteriaMet: Pair<Int, Int>?, tint: Color, 
     criteriaMet?.let { (met, total) -> PromotionCards.criteriaLine(met, total) }?.let {
         Text(it, Modifier.testTag("project-merge-card:criteria"), style = MaterialTheme.typography.labelMedium, color = muted)
     }
-    // Why it asks although Automatic is on, and the way to a project that asks nothing (PromotionCards.askReason).
+    // Why it asks, and the way to a project that asks nothing (PromotionCards.askReason).
     reason?.let {
         Column(Modifier.fillMaxWidth().background(muted.copy(alpha = 0.1f), RoundedCornerShape(8.dp)).padding(start = 10.dp, end = 10.dp, top = 8.dp)
             .testTag("project-merge-card:reason")) {

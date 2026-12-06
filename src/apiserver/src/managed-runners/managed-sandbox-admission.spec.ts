@@ -44,7 +44,10 @@ const FIXTURE = json('src/apiserver/src/managed-runners/managed-sandbox-admissio
 };
 const captured = (key: string): PodAdmissionRequest => structuredClone(FIXTURE.reviews[key].request);
 
-const profile = testManagedRunnerProfile({ sandbox: true });
+const defaultProfile = testManagedRunnerProfile({ sandbox: true });
+const profile = structuredClone(defaultProfile);
+// The captured k3s AdmissionReview fixture was recorded with requests.cpu = 1 (cpuRequestFactor: 1).
+profile.sandbox!.sizes = { ...profile.sandbox!.sizes, cpuRequestFactor: 1 };
 const sandbox = profile.sandbox!;
 const NS = sandbox.context.namespace;
 const MANAGER = sandbox.context.username;
@@ -112,6 +115,11 @@ test('each shape is admitted from the manager while its row expects it, dry runs
     assert.deepEqual(decideSandboxPodAdmission(captured('run'), row(state), policy), { allowed: true, reason: 'AUTHORIZED' }, state);
   }
   assert.deepEqual(decide(captured('canary'), 'canary'), { allowed: true, reason: 'AUTHORIZED' });
+  // With the default cpuRequestFactor (0.75), a 1-core sandbox expects requests.cpu = 750m, not 1.
+  const defaultPolicy: SandboxAdmissionPolicy = { sandbox: defaultProfile.sandbox!, deploymentId: defaultProfile.environmentId, enabled: true };
+  const overcommitted = changed('run', (pod) => { pod.spec.containers[0].resources.requests.cpu = '750m'; });
+  assert.deepEqual(decideSandboxPodAdmission(overcommitted, row('STARTING'), defaultPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.match(refusal(decideSandboxPodAdmission(captured('run'), row('STARTING'), defaultPolicy)), /requests\.cpu differs/);
   // The unpack Pod's pinned command: the image's own entrypoint never runs, only Orbit's copier.
   assert.deepEqual((captured('unpack').object!.spec.containers as any)[0].command, [...SANDBOX_UNPACK_COMMAND]);
   assert.deepEqual(SANDBOX_UNPACK_COMMAND, ['/orbit-bin/init', 'unpack', '--to', '/target/rootfs']);
@@ -143,6 +151,37 @@ test('only the manager, only under a name a row of this deployment expects, only
     assert.equal(decision.allowed, false, what);
     assert.equal(!decision.allowed && decision.code, code, `${what}: ${refusal(decision)}`);
   }
+});
+
+test('a queued row expects the Pod of the state it left, and no other (§16.3)', () => {
+  // A queue pass asks for the Pod under the row's name while the row still says QUEUED, and moves the row after.
+  const queued = (from: ManagedSandboxState | null, over: Partial<SandboxAdmissionRow> = {}) => row('QUEUED', { queuedFrom: from, ...over });
+  assert.deepEqual(decideSandboxPodAdmission(captured('unpack'), queued('UNPACKING'), policy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(decideSandboxPodAdmission(captured('unpackDryRun'), queued('UNPACKING'), policy), { allowed: true, reason: 'AUTHORIZED' });
+  for (const from of ['STARTING', 'WAKING'] as const) {
+    assert.deepEqual(decideSandboxPodAdmission(captured('run'), queued(from), policy), { allowed: true, reason: 'AUTHORIZED' }, from);
+  }
+  const cases: Array<[string, PodAdmissionRequest, SandboxAdmissionRow, string]> = [
+    ['a run Pod of a row queued from UNPACKING', captured('run'), queued('UNPACKING'), 'NOT_EXPECTED_NOW'],
+    ['an unpack Pod of a row queued from STARTING', captured('unpack'), queued('STARTING'), 'NOT_EXPECTED_NOW'],
+    ['an unpack Pod of a queued wake', captured('unpack'), queued('WAKING'), 'NOT_EXPECTED_NOW'],
+    ['a run Pod of a row queued at the call, before any Pod', captured('run'), queued('RESOLVING'), 'NOT_EXPECTED_NOW'],
+    ['an unpack Pod of a row queued for its volume', captured('unpack'), queued('PROVISIONING'), 'NOT_EXPECTED_NOW'],
+    ['a run Pod of a queued row that names no state', captured('run'), queued(null), 'NOT_EXPECTED_NOW'],
+    // Queued changes when a Pod is expected and nothing else: every other rule holds as for the state it left.
+    ['a queued row holding no compute', captured('run'), queued('STARTING', { reservedPods: 0 }), 'NOT_RESERVED'],
+    ['a queued row of another deployment', captured('run'), queued('STARTING', { deploymentId: 'other-deployment' }), 'NOT_THIS_DEPLOYMENT'],
+    ['a queued row with no digest resolved', captured('unpack'), queued('UNPACKING', { imageDigest: null }), 'NO_DIGEST'],
+    ['a queued row of another size', captured('run'), queued('WAKING', { reservedMemoryMiB: 8192 }), 'NOT_THE_SANDBOX_SHAPE'],
+    ['the manager\'s name on another user', { ...captured('run'), userInfo: { username: profile.admission.managerUsername } }, queued('STARTING'), 'NOT_THE_MANAGER'],
+  ];
+  for (const [what, request, r, code] of cases) {
+    const decision = decideSandboxPodAdmission(request, r, policy);
+    assert.equal(decision.allowed, false, what);
+    assert.equal(!decision.allowed && decision.code, code, `${what}: ${refusal(decision)}`);
+  }
+  const refused = decideSandboxPodAdmission(captured('run'), queued('UNPACKING'), policy);
+  assert.match(refusal(refused), /is QUEUED \(queued from UNPACKING\): its run Pod is created only while STARTING or WAKING/);
 });
 
 /** Every §4.1 and §12.9 difference, on the run Pod and on the unpack Pod, each refused with the rule it broke. */
@@ -365,6 +404,8 @@ test('the manager\'s Role: Pods, claims and pods/exec get and create, in the san
     { apiGroups: [''], resources: ['pods'], verbs: ['get', 'list', 'watch', 'create', 'delete'] },
     { apiGroups: [''], resources: ['persistentvolumeclaims'], verbs: ['get', 'list', 'create', 'delete'] },
     { apiGroups: [''], resources: ['pods/exec'], verbs: ['get', 'create'] },
+    // §16.12 (S34): a stuck Pod's failure quotes its latest event; list only, no watch, get or create.
+    { apiGroups: [''], resources: ['events'], verbs: ['list'] },
   ]);
   const [cluster] = of('ClusterRole');
   for (const rule of cluster.rules) {

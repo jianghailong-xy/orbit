@@ -45,6 +45,7 @@ import {
   type SubagentCatalogInput,
   type SubagentEngineReport,
   type SubagentModelRow,
+  type SubagentAccount,
   type SubagentPoolMember,
   type SubagentProviderEngine,
   type SubagentProvider,
@@ -54,7 +55,7 @@ import {
 } from '../tasks/model-routing';
 import { subjectKey } from '../providers/account-health';
 import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
-import { engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
+import { claudeAccountStates, engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
 import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
 import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
@@ -210,6 +211,13 @@ export interface SubagentRouteArgs {
   strictNamedModel?: boolean;
   /** The owner's live account health by subject key (routingHealthIndex); absent, it is read here. */
   health?: ReadonlyMap<string, RoutingHealthEntry[]>;
+  /** The parent session's own Claude account and whether it was picked by hand (ACCOUNT_PINNED): a local SubAgent's
+   *  caller passes it, and the built-in `claude` provider is then judged on every account of the runner, each model on
+   *  the best that can run it, or on the one pinned account (claudeAccountStates, §4.2). Absent — a task run, a remote
+   *  SubAgent, provider_list — it is judged on the one account a run there would use, as it always was. */
+  parentClaudeAccount?: { account: string | null; pinned: boolean };
+  /** The Claude account to judge in place of the workspace's choice: a resume's, which stays on its conversation's. */
+  claudeAccount?: string;
 }
 
 /** A built-in provider's credential, as the region check reads it: the engine's own sign-in, OpenCode's own
@@ -217,6 +225,37 @@ export interface SubagentRouteArgs {
 function builtinCredential(slug: AgentProvider): SubagentProvider['credential'] {
   if (isLoginEngine(slug)) return { kind: 'login', engine: slug };
   return slug === AgentProvider.OPENCODE ? { kind: 'opencode' } : { kind: 'key', presetSlug: null };
+}
+
+/** One account's standing as routeSubagent reads it, from what engineState says of it. */
+function accountOf(state: ModelRoutingEngineState) {
+  return {
+    quota: state.quota ?? null, paused: state.paused === true, unreadable: state.quotaUnread === true,
+    expiresAt: state.expiresAt ?? null, expiryWindowMins: state.expiryWindowMins ?? null,
+    nearLimit: state.nearLimit === true,
+    opusUtilization: state.opusUtilization ?? null,
+    fableUtilization: state.fableUtilization ?? null,
+    ...(state.health ? { health: state.health } : {}),
+  };
+}
+
+/**
+ * How many SubAgent children run on each Claude account of one runner: the RUNNING runs on the runner's own
+ * sessions whose last attempt is on that account (SubagentAttempt.account). Served by subagent_run_running_owner_idx,
+ * which holds only the running rows, so an owner's thousands of ended runs are not read.
+ */
+export async function runningSubagentsByAccount(
+  db: Prisma.TransactionClient, ownerId: string, runnerId: string,
+): Promise<Map<string, number>> {
+  const rows = await db.$queryRaw<Array<{ account: string; running: number }>>`
+    SELECT r.attempts -> -1 ->> 'account' AS account, count(*)::int AS running
+    FROM subagent_run r
+    JOIN session s ON s.id = r.session_id
+    WHERE r.owner_id = ${ownerId}::uuid AND r.status = 'RUNNING' AND r.target_runner_id IS NULL
+      AND s.assigned_runner_id = ${runnerId}::uuid
+      AND r.attempts -> -1 ->> 'engine' = 'claude' AND r.attempts -> -1 ->> 'account' IS NOT NULL
+    GROUP BY 1`;
+  return new Map(rows.map((row) => [row.account, row.running]));
 }
 
 /** What planSubagentRoute hands routeSubagent, read the same way: for a remote SubAgent's own checks (§10.3). */
@@ -227,7 +266,8 @@ export async function subagentRouteInput(
   const { ownerId, dto } = args;
   const reads = taskRouteReads(db as unknown as PrismaService, ownerId, args.now ?? new Date());
   const owner = await reads.owner();
-  const agent = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
+  const read = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
+  const agent = read && args.claudeAccount ? { ...read, claudeAccount: args.claudeAccount } : read;
   const runner = args.runnerId ? await reads.runner(args.runnerId) : null;
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();
@@ -236,9 +276,25 @@ export async function subagentRouteInput(
   // task run reads it: its sign-in and its quota.
   const health = sanitizeRunnerEngines(runner?.engines);
   const states: Record<string, ModelRoutingEngineState> = {};
+  // A SubAgent's Claude accounts (§4.2): the pinned one alone, else every one the runner reports.
+  let claudeAccounts: SubagentAccount[] | null = null;
   if (agent && runner) {
     for (const engine of ACCOUNT_ENGINES) {
       states[engine] = engineState(engine, agent, runner, reads.now, healthIndex);
+    }
+    const judged = args.parentClaudeAccount
+      ? claudeAccountStates(agent, runner, reads.now, healthIndex, args.parentClaudeAccount)
+      : null;
+    if (judged && 'pinned' in judged) states[AgentProvider.CLAUDE] = judged.pinned;
+    if (judged && 'accounts' in judged) {
+      const load = judged.accounts.length > 1 && args.runnerId
+        ? await runningSubagentsByAccount(db, ownerId, args.runnerId)
+        : new Map<string, number>();
+      claudeAccounts = judged.accounts.map(({ id, label, primary, state }) => ({
+        id, label, ...(primary ? { primary } : {}), ...(state.signedOut ? { signedOut: true } : {}),
+        ...(load.get(id) ? { load: load.get(id) } : {}),
+        ...accountOf(state),
+      }));
     }
   }
   const engines: Record<string, SubagentEngineReport> | null = health
@@ -262,16 +318,12 @@ export async function subagentRouteInput(
     engines: [{ engine: slug }],
     ...(states[slug] ? {
       account: {
-        quota: states[slug].quota ?? null, paused: states[slug].paused === true, unreadable: states[slug].quotaUnread === true,
-        expiresAt: states[slug].expiresAt ?? null, expiryWindowMins: states[slug].expiryWindowMins ?? null,
-        nearLimit: states[slug].nearLimit === true,
-        opusUtilization: states[slug].opusUtilization ?? null,
-        fableUtilization: states[slug].fableUtilization ?? null,
-        ...(states[slug].health ? { health: states[slug].health } : {}),
+        ...accountOf(states[slug]),
         // The account's weekly and monthly quotas and who it is, for a task run's pace (docs/model-routing-design.md §6.1).
         ...(states[slug].paceBuckets ? { paceBuckets: states[slug].paceBuckets, subject: states[slug].paceSubject } : {}),
       },
     } : {}),
+    ...(slug === AgentProvider.CLAUDE && claudeAccounts ? { accounts: claudeAccounts } : {}),
   }));
 
   const catalog = (runner?.modelCatalog ?? null) as RunnerModelCatalog | null;

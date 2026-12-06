@@ -52,7 +52,7 @@ const startRequestFiledBody = `{
   "repository": "https://example.invalid/orbit",
   "warnings": [
     {"severity": "WARN", "code": "START_NO_MERGE_CHECK",
-     "message": "Automatic is on and tasks land on a project branch with no merge check: the branch would merge into main with nothing run on the combined tree",
+     "message": "Tasks land on a project branch with no merge check: the branch would merge into main with nothing run on the combined tree",
      "requiredAction": "Suggest a mergeCheckCommand — the command that proves the combined tree works.",
      "criterion": null, "tasks": []}
   ]
@@ -110,12 +110,16 @@ func TestProjectRequestStartIsABaseToolThatSaysWhenToCallIt(t *testing.T) {
 	tools := toolDescriptors(false, false)
 	props := mcpToolProps(tools, "project_request_start")
 	for _, want := range []string{
-		"projectId", "line", "projectBranchName", "upstreamRef", "automatic", "maxConcurrentTasks",
+		"projectId", "line", "projectBranchName", "upstreamRef", "maxConcurrentTasks",
 		"mergeCheckCommand", "mergeCheckTimeoutSeconds", "why",
 	} {
 		if _, ok := props[want]; !ok {
 			t.Fatalf("project_request_start does not take %q: %#v", want, props)
 		}
+	}
+	// Every project is Automatic: the retired switch is no property of the request.
+	if _, ok := props["automatic"]; ok {
+		t.Fatalf("project_request_start still offers the retired automatic property: %#v", props["automatic"])
 	}
 	for _, tool := range tools {
 		if tool["name"] != "project_request_start" {
@@ -155,7 +159,6 @@ func TestProjectRequestStartPostsTheSettingsAsTheCallingSession(t *testing.T) {
 		"projectId":          "proj-1",
 		"line":               "PROJECT_BRANCH",
 		"projectBranchName":  "refs/heads/project/next",
-		"automatic":          true,
 		"maxConcurrentTasks": float64(3),
 		"mergeCheckCommand":  " npm test ",
 		"why":                " B and C both build on A ",
@@ -177,7 +180,6 @@ func TestProjectRequestStartPostsTheSettingsAsTheCallingSession(t *testing.T) {
 	want := map[string]interface{}{
 		"line":               "PROJECT_BRANCH",
 		"projectBranchName":  "refs/heads/project/next",
-		"automatic":          true,
 		"maxConcurrentTasks": float64(3),
 		"mergeCheckCommand":  "npm test",
 		"why":                "B and C both build on A",
@@ -213,7 +215,6 @@ func TestProjectRequestStartLeavesOutWhatWasNotSuggested(t *testing.T) {
 	res := mcp.callTool("project_request_start", map[string]interface{}{
 		"projectId":          "proj-1",
 		"line":               "MAIN",
-		"automatic":          false,
 		"maxConcurrentTasks": "2",
 		"mergeCheckCommand":  "   ",
 		"why":                "one urgent fix",
@@ -228,27 +229,60 @@ func TestProjectRequestStartLeavesOutWhatWasNotSuggested(t *testing.T) {
 	if _, sent := body["projectBranchName"]; sent {
 		t.Fatalf("a branch nobody named was sent: %#v", body)
 	}
-	if body["automatic"] != false || body["maxConcurrentTasks"] != float64(2) || body["line"] != "MAIN" {
+	if body["maxConcurrentTasks"] != float64(2) || body["line"] != "MAIN" {
 		t.Fatalf("project_request_start sent %#v", body)
 	}
 }
 
-// Automatic left out is on: the owner's card opens with it on whatever is sent, so leaving it out is a
-// suggestion rather than a refusal.
-func TestProjectRequestStartLeftOutAutomaticIsOn(t *testing.T) {
+// The retired switch is never sent: every project is Automatic, so the request carries no
+// `automatic` whether the caller left it out or sent an old-shaped true.
+func TestProjectRequestStartNeverSendsAutomatic(t *testing.T) {
+	srv, seen := startRequestServer(t, http.StatusCreated, startRequestFiledBody)
+	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "343dlzsYWKo5z8l2M8tsB"}
+	for name, args := range map[string]map[string]interface{}{
+		"left out": {
+			"projectId": "proj-1", "line": "PROJECT_BRANCH",
+			"maxConcurrentTasks": float64(3), "why": "B and C both build on A",
+		},
+		"an old-shaped true": {
+			"projectId": "proj-1", "line": "PROJECT_BRANCH", "automatic": true,
+			"maxConcurrentTasks": float64(3), "why": "B and C both build on A",
+		},
+	} {
+		res := mcp.callTool("project_request_start", args)
+		if res["isError"] == true {
+			t.Fatalf("%s: project_request_start returned an error: %s", name, toolText(t, res))
+		}
+		if got, sent := (*seen)[len(*seen)-1].body["automatic"]; sent {
+			t.Fatalf("%s: project_request_start sent automatic = %#v", name, got)
+		}
+	}
+}
+
+// An old-shaped `automatic: false` is refused before the round trip with the server's own 409
+// PROJECT_ALWAYS_AUTOMATIC sentence (apiserver PROJECT_ALWAYS_AUTOMATIC_REQUEST_MESSAGE).
+func TestProjectRequestStartRefusesAnAutomaticOffWithTheServersSentence(t *testing.T) {
 	srv, seen := startRequestServer(t, http.StatusCreated, startRequestFiledBody)
 	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "343dlzsYWKo5z8l2M8tsB"}
 	res := mcp.callTool("project_request_start", map[string]interface{}{
-		"projectId":          "proj-1",
-		"line":               "PROJECT_BRANCH",
-		"maxConcurrentTasks": float64(3),
-		"why":                "B and C both build on A",
+		"projectId": "proj-1", "line": "PROJECT_BRANCH", "automatic": false,
+		"maxConcurrentTasks": float64(3), "why": "B and C both build on A",
 	})
-	if res["isError"] == true {
-		t.Fatalf("project_request_start returned an error: %s", toolText(t, res))
+	if res["isError"] != true {
+		t.Fatalf("an automatic off reads as filed: %#v", res)
 	}
-	if got := (*seen)[0].body["automatic"]; got != true {
-		t.Fatalf("project_request_start with no automatic sent automatic = %#v, want true", got)
+	text := toolText(t, res)
+	for _, want := range []string{
+		"Every project is Automatic now: its coordinator decides when tasks are done, handles " +
+			"failed checks and merges a project branch into main.",
+		"Leave `automatic` out and send the request again: nothing was filed.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("the refusal does not say %q:\n%s", want, text)
+		}
+	}
+	if len(*seen) != 0 {
+		t.Fatalf("an automatic off reached the server: %#v", *seen)
 	}
 }
 
@@ -410,7 +444,7 @@ func TestProjectRequestStartPassesOtherRefusalsThrough(t *testing.T) {
 		`{"code":"START_REQUEST_COORDINATOR_ONLY","message":"only the conversation coordinating this project may ask its owner to start it."}`)
 	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "not-the-coordinator"}
 	res := mcp.callTool("project_request_start", map[string]interface{}{
-		"projectId": "proj-1", "line": "MAIN", "automatic": false,
+		"projectId": "proj-1", "line": "MAIN",
 		"maxConcurrentTasks": float64(1), "why": "ready",
 	})
 	if res["isError"] != true {
@@ -431,7 +465,7 @@ func TestProjectRequestStartRefusesABadShapeBeforeARoundTrip(t *testing.T) {
 	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "343dlzsYWKo5z8l2M8tsB"}
 	valid := func() map[string]interface{} {
 		return map[string]interface{}{
-			"projectId": "proj-1", "line": "PROJECT_BRANCH", "automatic": true,
+			"projectId": "proj-1", "line": "PROJECT_BRANCH",
 			"maxConcurrentTasks": float64(3), "why": "ready",
 		}
 	}
@@ -582,7 +616,7 @@ func TestProjectRequestStartCLISendsTheSameRequest(t *testing.T) {
 
 	var out bytes.Buffer
 	if err := cmdProjectCLI([]string{
-		"request-start", "proj-1", "--line", "PROJECT_BRANCH", "--automatic",
+		"request-start", "proj-1", "--line", "PROJECT_BRANCH",
 		"--max-concurrent-tasks", "3", "--merge-check-command", "npm test",
 		"--landing-check-command", "npm run landing", "--landing-check-timeout-seconds", "120",
 		"--why", "B and C both build on A", "--json",
@@ -593,11 +627,14 @@ func TestProjectRequestStartCLISendsTheSameRequest(t *testing.T) {
 		t.Fatalf("request-start sent %#v", *seen)
 	}
 	body := (*seen)[0].body
-	if body["line"] != "PROJECT_BRANCH" || body["automatic"] != true ||
+	if body["line"] != "PROJECT_BRANCH" ||
 		body["maxConcurrentTasks"] != float64(3) || body["mergeCheckCommand"] != "npm test" ||
 		body["landingCheckCommand"] != "npm run landing" || body["landingCheckTimeoutSeconds"] != float64(120) ||
 		body["why"] != "B and C both build on A" {
 		t.Fatalf("request-start sent %#v", body)
+	}
+	if _, sent := body["automatic"]; sent {
+		t.Fatalf("request-start sent the retired automatic: %#v", body)
 	}
 	if _, sent := body["projectBranchName"]; sent {
 		t.Fatalf("request-start sent a branch nobody named: %#v", body)
@@ -606,24 +643,16 @@ func TestProjectRequestStartCLISendsTheSameRequest(t *testing.T) {
 		t.Fatalf("request-start printed %q", out.String())
 	}
 
-	// --automatic=false is a suggestion too, and leaving the flag out suggests it on.
+	// The retired --automatic flag is gone too: an old-shaped command line fails on it.
 	out.Reset()
 	if err := cmdProjectCLI([]string{
 		"request-start", "proj-1", "--line", "MAIN", "--automatic=false",
 		"--max-concurrent-tasks", "1", "--why", "one fix",
-	}, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
+	}, strings.NewReader(""), &out); err == nil {
+		t.Fatal("--automatic=false was accepted")
 	}
-	if got := (*seen)[1].body["automatic"]; got != false {
-		t.Fatalf("--automatic=false sent automatic = %#v", got)
-	}
-	if err := cmdProjectCLI([]string{
-		"request-start", "proj-1", "--line", "MAIN", "--max-concurrent-tasks", "1", "--why", "one fix",
-	}, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
-	}
-	if got := (*seen)[2].body["automatic"]; got != true {
-		t.Fatalf("a request with no Automatic flag sent automatic = %#v, want it on", got)
+	if len(*seen) != 1 {
+		t.Fatalf("an old-shaped command line reached the server: %#v", *seen)
 	}
 }
 
@@ -635,7 +664,7 @@ func TestProjectRequestStartCLIRendersEveryReason(t *testing.T) {
 
 	var out bytes.Buffer
 	err := cmdProjectCLI([]string{
-		"request-start", "proj-1", "--line", "PROJECT_BRANCH", "--automatic",
+		"request-start", "proj-1", "--line", "PROJECT_BRANCH",
 		"--max-concurrent-tasks", "3", "--why", "ready",
 	}, strings.NewReader(""), &out)
 	if err == nil {
@@ -659,7 +688,7 @@ func TestProjectRequestStartCLINeedsTheSession(t *testing.T) {
 
 	var out bytes.Buffer
 	err := cmdProjectCLI([]string{
-		"request-start", "proj-1", "--line", "MAIN", "--automatic=false",
+		"request-start", "proj-1", "--line", "MAIN",
 		"--max-concurrent-tasks", "1", "--why", "one fix",
 	}, strings.NewReader(""), &out)
 	if err == nil || !strings.Contains(err.Error(), "ORBIT_SESSION_ID") {

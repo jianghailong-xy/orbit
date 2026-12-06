@@ -3,6 +3,8 @@ package io.orbitd.android.composer
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import io.orbitd.android.core.net.ApiResponse
 import kotlinx.serialization.json.*
@@ -35,6 +37,7 @@ class CoordinatorHandoffShellTest : ComposerShellTest() {
     private val running = arrayOf<Pair<String, JsonElement>>("status" to JsonPrimitive("RUNNING"), "runState" to JsonPrimitive("RUNNING"))
 
     /** In the usage sheet the toolbar's ring opens (a bottom sheet since board android-composer-parity), or in a dialog. */
+    private val usageBar = SemanticsMatcher("a usage bar") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("composer-usage-bar-") == true }
     private fun inDialog(text: String) = hasText(text) and (hasAnyAncestor(isDialog()) or hasAnyAncestor(hasTestTag("composer-context-sheet")))
     private fun openContext() {
         val usage = hasTestTag("composer-context") and hasClickAction()
@@ -84,7 +87,7 @@ class CoordinatorHandoffShellTest : ComposerShellTest() {
         signIn(); open("orbit-session:${ComposerShell.SESSION}")
         await { has(hasTestTag("handoff-progress")) }
         openContext()
-        await { has(inDialog("No quota reported for this account.")) || has(inDialog("claude · claude-opus-5-5")) }
+        await { has(inDialog("No quota reported for this account.")) || has(usageBar) }
         assertFalse(has(hasTestTag("context-action-compact")))
         assertFalse(has(inDialog("Available when this turn ends.")))
         assertFalse(has(hasTestTag("context-action-new-coordinator")))
@@ -94,7 +97,7 @@ class CoordinatorHandoffShellTest : ComposerShellTest() {
 
     @Test fun anEngineWithoutCompactShowsNoActionsInAnOrdinarySession() {
         signIn(); openSession(); openContext()
-        await { has(inDialog("No quota reported for this account.")) || has(inDialog("claude · claude-opus-5-5")) }
+        await { has(inDialog("No quota reported for this account.")) || has(usageBar) }
         assertFalse(has(hasTestTag("context-action-compact")))
         assertFalse(has(hasTestTag("context-action-new-coordinator")))
     }

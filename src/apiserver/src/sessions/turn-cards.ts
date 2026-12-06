@@ -17,6 +17,7 @@ import type {
   OpenItemDeliveryCard,
   OwnerAnswerCard,
   ProjectStartedCard,
+  ScheduledRunCard,
   SessionMessageCard,
   SessionReplyCard,
   TaskStartCard,
@@ -37,6 +38,7 @@ import {
 } from '../tasks/owner-confirmation-review-turn';
 import { readEvidenceReviewCard, readEvidenceSendBackCard } from '../tasks/evidence-review';
 import { readTaskStartCard } from '../tasks/task-start-card';
+import { readScheduledRunCard } from '../schedules/scheduled-run-card';
 import { externalSenderOf, readSessionMessageCard } from './session-message';
 import { readSessionReplyCards, readTurnRequestIds } from './session-request';
 
@@ -68,6 +70,8 @@ export interface TurnCards {
   ownerAnswer?: OwnerAnswerCard;
   coordinatorDelivery?: CoordinatorDeliveryCard;
   taskStart?: TaskStartCard;
+  /** A scheduled run's opening turn: its `<scheduled-run>` block, read as a card (schedules/scheduled-run-card.ts). */
+  scheduledRun?: ScheduledRunCard;
   projectStarted?: ProjectStartedCard;
   confirmationReviewRequest?: ConfirmationReviewRequestCard;
   confirmationReturn?: ConfirmationReturnCard;
@@ -136,6 +140,11 @@ export async function readTurnCards(
   for (const turn of turns) {
     const taskStart = await readTaskStartCard(db, session, turn);
     if (taskStart) add(turn.id, { taskStart });
+  }
+  // The turn that opens a scheduled run (schedules/scheduled-run-card.ts). Read only in a run's session.
+  for (const turn of turns) {
+    const scheduledRun = await readScheduledRunCard(db, session, turn);
+    if (scheduledRun) add(turn.id, { scheduledRun });
   }
   // The turns telling a coordinator its project was started, by the same kind of key
   // (`project-started:v1:`, project-started.ts).

@@ -118,8 +118,28 @@ final class TaskDetailCopyParityTests: XCTestCase {
         for fragment in ["'Nothing blocks this task.'", "'Its prerequisite is done.'", "prerequisites are done.`",
                          "” waits on it.`", "more wait on it.`", "`Evidence r${row.revision} · submitted ${when(row.submittedAt)}`",
                          "'you' : 'a reviewing agent'", "`Tool call ${check.ref}`", "`Commit ${check.ref.slice(0, 9)}`",
-                         "`Artifact ${check.ref}`", "`File ${check.ref}`", "return '<1m';", "'<$0.01'"] {
+                         "`Artifact ${check.ref}`", "`File ${check.ref}`", "return '<1m';"] {
             assertSays(web, fragment, in: Self.panel)
+        }
+    }
+
+    /// The panel shows no money, and neither does the page: the header's model line and the live run's
+    /// line end at the model.
+    func testTheRunLedPageShowsNoMoneyAsTheBrowserShowsNone() throws {
+        let web = try source(Self.panel)
+        assertSays(web, "{latestModel && <span className=\"tdp-meta-item muted\">{modelLabel(latestModel)}</span>}",
+                   in: Self.panel)
+        assertSays(web, "`Started ${fmt(liveRun.createdAt)}`, liveRun.model ? modelLabel(liveRun.model) : null, ]",
+                   in: Self.panel)
+        XCTAssertFalse(web.contains("costUsd"), "the web panel reads no run's cost")
+        for file in ["OrbitKit/Sources/OrbitKit/App/TaskDetailPage.swift",
+                     "OrbitKit/Sources/OrbitKit/App/TaskDetailAgentFirst.swift",
+                     "OrbitKit/Sources/OrbitKit/App/TaskRunCard.swift",
+                     "OrbitKit/Sources/OrbitKit/App/TaskLanding.swift",
+                     "OrbitApp/Sources/OrbitApp/Views/TasksView.swift"] {
+            let native = try source("src/macos/" + file)
+            XCTAssertFalse(native.contains("costUsd") || native.contains("costLabel") || native.contains("totalCost"),
+                           "\(file) reads no run's cost either")
         }
     }
 

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -686,8 +687,8 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 		args               []string
 		method, path, body string
 	}{
-		{[]string{"create", "--purpose", "Load the fixture database", "--image", "postgres:17", "--cpu", "2", "--disk", "20", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
-			"POST", "/api/runner/sandboxes", `{"cpu":2,"diskGiB":20,"image":"postgres:17","purpose":"Load the fixture database","seed":"checkout","ttlMinutes":60}`},
+		{[]string{"create", "--purpose", "Load the fixture database", "--image", "postgres:17", "--cpu", "2", "--ttl-minutes", "60", "--seed", "checkout", "--json"},
+			"POST", "/api/runner/sandboxes", `{"cpu":2,"image":"postgres:17","purpose":"Load the fixture database","seed":"checkout","ttlMinutes":60}`},
 		{[]string{"wake", "sbx-1", "--ttl-minutes", "30", "--cpu", "4"}, "POST", "/api/runner/sandboxes/sbx-1/wake", `{"cpu":4,"ttlMinutes":30}`},
 		{[]string{"extend", "sbx-1", "--minutes", "30"}, "POST", "/api/runner/sandboxes/sbx-1/extend", `{"minutes":30}`},
 		{[]string{"stop", "sbx-1"}, "POST", "/api/runner/sandboxes/sbx-1/stop", `{}`},
@@ -704,8 +705,9 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 	}
 	for _, args := range [][]string{{"wake"}, {"extend", "sbx-1", "--image", "x"}, {"create", "--purpose", "Try a seed", "--seed", "everything"}, {"list", "sbx-1"},
 		{"wake", "sbx-1", "--purpose", "Another purpose"},
-		// Memory follows cpu: --memory is no flag of create or wake.
-		{"create", "--purpose", "Run the pg specs", "--memory", "8"}, {"wake", "sbx-1", "--memory", "16"}} {
+		// Memory and disk follow cpu: --memory and --disk are no flags of create or wake.
+		{"create", "--purpose", "Run the pg specs", "--memory", "8"}, {"wake", "sbx-1", "--memory", "16"},
+		{"create", "--purpose", "Run the pg specs", "--disk", "20"}, {"wake", "sbx-1", "--disk", "20"}} {
 		got = nil
 		if err := run(args...); err == nil || len(got) != 0 {
 			t.Errorf("%v: err %v after %d requests, want a refusal before any", args, err, len(got))
@@ -713,14 +715,17 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 	}
 	for _, text := range []string{sandboxHelp, sandboxActionHelp["create"], sandboxActionHelp["wake"], sandboxCLICapabilities[0].Usage,
 		strings.Join(sandboxCLICapabilities[0].Arguments, " "), sandboxCLICapabilities[1].Usage, strings.Join(sandboxCLICapabilities[1].Arguments, " ")} {
-		if strings.Contains(text, "--memory") {
-			t.Errorf("the CLI still offers --memory: %s", text)
+		if strings.Contains(text, "--memory") || strings.Contains(text, "--disk") {
+			t.Errorf("the CLI still offers --memory or --disk: %s", text)
 		}
 	}
 	for _, action := range []string{"create", "wake"} {
 		if help := sandboxActionHelp[action]; !strings.Contains(help, "--cpu N") || !strings.Contains(help, "4 GiB per core") {
 			t.Errorf("orbit sandbox %s --help does not say memory follows --cpu: %s", action, help)
 		}
+	}
+	if help := sandboxActionHelp["create"]; !strings.Contains(help, "disk at 10 GiB") || !strings.Contains(help, "a wake never grows it") {
+		t.Errorf("orbit sandbox create --help does not say disk follows --cpu and is fixed at create: %s", help)
 	}
 	off = true
 	var errb bytes.Buffer
@@ -793,6 +798,87 @@ func TestSandboxCreateCLIRequiresPurpose(t *testing.T) {
 	if got := sandboxCLICapabilities[0].Arguments[0]; got != "--purpose <text> (required)" {
 		t.Errorf("the catalogue's first create argument is %q", got)
 	}
+}
+
+// §16.5 at the CLI: a create or a wake the server queued prints the queue's sentence, and --json the receipt; one
+// that was not queued prints as before. `orbit sandbox list` shows a queued sandbox's state as QUEUED (position N)
+// and "waiting since" when it joined where a running one shows its stop time (S35: no time it stops waiting); --json
+// prints the server's fields. The help
+// of create and wake says so.
+func TestSandboxCLISaysASandboxIsQueued(t *testing.T) {
+	t.Setenv("ORBIT_SESSION_ID", "sess-1")
+	const queued = `{"id":"sbx-2","state":"QUEUED","stopsAt":null,"queuePosition":2,"queuedAt":"2026-12-05T14:02:00.000Z","message":"Orbit Cloud has no room for this sandbox right now, so it is queued: position 2."}`
+	const running = `{"id":"sbx-1","state":"RUNNING","stopsAt":"2026-12-05T16:00:00.000Z","queuePosition":null,"queuedAt":null}`
+	receipt := queued
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, "["+running+","+queued+"]")
+			return
+		}
+		_, _ = io.WriteString(w, receipt)
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+	run := func(args ...string) string {
+		t.Helper()
+		var out bytes.Buffer
+		if err := runOrbitCLI(append([]string{"sandbox"}, args...), strings.NewReader(""), &out, io.Discard); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return out.String()
+	}
+	want := "Sandbox sbx-2 is queued (position 2): Orbit Cloud has no room for it right now. It starts when room frees; " +
+		"`orbit sandbox list` shows when it is RUNNING, and `orbit sandbox stop sbx-2` stops waiting.\n"
+	for _, args := range [][]string{{"create", "--purpose", "Run the pg specs"}, {"wake", "sbx-2"}} {
+		if got := run(args...); got != want {
+			t.Errorf("%v printed %q, want %q", args, got, want)
+		}
+		if got := run(append(args, "--json")...); !sameJSONText(t, got, queued) {
+			t.Errorf("%v --json printed %q, want the receipt", args, got)
+		}
+	}
+	receipt = `{"id":"sbx-3","state":"RESOLVING"}`
+	if got := run("create", "--purpose", "Run the pg specs"); strings.Contains(got, "queued") || !strings.Contains(got, `"state": "RESOLVING"`) {
+		t.Errorf("a create that was not queued printed %q", got)
+	}
+	receipt = `{"id":"sbx-3","state":"WAKING"}`
+	if got := run("wake", "sbx-3"); strings.Contains(got, "queued") || !strings.Contains(got, `"state": "WAKING"`) {
+		t.Errorf("a wake that was not queued printed %q", got)
+	}
+
+	list := run("list")
+	for _, part := range []string{`"state": "QUEUED (position 2)"`, `"stopsAt": "waiting since 2026-12-05T14:02:00Z"`, `"state": "RUNNING"`, `"stopsAt": "2026-12-05T16:00:00.000Z"`} {
+		if !strings.Contains(list, part) {
+			t.Errorf("orbit sandbox list does not show %s: %s", part, list)
+		}
+	}
+	if got := run("list", "--json"); !sameJSONText(t, got, `{"sandboxes":[`+running+","+queued+"]}") {
+		t.Errorf("orbit sandbox list --json printed %q, want the server's fields", got)
+	}
+
+	const answers = "Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when Orbit Cloud has no room."
+	for _, action := range []string{"create", "wake"} {
+		if help := strings.Join(strings.Fields(sandboxActionHelp[action]), " "); !strings.Contains(help, answers) {
+			t.Errorf("orbit sandbox %s --help does not say %q: %s", action, answers, sandboxActionHelp[action])
+		}
+	}
+	if help := sandboxActionHelp["list"]; !strings.Contains(help, "QUEUED (position N)") {
+		t.Errorf("orbit sandbox list --help does not say how a queued sandbox shows: %s", help)
+	}
+}
+
+// sameJSONText says whether two JSON texts hold the same value, whatever the order of their keys.
+func sameJSONText(t *testing.T, got, want string) bool {
+	t.Helper()
+	var a, b interface{}
+	if err := json.Unmarshal([]byte(got), &a); err != nil {
+		t.Errorf("not JSON: %q", got)
+		return false
+	}
+	if err := json.Unmarshal([]byte(want), &b); err != nil {
+		t.Fatalf("the test's own JSON: %v", err)
+	}
+	return reflect.DeepEqual(a, b)
 }
 
 // relayTarOut serves one tar-out: the archive as stdout messages, then the copy's exit.

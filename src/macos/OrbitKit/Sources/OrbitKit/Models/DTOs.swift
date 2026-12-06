@@ -25,6 +25,8 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     /// Settings › Prompt optimizer: the server holds a DeepSeek key and so can optimize a draft.
     /// False: the switch is drawn disabled with the board frame 1b notice. Nil in login's user payload.
     public let promptOptimizerAvailable: Bool?
+    /// Settings › Sandboxes: the server offers Orbit Cloud sandboxes. Nil in login's user payload and on older servers.
+    public var sandboxesAvailable: Bool? = nil
     /// Settings last changed from a conversation, by preference key (`GET /users/me`, design §5.3). Nil from an older
     /// server and in login's user payload.
     public var changedBy: [String: SettingChangedBy]? = nil
@@ -1591,9 +1593,12 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public struct Attachment: Codable, Equatable, Sendable {
         public let id: String
         public let mimeType: String
-        public init(id: String, mimeType: String) {
+        /// What the file was called; nil from a server that does not list it.
+        public let name: String?
+        public init(id: String, mimeType: String, name: String? = nil) {
             self.id = id
             self.mimeType = mimeType
+            self.name = name
         }
     }
 

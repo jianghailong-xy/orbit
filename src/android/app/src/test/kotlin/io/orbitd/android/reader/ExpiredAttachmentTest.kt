@@ -37,7 +37,9 @@ class ExpiredAttachmentTest {
     private val older = """{"statusCode":410,"error":"Gone","message":"this file expired on 2026-09-14 and its bytes have been deleted"}"""
 
     private fun answering(status: Int, body: String) { server.respond = { ApiResponse(status, body.encodeToByteArray()) } }
-    private fun reads() = server.calls.filter { it.path.firstOrNull() == "attachments" }
+    /** Reads of the file's bytes. A non-picture link also asks once whether it is a folder bundle
+     *  (`GET /attachments/:id/folder`), which reads no bytes and is not counted. */
+    private fun reads() = server.calls.filter { it.path.firstOrNull() == "attachments" && it.path.lastOrNull() != "folder" }
 
     private fun show(markdown: String) {
         val handle = runBlocking { server.signIn() }

@@ -8,13 +8,14 @@ import type { SessionsService } from '../sessions/sessions.service';
 /** Source records remain the queue until their turn is taken up. Never wake a scheduled retry. */
 export async function deliverOwedTaskTurn(
   db: Prisma.TransactionClient,
-  sessions: SessionsService,
+  sessions: Pick<SessionsService, 'createTurn'>,
   ownerId: string,
   sessionId: string,
   baseKey: string,
   content: string,
   translated?: { content: string; from: TranslationLanguage },
 ): Promise<void> {
+  if (typeof sessions?.createTurn !== 'function') return;
   const available = async (tx: Prisma.TransactionClient) => {
     const session = await tx.session.findFirst({ where: { id: sessionId, ownerId }, select: COORDINATOR_PAUSE_SELECT });
     return session && !conversationIsOver(session) && !conversationIsPaused(session);

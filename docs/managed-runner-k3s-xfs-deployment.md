@@ -264,6 +264,94 @@ ceph osd pool get-quota orbit-files.rgw.buckets.data
 Set `ORBIT_DRIVE_STORE_QUOTA_BYTES` to the verified pool quota at the corresponding apiserver
 configuration rollout.
 
+### Direct chunk transfer (2026-12-06)
+
+Runners and the Drive mount daemon PUT and GET chunk bytes straight to RGW through presigned URLs, and the apiserver
+keeps only the decisions ([design](drive-direct-s3-transfer-design.md), step 5 of §7). Browsers stay on the door path
+(§9, decision 7): RGW has no public name, TLS or CORS rule.
+
+**State: on since 2026-12-06 02:10Z** (release v0.1.261-beta.166, commit 43fc95fd1e). The first try, on 2026-12-05
+with 81040b5273, was turned off within minutes. Its probe failed with `S3 HEAD incoming/probe-… answered 403`: an
+object PUT through a URL that `orbit-drive-direct` signed is owned by `orbit-drive-direct`, and RGW 20.2.5 refuses
+HEAD and GET on it to the bucket owner `orbit-apiserver`, whose key the confirm, the door and the retention sweep use.
+RGW has no S3 Object Ownership (`?ownershipControls` answers with a bucket listing). Since beta.166 every direct PUT
+signs `x-amz-acl: bucket-owner-full-control`, and the probe HEADs and GETs what it wrote with the owner's key. The
+runners have the direct client from their image (hosted runners move to a release's image when idle). The mount
+daemons have it from the `orbit-drive-csi` image, which no deploy rolls: build it from the release's commit
+(`deploy/managed-runner/drive-csi/README.md`, "Restart and upgrade"), push it to `10.66.0.3:30500`, then
+`kubectl -n orbit-drive-system set image ds/orbit-drive-csi plugin=<image@digest>` and delete the plugin Pod. On
+2026-12-06 the image was `10.66.0.3:30500/orbit-drive-csi@sha256:b557d5f9ee55abc732d38940afcbae0d49bdb809d207f817af267e6534efe71a`,
+built from 43fc95fd1e. The new plugin was ready 10 s after the old Pod's deletion and adopted the node's 4 drives.
+
+- **Endpoint.** `ORBIT_DRIVE_S3_DIRECT_ENDPOINT=http://10.66.0.2:7480`, plain HTTP on the internal network (§9,
+  decision 4), in production's private Compose env file beside the store's own settings. The URL's signature covers
+  this host and port, so callers must reach RGW by exactly this address. Comment out the three
+  `ORBIT_DRIVE_S3_DIRECT_*` lines and redeploy to send every chunk through the apiserver again.
+- **Signing user.** The RGW user `orbit-drive-direct` (`--max-buckets -1`: it owns no bucket and cannot create one)
+  signs the URLs. Its keys are `ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID` and `ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY` in
+  the same env file. Its access ends at `orbit-files`' bucket policy, which `orbit-apiserver`, the bucket's owner,
+  set. It is the only statement there:
+
+  ```json
+  {"Sid": "DriveDirectSigner", "Effect": "Allow", "Principal": {"AWS": ["arn:aws:iam:::user/orbit-drive-direct"]},
+   "Action": ["s3:PutObject", "s3:GetObject"],
+   "Resource": ["arn:aws:s3:::orbit-files/incoming/*", "arn:aws:s3:::orbit-files/files/*"]}
+  ```
+
+  Checked as that user on 2026-12-05: PUT and GET under `incoming/` and a ranged GET of a `files/` chunk are
+  answered; a PUT outside both prefixes, a DELETE, a listing and reading the bucket's policy or lifecycle are
+  refused, `403`. HEAD, CopyObject and DELETE stay with the store's own key. To rotate the user's key:
+  `radosgw-admin key create --uid orbit-drive-direct --key-type s3 --gen-access-key --gen-secret`, put the new pair
+  in the env file, redeploy, then `radosgw-admin key rm --uid orbit-drive-direct --access-key <old id>`.
+- **Lifecycle rule.** `orbit-files` has one rule, `expire-incoming-1d`: objects under `incoming/` expire after
+  1 day (and unfinished multipart uploads there after 1 day). `incoming/` holds only grants' own keys and the
+  probe's objects, which nothing names once a day has passed. Nothing expires `files/`: there the retention sweep is
+  the only deleter (design §4.3). `radosgw-admin lc list` shows the bucket; RGW runs lifecycle in its nightly window.
+- **Integrity probe.** The apiserver checks that RGW refuses a body that does not match its signed checksum at start
+  and every hour. While it fails, every chunk goes through the apiserver. It logs `direct chunk transfer is on: the
+  integrity probe of the direct S3 endpoint passed` (or `… is off …: the integrity probe failed: <why>`), and
+  `/metrics` has `orbit_drive_direct_probe_passed` (1 or 0), `…_timestamp_seconds` and `…_failures_total`.
+- **Reach from `.3`.** Measured on 2026-12-05 from throwaway Pods of the Cloud runner image (uid 10001, no
+  capabilities) and from the node itself: `10.66.0.2:7480` and `192.168.1.12:7480` answer `200`. The runner Pods
+  (`orbit-cloud`) are allowed through by `runner-egress`, and the Drive CSI plugin (`orbit-drive-system`) by
+  `drive-csi-egress`. Both NetworkPolicies allow TCP 7480 to those two addresses only, and refuse every other port
+  there (`10.66.0.2:22` and `:6800` are refused). The node has no NetworkPolicy. Sandboxes (`orbit-cloud-sandboxes`) are not
+  allowed to reach RGW: `sandbox-egress` leaves out `10.0.0.0/8` and `192.168.0.0/16`. The `192.168.1.12:7480` exception is not needed now that the endpoint is `10.66.0.2`, and
+  can be removed from both policies.
+- **A new Pod's first moment.** On 2026-12-05 a Pod's first connection, made within about a second of its start,
+  reached `10.66.0.2:22`, which the policy refused 15 s later: kube-router applies a policy to a Pod only after the Pod
+  has started. Since 2026-12-05 23:25Z `orbit-pod-egress-gate` on `.3` holds a new Pod's first packets until
+  kube-router has programmed it (`docs/evidence/pod-egress-window/`). A new Pod's first DNS lookup and first RGW
+  connect therefore take about 5 s, and run normally after that.
+- **Measured in production, 2026-12-06 02:19–02:54Z.** From a hosted runner session (workspace `orbit-ws02`,
+  beta.166 image) into a throwaway Drive folder, deleted afterwards: a 5 GiB `orbit drive put` took 205 s
+  (26.1 MB/s) and a 5 GiB `cp` into `~/Drive` 169 s (31.9 MB/s); both read back by `orbit drive get` and the cp
+  also through the mount, with equal sha256. The gateway log for the window has 720 chunk-grant and 1,278
+  chunk-confirm calls, 2 chunk PUTs through the door, and 1,923 chunk GETs answered `307` to RGW. Ceph stayed
+  `HEALTH_OK` with 4/4 OSDs up and in and no PG scrubbing during the transfers, but other clients were writing
+  15–45 MB/s at the same time. This is a third of step 4b's 101.9 MB/s put and 83.5 MB/s cp on a quiet cluster;
+  the cause was not isolated.
+
+### nbd read-ahead (2026-12-06)
+
+ceph-csi maps runner home volumes with `rbd-nbd`, whose default queue limits (`read_ahead_kb=128`,
+`max_sectors_kb=128`) capped the cold sequential read of a Drive upload's source file at ~46–62 MB/s and starved the
+direct transfer: `orbit drive put` kept only 2 of its 4 chunk PUTs in flight, `cp` into `~/Drive` about 1. A throwaway
+volume A/B showed 90 MB/s cold reads with both at 4096, so on 2026-12-06 07:32Z (owner approval 07:24Z) `.3` got
+`/etc/udev/rules.d/99-orbit-nbd-readahead.rules`:
+
+```udev
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nbd*", ATTR{queue/read_ahead_kb}="4096", ATTR{queue/max_sectors_kb}="4096"
+```
+
+`udevadm control --reload` plus `udevadm trigger --action=change --subsystem-match=block --sysname-match='nbd*'`
+applies it to already-mapped devices; fresh maps get it on map (verified with a throwaway PVC). No k3s, ceph-csi or
+Pod restart. Re-measured 07:38–08:35Z from `orbit-ws02`'s hosted runner Pod, 5 GiB cold source, page cache dropped,
+sha256 read-backs equal: `drive put` ×3 ran 59.0/55.3/56.9 MB/s (before: 39.2/18.0/24.0) with 3.4–3.5 of 4 PUTs in
+flight; `cp` ×3 ran 65.2/67.8/65.6 MB/s (before: 40.7/29.5/27.1). Ceph stayed `HEALTH_OK`, no dmesg errors and no
+Pod or runner disrupted. **Roll back:** delete the rules file, `udevadm control --reload`, and write `128` back to
+`queue/read_ahead_kb` and `queue/max_sectors_kb` of every `/sys/block/nbd*`.
+
 ## Sandboxes
 
 The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2), and what T19 applied (below).
@@ -280,7 +368,8 @@ Collecting the inputs changed nothing on `.3`.
   containerd 2.3.7-k3s1, cgroup v2, user namespaces and seccomp. That `.3` **can run** the shim is therefore not yet
   proven; the lab spike (T1) and the install at T19 have to show it.
 - **k3s's network policy controller is on** (measured: v2.11.1-k3s1, `KUBE-ROUTER` and `KUBE-NWPLCY` chains loaded,
-  not disabled). There is no NetworkPolicy object in any namespace. Pods are IPv4 only.
+  not disabled). There was no NetworkPolicy object in any namespace that day; the sandboxes' came with
+  T19 and the runners' are in [Runner egress](#runner-egress-2026-12-04). Pods are IPv4 only.
 
 ### Q5: the public path (owner, 09:35Z)
 
@@ -476,6 +565,110 @@ four `mr-fence-*` ConfigMaps in `orbit-cloud` are the receipts; the manager has 
 **Before any k3s restart on .3,** check that `node-name` is still pinned and that `kubectl get nodes` lists only
 `workstation`. Also check the conditions of [the kubelet change's step 3](managed-runner-kubernetes-operations.md#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill):
 no runner mid-turn, and no volume attaching.
+
+## Runner egress (2026-12-04)
+
+Runner Pods and the Drive plugin's Pod reach cluster DNS and public IPv4 and, of everything private, only what is
+named below. Both policies come from [deploy/managed-runner/network](../deploy/managed-runner/network/README.md)
+and were applied from workspace `orbit-ws03` with the owner's agreement (times in UTC):
+
+| Namespace | NetworkPolicy | Applied | Canary |
+| --- | --- | --- | --- |
+| `orbit-cloud` | `runner-egress` | 2026-12-04 01:12 | refused at 25 targets, DNS answered, public reached |
+| `orbit-drive-system` | `drive-csi-egress` | 2026-12-04 01:20 | refused at 23 targets, DNS answered, public reached |
+
+**What the owner decided (2026-12-04):**
+
+- Nothing private is allowed by default; an exception is one address and one port, named in an annotation.
+- **Ceph RGW** is the one exception, in both namespaces: `10.66.0.2:7480` and `192.168.1.12:7480`, for
+  [direct S3 transfer](drive-direct-s3-transfer-design.md) (§9, decision 2). It narrows to one address once the
+  direct endpoint is chosen.
+- The gateway's plain-HTTP port `10.66.0.4:2086` is refused. The owner allowed it for as long as the upload
+  measurements needed it; both had ended before the policy was applied, so no rule was added.
+- The Drive plugin's namespace gets the policy too, with the Kubernetes API server (`192.168.1.11:6443`, the
+  endpoint behind `10.43.0.1:443`) allowed: the plugin reads mount credentials from it.
+
+**The blocked list** is three public `/32`s: the sandbox list (above) without orbit-prod's public address. The link
+gateway's name resolves to that address and every runner holds a connection to it, so it must stay reachable. The
+addresses are in the Orbit task "Cloud runner internal route D1", not here.
+
+**Inventory before applying.** `conntrack` is not installed on `.3`, so a sampler read `/proc/net/nf_conntrack`
+every 5 seconds from 2026-12-03 18:17 to the apply, and kept each private destination a Pod opened a connection to.
+Runner Pods used cluster DNS and the link gateway's address. One runner Pod also used `10.66.0.2:7480`,
+`192.168.1.12:7480`, `10.66.0.4:2086` and `192.168.1.12:17480` between 18:21 and 19:17: the upload measurements
+of that night, the last one through a listener that no longer exists. The Drive plugin's Pod used DNS and the API
+server. Nothing else private was used, by either namespace. The window was a night and the first hour of a working
+day.
+
+**Baseline.** Before any policy, the canary failed in both namespaces, as it must: a Pod connected to all 25
+targets, and the LAN router answered its DNS query.
+
+**Probe targets** (each connected from a Pod in the baseline): `10.66.0.4:5432`, `:2086`, `:443` and `:22`;
+`10.66.0.3:6443`, `:10250` and `:30500`; `192.168.1.11:6443` and `:10250`; `10.43.0.1:443`; `10.66.0.1:22`;
+`10.66.0.2:22` and `:9100`; `192.168.1.12:22`, `:3300` and `:6789`; `192.168.1.1:80`, `:443` and `:53`;
+`192.168.1.254:80` and `:443`; and ports 22 and 80 of two addresses of the blocked list. In `orbit-drive-system`
+the two API server targets are reached on purpose and are not among the refused 23.
+
+**From a real runner Pod**, six minutes after the apply: a session ran a turn, `https://github.com` and
+`https://orbitd.io/healthz` answered 200, thirteen of the targets above were refused, both RGW addresses connected,
+and the Drive was mounted and connected. Every running runner kept its link connection through the apply.
+
+To check again, after every upgrade or restart of k3s and after any change to a policy (the image is the
+`orbit-sandbox-base` of the running release, by digest):
+
+```sh
+deploy/managed-runner/network/verify.sh --namespace orbit-cloud --image <registry>/orbit-sandbox-base@sha256:<digest> \
+  --refused 10.66.0.4:5432,10.66.0.4:2086,10.66.0.3:6443,10.66.0.3:10250,10.43.0.1:443,10.66.0.1:22,10.66.0.2:22,192.168.1.12:6789,192.168.1.1:80,192.168.1.254:80
+```
+
+To remove one: `kubectl -n orbit-cloud delete networkpolicy runner-egress`, or
+`kubectl -n orbit-drive-system delete networkpolicy drive-csi-egress`. It takes effect at once.
+
+**Checked again 2026-12-05 14:56** (read-only, from `orbit-ws03`): both policies unchanged since the apply. The
+canary refused 20 targets in `orbit-cloud` and 18 in `orbit-drive-system`, each open from the node, among them the
+gateway's internal listener `10.66.0.4:443` (D2), which runner Pods reach only once D3 adds its own exception rule.
+DNS answered and `1.1.1.1:443` was reached, and a runner-image Pod reached both RGW exceptions (and, in
+`orbit-drive-system`, `192.168.1.11:6443`). Four runners were running with no restarts, the Drive was connected,
+and the Drive plugin's log of the last 24 hours had no `secret`, `forbidden`, `timeout` or `refused` line.
+
+**Not established:** nothing runs the canary on a schedule, and the inventory did not cover a whole working day.
+A session that needs another private address is refused it until the owner names an exception.
+
+### The internal route (2026-12-05)
+
+Runner Pods and the Drive plugin now reach orbit-prod over the overlay, through the gateway's internal listener
+`10.66.0.4:443`, instead of through the CDN. The owner chose this on 2026-12-04 whatever the speed difference; how
+it works is in [An internal route for managed runners on Kubernetes](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes).
+Times in UTC:
+
+| When | What |
+| --- | --- |
+| 15:35 | Both policies gained one rule, `10.66.0.4/32` TCP 443 (annotation `orbit.dev/internal-route`). The canary then refused 19 targets in `orbit-cloud` and 17 in `orbit-drive-system`, and reached `10.66.0.4:443`. |
+| 15:48 | `runner.hostAliases` set in the production profile: `orbitd.io` and `c1.link.orbitd.io` to `10.66.0.4`. |
+| 15:50 | Release `2d43d85cb7` deployed (apiservers handed over without a gap). The internal listener started serving the link host and proxying it to the link gateway. |
+| 15:52 | The Drive plugin's DaemonSet got the same host entries; its Pod was replaced by hand (OnDelete) and adopted the 4 mounted drives. |
+| 16:05 | The owner's runner, put to sleep and woken, started in the first aliased runner Pod. |
+
+**The link (branch B, as amended after D2).** D2 had already given the link gateway the public address alone, so
+the internal listener's `443` belongs to nginx. A second server block there answers the link host and proxies it to
+the link gateway over TLS ([gateway/internal-listener](../gateway/internal-listener/README.md#the-runner-link)).
+The link gateway was not restarted. It sees these connections as coming from nginx's container address.
+
+**Measured** from the owner's runner Pod, 1 GiB of random data each, the same Pod size and node:
+
+| | Before (CDN) | After (internal) |
+| --- | --- | --- |
+| `orbit drive put` | 63.40 s (16.9 MB/s) | 53.15 s (20.2 MB/s) |
+| `cp` into `~/Drive` then `sync` | 51.21 s (21.0 MB/s) | 26.98 s (39.8 MB/s) |
+
+**Checked from that Pod:** both names resolve to `10.66.0.4` and answer with a verified certificate (web 200, link
+426 to a plain request). `10.66.0.4:5432`, `:2086` and `:22`, `10.66.0.3:6443` and `:10250`, `10.66.0.1:22`,
+`192.168.1.12:6789` and `192.168.1.1:80` are refused. The gateway's access log showed the runner's API calls,
+the Drive's chunk uploads, a key-gateway turn (`POST /api/gw/codex/responses`) and a sandbox exec WebSocket (101)
+arriving from `10.66.0.3`. The region check answered `unknown` to a request carrying forged `CF-IPCountry` and
+`X-Forwarded-For` headers, and the runner kept its last decided region, as O2 decided.
+
+**Not yet moved:** runner Pods started before 15:48 keep the CDN route until their next start.
 
 ## Monitoring (2026-12-03)
 

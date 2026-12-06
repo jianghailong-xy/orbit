@@ -2628,6 +2628,12 @@ private struct ContextWindowDetailPresentation: ViewModifier {
                           dismiss: { isPresented = false }, startNewCoordinator: startNewCoordinator)
     }
 
+    private var readingEmphasized: Bool { unavailable == nil && known && sized && pct >= 75 }
+    private var readingTint: Color {
+        guard readingEmphasized else { return .secondary }
+        return pct >= 90 ? .red : .orange
+    }
+
     private var detail: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -2635,6 +2641,8 @@ private struct ContextWindowDetailPresentation: ViewModifier {
                 Spacer()
                 Text(reading)
                     .monospacedDigit()
+                    .fontWeight(readingEmphasized ? .semibold : .regular)
+                    .foregroundStyle(readingEmphasized ? readingTint : Color.primary)
             }
             if sized && unavailable == nil { UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4) }
             Text(detailCaption).font(.caption).foregroundStyle(.secondary)
@@ -2699,7 +2707,9 @@ private struct ContextWindowDetailPresentation: ViewModifier {
             // board composer-usage-tap puts the plan usage group between them.
             content.sheet(isPresented: $isPresented) {
                 ContextActionsSheet(reading: reading, pct: pct,
-                                    showsBar: sized && unavailable == nil, caption: detailCaption,
+                                    showsBar: sized && unavailable == nil,
+                                    emphasized: readingEmphasized,
+                                    caption: detailCaption,
                                     modelLine: modelLine, actions: actions, plan: plan,
                                     dismiss: { isPresented = false },
                                     startNewCoordinator: startNewCoordinator)
@@ -2774,7 +2784,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Plan usage").font(.headline)
                 if let account { PlanUsageAccountRow(account: account, compact: true) }
-                PlanUsageDetailRows(rows: usage.currentRows(), compact: true)
+                PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider, compact: true)
             }
             .padding(14)
             .frame(width: 260)
@@ -2789,7 +2799,7 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Plan usage").font(.headline)
                     if let account { PlanUsageAccountRow(account: account) }
-                    PlanUsageDetailRows(rows: usage.currentRows())
+                    PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider)
                     if let resetConsole, resetConsole.codexResetCardVisible {
                         CodexResetCreditCard(console: resetConsole)
                     }
@@ -2807,9 +2817,9 @@ private struct PlanUsageDetailPresentation: ViewModifier {
                     }
                     .padding(.bottom, 16)
                     if let account {
-                        PlanUsageAccountRow(account: account).padding(.bottom, 18)
+                        PlanUsageAccountRow(account: account).padding(.bottom, 14)
                     }
-                    PlanUsageDetailRows(rows: usage.currentRows())
+                    PlanUsageDetailRows(rows: usage.currentRows(), provider: usage.provider)
                     if let resetConsole, resetConsole.codexResetCardVisible {
                         CodexResetCreditCard(console: resetConsole)
                             .padding(.top, 18)
@@ -2854,33 +2864,46 @@ private struct PlanUsageAccountRow: View {
     }
 }
 
-/// The per-window rows shared by the popovers and the compact iOS sheet. `compact` shrinks the type
-/// and bar for the tighter macOS popover; the touch clients use the roomier sizing.
+/// The per-window rows shared by the popovers and the compact iOS sheet (Option B, board
+/// docs/mocks/android-usage-sheet). `compact` shrinks the type and bar for the tighter macOS
+/// popover; the touch clients use the roomier sizing.
 private struct PlanUsageDetailRows: View {
     let rows: [PlanUsageRow]
+    var provider: String? = nil
     var compact: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 12 : 18) {
-            ForEach(rows) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    if let groupLabel = row.groupLabel {
-                        Text(groupLabel).foregroundStyle(.secondary)
+        let groups = PlanUsageDisplayGroup.group(rows, provider: provider)
+        VStack(alignment: .leading, spacing: compact ? 10 : 14) {
+            ForEach(Array(groups.enumerated()), id: \.element.id) { groupIndex, group in
+                if groupIndex > 0 { Divider() }
+                VStack(alignment: .leading, spacing: compact ? 10 : 12) {
+                    if let header = group.header {
+                        Text(header)
+                            .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .textCase(.uppercase)
+                    }
+                    ForEach(group.rows) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(row.label).fontWeight(.medium)
+                                Spacer()
+                                Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")")
+                                    .monospacedDigit()
+                                    .fontWeight(row.spent || row.nearLimit ? .semibold : .regular)
+                                    .foregroundStyle(row.spent ? Color.red : row.nearLimit ? Color.orange : Color.secondary)
+                            }
                             .font(compact ? .caption : .subheadline)
-                    }
-                    HStack {
-                        Text(row.label)
-                        Spacer()
-                        Text(verbatim: row.headline ?? "\(row.percent)%\(row.remaining ? " remaining" : "")").foregroundStyle(.secondary)
-                    }
-                    .font(compact ? .caption : .subheadline)
-                    UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
-                        .frame(height: compact ? 5 : 8)
-                    // The Engines page's clock (`RunnerPageFormat.resetsLine`), so one reset reads alike in both.
-                    if let reset = RunnerPageFormat.resetsLine(row, now: Date()) {
-                        Text(verbatim: reset)
-                            .font(compact ? .caption2 : .caption)
-                            .foregroundStyle(.tertiary)
+                            UsageBar(percent: row.percent, warn: row.remaining ? row.nearLimit : nil, spent: row.spent)
+                                .frame(height: compact ? 5 : 8)
+                            // The Engines page's clock (`RunnerPageFormat.resetsLine`), so one reset reads alike in both.
+                            if let reset = RunnerPageFormat.resetsLine(row, now: Date()) {
+                                Text(verbatim: reset)
+                                    .font(compact ? .caption2 : .caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
                     }
                 }
             }
@@ -3032,6 +3055,7 @@ private struct ContextActionsSheet: View {
     let reading: String
     let pct: Int
     let showsBar: Bool
+    let emphasized: Bool
     let caption: String
     let modelLine: String?
     let actions: ContextActions
@@ -3063,7 +3087,7 @@ private struct ContextActionsSheet: View {
                     switch group {
                     case .reading:
                         ContextReadingSection(reading: reading, pct: pct, showsBar: showsBar,
-                                              caption: caption, modelLine: modelLine)
+                                              emphasized: emphasized, caption: caption, modelLine: modelLine)
                     case .plan:
                         PlanUsageSection(plan: plan)
                     case .actions:
@@ -3102,9 +3126,9 @@ private struct PlanUsageSection: View {
             ForEach(rows, id: \.self) { row in
                 switch row {
                 case .windows:
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 14) {
                         plan?.account.map { PlanUsageAccountRow(account: $0) }
-                        PlanUsageDetailRows(rows: plan?.usage.currentRows() ?? [])
+                        PlanUsageDetailRows(rows: plan?.usage.currentRows() ?? [], provider: plan?.usage.provider)
                     }
                     .padding(.vertical, 6)
                 case .resetCard:
@@ -3115,22 +3139,22 @@ private struct PlanUsageSection: View {
     }
 }
 
-/// The reading group: the context window, the bar while a size is known, the caption, the model.
+/// The reading group (Option B, board docs/mocks/android-usage-sheet): a compact card holding the
+/// context window title, value, bar (when sized) and token caption, plus a Model row when the
+/// runtime named one (Cursor CLI). Keeps a flat row array with no `if` inside `ForEach`
+/// (`ListRowShapeTests`).
 private struct ContextReadingSection: View {
     let reading: String
     let pct: Int
     let showsBar: Bool
+    let emphasized: Bool
     let caption: String
     let modelLine: String?
 
-    /// The rows this snapshot draws, in order: the bar only while a size is known, the model line
-    /// only when the runtime named one.
-    private enum Row: Hashable { case reading, bar, caption, model(String) }
+    private enum Row: Hashable { case reading, model(String) }
 
     private var rows: [Row] {
         var rows: [Row] = [.reading]
-        if showsBar { rows.append(.bar) }
-        rows.append(.caption)
         if let modelLine { rows.append(.model(modelLine)) }
         return rows
     }
@@ -3140,15 +3164,8 @@ private struct ContextReadingSection: View {
             ForEach(rows, id: \.self) { row in
                 switch row {
                 case .reading:
-                    HStack {
-                        Text("Context window")
-                        Spacer()
-                        Text(reading).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                case .bar:
-                    UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4)
-                case .caption:
-                    Text(caption).foregroundStyle(.secondary)
+                    ContextReadingCard(reading: reading, pct: pct, showsBar: showsBar,
+                                       emphasized: emphasized, caption: caption)
                 case .model(let line):
                     HStack {
                         Text("Model")
@@ -3158,6 +3175,37 @@ private struct ContextReadingSection: View {
                 }
             }
         }
+    }
+}
+
+private struct ContextReadingCard: View {
+    let reading: String
+    let pct: Int
+    let showsBar: Bool
+    let emphasized: Bool
+    let caption: String
+
+    private var readingColor: Color {
+        guard emphasized else { return .secondary }
+        return pct >= 90 ? .red : .orange
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Context window")
+                Spacer()
+                Text(reading)
+                    .monospacedDigit()
+                    .fontWeight(emphasized ? .semibold : .regular)
+                    .foregroundStyle(readingColor)
+            }
+            if showsBar {
+                UsageBar(percent: pct, warn: pct >= 75, critical: pct >= 90).frame(height: 4)
+            }
+            Text(caption).font(.footnote).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
     }
 }
 

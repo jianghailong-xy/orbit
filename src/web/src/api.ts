@@ -2,6 +2,7 @@ import type {
   ApprovalTranslation,
   BranchCommit,
   LandingPullRequestView,
+  GuestQueuedTurn,
   GuestSessionSummary,
   MainCheckoutActionAnswer,
   MainCheckoutActionPost,
@@ -23,6 +24,7 @@ import type {
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
+  AccountSandboxPage,
   AccountSandboxView,
   BackgroundJobStopResponse,
   SandboxEventView,
@@ -535,6 +537,22 @@ export const deleteSandbox = (id: string): Promise<SandboxView> =>
 /** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
 export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
 
+/** One page of the account's sandboxes (or `?scope=active` / `?month=YYYY-MM`), with total count and per-row core-hours (§9). */
+export const listAccountSandboxesPage = (params?: {
+  cursor?: string | null;
+  limit?: number;
+  scope?: 'all' | 'active';
+  month?: string;
+}): Promise<AccountSandboxPage> => {
+  const query = new URLSearchParams();
+  if (params?.cursor) query.set('cursor', params.cursor);
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  if (params?.scope) query.set('scope', params.scope);
+  if (params?.month) query.set('month', params.month);
+  const qs = query.toString();
+  return api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+};
+
 /** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
 export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
   api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
@@ -832,6 +850,18 @@ export const fetchAttachmentObjectUrl = async (id: string): Promise<string> => {
   const res = await authedFetch(`/api/attachments/${encodeURIComponent(id)}`);
   return userFileUrl(await attachmentBlob(res, id));
 };
+
+/** A folder bundle a link opens (`GET /attachments/:id/folder`): its files by path, ids public. */
+export interface AttachmentFolder {
+  id: string;
+  name: string | null;
+  label: string | null;
+  files: { id: string; path: string; mimeType: string; sizeBytes: number; expiredAt: string | null }[];
+}
+
+/** The folder a link to `id` opens, or null when it is one file. */
+export const fetchAttachmentFolder = async (id: string): Promise<AttachmentFolder | null> =>
+  (await api<{ folder: AttachmentFolder | null }>(`/attachments/${encodeURIComponent(id)}/folder`)).folder;
 
 /** Pin a file, or take its pin away. A pin brings back a file with a tombstone whose bytes remain; once they have gone, 410. */
 export const setAttachmentPinned = (id: string, pinned: boolean): Promise<EvidenceFilePinAnswer> =>
@@ -2033,6 +2063,18 @@ export const sendGuestTurn = (id: string, body: { clientTurnId: string; content:
   api<{ turnId: string; revived: boolean; placement?: SessionTurnPlacement }>(`${guestPath(id)}/turns`, {
     method: 'POST',
     body,
+  });
+/** The guest's own messages not delivered yet, queued or held for their translation, oldest first. */
+export const getGuestTurns = (id: string) => api<GuestQueuedTurn[]>(`${guestPath(id)}/turns`);
+/** A guest's own message held because its translation failed: translate it again. */
+export const retryGuestTurnTranslation = (id: string, turnId: string) =>
+  api<TranslationActionResponse>(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}/translation/retry`, {
+    method: 'POST',
+  });
+/** A guest's own message held because its translation failed: deliver it untranslated. */
+export const sendGuestTurnAsWritten = (id: string, turnId: string) =>
+  api<TranslationActionResponse>(`${guestPath(id)}/turns/${encodeURIComponent(turnId)}/translation/send-as-written`, {
+    method: 'POST',
   });
 /** Withdraw one of the guest's own messages still waiting in the queue (only before the runner picks it up). */
 export const cancelGuestTurn = (id: string, turnId: string) =>

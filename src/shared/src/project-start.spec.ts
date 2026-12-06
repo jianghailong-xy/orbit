@@ -22,7 +22,14 @@ describe('differingStartSettings', () => {
       automatic: false,
       maxConcurrentTasks: 1,
       mergeCheckCommand: null,
-    })).toEqual(['line', 'automatic', 'maxConcurrentTasks', 'mergeCheckCommand']);
+    })).toEqual(['line', 'maxConcurrentTasks', 'mergeCheckCommand']);
+  });
+
+  it('never names Automatic: every project is, whatever a request stored before that said', () => {
+    expect(differingStartSettings({ ...ASKED, automatic: false }, ASKED)).toEqual([]);
+    const { automatic: _retired, ...withoutIt } = ASKED;
+    expect(differingStartSettings(withoutIt, ASKED)).toEqual([]);
+    expect(differingStartSettings(ASKED, withoutIt)).toEqual([]);
   });
 
   it('counts a branch it named and did not get, and not one it left to the project', () => {

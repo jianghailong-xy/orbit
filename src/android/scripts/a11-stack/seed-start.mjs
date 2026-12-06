@@ -3,9 +3,9 @@
 // with every task on the stack workspace and serving a criterion, so Orbit's ready check passes.
 //   startAsked: created coordinated on the stack workspace (POST /projects/:id/coordinator hands that coordinator back),
 //               which files the start request the way its `project_request_start` MCP tool does — the stack runner's token
-//               and that coordinator session (POST /runner/projects/:id/start-requests) — suggesting Automatic off, which
-//               the card's note says.
-//   startOwn:   nobody coordinates it; the owner's own Start… opens its first coordinator where its tasks run (Automatic on).
+//               and that coordinator session (POST /runner/projects/:id/start-requests); the card's note says whose
+//               settings these are. Every project is Automatic, so the request names no `automatic`.
+//   startOwn:   nobody coordinates it; the owner's own Start… opens its first coordinator where its tasks run.
 // HTTP only, loopback only (lib.mjs); ids are added to seed.json under projects.startAsked / projects.startOwn.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { API, S, call, HttpError, login, readSeed, seedFile } from './lib.mjs';
@@ -55,14 +55,14 @@ const why = 'B and C both build on A, and the go-live waits for both clients: on
 let request;
 try {
   request = await call('POST', `/runner/projects/${asked.id}/start-requests`, runnerToken, {
-    line: 'PROJECT_BRANCH', maxConcurrentTasks: 3, mergeCheckCommand: 'test -f README.md', automatic: false, why,
+    line: 'PROJECT_BRANCH', maxConcurrentTasks: 3, mergeCheckCommand: 'test -f README.md', why,
   }, { 'x-orbit-session-id': coordinator.sessionId });
 } catch (e) {
   // A project branch needs a repository the ready check can name; main with no merge check never does.
   if (!(e instanceof HttpError && e.status === 409)) throw e;
   console.log('✗ project branch refused:', e.body.slice(0, 400));
   request = await call('POST', `/runner/projects/${asked.id}/start-requests`, runnerToken, {
-    line: 'MAIN', maxConcurrentTasks: 3, mergeCheckCommand: null, automatic: false, why,
+    line: 'MAIN', maxConcurrentTasks: 3, mergeCheckCommand: null, why,
   }, { 'x-orbit-session-id': coordinator.sessionId });
 }
 seed.projects.startAsked = { ...asked, coordinatorSessionId: coordinator.sessionId,

@@ -80,6 +80,10 @@ export interface ManagedRunnerProfile {
     imageVersion?: string;
     /** The Orbit server the runner reports to: HTTPS, or HTTP to a loopback address. */
     serverUrl: string;
+    /** Host names every runner Pod resolves to a private address of this deployment instead of asking DNS: the
+     *  Kubernetes `hostAliases` shape, written into the Pod's /etc/hosts. One of them is `serverUrl`'s host, which
+     *  stays https, so the public certificate proves the private address is this deployment. Absent, Pods get none. */
+    hostAliases?: ManagedRunnerHostAlias[];
     maxConcurrent: number;
     tmpSizeLimit: string;
     resources: { runner: ManagedRunnerResourceAmounts; init: ManagedRunnerResourceAmounts };
@@ -197,9 +201,9 @@ export interface ManagedRunnerSandboxProfile {
    */
   deadlines?: SandboxDeadlineProfile;
   /**
-   * The per-sandbox default CPU, the memory each core carries, the disk's default and ceiling, the ephemeral storage
-   * and the CPU limit factor (sandbox-sizes.ts, §4.3, §5), as the operator wrote them: absent, or any of its fields,
-   * today's value applies. It holds no CPU or memory ceiling: the largest sandbox is set in Admin.
+   * The per-sandbox default CPU, the memory and the disk each core carries, the ephemeral storage and the CPU limit
+   * factor (sandbox-sizes.ts, §4.3, §5), as the operator wrote them: absent, or any of its fields, today's value
+   * applies. It holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin.
    */
   sizes?: SandboxSizeProfile;
 }
@@ -320,6 +324,12 @@ function privateIpv4(hostname: string): boolean {
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 
+/** One entry of `runner.hostAliases`: a private address and the names that resolve to it. */
+export interface ManagedRunnerHostAlias {
+  ip: string;
+  hostnames: string[];
+}
+
 /** Either backend's profile: the runtime holds whichever its file names. */
 export type AnyManagedRunnerProfile = ManagedRunnerProfile | DockerRunnerProfile;
 
@@ -426,6 +436,7 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
         ? { imageVersion: text('runner.imageVersion', RELEASE_VERSION, 'must be a release version, such as 0.1.261-beta.83') }
         : {}),
       serverUrl: https('runner.serverUrl', true),
+      ...(at('runner.hostAliases') !== undefined ? { hostAliases: hostAliasesOf(at('runner.hostAliases'), at('runner.serverUrl'), problems) } : {}),
       maxConcurrent: count('runner.maxConcurrent', 1),
       tmpSizeLimit: text('runner.tmpSizeLimit', QUANTITY, 'is not a quantity'),
       resources: { runner: amounts('runner.resources.runner'), init: amounts('runner.resources.init') },
@@ -465,6 +476,59 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
 }
 
 type Count = (path: string, min: number, max: number) => number;
+
+/**
+ * `runner.hostAliases` (ManagedRunnerProfile['runner']['hostAliases']). The names must cover `runner.serverUrl`'s host,
+ * and that URL must be https: with an alias, TLS for the public name is what proves the private address is this
+ * deployment. Every problem is reported, not just the first.
+ */
+function hostAliasesOf(value: unknown, serverUrl: unknown, problems: string[]): ManagedRunnerHostAlias[] {
+  const path = 'runner.hostAliases';
+  if (!Array.isArray(value) || value.length < 1 || value.length > 4) {
+    problems.push(`${path} must be a list of 1 to 4 entries`);
+    return [];
+  }
+  const ips = new Set<string>();
+  const names = new Set<string>();
+  const aliases: ManagedRunnerHostAlias[] = [];
+  value.forEach((entry, i) => {
+    const at = `${path}[${i}]`;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      problems.push(`${at} must be an object with exactly ip and hostnames`);
+      return;
+    }
+    const keys = Object.keys(entry).sort();
+    if (keys.length !== 2 || keys[0] !== 'hostnames' || keys[1] !== 'ip') problems.push(`${at} must have exactly ip and hostnames`);
+    const { ip, hostnames } = entry as { ip?: unknown; hostnames?: unknown };
+    if (typeof ip !== 'string' || !privateIpv4(ip)) problems.push(`${at}.ip must be a private IPv4 address of this deployment`);
+    else if (ips.has(ip)) problems.push(`${path} must not name ${ip} twice`);
+    else ips.add(ip);
+    if (!Array.isArray(hostnames) || hostnames.length < 1 || hostnames.length > 4) {
+      problems.push(`${at}.hostnames must be a list of 1 to 4 names`);
+      return;
+    }
+    hostnames.forEach((name, j) => {
+      if (typeof name !== 'string' || PLACEHOLDER.test(name)) problems.push(`${at}.hostnames[${j}] must be a host name, not a placeholder`);
+      else if (!DNS_SUBDOMAIN.test(name) || !name.includes('.') || isIP(name)) problems.push(`${at}.hostnames[${j}] must be a lowercase DNS name with a dot, not an address`);
+      else if (names.has(name)) problems.push(`${path} must not name ${name} twice`);
+      else names.add(name);
+    });
+    if (typeof ip === 'string') aliases.push({ ip, hostnames: hostnames.filter((name): name is string => typeof name === 'string') });
+  });
+  let server: URL | null = null;
+  try {
+    server = typeof serverUrl === 'string' ? new URL(serverUrl) : null;
+  } catch {
+    server = null;
+  }
+  if (server) {
+    if (server.protocol !== 'https:') {
+      problems.push(`${path} needs an https runner.serverUrl: TLS for the public name is what proves the private address is this deployment`);
+    }
+    if (!names.has(server.hostname)) problems.push(`${path} must name runner.serverUrl's host (${server.hostname}): an alias list that misses the server is a mistake`);
+  }
+  return aliases;
+}
 
 const IPV4_CIDR = /^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\/([0-9]|[12][0-9]|3[0-2])$/;
 
@@ -630,6 +694,7 @@ function parseDockerRunnerProfile(value: Record<string, unknown>): ManagedRunner
   for (const section of ['kubernetes', 'admission', 'files']) {
     if (has(section)) problems.push(`${section} belongs to the kubernetes backend; a docker profile does not name it`);
   }
+  if (has('runner.hostAliases')) problems.push('runner.hostAliases belongs to the kubernetes backend; the Docker channel gives a runner no host entries');
 
   // The channel: a unix socket, HTTP on a loopback address, or HTTP on a private IPv4 address of
   // another machine (remote). Never Docker's own socket.

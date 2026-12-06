@@ -29,6 +29,10 @@ import type { ManagedRunnerProfile } from './managed-runner-profile';
  * from Secret `mrf-<runner uuid>` in the files namespace, which the manager writes (`buildDriveMountSecret`) and the
  * runner never sees.
  *
+ * With the profile's `runner.hostAliases` the Pod also carries them as `spec.hostAliases`, so the server's public name
+ * resolves to the deployment's internal address (docs/self-hosting.md, "An internal route for managed runners on
+ * Kubernetes"). Without it the Pod is exactly what it was.
+ *
  * The Pod carries one finalizer, MANAGED_STOP_REPORT_FINALIZER: deleted by anyone — an operator's
  * `kubectl delete`, an eviction, a drain — it stays, terminal, with its kubelet's report of the stop,
  * until the manager has recorded that report and takes the finalizer off. Without it the kubelet's
@@ -229,6 +233,7 @@ export function buildManagedPod(identity: ManagedRunnerIdentity, pvcUid: string,
       hostNetwork: false,
       hostPID: false,
       hostIPC: false,
+      ...(runner.hostAliases ? { hostAliases: runner.hostAliases.map(({ ip, hostnames }) => ({ ip, hostnames: [...hostnames] })) } : {}),
       terminationGracePeriodSeconds: MANAGED_POD_TERMINATION_GRACE_SECONDS,
       securityContext: { seccompProfile: { type: 'RuntimeDefault' } },
       initContainers: [

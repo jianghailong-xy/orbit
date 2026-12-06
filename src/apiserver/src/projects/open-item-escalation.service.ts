@@ -224,8 +224,8 @@ export function escalatesAt(alias: string): Prisma.Sql {
     THEN NULL
     -- Taken up: the project's coordinator took one of this item's own ITEM delivery
     -- turns since the item last became its own ("Ask the coordinator again" moves waiting_since), and
-    -- that conversation can still act on it — switched on, not filed, trashed or asked to end, and
-    -- not down. It keeps the item until it closes it, asks the owner or hands it over.
+    -- that conversation can still act on it — not filed, trashed or asked to end, and not down. It
+    -- keeps the item until it closes it, asks the owner or hands it over.
     WHEN EXISTS (
       SELECT 1
         FROM "project" owning
@@ -237,7 +237,6 @@ export function escalatesAt(alias: string): Prisma.Sql {
           ON taken."session_id" = delivery."session_id"
          AND taken."client_turn_id" = delivery."client_turn_id"
        WHERE owning."id" = ${item}."project_id"
-         AND owning."coordinator_enabled" = true
          AND coordinator."deleted_at" IS NULL
          AND coordinator."completed_at" IS NULL
          AND coordinator."archived_at" IS NULL
@@ -302,7 +301,7 @@ export function escalatesAt(alias: string): Prisma.Sql {
  * WHAT IT IS FOR. An exception item has an assignee, and the project's coordinator conversation can
    * be one of them. Once that conversation has taken the item up it keeps it, and asks the owner
    * itself when it needs them (§4.6 revision 13). The clock is for the coordinator that cannot ask —
-   * one that never took the item, or is down, ended, replaced or switched off. For those, a
+   * one that never took the item, or is down, ended or replaced. For those, a
    * concrete fix or handling job is evidence that somebody is acting on the item, so an in-flight
    * operation keeps it with that actor; once the operation ends, the item moves to the owner only
    * after a full frozen window with no item-specific progress. Generic chat is intentionally not a

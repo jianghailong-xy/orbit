@@ -203,7 +203,7 @@ async function world(stack: Stack, label: string): Promise<World> {
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'one promotion carries all of it',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
       startedAt: new Date(),
     },
   });

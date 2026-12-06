@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.2.1"
+const agentGuideVersion = "1.2.2"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
@@ -99,6 +99,27 @@ type guideTopic struct {
 	Related []string
 }
 
+var worktreeMountGuide = []string{
+	mountAvailability,
+	"`/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. " +
+		"Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.",
+	"What this exposes. " + mountDisclosure,
+	mountSpeed,
+	"Send bulk file generation and large writes to `/work`, `$HOME`, `$TMPDIR` or a worktree-relative directory backed by the sandbox's disk " +
+		"(`mountLocal` on create, wake or bg_run, `local` on sandbox_mount). Use local directories for `node_modules/`, `.venv/`, `target/` or `dist/`. " +
+		mountLocalAdvice + " Each local directory hides the runner's copy and is kept per worktree. Copy out what the session needs through the mount or with `orbit sandbox cp`.",
+	"Keep Go's cache off the mount and use `go build -o /work/bin/app`. For Rust set `CARGO_TARGET_DIR=/work/target`. For Python use `python -m venv /work/venv`.",
+	mountIgnoredAdvice,
+	mountFreshness,
+	"A runner update or restart, a dead daemon or a relay outage longer than 60 s ends the mount. " +
+		"Programs with open files can get `EIO` or `ENOTCONN` and must reopen the files. While the run and session still live, a standing mount can recover " +
+		"up to three times in ten minutes. A per-call mount ends when its last holder exits and has no automatic recovery. A run stop, the mounting session ending or an explicit unmount also ends the mount.",
+	"Locks stay on the side that took them. Run a package manager on only one side at a time. " +
+		"Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. " +
+		"`RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. " +
+		"Engine configuration, git hooks, hook managers' files and CI files are read-only. The mount hides `.git` and nested repositories.",
+}
+
 // guideTopics is every topic, in the order the index lists them.
 var guideTopics = []guideTopic{
 	{
@@ -116,7 +137,7 @@ var guideTopics = []guideTopic{
 			"Newly discovered work belongs in one task by default. Several related tasks from a plan already worked out are task-batch, written with their edges in one atomic call. A project is worth proposing only for a plan of 4+ dependent steps, or work that plainly wants several agents over days (project-create); proposing one does not block this call, and if the answer is no, or you did not ask, a task is the right record.",
 			"Creating is not starting, and autoRunWhenReady is required: true makes an assigned task start by itself once every prerequisite is DONE and, in a project, the project has started; false keeps it recorded until someone starts it, which is what to pass when the person said nothing should run until they say so. To run it now pass startNow: true (task-start); at a set time, runAt (task-schedule).",
 			"Ask the person what would settle the task before you write it, and pass their answer as acceptanceCriteria: the observable result a reader who did not watch the work can verify, where description says what work to perform. If they have not said, ask and end your turn with the question; never file criteria they did not state. Where one command decides it, pass acceptanceCommand with acceptanceExpectedExitCode and the task settles itself; a task filed with neither leaves its run no legal way to finish (ATTEMPT_ENDED_WITHOUT_JUDGMENT_PATH).",
-			"Declare completionCriterion every time. EVIDENCE_JUDGMENT is work a reviewer settles: outside a project each evidence revision its run submits reaches this session as an <orbit-evidence-review> message to decide with task_evidence_decide, and the owner is asked only if you have not decided within 30 minutes. OWNER_CONFIRMED outside an Automatic project takes ownerConfirmationReason. VERIFICATION with completionPolicy VERIFICATION_PASSED is a pure gate: pass verification: {title, assigneeId} in the same call. If TASK_CRITERION_SHAPE_ADVICE questions the criterion, adopt its suggestedCriterion or retry with completionCriterionOverrideReason.",
+			"Declare completionCriterion every time. EVIDENCE_JUDGMENT is work a reviewer settles: outside a project each evidence revision its run submits reaches this session as an <orbit-evidence-review> message to decide with task_evidence_decide, and the owner is asked only if you have not decided within 30 minutes. OWNER_CONFIRMED in no project takes ownerConfirmationReason. VERIFICATION with completionPolicy VERIFICATION_PASSED is a pure gate: pass verification: {title, assigneeId} in the same call. If TASK_CRITERION_SHAPE_ADVICE questions the criterion, adopt its suggestedCriterion or retry with completionCriterionOverrideReason.",
 			"projectId files the task under a project (what the work is for) and listId under a dispatch policy; the two are orthogonal. parentTaskId makes it a subtask of a task in the same project. Order work with dependsOnTaskIds naming the subject of the work, never with preconditions written into the description. codeless: true marks work that produces no code.",
 			"Key the create with an idempotencyKey derived from the work, so a retry after a timeout or in a later turn answers with the first task instead of filing a second.",
 		},
@@ -327,21 +348,23 @@ var guideTopics = []guideTopic{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
 			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work."},
 			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
+			{Op: "sandbox_mount", Optional: true, Why: "Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command."},
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
 			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
+			{Op: "sandbox_unmount", Optional: true, Why: "End the mount while the sandbox keeps running."},
 			{Op: "sandbox_stop", Why: "Stop it when you are done; its files are kept until the purge date."},
 			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
 		},
-		Rules: []string{
+		Rules: append([]string{
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
 			sandboxMemoryAdvice,
 			"Run services as root or on high ports: file capabilities are not kept. On your own machine, its Docker is usually faster when it has one.",
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at orbit-settings:sandboxesEnabled: say so and do not retry. settings_propose can ask to turn them off, never on.",
-			"When Orbit Cloud has no room, the sandbox says SANDBOX_NO_CAPACITY and nothing was stopped to make room: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Try again later.",
+			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
 			sandboxLimitsAdvice,
-		},
+		}, worktreeMountGuide...),
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",
 		Related: []string{"finish-task"},
 	},

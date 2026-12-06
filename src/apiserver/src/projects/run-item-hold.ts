@@ -6,8 +6,6 @@ import { conversationIsOver } from './project-open-item';
 /** Committed facts for §16 F1–F4 of owner-confirmation-review-contract.md. */
 export interface RunItemFacts {
   kind: 'CONFIRMATION' | 'QUESTION' | 'NOTIFY';
-  /** Null outside a project; automatic records the setting when the item was raised. */
-  project: { automatic: boolean; coordinatorEnabled: boolean } | null;
   coordinatorSessionId: string | null;
   coordinatorSession: CoordinatorConversationState | null;
   answered: boolean;
@@ -25,12 +23,14 @@ export type RunItemHold =
   | { place: 'HELD'; coordinatorSessionId: string; dueAt: Date }
   | { place: 'FALLBACK'; reason: OwnerConfirmationNotReviewedReason };
 
-/** Null means the item is outside Automatic routing (§18), rather than a fallback. */
-export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold | null {
-  if (!facts.project?.automatic) return null;
+/**
+ * Where an item a task run raised in a project is (§18). Every project is Automatic (owner,
+ * 2026-12-04), so every such item is routed to the project's coordinator first; a refusal stored as
+ * `AUTOMATIC_OFF` before then is still read as stored.
+ */
+export function runItemHold(facts: RunItemFacts, readAt: Date): RunItemHold {
   if (facts.answered) return { place: 'ANSWERED' };
   const fallback = (reason: OwnerConfirmationNotReviewedReason): RunItemHold => ({ place: 'FALLBACK', reason });
-  if (facts.kind !== 'NOTIFY' && !facts.project.coordinatorEnabled) return fallback('AUTOMATIC_OFF');
   if (!facts.coordinatorSessionId) return fallback('NO_COORDINATOR');
   if (!facts.coordinatorSession || conversationIsOver(facts.coordinatorSession)) return fallback('REVIEWER_ENDED');
   if (facts.delivery === 'REFUSED') {

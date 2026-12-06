@@ -5,8 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
+import queuePayloads from '../test/sandboxQueuePayloads.json';
 import { routeId } from '../lib/idCodec';
-import { historyTime, imageLine, purposeLine } from '../lib/sandboxRows';
+import { historyTime, imageLine, purposeLine, stateLine, timeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
 /**
@@ -311,5 +312,88 @@ describe('the Sandboxes row', () => {
     expect(container.querySelector('.bg-tray-row .chat-tool-status')).toBeNull();
     await open();
     expect(rows().map((r) => r.dataset.sandboxState)).toEqual(['PURGED']);
+  });
+});
+
+/**
+ * A queued sandbox in the panel (docs/sandbox-design.md §16.8), over `src/test/sandboxQueuePayloads.json`: what a real
+ * apiserver answered for sandboxes its lifecycle queued (apiserver managed-runners/sandbox-queue-wire.pg.spec.ts writes
+ * it and holds it to the server's shape): a wake and a create both waiting, and then a smaller one running beside the
+ * wake.
+ */
+describe('the Sandboxes row, a sandbox waiting for room', () => {
+  const queue = queuePayloads as unknown as {
+    sessions: Record<string, string>;
+    listQueued: SandboxView[];
+    stopWaitingReply: SandboxView;
+    listRunningAndQueued: SandboxView[];
+  };
+  const [queueSession] = Object.keys(queue.sessions);
+  const waiting = queue.listRunningAndQueued.find((row) => row.state === 'QUEUED')!;
+  const since = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const rowOf = (sandbox: SandboxView) => rows().find((row) => row.textContent!.includes(sandbox.purpose!))!;
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date(Date.parse(waiting.queuedAt!) + 6 * 60_000));
+    vi.mocked(listSandboxes).mockResolvedValue(queue.listRunningAndQueued);
+    vi.mocked(stopSandbox).mockResolvedValue(queue.stopWaitingReply);
+  });
+
+  it('says Queued, and where the time left goes, its place and since when in local time, never until; listed with the running one', async () => {
+    expect([waiting.queuePosition, 'queueEndsAt' in waiting]).toEqual([2, false]);
+    await mount(queueSession);
+    await open();
+    // The running and the waiting one lead; the four that ended for this session follow.
+    expect(rows().map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'QUEUED', 'FAILED', 'FAILED', 'FAILED', 'FAILED']);
+    const row = rowOf(waiting);
+    expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(
+      new RegExp(`^postgres:17 @[0-9a-f]{12} · ${waiting.diskGiB} GB disk · Waiting for room · position 2 · since ${since(waiting.queuedAt!)}$`),
+    );
+    expect(since(waiting.queuedAt!)).toMatch(/^\d\d:\d\d$/);
+  });
+
+  it('counts a waiting one apart from the running in the folded header, and keeps the spinner as it was', async () => {
+    const head = () => container.querySelector<HTMLElement>('.bg-tray-row')!;
+    const shows = async (list: SandboxView[]) => {
+      vi.mocked(listSandboxes).mockResolvedValue(list);
+      act(() => root.unmount());
+      root = createRoot(container);
+      await mount(queueSession);
+      expect(head().querySelector('.chat-tool-status.running')).not.toBeNull();
+      const count = head().querySelector('.bg-tray-count')?.textContent;
+      expect(head().querySelector('.wt-expand')?.getAttribute('aria-label')).toBe(`Sandboxes, ${count}`);
+      return count;
+    };
+    expect(await shows(queue.listRunningAndQueued)).toBe('1 running · 1 queued');
+    await open();
+    expect(head().querySelector('.bg-tray-count')?.textContent).toBe('1 running · 1 queued');
+    expect(await shows(queue.listRunningAndQueued.filter((row) => row.state !== 'RUNNING'))).toBe('1 queued');
+    expect(await shows([waiting])).toBe('1 queued');
+    expect(await shows(queue.listQueued)).toBe('2 queued');
+  });
+
+  it('offers Stop waiting in Stop\'s place, which calls the same stop at once, and no Delete', async () => {
+    await mount(queueSession);
+    await open();
+    const row = rowOf(waiting);
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Stop waiting']);
+    await act(async () => row.querySelector('button')!.click());
+    await settle();
+    expect(document.body.querySelector('.orbit-popconfirm')).toBeNull();
+    expect(stopSandbox).toHaveBeenCalledWith(waiting.id);
+    expect(vi.mocked(listSandboxes).mock.calls.length).toBeGreaterThan(1);
+    expect(container.textContent).not.toContain('Delete');
+  });
+
+  it('lists two waiting ones each with its own place, and a create stopped while it waited as failed', async () => {
+    vi.mocked(listSandboxes).mockResolvedValue(queue.listQueued);
+    await mount(queueSession);
+    await open();
+    const queued = rows().filter((row) => row.dataset.sandboxState === 'QUEUED');
+    expect(queued.map((row) => row.querySelector('.sandbox-facts')!.textContent!.match(/position (\d+)/)![1]).sort()).toEqual(['2', '3']);
+    expect(queued.map((row) => row.querySelector('button')!.textContent)).toEqual(['Stop waiting', 'Stop waiting']);
+    expect(stateLine(queue.stopWaitingReply)).toBe('Failed');
+    expect(timeLine(queue.stopWaitingReply, Date.now())).toBeNull();
   });
 });

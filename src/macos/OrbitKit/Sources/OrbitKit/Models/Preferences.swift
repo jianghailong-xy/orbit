@@ -59,6 +59,9 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// account-wide pick SubAgents and smart-selected tasks rank providers by — "cost", "balance" or
     /// "intelligence". Absent means Balance; kept as a String so an unknown future value decodes.
     public let optimizeFor: String?
+    /// Settings › Sandboxes (docs/sandbox-design.md §9): whether agents may create and wake Orbit Cloud
+    /// sandboxes for this account. Absent means on; only opting out is ever written. Tolerant like the switches above.
+    public let sandboxesEnabled: Bool?
 
     /// Whether smart model selection is on for this account — on unless explicitly turned off.
     public var smartModelSelection: Bool { modelRouting != false }
@@ -66,11 +69,13 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     public var suggestedReplies: Bool { promptSuggestions != false }
     /// Whether session recaps are on for this account — on unless explicitly turned off.
     public var showRecaps: Bool { recaps != false }
+    /// Whether Orbit Cloud sandboxes are on for this account — on unless explicitly turned off.
+    public var sandboxesOn: Bool { sandboxesEnabled != false }
 
     private enum CodingKeys: String, CodingKey {
         case theme, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
-        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor
+        case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -92,6 +97,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
         subagentBlockedProviders = (try? c.decodeIfPresent([String].self, forKey: .subagentBlockedProviders)) ?? nil
         promptOptimizer = (try? c.decodeIfPresent(Bool.self, forKey: .promptOptimizer)) ?? nil
         optimizeFor = (try? c.decodeIfPresent(String.self, forKey: .optimizeFor)) ?? nil
+        sandboxesEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .sandboxesEnabled)) ?? nil
     }
 }
 
@@ -134,6 +140,8 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var promptOptimizer: Bool?
     /// Settings › Optimize For: an `OptimizeFor` raw value.
     public var optimizeFor: String?
+    /// Settings › Sandboxes' switch.
+    public var sandboxesEnabled: Bool?
     public init(theme: String? = nil, defaultModel: String? = nil,
                 defaultPermissionMode: String? = nil,
                 defaultEffort: String? = nil, enableOrchestration: Bool? = nil,
@@ -143,9 +151,10 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
                 translationAgentLanguage: String? = nil,
                 translationBilingual: Bool? = nil,
                 subagentBlockedProviders: [String]? = nil, promptOptimizer: Bool? = nil,
-                optimizeFor: String? = nil) {
+                optimizeFor: String? = nil, sandboxesEnabled: Bool? = nil) {
         self.promptOptimizer = promptOptimizer
         self.optimizeFor = optimizeFor
+        self.sandboxesEnabled = sandboxesEnabled
         self.theme = theme
         self.defaultModel = defaultModel
         self.defaultPermissionMode = defaultPermissionMode

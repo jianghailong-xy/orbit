@@ -2,6 +2,8 @@ package io.orbitd.android.composer
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.View
+import android.view.WindowManager
 import androidx.compose.ui.test.*
 import io.orbitd.android.core.auth.AuthState
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,7 +31,27 @@ class ComposerCardShotsTest : ComposerShellTest() {
         compose.waitForIdle()
         val view = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
+        val canvas = Canvas(bitmap)
+        view.draw(canvas)
+        // Composite any open popup windows (such as the + menu) over the activity window at their screen coordinates.
+        runCatching {
+            val wmg = Class.forName("android.view.WindowManagerGlobal")
+            val inst = wmg.getMethod("getInstance").invoke(null)
+            val views = wmg.getDeclaredField("mViews").apply { isAccessible = true }.get(inst) as List<*>
+            val baseLoc = IntArray(2).also { view.getLocationOnScreen(it) }
+            for (v in views) {
+                val root = v as? View ?: continue
+                if (root === view || root.visibility != View.VISIBLE || root.width <= 0 || root.height <= 0) continue
+                val loc = IntArray(2).also { root.getLocationOnScreen(it) }
+                val lp = root.layoutParams as? WindowManager.LayoutParams
+                val dx = if (loc[0] != 0 || loc[1] != 0) loc[0] - baseLoc[0] else (lp?.x ?: 0)
+                val dy = if (loc[0] != 0 || loc[1] != 0) loc[1] - baseLoc[1] else (lp?.y ?: 0)
+                canvas.save()
+                canvas.translate(dx.toFloat(), dy.toFloat())
+                root.draw(canvas)
+                canvas.restore()
+            }
+        }
         val pixels = IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) }
         assertTrue("$name: the shot is blank", pixels.any { it != 0 })
         val file = File(System.getProperty("user.dir"), "build/evidence/android-composer-parity/$name.png").also { it.parentFile?.mkdirs() }
@@ -92,5 +114,30 @@ class ComposerCardShotsTest : ComposerShellTest() {
         signIn(); openSession()
         await { has(hasTestTag("composer-context") and hasContentDescription("23%", substring = true)) }
         shot("c2-plan-bar-dark")
+    }
+
+    @Test fun thePlusMenuLight() {
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
+            "engines":[{"engine":"antigravity","installed":true,"auth":"yes"}],"modelCatalog":{"antigravity":[{"value":"gemini-4-neon","label":"Gemini 4 Neon"}]}}""")
+        ComposerShell.workspace = mapOf("provider" to JsonPrimitive("antigravity"), "lastProvider" to JsonPrimitive("antigravity"),
+            "lastEngine" to JsonPrimitive("antigravity"), "model" to JsonPrimitive("gemini-4-neon"))
+        signIn(); openDraft()
+        await { ComposerShell.calls.any { it.startsWith("GET runners") } }
+        compose.onNodeWithTag("composer-plus").performClick()
+        await { has(hasTestTag("composer-plus-menu")) }
+        shot("plus-menu-light")
+    }
+
+    @Config(qualifiers = "+night")
+    @Test fun thePlusMenuDark() {
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
+            "engines":[{"engine":"claude","installed":true,"auth":"yes"}],"modelCatalog":{"claude":[{"value":"claude-opus-5-5","label":"Opus 5.5"}]},
+            "commands":[{"name":"review","type":"command","provider":"claude"}],
+            "skills":[{"name":"deploy","type":"skill","provider":"claude"}]}""")
+        signIn(); openDraft()
+        await { ComposerShell.calls.any { it.startsWith("GET runners") } }
+        compose.onNodeWithTag("composer-plus").performClick()
+        await { has(hasTestTag("composer-plus-menu")) }
+        shot("plus-menu-dark")
     }
 }

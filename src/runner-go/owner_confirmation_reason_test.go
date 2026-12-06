@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The server's 409 when a session declares OWNER_CONFIRMED outside an Automatic project and names
+// The server's 409 when a session declares OWNER_CONFIRMED in no project and names
 // no reason (apiserver tasks/owner-confirmation-reason.ts), trimmed to the fields a terminal reads.
 const ownerReasonRequiredJSON = `{
   "code":"OWNER_CONFIRMATION_REASON_REQUIRED",

@@ -4,7 +4,7 @@
 //     coordinator session (POST /runner/projects/:id/done-requests) — with one gap the coordinator checked by hand.
 //   crossFrom → crossTo: two of crossFrom's tasks its coordinator asked to move into crossTo the way `task_update` asks
 //     (PATCH /runner/tasks/:id with projectId + handoff, X-Orbit-Session-Id), both waiting for the owner's answer.
-//   runQueue: a started manual project with one task set to start by hand, ready (the page's Run).
+//   runQueue: a started project with one task set to start by hand, ready (the page's Run).
 // HTTP only, loopback only (lib.mjs); ids are added to seed.json under projects.closeAsked / closeDecline / crossFrom /
 // crossTo / runQueue.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -96,7 +96,7 @@ const queued = await call('POST', '/tasks', T, {
   completionCriterion: 'EXECUTABLE', acceptanceCommand: 'test -f A11_STACK_NOTES.md', acceptanceExpectedExitCode: 0, acceptanceTimeoutSeconds: 60,
 });
 const digest = (await call('GET', `/projects/${queue.id}/acceptance/confirmation`, T)).currentVersion.digest;
-await call('POST', `/projects/${queue.id}/start`, T, { criteriaDigest: digest, line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null });
+await call('POST', `/projects/${queue.id}/start`, T, { criteriaDigest: digest, line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null });
 const ready = await call('GET', `/projects/${queue.id}/panorama/ready?limit=5`, T);
 seed.projects.runQueue = { id: queue.id, title: queue.title, taskId: queued.id, manualReady: ready.manualReady?.count ?? null };
 save();

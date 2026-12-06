@@ -563,13 +563,11 @@ struct ProjectDetailView: View {
                         })
                 case .landingCheck:
                     if let view = store.integration {
-                        MergeCheckEditor(store: store, view: view,
-                                         automatic: store.document?.coordinatorEnabled ?? false, landing: true)
+                        MergeCheckEditor(store: store, view: view, landing: true)
                     }
                 case .mergeCheck:
                     if let view = store.integration {
-                        MergeCheckEditor(store: store, view: view,
-                                         automatic: store.document?.coordinatorEnabled ?? false)
+                        MergeCheckEditor(store: store, view: view)
                     }
                 case .mainBranch:
                     // Written the moment it is picked, as Tasks land on is: How it runs has no Save.
@@ -1711,14 +1709,14 @@ struct ProjectDetailView: View {
     // MARK: how it runs
 
     /// How it runs (mock board3 ③): every setting the start card set, in one block, once the project
-    /// is started — where its tasks land (until the first landing locks it), Automatic, how many run
-    /// at once, the merge check, how long an exception waits on the coordinator, and Pause project.
-    /// A question the start card answered is changed here afterwards, and nowhere else: Automatic
-    /// left the coordinator card for it.
+    /// is started — where its tasks land (until the first landing locks it), what the coordinator
+    /// does, how many run at once, the merge check, how long an exception waits on the coordinator,
+    /// and Pause project. A question the start card answered is changed here afterwards, and nowhere
+    /// else.
     ///
     /// Each control writes as it is changed, the way a settings row does — the line, the merge check
-    /// and the escalation window at the integration door, Automatic and the limit at the project's
-    /// own (fenced on the revision read) — and a write the door refuses says so over its own words,
+    /// and the escalation window at the integration door, the limit at the project's own (fenced on
+    /// the revision read) — and a write the door refuses says so over its own words,
     /// with the page read again to show where things stand.
     @ViewBuilder
     private func runSettingsSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
@@ -1731,7 +1729,7 @@ struct ProjectDetailView: View {
                     // Directly under the line it depends on (owner decision 2026-11-10).
                     deliverySetting(store, view)
                     mainBranchSetting(store, view, now: now)
-                    automaticSetting(store, view, document: document)
+                    coordinatorSetting(view)
                     atMostSetting(store, document: document)
                     VStack(alignment: .leading, spacing: 6) {
                         if view.line == .main {
@@ -1772,12 +1770,12 @@ struct ProjectDetailView: View {
         }
     }
 
-    /// How it runs opens with web's one-line summary (`project-run-settings-summary`): "Automatic On"
-    /// over the line, its branch and how many tasks run at once.
+    /// How it runs opens with web's one-line summary (`project-run-settings-summary`): where the work
+    /// lands — the line and its branch — over how many tasks run at once
+    /// (docs/mocks/all-projects-automatic ②).
     private func runSettingsSummary(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
                                     document: ProjectDocument) -> some View {
         let summary = RunSettings.summary(view, projectID: document.id,
-                                          automatic: document.coordinatorEnabled ?? false,
                                           maxConcurrentTasks: store.pendingConcurrency ?? document.maxConcurrentTasks)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle().fill(Color.accentColor).frame(width: 8, height: 8)
@@ -1979,23 +1977,13 @@ struct ProjectDetailView: View {
         .disabled(store.busy || !choice.offered)
     }
 
-    /// Automatic, moved here from the coordinator card, with the start card's sentence for the line
-    /// the project is on — or a project branch while none is — and for who delivers the work. It
-    /// writes `automatic` and nothing else: switching it off no longer stops the project (Pause
-    /// project does).
-    private func automaticSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
-                                  document: ProjectDocument) -> some View {
+    /// What the coordinator does, with the start card's sentence for the line the project is on — or
+    /// a project branch while none is — and for who delivers the work. Every project is Automatic, so
+    /// the row has no switch: it is the one place the page says what the coordinator does
+    /// (docs/mocks/all-projects-automatic ①).
+    private func coordinatorSetting(_ view: ProjectIntegrationView) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(RunSettings.automatic)
-                Spacer(minLength: 8)
-                Toggle(RunSettings.automatic, isOn: Binding(
-                    get: { document.coordinatorEnabled ?? false },
-                    set: { next in Task { notice = await store.updateAuthorization(automatic: next) } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(store.busy || document.configRevision == nil || document.coordinatorEnabled == nil)
-            }
+            Text(RunSettings.coordinator)
             Text(RunSettings.automaticHint(view,
                                            main: RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch))
                 .font(.orbitLabel)
@@ -2024,13 +2012,11 @@ struct ProjectDetailView: View {
     }
 
     /// The merge check: the command, or that there is none — amber, with the ready check's own
-    /// warning, while Automatic would merge the branch into main with nothing run. Edited on a sheet,
-    /// where a command has room.
+    /// warning, while the branch would merge into main with nothing run. Edited on a sheet, where a
+    /// command has room.
     private func mergeCheckSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
                                    document: ProjectDocument) -> some View {
-        let missing = RunSettings.mergeCheckMissing(onLine: view.line,
-                                                    automatic: document.coordinatorEnabled ?? false,
-                                                    mergeCheckCommand: view.mergeCheckCommand)
+        let missing = RunSettings.mergeCheckMissing(onLine: view.line, mergeCheckCommand: view.mergeCheckCommand)
         let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
         return Button { pageSheet = .mergeCheck } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -3082,8 +3068,8 @@ struct OwnerStartProjectSheet: View {
                                                  satisfied: $0.satisfied)
                 },
                 plan: StartProject.planView(graph: store.graph, fallbackCount: document.taskCount),
-                // A project nobody coordinates yet gets its first coordinator from a start with
-                // Automatic on, and the card says so.
+                // A project nobody coordinates yet gets its first coordinator from its start, and
+                // the card says so.
                 hasCoordinator: document.coordinatorSessionId != nil,
                 escalationSeconds: document.integration?.escalationSeconds
                     ?? StartProject.defaultEscalationSeconds,
@@ -3237,31 +3223,28 @@ private struct ProjectDoneSheet: View {
 }
 
 /// The merge check, where a command has room: what is typed, what it runs on, and the warning while
-/// Automatic would merge the branch into main with nothing run. Saved at the integration door; blank
+/// the branch would merge into main with nothing run. Saved at the integration door; blank
 /// is none. A save the door refuses keeps the sheet up, the command as typed, with the door's words
 /// under it — an alert raised on the page while this sheet went down would be lost with it.
 private struct MergeCheckEditor: View {
     let store: ProjectDetailModel
     let view: ProjectIntegrationView
-    let automatic: Bool
     let landing: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var command: String
     @State private var timeout: String
     @State private var refused: String?
 
-    init(store: ProjectDetailModel, view: ProjectIntegrationView, automatic: Bool, landing: Bool = false) {
+    init(store: ProjectDetailModel, view: ProjectIntegrationView, landing: Bool = false) {
         self.store = store
         self.view = view
-        self.automatic = automatic
         self.landing = landing
         _timeout = State(initialValue: view.landingCheckTimeoutSeconds.map(String.init) ?? "")
         _command = State(initialValue: (landing ? view.landingCheckCommand : view.mergeCheckCommand) ?? "")
     }
 
     var body: some View {
-        let missing = RunSettings.mergeCheckMissing(onLine: view.line, automatic: automatic,
-                                                    mergeCheckCommand: command)
+        let missing = RunSettings.mergeCheckMissing(onLine: view.line, mergeCheckCommand: command)
         let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
         NavigationStack {
             Form {

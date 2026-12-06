@@ -50,7 +50,7 @@ class SessionProjectCopyParityTest {
         assertEquals("Not started · 1 task", SessionProjectCopy.pageNotStarted(1))
         assertSentence(copy, SessionProjectCopy.startAsked("§"), "§" to "\\(ago)")
         // The start suggestion names the main branch the start opens with: MainBranchCopyTest holds it to the web's sessionProjects.ts.
-        assertEquals("Directly into main · Automatic off · 2 at a time",
+        assertEquals("Directly into main · 2 at a time",
             SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "MAIN"); put("automatic", false); put("maxConcurrentTasks", 2) }))
         assertSentence(copy, SessionProjectCopy.landingSilentWord(count), "$count" to "\\($0)")
         assertSentence(copy, SessionProjectCopy.landingSilentWord(null))

@@ -15,12 +15,12 @@ const confirmationLanding = (input: Parameters<Landing>[0]): string => {
   return read(input);
 };
 
-test('an AGENT_PUSH project\'s DONE reads AGENT_PUSHED, whatever Automatic says', () => {
+test('an AGENT_PUSH project\'s DONE reads AGENT_PUSHED, whether or not the platform would merge it', () => {
   assert.equal(confirmationLanding({ deliveryMode: 'AGENT_PUSH', automatic: false }), 'AGENT_PUSHED');
   assert.equal(confirmationLanding({ deliveryMode: 'AGENT_PUSH', automatic: true }), 'AGENT_PUSHED');
 });
 
-test('a PLATFORM project\'s DONE reads as before: Automatic merges it, or the owner is asked again', () => {
+test('a PLATFORM project\'s DONE reads as before: the platform merges it, or the owner is asked again', () => {
   assert.equal(confirmationLanding({ deliveryMode: 'PLATFORM', automatic: true }), 'AUTO_MAIN');
   assert.equal(confirmationLanding({ deliveryMode: 'PLATFORM', automatic: false }), 'LINE_THEN_OWNER');
 });

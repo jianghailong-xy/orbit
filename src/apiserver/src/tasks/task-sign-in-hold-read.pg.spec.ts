@@ -101,7 +101,7 @@ async function seed(db: PrismaClient) {
   await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: `ws-${RUN}`, enabled: true } });
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: `hold-${RUN}`, coordinatorEnabled: false, maxConcurrentTasks: 10,
+      id: projectId, ownerId, title: `hold-${RUN}`, maxConcurrentTasks: 10,
       startedAt: new Date(),
     },
   });

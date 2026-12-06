@@ -1154,7 +1154,7 @@ public struct TranscriptReducer: Sendable, Codable {
             // `queuedTurnsOutsideTranscript`; Android `queuedTail`, `acceptedHeads`).
             if CoordinatorContextActions.isHandoffPrompt(turn.content) { continue }
             let incomingAttachments = turn.attachments?.map {
-                TurnAttachment(id: $0.id, mime: $0.mimeType)
+                TurnAttachment(id: $0.id, mime: $0.mimeType, name: $0.name)
             }
             let incomingAttachmentIDs = incomingAttachments?.map(\.id)
             func untaggedSend(_ bubble: UserBubble) -> Bool {
@@ -1277,7 +1277,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 ?? UserBubble(id: "receipt-\(turn.turnId)", text: turn.content, pending: false)
             bubble.text = turn.content
             if let attachments = turn.attachments {
-                bubble.attachments = attachments.map { TurnAttachment(id: $0.id, mime: $0.mimeType) }
+                bubble.attachments = attachments.map { TurnAttachment(id: $0.id, mime: $0.mimeType, name: $0.name) }
             }
             bubble.turnId = turn.turnId
             bubble.ts = turn.createdAt ?? bubble.ts

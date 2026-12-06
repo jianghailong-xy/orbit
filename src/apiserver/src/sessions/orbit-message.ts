@@ -45,6 +45,7 @@ export function orbitMessageOf(
     || cards.evidenceReview !== undefined
     || cards.evidenceSendBack !== undefined
     || cards.sessionOpening !== undefined
+    || cards.scheduledRun !== undefined
   );
   if (!platformCard && !isOrbitAuthoredTurnOf(session, turn.clientTurnId)) return null;
   return { coordinatorDelivery: cards?.coordinatorDelivery ?? null };

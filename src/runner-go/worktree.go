@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"orbit/mountfs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1030,6 +1031,57 @@ func finalizeWorktree(wt *Worktree, checkpoint bool) ([]ChangedFile, []FilePatch
 	return files, patches, captureErr
 }
 
+// A read-write mount marks the worktree before the first request is served.
+// Keep the mark in runner-owned storage: what was written can outlive both the
+// relay and the process. Serialize attachment with the automatic git commit.
+type mountCommitState struct {
+	mu     sync.Mutex
+	active int
+}
+
+var mountCommitStates sync.Map
+
+func worktreeMountMark(session, path string) (*mountCommitState, string) {
+	key := mountfs.LocalKey("", filepath.Clean(path))
+	mark := filepath.Join(runDir(session), "worktree-rw-"+string(key[:]))
+	state, _ := mountCommitStates.LoadOrStore(mark, new(mountCommitState))
+	return state.(*mountCommitState), mark
+}
+func beginWorktreeMount(session, path string) (func(), error) {
+	state, mark := worktreeMountMark(session, path)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(mark), 0700); err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomically(mark, []byte("read-write\n"), 0600); err != nil {
+		return nil, err
+	}
+	state.active++
+	return func() { state.mu.Lock(); state.active--; state.mu.Unlock() }, nil
+}
+func automaticWorktreeCommit(path, session, msg string) error {
+	state, mark := worktreeMountMark(session, path)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	_, err := os.Stat(mark)
+	marked := err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	args := []string{"commit", "--no-verify", "-m", msg}
+	if marked {
+		args = append([]string{"-c", "core.hooksPath=/dev/null"}, args...)
+	}
+	if _, err := git(path, args...); err != nil {
+		return err
+	}
+	if marked && state.active == 0 {
+		return os.Remove(mark)
+	}
+	return nil
+}
+
 func commitForFinalize(wt *Worktree, checkpoint bool) error {
 	// A failed stage can leave the index empty even while the checkout still holds work.
 	// Report the failure before treating an empty index as nothing to commit.
@@ -1055,7 +1107,7 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 		if err := requireGitIdentity(wt.Path); err != nil {
 			return err
 		}
-		if _, err := git(wt.Path, "commit", "--no-verify", "-m", msg); err != nil {
+		if err := automaticWorktreeCommit(wt.Path, wt.Session, msg); err != nil {
 			return fmt.Errorf("committing the work of session %s failed: %w", wt.Session, classifyGitIdentity(wt.Path, err))
 		}
 	}
@@ -1097,7 +1149,7 @@ func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
 	if err := requireGitIdentity(path); err != nil {
 		return "", err
 	}
-	if _, err := git(path, "commit", "--no-verify", "-m", msg); err != nil {
+	if err := automaticWorktreeCommit(path, sessionID, msg); err != nil {
 		return "", fmt.Errorf("committing the work of released session %s failed: %w", sessionID, classifyGitIdentity(path, err))
 	}
 	return git(path, "rev-parse", "HEAD")
@@ -1396,7 +1448,7 @@ func (ops worktreeGitOps) stagedLiveDiff(wt *Worktree, withPatch bool) ([]Change
 			return nil, nil
 		}
 	}
-	if _, err := ops.runEnv(wt.Path, env, add...); err != nil {
+	if _, err := ops.addAllBesideEmptyRepos(wt.Path, env, add); err != nil {
 		return nil, nil
 	}
 	// The live diff's patches leave this machine: a file holding an owner-request secret is not in them.
@@ -2899,7 +2951,15 @@ const staleIndexLockAge = time.Minute
 // that alone, and staging is retried once when the lock is gone.
 func stageForFinalize(dir string) error {
 	add := addAllArgs(dir)
-	_, err := git(dir, add...)
+	stage := func() error {
+		left, err := unboundedWorktreeGitOps.addAllBesideEmptyRepos(dir, nil, add)
+		if err == nil && len(left) > 0 {
+			logln(fmt.Sprintf("staging in %s left out %d nested repositories with no commit, which git cannot record; they stay in the checkout: %s",
+				dir, len(left), strings.Join(left, ", ")))
+		}
+		return err
+	}
+	err := stage()
 	if err == nil || !indexLockHeld(err) {
 		return err
 	}
@@ -2909,8 +2969,52 @@ func stageForFinalize(dir string) error {
 		return err
 	}
 	logln("broke", why, "— retrying the staging it was refusing")
-	_, retried := git(dir, add...)
-	return retried
+	return stage()
+}
+
+// gitNoCommitCheckedOut is how `git add` refuses a repository nested in the checkout that has no commit yet. git
+// cannot record one as a gitlink, and having refused it, it stages nothing else either.
+const gitNoCommitCheckedOut = "does not have a commit checked out"
+
+// addAllBesideEmptyRepos runs add (addAllArgs) in dir, over the index env names (nil: the checkout's own). When git
+// refuses a nested repository with no commit, it runs add once more with every such repository left out, so that
+// one refusal does not keep the rest of the checkout off the index. On 2026-12-06 a session's end committed nothing
+// and its live diff reported nothing, because of an empty repository a walk fixture had made. What is left out stays
+// in the checkout, untracked, so the checkout still reads as dirty. Returns the paths it left out.
+func (ops worktreeGitOps) addAllBesideEmptyRepos(dir string, env []string, add []string) ([]string, error) {
+	run := func(args ...string) (string, error) {
+		if env == nil {
+			return ops.run(dir, args...)
+		}
+		return ops.runEnv(dir, env, args...)
+	}
+	_, err := run(add...)
+	if err == nil || !strings.Contains(err.Error(), gitNoCommitCheckedOut) {
+		return nil, err
+	}
+	// Untracked entries ending in "/" are nested repositories: git lists each as one entry and never enters it.
+	out, listErr := run("ls-files", "--others", "--exclude-standard", "-z")
+	if listErr != nil {
+		return nil, err
+	}
+	var empty []string
+	for _, p := range strings.Split(out, "\x00") {
+		if !strings.HasSuffix(p, "/") {
+			continue
+		}
+		if _, headErr := ops.run(filepath.Join(dir, p), "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+			empty = append(empty, strings.TrimSuffix(p, "/"))
+		}
+	}
+	if len(empty) == 0 {
+		return nil, err
+	}
+	args := append(slices.Clone(add), "--", ".")
+	for _, p := range empty {
+		args = append(args, ":(exclude,literal)"+p)
+	}
+	_, err = run(args...)
+	return empty, err
 }
 
 // lockDecision is what breakIndexLock found and did: Why in words a log line can carry, and

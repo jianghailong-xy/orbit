@@ -2085,9 +2085,9 @@ export interface ProjectSidebarTaskCounts {
   total: number;
 }
 
-/** Why a project is paused (`project.paused_reason`): Pause project, the older Automatic switch, or an
- *  Automatic project's coordinator conversation having ended with evidence waiting for it. */
-export type ProjectPausedReason = 'OWNER' | 'LEGACY_AUTOMATIC_OFF' | 'COORDINATOR_ENDED';
+/** Why a project is paused (`project.paused_reason`): Pause project, or the project's coordinator
+ *  conversation having ended with evidence waiting for it. */
+export type ProjectPausedReason = 'OWNER' | 'COORDINATOR_ENDED';
 
 /**
  * The project's open spend-fuse pause, as `GET /projects/sidebar` serves it: the daily limit paused

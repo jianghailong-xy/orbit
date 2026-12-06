@@ -169,8 +169,10 @@ interface World {
 /**
  * One project integrating on a branch of its own (§1.2), with the conversation it is coordinated
  * from parked between turns, and a second conversation of the same account that coordinates nothing.
+ * `coordinated: false` leaves the project with no coordinator conversation: the first session is
+ * opened all the same, and nothing names it.
  */
-async function world(stack: Stack, label: string, automatic = true): Promise<World> {
+async function world(stack: Stack, label: string, coordinated = true): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -240,9 +242,8 @@ async function world(stack: Stack, label: string, automatic = true): Promise<Wor
       ownerId,
       title: `${label} project`,
       goal: 'every finished task reaches the line',
-      coordinatorEnabled: automatic,
       coordinatorWorkspaceId: workspaceId,
-      coordinatorSessionId,
+      coordinatorSessionId: coordinated ? coordinatorSessionId : null,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -581,7 +582,7 @@ test('an answered card queues one generation that is handed no merge check, and 
       const { task, job } = await failedLanding(stack, w, 'skip-approved');
       const [opened] = await itemsOf(stack.db, task.taskId);
       assert.equal(opened?.kind, 'INTEGRATION_CHECK_FAILED');
-      assert.equal(opened?.assignee, 'COORDINATOR', 'Automatic hands the failure to the coordinator');
+      assert.equal(opened?.assignee, 'COORDINATOR', 'a live coordinator is handed the failure');
 
       const cardId = await approvedCard(stack, w, task.taskId);
       const skipped = await skipDoor(stack, w, task.taskId, { reason: `  ${REASON}  `, approvalId: cardId });
@@ -827,12 +828,12 @@ test('the account owner needs no card: their own press is the approval, and the 
     const stack = await connect();
     try {
       // The owner's own door answers an item that is THEIRS, and who a failed landing's item belongs
-      // to is the contract's answer, not this file's: in an Automatic project the failure opens a
+      // to is the contract's answer, not this file's: with a live coordinator the failure opens a
       // coordinator item and this door refuses by name ("use the project coordinator's
-      // integration_retry door") — integration-retry.pg.spec's own refusal case. In a project whose
-      // Automatic switch is off there is no hand-over to make, so the item is the owner's from
+      // integration_retry door") — integration-retry.pg.spec's own refusal case. In a project with no
+      // coordinator conversation there is no hand-over to make, so the item is the owner's from
       // birth, and their press on it is what this case is about. Same for the two refusals below:
-      // each is about a failure that is not a check failure, so each needs the same switch off to
+      // each is about a failure that is not a check failure, so each needs no coordinator either to
       // reach it rather than the ownership refusal in front of it.
       const w = await world(stack, 'skip-owner', false);
       const { task } = await failedLanding(stack, w, 'skip-owner');

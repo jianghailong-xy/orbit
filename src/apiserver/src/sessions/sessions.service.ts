@@ -707,7 +707,8 @@ interface ListedQueuedTurn extends TurnCards {
   turnId: string;
   kind: string;
   content: string;
-  attachments: Array<{ id: string; mimeType: string }>;
+  /** `name` is what the file was called when it was attached, absent when nobody said. */
+  attachments: Array<{ id: string; mimeType: string; name?: string }>;
   /** The control plane wrote this turn itself (`isOrbitAuthoredTurn`): nobody typed its words, so a
    *  client taking it off the queue unrun hands none of them back to the composer. Absent on every
    *  turn somebody sent. */
@@ -5595,10 +5596,6 @@ export class SessionsService {
       queuedActive: number | null;
       queuedLimit: number | null;
       queuedHeldByJobs: number | bigint | null;
-      queuedRunnerActive: number | bigint | null;
-      queuedRunnerHeld: number | bigint | null;
-      queuedRunnerLimit: number | null;
-      queuedRunnerBurst: number | null;
       queuedRunnerOverflow: boolean | null;
       queuedPassPending: boolean | null;
       runnerLabel: string | null;
@@ -5835,12 +5832,8 @@ export class SessionsService {
         q.active  AS "queuedActive",
         q."limit" AS "queuedLimit",
         q.held    AS "queuedHeldByJobs",
-        -- Run now (docs/mocks/queued-run-now): what the runner's counts, burst and capability say about starting
-        -- this queued message over the limit (runNowOf), and the name its sentences use.
-        q."runnerActive" AS "queuedRunnerActive",
-        q."runnerHeld"   AS "queuedRunnerHeld",
-        q."runnerLimit"  AS "queuedRunnerLimit",
-        q."runnerBurst"  AS "queuedRunnerBurst",
+        -- Run now (docs/mocks/queued-run-now): what the runner's capability says about starting this queued message
+        -- over the limit (runNowOf), and the name its sentences use.
         q."runnerOverflow" AS "queuedRunnerOverflow",
         q."passPending"  AS "queuedPassPending",
         COALESCE(NULLIF(btrim(r.display_name), ''), r.name) AS "runnerLabel",
@@ -6009,7 +6002,7 @@ export class SessionsService {
         queuedHeldByJobs: r.queuedHeldByJobs == null ? null : Number(r.queuedHeldByJobs),
         // Only beside queuedReason 'runner_updating'; null on every other row.
         queuedRunnerUpdate: queuedRunnerUpdateOf(r),
-        // Run now (docs/mocks/queued-run-now) beside a slot gate, and how far over the runner may go.
+        // Run now (docs/mocks/queued-run-now) beside a slot gate.
         ...queuedRunNowOf(r),
         // Beside enginePhase waiting_for_slot only: what holds the runner's slots, the part background jobs hold, the limit.
         slotWait: r.slotWaitActive == null || r.slotWaitHeld == null || r.slotWaitLimit == null
@@ -8688,7 +8681,7 @@ export class SessionsService {
         return {
           turn: await this.insertHeldTurnLocked(
             tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, opts?.clearSettledWorktreeState === true,
-            opts?.listed === true,
+            opts?.listed === true, opts?.externalSender, opts?.onTurnWritten,
           ),
           placement: 'queued' as const,
           wakeQueue: false,
@@ -9011,6 +9004,9 @@ export class SessionsService {
     driveContext: DriveChatContext | null,
     clearSettledWorktreeState: boolean,
     listed: boolean,
+    // A guest's message is held like the owner's, and stays the guest's (session-guests.service.ts).
+    externalSender?: ExternalTurnSender,
+    onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>,
   ): Promise<ConversationTurn> {
     const content = dto.content!;
     const attachmentIds = await this.assertLinkableAttachments(ownerId, session.id, dto.clientTurnId, dto.attachmentIds, tx);
@@ -9024,17 +9020,19 @@ export class SessionsService {
       ...(wikiContext ? { wikiContext: wikiContext as unknown as Prisma.InputJsonValue } : {}),
       ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
       ...heldTurnColumns(content, from),
+      ...externalSenderColumns(externalSender),
     });
     await this.linkAttachments(turn.id, attachmentIds, tx);
+    await onTurnWritten?.(tx, turn);
     await tx.session.update({
       where: { id: session.id },
       data: {
         lastTurnAt: new Date(),
         ...(listed ? { listedAt: new Date() } : {}),
-        // Held for translation only at the owner's own doors (session-owner-last-sent.ts).
-        ...ownerSentColumns(turn, { listed }),
-        // The owner's own words, as they wrote them.
-        ...pendingMessageColumns(content, null, null),
+        // The owner's own message is what the share sheet orders by (session-owner-last-sent.ts); a guest's is not.
+        ...ownerSentColumns(turn, { listed, externalSender }),
+        // The sender's own words, as they wrote them, and the guest who wrote them.
+        ...pendingMessageColumns(content, null, null, externalSenderOf(externalSenderColumns(externalSender))),
         // The owner took over, as in createTurn.
         retryAt: null,
         retryClaimedAt: null,
@@ -9672,7 +9670,7 @@ export class SessionsService {
         translationLang: true,
         translationFailureReason: true,
         translationHttpStatus: true,
-        attachments: { select: { id: true, mimeType: true } },
+        attachments: { select: { id: true, mimeType: true, fileName: true } },
       },
     });
     const initialClientTurnId = SessionsService.initialTurnClientId(id);
@@ -9736,6 +9734,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
           ...cards.get(turn.id),
           ...(isOrbitAuthoredTurnOf(session, turn.clientTurnId) ? { authoredByOrbit: true as const } : {}),
@@ -9820,6 +9819,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
         };
       });
@@ -9863,7 +9863,7 @@ export class SessionsService {
     const attachments = await this.prisma.attachment.findMany({
       where: { sessionId: session.id, turnId: null },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, mimeType: true },
+      select: { id: true, mimeType: true, fileName: true },
     });
     return [{
       id: openingTurnId(session.id),
@@ -14537,7 +14537,8 @@ export class SessionsService {
     const filed = folders.length
       ? await this.prisma.session.groupBy({
           by: ['folderId'],
-          where: { ownerId, deletedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
+          // Open sessions only, as the list's Open view has them: a completed one is not counted.
+          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
           _count: { _all: true },
         })
       : [];

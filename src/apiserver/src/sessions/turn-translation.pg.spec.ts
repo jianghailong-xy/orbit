@@ -206,6 +206,36 @@ scenario('a held message is not leased; translated, the runner gets the English 
   assert.equal(preview.lastUserText, ORIGINAL, 'the session list previews the owner\'s own words');
 });
 
+scenario('a guest\'s message is held and translated like the owner\'s, and stays the guest\'s', async () => {
+  const sessionId = await liveSession(RunStatus.RUNNING);
+  deepSeekReplies = [ENGLISH];
+  const written: string[] = [];
+  // The guest door's options (session-guests.service.ts send).
+  const sent = await sessions.createTurn(ownerId, sessionId, { clientTurnId: randomUUID(), content: ORIGINAL }, {
+    externalSender: { source: 'ORBIT_GUEST', id: randomUUID(), name: 'Derien' },
+    onTurnWritten: async (_tx, turn) => { written.push(turn.id); },
+    listed: true,
+    translate: true,
+  });
+  assert.equal(sent.translation?.state, 'TRANSLATING', 'held for translation');
+  assert.deepEqual(written, [sent.turnId], 'the guest door counts and records its held turn');
+  const preview = await prisma.session.findUniqueOrThrow({
+    where: { id: sessionId },
+    select: { lastUserText: true, lastUserFromExternalSource: true, lastUserFromExternalName: true, ownerLastSentAt: true },
+  });
+  assert.deepEqual(preview, {
+    lastUserText: ORIGINAL, lastUserFromExternalSource: 'ORBIT_GUEST', lastUserFromExternalName: 'Derien', ownerLastSentAt: null,
+  }, 'the list previews the guest\'s own words under their name, and it is not the owner\'s send');
+  await sessions.translationsSettled();
+  const delivered = await dequeue(sessionId);
+  assert.equal(delivered.turnId, sent.turnId);
+  assert.equal(delivered.content, ENGLISH, 'the engine is handed the English');
+  const row = await prisma.conversationTurn.findUniqueOrThrow({ where: { id: sent.turnId } });
+  assert.equal(row.displayPrompt, ORIGINAL);
+  assert.equal(row.externalSenderSource, 'ORBIT_GUEST');
+  assert.equal(row.externalSenderName, 'Derien');
+});
+
 scenario('a failed translation is never delivered; Send as written delivers the original', async () => {
   const sessionId = await liveSession(RunStatus.RUNNING);
   deepSeekReplies = [503];
@@ -262,6 +292,13 @@ scenario('a new session whose opening message is held is not claimed until it is
   assert.equal(opening.status, 'HELD');
   assert.equal(opening.translationState, 'FAILED');
   assert.equal(created.prompt, ORIGINAL, 'the title and the prompt are the owner\'s words');
+  // The scenarios above leave sessions running on this one runner (maxConcurrent 4), and 2d72d3199d
+  // added the fourth: settle them so its capacity is free and the claim answers only whether this
+  // session's work is held (scenario 8 settles the same way).
+  await prisma.session.updateMany({
+    where: { ownerId, id: { not: created.id }, ...turnStateFilter(['IN_FLIGHT', 'QUEUED', null]) },
+    data: { turnState: null, finishedAt: new Date() },
+  });
   assert.equal(await queue.claimSessionForRunner({ id: runnerId }), null, 'a session whose only work is held is not claimed');
   // The queue is where its chip is drawn from, though it is the opening.
   const [listed] = await sessions.listQueuedTurns(ownerId, created.id);

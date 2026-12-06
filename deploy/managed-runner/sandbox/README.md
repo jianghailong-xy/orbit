@@ -20,7 +20,8 @@ The admission webhook's two sandbox configurations are beside the runners' in [.
 
 The Role allows, in `orbit-cloud-sandboxes` only: Pods get, list, watch, create, delete; PVCs get, list, create,
 delete; `pods/exec` **get and create** (a WebSocket exec needs both: the T1 spike measured 403 with either alone on
-k3s v1.36.5, and `kubectl` hides it by falling back to SPDY). The ClusterRole adds only reads: the `gvisor`
+k3s v1.36.5, and `kubectl` hides it by falling back to SPDY); events **list** only, so a Pod that never starts fails
+quoting Kubernetes' latest event about it (docs/sandbox-design.md §16.12). The ClusterRole adds only reads: the `gvisor`
 RuntimeClass and the `sandbox-data-xfs` StorageClass by name (the readiness check of §3), PersistentVolumes and
 VolumeAttachments (a wake waits for the volume's previous attachment to go, §4.2).
 
@@ -56,11 +57,12 @@ the runner manager's.
     sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02); the other values
     are the .3 operator's (Q8);
   - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
-    least 1 GiB), or a smaller bound the operator chooses.
+    least 5 GiB: half a core at 10 GiB per core), or a smaller bound the operator chooses.
 
   Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
-  A sandbox's Pods request exactly the size it holds, with memory and ephemeral limits equal to it and a CPU limit of
-  twice it, on purpose (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU requests and
+  A sandbox's Pods request `cpuRequestFactor` (0.75) times its CPU and its full memory and ephemeral storage, with
+  memory and ephemeral limits equal to their requests and a CPU limit of `cpuLimitFactor` (2) times its CPU, on purpose
+  (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU requests and
   has no `limits.cpu`: with one equal to the CPU requests, a full quota of requests would be refused. Leave room for
   the readiness canary (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod), or a full quota fails it too.
 
@@ -68,7 +70,7 @@ the runner manager's.
   room for this sandbox right now; nothing was stopped to make room", with no figure. A create ends `FAILED` with no
   volume left; a wake leaves the sandbox `STOPPED` (stop reason `NO_CAPACITY`) with its volume kept. Neither is a
   stall or `LOST`. What Orbit still holds itself is per account and per sandbox, which one namespace's quota cannot
-  say: 2 running and 1000 kept per account, and each sandbox's size. The size is its CPU, with memory following at
+  say: 1000 kept per account (no per-account running cap: submissions queue when the quota is full), and each sandbox's size. The size is its CPU, with memory following at
   4 GiB per core (the profile's `sandbox.sizes.memoryGiBPerCore`), and the largest sandbox is "Largest sandbox (CPU
   cores)" in Admin → Sandboxes, 16 by default; the profile holds no CPU or memory ceiling. So at 4 GiB per core a
   quota's CPU requests and memory are best set in that ratio, or the smaller of the two is what binds. A create at 1000 kept is not refused: it recycles the account's oldest stopped sandbox. The quota's

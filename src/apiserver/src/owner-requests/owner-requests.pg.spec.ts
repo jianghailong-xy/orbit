@@ -687,7 +687,6 @@ async function account(db: PrismaClient, label: string): Promise<Account> {
       ownerId,
       title: `owner requests: ${label}`,
       goal: 'any session can ask its owner to act',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },

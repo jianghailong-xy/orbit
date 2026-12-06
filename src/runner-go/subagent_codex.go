@@ -74,14 +74,17 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	c.started(app.cmd)
 	defer app.close()
 
-	threadID, err := app.startOrResumeThread(ctx, child, c.cwd, upDir)
+	threadID, replaced, err := app.startOrResumeThread(ctx, child, c.cwd, upDir)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ExecResult{Status: stCancelled}, resumeID, nil
 		}
 		return ExecResult{Status: stFailed}, resumeID, errors.New("failed to start codex thread: " + err.Error())
 	}
-	if resumeID == "" && app.currentInstructionMode() == codexInstructionsInjectItems {
+	if replaced {
+		c.emit(evSystem, codexConversationLostNotice(resumeID))
+	}
+	if (resumeID == "" || replaced) && app.currentInstructionMode() == codexInstructionsInjectItems {
 		if err := app.injectAgentContext(ctx, threadID, child.Agent, child.sessionShape(app.orbitExecutable)); err != nil {
 			app.setInstructionMode(codexInstructionsUserInput)
 		}

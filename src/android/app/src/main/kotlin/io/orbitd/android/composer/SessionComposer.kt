@@ -57,9 +57,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.cards.ModeCapsule
 import io.orbitd.android.core.cards.PermissionModeDisplay
-import io.orbitd.android.core.cards.WatchWakeQueue
 import io.orbitd.android.core.protocol.PermissionModes
-import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.management.EngineAccounts
 import io.orbitd.android.management.LocalSmartSelection
@@ -84,6 +82,7 @@ import kotlinx.serialization.json.*
 
 @Composable
 internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessionId: String, session: SessionState?, target: DraftTarget? = null, focusRequest: Int = 0,
+    seedDetail: JsonObject? = null,
     inputFocusChanged: (Boolean) -> Unit = {},
     openTask: ((String) -> Unit)? = null, openRunner: ((runner: String, engine: String) -> Unit)? = null,
     openTranslationSettings: (() -> Unit)? = null,
@@ -122,9 +121,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     val driveOffered = io.orbitd.android.drive.driveShown(app, handle)
     var models by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<StagedAttachment?>(null) }
-    var queued by remember { mutableStateOf(false) }
-    // The watch's wake the queue's Withdraw is asking about first (A08-14).
-    var withdrawingWake by remember { mutableStateOf<String?>(null) }
     var slashScope by remember { mutableStateOf<String?>(null) }
     var selectionNotice by remember { mutableStateOf<String?>(null) }
     // Board 02 ②: while the coordinator writes its handoff note, and while it hands over, nothing is sent into it.
@@ -139,7 +135,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         uris.take(5).forEach { importAttachment(context, model, it, "photo") }
     }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    val detail = session?.snapshot?.detail ?: JsonObject(emptyMap())
+    val detail = session?.snapshot?.detail ?: seedDetail ?: JsonObject(emptyMap())
     if (drivePicker) {
         // It opens on the session's project folder (D22), named as the project is.
         val project = ((detail["projectMembership"] as? JsonObject)?.get("projectTitle") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
@@ -165,11 +161,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         }
     }
     val effective = if (seed == null) picked else JsonObject(picked + ("model" to JsonPrimitive(seed)))
-    // What is still waiting, as the transcript's tail draws it (A07-14): never the accepted head — the runner's now, which nothing
-    // withdraws — nor a steer's receipt.
-    val waiting = remember(session?.snapshot?.queuedTurns, session?.transcript?.events) {
-        queuedTail(session?.snapshot?.queuedTurns.orEmpty(), session?.transcript?.events.orEmpty())
-    }
     val running = detail.text("runState") == "RUNNING" || detail.text("status") == "RUNNING"
     // The engine this session's turns run on, which no pick here changes: whether a message can go into a running one (Send's other
     // way), and what the box says while Cursor CLI's runs.
@@ -314,7 +305,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     LaunchedEffect(model, capsule.gap != null) { if (capsule.gap != null && state.catalog == null && !state.catalogLoading) model.loadCatalog() }
     val modeLabel = capsule.label
     // The plan's binding window, which the gauge draws beside the ring once the catalogue that reports it is in.
-    val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis()) }
+    val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis(), effective.text("model")) }
     var modeMenu by remember { mutableStateOf(false) }
     val focused = inputFocused && imeUp
     // The band under the card is the page's own colour (iOS `ComposerBand`): a tonal elevation tinted it grey-blue apart from the page.
@@ -323,7 +314,15 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("session-composer")) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = model::clearError) { Text("Dismiss error") } }
+                state.error?.let {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                            maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = model::clearError, modifier = Modifier.size(32.dp).semantics { contentDescription = "Dismiss error" }) {
+                            Text("✕", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (!state.loaded && !state.busy) TextButton(onClick = model::restore) { Text("Retry draft restore") }
                 state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (state.acknowledgementPending) {
@@ -338,7 +337,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         Text(reason); TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check Again") }
                     }
                 }
-                if (!session.canCompose()) Text("Reconnect to send. Your draft is saved.", style = MaterialTheme.typography.bodySmall)
                 // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
                 // only a chat's create, which has no bubble,, still says it above the box.
                 draft.pending?.takeIf { !bubbled(it.endpoint) }?.let { pending ->
@@ -431,32 +429,45 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     val fit = toolbarFit(maxWidth.value - fixed, chipWithEffort, optimizeWidth)
                     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
-                            ToolbarPlus(enabled = state.loaded) { menu = true }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("Image") }, onClick = { menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                                DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; files.launch(arrayOf("*/*")) })
-                                // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
-                                if (driveOffered) DropdownMenuItem(text = { Text("Drive") }, onClick = { menu = false; drivePicker = true },
-                                    modifier = Modifier.testTag("composer-from-drive"))
+                            ToolbarPlus(enabled = state.loaded) {
+                                menu = true
+                                if (state.catalog == null && !state.catalogLoading) model.loadCatalog()
+                            }
+                            val slashItems = state.catalog?.let { it.slashItems(it.engineOf(effective), detail.text("agentId")) }.orEmpty()
+                            val hasCommands = slashItems.any { it.text("type") == "command" }
+                            val hasSkills = slashItems.any { it.text("type") == "skill" }
+                            ComposerAddMenu(menu, onDismissRequest = { menu = false }) {
+                                // Top-to-bottom order matches what iOS's `addMenu` draws opening upward from `+`
+                                // (docs/mocks/composer-attach-menu-phone.html): media above the rule, commands under the thumb.
                                 val clip = clipboard.primaryClip
                                 if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
-                                    DropdownMenuItem(text = { Text("Paste image") }, onClick = {
+                                    ComposerAddMenuItem("Paste image", R.drawable.ic_clipboard) {
                                         menu = false; clip.getItemAt(0).uri?.let { importAttachment(context, model, it, "paste") }
-                                    })
+                                    }
                                 }
-                                listOf("command" to "Command", "skill" to "Skill").forEach { (kind, label) ->
-                                    DropdownMenuItem(text = { Text(label) }, enabled = usable, onClick = { menu = false; slashScope = kind; model.loadCatalog() })
+                                // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
+                                if (driveOffered) {
+                                    ComposerAddMenuItem("Drive", R.drawable.ic_folder, modifier = Modifier.testTag("composer-from-drive")) {
+                                        menu = false; drivePicker = true
+                                    }
                                 }
-                                DropdownMenuItem(text = { Text("Shell command") }, onClick = {
+                                ComposerAddMenuItem("File", R.drawable.ic_paperclip) {
+                                    menu = false; files.launch(arrayOf("*/*"))
+                                }
+                                ComposerAddMenuItem("Image", R.drawable.ic_image) {
+                                    menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                                ComposerAddMenuDivider()
+                                ComposerAddMenuItem("Shell", R.drawable.ic_terminal) {
                                     menu = false
                                     if (!draft.text.startsWith("!")) model.edit("!${draft.text}", 1, 1)
-                                })
-                                if (target == null) DropdownMenuItem(text = { Text("Queued messages (${waiting.size})") }, onClick = { menu = false; queued = true })
-                                // A pick held for this session travels with the re-send, which would otherwise run on what it already has.
-                                if (target == null) DropdownMenuItem(text = { Text("Retry last failed message") }, enabled = usable && !state.busy,
-                                    onClick = { menu = false; model.retryFailed() })
-                                if (detail.text("retryAt") != null) DropdownMenuItem(text = { Text("Cancel automatic retry") }, enabled = usable && !state.busy,
-                                    onClick = { menu = false; model.control("auto-retry", HttpMethod.DELETE) })
+                                }
+                                ComposerAddMenuItem("Skill", R.drawable.ic_bolt_outline, enabled = usable && hasSkills) {
+                                    menu = false; slashScope = "skill"; model.loadCatalog()
+                                }
+                                ComposerAddMenuItem("Command", R.drawable.ic_slash_command, enabled = usable && hasCommands) {
+                                    menu = false; slashScope = "command"; model.loadCatalog()
+                                }
                             }
                         }
                         Box {
@@ -514,10 +525,17 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             editThenUse = { model.useOptimization(); editFocus++ }, tryAgain = model::retryOptimize, dismiss = model::dismissOptimization)
     }
     preview?.let { att ->
-        val images = draft.attachments.filter { it.mime.startsWith("image/") }; val index = images.indexOfFirst { it.id == att.id }
-        AttachmentActions(att.name, att.mime, { model.attachmentBytes(att.id) }, contentKey = att.id,
-            previous = if (index > 0) ({ preview = images[index - 1] }) else null,
-            next = if (index >= 0 && index < images.lastIndex) ({ preview = images[index + 1] }) else null) { preview = null }
+        if (att.mime.startsWith("image/")) {
+            val images = draft.attachments.filter { it.mime.startsWith("image/") }
+            val startIndex = images.indexOfFirst { it.id == att.id }.coerceAtLeast(0)
+            ImageViewer(
+                pages = images.map { img -> ImageViewerPage(img.id, img.name, img.mime) { model.attachmentBytes(img.id) } },
+                startIndex = startIndex,
+                close = { preview = null },
+            )
+        } else {
+            AttachmentActions(att.name, att.mime, { model.attachmentBytes(att.id) }, contentKey = att.id) { preview = null }
+        }
     }
     slashScope?.let { kind ->
         AlertDialog(onDismissRequest = { slashScope = null }, title = { Text(if (kind == "command") "Command" else "Skill") }, text = {
@@ -539,28 +557,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     }
     if (models && session?.accessDenied != true) ModelChoices(model, state, effective, usable, smart, detail.text("taskId"), openTask,
         openRunner, startsNext) { models = false }
-    if (queued) AlertDialog(onDismissRequest = { queued = false }, title = { Text("Queued messages") }, text = {
-        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-            if (session?.fresh != true) Text("Reconnect to check the queue.")
-            if (waiting.isEmpty()) Text("No queued messages")
-            waiting.forEach { turn ->
-                Text(turn.event.fields.text("text") ?: "Message")
-                // As the tail's Cancel: a steer is on its way into the running turn, and a turn with no id is nobody's to name yet.
-                // A watch's wake asks first, as its line at the transcript's end does (A08-14).
-                if (turn.cancelable) TextButton(enabled = usable && !state.busy, onClick = {
-                    if (turn.watch != null) withdrawingWake = turn.turnId else model.control("turns/${turn.turnId}", HttpMethod.DELETE)
-                }) { Text("Withdraw") }
-            }
-        }
-    }, confirmButton = { TextButton(onClick = { queued = false }) { Text("Close") } })
-    withdrawingWake?.let { turnId ->
-        AlertDialog(onDismissRequest = { withdrawingWake = null }, title = { Text(WatchWakeQueue.confirmTitle) },
-            text = { Text(WatchWakeQueue.consequence) },
-            confirmButton = { TextButton(onClick = { withdrawingWake = null; model.control("turns/$turnId", HttpMethod.DELETE) }) {
-                Text(WatchWakeQueue.withdraw, color = MaterialTheme.colorScheme.error)
-            } },
-            dismissButton = { TextButton(onClick = { withdrawingWake = null }) { Text(WatchWakeQueue.keep) } })
-    }
 }
 
 /**

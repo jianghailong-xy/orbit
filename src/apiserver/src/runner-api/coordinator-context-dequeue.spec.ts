@@ -21,21 +21,11 @@ const LEASE_GENERATION = '55555555-5555-4555-8555-555555555555';
 const PROJECT = {
   id: '44444444-4444-4444-8444-444444444444',
   title: 'Crawl',
-  coordinatorEnabled: false,
 };
 
-/** The context key for PROJECT, under its fixture Automatic setting unless a test flips it. */
-function contextKeyFor(
-  leaseGeneration = LEASE_GENERATION,
-  contextEpoch = 0,
-  coordinatorEnabled = PROJECT.coordinatorEnabled,
-): string {
-  return buildCoordinatorDeliveryContextKey(
-    PROJECT.id,
-    leaseGeneration,
-    contextEpoch,
-    coordinatorEnabled,
-  );
+/** The context key for PROJECT. */
+function contextKeyFor(leaseGeneration = LEASE_GENERATION, contextEpoch = 0): string {
+  return buildCoordinatorDeliveryContextKey(PROJECT.id, leaseGeneration, contextEpoch);
 }
 
 type Dequeue = (
@@ -162,14 +152,14 @@ for (const kind of ['message', 'steer'] as const) {
     assert.ok(turn?.content?.startsWith(original));
     assert.ok(
       turn?.content?.includes(
-        buildCoordinatorDeliveryInstructions(PROJECT.id, PROJECT.coordinatorEnabled),
+        buildCoordinatorDeliveryInstructions(PROJECT.id),
       ),
     );
     assert.match(turn?.content ?? '', /<\/orbit_project_coordinator_context>$/);
     assert.deepEqual(
       (sessionReads[0] as { select: { coordinatorForProject: unknown } }).select
         .coordinatorForProject,
-      { select: { id: true, coordinatorEnabled: true, owner: { select: { preferences: true } } } },
+      { select: { id: true, owner: { select: { preferences: true } } } },
     );
     assert.equal(
       (sessionReads[0] as { select: { titleBeforeProjectManagement: unknown } }).select
@@ -268,71 +258,6 @@ test('a compaction epoch invalidates the previous acknowledgement', async () => 
   );
 });
 
-// The project's Automatic switch picks which instruction text a coordinator is given, so what it
-// acknowledged under one setting is not what it needs under the other. The key binds the rendered
-// text, and that is the whole mechanism: flip the switch and the key changes, so the next top-level
-// turn carries the instructions again — in the words for the setting the project has now.
-for (const [before, after] of [[false, true], [true, false]] as const) {
-  test(`turning Automatic ${after ? 'on' : 'off'} changes the key and re-delivers the instructions`, async () => {
-    const acknowledged = contextKeyFor(LEASE_GENERATION, 0, before);
-    const flipped = contextKeyFor(LEASE_GENERATION, 0, after);
-    assert.notEqual(flipped, acknowledged);
-    const content = 'What changed?';
-
-    // Unflipped, the same acknowledgement keeps the next turn bare: it is the flip that re-delivers.
-    const unflipped = harness({
-      content,
-      contextAckKey: acknowledged,
-      project: { ...PROJECT, coordinatorEnabled: before },
-    });
-    assert.equal((await sparseDequeue(unflipped.dequeue))?.content, content);
-    assert.deepEqual(unflipped.turnUpdates, []);
-
-    const { dequeue, turnUpdates } = harness({
-      content,
-      contextAckKey: acknowledged,
-      project: { ...PROJECT, coordinatorEnabled: after },
-    });
-    const delivered = (await sparseDequeue(dequeue))?.content ?? '';
-
-    assert.ok(delivered.startsWith(content));
-    assert.ok(delivered.includes(buildCoordinatorDeliveryInstructions(PROJECT.id, after)));
-    assert.equal(delivered.includes(buildCoordinatorDeliveryInstructions(PROJECT.id, before)), false);
-    assert.deepEqual(turnUpdates, [{
-      where: { id: 'turn-1', sessionId: SESSION_ID, status: 'IN_FLIGHT' },
-      data: { coordinatorContextKey: flipped },
-    }]);
-  });
-}
-
-test('a project-page opening rendered before Automatic flipped does not stand in for the context', async () => {
-  const opening = buildCoordinatorOpening(PROJECT.title, PROJECT.id, false);
-  const { dequeue, turnUpdates } = harness({
-    content: opening,
-    prompt: opening,
-    titleBeforeProjectManagement: null,
-    clientTurnId: `initial-${SESSION_ID}`,
-    project: { ...PROJECT, coordinatorEnabled: true },
-  });
-
-  const delivered = (await sparseDequeue(dequeue))?.content ?? '';
-
-  assert.ok(delivered.startsWith(opening));
-  assert.ok(delivered.includes(buildCoordinatorDeliveryInstructions(PROJECT.id, true)));
-  assert.deepEqual(turnUpdates, [{
-    where: { id: 'turn-1', sessionId: SESSION_ID, status: 'IN_FLIGHT' },
-    data: { coordinatorContextKey: contextKeyFor(LEASE_GENERATION, 0, true) },
-  }]);
-});
-
-test('a legacy runner is given the text for the project’s Automatic setting as it is now', async () => {
-  const { dequeue } = harness({ project: { ...PROJECT, coordinatorEnabled: true } });
-
-  const turn = await dequeue(SESSION_ID, RUNNER_ID, LEASE_GENERATION);
-
-  assert.ok(turn?.content?.includes(buildCoordinatorDeliveryInstructions(PROJECT.id, true)));
-});
-
 test('a lost inbox response reattaches context when the same turn is leased again', async () => {
   const contextKey = contextKeyFor();
   const { dequeue, turnUpdates } = harness({ turnContextKey: contextKey });
@@ -350,25 +275,23 @@ test('a capable steer neither repeats nor consumes the top-level context marker'
 });
 
 test('delivery keeps the project-page coordinator boundaries without repeating its mutable title', () => {
-  for (const coordinatorEnabled of [false, true]) {
-    const opening = buildCoordinatorOpening(PROJECT.title, PROJECT.id, coordinatorEnabled);
-    const delivered = buildCoordinatorDeliveryInstructions(PROJECT.id, coordinatorEnabled);
+  const opening = buildCoordinatorOpening(PROJECT.title, PROJECT.id);
+  const delivered = buildCoordinatorDeliveryInstructions(PROJECT.id);
 
-    assert.equal(delivered.slice(delivered.indexOf('\n\n')), opening.slice(opening.indexOf('\n\n')));
-    assert.match(delivered, new RegExp(uuidToBase62(PROJECT.id)));
-    assert.doesNotMatch(delivered, new RegExp(PROJECT.title));
-    assert.match(delivered, /not for doing their work yourself/);
-    assert.match(delivered, /Read first/);
-    assert.match(delivered, /recorded through the account owner’s channel/);
-    assert.match(delivered, /directing a runner directly are not in your hands/);
-  }
+  assert.equal(delivered.slice(delivered.indexOf('\n\n')), opening.slice(opening.indexOf('\n\n')));
+  assert.match(delivered, new RegExp(uuidToBase62(PROJECT.id)));
+  assert.doesNotMatch(delivered, new RegExp(PROJECT.title));
+  assert.match(delivered, /not for doing their work yourself/);
+  assert.match(delivered, /Read first/);
+  assert.match(delivered, /recorded through the account owner’s channel/);
+  assert.match(delivered, /directing a runner directly are not in your hands/);
 });
 
 test('a project-page coordinator does not receive a duplicate of its opening', async () => {
   const content = 'What changed since yesterday?';
   const { dequeue } = harness({
     content,
-    prompt: buildCoordinatorOpening(PROJECT.title, PROJECT.id, PROJECT.coordinatorEnabled),
+    prompt: buildCoordinatorOpening(PROJECT.title, PROJECT.id),
     titleBeforeProjectManagement: null,
   });
 
@@ -376,7 +299,7 @@ test('a project-page coordinator does not receive a duplicate of its opening', a
 });
 
 test('a capable project-page opening is stamped without appending a duplicate', async () => {
-  const opening = buildCoordinatorOpening(PROJECT.title, PROJECT.id, PROJECT.coordinatorEnabled);
+  const opening = buildCoordinatorOpening(PROJECT.title, PROJECT.id);
   const { dequeue, turnUpdates } = harness({
     content: opening,
     prompt: opening,
@@ -389,7 +312,7 @@ test('a capable project-page opening is stamped without appending a duplicate', 
 });
 
 test('a dedicated coordinator is restored after its runtime context changes', async () => {
-  const opening = buildCoordinatorOpening(PROJECT.title, PROJECT.id, PROJECT.coordinatorEnabled);
+  const opening = buildCoordinatorOpening(PROJECT.title, PROJECT.id);
   const content = 'Continue after restart';
   const { dequeue } = harness({
     content,
@@ -411,7 +334,7 @@ test('promotion provenance wins even if the old prompt happened to contain the o
   const content = 'Please implement the crawler.';
   const { dequeue } = harness({
     content,
-    prompt: buildCoordinatorOpening(PROJECT.title, PROJECT.id, PROJECT.coordinatorEnabled),
+    prompt: buildCoordinatorOpening(PROJECT.title, PROJECT.id),
   });
 
   assert.match(

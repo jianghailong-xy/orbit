@@ -14,7 +14,7 @@
  *   (6) the window: frozen at the request, and counted once it runs out (N4, T1);
  *   (7) a reviewer that read it and stopped with nothing to wake it — unless something will (T5);
  *   (8) "not reviewed" never goes back: the reviewer's end is written by the trigger, a retry armed is
- *       not an end, and a review turn taken away unread stops it; Automatic switched off mid-review
+ *       not an end, and a review turn taken away unread stops it; a reviewer that ends mid-review
  *       falls back (§16 F2);
  *   (9) a recorded review is counted and drawn with Orbit's first line (§3.5, H2);
  *  (10) outdated: the branch moved, or a newer report came (T1, T3);
@@ -128,7 +128,8 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   const alerts: Array<{ payload: any; collapseId: string }> = [];
   const feishuCards: any[] = [];
   const raisedPush = new PushService(prisma, { get: () => undefined } as unknown as ConfigService, {
-    target: async () => ({ ownerId }),
+    // The account's Feishu target says it takes alerts: PushService.channels drops one that does not (45fdc528a4).
+    target: async () => ({ ownerId, alertsInFeishu: true }),
     post: async (_target: unknown, card: unknown) => { feishuCards.push(card); return true; },
   } as never);
   (raisedPush as any).deliver = async (_tokens: unknown, body: string, _type: string, _priority: string, collapseId: string) => {
@@ -384,7 +385,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
   await t.test('§13 A1–A7: coordinator holds, raises once, sends back, and cannot confirm', async () => {
     const coordinator = await conversation('confirmation coordinator');
-    const automatic = await project('held confirmations', { coordinatorEnabled: true, coordinatorSessionId: coordinator });
+    const automatic = await project('held confirmations', { coordinatorSessionId: coordinator });
     const run = await runOf('owner-created Automatic task', { projectId: automatic, creatorSessionId: null });
     const requestId = await declare(run, 'Ready for review.');
     assert.equal((await card(run.taskId)).waiting, null);
@@ -447,7 +448,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
   await t.test('§16 F3 / D5: paused coordinators hold until deadline and recover unread deliveries', async () => {
     const coordinator = await conversation('paused confirmation coordinator', { status: RunStatus.FAILED });
-    const automatic = await project('pause recovery', { coordinatorEnabled: true, coordinatorSessionId: coordinator });
+    const automatic = await project('pause recovery', { coordinatorSessionId: coordinator });
     const run = await runOf('wait through coordinator pause', { projectId: automatic, creatorSessionId: null });
     const requestId = await declare(run, 'Done.');
     assert.equal((await reviewRow(requestId))?.delivery, 'PENDING');
@@ -479,7 +480,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
   await t.test('Automatic holds expire from creation before pickup and fall back when taken away unread', async () => {
     const coordinator = await conversation('unread hold coordinator');
-    const projectId = await project('creation clock', { coordinatorEnabled: true, coordinatorSessionId: coordinator });
+    const projectId = await project('creation clock', { coordinatorSessionId: coordinator });
     const run = await runOf('unread hold', { projectId, creatorSessionId: null });
     const requestId = await declare(run, 'Done.');
     const request = await latestRequest(run.taskId);
@@ -528,7 +529,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
   // (2) ------------------------------------------------------------------------------------------
   const coordinator = await conversation('the automatic project\'s coordinator');
   const automatic = await project('automatic', {
-    coordinatorEnabled: true, coordinatorSessionId: coordinator, exceptionEscalationSeconds: 3_600,
+    coordinatorSessionId: coordinator, exceptionEscalationSeconds: 3_600,
   });
   let outside: Run & { reviewer: string };
   let outsideRequest = '';
@@ -577,13 +578,8 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.equal((await card(ownersOwn.taskId)).waiting?.review, null);
     assert.equal(await waitingOn(ownersOwn.sessionId), 1, 'no reviewer: counted at once');
 
-    // A project that is not Automatic: the owner reviews it themselves.
-    const manual = await project('manual', { coordinatorEnabled: false });
-    const manualRun = await runOf('a manual project task', { projectId: manual, creatorSessionId: await conversation('filer') });
-    assert.equal(await reviewRow(await declare(manualRun, 'Done.')), null);
-
     // Refused at once or at delivery, and then the owner's: no coordinator, an ended reviewer, a pause.
-    const headless = await project('automatic, no coordinator', { coordinatorEnabled: true });
+    const headless = await project('automatic, no coordinator', {});
     const noCoordinator = await runOf('nobody coordinates', { projectId: headless, creatorSessionId: await conversation('filer 2') });
     const refused = await reviewRow(await declare(noCoordinator, 'Done.'));
     assert.deepEqual([refused?.delivery, refused?.deliveryRefusal], ['REFUSED', 'NO_COORDINATOR']);
@@ -599,7 +595,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.equal(await turnsKeyed(ended, REVIEW_PREFIX).then((turns) => turns.length), 0, 'an ended session is not revived for it');
 
     const pausedCoordinator = await conversation('a paused coordinator');
-    const paused = await project('paused', { coordinatorEnabled: true, coordinatorSessionId: pausedCoordinator });
+    const paused = await project('paused', { coordinatorSessionId: pausedCoordinator });
     await db.projectFuseEpisode.create({
       data: {
         projectId: paused, ownerId, generation: 1, dimension: 'SELF_STARTED_TURNS', observed: 31, limitValue: 30,
@@ -865,16 +861,14 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     assert.ok((await reviewRow(trashedRequest))?.reviewerEndedAt);
     assert.equal((await card(trashed.taskId)).waiting?.review?.notReviewedReason, 'REVIEWER_ENDED');
 
-    // §16 F2: switching Automatic off ends the hold; a late review can still be recorded.
-    const switching = await conversation('a coordinator whose project is switched off');
-    const switched = await project('switched off mid-review', { coordinatorEnabled: true, coordinatorSessionId: switching });
-    const switchedRun = await runOf('reviewed across the switch', { projectId: switched, creatorSessionId: switching });
-    const switchedRequest = await declare(switchedRun, 'Done.');
-    await db.project.update({ where: { id: switched }, data: { coordinatorEnabled: false } });
-    assert.equal((await card(switchedRun.taskId)).waiting?.review?.notReviewedReason, 'AUTOMATIC_OFF');
-    await handOut(switching);
-    const receipt = await runnerDoor.review(runner, switchedRun.taskId, switching, reviewInput(switchedRequest, { needsYou: [] }));
-    assert.equal(receipt.state, 'REVIEWED');
+    // §16 F2, as the rules now read it: every project is Automatic, so a reviewer that ends mid-review
+    // (its project has no live coordinator to review it) hands the review to the owner, with the reason.
+    const ending = await filedRun('the reviewer ends mid-review');
+    await declare(ending, 'Done.');
+    await db.session.update({ where: { id: ending.reviewer }, data: { turnState: turnStateOfWord(RunStatus.SUCCEEDED), finishedAt: new Date(), completedAt: new Date() } });
+    const endingReview = (await card(ending.taskId)).waiting?.review;
+    assert.equal(endingReview?.state, 'NOT_REVIEWED');
+    assert.equal(endingReview?.notReviewedReason, 'REVIEWER_ENDED');
   });
 
   // (9) ------------------------------------------------------------------------------------------
@@ -1278,7 +1272,7 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
 
     // A coordinator paused for its spend does not send work back: the card goes to the owner instead.
     const pausingCoordinator = await conversation('a coordinator paused mid-review');
-    const pausing = await project('paused before the return', { coordinatorEnabled: true, coordinatorSessionId: pausingCoordinator });
+    const pausing = await project('paused before the return', { coordinatorSessionId: pausingCoordinator });
     const pausingRun = await runOf('returned while paused', { projectId: pausing, creatorSessionId: pausingCoordinator });
     const pausingRequest = await declare(pausingRun, 'Done.');
     await db.projectFuseEpisode.create({
@@ -1295,16 +1289,6 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     }), ConflictException);
     assert.deepEqual([body.code, body.requiredAction], ['PROJECT_FUSE_PAUSED', 'RECORD_A_REVIEW_FOR_THE_OWNER']);
 
-    const offCoordinator = await conversation('a coordinator about to be switched off');
-    const off = await project('switched off before the return', { coordinatorEnabled: true, coordinatorSessionId: offCoordinator });
-    const offRun = await runOf('returned after the switch', { projectId: off, creatorSessionId: offCoordinator });
-    const offRequest = await declare(offRun, 'Done.');
-    await db.project.update({ where: { id: off }, data: { coordinatorEnabled: false } });
-    await handOut(offCoordinator);
-    body = await refusedWith(runnerDoor.returnToRun(runner, offRun.taskId, offCoordinator, {
-      requestId: offRequest, reason: 'Fix it.', problems: [{ text: 'broken' }],
-    }), ConflictException);
-    assert.equal(body.code, 'COORDINATOR_DISABLED');
   });
 
   // (15) -----------------------------------------------------------------------------------------

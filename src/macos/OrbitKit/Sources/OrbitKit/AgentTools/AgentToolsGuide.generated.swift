@@ -825,7 +825,9 @@ let agentToolsGuideJSON = #"""
         "sandbox_delete",
         "sandbox_extend",
         "sandbox_list",
+        "sandbox_mount",
         "sandbox_stop",
+        "sandbox_unmount",
         "sandbox_wake"
       ]
     },

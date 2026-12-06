@@ -78,11 +78,11 @@ class RunnerRefreshShellTest : ComposerShellTest() {
         onPool(); window(272000)
         signIn(); openSession()
         openUsage()
-        awaitText("Context: 0 / 272000 tokens")
+        awaitText("Not reported yet · 272K window")
         val before = reads("GET runners")
         window(400000)
         ComposerShell.endStream()
-        awaitText("Context: 0 / 400000 tokens")
+        awaitText("Not reported yet · 400K window")
         assertTrue(reads("GET runners") > before)
     }
 

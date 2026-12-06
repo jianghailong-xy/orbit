@@ -70,6 +70,7 @@ import {
   firstAttempt,
   movableFailure,
   moveReason,
+  accountMoveReason,
   noProviderMessage,
   appliedDecision,
   SUBAGENT_ATTEMPT_ERROR_MAX,
@@ -86,7 +87,8 @@ import {
 import { AccountHealthService, claimTrialByKey } from '../providers/account-health.service';
 import { uuidv7 } from '../drive/drive.service';
 import type { SubagentAttempt } from '@orbit/shared';
-import { planSubagentRoute } from './subagent-route';
+import { planSubagentRoute, subagentRouteInput } from './subagent-route';
+import { nextSubagentAccounts } from '../tasks/model-routing';
 import {
   chooseSubagentWorkspace,
   neededCapabilities,
@@ -117,6 +119,8 @@ interface ChildExec {
   effort: string | undefined;
   /** The account of an account pool chosen for this SubAgent alone. */
   poolMember?: SubagentPoolMemberChoice;
+  /** The Claude account the child runs on, recorded on its attempt. */
+  account?: string;
   /** When `exec.permissionMode` is not the mode the child asked for: what it asked for, and why (claimPermissionMode). */
   permissionModeSubstitution?: NonNullable<SubagentAttempt['permissionModeSubstitution']>;
 }
@@ -164,6 +168,10 @@ const SUBAGENT_PARENT_SELECT = {
   workspaceId: true,
   assignedRunnerId: true,
   provider: true,
+  // The parent's own Claude account and whether it was picked by hand: a SubAgent's route judges every account of
+  // the runner unless the session or its workspace pins one (docs/subagent-design.md §4.2).
+  claudeAccount: true,
+  claudeAccountPinned: true,
   effort: true,
   permissionMode: true,
   actualPermissionMode: true,
@@ -237,12 +245,14 @@ export class RunnerSubagentsController {
     @Optional() private readonly accountHealth?: AccountHealthService,
   ) {}
 
-  /** Hand an attempt's end to account health (§6.3), on the parent's runner and workspace; never in the run's way. */
+  /** Hand an attempt's end to account health (§6.3), on the runner and workspace it ran on — the parent's, or a remote
+   *  run's target (`ranOn`); never in the run's way. */
   private async attemptEnded(
     sessionId: string,
     runId: string,
     attempt: SubagentAttempt | undefined,
     end: { failed: boolean; error?: string; failure?: SubagentFallbackDto['failure']; admission?: boolean },
+    ranOn?: { runnerId: string; workspaceId: string | null },
   ): Promise<void> {
     if (!this.accountHealth || !attempt) return;
     const parent = await this.prisma.session.findUnique({
@@ -253,10 +263,11 @@ export class RunnerSubagentsController {
     await this.accountHealth.afterSubagentAttempt({
       ownerId: parent.ownerId,
       runId,
-      runnerId: parent.assignedRunnerId,
-      workspaceId: parent.workspaceId,
+      runnerId: ranOn ? ranOn.runnerId : parent.assignedRunnerId,
+      workspaceId: ranOn ? ranOn.workspaceId : parent.workspaceId,
       attempt: {
         engine: attempt.engine, provider: attempt.provider, model: attempt.model,
+        ...(attempt.account ? { account: attempt.account } : {}),
         ...(member && 'providerId' in member ? { poolMember: { providerId: member.providerId } } : {}),
         ...(member && 'accountId' in member ? { poolMember: { accountId: member.accountId } } : {}),
       },
@@ -495,12 +506,14 @@ export class RunnerSubagentsController {
       };
       const isParent = (c: SubagentCandidateTarget) =>
         c.engine === parent.engine && c.provider === parent.provider && c.model === parent.model;
-      const build = (c: SubagentCandidateTarget) =>
-        isParent(c) ? Promise.resolve(parentBuilt) : this.childExec(tx, sessionId, runner, session, dto, c);
+      const build = (c: SubagentCandidateTarget, account?: string) =>
+        isParent(c) && (!account || account === parentBuilt.account)
+          ? Promise.resolve(parentBuilt)
+          : this.childExec(tx, sessionId, runner, session, dto, c, account);
       if (opened) {
         // A retry: the run as it stands, on the candidate its last attempt runs on.
         const last = attemptsOf(opened.attempts).at(-1);
-        const built = last ? await build(last) : parentBuilt;
+        const built = last ? await build(last, last.account) : parentBuilt;
         return {
           runId: opened.id, status: opened.status as SubagentRunStatus,
           decision: opened.decision as unknown as SubagentDecision, exec: built.exec,
@@ -518,6 +531,7 @@ export class RunnerSubagentsController {
             dto,
             planUsage: this.planUsage,
             parent,
+            parentClaudeAccount: { account: session.claudeAccount, pinned: session.claudeAccountPinned },
           });
           // The pick, else the first of the tier's next candidates this runner can start. One whose account is due
           // its trial (§6.5) claims it, the SubAgent run's id standing in for a session's; one another run claimed
@@ -528,7 +542,8 @@ export class RunnerSubagentsController {
           for (const [index, target] of fallbackCandidates(route).entries()) {
             let built: ChildExec;
             try {
-              built = await build(target);
+              // On the Claude account routing chose for it, when it chose one of several (§4.2).
+              built = await build(target, target.account);
             } catch (error) {
               if (!(error instanceof HttpException)) throw error;
               passedOver.push({ target, reason: refusalText(error) });
@@ -578,6 +593,7 @@ export class RunnerSubagentsController {
           attempts: [{
             ...firstAttempt({ ...target, effort: chosen.built.effort ?? target.effort }),
             ...(chosen.built.poolMember ? { poolMember: chosen.built.poolMember } : {}),
+            ...(chosen.built.account ? { account: chosen.built.account } : {}),
             ...('trialOf' in chosen && chosen.trialOf ? { trialOf: chosen.trialOf } : {}),
             ...attemptSubstitution(chosen.built),
           }] as unknown as Prisma.InputJsonValue,
@@ -604,7 +620,7 @@ export class RunnerSubagentsController {
     tx: Prisma.TransactionClient,
     sessionId: string,
     resumeOf: string,
-    build: (target: SubagentCandidateTarget) => Promise<ChildExec>,
+    build: (target: SubagentCandidateTarget, account?: string) => Promise<ChildExec>,
   ): Promise<{ chosen: { target: SubagentCandidateTarget; built: ChildExec }; decision: SubagentDecision }> {
     const original = await tx.subagentRun.findFirst({
       where: { id: resumeOf, sessionId, targetRunnerId: null },
@@ -621,7 +637,11 @@ export class RunnerSubagentsController {
     const where = `${target.model} on ${target.provider}${target.engine === target.provider ? '' : ` (${target.engine})`}`;
     let built: ChildExec;
     try {
-      built = await build(target);
+      built = await build(target, last.account);
+      // An account this runner no longer reports would run on Default, which is not the conversation's account.
+      if (last.account && built.account !== last.account) {
+        throw new ConflictException(`its account ${last.account} is not signed in on this machine`);
+      }
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       throw new ConflictException({
@@ -761,7 +781,7 @@ export class RunnerSubagentsController {
       // Only a read-only run goes in a work dir that is not a git repository (§10.2): nothing would discard its changes.
       if (facts.inPlace && !facts.readonly) throw notGitRefusal(pick.workspace.name);
       // What it runs on, judged on the target runner (§10.3); the refusals are thrown before anything is written.
-      const { decision, target: chosen, built } = await planRemoteSubagent(tx, {
+      const { decision, target: chosen, built, account } = await planRemoteSubagent(tx, {
         ownerId: session.ownerId, sessionId, dto, facts, pick, planUsage: this.planUsage,
       });
       // R3: the mode the parent is actually running in.
@@ -790,7 +810,10 @@ export class RunnerSubagentsController {
           ...(dto.description ? { description: stripNul(dto.description) } : {}),
           status: 'RUNNING',
           decision: decision as unknown as Prisma.InputJsonValue,
-          attempts: [firstAttempt({ ...target, effort: built.effort ?? target.effort })] as unknown as Prisma.InputJsonValue,
+          attempts: [{
+            ...firstAttempt({ ...target, effort: built.effort ?? target.effort }),
+            ...(account ? { account } : {}),
+          }] as unknown as Prisma.InputJsonValue,
           workspaceId: pick.workspace.id,
           targetRunnerId: pick.workspace.runnerId,
           remote: facts as unknown as Prisma.InputJsonValue,
@@ -830,7 +853,10 @@ export class RunnerSubagentsController {
         ? { engine: last.engine, provider: last.provider, model: last.model, effort: last.effort }
         : undefined;
       const built = run.workspaceId
-        ? await remoteSubagentExec(tx, { workspaceId: run.workspaceId, parentSessionId: run.sessionId, facts, ...(target ? { target } : {}) })
+        ? await remoteSubagentExec(tx, {
+          workspaceId: run.workspaceId, parentSessionId: run.sessionId, facts,
+          ...(target ? { target } : {}), ...(last?.account ? { account: last.account } : {}),
+        })
         : { refusal: 'its workspace is gone' };
       if (!built.exec) {
         await tx.subagentRun.update({
@@ -1016,8 +1042,11 @@ export class RunnerSubagentsController {
     session: SubagentParent,
     dto: { readonly?: boolean; permissionMode?: string },
     target?: SubagentCandidateTarget,
+    account?: string,
   ): Promise<ChildExec> {
-    const resolved = await sessionProviderExec(tx, this.queue, sessionId, target, this.planUsage);
+    const resolved = await sessionProviderExec(
+      tx, this.queue, sessionId, target && account ? { ...target, account } : target, this.planUsage,
+    );
     if (!resolved.exec) {
       throw new ConflictException(resolved.refusal ?? 'the session has no provider to run a SubAgent on');
     }
@@ -1074,6 +1103,7 @@ export class RunnerSubagentsController {
     return {
       exec, provider, resolvedModel: resolvedExec.model, effort,
       ...(resolved.poolMember ? { poolMember: resolved.poolMember } : {}),
+      ...(resolved.account ? { account: resolved.account } : {}),
       ...(handed.substitution ? { permissionModeSubstitution: { ...handed.substitution, mode: handed.mode } } : {}),
     };
   }
@@ -1125,6 +1155,54 @@ export class RunnerSubagentsController {
       const decision = row.decision as unknown as SubagentDecision;
       const save = (data: Prisma.SubagentRunUpdateInput = {}) =>
         tx.subagentRun.update({ where: { id: row.id }, data: { attempts: attempts as unknown as Prisma.InputJsonValue, ...data } });
+      // The same model on the next untried Claude account comes before any other move (§4.3), a named model's too:
+      // the model is unchanged. Not counted toward the cap, and none for a pinned account, whose route lists no
+      // accounts. The accounts tried are read off the attempts: health for the one that just failed is written later.
+      if (failed?.account && failed.engine === 'claude') {
+        const parent = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: SUBAGENT_PARENT_SELECT });
+        const input = await subagentRouteInput(tx, {
+          ownerId: row.ownerId, workspaceId: parent.workspaceId, runnerId: parent.assignedRunnerId,
+          dto: { toolUseId: row.toolUseId, type: 'general', definitionSource: 'builtin' }, planUsage: this.planUsage,
+          parent: { engine: failed.engine, provider: failed.provider, model: failed.model, effort: failed.effort ?? null },
+          parentClaudeAccount: { account: parent.claudeAccount, pinned: parent.claudeAccountPinned },
+        });
+        const tried = attempts.filter((a) => a.provider === failed.provider && a.account).map((a) => a.account!);
+        for (const account of nextSubagentAccounts(input, failed, tried)) {
+          let built: ChildExec;
+          try {
+            built = await this.childExec(tx, sessionId, runner, parent, dto, failed, account.id);
+          } catch (error) {
+            if (!(error instanceof HttpException)) throw error;
+            continue;
+          }
+          const trial = account.trial?.subject ?? null;
+          const claim = trial ? await claimTrialByKey(tx, row.ownerId, trial, '', row.id) : 'NOT_DUE';
+          if (claim === 'HELD') continue;
+          const reason = accountMoveReason(account.label, failed.model, failure);
+          const attempt = attempts.length + 1;
+          const { attempt: _attempt, outcome: _outcome, error: _error, startedAt: _startedAt, endedAt: _endedAt,
+            account: _account, poolMember: _poolMember, trialOf: _trialOf, accountMove: _accountMove,
+            permissionModeSubstitution: _substitution, ...target } = failed as TrialAttempt;
+          attempts.push({
+            ...target, attempt, outcome: 'RUNNING', startedAt: now, account: account.id, accountMove: true,
+            ...(built.poolMember ? { poolMember: built.poolMember } : {}),
+            ...(claim === 'CLAIMED' && trial ? { trialOf: trial } : {}),
+            ...attemptSubstitution(built),
+          } as TrialAttempt);
+          const moved: SubagentDecision = {
+            ...decision,
+            reasons: [...decision.reasons, reason],
+            moves: [...(decision.moves ?? []), reason],
+            runModel: failed.model,
+            runEffort: built.effort ?? null,
+          };
+          await save({ decision: moved as unknown as Prisma.InputJsonValue });
+          return {
+            answer: { runId: row.id, attempt, reason, decision: moved, exec: built.exec }, trialOf: trial,
+            substitutionLine: subagentSubstitutionLine(sessionId, row.id, built),
+          };
+        }
+      }
       // A model the caller named runs as named (§4.1 row 1): its account's refusal — a failed login, an action it
       // needs, a use it denies, a start it refused — is the parent's to see, not to route around.
       if (ACCOUNT_REFUSAL_OUTCOMES.has(failure) && decision.tierSource === 'named-model') {
@@ -1148,17 +1226,20 @@ export class RunnerSubagentsController {
         }) };
       }
       const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, select: SUBAGENT_PARENT_SELECT });
-      const spent = new Set(attempts.map((a) => a.provider));
+      // By provider and account: one account of a provider spent leaves its others to other models (§4.3).
+      type Spot = { provider: string; account?: string };
+      const spent: Spot[] = attempts.map(({ provider, account }) => ({ provider, account }));
+      const isSpent = (c: Spot) => spent.some((s) => s.provider === c.provider && (!s.account || !c.account || s.account === c.account));
       const skipped: string[] = [];
       for (const next of fallbackCandidates(decision)) {
-        if (spent.has(next.provider)) continue;
+        if (isSpent(next)) continue;
         let built: ChildExec;
         try {
           built = await this.childExec(tx, sessionId, runner, session, dto, next);
         } catch (error) {
           if (!(error instanceof HttpException)) throw error;
           skipped.push(`${next.provider} (${next.engine}): ${refusalText(error)}`);
-          spent.add(next.provider);
+          spent.push({ provider: next.provider, account: next.account });
           continue;
         }
         // Its account's due trial (§6.5), claimed for this run; one another run claimed first is skipped.
@@ -1166,7 +1247,7 @@ export class RunnerSubagentsController {
         const claim = trial ? await claimTrialByKey(tx, row.ownerId, trial, '', row.id) : 'NOT_DUE';
         if (claim === 'HELD') {
           skipped.push(`${next.provider} (${next.engine}): ${TRIAL_HELD_REASON}`);
-          spent.add(next.provider);
+          spent.push({ provider: next.provider, account: next.account });
           continue;
         }
         const reason = moveReason(next, failed?.model ?? 'the first model', failure);
@@ -1176,6 +1257,7 @@ export class RunnerSubagentsController {
         attempts.push({
           ...target, attempt, outcome: 'RUNNING', startedAt: now,
           ...(built.poolMember ? { poolMember: built.poolMember } : {}),
+          ...(built.account ? { account: built.account } : {}),
           ...(claim === 'CLAIMED' && trial ? { trialOf: trial } : {}),
           ...attemptSubstitution(built),
         } as TrialAttempt);
@@ -1268,7 +1350,8 @@ export class RunnerSubagentsController {
       // The parent first, as every writer of a session and its children takes them (rank 30, then 60).
       await tx.$queryRaw`SELECT 1 FROM "session" WHERE "id" = ${sessionId}::uuid FOR UPDATE`;
       const open = await tx.subagentRun.findFirst({
-        where: { id: runId, sessionId, status: 'RUNNING' }, select: { attempts: true, ownerId: true },
+        where: { id: runId, sessionId, status: 'RUNNING' },
+        select: { attempts: true, ownerId: true, targetRunnerId: true, workspaceId: true },
       });
       const attempts = open ? attemptsOf(open.attempts) : [];
       const last: TrialAttempt | undefined = attempts.at(-1);
@@ -1296,16 +1379,27 @@ export class RunnerSubagentsController {
       }
       // Its child engine was the only reader of the cards it asked (§5.3), and it has gone.
       await reapApprovalsOfEndedSubagents(tx, sessionId, runId);
-      return { runId, status: dto.status, applied: true, last, ownerId: open?.ownerId };
+      const ranOn = open?.targetRunnerId ? { runnerId: open.targetRunnerId, workspaceId: open.workspaceId } : undefined;
+      return { runId, status: dto.status, applied: true, last, ownerId: open?.ownerId, ranOn };
     }, loggedRetry(this.logger, 'runnerSubagents.updateSubagentRun'));
     // A run that succeeded was admitted on the account of its last attempt (§6.3).
     if (answer.applied && dto.status === 'DONE' && 'last' in answer) {
-      await this.attemptEnded(sessionId, runId, answer.last, { failed: false });
+      await this.attemptEnded(sessionId, runId, answer.last, { failed: false }, 'ranOn' in answer ? answer.ranOn : undefined);
+    }
+    // A remote run has no fallback to classify its failure, so its target runner sends it with the end (§10.3); a local
+    // run's failure was recorded by the fallback ask. Under the account the attempt ran on, on the target runner.
+    // An older runner sends neither, and its failure is recorded as before: not at all.
+    if (answer.applied && dto.status === 'FAILED' && 'ranOn' in answer && answer.ranOn && (dto.failure || dto.error)) {
+      await this.attemptEnded(
+        sessionId, runId, 'last' in answer ? answer.last : undefined,
+        { failed: true, error: dto.error, failure: dto.failure, admission: dto.admission }, answer.ranOn,
+      );
     }
     // A trial its last attempt held ends with the run (§6.5): cleared above when it was admitted, due again otherwise.
     if (answer.applied && 'last' in answer && answer.ownerId) await this.releaseAttemptTrial(answer.ownerId, runId, answer.last);
     if (answer.applied) await this.fileWake(runId);
-    const { last: _last, ownerId: _ownerId, ...reply } = answer as SubagentRunUpdateResponse & { last?: unknown; ownerId?: unknown };
+    const { last: _last, ownerId: _ownerId, ranOn: _ranOn, ...reply } =
+      answer as SubagentRunUpdateResponse & { last?: unknown; ownerId?: unknown; ranOn?: unknown };
     return reply;
   }
 }

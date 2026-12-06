@@ -434,14 +434,19 @@ func codexProviderArgs(agentEnv map[string]string) []string {
 	if base == "" {
 		return nil
 	}
+	block := "model_providers." + codexOrbitProviderID
 	return []string{
-		"-c", fmt.Sprintf("model_providers.orbit.name=%q", "Orbit provider"),
-		"-c", fmt.Sprintf("model_providers.orbit.base_url=%q", base),
-		"-c", `model_providers.orbit.env_key="OPENAI_API_KEY"`,
-		"-c", `model_providers.orbit.wire_api="responses"`,
-		"-c", `model_provider="orbit"`,
+		"-c", fmt.Sprintf("%s.name=%q", block, "Orbit provider"),
+		"-c", fmt.Sprintf("%s.base_url=%q", block, base),
+		"-c", block + `.env_key="OPENAI_API_KEY"`,
+		"-c", block + `.wire_api="responses"`,
+		"-c", fmt.Sprintf("model_provider=%q", codexOrbitProviderID),
 	}
 }
+
+// codexOrbitProviderID is the id codexProviderArgs gives a configured provider. Codex records it on every thread started
+// under it, so it is also what a resume reports (codexThreadOnOtherProvider).
+const codexOrbitProviderID = "orbit"
 
 // Codex launches stdio MCP servers with a filtered environment. The Orbit MCP server reads
 // these values to attribute work to the current session/agent/task, gate orchestration tools,

@@ -147,8 +147,8 @@ test('0292: the last readers of automation_policy are gone and both rules answer
       // naming it is the first thing this spec depends on.
       for (const [id, suffix] of [[w.projectA, 'a'], [w.projectB, 'b']] as const) {
         await admin.query(
-          `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-           VALUES ($1,$2,$3,true,now())`,
+          `INSERT INTO "project" ("id","owner_id","title","updated_at")
+           VALUES ($1,$2,$3,now())`,
           [id, w.ownerId, `${label}-${suffix}`],
         );
         await admin.query(
@@ -356,13 +356,14 @@ test('0292: the last readers of automation_policy are gone and both rules answer
 
       // The trigger is the one object the removal REBUILDS rather than drops, so its absence from
       // the five queries is not enough — it has to still be there, still catching the fields it
-      // caught before, or a project edit would silently stop refreshing its contract.
+      // caught before, or a project edit would silently stop refreshing its contract. (2225 rebuilt
+      // it once more, without the Automatic switch's column; the rest of the list is 0292's.)
       const { rows: triggers } = await admin.query<{ def: string }>(
         `SELECT pg_get_triggerdef(t.oid) AS def
            FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
           WHERE c.relname = 'project' AND t.tgname = 'zz_project_completion_contract_project'`);
       assert.equal(triggers.length, 1, 'the completion-contract trigger was not rebuilt');
-      for (const column of ['coordinator_enabled', 'max_concurrent_tasks', 'config_revision',
+      for (const column of ['max_concurrent_tasks', 'config_revision',
         'unbounded_authorized_by', 'goal', 'instructions']) {
         assert.match(triggers[0].def, new RegExp(`\\b${column}\\b`),
           `the rebuilt trigger no longer watches ${column}`);

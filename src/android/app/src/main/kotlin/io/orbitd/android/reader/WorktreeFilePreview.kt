@@ -29,7 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.UUID
@@ -150,7 +151,7 @@ internal fun WorktreeFilePreview(model: WorktreeModel, file: ChangedFile) {
     }
     val shownBytes = data
     if (viewer && image != null && shownBytes != null) {
-        AttachmentActions(name, "image/*", { shownBytes }, closeLabel = "Close image", contentKey = file.path) { viewer = false }
+        ImageViewer(listOf(ImageViewerPage(file.path, name, "image/*") { shownBytes }), startIndex = 0) { viewer = false }
     }
     saveError?.let { reason -> AlertDialog(onDismissRequest = { saveError = null }, title = { Text("Couldn't save file") }, text = { Text(reason) },
         confirmButton = { TextButton(onClick = { saveError = null }) { Text("OK") } }) }

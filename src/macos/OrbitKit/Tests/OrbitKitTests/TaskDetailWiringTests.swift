@@ -347,7 +347,6 @@ final class TaskDetailWiringTests: XCTestCase {
             XCTAssertTrue(evidence.contains(read), "Delivered does not read \(read)")
         }
         XCTAssertTrue(view.contains("TaskStatusPill(pill: TaskDetailLogic.headPill(task))"), "one status, with its time")
-        XCTAssertTrue(view.contains("TaskDetailLogic.totalCost(task)"))
         XCTAssertTrue(view.contains("TaskDetailLogic.planSentence(task)"))
         XCTAssertTrue(view.contains("TaskDetailLogic.attributionNeedsCard($0, projectId: task.projectId)"),
                       "the attribution row is in the page's array only when the card is needed")

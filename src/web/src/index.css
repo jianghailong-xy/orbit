@@ -7260,6 +7260,17 @@ button.toast--pill:focus-visible {
   flex-direction: column;
   min-width: 0;
 }
+/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; Open keeps the right edge
+   by its own auto margin. While the name is being edited, the field keeps the whole row. */
+.session-folder-titles:has(+ .session-waiting-chip):not(:has(.folder-name-input)) {
+  flex: 0 1 auto;
+}
+.session-folder-titles + .session-waiting-chip {
+  margin-left: 6px;
+}
+.session-folder-head .session-scope-menu ~ .session-folder-head-more {
+  margin-left: 0;
+}
 .session-folder-title {
   font-size: 15px;
   font-weight: 600;
@@ -10827,6 +10838,86 @@ button.chat-jump-start:hover {
   background: var(--bg-raised);
   object-fit: contain;
 }
+/* A folder bundle a reply linked (Transcript's AttachmentFolderView): its pictures in a grid, its other files as chips. */
+.md-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(100%, 760px);
+  margin: 4px 0;
+  padding: 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
+.md-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+.md-folder-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-folder-count {
+  flex: none;
+  color: var(--text-3);
+}
+.md-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 8px;
+}
+.md-folder-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.md .md-folder-cell .chat-image-btn {
+  display: block;
+  width: 100%;
+  margin: 0;
+}
+.md-folder-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-base);
+  object-fit: cover;
+  object-position: top;
+}
+.md-folder-path {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.md-folder-more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+}
+.md-folder-more:hover {
+  text-decoration: underline;
+}
+.md-folder-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .md-image-loading {
   width: min(100%, 520px);
   height: 260px;
@@ -11363,6 +11454,78 @@ button.chat-jump-start:hover {
 .chat-file-expired {
   flex: none;
   white-space: nowrap;
+}
+/* A file sent with a message, drawn as a card (docs/mocks/chat-file-attachment, option A): a badge
+   for its kind, the name, and the kind — or what is happening to it — under the name. */
+.chat-file.is-card {
+  gap: 11px;
+  width: 260px;
+  max-width: 100%;
+  padding: 9px 12px 9px 9px;
+  border-radius: 14px;
+  text-align: left;
+}
+.chat-file.is-card.is-error {
+  color: var(--text-1);
+}
+.chat-file-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+  width: 34px;
+  height: 42px;
+  padding-bottom: 6px;
+  border-radius: 5px 11px 5px 5px;
+  background: #8e8e93;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  line-height: 1;
+}
+.chat-file-icon::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 0 0 0 4px;
+  background: rgb(255 255 255 / 45%);
+}
+.chat-file-icon.is-red { background: #e5483b; }
+.chat-file-icon.is-brown { background: #b07a2a; }
+.chat-file-icon.is-green { background: #2f9e5b; }
+.chat-file-icon.is-blue { background: #3a7bd5; }
+.chat-file.is-expired .chat-file-icon {
+  opacity: 0.45;
+}
+.chat-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.chat-file.is-card .chat-file-name {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.chat-file-kind {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-file.is-error .chat-file-kind {
+  color: var(--error);
+}
+.chat-file-kind .anticon {
+  margin-right: 4px;
 }
 /* The pending-decision strip. Flush under the header and OUTSIDE the transcript scroller, because
    it says what is true now rather than what happened: the transcript's vertical flow is for
@@ -14829,6 +14992,10 @@ button.chat-jump-start:hover {
   line-height: 1.5;
   color: var(--text-3);
 }
+/* How it runs opens with the coordinator's sentence, with no row head over it. */
+.start-card-row > .start-card-hint:first-child {
+  margin-top: 0;
+}
 .start-card-no-line .start-card-hint {
   margin-top: 0;
   padding: 8px 10px;
@@ -14881,7 +15048,7 @@ button.chat-jump-start:hover {
   line-height: 1.5;
   color: var(--text-3);
 }
-/* What a start with Automatic on does for a project with no coordinator: opens one. */
+/* What a start does for a project with no coordinator: opens one. */
 .start-card-opens {
   margin-top: 8px;
   font-size: 12px;
@@ -14964,8 +15131,8 @@ button.chat-jump-start:hover {
 .project-run-settings .start-card-count {
   width: 72px;
 }
-/* The merge check row when Automatic would merge the branch into main with nothing run on the
-   combined tree: its label in the warning colour, and the sentence saying why under the box. */
+/* The merge check row when the branch would merge into main with nothing run on the combined
+   tree: its label in the warning colour, and the sentence saying why under the box. */
 .project-integration-setting.is-warn .project-integration-setting-label {
   color: var(--warning);
 }
@@ -27603,6 +27770,67 @@ div.landing-jobs-open {
   white-space: normal;
 }
 
+/* A scheduled run's opening turn (components/ScheduledRunCard.tsx): the task start card's shape, with
+   what carries over from earlier runs in a raised table under the title. */
+.src-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 14px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.src-facts dt {
+  color: var(--text-2);
+}
+.src-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+.src-key {
+  display: inline-flex;
+  gap: 6px;
+  margin: 0 4px 3px 0;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--fill-inset);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.src-key-when {
+  color: var(--text-3);
+  font-family: inherit;
+}
+.src-key-more {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.src-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.src-note.is-folded {
+  position: relative;
+  max-height: 4.5em;
+  overflow: hidden;
+}
+.src-note.is-folded::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.5em;
+  background: linear-gradient(transparent, var(--bg-raised));
+}
+.src-prompt {
+  margin-top: 2px;
+}
+
 /* Another Orbit session's message (components/SessionMessageCard.tsx): on the side every turn this
    conversation is handed sits, but a raised card rather than the owner's own tinted bubble — the
    words are another agent's, and the head says whose. */
@@ -29027,7 +29255,7 @@ button.project-open-item-action:disabled {
 .project-promotion-link {
   font-size: 12.5px;
 }
-/* Why a READY card asks with Automatic on, and the way not to be asked: one line above the presses. */
+/* Why a READY card asks on a main line, and the way not to be asked: one line above the presses. */
 .project-promotion-reason {
   margin: 0 14px 10px;
   padding: 8px 10px;

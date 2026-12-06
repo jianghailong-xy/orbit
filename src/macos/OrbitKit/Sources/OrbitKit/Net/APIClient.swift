@@ -546,6 +546,26 @@ public final class APIClient: @unchecked Sendable {
         let _: SessionSandbox = try await postEmpty("sandboxes/\(id)/stop")
     }
 
+    /// Every sandbox this account has had, newest first, a deleted one included (Settings → Sandboxes, §9).
+    public func accountSandboxes() async throws -> [AccountSandbox] {
+        try await get("sandboxes/account")
+    }
+
+    /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
+    public func sandboxUsage() async throws -> SandboxUsage {
+        try await get("sandboxes/usage")
+    }
+
+    /// One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (Settings → Sandboxes, §9).
+    public func sandboxHistory(_ id: String) async throws -> [SandboxEvent] {
+        try await get("sandboxes/\(id)/history")
+    }
+
+    /// Permanently delete a sandbox and its kept disk (Settings → Sandboxes, §9).
+    public func deleteSandbox(_ id: String) async throws {
+        try await deleteRaw("sandboxes/\(id)")
+    }
+
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
@@ -815,6 +835,24 @@ public final class APIClient: @unchecked Sendable {
     public func cancelGuestTurn(_ sessionID: String, turnId: String) async throws {
         _ = try await send(makeRequest("guest-sessions/\(sessionID)/turns/\(turnId)", method: "DELETE",
                                        body: Optional<Empty>.none))
+    }
+
+    /// The caller's own messages not delivered yet — queued, or held for their translation — oldest
+    /// first. Web parity: `getGuestTurns`.
+    public func guestTurns(_ sessionID: String) async throws -> [GuestQueuedTurn] {
+        try await get("guest-sessions/\(sessionID)/turns")
+    }
+
+    /// Translate one of the guest's own held messages again (FAILED or lost TRANSLATING → TRANSLATING),
+    /// as the owner's Retry does. Web parity: `retryGuestTurnTranslation`.
+    public func retryGuestTurnTranslation(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/retry")
+    }
+
+    /// Deliver one of the guest's own held messages as they wrote it, untranslated (SENT_AS_WRITTEN),
+    /// as the owner's Send as written does. Web parity: `sendGuestTurnAsWritten`.
+    public func sendGuestTurnAsWritten(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/send-as-written")
     }
 
     // MARK: personal access tokens — listed and revoked here, issued only on the web
@@ -2074,6 +2112,14 @@ public final class APIClient: @unchecked Sendable {
         try await get("providers/mine/\(id)/balance", query: refresh ? [URLQueryItem(name: "refresh", value: "1")] : [])
     }
 
+    /// Change one of the account's own keys (PATCH /api/providers/mine/:id): only the fields the edit carries.
+    public func updatePersonalProvider(_ id: String, _ edit: ProviderKeyEdit) async throws {
+        _ = try await send(makeRequest("providers/mine/\(id)", method: "PATCH", body: edit))
+    }
+
+    /// Delete one of the account's own keys (DELETE /api/providers/mine/:id).
+    public func deletePersonalProvider(_ id: String) async throws { try await deleteRaw("providers/mine/\(id)") }
+
     /// Check Again on one of the account's own Cursor keys (POST /api/providers/mine/:id/key-check): one
     /// of its runners asks Cursor CLI's `agent models` with the key, which never comes here, and the
     /// answer is kept on the key when it can be.
@@ -2651,6 +2697,14 @@ public final class APIClient: @unchecked Sendable {
 
     /// `DELETE /attachments/:id` — removing a task input. Runs already started keep their copy.
     public func deleteAttachment(_ id: String) async throws { try await deleteRaw("attachments/\(id)") }
+
+    /// The folder bundle a link to `id` opens (`GET /attachments/:id/folder`), or nil when the id
+    /// is one file. Owner-only: another account's id (or an unknown one) is a 404, which the caller
+    /// treats as "not a folder" — the link stays a chip, as on web.
+    public func attachmentFolder(_ id: String) async throws -> AttachmentFolder? {
+        let data = try await send(makeRequest("attachments/\(id)/folder", method: "GET", body: Optional<Empty>.none))
+        return try decoder.decode(AttachmentFolderResponse.self, from: data).folder
+    }
 
     /// Fetch an attachment's raw bytes (GET /attachments/:id). Bearer-guarded, so an `<img src>`
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.

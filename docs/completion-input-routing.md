@@ -405,15 +405,15 @@ fact any more" note at the `route(...)` call (lines 389-391):
 > holds that neither fact writes a coordinator turn, beside a `CRITERION_UNLANDED` delivery to the
 > same conversation that does.
 
-> **Changed on 2026-09-29 — in an Automatic project the coordinator decides the evidence, and the
-> owner's card is the fallback.**
+> **Changed on 2026-09-29 — in a project the coordinator decides the evidence, and the
+> owner's card is the fallback.** (Since 2026-12-05 every project works this way; there is no
+> project-level switch, so the clauses below about a project whose switch is off are history.)
 >
-> The two notes above are left as written, and they still describe every project whose coordinator
-> switch is off, every task filed under no project, and everything the owner does in the app. What
-> changed is who decides first in a project with `coordinatorEnabled = true`. The premise of
+> The two notes above are left as written, and they still describe every task filed under no project, and everything the owner does in the app. What
+> changed is who decides first in a project . The premise of
 > 2026-09-10 — only the owner can answer — was never the product's rule there: `coordinator-authority.ts`
 > makes concluding a verdict from evidence COORDINATOR_BOUNDED, and from 09-14 to 09-29 the owner
-> pressed 96 of the 100 EVIDENCE_JUDGMENT cards in Automatic projects, the coordinator 4.
+> pressed 96 of the 100 EVIDENCE_JUDGMENT cards in projects, the coordinator 4.
 >
 > - `CompletionInputRouter.routeCompletionEvidence` hands the revision to
 >   `CompletionEvidenceProducer`, which queues it on the project's standing coordinator conversation
@@ -433,9 +433,9 @@ fact any more" note at the `route(...)` call (lines 389-391):
 >   one.
 > - `readPendingEvidenceJudgments` and `countPendingEvidenceJudgments` (the "Needs you" count) share
 >   one predicate, `coordinatorHolds` in `projects/coordinator-evidence-queue.ts`. It puts each
->   unanswered revision of an Automatic project in one of three places (rule of 2026-10-09,
+>   unanswered revision of a project in one of three places (rule of 2026-10-09,
 >   `docs/evidence-waits-for-coordinator-design.md`):
->   - **Held by the coordinator.** Its wake was DELIVERED, the project is still Automatic, the
+>   - **Held by the coordinator.** Its wake was DELIVERED, the project is still open, the
 >     conversation it was delivered to has not ended (`conversationIsOver` — a conversation whose run
 >     FAILED with no end recorded is only down, not over), and the turn that carried it was not taken
 >     off the queue unread. While that conversation is **paused** — down (`conversationIsDown`), or
@@ -444,7 +444,7 @@ fact any more" note at the `route(...)` call (lines 389-391):
 >     (owner 2026-11-08). A queued turn with no `delivered_at` has no deadline, including PENDING
 >     waiting for an account or a conversation busy on another long turn. A re-sent unread message
 >     starts its full window only when the replacement turn is actually taken off the queue.
->   - **Waiting for the coordinator.** The project is Automatic, no fuse holds it, the conversation
+>   - **Waiting for the coordinator.** The project is running, no fuse holds it, the conversation
 >     the project is coordinated from has not ended, took no part in the work and could decide the
 >     evidence — and that conversation is paused, or nothing has reached it yet (no delivery to it, or
 >     the last attempt was refused because it was paused), or the turn that carried it left the queue
@@ -452,7 +452,7 @@ fact any more" note at the `route(...)` call (lines 389-391):
 >     interrupt or a withdrawal). Such a revision is not in `pending` or any
 >     owner-facing list or count. `waitingOnCoordinator` remains in the response as `[]` for
 >     compatibility with released native clients; it never lists a revision (owner 2026-11-08).
->   - **The owner's card**, at once, as on 2026-09-10: a project that is not Automatic, a fuse, a
+>   - **The owner's card**, at once, as on 2026-09-10: a fuse, a
 >     conversation that ended or is in Trash, one that took part in the work, a delivery refused for
 >     any reason but a pause, a revision that was only recorded, and a hold whose window ran out.
 >
@@ -482,8 +482,7 @@ fact any more" note at the `route(...)` call (lines 389-391):
 > `src/apiserver/src/projects/automatic-evidence-to-coordinator.pg.spec.ts` holds both halves,
 > `src/apiserver/src/projects/evidence-waits-for-coordinator.pg.spec.ts` holds a paused coordinator's
 > queue from the submission to the delivery when it is back, and
-> `decision-facts-no-coordinator-turn.pg.spec.ts` holds that a project that is not Automatic still
-> gets no turn for its evidence, beside the Automatic one that does.
+> `decision-facts-no-coordinator-turn.pg.spec.ts` held that a project with no coordinator turn gets none for its evidence.
 
 > **Changed on 2026-11-08 — owner decision: queue only until actually taken.**
 >
@@ -494,8 +493,7 @@ fact any more" note at the `route(...)` call (lines 389-391):
 > countdown or waiting limit. The project-page item list and its related counts omit exception
 > items until the coordinator takes the currently assigned ITEM delivery turn. Only its
 > `conversation_turn.delivered_at` starts a full `exceptionEscalationSeconds` window; the existing
-> taken-up and repair-in-flight exemptions remain. An ended or trashed coordinator, or turning
-> Automatic off, still hands the item to the owner immediately.
+> taken-up and repair-in-flight exemptions remain. An ended or trashed coordinator still hands the item to the owner immediately.
 >
 > Web, macOS/iOS and Android remove the Waiting for the coordinator card and Decide it myself.
 > `waitingOnCoordinator` is always `[]`, retained for native-client compatibility. The same rule

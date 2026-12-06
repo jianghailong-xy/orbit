@@ -30,7 +30,7 @@ class CodexResetCardTest : ComposerShellTest() {
         val usage = hasTestTag("composer-context") and hasClickAction()
         await { has(usage) }
         compose.onNode(usage).performClick()
-        awaitText("Primary: 23%")
+        awaitText("23%")
     }
 
     @Test fun theRunnersOwnCodexSignInOffersItsResetCreditsAndSpendsOneOnlyOnceConfirmed() {

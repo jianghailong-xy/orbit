@@ -85,6 +85,10 @@ export interface PodCondition {
   type: string;
   status: string;
   reason?: string;
+  /** For people: the scheduler's "0/1 nodes are available: 1 Insufficient cpu.", which changes between releases. */
+  message?: string;
+  /** When `status` last changed: for `PodScheduled` `False`, when the Pod first had no room (§16.11). */
+  lastTransitionTime?: string;
 }
 
 export interface Pod {
@@ -122,6 +126,29 @@ export interface ConfigMap {
   kind: 'ConfigMap';
   metadata: KubeObjectMeta;
   data?: Record<string, string>;
+}
+
+/**
+ * One event of the core group (`v1` Event), as `events: list` answers it: what a volume's attach or mount failure, a
+ * pull and a scheduling attempt are told in (docs/sandbox-design.md §16.12). Only what a stuck Pod's failure reads.
+ */
+export interface KubeEvent {
+  apiVersion?: string;
+  kind?: 'Event';
+  metadata: KubeObjectMeta;
+  involvedObject?: { kind?: string; name?: string; uid?: string };
+  /** `Normal` or `Warning`. */
+  type?: string;
+  reason?: string;
+  message?: string;
+  /** Who reported it; `host` is a node's name. */
+  source?: { component?: string; host?: string };
+  /** The node or controller instance that reported it, as newer reporters fill it. */
+  reportingInstance?: string;
+  firstTimestamp?: string;
+  lastTimestamp?: string;
+  eventTime?: string;
+  series?: { count?: number; lastObservedTime?: string };
 }
 
 export type KubeObject = PersistentVolumeClaim | PersistentVolume | Secret | Pod | ConfigMap;
@@ -237,7 +264,9 @@ export interface KubeExec {
  * both `get` and `create` for a WebSocket exec (docs/sandbox-design.md §14 T1, Q7). Beside them one
  * cluster-scoped reads its ClusterRole grants (deploy/managed-runner/sandbox/manager-rbac.json): the
  * VolumeAttachments, which a wake waits on until the volume's previous attachment is gone (§4.2), and
- * the profile's RuntimeClass and StorageClass by name, which the readiness check reads every minute (§3).
+ * the profile's RuntimeClass and StorageClass by name, which the readiness check reads every minute (§3). And the
+ * namespace's events, listed by a field selector (`events: list` and nothing else, §4.1, §16.12): a stuck Pod's
+ * failure quotes its latest one.
  */
 export interface SandboxKubeClient {
   readonly namespace: string;
@@ -251,6 +280,8 @@ export interface SandboxKubeClient {
   runtimeClassExists(name: string): Promise<boolean>;
   /** Read-only and cluster-scoped: whether the StorageClass of that name exists. */
   storageClassExists(name: string): Promise<boolean>;
+  /** The sandbox namespace's events that `fieldSelector` selects, e.g. `involvedObject.uid=<a Pod's uid>`. */
+  listEvents(fieldSelector: string): Promise<KubeEvent[]>;
 }
 
 /**

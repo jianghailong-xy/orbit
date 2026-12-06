@@ -190,7 +190,7 @@ async function world(stack: Stack, label: string, line: 'NONE' | 'PROJECT_BRANCH
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'nothing lands that has no commit',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
       startedAt: new Date(),
     },
   });

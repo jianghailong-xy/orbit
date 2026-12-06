@@ -226,7 +226,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'a session can be deleted after its work has landed',
-      coordinatorEnabled: false,
       coordinatorWorkspaceId: workspaceId,
     },
   });
