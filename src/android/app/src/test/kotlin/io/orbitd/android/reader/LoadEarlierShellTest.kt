@@ -1,16 +1,24 @@
 package io.orbitd.android.reader
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import io.orbitd.android.composer.ComposerShell
+import io.orbitd.android.composer.ComposerShellApplication
 import io.orbitd.android.composer.ComposerShellTest
 import io.orbitd.android.core.net.ApiResponse
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Mirrors iOS `ConsoleView` (.loadOlder): the top of a transcript with earlier history draws a centered
@@ -18,6 +26,9 @@ import org.junit.Test
  * the live tail, fetches automatically when scrolled into view, holds the pre-prepend anchor steady,
  * and stops without cascading into another page.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], application = ComposerShellApplication::class, qualifiers = "w393dp-h852dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LoadEarlierShellTest : ComposerShellTest() {
     private fun event(seq: Int) = buildJsonObject {
         put("type", if (seq % 2 == 1) "user" else "assistant")
@@ -31,6 +42,14 @@ class LoadEarlierShellTest : ComposerShellTest() {
     }.toString()
 
     private fun beforeCalls() = ComposerShell.calls.filter { it.contains("events/page?") && it.contains("before=") }
+
+    private fun shot(name: String) {
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        val file = File(System.getProperty("user.dir"), "build/evidence/load-earlier/$name.png").also { it.parentFile?.mkdirs() }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 
     @Test fun scrollingToTopAutoLoadsEarlierPageAndPinsAnchorWithoutCascade() {
         val olderGate = CompletableDeferred<Unit>()
@@ -69,6 +88,8 @@ class LoadEarlierShellTest : ComposerShellTest() {
         assertTrue("spinner exposes TalkBack description", has(hasContentDescription("Loading earlier messages")))
         assertFalse("no Load earlier messages button text", has(hasText("Load earlier messages")))
         val beforeTop = compose.onNodeWithTag("event:51").fetchSemanticsNode().boundsInWindow.top
+        compose.mainClock.advanceTimeBy(450)
+        shot("01-loading-earlier")
 
         // Release the older page: event:51 stays pinned and no second before= cascade fires.
         ComposerShell.pageGate = null
@@ -81,6 +102,7 @@ class LoadEarlierShellTest : ComposerShellTest() {
         assertTrue("prepending holds anchor event:51 within 8dp (drift=${driftDp}dp)", driftDp <= 8f)
         assertEquals("only one older page fetched without cascading: ${beforeCalls()}", 1, beforeCalls().size)
         assertTrue("first fetch used before=51", beforeCalls().single().contains("before=51"))
+        shot("02-after-prepend")
 
         // Scrolling to the new top loads the final page (hasMore=false) and clears the spinner.
         compose.onNodeWithTag("transcript-list").performScrollToIndex(0)
