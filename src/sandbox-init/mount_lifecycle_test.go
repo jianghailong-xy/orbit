@@ -201,6 +201,21 @@ func TestMountLocalKeysTargetsAndDetach(t *testing.T) {
 	if err := detachFuse(mounted, worktreeTarget, detach); err != nil || !slices.Equal(detached, []string{worktreeTarget + "/pkg/modules", worktreeTarget}) {
 		t.Fatalf("wrong detach order %v %v", detached, err)
 	}
+	// After SIGKILL the kernel cannot look up a local bind through its dead FUSE parent.
+	// Lazy detach of that parent removes the entire subtree.
+	stale := func(point string, flags int) error {
+		if point == worktreeTarget+"/pkg/modules" {
+			return unix.ENOTCONN
+		}
+		return detach(point, flags)
+	}
+	detached = nil
+	if err := detachFuse(mounted, worktreeTarget, stale); err != nil || !slices.Equal(detached, []string{worktreeTarget}) {
+		t.Fatalf("dead FUSE tree blocked the next mount: detached %v, err %v", detached, err)
+	}
+	if err := detachFuse(mounted, worktreeTarget, func(string, int) error { return unix.ENOTCONN }); !errors.Is(err, unix.ENOTCONN) {
+		t.Fatal("lost the error detaching the FUSE parent", err)
+	}
 }
 
 func TestMountControlSocketRefusesMountOps(t *testing.T) {
