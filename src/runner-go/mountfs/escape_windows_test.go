@@ -308,6 +308,44 @@ func testMutations(t *testing.T, d *fakeDaemon) {
 	})
 }
 
+// TestMountWindowsPathCapRunnerGitConfig is §3.5's E39 with the runner's own environment in play:
+// enableGitLongPaths hands every git the runner runs a core.longpaths=true through
+// GIT_CONFIG_COUNT/KEY/VALUE, so the cap must come from the repository's own configuration, not
+// from that pair. With it injected and the repository not setting core.longpaths, a create past
+// 259 UTF-16 units is ENAMETOOLONG; with the repository setting it, the same create is served.
+func TestMountWindowsPathCapRunnerGitConfig(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.longpaths")
+	t.Setenv("GIT_CONFIG_VALUE_0", "true")
+	root := t.TempDir()
+	gitIn(t, root, "init", "-q")
+	// The injection is in effect for an ordinary git, as it is on a runner.
+	if out, err := exec.Command("git", "-C", root, "config", "--bool", "core.longpaths").Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+		t.Fatalf("the injected core.longpaths is not what a plain git sees: %q, %v", out, err)
+	}
+	d := daemon(t, Config{Root: root})
+	if d.s.root.maxPath != maxPathUnits {
+		t.Fatalf("the runner's injected core.longpaths raised the cap to %d", d.s.root.maxPath)
+	}
+	free := maxPathUnits - pathLen(d.s.root.final) - 1
+	if free < 60 || free > 250 { // the name must stay inside a 255-byte component
+		t.Fatalf("the test root leaves %d units", free)
+	}
+	at := strings.Repeat("a", free)     // the full path is exactly 259 units
+	past := strings.Repeat("b", free+1) // 260
+	d.ask(OpCreate, RequestBody{Name: at, Mode: 0644}, OK)
+	d.ask(OpCreate, RequestBody{Name: past, Mode: 0644}, ENAMETOOLONG)
+
+	// The repository's own configuration raises the cap, the injected pair notwithstanding.
+	gitIn(t, root, "config", "core.longpaths", "true")
+	g := daemon(t, Config{Root: root})
+	if g.s.root.maxPath != maxLongPathUnits {
+		t.Fatalf("the repository's core.longpaths did not raise the cap: %d", g.s.root.maxPath)
+	}
+	g.ask(OpCreate, RequestBody{Name: past, Mode: 0644}, OK)
+	g.ask(OpGetattr, RequestBody{Path: Path{past}}, OK)
+}
+
 // testPathCap is E39 on Windows: the full path on the runner is held to 259 UTF-16 units (MAX_PATH
 // less its NUL), or to 4,095 when the repository sets core.longpaths, counted in units and not in
 // bytes, so a name of two-byte characters that fits in units is served.

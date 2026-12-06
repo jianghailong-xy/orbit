@@ -697,9 +697,6 @@ func (d *dir) subdirs(limit int) []string {
 // Supported reports whether this machine can serve a mount.
 func Supported() error { return nil }
 
-// canServe reports whether the file server itself works here.
-func canServe() error { return nil }
-
 // pathLen is a full path's length in the unit of the OS's cap (§4): bytes on Linux.
 func pathLen(s string) int { return len(s) }
 

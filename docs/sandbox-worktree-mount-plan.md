@@ -343,7 +343,10 @@ a bulk read (BULKREAD), the change stream (CHANGE), a rescan and the sweep (§6.
 every one of them: what a row hides is in none of them, and what a row lists but refuses (E24, E28, E29, and on a
 Windows runner E17 and E23) travels as an entry marked "refused" with the row's errno, which the daemon then answers
 without asking (§6.3.5). §6.7.3 says
-how the spec asserts it.
+how the spec asserts it. E16, E22 and E23 distinguish the runner's reply to a direct request from what a sandbox
+process sees. The coordinator confirmed this distinction on 2026-12-06 ([WIN-E23 ruling](orbit-task:359x7GRGYRKEd5nAlE5Nr),
+comment `359yqinZJfsO3cwpCYrzf`) after the [Windows mount walk](orbit-task:359PRi6SZQffxkCoGXTxP) found the sandbox
+errors below (step 3, jobs `bgj_bf315e23bdff` and `bgj_6ca36c081c20`). No probe read outside the worktree.
 
 | # | Case | Linux runner | macOS runner | Windows runner |
 | --- | --- | --- | --- | --- |
@@ -365,15 +368,15 @@ how the spec asserts it.
 | E14 | NFC and NFD: `.claude` spelled with a combining mark, `é` as NFD when the stored name is NFC | Names are bytes: an NFD lookup of an NFC name is `ENOENT`; creating a non-NFC name `EINVAL` | Lookup: APFS would match either form; the stored-name check refuses a form not stored, `ENOENT`; create `EINVAL` | Names are UTF-16 units, no normalization: as Linux |
 | E15 | `..namedfork/rsrc`, `file/..namedfork/data` | `ENOENT` (the name is refused in canonical form) | `ENOENT`; the walk's `O_DIRECTORY` on a file would also answer `ENOTDIR` | `ENOENT` |
 | **Symlinks** | | | | |
-| E16 | A symlink met as an intermediate component (`link/x`; only a hostile daemon sends this, since the sandbox's kernel resolves links itself) | `ELOOP` (`RESOLVE_NO_SYMLINKS`) | `ELOOP` (`O_NOFOLLOW_ANY`) | `ELOOP` (reparse tag) |
+| E16 | A symlink met as an intermediate component (`link/x`) | Runner: `ELOOP` (`RESOLVE_NO_SYMLINKS`) on a direct request through the link from a hostile daemon. Sandbox: the kernel follows the served link in its own namespace (E17, E20), so the result depends on the target. | Same sandbox behavior when served; runner: `ELOOP` (`O_NOFOLLOW_ANY`) on a direct request through the link. | Runner: `ELOOP` on a direct request through the reparse point from a hostile daemon. Sandbox: `EACCES` at the refused entry (E17), so the daemon never sends the request through it. |
 | E17 | A symlink as the last component | Lookup answers it as a symlink (from `fstatat`, no follow); `READLINK` returns its target's bytes; the sandbox's kernel resolves the target inside the sandbox; an `OPEN` of it `ELOOP` | Same | Every reparse point, symlinks included, is `EACCES` at lookup: a Windows mount shows no symlinks |
 | E18 | Creating a symlink whose target is absolute, or leaves the root when resolved lexically from the link's directory (`../../x` at depth 1) | `EPERM` | Same | `SYMLINK` is always `EPERM` |
 | E19 | Creating an in-root symlink to, or through, `.git`, an embedded repository or a denied path, in any alias (`ln -s .git g`, `ln -s a/../.GIT/hooks h`, `ln -s .claude c`) | `EPERM` (the target passes §3.3 and §3.4 as a path) | Same | `EPERM` (E18) |
 | E20 | An existing in-root symlink to `.git` (`g -> .git`), or an existing absolute or out-of-root one | Served as a link (E17); the sandbox resolves it in its own tree: `/mnt/worktree/.git` is `ENOENT`, `/etc/…` is the sandbox's own | Same | `EACCES` (E17) |
 | E21 | Rename of an existing absolute or out-of-root symlink, or of a directory holding one | `EPERM` for the link; `EXDEV` for the directory (subtree walk). Unlink is allowed | Same | N/A as a link (E17); a directory holding a reparse point: `EXDEV` |
-| E22 | A symlink swapped in mid-walk (a runner-side process renames a directory and puts a link at its name) | The single `openat2` sees either the directory or the link: `ELOOP`, never followed | Each component is opened by handle with `O_NOFOLLOW_ANY`: `ELOOP` | Each component's handle is checked for a reparse tag: `ELOOP` |
+| E22 | A symlink swapped in mid-walk (a runner-side process renames a directory and puts a link at its name) | Runner: `openat2` returns `ELOOP` if it encounters the replacement link in a direct request through it, including a race with the swap. Sandbox: a fresh lookup follows E16–E17. A held handle that needs uncached data returns `ESTALE` when its file id no longer matches (§6.3.7, §6.7.2). | Same sandbox rules when served. Runner: `ELOOP` if a direct request through the link encounters it (`O_NOFOLLOW_ANY`). | Runner: `ELOOP` if a direct request through the link encounters its reparse tag. Sandbox: `EACCES` by name once the replacement is known as refused, or `ESTALE` on a held directory handle that needs uncached data and fails the file-id check (§6.3.7, §6.7.2). |
 | **Reparse points and placeholders** | | | | |
-| E23 | A junction or a volume mount point (`IO_REPARSE_TAG_MOUNT_POINT`) | N/A natively (no such object); a Linux NTFS mount is refused at mount (§5.1) | N/A natively | `ELOOP` on the way, `EACCES` as the last component; never traversed |
+| E23 | A junction or a volume mount point (`IO_REPARSE_TAG_MOUNT_POINT`) | N/A natively (no such object); a Linux NTFS mount is refused at mount (§5.1) | N/A natively | Runner: `ELOOP` on a direct request through the reparse point from a hostile daemon, `EACCES` as the last component. Sandbox: `EACCES` at the refused entry whether it is the last component or not, or `ESTALE` on a held handle to a replaced directory as in E22. Never traversed. |
 | E24 | Other reparse points and placeholders: cloud files (OneDrive), WSL `LX_SYMLINK`, `AF_UNIX`, dedup; macOS dataless files (`SF_DATALESS`, iCloud "optimize storage") | N/A natively | A dataless file is `EACCES`: opening it would start a download | `EACCES` at lookup, never opened (opening a placeholder would hydrate it) |
 | **Hard links** | | | | |
 | E25 | Write, truncate (`O_TRUNC`, size `SETATTR`), mode or time `SETATTR` on a regular file with a link count above 1 (pnpm's store links, a link to a file outside the root) | `EPERM`; reading, unlink and rename are allowed | Same | Same (`FILE_STANDARD_INFO.NumberOfLinks`) |
@@ -688,8 +691,8 @@ daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, 
   own `node_modules/` again at its next mount of that sandbox, and another session, with another worktree, never sees
   it (review finding 16). The key names nothing: it is not a path and not a secret.
 - **A macOS runner** refuses before opening the worktree with "Mounts from a Mac are not supported yet."
-- **A Windows runner** refuses every mount with "Mounts from a Windows machine wait for the Windows runner's release."
-  until then (criterion 4).
+- **A Windows runner** serves the mount since the Windows runner's release. Until then it refused every mount with
+  "Mounts from a Windows machine wait for the Windows runner's release." (criterion 4).
 - **An older base image:** its `ctl` exits 2 with its usage on an unknown subcommand (`ctl.go:81-83`), which the
   apiserver answers with 409: "This sandbox runs an older base image without mounts. Stop and wake it to use a mount."
 

@@ -77,7 +77,7 @@ func daemon(t *testing.T, cfg Config) *fakeDaemon {
 }
 func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	t.Helper()
-	if err := canServe(); err != nil {
+	if err := Supported(); err != nil {
 		t.Skip(err)
 	}
 	if cfg.Root == "" {
@@ -87,7 +87,6 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 		cfg.space = func() (uint64, uint64, error) { return 100 << 30, 50 << 30, nil }
 	}
 	cfg.tune.liveness = time.Minute
-	cfg.unreleased = true
 	rand.Read(cfg.K[:])
 	rand.Read(cfg.MountID[:])
 	s, err := New(cfg)

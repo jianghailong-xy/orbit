@@ -26,9 +26,6 @@ import (
 // is checked: a reparse point of any tag is refused, the volume serial number is the root's, and
 // the handle's normalized final path is the root's joined with the requested components, which
 // catches case folding and 8.3 names (the stored name differs from the one asked for).
-//
-// A Windows runner refuses every mount until the Windows runner is released (Supported, §6.2.3);
-// the walk below is what runner-go's Windows CI proves meanwhile (project criterion 4).
 
 const (
 	maxPathUnits     = 259  // §4: MAX_PATH less the NUL, in UTF-16 units
@@ -62,15 +59,8 @@ const (
 // listingBuffer is the size of one directory read; a variable, so the buffer is never on a stack.
 var listingBuffer = 64 << 10
 
-// Supported reports whether this machine can serve a mount. A Windows runner refuses every mount
-// with this reason until the Windows runner is released (plan §6.2.3, project criterion 4).
-func Supported() error {
-	return errors.New("Mounts from a Windows machine wait for the Windows runner's release.")
-}
-
-// canServe reports whether the file server itself works here. On Windows it does, so that the
-// Windows CI can prove the escape table while Supported still refuses every mount.
-func canServe() error { return nil }
+// Supported reports whether this machine can serve a mount.
+func Supported() error { return nil }
 
 // pathLen is a full path's length in the unit of the OS's cap (§4): UTF-16 units on Windows.
 func pathLen(s string) int {
@@ -191,11 +181,28 @@ func openRoot(path string, now func() time.Time) (*root, error) {
 	}
 	r.dev = id.VolumeSerialNumber
 	r.maxPath = maxPathUnits
-	if out, err := exec.Command("git", "-C", r.final, "config", "--bool", "core.longpaths").Output(); err == nil && strings.TrimSpace(string(out)) == "true" {
+	if repoLongPaths(r.final) {
 		r.maxPath = maxLongPathUnits
 	}
 	r.execs = newExecIndex(r.final, now)
 	return r, nil
+}
+
+// repoLongPaths reports whether the repository's own configuration — the local, global and system
+// files — sets core.longpaths (§3.5 E39). The runner hands every git it runs a core.longpaths=true
+// through GIT_CONFIG_COUNT/KEY/VALUE (enableGitLongPaths), for its own checkouts; that injection is
+// taken out of this one git's environment, or the cap would always be the long one.
+func repoLongPaths(root string) bool {
+	cmd := exec.Command("git", "-C", root, "config", "--bool", "core.longpaths")
+	for _, e := range os.Environ() {
+		name, _, _ := strings.Cut(e, "=")
+		if name == "GIT_CONFIG_COUNT" || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
+			continue
+		}
+		cmd.Env = append(cmd.Env, e)
+	}
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
 func (r *root) close() { windows.CloseHandle(r.h) }

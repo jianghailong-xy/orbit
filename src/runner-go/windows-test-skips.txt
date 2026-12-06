@@ -1151,13 +1151,3 @@ TestALinkStreamBridgesTheVNCSocketBothWays | not Windows | fails on Windows: no 
 TestWikiFolderStoreKeepsAFolderHoldingWorktrees | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestWikiFolderStoreKeepsPathsAGitRefuses | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestWikiFolderStoreSaysWhyASnapshotWasNotKept | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
-
-# The Windows worktree file server is gated until WIN ships. TestMountWindowsRefusal exercises that gate.
-TestMountRelayReattach | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
-TestMountStandingRestart | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
-TestMountStandingDaemonLoss | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
-TestMountStandingReattachLimit | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
-TestMountToolLifecycle | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
-TestMountRefusalDoesNotMarkWorktree | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
-TestMountAgainAfterExplicitUnmount | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
-TestMountReattachDuringSetup | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)

@@ -17,10 +17,8 @@ func Supported() error {
 	if runtime.GOOS == "darwin" {
 		return errors.New("Mounts from a Mac are not supported yet.")
 	}
-	return errors.New("Mounts from this machine wait for its runner's release: a mount is served from a Linux machine.")
+	return errors.New("Mounts from this machine wait for its runner's release: a mount is served from a Linux or Windows machine.")
 }
-
-func canServe() error { return Supported() }
 
 func pathLen(s string) int { return len(s) }
 
