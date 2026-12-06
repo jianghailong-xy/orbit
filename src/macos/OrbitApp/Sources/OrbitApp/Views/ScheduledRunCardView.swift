@@ -187,7 +187,7 @@ struct ScheduledRunCardView: View {
                     .replacingOccurrences(of: " ", with: "\u{00A0}")
                 chip += AttributedString(when)
                 if let range = chip.range(of: when) {
-                    chip[range].swiftUI.foregroundColor = .tertiary
+                    chip[range].swiftUI.foregroundColor = .secondary
                 }
             }
             chip.swiftUI.font = .orbitMeta.monospaced()
