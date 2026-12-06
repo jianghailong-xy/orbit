@@ -691,8 +691,8 @@ daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, 
   own `node_modules/` again at its next mount of that sandbox, and another session, with another worktree, never sees
   it (review finding 16). The key names nothing: it is not a path and not a secret.
 - **A macOS runner** refuses before opening the worktree with "Mounts from a Mac are not supported yet."
-- **A Windows runner** refuses every mount with "Mounts from a Windows machine wait for the Windows runner's release."
-  until then (criterion 4).
+- **A Windows runner** serves the mount since the Windows runner's release. Until then it refused every mount with
+  "Mounts from a Windows machine wait for the Windows runner's release." (criterion 4).
 - **An older base image:** its `ctl` exits 2 with its usage on an unknown subcommand (`ctl.go:81-83`), which the
   apiserver answers with 409: "This sandbox runs an older base image without mounts. Stop and wake it to use a mount."
 

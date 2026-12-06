@@ -13,27 +13,15 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A Windows runner refuses every mount, with its reason, until the Windows runner is released
-// (plan §6.2.3, project criterion 4). The service asks Supported before it serves anything.
-func TestMountWindowsRefusesMount(t *testing.T) {
-	err := Supported()
-	if err == nil || err.Error() != "Mounts from a Windows machine wait for the Windows runner's release." {
-		t.Fatalf("a Windows runner must refuse the mount with its reason, got %v", err)
-	}
-}
-
 // §5.1 and §6.7.6 on Windows: NTFS only, and never a volume's root, a link or a junction.
 func TestMountWindowsRootChecks(t *testing.T) {
-	if _, err := New(Config{Root: `C:\`}); err == nil || err.Error() != Supported().Error() {
-		t.Fatalf("New served a mount on a Windows runner: %v", err)
-	}
-	if _, err := New(Config{Root: `C:\`, unreleased: true}); err == nil || !strings.Contains(err.Error(), "a volume's root") {
+	if _, err := New(Config{Root: `C:\`}); err == nil || !strings.Contains(err.Error(), "a volume's root") {
 		t.Fatalf("a volume's root was served: %v", err)
 	}
 	base := t.TempDir()
 	mkdir(t, base, "real")
 	junction(t, base, "j", filepath.Join(base, "real"))
-	if _, err := New(Config{Root: filepath.Join(base, "j"), unreleased: true}); err == nil || !strings.Contains(err.Error(), "a link or a junction") {
+	if _, err := New(Config{Root: filepath.Join(base, "j")}); err == nil || !strings.Contains(err.Error(), "a link or a junction") {
 		t.Fatalf("a junction was served as the root: %v", err)
 	}
 }
