@@ -1448,7 +1448,7 @@ func (ops worktreeGitOps) stagedLiveDiff(wt *Worktree, withPatch bool) ([]Change
 			return nil, nil
 		}
 	}
-	if _, err := ops.runEnv(wt.Path, env, add...); err != nil {
+	if _, err := ops.addAllBesideEmptyRepos(wt.Path, env, add); err != nil {
 		return nil, nil
 	}
 	// The live diff's patches leave this machine: a file holding an owner-request secret is not in them.
@@ -2951,7 +2951,15 @@ const staleIndexLockAge = time.Minute
 // that alone, and staging is retried once when the lock is gone.
 func stageForFinalize(dir string) error {
 	add := addAllArgs(dir)
-	_, err := git(dir, add...)
+	stage := func() error {
+		left, err := unboundedWorktreeGitOps.addAllBesideEmptyRepos(dir, nil, add)
+		if err == nil && len(left) > 0 {
+			logln(fmt.Sprintf("staging in %s left out %d nested repositories with no commit, which git cannot record; they stay in the checkout: %s",
+				dir, len(left), strings.Join(left, ", ")))
+		}
+		return err
+	}
+	err := stage()
 	if err == nil || !indexLockHeld(err) {
 		return err
 	}
@@ -2961,8 +2969,52 @@ func stageForFinalize(dir string) error {
 		return err
 	}
 	logln("broke", why, "— retrying the staging it was refusing")
-	_, retried := git(dir, add...)
-	return retried
+	return stage()
+}
+
+// gitNoCommitCheckedOut is how `git add` refuses a repository nested in the checkout that has no commit yet. git
+// cannot record one as a gitlink, and having refused it, it stages nothing else either.
+const gitNoCommitCheckedOut = "does not have a commit checked out"
+
+// addAllBesideEmptyRepos runs add (addAllArgs) in dir, over the index env names (nil: the checkout's own). When git
+// refuses a nested repository with no commit, it runs add once more with every such repository left out, so that
+// one refusal does not keep the rest of the checkout off the index. On 2026-12-06 a session's end committed nothing
+// and its live diff reported nothing, because of an empty repository a walk fixture had made. What is left out stays
+// in the checkout, untracked, so the checkout still reads as dirty. Returns the paths it left out.
+func (ops worktreeGitOps) addAllBesideEmptyRepos(dir string, env []string, add []string) ([]string, error) {
+	run := func(args ...string) (string, error) {
+		if env == nil {
+			return ops.run(dir, args...)
+		}
+		return ops.runEnv(dir, env, args...)
+	}
+	_, err := run(add...)
+	if err == nil || !strings.Contains(err.Error(), gitNoCommitCheckedOut) {
+		return nil, err
+	}
+	// Untracked entries ending in "/" are nested repositories: git lists each as one entry and never enters it.
+	out, listErr := run("ls-files", "--others", "--exclude-standard", "-z")
+	if listErr != nil {
+		return nil, err
+	}
+	var empty []string
+	for _, p := range strings.Split(out, "\x00") {
+		if !strings.HasSuffix(p, "/") {
+			continue
+		}
+		if _, headErr := ops.run(filepath.Join(dir, p), "rev-parse", "--verify", "--quiet", "HEAD"); headErr != nil {
+			empty = append(empty, strings.TrimSuffix(p, "/"))
+		}
+	}
+	if len(empty) == 0 {
+		return nil, err
+	}
+	args := append(slices.Clone(add), "--", ".")
+	for _, p := range empty {
+		args = append(args, ":(exclude,literal)"+p)
+	}
+	_, err = run(args...)
+	return empty, err
 }
 
 // lockDecision is what breakIndexLock found and did: Why in words a log line can carry, and
