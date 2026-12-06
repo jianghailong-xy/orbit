@@ -1,5 +1,48 @@
 import Foundation
 
+/// Visual tone for an Orbit system event strip (`OrbitEventLineView`).
+public enum OrbitEventTone: String, Sendable, Equatable {
+    case neutral, ok, warn, error
+}
+
+/// Semantic kind of an Orbit system event strip (`OrbitEventLineView`), picking its icon.
+public enum OrbitEventKind: String, Sendable, Equatable {
+    case orbit
+    case sandbox
+    case replyFile = "reply-file"
+}
+
+/// One structured detail row inside an expanded `OrbitEventLineView`.
+public struct OrbitEventFact: Sendable, Equatable {
+    public let label: String
+    public let value: String
+    public let mono: Bool
+
+    public init(label: String, value: String, mono: Bool = false) {
+        self.label = label
+        self.value = value
+        self.mono = mono
+    }
+}
+
+/// Structured, human-readable presentation parsed from an Orbit-written prose notice
+/// (`authoredByOrbit`). Web parity: `src/web/src/lib/orbitWrittenNotice.ts`.
+public struct OrbitWrittenNotice: Sendable, Equatable {
+    public let title: String
+    public let summary: String
+    public let tone: OrbitEventTone
+    public let kind: OrbitEventKind
+    public let facts: [OrbitEventFact]
+
+    public init(title: String, summary: String, tone: OrbitEventTone, kind: OrbitEventKind, facts: [OrbitEventFact]) {
+        self.title = title
+        self.summary = summary
+        self.tone = tone
+        self.kind = kind
+        self.facts = facts
+    }
+}
+
 /// A turn Orbit opened whose note is a block no dedicated line knows, drawn as one generic line in the
 /// agent's stream rather than as the reader's bubble (owner rule 2026-11-16: the right side of a
 /// conversation is only for words the person typed). Before this, such a turn fell through to an empty
@@ -64,5 +107,285 @@ public enum OrbitEvent {
         }
         name = name.trimmingCharacters(in: .whitespaces)
         return name.isEmpty ? unnamed : name
+    }
+
+    /// Tone for an unparsed Orbit-written line whose heading signals an attention item.
+    public static func writtenTone(_ name: String) -> OrbitEventTone {
+        let lower = name.lowercased()
+        if lower.hasPrefix("nobody has this") || lower.hasPrefix("evidence still undecided") || lower.hasPrefix("reminder ") {
+            return .warn
+        }
+        return .neutral
+    }
+
+    /// Strip registry host prefix and pinned `@sha256:...` digest so a sandbox image reads cleanly.
+    public static func shortSandboxImage(_ raw: String) -> String {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = value.range(of: #"\s*\(sha256:[^)]+\)\s*$"#, options: .regularExpression) {
+            value.removeSubrange(range)
+        }
+        if let range = value.range(of: #"@sha256:[0-9a-fA-F]+$"#, options: .regularExpression) {
+            value.removeSubrange(range)
+        }
+        value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let slash = value.firstIndex(of: "/") {
+            let host = String(value[..<slash])
+            if host.contains(".") || host.contains(":") || host == "registry" || host == "localhost" {
+                return String(value[value.index(after: slash)...])
+            }
+        }
+        return value
+    }
+
+    /// Parse any recognised Orbit-written prose notice (sandbox lifecycle, unreachable reply-file wake)
+    /// into a clean human-readable card presentation. Returns `nil` for unrecognised text.
+    public static func parseWrittenNotice(_ text: String, now: Date = Date()) -> OrbitWrittenNotice? {
+        parseSandboxNotice(text, now: now) ?? parseReplyFileWakeNotice(text)
+    }
+
+    /// Parse sandbox lifecycle notices written by `sandbox-sweep.ts` and `sandbox-queue.ts`.
+    public static func parseSandboxNotice(_ text: String, now: Date = Date()) -> OrbitWrittenNotice? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let head = firstMatch(#"^Sandbox\s+([A-Za-z0-9-]+)\s+([\s\S]+)$"#, in: trimmed) else { return nil }
+        let id = head[1]
+        let rest = head[2].trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. Running
+        if let m = firstMatch(#"^is running,\s+(.+?),\s+until\s+([^.\n]+)\.([\s\S]*)$"#, in: rest) {
+            let image = shortSandboxImage(m[1])
+            let until = formatMaybeIso(m[2], now: now)
+            let tail = m[3]
+            let checkoutIn = firstMatch(#"Its checkout is in ([^.\n]+)\."#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
+            let seedFailure = firstMatch(#"Its checkout was not copied in:\s*([^.\n]+?)(?:\s+It waited |\s*$)"#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
+            let waited = firstMatch(#"It waited (.+?) for room\."#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
+
+            var summaryParts = [image]
+            if !until.isEmpty { summaryParts.append("until \(until)") }
+            if seedFailure != nil { summaryParts.append("checkout not copied") }
+
+            var facts: [OrbitEventFact] = [OrbitEventFact(label: "Image", value: image, mono: true)]
+            if !until.isEmpty { facts.append(OrbitEventFact(label: "Runs until", value: until)) }
+            if let checkoutIn { facts.append(OrbitEventFact(label: "Checkout", value: checkoutIn, mono: true)) }
+            if let seedFailure { facts.append(OrbitEventFact(label: "Checkout", value: "Not copied: \(seedFailure)")) }
+            if let waited { facts.append(OrbitEventFact(label: "Waited", value: "\(waited) for room")) }
+            facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true))
+
+            return OrbitWrittenNotice(
+                title: "Sandbox running",
+                summary: summaryParts.joined(separator: " · "),
+                tone: seedFailure != nil ? .warn : .ok,
+                kind: .sandbox,
+                facts: facts
+            )
+        }
+
+        // 2. Queued
+        if let m = firstMatch(#"^is queued:\s*([\s\S]+)$"#, in: rest) {
+            let detail = m[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            let pos = firstMatch(#"Position\s+(\d+)\."#, in: detail)?[1]
+            let deadlineIso = firstMatch(#"still no room at\s+(\d{4}-\d{2}-\d{2}T\S+?),"#, in: detail)?[1]
+            let deadline = deadlineIso.map { formatMaybeIso($0, now: now) }
+
+            var facts: [OrbitEventFact] = []
+            if let pos { facts.append(OrbitEventFact(label: "Queue position", value: "#\(pos)")) }
+            facts.append(OrbitEventFact(label: "Status", value: "Waiting for room on Orbit Cloud"))
+            if let deadline, !deadline.isEmpty { facts.append(OrbitEventFact(label: "Timeout", value: deadline)) }
+            facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true))
+
+            return OrbitWrittenNotice(
+                title: "Sandbox queued",
+                summary: pos.map { "Position \($0) · waiting for room" } ?? "Waiting for room",
+                tone: .neutral,
+                kind: .sandbox,
+                facts: facts
+            )
+        }
+
+        // 3. TTL stopping soon
+        if let m = firstMatch(#"^stops at\s+(\S+?),\s+in\s+([^,.\n]+),\s+when its TTL runs out\."#, in: rest) {
+            let stopsAt = formatMaybeIso(m[1], now: now)
+            let duration = m[2].trimmingCharacters(in: .whitespaces)
+            return OrbitWrittenNotice(
+                title: "Sandbox stopping soon",
+                summary: "in \(duration) · files kept",
+                tone: .warn,
+                kind: .sandbox,
+                facts: [
+                    OrbitEventFact(label: "Stops at", value: "\(stopsAt) (in \(duration))"),
+                    OrbitEventFact(label: "Files", value: "Kept"),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                ]
+            )
+        }
+
+        // 4. Idle stopping soon
+        if let m = firstMatch(#"^has been idle since\s+(\S+?):[\s\S]*?It stops at\s+(\S+?),\s+in\s+([^,.\n]+),"#, in: rest) {
+            let since = formatMaybeIso(m[1], now: now)
+            let stopsAt = formatMaybeIso(m[2], now: now)
+            let duration = m[3].trimmingCharacters(in: .whitespaces)
+            return OrbitWrittenNotice(
+                title: "Sandbox idle",
+                summary: "stops in \(duration) · files kept",
+                tone: .warn,
+                kind: .sandbox,
+                facts: [
+                    OrbitEventFact(label: "Idle since", value: since),
+                    OrbitEventFact(label: "Stops at", value: "\(stopsAt) (in \(duration))"),
+                    OrbitEventFact(label: "Files", value: "Kept"),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                ]
+            )
+        }
+
+        // 5. Out of memory
+        if let m = firstMatch(#"^ran out of memory at\s+([^.\n]+?)\s+and stopped"#, in: rest) {
+            let mem = m[1].trimmingCharacters(in: .whitespaces)
+            return OrbitWrittenNotice(
+                title: "Sandbox out of memory",
+                summary: "stopped at \(mem) · files kept",
+                tone: .error,
+                kind: .sandbox,
+                facts: [
+                    OrbitEventFact(label: "Memory limit", value: mem),
+                    OrbitEventFact(label: "Files", value: "Kept — wake with more CPU"),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                ]
+            )
+        }
+
+        // 6. Failed
+        if let m = firstMatch(#"^failed:\s*([\s\S]+)$"#, in: rest) {
+            let reason = m[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            return OrbitWrittenNotice(
+                title: "Sandbox failed",
+                summary: firstSentence(reason),
+                tone: .error,
+                kind: .sandbox,
+                facts: [
+                    OrbitEventFact(label: "Reason", value: reason),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                ]
+            )
+        }
+
+        // 7. Not woken (no capacity)
+        if let m = firstMatch(#"^was not woken:\s*([\s\S]+)$"#, in: rest) {
+            let reason = m[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            return OrbitWrittenNotice(
+                title: "Sandbox not woken",
+                summary: firstSentence(reason),
+                tone: .error,
+                kind: .sandbox,
+                facts: [
+                    OrbitEventFact(label: "Reason", value: reason),
+                    OrbitEventFact(label: "Sandbox", value: id, mono: true),
+                ]
+            )
+        }
+
+        return nil
+    }
+
+    /// Parse reply-file self-fix wakes written by `runner-go/reply_attachments.go`.
+    public static func parseReplyFileWakeNotice(_ text: String) -> OrbitWrittenNotice? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let m = firstMatch(#"^\[Orbit:\s*your last reply linked a file the user cannot open:\s*([\s\S]+?)(?:\.\s+Only a file inside[\s\S]*)?\]?$"#, in: trimmed) else {
+            return nil
+        }
+        let clauses = m[1]
+            .components(separatedBy: ";")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        var missing: [String] = []
+        var outside: [String] = []
+        var other: [String] = []
+
+        for clause in clauses {
+            if let cm = firstMatch(#"^([\s\S]+?)\s+does not exist$"#, in: clause) {
+                missing.append(contentsOf: backtickedPaths(cm[1]))
+            } else if let co = firstMatch(#"^([\s\S]+?)\s+is outside the directories a reply can link from$"#, in: clause) {
+                outside.append(contentsOf: backtickedPaths(co[1]))
+            } else {
+                other.append(clause.replacingOccurrences(of: "`", with: ""))
+            }
+        }
+
+        let total = missing.count + outside.count
+        let summary: String
+        if total == 1 {
+            summary = missing.count == 1
+                ? "\(missing[0]) · file not found"
+                : "\(outside[0]) · outside allowed folders"
+        } else if total > 1 {
+            summary = "\(total) files couldn’t be attached"
+        } else {
+            let joined = other.joined(separator: "; ")
+            summary = joined.isEmpty ? "Unreachable file link" : joined
+        }
+
+        var facts: [OrbitEventFact] = []
+        if !missing.isEmpty {
+            facts.append(OrbitEventFact(label: "File not found", value: missing.joined(separator: ", "), mono: true))
+        }
+        if !outside.isEmpty {
+            facts.append(OrbitEventFact(label: "Outside allowed folders", value: outside.joined(separator: ", "), mono: true))
+        }
+        if !other.isEmpty && facts.isEmpty {
+            facts.append(OrbitEventFact(label: "Issue", value: other.joined(separator: "; ")))
+        }
+        facts.append(OrbitEventFact(label: "Next step", value: "Orbit asked the agent to copy and re-link"))
+
+        return OrbitWrittenNotice(
+            title: "Reply link couldn’t be attached",
+            summary: summary,
+            tone: .warn,
+            kind: .replyFile,
+            facts: facts
+        )
+    }
+
+    // MARK: - Helpers
+
+    private static func formatMaybeIso(_ raw: String, now: Date) -> String {
+        let trimmed = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;")))
+        if trimmed.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"#, options: .regularExpression) != nil {
+            let formatted = EvidenceDecisions.receiptTime(trimmed, now: now)
+            if !formatted.isEmpty { return formatted }
+        }
+        return trimmed
+    }
+
+    private static func firstSentence(_ text: String) -> String {
+        let collapsed = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let m = firstMatch(#"^(.+?[.!?])(?:\s|$)"#, in: collapsed) {
+            return m[1].hasSuffix(".") ? String(m[1].dropLast()).trimmingCharacters(in: .whitespaces) : m[1]
+        }
+        return collapsed.hasSuffix(".") ? String(collapsed.dropLast()).trimmingCharacters(in: .whitespaces) : collapsed
+    }
+
+    private static func backtickedPaths(_ segment: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: #"`([^`]+)`"#) else { return [segment.trimmingCharacters(in: .whitespaces)] }
+        let ns = segment as NSString
+        let matches = regex.matches(in: segment, range: NSRange(location: 0, length: ns.length))
+        let paths = matches.compactMap { m -> String? in
+            guard m.numberOfRanges > 1 else { return nil }
+            let s = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            return s.isEmpty ? nil : s
+        }
+        if !paths.isEmpty { return paths }
+        let fallback = segment.trimmingCharacters(in: .whitespaces)
+        return fallback.isEmpty ? [] : [fallback]
+    }
+
+    private static func firstMatch(_ pattern: String, in text: String) -> [String]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = text as NSString
+        guard let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        return (0..<m.numberOfRanges).map { idx in
+            let r = m.range(at: idx)
+            return r.location == NSNotFound ? "" : ns.substring(with: r)
+        }
     }
 }

@@ -34,4 +34,35 @@ class OrbitEventWrittenTest {
             OrbitEvent.writtenName("[Orbit: your last reply linked a file the user cannot open.]"))
         assertEquals(sandbox, OrbitEvent.writtenName(sandbox))
     }
+
+    @Test
+    fun writtenNoticeParsesSandboxLifecycleAndReplyFileWakes() {
+        assertEquals("orbit-sandbox", OrbitEvent.shortSandboxImage("10.66.0.3:30500/orbit-sandbox@sha256:afc5 (sha256:afc5)"))
+        assertEquals("postgres:17", OrbitEvent.shortSandboxImage("postgres:17 (sha256:deadbeef)"))
+
+        val running = OrbitEvent.parseWrittenNotice(sandbox)!!
+        assertEquals("Sandbox running", running.title)
+        assertEquals(OrbitEventTone.OK, running.tone)
+        assertEquals(OrbitEventKind.SANDBOX, running.kind)
+        assertTrue(running.summary.startsWith("orbit-sandbox · until "))
+
+        val queued = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 is queued: Orbit Cloud has no room for it right now. Position 1.")!!
+        assertEquals("Sandbox queued", queued.title)
+        assertEquals("Position 1 · waiting for room", queued.summary)
+        assertEquals(OrbitEventTone.NEUTRAL, queued.tone)
+
+        val oom = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 ran out of memory at 4 GiB and stopped; its files are kept.")!!
+        assertEquals("Sandbox out of memory", oom.title)
+        assertEquals("stopped at 4 GiB · files kept", oom.summary)
+        assertEquals(OrbitEventTone.ERROR, oom.tone)
+
+        val reply = OrbitEvent.parseWrittenNotice("[Orbit: your last reply linked a file the user cannot open: `../DESIGN.md` does not exist. Only a file inside `/work` is attached.]")!!
+        assertEquals("Reply link couldn’t be attached", reply.title)
+        assertEquals("../DESIGN.md · file not found", reply.summary)
+        assertEquals(OrbitEventTone.WARN, reply.tone)
+        assertEquals(OrbitEventKind.REPLY_FILE, reply.kind)
+
+        assertEquals(OrbitEventTone.WARN, OrbitEvent.writtenTone("Nobody has this: Fix the claim"))
+        assertEquals(OrbitEventTone.NEUTRAL, OrbitEvent.writtenTone("handoff note"))
+    }
 }

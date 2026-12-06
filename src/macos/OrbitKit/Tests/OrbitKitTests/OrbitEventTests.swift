@@ -168,6 +168,46 @@ final class OrbitEventTests: XCTestCase {
                        "your last reply linked a file the user cannot open.")
     }
 
+    func testWrittenNoticeParsesSandboxLifecycleAndReplyFileWakes() {
+        XCTAssertEqual(OrbitEvent.shortSandboxImage("10.66.0.3:30500/orbit-sandbox@sha256:afc5 (sha256:afc5)"), "orbit-sandbox")
+        XCTAssertEqual(OrbitEvent.shortSandboxImage("postgres:17 (sha256:deadbeef)"), "postgres:17")
+
+        let running = OrbitEvent.parseWrittenNotice(Self.sandbox)
+        XCTAssertEqual(running?.title, "Sandbox running")
+        XCTAssertEqual(running?.tone, .ok)
+        XCTAssertEqual(running?.kind, .sandbox)
+        XCTAssertTrue(running?.summary.hasPrefix("orbit-sandbox · until ") == true)
+
+        let queued = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 is queued: Orbit Cloud has no room for it right now. Position 2. It starts when room frees.")
+        XCTAssertEqual(queued?.title, "Sandbox queued")
+        XCTAssertEqual(queued?.summary, "Position 2 · waiting for room")
+        XCTAssertEqual(queued?.tone, .neutral)
+
+        let ttl = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 stops at 2026-12-05T17:00:00.000Z, in 10 min, when its TTL runs out. Its files are kept.")
+        XCTAssertEqual(ttl?.title, "Sandbox stopping soon")
+        XCTAssertEqual(ttl?.summary, "in 10 min · files kept")
+        XCTAssertEqual(ttl?.tone, .warn)
+
+        let oom = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 ran out of memory at 4 GiB and stopped; its files are kept.")
+        XCTAssertEqual(oom?.title, "Sandbox out of memory")
+        XCTAssertEqual(oom?.summary, "stopped at 4 GiB · files kept")
+        XCTAssertEqual(oom?.tone, .error)
+
+        let failed = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 failed: image pull timed out.")
+        XCTAssertEqual(failed?.title, "Sandbox failed")
+        XCTAssertEqual(failed?.summary, "image pull timed out")
+        XCTAssertEqual(failed?.tone, .error)
+
+        let replyMissing = OrbitEvent.parseWrittenNotice("[Orbit: your last reply linked a file the user cannot open: `../DESIGN.md` does not exist. Only a file inside `/work` is attached.]")
+        XCTAssertEqual(replyMissing?.title, "Reply link couldn’t be attached")
+        XCTAssertEqual(replyMissing?.summary, "../DESIGN.md · file not found")
+        XCTAssertEqual(replyMissing?.tone, .warn)
+        XCTAssertEqual(replyMissing?.kind, .replyFile)
+
+        XCTAssertEqual(OrbitEvent.writtenTone("Nobody has this: Fix the claim"), .warn)
+        XCTAssertEqual(OrbitEvent.writtenTone("handoff note"), .neutral)
+    }
+
     func testTheRowAsksTheWrittenLineAfterTheGenericOneAndBeforeTheBubble() throws {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         var code: String?

@@ -319,8 +319,16 @@ struct UserTurnRow: View {
         } else if queued == nil, OrbitEvent.drawsWritten(b) {
             // Orbit wrote it in words of its own (a sandbox's state, a reply's unreachable files, a
             // platform notice) and no line above knew it: still nobody's message (owner 2026-12-05), so
-            // the same generic line, opening to its words (web parity: `orbitWrittenTurn`).
-            OrbitEventLineView(note: told(b), name: OrbitEvent.writtenName(b.text), ts: b.ts,
+            // the same system strip, parsing known notices into clean summaries (web parity: `orbitWrittenTurn`).
+            let parsed = OrbitEvent.parseWrittenNotice(b.text)
+            let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text) : nil
+            OrbitEventLineView(note: told(b),
+                               title: parsed?.title,
+                               name: parsed?.summary ?? fallbackName,
+                               tone: parsed?.tone ?? OrbitEvent.writtenTone(fallbackName ?? ""),
+                               kind: parsed?.kind ?? .orbit,
+                               facts: parsed?.facts ?? [],
+                               ts: b.ts,
                                undelivered: undelivered,
                                steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
                                                                          undelivered: b.undelivered))

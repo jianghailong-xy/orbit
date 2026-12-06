@@ -1,6 +1,7 @@
 package io.orbitd.android.cards
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -212,18 +213,25 @@ internal fun CoordinatorDeliveryLineView(card: InteractionCard, event: RunEvent?
     var shown by rememberSaveable(card.key) { mutableStateOf(false) }
     val state = event?.turnId?.let { LocalSteerDeliveries.current[it] } ?: event?.fields?.text("delivery")
     val undelivered = state in setOf("failed", "unconfirmed")
-    val tone = MaterialTheme.colorScheme.onSurfaceVariant
-    val sentence = CoordinatorDeliveryLine.sentence(delivery)
-    val sent = CoordinatorDeliveryLine.sent(delivery)
+    val orbit = LocalOrbitColors.current
+    val attention = delivery.kind == "NOBODY_HAS_THIS" || delivery.kind == "EVIDENCE_UNDECIDED"
+    val tone = if (attention) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     // A phone's width, as the web's `@media (max-width: 600px)` reads it: the window's, not the row's.
     val phone = LocalConfiguration.current.screenWidthDp < 600
+    val pillShape = if (phone) RoundedCornerShape(12.dp) else RoundedCornerShape(50)
+    val pillBg = if (attention) orbit.needsYou.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surfaceVariant
+    val pillBorder = if (attention) orbit.needsYou.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    val sentence = CoordinatorDeliveryLine.sentence(delivery)
+    val sent = CoordinatorDeliveryLine.sent(delivery)
     Column(Modifier.fillMaxWidth().testTag(card.key), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row((if (phone) Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)) else Modifier.clip(RoundedCornerShape(50)))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+        Row((if (phone) Modifier.fillMaxWidth() else Modifier).clip(pillShape)
+            .background(pillBg)
+            .border(1.dp, pillBorder, pillShape)
             .clickable(onClickLabel = CoordinatorDeliveryLine.told(delivery)) { shown = true }.padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("→", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium, color = tone)
+            Text(if (attention) "⚠" else "→", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelMedium,
+                color = if (attention) orbit.needsYou else tone)
             if (phone) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(sentence, Modifier.testTag("${card.key}:sentence"), style = MaterialTheme.typography.labelMedium, color = tone,
