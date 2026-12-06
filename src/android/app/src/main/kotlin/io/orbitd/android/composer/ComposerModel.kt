@@ -442,10 +442,40 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     /** The failed message again, through the retry door: the server re-sends it under a key of its own, so a second press is the
      * turn already queued. */
     fun retryFailed() = control("retry-message", body = retryIdentity())
-    /** The composer's Stop (A07-20; iOS f4e1b0efa `ConsoleModel.interrupt`): the turn, and the background work the session left running
-     * with it — the runner's jobs, a dev server or watcher among them, and the engine's own shells, Monitors and background workflows.
-     * The session is not ended: its next turn runs in it. The one interrupt that asks for this; a bare one kills nothing. */
-    fun stop() = control("interrupt", body = buildJsonObject { put("stopBackgroundWork", true) })
+    /** The composer's Stop (A07-20; iOS f4e1b0efa `ConsoleModel.interrupt`; web `lib/stopAnswer.ts`): the turn, and the background work
+     * the session left running with it — the runner's jobs, a dev server or watcher among them, and the engine's own shells, Monitors
+     * and background workflows. The session is not ended: its next turn runs in it. The one interrupt that asks for this; a bare one
+     * kills nothing. A Stop that meets the moment the next turn is still starting is refused `SESSION_NEXT_TURN_STARTING` (409,
+     * `retryPolicy: SAFE`); retry automatically after `retryAfterSeconds` until the stop lands or the ceiling passes, rather than
+     * surfacing "the next turn is already starting" above the composer. */
+    fun stop() {
+        if (state.value.busy || state.value.waiting) return
+        mutable.update { it.copy(busy = true, error = null) }
+        launch {
+            try {
+                api.detail()
+                val body = buildJsonObject { put("stopBackgroundWork", true) }
+                withTimeout(STOP_RETRY_CEILING_MS) {
+                    while (true) {
+                        try {
+                            api.mutation("interrupt", body, HttpMethod.POST)
+                            break
+                        } catch (e: ApiError) {
+                            if (e.code != NEXT_TURN_STARTING_CODE) throw e
+                            val retryAfterSec = ((e.body as? JsonObject)?.get("retryAfterSeconds") as? JsonPrimitive)?.longOrNull
+                                ?.coerceAtLeast(1L) ?: DEFAULT_STOP_RETRY_SECONDS
+                            delay(retryAfterSec * 1_000L)
+                        }
+                    }
+                }
+                mutable.update { it.copy(notice = "Stop requested.") }
+                refresh()
+            } catch (_: TimeoutCancellationException) {
+                mutable.update { it.copy(error = "Couldn't stop the session. Try again.") }
+                refresh()
+            } finally { mutable.update { it.copy(busy = false) } }
+        }
+    }
     /** Settings › Translation's doors on one message (`turns/:id/translation/retry`, `…/send-as-written`, `events/:seq/translation/retry`):
      * a press of their own, which neither waits for the box nor holds it — a message can be sent while another one's translation is
      * retried — and goes once while it is out. What came of it arrives on the session's stream; a refusal is the box's error. */
@@ -709,5 +739,12 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             mutable.update { it.copy(draft = it.draft.copy(resumeConfig = JsonObject(it.draft.resumeConfig - "account" - "model" - "effort" + values))) }
             persist()
         }
+    }
+
+    private companion object {
+        const val NEXT_TURN_STARTING_CODE = "SESSION_NEXT_TURN_STARTING"
+        const val DEFAULT_STOP_RETRY_SECONDS = 2L
+        /** Matches web `STOP_ANSWER_CEILING_MS` (`lib/stopAnswer.ts`). */
+        const val STOP_RETRY_CEILING_MS = 35_000L
     }
 }

@@ -714,6 +714,20 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // line) asks for the tail again; nothing else re-anchors the bottom of a list that shrank.
     val viewport = remember(model) { TranscriptViewport() }
     var repin by remember(model) { mutableIntStateOf(0) }
+    val showWorkingIndicator = WorkingIndicatorLogic.shouldShow(
+        atTail = state.window.newerAfter == null,
+        denied = state.denied,
+        regionHeld = ClaudeRegion.held(sessionDetail ?: JsonObject(emptyMap())),
+        queuedHeld = runnerUpdatingGate != null || cloneHeld != null || diskHeld,
+        pendingApprovals = !state.session?.snapshot?.approvals.isNullOrEmpty(),
+        hasPendingSend = pendingShown != null,
+        hasHeldTranslation = queued.any { it.translation?.held == true },
+        sessionRunning = (sessionDetail)?.let(::resolvedRunState) == "RUNNING",
+        hasSentBubble = sentShown != null,
+        hasAcceptedHead = accepted.isNotEmpty(),
+        hasStreamingDraft = !transcript?.thinkingDrafts.isNullOrEmpty() || !transcript?.textDrafts.isNullOrEmpty(),
+        lastRowRunningTool = WorkingIndicatorLogic.isRunningToolRow(shownRows.lastOrNull()),
+    )
     LaunchedEffect(composerState.sending) {
         if (composerState.sending && placed) {
             follow = true
@@ -721,7 +735,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
     }
     LaunchedEffect(state.window.events, transcript?.textDrafts, transcript?.thinkingDrafts, transcript?.toolOutputs, follow, placed, repin,
-        state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId) {
+        state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId, showWorkingIndicator) {
         if (placed && follow && !dragging && state.window.newerAfter == null && !state.loading) {
             withFrameNanos { }
             // A reader who stopped following during that frame stays where they went: a card brought into view, a touch.
@@ -1159,6 +1173,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             CompositionLocalProvider(LocalCardViewport provides viewport) { SessionCards(cards, openLink, discuss = discussCard) }
                         }
                     }
+                    if (showWorkingIndicator) item(key = "working") { WorkingIndicator() }
                     // A08-4: what is still waiting in the queue, as the turns it will be — after the decisions, before the tail.
                     if (live != null) items(queued, key = { it.key }) { turn ->
                         val held: (@Composable () -> Unit)? = runnerUpdatingGate?.takeIf { turn.heldByUpdate }?.let { gate ->
@@ -1320,8 +1335,12 @@ internal fun LiveMessage(label: String, parent: String, text: String, open: (Str
     Column { Text(if (parent.isEmpty()) "$label · Live" else "Subagent · $label · Live", style = MaterialTheme.typography.labelMedium)
         if (translating) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { StreamingText(text, open) }
+            TypingDots(Modifier.padding(top = 4.dp))
             ReplyTranslationFoot(null, pending = true, flipped = false, onFlip = {}, retry = null)
-        } else StreamingText(text, open)
+        } else {
+            StreamingText(text, open)
+            TypingDots(Modifier.padding(top = 4.dp))
+        }
     }
 }
 

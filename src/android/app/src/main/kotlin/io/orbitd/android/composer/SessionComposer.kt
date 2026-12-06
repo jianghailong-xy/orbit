@@ -313,7 +313,15 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("session-composer")) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = model::clearError) { Text("Dismiss error") } }
+                state.error?.let {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                            maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = model::clearError, modifier = Modifier.size(32.dp).semantics { contentDescription = "Dismiss error" }) {
+                            Text("✕", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (!state.loaded && !state.busy) TextButton(onClick = model::restore) { Text("Retry draft restore") }
                 state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (state.acknowledgementPending) {
