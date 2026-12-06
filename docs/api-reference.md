@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 613 |
+| `user` | 614 |
 | `admin` | 45 |
 | `runner` | 275 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **979** |
+| **Total** | **980** |
 
 ## Public routes
 
@@ -497,6 +497,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes/:id/stop` | path `id` | `OwnerSandboxController.stop` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
+| `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
 | `GET` | `/api/sandboxes/usage` | — | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |

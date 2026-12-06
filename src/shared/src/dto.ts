@@ -5658,6 +5658,16 @@ export interface AccountSandboxView extends SandboxView {
   runsForSessionTitle: string | null;
   purgeReason: SandboxPurgeReason | null;
   purgedAt: string | null;
+  /** Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`). */
+  coreHours?: number;
+}
+
+/** One page of an account's sandboxes (`GET /sandboxes/account/page`, docs/sandbox-design.md §9). */
+export interface AccountSandboxPage {
+  items: AccountSandboxView[];
+  nextCursor: string | null;
+  /** Total sandboxes the account has had on this deployment (all states). */
+  total: number;
 }
 
 /** What a line of a sandbox's history says happened (§9). */

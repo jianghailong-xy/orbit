@@ -1515,6 +1515,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sandbox-history-more {
+  justify-content: space-between;
+}
+.sandbox-history-more-count {
+  font-size: 12.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
 
 /* The charts: one series in the accent; what is still adding (today, this month) is the accent mixed into the card.
    Columns at most 14 px (24 for months), rounded at the top and square at the baseline; hairline solid grid; every

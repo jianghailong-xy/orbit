@@ -4,10 +4,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AccountSandboxView, SandboxUsageView } from '@orbit/shared';
+import type { AccountSandboxPage, AccountSandboxView, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
 import queuePayloads from '../../test/sandboxQueuePayloads.json';
-import { chartNumber, coreHoursLine, dayLabel, imageLine, monthLabel } from '../../lib/sandboxRows';
+import { chartNumber, coreHoursLine, dayLabel, groupRank, imageLine, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
 
 /**
@@ -21,12 +21,12 @@ import type { Me } from '../../lib/queries';
 vi.mock('../../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api')>()),
   api: vi.fn(),
-  listAccountSandboxes: vi.fn(),
+  listAccountSandboxesPage: vi.fn(),
   sandboxUsage: vi.fn(),
   stopSandbox: vi.fn(),
 }));
 vi.mock('../../lib/toast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
-const { api, listAccountSandboxes, sandboxUsage, stopSandbox } = await import('../../api');
+const { api, listAccountSandboxesPage, sandboxUsage, stopSandbox } = await import('../../api');
 const { SandboxesSettingsPage } = await import('./SandboxesPage');
 
 const captured = payloads as unknown as {
@@ -86,9 +86,36 @@ const openAllSandboxes = () => click(fold('All sandboxes'));
 const offered = (row: Element) => [...row.querySelectorAll('button')].filter((b) => !b.hasAttribute('aria-hidden')).map((b) => b.getAttribute('aria-label') ?? text(b));
 const theSwitch = () => container.querySelector<HTMLElement>('[role="switch"]')!;
 
+/** Serves `GET /sandboxes/account/page` over a captured sandbox array the way the apiserver does. */
+const mockAccountPages = (
+  rows: AccountSandboxView[],
+  opts?: { pageSize?: number; usage?: SandboxUsageView },
+) => {
+  const ordered = rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index)
+    .map(({ row }) => row);
+  const usageRef = opts?.usage ?? captured.usage;
+  const monthIds = new Map(usageRef.months.map((m) => [m.month, new Set(m.sandboxes.map((s) => s.sandboxId))]));
+  vi.mocked(listAccountSandboxesPage).mockReset().mockImplementation(async (params): Promise<AccountSandboxPage> => {
+    if (params?.month) {
+      const ids = monthIds.get(params.month) ?? new Set<string>();
+      return { items: ordered.filter((row) => ids.has(row.id)), nextCursor: null, total: ordered.length };
+    }
+    if (params?.scope === 'active') {
+      return { items: ordered.filter((row) => groupRank(row) === 0), nextCursor: null, total: ordered.length };
+    }
+    const size = opts?.pageSize ?? params?.limit ?? 50;
+    const offset = params?.cursor ? Number(params.cursor) : 0;
+    const items = ordered.slice(offset, offset + size);
+    const nextCursor = offset + size < ordered.length ? String(offset + size) : null;
+    return { items, nextCursor, total: ordered.length };
+  });
+};
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  // The ⋯ menu measures its trigger; jsdom has no ResizeObserver.
+  // The popconfirm measures its anchor; jsdom has no ResizeObserver.
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.useFakeTimers({ toFake: ['Date'] });
   // The capture's own clock: times left and "this month" are read against it, not today's.
@@ -107,7 +134,7 @@ beforeEach(() => {
     }
     throw new Error(`unexpected request ${path}`);
   }) as typeof api);
-  vi.mocked(listAccountSandboxes).mockReset().mockResolvedValue(captured.sandboxes);
+  mockAccountPages(captured.sandboxes);
   vi.mocked(sandboxUsage).mockReset().mockResolvedValue(captured.usage);
   vi.mocked(stopSandbox).mockReset().mockResolvedValue(captured.sandboxesStopping[0]);
 });
@@ -162,12 +189,12 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(text(popup())).toContain('Its disk is kept for 30 days');
     await click(button(popup()!, 'Stop'));
     expect(stopSandbox).toHaveBeenCalledWith(live.id);
-    expect(vi.mocked(listAccountSandboxes).mock.calls.length).toBeGreaterThan(1);
+    expect(vi.mocked(listAccountSandboxesPage).mock.calls.length).toBeGreaterThan(1);
   });
 
   it('leaves out a stopped sandbox with a share, and lists one still starting with none, after the running ones', async () => {
     const starting = { ...kept, state: 'STARTING' as const };
-    vi.mocked(listAccountSandboxes).mockResolvedValue(captured.sandboxes.map((row) => (row.id === kept.id ? starting : row)));
+    mockAccountPages(captured.sandboxes.map((row) => (row.id === kept.id ? starting : row)));
     vi.mocked(sandboxUsage).mockResolvedValue({
       ...captured.usage,
       months: [{ ...dec, sandboxes: [...dec.sandboxes, { sandboxId: failed.id, coreHours: 5 }] }, ...captured.usage.months.slice(1)],
@@ -182,7 +209,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
   });
 
   it('says so when nothing is running or starting', async () => {
-    vi.mocked(listAccountSandboxes).mockResolvedValue([kept, failed, purged]);
+    mockAccountPages([kept, failed, purged]);
     await mount();
     expect(container.querySelector('.sandbox-bill-row')).toBeNull();
     expect(text(container.querySelector('.settings-empty'))).toBe('No sandbox is running or starting.');
@@ -271,7 +298,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
   });
 
   it('shows the month at zero, nothing running and no sandbox, for an account that has used none', async () => {
-    vi.mocked(listAccountSandboxes).mockResolvedValue([]);
+    mockAccountPages([], { usage: captured.emptyUsage });
     vi.mocked(sandboxUsage).mockResolvedValue(captured.emptyUsage);
     await mount();
     expect(text(container.querySelector('.sandbox-hero-figure'))).toBe('0core-hours');
@@ -336,6 +363,50 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       expect(rowOf(sandbox).querySelector('.sandbox-history')).toBeNull();
     }
   });
+
+  it('loads History lazily on open and paginates with Show more until the last page', async () => {
+    mockAccountPages(captured.sandboxes, { pageSize: 2 });
+    await mount();
+    // Before expanding All sandboxes, only the active-scope poll has run.
+    expect(vi.mocked(listAccountSandboxesPage).mock.calls).toEqual([[{ scope: 'active' }]]);
+    expect(text(fold('All sandboxes'))).toBe('All sandboxes5');
+
+    await openAllSandboxes();
+    expect(vi.mocked(listAccountSandboxesPage)).toHaveBeenCalledWith({ cursor: null, limit: 50 });
+    expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
+      other.purpose,
+      live.purpose,
+    ]);
+    expect(text(container.querySelector('.sandbox-history-more-count'))).toBe('Showing 2 of 5');
+
+    await click(button(container, 'Show more'));
+    expect(vi.mocked(listAccountSandboxesPage)).toHaveBeenCalledWith({ cursor: '2', limit: 50 });
+    expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
+      other.purpose,
+      live.purpose,
+      kept.purpose,
+      failed.purpose,
+    ]);
+    expect(text(container.querySelector('.sandbox-history-more-count'))).toBe('Showing 4 of 5');
+
+    await click(button(container, 'Show more'));
+    expect(vi.mocked(listAccountSandboxesPage)).toHaveBeenCalledWith({ cursor: '4', limit: 50 });
+    expect([...container.querySelectorAll('.sandbox-trouble-row .sandbox-account-name')].map(text)).toEqual([
+      other.purpose,
+      live.purpose,
+      kept.purpose,
+      failed.purpose,
+      purged.purpose,
+    ]);
+    expect(container.querySelector('.sandbox-history-more')).toBeNull();
+  });
+
+  it('prefers per-row coreHours returned on the page when present', async () => {
+    mockAccountPages(captured.sandboxes.map((row) => (row.id === kept.id ? { ...row, coreHours: 9.75 } : row)));
+    await mount();
+    await openAllSandboxes();
+    expect(text(rowOf(kept).querySelector('.sandbox-bill-hours'))).toBe('9.75 core-hours');
+  });
 });
 
 describe('Settings → Sandboxes: the account\'s switch', () => {
@@ -372,7 +443,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
   it('turns off on Turn off: the setting is saved, and the list reads the stops with their reason', async () => {
     await mount();
     await click(theSwitch());
-    vi.mocked(listAccountSandboxes).mockResolvedValue(captured.sandboxesOff);
+    mockAccountPages(captured.sandboxesOff, { usage: captured.usageOff });
     vi.mocked(sandboxUsage).mockResolvedValue(captured.usageOff);
     await click(button(popup()!, 'Turn off'));
     expect(patches).toEqual([{ sandboxesEnabled: false }]);
@@ -391,7 +462,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
   });
 
   it('shows a sandbox on its way down as Stopping until the list reads it stopped', async () => {
-    vi.mocked(listAccountSandboxes).mockResolvedValue(captured.sandboxesStopping);
+    mockAccountPages(captured.sandboxesStopping);
     await mount();
     expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toBe('Stopping · for Fix the flaky migration test');
     expect(button(billOf(live), 'Stop')).toBeUndefined();
@@ -400,7 +471,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
 
   it('turns on without asking, and says nothing will stop when none runs', async () => {
     me = captured.turnedOff;
-    vi.mocked(listAccountSandboxes).mockResolvedValue(captured.sandboxesOff);
+    mockAccountPages(captured.sandboxesOff, { usage: captured.usageOff });
     await mount();
     expect(theSwitch().getAttribute('aria-checked')).toBe('false');
     await click(theSwitch());
@@ -436,7 +507,7 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
   const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const serve = (rows: AccountSandboxView[], usage: SandboxUsageView) => {
     vi.setSystemTime(new Date(usage.asOf));
-    vi.mocked(listAccountSandboxes).mockResolvedValue(rows);
+    mockAccountPages(rows, { usage });
     vi.mocked(sandboxUsage).mockResolvedValue(usage);
   };
 
@@ -509,7 +580,7 @@ describe('Settings → Sandboxes: requested resources strip', () => {
   it('marks Disk amber at >= 90% and omits the strip on starting rows (showing size inline)', async () => {
     const fullDisk = { ...live, diskUsedBytes: String(Math.round(18.4 * GIB)) };
     const starting = { ...kept, state: 'STARTING' as const, cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20 };
-    vi.mocked(listAccountSandboxes).mockResolvedValue([fullDisk, starting]);
+    mockAccountPages([fullDisk, starting]);
     await mount();
 
     const disk = billOf(fullDisk).querySelector('[data-resource="disk"]')!;

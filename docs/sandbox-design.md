@@ -1019,11 +1019,13 @@ secret.
     the lighter step, each printing its total; then one row per earlier month with any usage, its total; opened (by
     the row or its column), its sandboxes and their shares.
   - **History** (S32), folded behind "All sandboxes" with their count: every sandbox the account has had on this deployment, a purged one included
-    (`GET /sandboxes/account`), ordered running (and on their way), stopped, failed, deleted, newest first within
-    each. Each row has its purpose, its state with its reason (a failed one its failure, without the state or code it
-    starts with; a deleted one the date and reason its storage went), the time left or the purge date, its disk and
-    its image in the short form; and its total core-hours over all its runs (from `GET /sandboxes/usage`'s `sandboxes`,
-    0 for one that never ran), with no per-row History toggle or `⋯` menu.
+    (`GET /sandboxes/account/page`, cursor-paginated 50 at a time on demand when opened, while the page's live poll reads
+    only `?scope=active` plus the total count; `GET /sandboxes/account` remains for full reads), ordered running (and on
+    their way), stopped, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
+    (a failed one its failure, without the state or code it starts with; a deleted one the date and reason its storage
+    went), the time left or the purge date, its disk and its image in the short form; and its total core-hours over all
+    its runs (from the page's per-row `coreHours` / `GET /sandboxes/usage`'s `sandboxes`, 0 for one that never ran), with
+    no per-row History toggle or `⋯` menu.
     The server still exposes `GET /sandboxes/:id/history` (oldest first), though the list rows do not open it.
   - Another account's sandbox is `404 sandbox not found` on the history route, as on every sandbox route; the list
     and the usage read only the caller's own.

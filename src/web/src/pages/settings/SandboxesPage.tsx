@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { RightOutlined } from '@ant-design/icons';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AccountSandboxView } from '@orbit/shared';
-import { listAccountSandboxes, sandboxUsage, stopSandbox } from '../../api';
+import { listAccountSandboxesPage, sandboxUsage, stopSandbox } from '../../api';
 import { AppLink } from '../../components/AppLink';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { Button } from '../../components/ui/Button';
@@ -45,6 +45,8 @@ const METERED = new Set(['RUNNING', 'SEEDING']);
 const STARTING_STATES = new Set(['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'WAKING']);
 /** The page's own name for the account's switch; search and the other clients' cards call it Sandboxes (PERSONAL_SETTINGS). */
 const ENABLE_TITLE = 'Enable sandboxes';
+/** Number of sandboxes fetched per page under History → All sandboxes. */
+const HISTORY_PAGE_SIZE = 50;
 
 /** A session by its title, opening it; "Untitled conversation" for one with none. */
 function SessionLink({ id, title }: { id: string; title: string }) {
@@ -70,15 +72,51 @@ export function SandboxesSettingsPage() {
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const enabled = prefs.sandboxesEnabled ?? true;
 
-  const list = useQuery({
-    queryKey: [QUERY_KEY, 'account'],
-    queryFn: listAccountSandboxes,
+  const activeList = useQuery({
+    queryKey: [QUERY_KEY, 'account', 'active'],
+    queryFn: () => listAccountSandboxesPage({ scope: 'active' }),
     // A stop or a wake takes seconds: read again soon while any sandbox is between states.
-    refetchInterval: (q) => (q.state.data?.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
+    refetchInterval: (q) => (q.state.data?.items.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
   });
   const usage = useQuery({ queryKey: [QUERY_KEY, 'usage'], queryFn: sandboxUsage, refetchInterval: 60_000 });
-  const rows = list.data ?? [];
-  const running = rows.filter((row) => METERED.has(row.state));
+  const historyPages = useInfiniteQuery({
+    queryKey: [QUERY_KEY, 'account', 'history'],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) => listAccountSandboxesPage({ cursor: pageParam, limit: HISTORY_PAGE_SIZE }),
+    getNextPageParam: (page) => page.nextCursor,
+    enabled: troubleOpen,
+  });
+
+  const activeRows = activeList.data?.items ?? [];
+  const historyRows = (() => {
+    const seen = new Set<string>();
+    const out: AccountSandboxView[] = [];
+    for (const page of historyPages.data?.pages ?? []) {
+      for (const row of page.items) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        out.push(row);
+      }
+    }
+    return out;
+  })();
+  const totalCount = historyPages.data?.pages[0]?.total ?? activeList.data?.total ?? 0;
+  const knownById = new Map<string, AccountSandboxView>();
+  for (const row of activeRows) knownById.set(row.id, row);
+  for (const row of historyRows) knownById.set(row.id, row);
+
+  const [current, ...earlier] = usage.data?.months ?? [];
+  const openedMonth = openMonth ? earlier.find((m) => m.month === openMonth) : undefined;
+  const needMonthNames = Boolean(openMonth && openedMonth?.sandboxes.some((share) => !knownById.has(share.sandboxId)));
+  const monthList = useQuery({
+    queryKey: [QUERY_KEY, 'account', 'month', openMonth],
+    queryFn: () => listAccountSandboxesPage({ month: openMonth! }),
+    enabled: needMonthNames,
+  });
+  const byId = new Map(knownById);
+  for (const row of monthList.data?.items ?? []) byId.set(row.id, row);
+
+  const running = activeRows.filter((row) => METERED.has(row.state));
   const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
   const stop = useMutation({
     mutationFn: (id: string) => stopSandbox(id),
@@ -86,22 +124,19 @@ export function SandboxesSettingsPage() {
     onError: (error: Error) => toast.error(error.message),
   });
 
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const question = turnOffQuestion(stoppedByTurningOff(rows).length);
-  const [current, ...earlier] = usage.data?.months ?? [];
+  const question = turnOffQuestion(stoppedByTurningOff(activeRows).length);
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
-  const queued = rows.filter((row) => row.state === 'QUEUED').length;
+  const queued = activeRows.filter((row) => row.state === 'QUEUED').length;
   // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
   // Each with its share of this month; the running ones first, then the largest share. A queued one is here only with a
   // share this month already, which a queued wake has (§16.8); every queued one is under All sandboxes.
   const shareOf = new Map((current?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
   const totalOf = new Map((usage.data?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
-  const active = rows
+  const active = activeRows
     .filter((row) => groupRank(row) === 0 && (row.state !== 'QUEUED' || shareOf.has(row.id)))
     .map((row) => ({ row, coreHours: shareOf.get(row.id) ?? 0 }))
     .sort((a, b) => Number(METERED.has(b.row.state)) - Number(METERED.has(a.row.state)) || b.coreHours - a.coreHours);
   const largest = Math.max(0, ...active.map((share) => share.coreHours));
-  const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index).map(({ row }) => row);
 
   return (
     <div className="settings-page sandboxes-page">
@@ -155,7 +190,7 @@ export function SandboxesSettingsPage() {
       <SettingsSection title="Running and pending">
         <SettingsCard>
           {active.length === 0 ? (
-            <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox is running or starting.' : 'Loading…'}</div>
+            <div className="settings-row settings-empty">{activeList.isFetched ? 'No sandbox is running or starting.' : 'Loading…'}</div>
           ) : (
             active.map(({ row, coreHours }) => (
               <BillRow
@@ -222,24 +257,43 @@ export function SandboxesSettingsPage() {
 
       <SettingsSection title="History">
         <SettingsCard>
-          {rows.length === 0 ? (
-            <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
+          {totalCount === 0 ? (
+            <div className="settings-row settings-empty">{activeList.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
           ) : (
             <>
               <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
                 <span>All sandboxes</span>
-                <span className="sandbox-fold-count">{rows.length}</span>
+                <span className="sandbox-fold-count">{totalCount}</span>
               </button>
-              {troubleOpen &&
-                ordered.map((row) => (
-                  <SandboxRow
-                    key={row.id}
-                    row={row}
-                    now={now}
-                    coreHours={usage.data ? (totalOf.get(row.id) ?? 0) : null}
-                  />
-                ))}
+              {troubleOpen && (
+                <>
+                  {historyPages.isError && historyRows.length === 0 ? (
+                    <div className="settings-row settings-empty">Couldn't load sandboxes.</div>
+                  ) : historyPages.isPending ? (
+                    <div className="settings-row settings-empty">Loading…</div>
+                  ) : (
+                    historyRows.map((row) => (
+                      <SandboxRow
+                        key={row.id}
+                        row={row}
+                        now={now}
+                        coreHours={row.coreHours ?? (usage.data ? (totalOf.get(row.id) ?? 0) : null)}
+                      />
+                    ))
+                  )}
+                  {historyPages.hasNextPage && (
+                    <div className="settings-row sandbox-history-more">
+                      <Button size="small" loading={historyPages.isFetchingNextPage} onClick={() => void historyPages.fetchNextPage()}>
+                        Show more
+                      </Button>
+                      {totalCount > historyRows.length && (
+                        <span className="sandbox-history-more-count">{`Showing ${historyRows.length} of ${totalCount}`}</span>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
             </>
           )}
         </SettingsCard>
