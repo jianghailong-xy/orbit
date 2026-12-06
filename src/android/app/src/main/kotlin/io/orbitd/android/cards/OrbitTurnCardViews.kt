@@ -52,6 +52,8 @@ internal fun OrbitTurnCardView(card: InteractionCard, event: RunEvent?, open: (S
     val ts = event?.ts
     when (field) {
         "sessionOpening" -> { SessionOpeningLine(source, event, open); return }
+        // A scheduled run's opening turn (docs/mocks/scheduled-run-opening-card): the run it starts, never the reader's bubble.
+        "scheduledRun" -> { ScheduledRunCardView(card, event, open, undelivered); return }
         // The message telling a coordinator its project was started (board-4; OrbitKit `ProjectStartedCardView`).
         "projectStarted" -> { ProjectStartedCardView(card, event, open, undelivered); return }
         "evidenceReview" -> TurnCardFrame(
@@ -137,9 +139,9 @@ private fun liveRunQuestion(card: InteractionCard): JsonObject {
     return OrbitTurnCards.runQuestionShown(stored, request)
 }
 
-/** Whether a card is one of Orbit's turns this file draws — the five, and Project started: the row is then only that card (and the opening, only its line). */
+/** Whether a card is one of Orbit's turns this file draws — the five, a scheduled run's opening, and Project started: the row is then only that card (and the opening, only its line). */
 internal fun isOrbitTurnCard(card: InteractionCard) =
-    card.key.substringAfterLast(':') in setOf("evidenceReview", "evidenceSendBack", "runQuestion", "runNotice", "sessionOpening", "projectStarted")
+    card.key.substringAfterLast(':') in setOf("evidenceReview", "evidenceSendBack", "runQuestion", "runNotice", "sessionOpening", "scheduledRun", "projectStarted")
 
 @Composable
 private fun TurnCardFrame(tag: String, tone: Color, icon: Int, head: String, ts: String?, body: @Composable ColumnScope.() -> Unit) {
