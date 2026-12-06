@@ -1248,7 +1248,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             jumpToJob = jobJump)
                     }
                 }
-                Box(Modifier.conversationCard().typingFold(foldsChrome)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
+                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
                 // The session's sandboxes with Stop on a running one (docs/sandbox-design.md §9; web
                 // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the tasks card, where the Agents row
                 // stands on the other clients. A 404 says this server has sandboxes off: it then draws nothing and
