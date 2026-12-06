@@ -120,6 +120,7 @@ import { FilesService } from '../files/files.service';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { endIdleWorkOfDoneTask } from '../realtime/parked-session-end';
+import { reclaimFailedTaskSessions } from './reclaim-failed-task-sessions';
 import { ConditionsService, type ConditionFiring } from '../conditions/conditions.service';
 import {
   START_WHEN_VIEW_SELECT,
@@ -11637,6 +11638,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (fenced) throw new ConflictException(fenced);
       throw await this.translateProjectFk(e, ownerId, [dto.projectId]);
     });
+    if (dto.status === TaskStatus.CANCELLED && updated.status === TaskStatus.CANCELLED) {
+      await this.reclaimFailedRuns({ ownerId, taskIds: [id], settledStatus: TaskStatus.CANCELLED });
+    }
     // The other direction: something whose criterion derived DONE has been put back. That is the
     // verifier's rejection path (it has no verdict API — it just moves the task, deliberately),
     // but a human does it the same way and `update` carries no actor, so the note states the
@@ -11792,6 +11796,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // dependents, at that session's finish — which the DONE requests here, rather than leaving it
     // to the reaper's next sweep. Every DONE door comes through this edge after its commit. The
     // finish arrives through the runner's finalize (`dispatchDependentsOfSettledWork`).
+    await this.reclaimFailedRuns({ ownerId, taskIds: [doneTaskId], settledStatus: TaskStatus.DONE });
     await this.requestEndOfIdleWork(ownerId, doneTaskId);
     let undecided: string[] = [];
     try {
@@ -11848,6 +11853,19 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await endIdleWorkOfDoneTask(this.prisma, this.realtime, this.logger, { ownerId, taskId }).catch((error) =>
       this.logger.warn(`the end of task ${taskId}'s idle work was not requested: ${
         error instanceof Error ? error.message : error}`));
+  }
+
+  // Start and settlement have committed. Take the session locks in a separate transaction so
+  // neither edge acquires rank 30 under task locks. A filing failure cannot undo the resolution.
+  private async reclaimFailedRuns(input: Parameters<typeof reclaimFailedTaskSessions>[1]): Promise<void> {
+    try {
+      const filed = await withTransactionRetry(this.prisma,
+        (tx) => reclaimFailedTaskSessions(tx, input),
+        this.transientWriteRetry('tasks.reclaimFailedRuns'));
+      for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
+    } catch (error) {
+      this.logger.warn(`could not file failed runs for ${input.taskIds.join(', ')}: ${error instanceof Error ? error.message : error}`);
+    }
   }
 
   /**
@@ -14428,7 +14446,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // `lock_not_available`, which `classifyTransactionError` deliberately does not call transient —
     // it is a decision, not a fault. Retrying it would spend the attempts re-earning the same
     // correct refusal; untranslated it reaches the caller as a 500 with a SQLSTATE in it.
-    const { deleted, runs, links, projectIds, deletedTaskIds } = await this.runTaskWorkTranslatingFences(
+    const { deleted, runs, links, projectIds, deletedTaskIds, filed } = await this.runTaskWorkTranslatingFences(
       () => withTransactionRetry(
         this.prisma,
       async (tx) => {
@@ -14516,10 +14534,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           where: { ownerId, taskId: { in: doomed }, ...heldFilter() },
           select: { id: true },
         });
+        // The failed runs these tasks have already released go to Completed, while `task_id` still says
+        // whose they were: after the DELETE sets it NULL nothing can tell them from an ordinary chat.
+        // Their rows are among the rank-30 ones taken above.
+        const filed = await reclaimFailedTaskSessions(tx, { ownerId, taskIds: doomed });
         const res = await tx.task.deleteMany({ where: { ownerId, id: { in: ids } } });
         return {
           deleted: res.count,
           runs: occupying.map((s) => s.id),
+          filed,
           links: locked,
           // Every task the DELETE removed, cascaded verifiers included: a landing segment about
           // one of them settles DELETED after the commit (§2.9 LS3, rule 2).
@@ -14542,6 +14565,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         }),
       ),
     );
+    for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
     // The tasks' input files went with them (`Attachment.task`, ON DELETE CASCADE).
     if (deleted > 0) await flagDriveUsage(this.prisma, [ownerId]);
     for (const sessionId of runs) {
@@ -16290,6 +16314,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ...(plan.releasesLostRunId ? { releasesLostRun: plan.releasesLostRunId } : {}),
       },
     );
+    await this.reclaimFailedRuns({ ownerId, taskIds: [task.id], excludeSessionId: session.id });
     await this.clearStaleDispatchRefusal(task.id, session.id);
     return session.id;
   }
@@ -16998,6 +17023,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const settled = await this.resolveAppliedArtifact(ownerId, task, target.plan);
       if (settled.kind === 'TRANSIENT') throw e;
       if (settled.kind === 'DONE') {
+        if (target.plan.kind === 'CREATE') {
+          await this.reclaimFailedRuns({ ownerId, taskIds: [target.taskId], excludeSessionId: settled.sessionId });
+        }
         this.logger.log(
           `task ${uuidToBase62(target.taskId)}: the planned effect was already on the row; ` +
             'answering from it rather than from the failure',

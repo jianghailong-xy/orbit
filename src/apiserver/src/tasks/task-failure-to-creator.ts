@@ -204,7 +204,8 @@ export function taskFailureMessage(input: TaskFailureMessageInput): string {
       'Next steps:',
       `- Read the error before retrying (a transient provider overload or outage can be retried; a missing dependency or bad workspace/model choice may need task_update first).`,
       `- ${retryNote}`,
-      '- Or report the failure to the account owner. Nothing else will wake this session about this failed run.',
+      `- If you handle the failure without a new run and the account owner does not need to see it, call session_complete(sessionId: "${run}") to file the failed run in Completed. A new run of the task, the task settling DONE or CANCELLED, or deleting it files it automatically.`,
+      '- Or report the failure to the account owner, and leave the failed run open for them. Nothing else will wake this session about this failed run.',
       '</orbit-task-failure>',
     ].join('\n');
   }

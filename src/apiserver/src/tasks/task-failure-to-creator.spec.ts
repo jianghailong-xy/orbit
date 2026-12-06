@@ -128,6 +128,8 @@ test('RUN_FAILED reports runtime, work stats, error, and status-specific retry n
   assert.match(openMsg, /Turns: 1 · Changed files: 0 · Branch: orbit\/task-fix-plan-usage/);
   assert.match(openMsg, /provider\.overloaded/);
   assert.match(openMsg, /Because the task status is still OPEN, task_start/);
+  assert.ok(openMsg.includes(`session_complete(sessionId: "${uuidToBase62(RUN)}")`));
+  assert.match(openMsg, /leave the failed run open for them/);
 
   const failedMsg = taskFailureMessage({
     kind: 'RUN_FAILED',

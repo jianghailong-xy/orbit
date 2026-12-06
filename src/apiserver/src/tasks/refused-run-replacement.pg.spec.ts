@@ -32,6 +32,8 @@ import { WORD_SELECT, wordOf } from '../test-support/session-word';
  * - with it on the replacement runs elsewhere and says so, and the task returns to its pin once a trial succeeds.
  */
 
+import { assertFailedRunFiled } from '../test-support/failed-task-run';
+
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
 const RUN = randomUUID().slice(0, 8);
@@ -198,6 +200,7 @@ test('a task that does not auto-run gets one replacement after a refusal, on ano
       const answer = await s.tasks.replaceRefusedRun(run1);
       assert.equal(answer?.ok, true, JSON.stringify(answer));
       const replacement = answer!.sessionId!;
+      await assertFailedRunFiled(s.db, run1);
       assert.equal((await runOf(s.db, replacement)).provider, 'claude', 'the fresh dispatch reads the health the refusal wrote');
       const decision = await s.db.taskRouteDecision.findFirstOrThrow({ where: { sessionId: replacement } });
       assert.ok(decision.reasons.includes('Run 1 was refused by its account before it started — not counted'), decision.reasons.join(' | '));

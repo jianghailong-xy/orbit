@@ -2753,14 +2753,25 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 from the global boundary.',
   },
   {
+    at: 'tasks/tasks.service.ts#reclaimFailedRuns',
+    shape: 'TX_RETRIED',
+    locks: 'Qualifying sessions FOR UPDATE in ID order (30), then their lifecycle triggers (60). No task or project locks held.',
+    identity: 'The task scope and the committed replacement session or terminal status.',
+    isolation: '',
+    attempts: 4,
+    replay: 'The failed-run predicates are rechecked on every attempt. A filed session does not match again.',
+    effects: 'Session updates are published after commit.',
+    answer: 'A filing failure is logged because the task resolution already committed.',
+  },
+  {
     at: 'tasks/tasks.service.ts#deleteAndStopRuns',
     shape: 'TX_RETRIED',
-    locks: 'user FOR UPDATE (10), the attached sessions FOR UPDATE (30, the order’s one declared exception), the projects FOR NO KEY UPDATE (40), the task rows FOR UPDATE (50), then the DELETE and its cascades.',
+    locks: 'user FOR UPDATE (10), the attached sessions FOR UPDATE (30, the order’s one declared exception), the projects FOR NO KEY UPDATE (40), the task rows FOR UPDATE (50), then reclaimFailedTaskSessions over the doomed tasks (the released FAILED runs among the session rows already held, and their AFTER triggers at rank 60), then the DELETE and its cascades.',
     identity: 'The id list, above the closure.',
     isolation: '',
     attempts: 2,
-    replay: 'The surviving links, the occupying runs and the rows the DELETE names are all read inside the closure under the owner mutex.',
-    effects: 'The run teardown, deliberately outside the loop and the transaction: a retry must not send a second cancel for a run the first attempt never deleted.',
+    replay: 'The surviving links, the occupying runs, the failed runs to file and the rows the DELETE names are all read inside the closure under the owner mutex.',
+    effects: 'The run teardown and the filed runs\' session updates, deliberately outside the loop and the transaction: a retry must not send a second cancel for a run the first attempt never deleted.',
     answer: 'Typed 503. Capped at 2 attempts with a 60s per-attempt deadline, for the reason TaskListsService.remove gives.',
   },
   {
@@ -3791,6 +3802,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'providers/account-health.service.ts#makeTrialDue', under: "AccountHealthService.makeTrialDue, the runner heartbeat (an engine newly signed in) and ProvidersService.update (a key saved again), each handing it the root client: so it is one UPDATE in its own implicit transaction moving blocked_until to now on the owner's live BLOCKED account_health rows of one runner and engine, or of one key, still inside their block (§6.3). The ladder is kept; a concurrent recordFailure on a row waits for this one and then reads its trial as due" },
   { at: 'runner-api/model-identity.ts#learnModelIdentities', under: "its one caller, ProvidersController's Model tiers view (providers.controller.ts, through subagentTierView's sightings hook), hands it the root client and does not await it (62caf021ee): so it is one model_identity INSERT ... ON CONFLICT DO NOTHING (createMany skipDuplicates) in its own implicit transaction, keyed by rule_key, after a read of the keys already decided. Two views asking at once insert each key once; a failure writes nothing and is asked again after the back-off" },
   { at: 'sessions/withdrawn-turn-attachments.ts#deleteTurnsKeepingAttachments', under: "the doors that withdraw turns nothing ran (sessions.interrupt's Stop, cancelQueuedTurn, the held-message discards, the queued steer withdrawal, and runner-api turnComplete through steer-withdraw.ts settleSteerWithdrawal), each under the Session lock it holds (rank 30): a read of the matched conversation_turn rows, one attachment UPDATE detaching their files (turn_id NULL), the conversation_turn DELETE exactly as given, and, for a turn a runner took in between, one attachment UPDATE per kept turn giving its files back. It opens no transaction of its own" },
+  { at: 'tasks/reclaim-failed-task-sessions.ts#reclaimFailedTaskSessions', under: "tasks.deleteAndStopRuns before the DELETE over its prelocked sessions, and tasks.reclaimFailedRuns in a separate post-commit transaction. One CTE locks qualifying sessions in ID order (rank 30) and files them, firing lifecycle triggers on the row and its children (rank 60)." },
   { at: 'realtime/parked-session-end.ts#claimParkedSessionEnd', under: 'reaper.endParked and parkedSessionEnd.endIdleWorkOfDoneTask, each its own unit: the conditional UPDATE of the session row (rank 30) that is the claim, then one conversation_turn INSERT (rank 60) for the end turn, so a seq conflict rolls both back' },
   { at: 'sessions/actual-permission-mode.ts#recordActualPermissionMode', under: "runnerApi.events (ingestSteps, under the session row it locked), runnerApi.turnComplete (a setconfig acknowledgement, under lockSessionLeaseOwner) and runnerApi's inbox delivery of a reload (under the session row dequeueTurn locked); and as one autocommit statement from the claim (queue.buildSession) and the reclaim (runnerApi.reclaim), where it is its own transaction. One statement: a CTE takes the session row (rank 30) FOR UPDATE, moves actual_permission_mode and actual_permission_mode_at only when the mode differs, and inserts one session_permission_mode_change row (session FOR KEY SHARE through its foreign key) only then, so a replay of the same mode writes nothing (migration 1805). A claim's row carries the mode asked for and why when the claim handed another (requested_mode, reason, migration 1807), and so does a setconfig acknowledgement's or a reload delivery's when the config change handed another (migration 1811). No trigger is declared over either column." },
   { at: 'sessions/actual-permission-mode.ts#attributeEngineConfirmation', under: "runnerApi.turnComplete's recordSetConfigAck (a setconfig acknowledgement, under lockSessionLeaseOwner: rank 30 session row already held by the caller), on the same transaction client. One UPDATE of one session_permission_mode_change row (row lock): the first ENGINE_REPORT of the acknowledged turn's mode recorded since that turn's delivered_at (read in the same statement from conversation_turn) takes the turn's cause (OWNER_PICK or ORBIT_CHANGE), client, requested_mode and reason. It moves no mode and inserts nothing; a replay finds no ENGINE_REPORT left to take and writes nothing. No trigger is declared over those columns." },
@@ -5253,6 +5265,10 @@ export interface ExcludedSource {
  * skipped, so an exclusion cannot be widened by accident.
  */
 export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
+  {
+    path: 'test-support/failed-task-run.ts',
+    why: 'A disposable PostgreSQL fixture that seeds released work sessions for reclamation specs. Only specs import it.',
+  },
   {
     path: 'test-support/promotion-request.ts',
     why: 'Disposable PostgreSQL fixtures for pre-K7 promotion transitions seed a committed historical request; imported only by specs. The K7 tests separately exercise the real coordinator request door.',
