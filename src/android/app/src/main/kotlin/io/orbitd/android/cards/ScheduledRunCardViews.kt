@@ -134,11 +134,11 @@ private fun ReportedKeys(model: ScheduledRunCard, shown: Boolean) {
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         keys.forEach { key ->
-            Row(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // At a phone's width the key takes the chip; opened, its day goes under it rather than squeezed beside it.
+            Column(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) {
                 Text(key.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 if (shown) Text(key.firstReported?.let(ScheduledRunCards::day) ?: ScheduledRunCards.baseline,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if (hidden > 0) Text(ScheduledRunCards.more(hidden), Modifier.align(Alignment.CenterVertically),
