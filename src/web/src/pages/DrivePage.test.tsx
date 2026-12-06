@@ -241,6 +241,12 @@ async function settle(): Promise<void> {
 }
 
 async function visit(path: string): Promise<void> {
+  if (root) {
+    const mounted = root;
+    await act(async () => mounted.unmount());
+    root = null;
+  }
+  container?.remove();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -499,7 +505,7 @@ describe('the folder tree and the list', () => {
 
       await click(viewer()!.querySelector('[aria-label="Close"]')!);
       await until(() => expect(viewer()).toBeNull());
-      expect(location).toBe('/drive?folder=f-ui&file=huge');
+      expect(location).toBe('/drive?folder=f-ui');
       expect(row('zz-huge.jpg').classList.contains('selected')).toBe(true);
       expect(document.querySelector('.files-pane')).toBeNull();
     });
@@ -595,6 +601,48 @@ describe('the folder tree and the list', () => {
         pause.mockRestore();
         isPaused.mockRestore();
       }
+    });
+
+    it('clears the file from the address on close so refreshing after closing a video does not reopen the player', async () => {
+      entries.push(
+        { id: 'ep2', parentId: 'f-data', kind: 'FILE', name: 'Episode 02.mp4', sizeBytes: 48_000_000, bytes: 'mp4' },
+      );
+      await visit('/drive?folder=f-data');
+      await click(row('Episode 02.mp4'));
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      expect(location).toBe('/drive?folder=f-data&file=ep2');
+
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-data');
+      expect(row('Episode 02.mp4').classList.contains('selected')).toBe(true);
+
+      // Refreshing at the current address keeps the player closed.
+      await visit(location);
+      await until(() => expect(row('Episode 02.mp4')).toBeTruthy());
+      expect(viewer()).toBeNull();
+
+      // Opening directly from a link and closing also stays closed after refresh.
+      await visit('/drive?folder=f-data&file=ep2');
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-data');
+      await visit(location);
+      await until(() => expect(row('Episode 02.mp4')).toBeTruthy());
+      expect(viewer()).toBeNull();
+
+      // Ctrl-clicking a video picks it without putting it in the address; Space still opens it.
+      await act(async () => {
+        row('Episode 02.mp4').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+      await settle();
+      expect(viewer()).toBeNull();
+      expect(location).toBe('/drive?folder=f-data');
+      expect(row('Episode 02.mp4').classList.contains('selected')).toBe(true);
+      await key(document.body, ' ');
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      expect(location).toBe('/drive?folder=f-data&file=ep2');
     });
 
     it('shows code coloured as written, plain text with the note for a long one, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
