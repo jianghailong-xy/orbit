@@ -177,6 +177,7 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertEqual(running?.tone, .ok)
         XCTAssertEqual(running?.kind, .sandbox)
         XCTAssertTrue(running?.summary.hasPrefix("orbit-sandbox · until ") == true)
+        XCTAssertFalse(running?.summary.contains("2026-12-05T") == true)
 
         let queued = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 is queued: Orbit Cloud has no room for it right now. Position 2. It starts when room frees.")
         XCTAssertEqual(queued?.title, "Sandbox queued")

@@ -45,6 +45,7 @@ class OrbitEventWrittenTest {
         assertEquals(OrbitEventTone.OK, running.tone)
         assertEquals(OrbitEventKind.SANDBOX, running.kind)
         assertTrue(running.summary.startsWith("orbit-sandbox · until "))
+        assertFalse(running.summary.contains("2026-12-05T"))
 
         val queued = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 is queued: Orbit Cloud has no room for it right now. Position 1.")!!
         assertEquals("Sandbox queued", queued.title)

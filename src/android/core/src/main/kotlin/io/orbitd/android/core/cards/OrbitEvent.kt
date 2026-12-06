@@ -42,7 +42,9 @@ object OrbitEvent {
 
     private val isoRegex = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$""")
     private val sandboxHeadRegex = Regex("""^Sandbox\s+([A-Za-z0-9-]+)\s+([\s\S]+)$""")
-    private val runningRegex = Regex("""^is running,\s+(.+?),\s+until\s+([^.\n]+)\.([\s\S]*)$""")
+    private val runningRegex = Regex(
+        """^is running,\s+(.+?),\s+until\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|[^.\n]+)\.([\s\S]*)$""",
+    )
     private val queuedRegex = Regex("""^is queued:\s*([\s\S]+)$""")
     private val ttlRegex = Regex("""^stops at\s+(\S+?),\s+in\s+([^,.\n]+),\s+when its TTL runs out\.""")
     private val idleRegex = Regex("""^has been idle since\s+(\S+?):[\s\S]*?It stops at\s+(\S+?),\s+in\s+([^,.\n]+),""")

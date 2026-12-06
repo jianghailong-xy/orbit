@@ -150,8 +150,8 @@ public enum OrbitEvent {
         let id = head[1]
         let rest = head[2].trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // 1. Running
-        if let m = firstMatch(#"^is running,\s+(.+?),\s+until\s+([^.\n]+)\.([\s\S]*)$"#, in: rest) {
+        // 1. Running (allow fractional-second ISO timestamps like `2026-12-05T17:36:55.730Z.` before the period)
+        if let m = firstMatch(#"^is running,\s+(.+?),\s+until\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|[^.\n]+)\.([\s\S]*)$"#, in: rest) {
             let image = shortSandboxImage(m[1])
             let until = formatMaybeIso(m[2], now: now)
             let tail = m[3]

@@ -75,8 +75,10 @@ export function parseSandboxNotice(
   const id = head[1]!;
   const rest = head[2]!.trim();
 
-  // 1. Running
-  const running = rest.match(/^is running,\s+(.+?),\s+until\s+([^.\n]+)\.(.*)$/s);
+  // 1. Running (allow fractional-second ISO timestamps like `2026-12-05T17:36:55.730Z.` before the period)
+  const running = rest.match(
+    /^is running,\s+(.+?),\s+until\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})|[^.\n]+)\.(.*)$/s,
+  );
   if (running) {
     const rawImage = running[1]!.trim();
     const image = shortSandboxImage(rawImage);

@@ -54,6 +54,7 @@ describe('a turn Orbit wrote in words of its own', () => {
     expect(html).toContain('data-orbit-event-tone="ok"');
     expect(html).toContain('<span class="bgwake-title">Sandbox running</span>');
     expect(html).toContain('<span class="bgwake-name">orbit-sandbox · until ');
+    expect(html).not.toContain('<span class="bgwake-name">orbit-sandbox · until 2026-12-05T');
     expect(html).not.toContain('<span class="bgwake-name">Sandbox a0c354d6');
     expect(html).toContain('orbitwake-facts');
     expect(html).toContain('/work');
