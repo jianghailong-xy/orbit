@@ -9,6 +9,7 @@ import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
 import type { SandboxKubeClient } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
+import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
 import { sandboxSizes } from './sandbox-sizes';
 import { queuedNotice, spokenWait } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
@@ -36,7 +37,11 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *   TTL              one past its stop time stops, TTL; five minutes before, its session is told
  *   idle             one with no command running, no client attached, and, when it runs for a session, that session
  *                    with no turn and no job (S12, S17) for 15 minutes stops, IDLE; five minutes before, its session
- *                    is told
+ *                    is told. A worktree mount, attached or not, is neither a command nor a client: it does not keep
+ *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3)
+ *   mounts           a running sandbox's mount whose mounting session has ended is unmounted (`ctl unmount`): its
+ *                    runner unmounts as the session closes, and this is what holds when that runner is gone (§6.6.4).
+ *                    Each live mount's memory, as `ctl status` reports it, is noted on its row for the list
  *   orphan Pods      a Pod with this deployment's label that no row expects is deleted once it has been seen so for
  *                    10 minutes (the canary this process runs is not one)
  *   orphan PVCs      a PVC with this deployment's label that no row holds is reported in the log, with its labels and
@@ -68,6 +73,8 @@ export interface SandboxNotifier {
 /** What one sweep did: for the log, and what the specs read. */
 export interface SandboxSweepReport {
   stopped: Array<{ id: string; reason: ManagedSandboxStopReason }>;
+  /** Mounts unmounted because their mounting session ended. */
+  unmounted: Array<{ sandboxId: string; mountId: string }>;
   orphanPodsDeleted: string[];
   orphanPvcsReported: string[];
 }
@@ -103,7 +110,7 @@ export class SandboxSweep {
   }
 
   async sweep(): Promise<SandboxSweepReport> {
-    const report: SandboxSweepReport = { stopped: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
+    const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
     if (this.lifecycle.enabled && this.readiness) {
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
@@ -115,6 +122,7 @@ export class SandboxSweep {
     await this.turnedOffInSettings(report);
     await this.queued(report);
     await this.running(report);
+    await this.endedSessionMounts(report);
     await this.orphans(report);
     return report;
   }
@@ -203,6 +211,7 @@ export class SandboxSweep {
           // Only a running sandbox is measured; a stopped one keeps its last value.
           await this.lifecycle.note(row, { diskUsedBytes: BigInt(Math.round(status.disk.usedBytes)), diskMeasuredAt: now });
         }
+        if (typeof status !== 'string') for (const mount of status.mounts) await noteMountMemory(this.prisma, row.id, mount);
         if (row.stopsAt && now >= row.stopsAt) {
           await this.stop(row, 'TTL', report);
           continue;
@@ -222,6 +231,37 @@ export class SandboxSweep {
         await this.warn(row, lastActiveAt, now);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  /**
+   * The mounts of sandboxes still running whose mounting session has ended, or is deleted (plan §6.6.4): unmounted in
+   * the sandbox, and the row ended EXITED, as an unmount ends it. One `ctl unmount` could not end stays for the next
+   * sweep; the settle pass ends it LOST once its daemon is gone (sandbox-exec.ts).
+   */
+  private async endedSessionMounts(report: SandboxSweepReport): Promise<void> {
+    const rows = await this.prisma.managedSandboxExec.findMany({
+      where: { state: 'RUNNING', mountMode: { not: null }, sandbox: { deploymentId: this.deploymentId, state: { in: [...RUNNING_STATES] }, podName: { not: null } } },
+      select: {
+        id: true, sandboxId: true, commandId: true, sessionId: true,
+        session: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
+        sandbox: { select: { podName: true } },
+      },
+    });
+    for (const row of rows) {
+      if (row.commandId === null || (row.session !== null && !sessionHasEnded(row.session))) continue;
+      try {
+        if (!(await ctlUnmount(this.kube, row.sandbox.podName!, row.commandId))) {
+          this.log.warn(`sandbox ${row.sandboxId}: mount ${row.commandId} of an ended session could not be unmounted; tried again next minute`);
+          continue;
+        }
+        if (await endMount(this.prisma, row.id, 'EXITED', null, this.now())) {
+          report.unmounted.push({ sandboxId: row.sandboxId, mountId: row.commandId });
+          this.log.log(`sandbox ${row.sandboxId}: mount ${row.commandId} unmounted, its session has ended`);
+        }
+      } catch (error) {
+        this.log.error(`sandbox ${row.sandboxId}: the sweep failed on mount ${row.commandId} and tries again next minute: ${(error as Error).message}`);
       }
     }
   }

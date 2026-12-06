@@ -7,7 +7,10 @@ import {
   endMessage,
   ExecQueryRefused,
   FrameReader,
+  KIND_MOUNT,
   LOGIN_SHELL,
+  MAX_FRAME,
+  message,
   parseExecQuery,
   SANDBOX_EXEC_RELEASE,
 } from './sandbox-exec-protocol';
@@ -95,4 +98,43 @@ test("a command's end as the client is told it, and the code the CLI exits with"
   });
   assert.deepEqual(endMessage({ killed: 'SANDBOX_STOPPED' }), { type: 'killed', reason: 'SANDBOX_STOPPED', code: 255, message: 'the sandbox stopped while the command ran' });
   assert.deepEqual(endMessage({ code: 0, killed: 'SANDBOX_STOPPED' }), { type: 'exit', code: 0 });
+});
+
+// The worktree mount's ops (docs/sandbox-worktree-mount-plan.md §6.2.3, §6.6.3). The relay itself is
+// sandbox-exec-relay.spec.ts and sandbox-mount.pg.spec.ts.
+const MOUNT = '0123456789abcdef0123456789abcdef';
+
+test('mount, mount-attach and unmount: the id, the mode, and the ctl each becomes', () => {
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'mount'], ['id', MOUNT]])), { op: 'mount', mountId: MOUNT, readOnly: false });
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'mount'], ['id', MOUNT], ['mode', 'read-write']])), { op: 'mount', mountId: MOUNT, readOnly: false });
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'mount'], ['id', MOUNT], ['mode', 'read-only']])), { op: 'mount', mountId: MOUNT, readOnly: true });
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'mount-attach'], ['id', MOUNT]])), { op: 'mount-attach', mountId: MOUNT });
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'unmount'], ['id', MOUNT]])), { op: 'unmount', mountId: MOUNT });
+  assert.deepEqual(parseExecQuery(q([['v', '1'], ['op', 'unmount']])), { op: 'unmount', mountId: null }, "no id: the sandbox's live mount");
+  refused([['v', '1'], ['op', 'mount']], 'SANDBOX_EXEC_BAD_REQUEST', /mount needs the mount's id/);
+  refused([['v', '1'], ['op', 'mount-attach']], 'SANDBOX_EXEC_BAD_REQUEST', /mount-attach needs the mount's id/);
+  for (const id of ['abc', MOUNT.toUpperCase(), `${MOUNT}0`, '../../../../etc/passwd0123456789abcd', `--read-only${'0'.repeat(21)}`]) {
+    refused([['v', '1'], ['op', 'mount'], ['id', id]], 'SANDBOX_EXEC_BAD_REQUEST', /32 lowercase hexadecimal digits/);
+    refused([['v', '1'], ['op', 'unmount'], ['id', id]], 'SANDBOX_EXEC_BAD_REQUEST', /32 lowercase hexadecimal digits/);
+  }
+  refused([['v', '1'], ['op', 'mount'], ['id', MOUNT], ['mode', 'rw']], 'SANDBOX_EXEC_BAD_REQUEST', /mode is read-write or read-only/);
+  refused([['v', '1'], ['op', 'remount'], ['id', MOUNT]], 'SANDBOX_EXEC_BAD_REQUEST', /mount, mount-attach or unmount/);
+
+  const image = { env: ['PATH=/usr/bin:/bin'], workingDir: '/srv' };
+  assert.deepEqual(ctlCommand({ op: 'mount', mountId: MOUNT, readOnly: false }, image), ['/.orbit/init', 'ctl', 'mount', MOUNT]);
+  assert.deepEqual(ctlCommand({ op: 'mount', mountId: MOUNT, readOnly: true }, image), ['/.orbit/init', 'ctl', 'mount', MOUNT, '--read-only']);
+  assert.deepEqual(ctlCommand({ op: 'mount-attach', mountId: MOUNT }, image), ['/.orbit/init', 'ctl', 'mount-attach', MOUNT]);
+  assert.deepEqual(ctlCommand({ op: 'unmount', mountId: MOUNT }, image), ['/.orbit/init', 'ctl', 'unmount', MOUNT]);
+});
+
+test('a kind-4 frame of the largest fragment is cut out of the stream whole, and one byte more is refused', () => {
+  const fragment = Buffer.alloc(MAX_FRAME, 0xa5);
+  fragment[0] = 0x01;
+  const stream = Buffer.concat([encodeFrame(KIND_MOUNT, fragment), encodeFrame(KIND_MOUNT, Buffer.from([0x00, 0x10]))]);
+  const reader = new FrameReader();
+  const got = [...reader.push(stream.subarray(0, 70_001)), ...reader.push(stream.subarray(70_001))];
+  assert.deepEqual(got.map((f) => f.kind), [KIND_MOUNT, KIND_MOUNT]);
+  assert.ok(got[0].payload.equals(fragment) && got[1].payload.equals(Buffer.from([0x00, 0x10])));
+  assert.ok(message(KIND_MOUNT, got[0].payload).equals(Buffer.concat([Buffer.from([4]), fragment])), 'to the client: the kind byte, then the fragment as it came');
+  assert.throws(() => new FrameReader().push(encodeFrame(KIND_MOUNT, Buffer.alloc(MAX_FRAME + 1))), /a frame of 1048577 bytes/);
 });
