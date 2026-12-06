@@ -431,32 +431,59 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     val fit = toolbarFit(maxWidth.value - fixed, chipWithEffort, optimizeWidth)
                     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
-                            ToolbarPlus(enabled = state.loaded) { menu = true }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("Image") }, onClick = { menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                                DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; files.launch(arrayOf("*/*")) })
-                                // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
-                                if (driveOffered) DropdownMenuItem(text = { Text("Drive") }, onClick = { menu = false; drivePicker = true },
-                                    modifier = Modifier.testTag("composer-from-drive"))
+                            ToolbarPlus(enabled = state.loaded) {
+                                menu = true
+                                if (state.catalog == null && !state.catalogLoading) model.loadCatalog()
+                            }
+                            val slashItems = state.catalog?.let { it.slashItems(it.engineOf(effective), detail.text("agentId")) }.orEmpty()
+                            val hasCommands = slashItems.any { it.text("type") == "command" }
+                            val hasSkills = slashItems.any { it.text("type") == "skill" }
+                            ComposerAddMenu(menu, onDismissRequest = { menu = false }) {
+                                // Session-only recovery actions stay at the far end so the iOS media and command groups sit beside `+`.
+                                if (target == null) {
+                                    ComposerAddMenuItem("Queued messages (${waiting.size})", R.drawable.ic_queue_next) { menu = false; queued = true }
+                                    // A pick held for this session travels with the re-send, which would otherwise run on what it already has.
+                                    ComposerAddMenuItem("Retry last failed message", R.drawable.ic_refresh, enabled = usable && !state.busy) {
+                                        menu = false; model.retryFailed()
+                                    }
+                                    if (detail.text("retryAt") != null) {
+                                        ComposerAddMenuItem("Cancel automatic retry", R.drawable.ic_x_circle, enabled = usable && !state.busy) {
+                                            menu = false; model.control("auto-retry", HttpMethod.DELETE)
+                                        }
+                                    }
+                                    ComposerAddMenuDivider()
+                                }
+                                // Top-to-bottom order matches what iOS's `addMenu` draws opening upward from `+`
+                                // (docs/mocks/composer-attach-menu-phone.html): media above the rule, commands under the thumb.
                                 val clip = clipboard.primaryClip
                                 if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
-                                    DropdownMenuItem(text = { Text("Paste image") }, onClick = {
+                                    ComposerAddMenuItem("Paste image", R.drawable.ic_clipboard) {
                                         menu = false; clip.getItemAt(0).uri?.let { importAttachment(context, model, it, "paste") }
-                                    })
+                                    }
                                 }
-                                listOf("command" to "Command", "skill" to "Skill").forEach { (kind, label) ->
-                                    DropdownMenuItem(text = { Text(label) }, enabled = usable, onClick = { menu = false; slashScope = kind; model.loadCatalog() })
+                                // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
+                                if (driveOffered) {
+                                    ComposerAddMenuItem("Drive", R.drawable.ic_folder, modifier = Modifier.testTag("composer-from-drive")) {
+                                        menu = false; drivePicker = true
+                                    }
                                 }
-                                DropdownMenuItem(text = { Text("Shell command") }, onClick = {
+                                ComposerAddMenuItem("File", R.drawable.ic_paperclip) {
+                                    menu = false; files.launch(arrayOf("*/*"))
+                                }
+                                ComposerAddMenuItem("Image", R.drawable.ic_image) {
+                                    menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                                ComposerAddMenuDivider()
+                                ComposerAddMenuItem("Shell", R.drawable.ic_terminal) {
                                     menu = false
                                     if (!draft.text.startsWith("!")) model.edit("!${draft.text}", 1, 1)
-                                })
-                                if (target == null) DropdownMenuItem(text = { Text("Queued messages (${waiting.size})") }, onClick = { menu = false; queued = true })
-                                // A pick held for this session travels with the re-send, which would otherwise run on what it already has.
-                                if (target == null) DropdownMenuItem(text = { Text("Retry last failed message") }, enabled = usable && !state.busy,
-                                    onClick = { menu = false; model.retryFailed() })
-                                if (detail.text("retryAt") != null) DropdownMenuItem(text = { Text("Cancel automatic retry") }, enabled = usable && !state.busy,
-                                    onClick = { menu = false; model.control("auto-retry", HttpMethod.DELETE) })
+                                }
+                                ComposerAddMenuItem("Skill", R.drawable.ic_bolt_outline, enabled = usable && hasSkills) {
+                                    menu = false; slashScope = "skill"; model.loadCatalog()
+                                }
+                                ComposerAddMenuItem("Command", R.drawable.ic_slash_command, enabled = usable && hasCommands) {
+                                    menu = false; slashScope = "command"; model.loadCatalog()
+                                }
                             }
                         }
                         Box {
