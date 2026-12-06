@@ -783,7 +783,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       const projectId = randomUUID();
       await db.project.create({
         data: {
-          id: projectId, ownerId, title: `${title} project ${RUN}`, coordinatorEnabled: true,
+          id: projectId, ownerId, title: `${title} project ${RUN}`,
           coordinatorWorkspaceId: ws.home, coordinatorSessionId: id,
         } as never,
       });

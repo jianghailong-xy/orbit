@@ -10,8 +10,8 @@
  *
  *  - NOTHING OPENS ONE. Each state in which the tick opened an owner item until 2026-12-03 (W1: the
  *    coordinator down, down after taking the delivery up, down without taking it up, ended, being
- *    cancelled, switched off after it was asked — the revision undecided past the project's window in
- *    every one) now leaves no item and no push, tick after tick;
+ *    cancelled — the revision undecided past the project's window in every one) now leaves no item
+ *    and no push, tick after tick;
  *  - AN OPEN ONE IS CLOSED. A row written as the old tick wrote it, as the old orphan sweep wrote it
  *    (W2), or about a task since cancelled — which is also what a replica not yet upgraded writes
  *    during a rolling deploy — is left out of the owner's reads at once, and the next tick's backstop
@@ -86,7 +86,7 @@ function coordinatorColumns(state: CoordinatorState) {
 
 async function fixture(
   db: PrismaClient,
-  options: { coordinatorEnabled?: boolean; coordinator?: CoordinatorState } = {},
+  options: { coordinator?: CoordinatorState } = {},
 ) {
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -129,7 +129,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: 'the project the evidence waits in',
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
       exceptionEscalationSeconds: WINDOW_SECONDS,
@@ -379,15 +378,6 @@ suite('the owner is no longer handed undecided evidence, and an open item about 
         await h.age('1', 3 * pastTheWindow);
       },
     })),
-    {
-      name: 'the coordinator was switched off after it was asked',
-      start: 'live',
-      arrange: async (h, f) => {
-        await h.age('1', 3 * pastTheWindow);
-        await h.deliver('1', 2 * pastTheWindow);
-        await db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: false } });
-      },
-    },
   ];
   for (const state of w1) {
     await t.test(`undecided past the window while ${state.name}: no owner item and no push, tick after tick`, async () => {
@@ -584,9 +574,9 @@ suite('the owner is no longer handed undecided evidence, and an open item about 
     assert.deepEqual(told, [], 'the sweep pushed the owner');
     assert.deepEqual(await h.items(), []);
 
-    // The same read asks the owner once nobody holds it (the project is no longer Automatic), and
+    // The same read asks the owner once nobody holds it (its coordinator conversation is over), and
     // the sweep then has nobody to remind.
-    await db.project.update({ where: { id: f.projectId }, data: { coordinatorEnabled: false } });
+    await h.coordinator('ended');
     assert.deepEqual(await h.ownerAsked(after(takenAt, 4)), [f.taskId]);
     assert.deepEqual(await h.remind(after(takenAt, 8)), []);
     assert.equal((await h.reminders()).length, 3);

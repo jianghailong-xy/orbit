@@ -189,10 +189,10 @@ export const SESSION_PROJECT_COPY = {
   /** Directly into the main branch the start opens with (`startMainBranch`), or the suggestion's own
    *  where no integration read is at hand. */
   startSuggestion: (
-    settings: Pick<ProjectStartSettings, 'line' | 'automatic' | 'maxConcurrentTasks' | 'upstreamRef'>,
+    settings: Pick<ProjectStartSettings, 'line' | 'maxConcurrentTasks' | 'upstreamRef'>,
     main: string = mainBranchName(settings.upstreamRef),
   ) =>
-    `${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'} · Automatic ${settings.automatic ? 'on' : 'off'} · ${settings.maxConcurrentTasks} at a time`,
+    `${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'} · ${settings.maxConcurrentTasks} at a time`,
   startReview: 'Review and start',
   startNotAsked: 'The coordinator hasn’t asked yet',
   startHint: 'Opens the start card: the criteria, the plan and how it runs.',

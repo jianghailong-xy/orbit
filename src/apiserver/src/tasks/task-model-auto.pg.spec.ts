@@ -275,7 +275,7 @@ test('task create, pin and start keep every task run on a model that has Auto', 
     });
     const projectId = randomUUID();
     await h.db.project.create({
-      data: { id: projectId, ownerId: a.ownerId, title: `anchored-${RUN}`, coordinatorSessionId: coordinator, coordinatorEnabled: false },
+      data: { id: projectId, ownerId: a.ownerId, title: `anchored-${RUN}`, coordinatorSessionId: coordinator },
     });
     const anchored = await refusalOf(() => h.tasks.create(a.ownerId, {
       ...createDto(a, 'unassigned-anchored', { model: HAIKU }), assigneeId: null, projectId,

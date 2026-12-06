@@ -212,7 +212,7 @@ async function fixture(
   // LEGACY dispatch authority: no coordinator.
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10,
+      id: projectId, ownerId, title: label, maxConcurrentTasks: 10,
       startedAt: started ? new Date() : null,
     },
   });
@@ -633,7 +633,7 @@ async function acknowledged(db: PrismaClient, engine: Engine, projectId: string,
     where: { id: engine.sessionId }, select: { coordinatorContextAckKey: true, coordinatorContextEpoch: true },
   });
   const key = buildCoordinatorDeliveryContextKey(
-    projectId, engine.generation, session.coordinatorContextEpoch, true, modelRouting,
+    projectId, engine.generation, session.coordinatorContextEpoch, modelRouting,
   );
   return session.coordinatorContextAckKey === key;
 }
@@ -647,12 +647,12 @@ test('a coordinator is asked for a tier only while the account switch is on; fli
       const target = await fixture(services, 'coordinator', { account: false });
       const [projectA, projectB, projectC] = [randomUUID(), randomUUID(), randomUUID()];
       for (const id of [projectA, projectB, projectC]) {
-        await db.project.create({ data: { id, ownerId: target.ownerId, title: `coordinated ${id}`, coordinatorEnabled: true } });
+        await db.project.create({ data: { id, ownerId: target.ownerId, title: `coordinated ${id}` } });
       }
       const promptOf = async (sessionId: string) =>
         (await db.session.findUniqueOrThrow({ where: { id: sessionId }, select: { prompt: true } })).prompt;
       const isCurrent = async (prompt: string, projectId: string) =>
-        coordinatorOpeningIsCurrent(prompt, projectId, true, await accountSwitch(db, target.ownerId));
+        coordinatorOpeningIsCurrent(prompt, projectId, await accountSwitch(db, target.ownerId));
 
       // Off: the opening says nothing about tiers, and it is current.
       const a = await projects.coordinator(target.ownerId, projectA, target.agentId);
@@ -678,8 +678,8 @@ test('a coordinator is asked for a tier only while the account switch is on; fli
       assert.equal(await acknowledged(db, engineC, projectC, true), true);
       const generation = randomUUID();
       assert.notEqual(
-        buildCoordinatorDeliveryContextKey(projectA, generation, 0, true, false),
-        buildCoordinatorDeliveryContextKey(projectA, generation, 0, true, true),
+        buildCoordinatorDeliveryContextKey(projectA, generation, 0, false),
+        buildCoordinatorDeliveryContextKey(projectA, generation, 0, true),
         'the delivery key names the switch',
       );
 

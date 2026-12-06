@@ -1,12 +1,13 @@
 /**
- * In an Automatic project an agent does not hand a task back to the account owner.
+ * In a project an agent does not hand a task back to the account owner.
  *
  * OWNER_CONFIRMED is settled by the account owner pressing Confirm done in the app and by nobody
  * else, a coordinator included (`task-owner-confirmation.ts`). That is the right shape for the few
  * results that genuinely need them — a deploy, a DROP or a destroyed dataset, something checked on
- * their own device or account — and the wrong one for everything else in a project whose owner
- * switched Automatic on (`project.coordinatorEnabled`), which is the owner saying the coordinator
- * settles the work from here. Any session could declare it anyway: from 2026-09-14 to 2026-09-29
+ * their own device or account — and the wrong one for everything else in a project, whose
+ * coordinator settles the work. Until 2026-12-04 that held only where the owner had switched
+ * Automatic on; since then every project is Automatic (docs/all-projects-automatic-design.md §2.5
+ * item 2). Any session could declare it anyway: from 2026-09-14 to 2026-09-29
  * agents filed 35 OWNER_CONFIRMED tasks in Automatic projects, the owner confirmed every one of
  * them by hand, and about ten needed the owner at all. One field pulled the owner back into the
  * loop they had just stepped out of.
@@ -72,8 +73,8 @@ export function ownerConfirmationNotDelegatedBody(
     requiredAction: OWNER_CONFIRMATION_NOT_DELEGATED_ACTION,
     itemIndex,
     message:
-      'This project is Automatic (coordinatorEnabled), so whether its tasks are done is settled by '
-      + 'its coordinator, not by the account owner confirming each one. A session cannot declare '
+      'In a project, whether its tasks are done is settled by its coordinator, not by the account '
+      + 'owner confirming each one. A session cannot declare '
       + `OWNER_CONFIRMED here unless the criterion the task serves asks for the owner, and ${served}. `
       + 'Nothing was written. Declare EVIDENCE_JUDGMENT instead, which the coordinator decides on the '
       + 'submitted evidence with task_evidence_decide, or EXECUTABLE. A trade-off only the owner can '

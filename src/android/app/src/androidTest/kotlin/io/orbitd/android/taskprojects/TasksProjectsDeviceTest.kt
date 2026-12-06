@@ -275,17 +275,16 @@ class TasksProjectsDeviceTest {
         compose.waitUntil(20_000) { http("/__stats").obj("project")?.number("maxConcurrentTasks") == 3 }
         val limit = journal().last { it.text("method") == "PATCH" && it.text("path") == "/api/projects/$projectId" }
         assertEquals("1", limit.obj("body")?.text("expectedConfigRevision")); assertEquals(3, limit.obj("body")?.number("maxConcurrentTasks"))
-        // Automatic writes `automatic`, never `coordinatorEnabled`.
         compose.waitUntil(20_000) { compose.onAllNodesWithText("3 ${RunSettings.tasksAtATime(3)}").fetchSemanticsNodes().isNotEmpty() }
-        // Its write goes out under the revision the page has read, and the page reads the project again only after the write above:
-        // a press before that read lands is refused as stale (A15 F-22: PATCH 409 under revision 1). The press waits for the read.
-        val written = journal().indexOfLast { it.text("method") == "PATCH" && it.text("path") == "/api/projects/$projectId" }
-        compose.waitUntil(20_000) { journal().drop(written + 1).any { it.text("method") == "GET" && it.text("path") == "/api/projects/$projectId" } }
-        SystemClock.sleep(500); compose.waitForIdle()
-        tap("project-automatic", "project-detail")
-        compose.waitUntil(20_000) { http("/__stats").obj("project")?.flag("coordinatorEnabled") == false }
-        val automatic = journal().last { it.text("method") == "PATCH" && it.text("path") == "/api/projects/$projectId" }.obj("body")!!
-        assertEquals(setOf("automatic", "expectedConfigRevision"), automatic.keys); assertEquals("2", automatic.text("expectedConfigRevision"))
+        // Every project is Automatic (board docs/mocks/all-projects-automatic ①): a Coordinator row with its sentence, no switch, and
+        // the project read the fixture serves carries no `coordinatorEnabled`.
+        scrollTo("project-detail", hasTestTag("project-coordinator"))
+        compose.onNode(hasText(RunSettings.coordinator) and hasAnyAncestor(hasTestTag("project-coordinator")), useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithTag("project-automatic").assertCountEquals(0)
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and hasAnyAncestor(hasTestTag("project-settings")))
+            .assertCountEquals(0)
+        assertFalse(http("/__stats").obj("project")!!.containsKey("coordinatorEnabled"))
+        assertTrue(journal().none { it.text("method") == "PATCH" && it.obj("body")?.containsKey("automatic") == true })
         // The graph, full screen, opens the task a mark names; Back returns to the page.
         scrollTo("project-detail", hasText("Expand graph")); compose.onNodeWithText("Expand graph").performClick()
         awaitTag("project-graph-fullscreen"); compose.onNodeWithText("Zoom in").performClick(); capture("project-graph")
@@ -364,13 +363,14 @@ class TasksProjectsDeviceTest {
     /** None of the card's old lines: the meta line ("asked by the coordinator"), the plan's order line ("A starts now"), the ready
      * check's line and the generic settings form the coordinator's card used to be. */
     private fun assertNoOldStartLines() {
-        val old = listOf("asked by the coordinator", "starts now", "start now", "Orbit checked the plan", "Run settings", "Starting confirms the criteria")
+        val old = listOf("asked by the coordinator", "starts now", "start now", "Orbit checked the plan", "Run settings", "Starting confirms the criteria",
+            "Automatic is on by default", "Whether each task is done", "Problems along the way")
         compose.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { node -> if (SemanticsProperties.Text in node.config) node.config[SemanticsProperties.Text].map { it.text } else emptyList() }
             .forEach { text -> old.forEach { line -> assertFalse("old start line \"$line\" in \"$text\"", text.contains(line)) } }
     }
 
-    /** The owner's own Start… on a project with no coordinator yet: nobody asked, Automatic on and the coordinator it opens, what
+    /** The owner's own Start… on a project with no coordinator yet: nobody asked, the coordinator it opens, what
      * still comes to the owner, the plan by level and the line under Start; the press sends every setting and no request. */
     @Test fun startCardTheOwnersOwn() = journey("start-card-own") {
         login(case = "own-start"); http("/__control", """{"plan":true,"project":{"coordinatorSessionId":null}}""")
@@ -381,7 +381,7 @@ class TasksProjectsDeviceTest {
         compose.onNodeWithTag("project-start-opens").performScrollTo().assertTextEquals(StartProjectCopy.opensCoordinator)
         compose.onNodeWithTag("project-start-comes-to-you").performScrollTo()
         compose.onNodeWithText("E · 上线 · you confirm it").assertIsDisplayed(); compose.onNodeWithText("Problems it can’t resolve within 1 h").assertIsDisplayed()
-        compose.onNodeWithTag("project-start-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = false, suggestedOff = false))
+        compose.onNodeWithTag("project-start-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = false))
         capture("start-own-2-how-it-runs")
         assertPlanGraph("project-start")
         compose.onNodeWithTag("project-start-caption").assertTextEquals("Opens a coordinator · starts A now · confirms this criterion")
@@ -393,7 +393,7 @@ class TasksProjectsDeviceTest {
         compose.onNodeWithTag("project-start-confirm").performClick()
         compose.waitUntil(20_000) { journal().drop(before).any { it.text("path") == "/api/projects/$projectId/start" } && http("/__stats").text("case") == "normal" }
         assertEquals(buildJsonObject {
-            put("criteriaDigest", "seal1"); put("line", "PROJECT_BRANCH"); put("projectBranchName", "refs/heads/project/a11"); put("automatic", true)
+            put("criteriaDigest", "seal1"); put("line", "PROJECT_BRANCH"); put("projectBranchName", "refs/heads/project/a11")
             put("maxConcurrentTasks", 2); put("mergeCheckCommand", "true"); put("landingCheckCommand", JsonNull)
             put("landingCheckTimeoutSeconds", JsonNull); put("mergeCheckTimeoutSeconds", 600); put("requestId", JsonNull)
         }, journal().drop(before).last { it.text("path") == "/api/projects/$projectId/start" }.obj("body"))
@@ -401,13 +401,13 @@ class TasksProjectsDeviceTest {
     }
 
     /** The coordinator's request: its row on the project page, Review into the conversation onto the start card — who asked and
-     * in their words, Automatic on whatever was suggested, what still comes to the owner, the plan by level — and Start answering
+     * in their words, what the coordinator does, what still comes to the owner, the plan by level — and Start answering
      * the request through the card actions with every setting the card shows. */
     @Test fun startCardTheCoordinatorAsked() = journey("start-card-asked") {
         login(case = "start"); http("/__control", """{"plan":true}""")
         open("orbit-project:$projectId"); awaitIn("project-detail", "A11 Android launch")
         tap("open-items-attention", "project-detail"); awaitTag("start-request")
-        compose.onNodeWithTag("start-request").assertTextContains("The coordinator asked · a project branch · Automatic on · at most 2 at a time")
+        compose.onNodeWithTag("start-request").assertTextContains("The coordinator asked · a project branch · at most 2 at a time")
         capture("start-asked-0-project-row")
         tap("start-request:action")
         awaitTag("interaction-cards"); awaitScrollTo("transcript-list", hasTestTag("start:start1"))
@@ -421,7 +421,7 @@ class TasksProjectsDeviceTest {
         compose.onNodeWithTag("start:start1-comes-to-you").performScrollTo()
         compose.onNodeWithText("E · 上线 · you confirm it").assertIsDisplayed(); compose.onNodeWithText("Problems it can’t resolve within 1 h").assertIsDisplayed()
         capture("start-asked-2-how-it-runs")
-        compose.onNodeWithTag("start:start1-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = false))
+        compose.onNodeWithTag("start:start1-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = true))
         capture("start-asked-2b-settings")
         assertPlanGraph("start:start1")
         compose.onNodeWithTag("start:start1-caption").assertTextEquals("Starts A now · confirms this criterion · seal seal1")
@@ -432,7 +432,7 @@ class TasksProjectsDeviceTest {
         compose.onNodeWithTag("start:start1:START").performClick()
         compose.waitUntil(20_000) { journal().drop(before).any { it.text("method") == "POST" && it.text("path") == "/api/projects/$projectId/start" } }
         assertEquals(buildJsonObject {
-            put("criteriaDigest", "seal1"); put("requestId", "start1"); put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 2)
+            put("criteriaDigest", "seal1"); put("requestId", "start1"); put("line", "PROJECT_BRANCH"); put("maxConcurrentTasks", 2)
             put("mergeCheckCommand", "./verify"); put("projectBranchName", "refs/heads/project/cards")
             put("landingCheckCommand", JsonNull); put("landingCheckTimeoutSeconds", JsonNull); put("mergeCheckTimeoutSeconds", JsonNull)
         }, journal().drop(before).last { it.text("path") == "/api/projects/$projectId/start" }.obj("body"))

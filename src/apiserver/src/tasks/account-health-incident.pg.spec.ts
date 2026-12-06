@@ -115,7 +115,7 @@ async function fixture(db: PrismaClient, label: string, { cursorOnly = false, st
   await db.workspace.create({ data: { id: f.agentId, ownerId: f.ownerId, runnerId: f.runnerId, name: `${label}-agent`, enabled: true } });
   // Started, when a case needs the automatic door: nothing starts a task by itself in a project its owner has not started.
   await db.project.create({
-    data: { id: f.projectId, ownerId: f.ownerId, title: label, coordinatorEnabled: false, maxConcurrentTasks: 10, startedAt: started ? new Date() : null },
+    data: { id: f.projectId, ownerId: f.ownerId, title: label, maxConcurrentTasks: 10, startedAt: started ? new Date() : null },
   });
   if (started) await establishProjectContractForPgTest(db, f.ownerId, f.projectId, label);
   // The Agent's own engine: the one its owner's last conversation on it ran on.

@@ -119,8 +119,8 @@ test('unit L4: a crossing is declared, answered and spent exactly once', { skip,
     );
     for (const id of [w.projectA, w.projectB, w.projectC]) {
       await admin.query(
-        `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-         VALUES ($1,$2,$3,true,now())`,
+        `INSERT INTO "project" ("id","owner_id","title","updated_at")
+         VALUES ($1,$2,$3,now())`,
         [id, w.ownerId, `${label}-${id.slice(0, 4)}`],
       );
       await admin.query(

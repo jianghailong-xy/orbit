@@ -116,11 +116,14 @@ test('a delivery review asks the coordinator to decide, names every door, and sa
     'mechanical scope warning', 'src/runner-go/worktree.go', 'src/shared/src/project-done.ts',
     'src/apiserver/src/projects/project-owner-done.pg.spec.ts', 'Accept the scope', 'open_item_resolve',
     'Send it back', 'task_reopen', 'Supersede it', 'supersedesTaskId', 'Rerun the landing', 'integration_retry',
-    'once you take it up it stays yours', 'do not put it to the account owner as one', 'Automatic',
+    'once you take it up it stays yours', 'do not put it to the account owner as one',
+    'Whether this delivery lands is yours to judge',
     'are still only the account owner’s to decide',
   ]) {
     assert.ok(message.includes(want), `the review message does not say ${JSON.stringify(want)}`);
   }
+  // Every project is Automatic (docs/all-projects-automatic-design.md §2): one text, with no switch as its condition.
+  assert.ok(!message.includes('Automatic'), 'the review still names the Automatic switch');
   // Revision 13 (§4.6): a review the coordinator took up is not handed to the owner on a clock.
   assert.ok(!message.includes('exceptionEscalationSeconds'), 'the review still threatens the escalation clock');
   assert.ok(!message.includes('merge into main'), 'a review is not an order to merge');

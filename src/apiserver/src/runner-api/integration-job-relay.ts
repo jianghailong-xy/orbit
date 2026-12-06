@@ -550,9 +550,9 @@ async function handOut(
   }
   if (row.confirmedAutomatically && row.promotionId) {
     // M-T11 read again at the last moment the platform decides anything: the owner may have
-    // taken the Automatic setting back since the check. A landing it no longer covers is ended
-    // here as the owner's card (M-T12) instead of going out on a yes that was withdrawn — and one
-    // whose authorization cannot be read at all is not sent either.
+    // paused the project since the check. A landing the rule no longer covers is ended here as
+    // the owner's card (M-T12) instead of going out on a yes that was withdrawn — and one whose
+    // authorization cannot be read at all is not sent either.
     const refusal = await automaticLandingRefusal(prisma, row.promotionId, landsAutomatically)
       .catch((error) => `the authorization could not be read: ${error?.message ?? error}`);
     if (refusal) {
@@ -2909,7 +2909,7 @@ export async function applyIntegrationJobResult(
     const recoveredReceiptIds = await recoverUnknownPushReceipts(repairs, recoveryHeld);
     // §4.7 H2 for a candidate: the coordinator's rerun of a blocked candidate's check passed, so the
     // items it was handling are HANDLED in its name — BEFORE the promotion is applied below, because
-    // the Automatic setting's own rule counts every open integration item of the project (M-T11), and
+    // the platform's own rule counts every open integration item of the project (M-T11), and
     // an item this very check just answered must not be what keeps the candidate from it. An item the
     // owner holds by now is not touched, and is counted: the merge then waits on their card.
     if (job.kind === 'CHECK_PROMOTION' && job.promotionId && state === 'READY') {

@@ -147,8 +147,8 @@ test('0292: the last readers of automation_policy are gone and both rules answer
       // naming it is the first thing this spec depends on.
       for (const [id, suffix] of [[w.projectA, 'a'], [w.projectB, 'b']] as const) {
         await admin.query(
-          `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-           VALUES ($1,$2,$3,true,now())`,
+          `INSERT INTO "project" ("id","owner_id","title","updated_at")
+           VALUES ($1,$2,$3,now())`,
           [id, w.ownerId, `${label}-${suffix}`],
         );
         await admin.query(

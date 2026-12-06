@@ -191,7 +191,6 @@ let main = await call('POST', '/projects', T, {
   goal: 'Ship the A11 Tasks & Projects pages to internal testers with notes and a passing smoke run.',
   instructions: 'Work on the a11-sandbox workspace. Land every task on the project branch first; the owner promotes to main.',
   acceptanceCriteriaItems: CRITERIA,
-  coordinatorEnabled: true,
   maxConcurrentTasks: 2,
   workspaceId: ws.id,
 });
@@ -214,9 +213,9 @@ const p5 = await attempt('P5 create (exemption argument; lands into a merge conf
 const conf = await call('GET', `/projects/${main.id}/acceptance/confirmation`, T);
 const started = await call('POST', `/projects/${main.id}/start`, T, {
   criteriaDigest: conf.currentVersion.digest, line: 'PROJECT_BRANCH', projectBranchName: BRANCH,
-  automatic: false, maxConcurrentTasks: 2, mergeCheckCommand: MERGE_CHECK,
+  maxConcurrentTasks: 2, mergeCheckCommand: MERGE_CHECK,
 });
-note(`project "${main.title}" started (automatic=false, PROJECT_BRANCH ${BRANCH})`);
+note(`project "${main.title}" started (PROJECT_BRANCH ${BRANCH})`);
 
 await execute(p1.id);
 await attempt('P1 run reaches DONE', () => waitStatus(p1.id, ['DONE'], 'P1 to be DONE'));
@@ -251,10 +250,13 @@ const question = await attempt('coordinator question (runner API, coordinator se
   return JSON.parse(text);
 });
 
-// Let the integration line land what finished and ask for the promotion (automatic=false: it waits for the owner).
+// Let the integration line land what finished and offer the promotion. Every project is Automatic, so a clean candidate on a
+// project branch merges into main by itself once its check passes: the candidate is the current one, or one already merged.
 const promotion = await attempt('promotion candidate (project branch → main)', () => until('a promotion candidate', async () => {
   const p = await call('GET', `/projects/${main.id}/promotions/current`, T);
-  return p?.promotionId ? p : null;
+  if (p?.promotionId) return p;
+  const merged = await call('GET', `/projects/${main.id}/promotions/merged`, T);
+  return (Array.isArray(merged) ? merged : merged?.items ?? [])[0] ?? null;
 }, { timeoutMs: 180_000, everyMs: 5_000 }));
 const projectShare = await attempt('project share link', () => call('PUT', `/projects/${main.id}/share`, T, { include: { taskPages: true, commentsAndFiles: true } }));
 if (projectShare) seed.shareLinks.project = { projectId: main.id, id: projectShare.id, token: projectShare.token, publicRead: `GET /api/shared/${projectShare.token}` };
@@ -279,7 +281,7 @@ seed.projects.main = {
   questionItemId: question?.itemId ?? null,
   promotion: promotion ? { id: promotion.promotionId, state: promotion.state, sourceRef: promotion.sourceRef, upstreamRef: promotion.upstreamRef, tasks: promotion.taskIds } : null,
   blockers: (main.blockers?.open ?? []).map((b) => ({ id: b.id, kind: b.kind, requiredAction: b.requiredAction, subject: `${b.subjectType}:${b.subjectId}` })),
-  mode: 'manual (start automatic=false sets coordinatorEnabled=false): exceptions go to the owner (NO_COORDINATOR)',
+  mode: 'automatic (every project is): its coordinator handles exceptions, and a clean project branch merges into main by itself',
 };
 save();
 
@@ -292,14 +294,13 @@ const later = await call('POST', '/projects', T, {
     { text: 'Two-pane layout on tablets', verificationMethod: 'Screenshot on a 10-inch emulator' },
     { text: 'No regressions on phones', verificationMethod: 'Device journeys stay green' },
   ],
-  coordinatorEnabled: false,
   maxConcurrentTasks: 1,
 });
 const q1 = await call('POST', '/tasks', T, { projectId: later.id, title: 'Measure the breakpoints', ...OWNER_OK });
 const q2 = await call('POST', '/tasks', T, { projectId: later.id, title: 'Build the two-pane shell', dependsOnTaskIds: [q1.id], ...OWNER_OK });
 const q3 = await call('POST', '/tasks', T, { projectId: later.id, title: 'Tablet screenshots', dependsOnTaskIds: [q2.id], ...OWNER_OK });
 seed.projects.notStarted = {
-  id: later.id, title: later.title, status: later.status, startedAt: later.startedAt ?? null, coordinatorEnabled: false,
+  id: later.id, title: later.title, status: later.status, startedAt: later.startedAt ?? null,
   tasks: { q1: brief(q1), q2: brief(q2), q3: brief(q3) },
   dependencies: { q2: [q1.id], q3: [q2.id] },
 };

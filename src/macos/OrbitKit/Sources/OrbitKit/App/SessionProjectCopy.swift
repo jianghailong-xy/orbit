@@ -94,7 +94,7 @@ public enum SessionProjectCopy {
         let main = main ?? RunSettings.mainBranchName(settings.upstreamRef)
         let line = settings.line == nil ? StartProject.landsWhenCommits
             : settings.line == .main ? RunSettings.lineMain(main) : "Project branch"
-        return "\(line) · Automatic \(settings.automatic ? "on" : "off") · \(settings.maxConcurrentTasks) at a time"
+        return "\(line) · \(settings.maxConcurrentTasks) at a time"
     }
     public static let startReview = "Review and start"
     /// …and when nobody has, beside the owner's own Start….

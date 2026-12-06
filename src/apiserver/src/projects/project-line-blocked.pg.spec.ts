@@ -129,7 +129,7 @@ async function world(stack: Stack, label: string) {
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, startedAt: new Date(),
-      coordinatorEnabled: true, coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
+      coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
     },
   });
   const codebase = await db.projectCodebase.create({

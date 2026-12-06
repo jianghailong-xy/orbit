@@ -143,8 +143,9 @@ design §8.1). **The grant stamps nothing on `file_blob`**: a caller who names a
 must not be able to hold released bytes from deletion (§4.3).
 
 **The PUT.** The signed headers are `host`, `content-length` (the exact size), `x-amz-checksum-sha256` (the
-sha256 in base64), `x-amz-sdk-checksum-algorithm: SHA256` and, to a chunk's name, `if-none-match: *` and
-`x-amz-meta-orbit-grant`, with `UNSIGNED-PAYLOAD` as the payload line (§4.1). The grant's `headers` are all but
+sha256 in base64), `x-amz-sdk-checksum-algorithm: SHA256`, `x-amz-acl: bucket-owner-full-control` (the signing user
+is not the bucket's owner, §4.1) and, to a chunk's name, `if-none-match: *` and `x-amz-meta-orbit-grant`, with
+`UNSIGNED-PAYLOAD` as the payload line (§4.1). The grant's `headers` are all but
 `host` and `content-length`, which the writer sends as given; `content-length` is the body's. RGW refuses a body of
 another length (`403 SignatureDoesNotMatch`) or hash (`400 BadDigest`), and a refused PUT stores nothing.
 `BadDigest` means a bad body, and `412` a name that is taken, not RGW down, so the writer's breaker (§3.4) counts
@@ -333,6 +334,28 @@ the test bucket; the report is kept with the task):
 - The chunk door's own PUT is not conditional. Over an object a direct PUT wrote it leaves the same bytes with no
   grant and no checksum, and that grant's confirm answers RESEND (§3.1).
 
+**Objects the signing user writes, as step 5 found on production RGW 20.2.5 (2026-12-05).** Production signs the
+URLs with a user of its own, `orbit-drive-direct` (§9, decision 5), and the bucket belongs to `orbit-apiserver`,
+whose key makes every other request of the store: the confirm's HEAD, the door's reads, the retention sweep. RGW
+makes the user whose key wrote an object its owner, and refused the bucket's owner HEAD, GET and `?acl` on an
+object `orbit-drive-direct` had written; only DELETE, the bucket's own permission, worked. RGW has no S3 Object
+Ownership (`?ownershipControls` answers with a bucket listing), so the bucket cannot take such objects over. The
+first probe on production failed for it (`S3 HEAD incoming/probe-… answered 403`) before any grant was given.
+Steps 2 to 4 had not seen it: every spike and walk signed with the bucket owner's key.
+
+- **The fix:** every direct PUT signs `x-amz-acl: bucket-owner-full-control`, and the grant's `headers` carry it,
+  so the writer has to send it. With it the owner's HEAD in checksum mode and GET answer `200`; without it, `403`.
+  Signed, it cannot be left out or changed (`403 SignatureDoesNotMatch`), and an ACL the URL did not sign is
+  still refused (`403 AccessDenied`, below). The signing user's bucket policy (`PutObject` and `GetObject` on
+  `incoming/*` and `files/*`) needs no `PutObjectAcl` for it. The walk of task 359SS5z1BhKx2r6tezGCZ held RGW to
+  this in the test bucket with two throwaway users, an owner and a signer, and the probe below with them.
+- **The probe reads as the owner** (step 2 below): what a URL wrote has to answer the store's own HEAD in checksum
+  mode and GET, so a store that refuses the owner turns direct off rather than every confirm into RESEND.
+- VersityGW 1.10, which the specs run against, has users and bucket policies but keeps no object owner apart from
+  the bucket's: its owner reads a signer's object with the ACL or without. The spec with two users
+  (`drive-direct-owner.pg.spec.ts`) runs there and against RGW; the refusal itself is held by the walk on RGW and
+  by a bucket in the probe's unit spec (`drive-direct-probe.spec.ts`) that keeps RGW's rule.
+
 **Proved at runtime, not once.** All of the above is RGW's own behaviour, found by test, and a spike on one RGW
 version doesn't cover a later upgrade, or a self-hosted MinIO or R2 that ignores a header. So the apiserver probes
 the direct endpoint itself, at start and every hour, through presigned URLs as a writer has them, signed as a grant
@@ -340,8 +363,10 @@ to a chunk's name is (to a key of the probe's own under `incoming/`):
 
 1. It PUTs a known body with one byte changed and expects a refusal. It then PUTs that body under a checksum other
    than the signed one, and with no signed headers at all, and expects both refused, and nothing kept.
-2. It PUTs the right body and expects it accepted; expects HEAD to return the checksum of that body **and the
-   metadata the PUT signed**; reads it back through a presigned GET.
+2. It PUTs the right body and expects it accepted; expects HEAD, with the bucket owner's key and in checksum
+   mode, to return the checksum of that body **and the metadata the PUT signed**; reads it back with the owner's
+   key (GET) and through a presigned GET. The URL's user is not the owner, so a store that refuses the owner what
+   another user wrote fails here (above).
 3. With the key there, through a second URL signed with another grant: the changed body must be answered exactly
    as in step 1, by status and error code (a store that says `412` here would tell a writer without the bytes that
    a content is kept); the right body must be refused; and a HEAD must show the object as it was, the first
@@ -383,7 +408,8 @@ After this change, the only server-side hash of stored bytes is the weekly `file
   touching the apiserver's main store key. Since step 4b it needs `PutObject` on `files/*` as well as on
   `incoming/*`. Every URL it signs for `files/` is create-only, but the user's own permission is not: its secret,
   which never leaves the apiserver's environment and sits there beside the store's own, could overwrite a chunk
-  as the store's key can.
+  as the store's key can. What it writes, RGW makes its own; every PUT it signs therefore grants the bucket's
+  owner full control (§4.1), or the store's key could not read it.
 - RGW refuses anonymous requests and has no public bucket policy. The spike checks that an unsigned GET of a known
   key answers 403.
 - **TLS.** The direct endpoint is plain HTTP inside the network (§9, decision 4), so chunk bytes and signed URLs
@@ -568,7 +594,9 @@ it then; **open** means it is still the owner's, and is asked before the step th
 3. **Decided:** RGW, not the apiserver, becomes the hash check on the write path, proved by the hourly probe (§4.1).
 4. **Decided:** the direct endpoint is plain HTTP on the internal network. In production it is
    `http://10.66.0.2:7480`, the address the apiserver already uses. No TLS work.
-5. **Decided:** a separate RGW user signs the URLs.
+5. **Decided:** a separate RGW user signs the URLs. Its objects are its own on RGW, which refused the bucket's
+   owner on them (step 5, 2026-12-05), so every PUT it signs carries `x-amz-acl: bucket-owner-full-control`
+   (§4.1).
 6. **Decided:** direct transfer is offered to self-hosted S3 stores too. Any deployment turns it on by setting
    `ORBIT_DRIVE_S3_DIRECT_ENDPOINT`, and the integrity probe guards it. There is no Orbit-Cloud-only switch.
 7. **Open, before step 5:** browsers stay on the door path this round (recommended), or RGW gets a public name now.

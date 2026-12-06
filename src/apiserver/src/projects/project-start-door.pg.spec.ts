@@ -28,11 +28,15 @@
  *   (9) the backfill: each of the three ways a project could start before 0331 gives it a start
  *       time, the earliest one it has, and a project with none of them stays unstarted.
  *   (10) a project with no repository can be started on main, and not on a branch it cannot have.
- *   (11) Automatic needs a coordinator (the owner, 2026-10-07): a start with Automatic on opens the
- *       project's first one where its tasks run, and says so; with Automatic off it opens none; and
- *       a project with nowhere to open one — its tasks on a disabled workspace, or on none — is
- *       refused 409 START_COORDINATOR_UNAVAILABLE before the start writes anything. A project that
- *       has a coordinator is answered with it, nothing opened.
+ *   (11) every project is Automatic, and Automatic needs a coordinator (the owner, 2026-10-07): a
+ *       start opens the project's first one where its tasks run, and says so; and a project with
+ *       nowhere to open one — its tasks on a disabled workspace, or on none — is refused 409
+ *       START_COORDINATOR_UNAVAILABLE before the start writes anything. A project that has a
+ *       coordinator is answered with it, nothing opened.
+ *   (12) the retired Automatic switch (docs/all-projects-automatic-design.md §3.4): a start that
+ *       says `automatic: false` is refused 409 PROJECT_ALWAYS_AUTOMATIC and writes nothing; one
+ *       that says `true`, or leaves the field out, starts the project, and names Automatic in what
+ *       it left behind without bumping `configRevision` for it.
  *
  * Every fact is produced the way the product produces it: criteria through `ProjectsService.update`,
  * the start through the real controller, pipe and interceptor where the door itself is the claim,
@@ -287,7 +291,9 @@ test('the owner starts a project in one write, once', {
   /**
    * A project nobody has started, coordinated from a conversation parked where a turn appends — on
    * a workspace whose runner is heartbeating — with two criteria and two tasks: one Orbit starts by
-   * itself, and one filed to start by hand that `dependent` makes wait on the first.
+   * itself, and one filed to start by hand that `dependent` makes wait on the first. Automatic by
+   * data, as every project is since migration 2210 — named here, so this file does not depend on the
+   * column's default.
    */
   async function coordinated(label: string, options: {
     repoUrl?: string | null;
@@ -386,7 +392,6 @@ test('the owner starts a project in one write, once', {
     }
     const before = await world(id, sessionId);
     assert.equal(before.project.started_at, null, 'the fixture project is not started yet');
-    assert.equal(before.project.coordinator_enabled, false);
     assert.deepEqual(before.confirmations, []);
     return { id, sessionId, runnerId, heldId };
   }
@@ -573,7 +578,7 @@ test('the owner starts a project in one write, once', {
     }));
     assert.ok(told[0].content.includes(
       `It runs with: tasks land on the project branch project/five-at-once-${uuidToBase62(started.id).slice(0, 8)} first · `
-        + 'Automatic on · at most 5 tasks at a time · merge check `npm test`.',
+        + 'at most 5 tasks at a time · merge check `npm test`.',
     ), told[0].content);
     assert.ok(!told[0].content.includes('Different from what the start asked for'),
       'everything is what was asked for, so nothing is named as different');
@@ -585,7 +590,6 @@ test('the owner starts a project in one write, once', {
     const sent = await press(started.id, {
       criteriaDigest: await seal(started.id),
       line: 'MAIN',
-      automatic: false,
       maxConcurrentTasks: 1,
       mergeCheckCommand: null,
     });
@@ -631,7 +635,6 @@ test('the owner starts a project in one write, once', {
     const sent = await press(locked.id, {
       criteriaDigest: await seal(locked.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 2,
       // Whitespace is how it is typed, not a different check: stored trimmed, and not a difference.
       mergeCheckCommand: '  make check  ',
@@ -640,7 +643,7 @@ test('the owner starts a project in one write, once', {
     assert.equal(sent.json.lineLocked, true, 'the answer says the line had started');
     assert.deepEqual(sent.json.settings, {
       line: 'MAIN',
-      automatic: false,
+      automatic: true,
       maxConcurrentTasks: 2,
       mergeCheckCommand: 'make check',
       mergeCheckTimeoutSeconds: null,
@@ -653,7 +656,7 @@ test('the owner starts a project in one write, once', {
       merge_check_command: 'make check',
     }], 'the line — its ref, its source and its start — is untouched; only the merge check moved');
     assert.ok(after.project.started_at, 'and the project is started all the same');
-    assert.equal(after.project.coordinator_enabled, false, 'Automatic as asked: off');
+    assert.equal(after.project.coordinator_enabled, true, 'every start leaves the project Automatic');
     assert.equal(after.project.max_concurrent_tasks, 2);
     assert.equal(after.project.config_revision, '1');
     assert.deepEqual(after.confirmations.map((row) => row.started_with), [{
@@ -682,7 +685,6 @@ test('the owner starts a project in one write, once', {
     const sent = await press(named.id, {
       criteriaDigest: await seal(named.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 2,
       mergeCheckCommand: null,
     });
@@ -719,7 +721,7 @@ test('the owner starts a project in one write, once', {
     const [message] = told;
     assert.match(message.content, /^From Orbit · project started/);
     assert.ok(message.content.includes(
-      'It runs with: tasks land directly into main · Automatic off · at most 2 tasks at a time · '
+      'It runs with: tasks land directly into main · at most 2 tasks at a time · '
         + 'merge check `make check`. Different from what the start asked for: the integration line. '
         + 'Its integration line had already started, so it stays where it was.',
     ), message.content);
@@ -734,7 +736,7 @@ test('the owner starts a project in one write, once', {
       held: [{ id: locked.heldId, title: HELD }],
       heldCount: 1,
       settings: {
-        line: 'MAIN', automatic: false, maxConcurrentTasks: 2, mergeCheckCommand: 'make check',
+        line: 'MAIN', automatic: true, maxConcurrentTasks: 2, mergeCheckCommand: 'make check',
         mergeCheckTimeoutSeconds: null,
       },
       differsFromRequest: ['line'],
@@ -749,7 +751,7 @@ test('the owner starts a project in one write, once', {
   await t.test('K1: the start door validates and persists landing settings', async () => {
     const project = await coordinated('landing-start');
     const sent = await press(project.id, {
-      criteriaDigest: await seal(project.id), line: 'PROJECT_BRANCH', automatic: false,
+      criteriaDigest: await seal(project.id), line: 'PROJECT_BRANCH',
       maxConcurrentTasks: 2, mergeCheckCommand: 'make full',
       landingCheckCommand: 'make landing', landingCheckTimeoutSeconds: 180,
     });
@@ -787,7 +789,7 @@ test('the owner starts a project in one write, once', {
     assert.ok(after.project.started_at, 'the older press started the project');
     assert.equal(after.project.coordinator_enabled, true, 'with Automatic on');
     assert.equal(after.project.max_concurrent_tasks, 7, 'and its concurrency limit left alone');
-    assert.equal(after.project.config_revision, '1');
+    assert.equal(after.project.config_revision, '0', 'so nothing in the authorization set was written');
     assert.deepEqual(after.bindings.map((row) => [row.integration_ref, row.integration_ref_source]),
       [[branch, 'EXPLICIT']]);
     assert.deepEqual(after.confirmations.map((row) => row.started_with),
@@ -795,7 +797,7 @@ test('the owner starts a project in one write, once', {
     const told = await startedTurns(byRule.sessionId);
     assert.equal(told.length, 1, 'and its coordinator was told, once');
     assert.ok(told[0].content.includes(`It runs with: tasks land on the project branch ${
-      branch.slice('refs/heads/'.length)} first · Automatic on · at most 7 tasks at a time · no merge check.`),
+      branch.slice('refs/heads/'.length)} first · at most 7 tasks at a time · no merge check.`),
     told[0].content);
     assert.deepEqual((await queuedCard(byRule.sessionId))?.settings, settings);
 
@@ -820,12 +822,12 @@ test('the owner starts a project in one write, once', {
   // ═══ (8) …and on a started project it only confirms ════════════════════════════════════════════
 
   await t.test('(8) acceptance/confirmation on a started project confirms and writes nothing else', async () => {
-    // The owner turns Automatic off after the start, and then the criteria move.
-    await projects.update(ownerId, byRule.id, { coordinatorEnabled: false } as never);
+    // The owner changes a setting after the start, and then the criteria move.
+    await projects.update(ownerId, byRule.id, { maxConcurrentTasks: 9 } as never);
     await state(byRule.id, [FIRST, SECOND, ADDED]);
     const before = await world(byRule.id, byRule.sessionId);
-    assert.equal(before.project.coordinator_enabled, false);
-    assert.equal(before.project.config_revision, '2');
+    assert.equal(before.project.max_concurrent_tasks, 9);
+    assert.equal(before.project.config_revision, '1');
 
     // The seal it names is still compared (the existing compare-and-set on the version).
     const stale = before.confirmations[0].criteria_digest;
@@ -846,7 +848,7 @@ test('the owner starts a project in one write, once', {
     assert.equal(standing.confirmation?.startedWith, null,
       'and the read of it says so: a re-confirmation is not a start');
     assert.deepEqual(after.project, before.project,
-      'and nothing on the project moved: not the start, not Automatic, not the revision');
+      'and nothing on the project moved: not the start, not its settings, not the revision');
     assert.deepEqual(after.bindings, before.bindings);
     assert.equal(after.turns, before.turns, 'nor was the coordinator told of a start');
   });
@@ -858,7 +860,9 @@ test('the owner starts a project in one write, once', {
     const project = async (label: string, data: { coordinatorEnabled?: boolean; createdAt: Date }) => {
       const id = randomUUID();
       await prisma.project.create({
-        data: { id, ownerId, title: `backfill ${label}`, ...data },
+        // 0331 ran over pre-2210 rows, whose column default was off: a fixture that names no
+        // switch must be off, or 2210's default makes it a switched-on project.
+        data: { id, ownerId, title: `backfill ${label}`, coordinatorEnabled: false, ...data },
       });
       return id;
     };
@@ -997,7 +1001,7 @@ test('the owner starts a project in one write, once', {
     assert.equal(kept.created, false, 'and nothing is opened');
   });
 
-  // ═══ (11) Automatic needs a coordinator ════════════════════════════════════════════════════════
+  // ═══ (11) every project is Automatic, and Automatic needs a coordinator ════════════════════════
 
   /** A project nobody planned from a conversation: no coordinator, one task — on a workspace that
    *  is on or switched off, or (`assigned: false`) on no workspace at all. */
@@ -1062,17 +1066,18 @@ test('the owner starts a project in one write, once', {
     return row;
   }
 
-  const mainStart = (digest: string, automatic: boolean): StartProjectRequestBody => ({
+  /** A start on main; `automatic` as a client that still has the switch sends it, or left out. */
+  const mainStart = (digest: string, automatic?: boolean): StartProjectRequestBody => ({
     criteriaDigest: digest,
     line: 'MAIN',
-    automatic,
+    ...(automatic === undefined ? {} : { automatic }),
     maxConcurrentTasks: 2,
     mergeCheckCommand: null,
   });
 
-  await t.test('(11) a start with Automatic on opens the project’s first coordinator where its tasks run', async () => {
+  await t.test('(11) a start opens the project’s first coordinator where its tasks run', async () => {
     const project = await uncoordinated('opens-a-coordinator', { enabled: true, assigned: true });
-    const started = await press(project.id, mainStart(await seal(project.id), true));
+    const started = await press(project.id, mainStart(await seal(project.id)));
     assert.equal(started.status, 201, JSON.stringify(started.json));
     const after = await coordinatorOf(project.id);
     assert.ok(after.started_at, 'the project started');
@@ -1088,16 +1093,6 @@ test('the owner starts a project in one write, once', {
     assert.equal(session.workspace_id, project.workspaceId);
   });
 
-  await t.test('(11) with Automatic off, a start opens no coordinator', async () => {
-    const project = await uncoordinated('opens-none', { enabled: true, assigned: true });
-    const started = await press(project.id, mainStart(await seal(project.id), false));
-    assert.equal(started.status, 201, JSON.stringify(started.json));
-    assert.equal(started.json.coordinator, null);
-    const after = await coordinatorOf(project.id);
-    assert.ok(after.started_at);
-    assert.equal(after.coordinator_session_id, null, 'the owner runs it: nobody was opened');
-  });
-
   await t.test('(11) nowhere to open a coordinator refuses the start before it writes anything', async () => {
     for (const [label, workspace, says] of [
       ['disabled-landing', { enabled: false, assigned: true }, /disabled, deleted or not on a runner/],
@@ -1105,19 +1100,115 @@ test('the owner starts a project in one write, once', {
     ] as const) {
       const project = await uncoordinated(label, workspace);
       const digest = await seal(project.id);
-      const refusal = await press(project.id, mainStart(digest, true));
-      assert.equal(refusal.status, 409, `${label}: ${JSON.stringify(refusal.json)}`);
-      assert.equal(refusal.json.code, 'START_COORDINATOR_UNAVAILABLE');
-      assert.match(String(refusal.json.message), says);
+      const before = await world(project.id, null);
+      for (const automatic of [undefined, true]) {
+        const refusal = await press(project.id, mainStart(digest, automatic));
+        assert.equal(refusal.status, 409, `${label}: ${JSON.stringify(refusal.json)}`);
+        assert.equal(refusal.json.code, 'START_COORDINATOR_UNAVAILABLE');
+        assert.match(String(refusal.json.message), says);
+        assert.equal(refusal.json.requiredAction, 'Assign the project’s tasks to a workspace on a runner.',
+          `${label}: the way out it names is one that exists`);
+      }
       const after = await coordinatorOf(project.id);
       assert.equal(after.started_at, null, `${label}: a refused start started the project`);
       assert.equal(after.coordinator_session_id, null);
-      assert.deepEqual((await world(project.id, null)).confirmations, [],
-        `${label}: a refused start confirmed the criteria`);
+      assert.deepEqual(await world(project.id, null), before, `${label}: a refused start wrote something`);
 
-      // Automatic off needs no coordinator, so the same project starts.
+      // Automatic off is no way around it any more: that is the retired switch's own refusal, and
+      // the project is still not started.
       const off = await press(project.id, mainStart(digest, false));
-      assert.equal(off.status, 201, `${label}: ${JSON.stringify(off.json)}`);
+      assert.equal(off.status, 409, `${label}: ${JSON.stringify(off.json)}`);
+      assert.equal(off.json.code, 'PROJECT_ALWAYS_AUTOMATIC');
+      assert.deepEqual(await world(project.id, null), before, `${label}: a refused off wrote something`);
     }
+  });
+
+  // ═══ (12) the retired Automatic switch at the start door ═══════════════════════════════════════
+
+  /** The whole project row, and how many requests, confirmations and conversations hang off it. */
+  async function everything(projectId: string) {
+    const { rows: [row] } = await sql.query<Record<string, unknown>>(
+      `SELECT to_jsonb(p) AS "project",
+              (SELECT count(*) FROM "project_standard_set_confirmation" c WHERE c."project_id" = p."id")::int
+                AS "confirmations",
+              (SELECT count(*) FROM "project_codebase" b WHERE b."project_id" = p."id")::int AS "bindings",
+              (SELECT count(*) FROM "session" s WHERE s."owner_id" = p."owner_id")::int AS "sessions",
+              (SELECT count(*) FROM "conversation_turn" t JOIN "session" s ON s."id" = t."session_id"
+                WHERE s."owner_id" = p."owner_id")::int AS "turns"
+         FROM "project" p WHERE p."id" = $1::uuid`,
+      [projectId],
+    );
+    return row;
+  }
+
+  await t.test('(12) a start that says Automatic off is 409 PROJECT_ALWAYS_AUTOMATIC and writes nothing', async () => {
+    const project = await coordinated('retired-switch-off', { maxConcurrentTasks: 2 });
+    const digest = await seal(project.id);
+    const before = await everything(project.id);
+
+    const refusal = await press(project.id, mainStart(digest, false));
+    assert.equal(refusal.status, 409, JSON.stringify(refusal.json));
+    assert.equal(refusal.json.code, 'PROJECT_ALWAYS_AUTOMATIC');
+    assert.equal(refusal.json.message,
+      'Every project is Automatic now: its coordinator decides when tasks are done, handles failed '
+        + 'checks and merges a project branch into main. To stop a project, pause it. Update the app '
+        + 'if it still shows an Automatic switch.');
+    assert.deepEqual(await everything(project.id), before,
+      'a refused off wrote something: a start, a setting, a revision, a confirmation, a line or a message');
+    assert.equal((before.project as { started_at: unknown }).started_at, null);
+
+    // A direct call, where no controller stands in front of the service, is refused the same.
+    const direct = await refused(() => acceptance.startProject(ownerId, project.id, mainStart(digest, false)));
+    assert.equal(direct.status, 409);
+    assert.equal(direct.body.code, 'PROJECT_ALWAYS_AUTOMATIC');
+    assert.deepEqual(await everything(project.id), before);
+
+    // The pipe still reads the field as a boolean: anything else is a 400, not a start.
+    const malformed = await press(project.id, { ...mainStart(digest), automatic: 'off' } as never);
+    assert.equal(malformed.status, 400, JSON.stringify(malformed.json));
+    assert.deepEqual(await everything(project.id), before);
+  });
+
+  await t.test('(12) a start that says Automatic on, or leaves it out, starts with no configRevision bump', async () => {
+    for (const [label, automatic] of [['retired-switch-on', true], ['retired-switch-absent', undefined]] as const) {
+      const project = await coordinated(label, { maxConcurrentTasks: 2 });
+      const before = await world(project.id, project.sessionId);
+
+      const started = await press(project.id, mainStart(await seal(project.id), automatic));
+      assert.equal(started.status, 201, `${label}: ${JSON.stringify(started.json)}`);
+      // What the start left behind names Automatic, on: installed clients refuse to read the
+      // settings without it.
+      const settings = {
+        line: 'MAIN', automatic: true, maxConcurrentTasks: 2, mergeCheckCommand: null, mergeCheckTimeoutSeconds: null,
+      };
+      assert.deepEqual(started.json.settings, settings, label);
+      assert.deepEqual(started.json.differsFromRequest, [], label);
+      const coordinator = started.json.coordinator as { sessionId?: string; created?: boolean };
+      assert.deepEqual([coordinator.sessionId, coordinator.created],
+        [uuidToBase62(project.sessionId), false], `${label}: its coordinator is answered`);
+
+      const after = await world(project.id, project.sessionId);
+      assert.ok(after.project.started_at, `${label}: the project did not start`);
+      assert.equal(after.project.coordinator_enabled, true, label);
+      assert.equal(after.project.config_revision, before.project.config_revision,
+        `${label}: Automatic is not a write, so with the concurrency limit as it was the revision stands`);
+      assert.deepEqual(after.confirmations.map((row) => row.started_with), [{ settings, differsFromRequest: [] }],
+        `${label}: the start record carries automatic: true`);
+      assert.deepEqual((await queuedCard(project.sessionId))?.settings, settings,
+        `${label}: and so does the coordinator's card`);
+    }
+  });
+
+  await t.test('(12) a row an older replica left off is turned on by its start, and the read never said off', async () => {
+    // Off, as an older replica could still write it while a release rolls out.
+    const project = await coordinated('rollout-row');
+    await prisma.project.update({ where: { id: project.id }, data: { coordinatorEnabled: false } });
+    assert.equal((await projects.get(ownerId, project.id)).coordinatorEnabled, true,
+      'a project read said Automatic was off');
+
+    const started = await press(project.id, mainStart(await seal(project.id)));
+    assert.equal(started.status, 201, JSON.stringify(started.json));
+    assert.equal((await world(project.id, project.sessionId)).project.coordinator_enabled, true,
+      'the start left the row off');
   });
 });

@@ -131,8 +131,8 @@ test('SR55: a task forked from its creating session', { skip, concurrency: 1, ti
       );
     }
     await admin.query(
-      `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-       VALUES ($1,$2,$3,true,now())`,
+      `INSERT INTO "project" ("id","owner_id","title","updated_at")
+       VALUES ($1,$2,$3,now())`,
       [w.projectId, w.ownerId, `${label}-project`],
     );
     await admin.query(

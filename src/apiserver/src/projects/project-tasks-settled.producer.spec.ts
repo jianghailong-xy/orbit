@@ -19,7 +19,8 @@ interface StatedCriterion {
 
 function producerFixture(
   statuses: string[],
-  coordinatorEnabled = true,
+  /** Whether the project is still there when the wake is authorized, after its claim. */
+  projectPresent = true,
   criteria: StatedCriterion[] = [],
   options: {
     tallyMissesOpenWork?: boolean;
@@ -109,13 +110,13 @@ function producerFixture(
       findFirst: async () => ({}),
       findUnique: async (args: { select: Record<string, unknown> }) => {
         // Two different questions of the same row: the guardrail's (is it still OPEN, and whose)
-        // and the authorization after the claim (is the coordinator on).
+        // and the authorization after the claim (is the project still there).
         if ('status' in args.select) {
           order.push('finish-read');
           return { ownerId: OWNER, status: 'OPEN' };
         }
         order.push('authorization-read');
-        return { coordinatorEnabled };
+        return projectPresent ? { id: PROJECT } : null;
       },
     },
     projectIntegrationJob: {
@@ -284,7 +285,7 @@ test('committed terminal rows deliver one project fact and authorize only after 
   );
 });
 
-test('a disabled coordinator refuses after claim instead of opening a judgment', async () => {
+test('a project gone by the authorization refuses after claim instead of opening a judgment', async () => {
   const fixture = producerFixture(['DONE'], false);
 
   assert.deepEqual(await fixture.producer.afterCommit([PROJECT]), [

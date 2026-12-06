@@ -39,7 +39,7 @@ test('Automatic run question reaches coordinator, answer reaches runner, same-se
     await db.user.create({ data: { id: ownerId, email: `${ownerId}@question.invalid`, passwordHash: 'x', name: 'Question spec' } });
     const runner = await db.runner.create({ data: { ownerId, name: 'Runner', tokenHash: randomUUID(), status: 'ONLINE' } });
     const coordinator = await db.session.create({ data: { ownerId, creatorId: ownerId, title: 'Coordinator', prompt: 'Coordinate', provider: 'codex', turnState: null } });
-    const project = await db.project.create({ data: { ownerId, title: 'Automatic', goal: 'Answer run', coordinatorEnabled: true, coordinatorSessionId: coordinator.id, exceptionEscalationSeconds: 300 } });
+    const project = await db.project.create({ data: { ownerId, title: 'Automatic', goal: 'Answer run', coordinatorSessionId: coordinator.id, exceptionEscalationSeconds: 300 } });
     const task = await db.task.create({ data: { ownerId, creatorId: ownerId, creatorType: 'USER', title: 'Choose port', projectId: project.id, completionCriterion: 'EVIDENCE_JUDGMENT' } });
     const run = await db.session.create({ data: { ownerId, creatorId: ownerId, title: 'Run', prompt: 'Work', provider: 'claude', taskId: task.id, assignedRunnerId: runner.id, turnState: 'IN_FLIGHT', engineTurnActive: true } });
     const caller = { id: runner.id, ownerId };
@@ -121,10 +121,7 @@ test('Automatic run question reaches coordinator, answer reaches runner, same-se
       assert.equal(pushes.at(-1)?.[3], true, 'fallback pushes carry the unreviewed label');
       assert.equal(await db.sessionRequest.count({ where: { approvalId: fallback.id } }), 0);
     }
-    await db.project.update({ where: { id: project.id }, data: { coordinatorEnabled: false } });
-    const ordinary = await ask();
-    assert.equal((await db.approval.findUniqueOrThrow({ where: { id: ordinary.id } })).coordinatorFallback, null);
-    assert.notEqual(pushes.at(-1)?.[3], true);
+    // A run in no project asks its owner directly: nothing routes it, so nothing falls back.
     const outside = await db.task.create({ data: { ownerId, creatorId: ownerId, creatorType: 'USER', title: 'No project', completionCriterion: 'EVIDENCE_JUDGMENT' } });
     const outsideRun = await db.session.create({ data: { ownerId, creatorId: ownerId, taskId: outside.id, title: 'Standalone run', prompt: 'Work', provider: 'claude', assignedRunnerId: runner.id, turnState: 'IN_FLIGHT' } });
     const standalone = await api.createApproval(caller, outsideRun.id, { toolName: 'AskUserQuestion', input });
@@ -156,7 +153,7 @@ test('A coordinator answers a multi-question run question through POST /runner/s
     await db.user.create({ data: { id: ownerId, email: `${ownerId}@question.invalid`, passwordHash: 'x', name: 'Question spec' } });
     const runner = await db.runner.create({ data: { ownerId, name: 'Runner', tokenHash: randomUUID(), status: 'ONLINE' } });
     const coordinator = await db.session.create({ data: { ownerId, creatorId: ownerId, title: 'Coordinator', prompt: 'Coordinate', provider: 'codex', turnState: null } });
-    const project = await db.project.create({ data: { ownerId, title: 'Automatic', goal: 'Answer run', coordinatorEnabled: true, coordinatorSessionId: coordinator.id, exceptionEscalationSeconds: 300 } });
+    const project = await db.project.create({ data: { ownerId, title: 'Automatic', goal: 'Answer run', coordinatorSessionId: coordinator.id, exceptionEscalationSeconds: 300 } });
     const task = await db.task.create({ data: { ownerId, creatorId: ownerId, creatorType: 'USER', title: 'Decide', projectId: project.id, completionCriterion: 'EVIDENCE_JUDGMENT' } });
     const run = await db.session.create({ data: { ownerId, creatorId: ownerId, title: 'Run', prompt: 'Work', provider: 'claude', taskId: task.id, assignedRunnerId: runner.id, turnState: 'IN_FLIGHT', engineTurnActive: true } });
     const caller = { id: runner.id, ownerId };

@@ -395,8 +395,7 @@ public enum PromotionCards {
     public static let provenance = "FROM ORBIT"
     public static let mergedHeading = "✓ Merged into main"
     /// C's heading when nobody pressed Merge — web's `MERGED_AUTOMATICALLY_HEADING`. The receipt is
-    /// the only place the owner learns the Automatic setting merged it (§3.3 M-T11), so it says so
-    /// first.
+    /// the only place the owner learns Orbit merged it by itself (§3.3 M-T11), so it says so first.
     public static let mergedAutomaticallyHeading = "✓ Merged into main automatically"
     /// The two headings above, said of the branch the candidate merged into.
     public static func mergedHeading(_ main: String) -> String {
@@ -405,8 +404,9 @@ public enum PromotionCards {
     public static func mergedAutomaticallyHeading(_ main: String) -> String {
         "✓ Merged into \(main) automatically"
     }
-    /// Who merged it, where a pressed merge says "by you" — web's `UNDER_AUTOMATIC`.
-    public static let underAutomatic = "under your Automatic setting"
+    /// Who merged it, where a pressed merge says "by you" — web's `BY_ORBIT`
+    /// (docs/mocks/all-projects-automatic ⑤).
+    public static let byOrbit = "by Orbit"
     /// What a card whose candidate the read no longer publishes says about itself: a newer
     /// candidate replaced it, or it was answered at another end. It stays on screen saying so —
     /// a card that vanished would leave the reader wondering what they had been about to press.
@@ -574,11 +574,11 @@ public enum PromotionCards {
     public static func mergedLine(_ view: ProjectPromotionView, now: Date = Date()) -> String {
         guard let merged = view.merged else { return "merged" }
         let when = RelativeTime.elapsed(merged.at, now: now).map { " · \($0)" } ?? ""
-        let who = merged.automatic == true ? underAutomatic : "by you"
+        let who = merged.automatic == true ? byOrbit : "by you"
         return "\(String(merged.sha.prefix(7))) · merge of \(shortRef(view.sourceRef)) · \(who)\(when)"
     }
 
-    /// C's undo row, on a merge the Automatic setting made: the one command that takes it back out
+    /// C's undo row, on a merge Orbit made by itself: the one command that takes it back out
     /// of main. Nil on a pressed merge, whose receipt is what it always was — the owner chose that
     /// one and watched it happen; this one happened without them.
     public static func revertLine(_ view: ProjectPromotionView) -> String? {
@@ -817,8 +817,8 @@ public enum PromotionCards {
     /// B's sentence on the page card, where it stands alone rather than as the `You` row's value.
     public static let pageNothingToDo =
         "Nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t."
-    /// The checking card's last line, under the merge job's row, when the project's Automatic
-    /// setting will merge a passing check into main itself — no card asks anything. Web's
+    /// The checking card's last line, under the merge job's row, when Orbit will merge a passing
+    /// check into main itself — no card asks anything. Web's
     /// `ON_PASS_MERGES`.
     public static let onPassMerges = "Merges on its own when it passes."
     /// The same line when a passing check becomes the orange "Merge into main?" card. Web's
@@ -856,18 +856,18 @@ public enum PromotionCards {
         }
     }
 
-    /// Why a merge into main asks although Automatic is on (owner decision 2026-11-10): the project
-    /// lands directly on main, Orbit lands its work, and Automatic never merges there by itself. Nil
-    /// unless the candidate is asking (READY) and all three facts are read and say so — a fact not
-    /// loaded draws no line. The press under it opens How it runs (`letAgentPushInstead`).
+    /// Why a merge into main asks (owner decision 2026-11-10): the project lands directly on main,
+    /// Orbit lands its work, and no merge happens there by itself — the line's rule. Nil unless the
+    /// candidate is asking (READY) and both facts are read and say so — a fact not loaded draws no
+    /// line. The press under it opens How it runs (`letAgentPushInstead`).
     public static func askReason(_ view: ProjectPromotionView?, line: IntegrationLine?,
-                                 deliveryMode: DeliveryMode?, automatic: Bool?) -> String? {
-        guard let view, view.state == .ready, line == .main, deliveryMode == .platform, automatic == true
+                                 deliveryMode: DeliveryMode?) -> String? {
+        guard let view, view.state == .ready, line == .main, deliveryMode == .platform
         else { return nil }
         return askReason(RunSettings.mainBranchName(view.upstreamRef))
     }
     public static func askReason(_ main: String) -> String {
-        "Asks you because this project lands directly on \(main), where Automatic never merges by itself."
+        "Asks you because this project lands directly on \(main), where no merge happens by itself."
     }
     public static let letAgentPushInstead = "Let the agent push instead…"
 

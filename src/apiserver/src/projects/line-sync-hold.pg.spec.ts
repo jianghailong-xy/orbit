@@ -176,9 +176,9 @@ interface World {
 
 /**
  * One project integrating on a branch of its own (§1.2), with the conversation it is coordinated
- * from parked between turns. `automatic` is the owner's switch (`coordinator_enabled`).
+ * from parked between turns.
  */
-async function world(stack: Stack, label: string, automatic = true): Promise<World> {
+async function world(stack: Stack, label: string): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -245,7 +245,6 @@ async function world(stack: Stack, label: string, automatic = true): Promise<Wor
       ownerId,
       title: `${label} project`,
       goal: 'every finished task reaches the line',
-      coordinatorEnabled: automatic,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },

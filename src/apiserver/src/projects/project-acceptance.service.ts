@@ -55,6 +55,7 @@ import {
 } from './project-integration-line';
 import { tellCoordinatorProjectStarted } from './project-started';
 import { START_REQUEST_KIND, answerStartRequests } from './project-start-request';
+import { ALWAYS_AUTOMATIC_SETTING, refuseAutomaticOff } from './project-always-automatic';
 import {
   DONE_REQUEST_KIND,
   refreshProjectDone,
@@ -296,8 +297,8 @@ export class ProjectAcceptanceService {
    * taking no project lock: an edit landing between the comparison and the INSERT can only make the
    * row it writes non-current, which the read already reports honestly — the row says which version
    * was confirmed, and it is the read, never the write, that decides whether that version is the one
-   * standing. It no longer turns Automatic on: that is a setting of how the project runs, and
-   * re-confirming criteria after an edit is not a decision about it.
+   * standing. It no longer turns Automatic on: every project is Automatic, and re-confirming
+   * criteria after an edit is not a decision about how it runs.
    */
   async confirmStandardSet(
     ownerId: string,
@@ -325,7 +326,6 @@ export class ProjectAcceptanceService {
         input.criteriaDigest,
         async (tx, project) => ({
           ...(await defaultStartLine(tx, ownerId, projectId)),
-          automatic: true,
           maxConcurrentTasks: project.maxConcurrentTasks,
         }),
       ).catch((error: unknown) => {
@@ -548,10 +548,12 @@ export class ProjectAcceptanceService {
    *
    * The same authority as `confirmStandardSet`, because a start IS a confirmation — of the criteria
    * the card showed, named by their seal — and of how the project is to run besides: its integration
-   * line and main branch, Automatic, its concurrency limit and its merge check. Refused whole for a
-   * request carrying an acting session, before anything is read; a seal that is not the current one
-   * is a 409 and nothing is written; so is a project that has been started already, which is what
-   * makes a second press, or a re-sent request, a refusal instead of a second start.
+   * line and main branch, its concurrency limit and its merge check. Refused whole for a request
+   * carrying an acting session, before anything is read; a seal that is not the current one is a 409
+   * and nothing is written; so is a project that has been started already, which is what makes a
+   * second press, or a re-sent request, a refusal instead of a second start. An Automatic off, from
+   * a client that still has the switch, is a 409 `PROJECT_ALWAYS_AUTOMATIC` before anything is read;
+   * on, or the field left out, starts the project (`project-always-automatic.ts`).
    *
    * `requestId` names the coordinator's start request the card was drawn from, when there was one
    * (`project-start-request.ts`): the settings it suggested are then what the start records as asked
@@ -567,6 +569,7 @@ export class ProjectAcceptanceService {
   ): Promise<Omit<StartProjectResponse, 'coordinator'>> {
     const refusal = refuseSessionAuthoredConfirmation(actingSessionId);
     if (refusal) throw new ForbiddenException(refusal);
+    refuseAutomaticOff(input);
     if (input.line === 'MAIN' && input.projectBranchName !== undefined) {
       throw new BadRequestException(
         'a project that lands directly into main has no project branch to name',
@@ -578,7 +581,6 @@ export class ProjectAcceptanceService {
       ...(input.line !== undefined ? { line: input.line } : {}),
       ...(input.projectBranchName !== undefined ? { projectBranchName: input.projectBranchName } : {}),
       ...(input.upstreamRef !== undefined ? { upstreamRef: input.upstreamRef } : {}),
-      automatic: input.automatic,
       maxConcurrentTasks: input.maxConcurrentTasks,
       ...(input.landingCheckCommand !== undefined ? { landingCheckCommand: input.landingCheckCommand } : {}),
       ...(input.landingCheckTimeoutSeconds !== undefined
@@ -624,10 +626,11 @@ export class ProjectAcceptanceService {
    *      chosen (L6), unless the line has started integrating — then it is left where it is, and
    *      the answer says so (`startProjectLine`). A delivery mode the start names is written and
    *      recorded as chosen either way (O-L1).
-   *   3. Automatic and the concurrency limit — `coordinator_enabled` and `max_concurrent_tasks`,
-   *      written only where they change, with the one `configRevision` bump every write of
-   *      `ProjectsService.AUTHORIZATION_FIELDS` owes — and `started_at`, in the same statement, as a
-   *      compare-and-set on its still being null.
+   *   3. The concurrency limit — `max_concurrent_tasks`, written only where it changes, with the
+   *      one `configRevision` bump every write of `ProjectsService.AUTHORIZATION_FIELDS` owes — and
+   *      `started_at`, in the same statement, as a compare-and-set on its still being null.
+   *      `coordinator_enabled` is turned on, with that same bump, on a row that still holds off:
+   *      one an older replica wrote while a release was rolling out, which no start asks for.
    *   4. The confirmation (rank 60), naming the version confirmed and carrying what the start left
    *      the project with and which of that is not what it was asked for (`started_with`), at the
    *      same instant as `started_at`. What it was asked for is the coordinator's request when the
@@ -691,7 +694,7 @@ export class ProjectAcceptanceService {
         ...(upstreamNamed && line.upstreamRef !== undefined
           ? { upstreamRef: line.upstreamRef }
           : {}),
-        automatic: asked.automatic,
+        ...ALWAYS_AUTOMATIC_SETTING,
         maxConcurrentTasks: asked.maxConcurrentTasks,
         ...(asked.landingCheckCommand !== undefined || line.landingCheckCommand != null
           ? { landingCheckCommand: line.landingCheckCommand ?? null } : {}),
@@ -705,9 +708,7 @@ export class ProjectAcceptanceService {
 
       const at = new Date();
       const authorization = {
-        ...(asked.automatic !== project.coordinatorEnabled
-          ? { coordinatorEnabled: asked.automatic }
-          : {}),
+        ...(project.coordinatorEnabled ? {} : { coordinatorEnabled: true }),
         ...(asked.maxConcurrentTasks !== project.maxConcurrentTasks
           ? { maxConcurrentTasks: asked.maxConcurrentTasks }
           : {}),

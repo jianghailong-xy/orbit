@@ -224,8 +224,8 @@ export class CompletionInputRouter {
 
   /**
    * The evidence ledger's own door: one committed completion-evidence revision — delivered to the
-   * standing coordinator conversation to DECIDE when the project is Automatic and that conversation
-   * can decide it, and otherwise recorded against its named consumer and said to nobody.
+   * standing coordinator conversation to DECIDE when that conversation can decide it, and otherwise
+   * recorded against its named consumer and said to nobody.
    *
    * WHY THE CONSUMER IS STILL `JUDGMENT_REQUEST_DERIVER`
    * ===================================================
@@ -233,8 +233,8 @@ export class CompletionInputRouter {
    * always said and what the CHECK still accepts, and how a question reaches a person is not a
    * reason to rewrite the vocabulary of rows already written.
    *
-   * WHY A PROJECT THAT IS NOT AUTOMATIC IS TOLD NOTHING
-   * ==================================================
+   * WHY A REVISION NO COORDINATOR CAN DECIDE IS TOLD TO NOBODY
+   * ==========================================================
    * Until 2026-09-10 this door also put every revision on the conversation coordinating the
    * project, as a turn telling the model to ask the account owner through `AskUserQuestion` and
    * record the answer. Only the owner's answer settled the question, so that turn could do nothing
@@ -243,20 +243,22 @@ export class CompletionInputRouter {
    * with its turn. The question is drawn straight from the read that derives it from the rows —
    * `readPendingEvidenceJudgments`, behind `GET /api/tasks/evidence-decisions/pending` — and
    * answered at `POST /tasks/:taskId/evidence/decision`, the same decision door the runner's tool
-   * reaches. That is still the whole story for a project whose coordinator switch is off:
-   * `decision-facts-no-coordinator-turn.pg.spec.ts` holds that this door writes it no turn.
+   * reaches. That is still the whole story for a revision no coordinator conversation can decide:
+   * it is the owner's card, and no conversation is sent a turn to relay it.
    *
    * WHY AN AUTOMATIC PROJECT'S COORDINATOR IS TOLD, AND TOLD TO DECIDE (2026-09-29)
    * ==============================================================================
    * The premise of 09-10 — only the owner can answer — is not the product's rule: concluding a
    * verdict from evidence is COORDINATOR_BOUNDED in `coordinator-authority.ts`, and from 09-14 to
-   * 09-29 the owner pressed 96 of the 100 evidence cards in Automatic projects. So when the project
-   * is Automatic, `CompletionEvidenceProducer` queues the revision on the standing conversation for
-   * the coordinator itself to decide with `task_evidence_decide` — not to relay — and the owner's
+   * 09-29 the owner pressed 96 of the 100 evidence cards in Automatic projects. So
+   * `CompletionEvidenceProducer` queues the revision on the standing conversation — in every project,
+   * since every project is Automatic (2026-12-04) — for the coordinator itself to decide with `task_evidence_decide` — not to relay — and the owner's
    * read holds that revision back while the coordinator holds it (`coordinatorHolds`, no deadline).
-   * A revision it cannot deliver (switch, fuse, no conversation or an ended one) or one that
+   * A revision it cannot deliver (a fuse, no conversation or an ended one) or one that
    * conversation cannot decide is the owner's card at once, exactly as before;
-   * `automatic-evidence-to-coordinator.pg.spec.ts` holds both halves.
+   * `automatic-evidence-to-coordinator.pg.spec.ts` holds both halves. One recorded here is handed to
+   * the project's coordinator conversation later, once that conversation can decide it
+   * (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED).
    */
   async routeCompletionEvidence(
     fact: WakeFact,

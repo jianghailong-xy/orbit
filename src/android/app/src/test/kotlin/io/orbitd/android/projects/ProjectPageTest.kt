@@ -752,12 +752,12 @@ class ProjectPageTest {
         assertEquals("project/ab\ncdefghijklmnopqrstuvw", RunSettings.shortBranch("project/ab\ncdefghijklmnopqrstuvw"))
         assertEquals(RunSettings.automaticHintProjectBranch, RunSettings.automaticHint("PROJECT_BRANCH"))
         assertEquals(RunSettings.automaticHintMain, RunSettings.automaticHint("MAIN"))
-        assertTrue(RunSettings.mergeCheckMissing("PROJECT_BRANCH", true, "   "))
-        assertFalse(RunSettings.mergeCheckMissing("PROJECT_BRANCH", true, "npm test"))
-        assertFalse(RunSettings.mergeCheckMissing("MAIN", true, null))
-        assertFalse(RunSettings.mergeCheckMissing("PROJECT_BRANCH", false, null))
+        assertTrue(RunSettings.mergeCheckMissing("PROJECT_BRANCH", "   "))
+        assertFalse(RunSettings.mergeCheckMissing("PROJECT_BRANCH", "npm test"))
+        assertFalse(RunSettings.mergeCheckMissing("MAIN", null))
+        assertTrue(RunSettings.mergeCheckMissing("PROJECT_BRANCH", null))
         assertEquals("task at a time", RunSettings.tasksAtATime(1)); assertEquals("tasks at a time", RunSettings.tasksAtATime(3))
-        assertEquals("The coordinator asked · a project branch · Automatic on · at most 3 at a time",
+        assertEquals("The coordinator asked · a project branch · at most 3 at a time",
             StartProjectCopy.requestSummary(j("""{"line":"PROJECT_BRANCH","automatic":true,"maxConcurrentTasks":3}""")))
     }
 
@@ -767,21 +767,21 @@ class ProjectPageTest {
         val cancelledEdge = DependencyGraph(listOf(mark("a", "A", "CANCELLED"), mark("b", "B")), listOf(GraphEdge("a", "b")), 2, false, null)
         val folded = DependencyGraph(listOf(GraphMark(MarkKind.RUN, "r", "run", taskCount = 3, statusCounts = mapOf("OPEN" to 3))), emptyList(), 3, false, null)
         val undecided = j("""{"line":null,"mergeCheckCommand":"make check"}""")
-        assertEquals(StartProjectCopy.Settings("PROJECT_BRANCH", null, true, 4, "make check"), StartProjectCopy.defaultSettings(undecided, 4, chain))
+        assertEquals(StartProjectCopy.Settings("PROJECT_BRANCH", null, 4, "make check"), StartProjectCopy.defaultSettings(undecided, 4, chain))
         assertEquals("MAIN", StartProjectCopy.defaultSettings(undecided, 4, loose).line)
         assertEquals("MAIN", StartProjectCopy.defaultSettings(undecided, 4, cancelledEdge).line)
         assertEquals("PROJECT_BRANCH", StartProjectCopy.defaultSettings(undecided, 4, folded).line)
-        assertEquals(StartProjectCopy.Settings("MAIN", null, true, 1, "make check"), StartProjectCopy.defaultSettings(undecided, null, null))
+        assertEquals(StartProjectCopy.Settings("MAIN", null, 1, "make check"), StartProjectCopy.defaultSettings(undecided, null, null))
         val decided = j("""{"line":"PROJECT_BRANCH","ref":"project/34Wzv"}""")
-        assertEquals(StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/34Wzv", true, 3, null), StartProjectCopy.defaultSettings(decided, 3, loose))
-        assertEquals(StartProjectCopy.Settings("MAIN", null, true, 3, null), StartProjectCopy.defaultSettings(j("""{"line":"MAIN","ref":"main"}"""), 3, chain))
+        assertEquals(StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/34Wzv", 3, null), StartProjectCopy.defaultSettings(decided, 3, loose))
+        assertEquals(StartProjectCopy.Settings("MAIN", null, 3, null), StartProjectCopy.defaultSettings(j("""{"line":"MAIN","ref":"main"}"""), 3, chain))
         // Nobody asked: no reason, and no request for the press to answer.
         val request = StartProjectCopy.ownerRequest(StartProjectCopy.defaultSettings(decided, 3, loose), "seal")
         assertEquals("", request.why)
-        val branch = StartProjectCopy.body(request, StartProjectCopy.Draft("PROJECT_BRANCH", false, 5, "  npm test  "), requestId = null)
-        assertEquals(j("""{"criteriaDigest":"seal","line":"PROJECT_BRANCH","projectBranchName":"refs/heads/project/34Wzv","automatic":false,"maxConcurrentTasks":5,
+        val branch = StartProjectCopy.body(request, StartProjectCopy.Draft("PROJECT_BRANCH", 5, "  npm test  "), requestId = null)
+        assertEquals(j("""{"criteriaDigest":"seal","line":"PROJECT_BRANCH","projectBranchName":"refs/heads/project/34Wzv","maxConcurrentTasks":5,
             "mergeCheckCommand":"npm test","landingCheckCommand":null,"landingCheckTimeoutSeconds":null,"mergeCheckTimeoutSeconds":null,"requestId":null}"""), branch)
-        val main = StartProjectCopy.body(request, StartProjectCopy.Draft("MAIN", true, 3, "   "), requestId = null)
+        val main = StartProjectCopy.body(request, StartProjectCopy.Draft("MAIN", 3, "   "), requestId = null)
         assertFalse("directly into main names no branch", main.containsKey("projectBranchName"))
         assertEquals(JsonNull, main["mergeCheckCommand"]); assertEquals(JsonNull, main["requestId"])
     }
@@ -800,11 +800,10 @@ class ProjectPageTest {
         assertNull(RunSettings.mergeCheckWrite(j("""{"line":"MAIN"}"""), ""))
         assertNull(RunSettings.escalationWrite(j("""{"line":"MAIN","escalationSeconds":7200}"""), 7200))
         assertEquals(j("""{"exceptionEscalationSeconds":3600}"""), RunSettings.escalationWrite(j("""{"line":"MAIN","escalationSeconds":7200}"""), 3600))
-        assertEquals(setOf("automatic", "expectedConfigRevision"), RunSettings.authorization(j("""{"configRevision":"3"}"""), automatic = false)!!.keys)
         assertEquals(setOf("maxConcurrentTasks", "expectedConfigRevision"), RunSettings.authorization(j("""{"configRevision":"3"}"""), maxConcurrentTasks = 5)!!.keys)
         // A big revision rides as the string it was read as; no revision is no write.
-        assertEquals("18446744073709551615", RunSettings.authorization(j("""{"configRevision":"18446744073709551615"}"""), automatic = true)!!.text("expectedConfigRevision"))
-        assertNull(RunSettings.authorization(j("{}"), automatic = true))
+        assertEquals("18446744073709551615", RunSettings.authorization(j("""{"configRevision":"18446744073709551615"}"""), maxConcurrentTasks = 2)!!.text("expectedConfigRevision"))
+        assertNull(RunSettings.authorization(j("{}"), maxConcurrentTasks = 2))
         assertEquals(listOf("30 minutes", "1 hour", "2 hours", "4 hours", "8 hours", "24 hours", "90 minutes"), RunSettings.escalationOptions(5400).map { it.second })
         assertEquals("3 hours", RunSettings.escalationLabel(10800))
         assertEquals("Tasks land on: decided when you start — the coordinator suggests directly into main", RunSettings.undecidedLine("MAIN"))

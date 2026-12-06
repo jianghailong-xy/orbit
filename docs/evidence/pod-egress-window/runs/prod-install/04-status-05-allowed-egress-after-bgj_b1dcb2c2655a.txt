@@ -1,0 +1,106 @@
+2026-12-05T23:25:16Z
+== systemctl cat orbit-pod-egress-gate
+# /etc/systemd/system/orbit-pod-egress-gate.service
+[Unit]
+Description=Hold new Pods' connections until kube-router has programmed their NetworkPolicy
+Documentation=file:/usr/local/sbin/orbit-pod-egress-gate.sh
+After=network-online.target k3s-host-firewall.service
+Wants=network-online.target
+Before=k3s.service
+
+[Service]
+Type=simple
+# One blocking sync before k3s may start (at boot nothing is programmed yet, so every Pod is held),
+# then keep the list of programmed Pods in step every 0.25 s.
+ExecStartPre=/usr/local/sbin/orbit-pod-egress-gate.sh
+ExecStart=/usr/local/sbin/orbit-pod-egress-gate.sh --loop
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+== is-enabled: enabled  is-active: active
+== ordering:
+WantedBy=multi-user.target
+Before=k3s.service multi-user.target shutdown.target
+After=network-online.target systemd-journald.socket k3s-host-firewall.service basic.target sysinit.target system.slice
+k3s.service After= contains orbit-pod-egress-gate: 1
+  k3s-host-firewall.service
+  orbit-pod-egress-gate.service
+== systemctl status
+● orbit-pod-egress-gate.service - Hold new Pods' connections until kube-router has programmed their NetworkPolicy
+     Loaded: loaded (/etc/systemd/system/orbit-pod-egress-gate.service; enabled; preset: enabled)
+     Active: active (running) since Sun 2026-12-06 07:25:06 CST; 9s ago
+       Docs: file:/usr/local/sbin/orbit-pod-egress-gate.sh
+    Process: 3438313 ExecStartPre=/usr/local/sbin/orbit-pod-egress-gate.sh (code=exited, status=0/SUCCESS)
+   Main PID: 3438331 (orbit-pod-egres)
+      Tasks: 2 (limit: 76623)
+     Memory: 464.0K
+        CPU: 289ms
+     CGroup: /system.slice/orbit-pod-egress-gate.service
+             ├─3438331 /bin/sh /usr/local/sbin/orbit-pod-egress-gate.sh --loop
+             └─3439345 sleep 0.25
+
+12月 06 07:25:06 gateway systemd[1]: Starting orbit-pod-egress-gate.service - Hold new Pods' connections until kube-router has programmed their NetworkPolicy...
+== installed files:
+-rw-r--r-- 1 root root  623 12月 6日 07:25 /etc/systemd/system/orbit-pod-egress-gate.service
+-rwxr-xr-x 1 root root 3455 12月 6日 07:25 /usr/local/sbin/orbit-pod-egress-gate.sh
+7edc69bc4d5df7e0df9b31b587645b80e47780d28ae3a5ec638795edfc326c35  /usr/local/sbin/orbit-pod-egress-gate.sh
+3e9a1e34763b09843576aed55854c7ae819a754d7a9670b0f91d26ca938cc8da  /etc/systemd/system/orbit-pod-egress-gate.service
+== iptables -t mangle -S PREROUTING | grep ORBIT-POD-GATE
+-A PREROUTING -s 10.42.0.0/16 -i cni0 -j ORBIT-POD-GATE
+== RETURN rules in ORBIT-POD-GATE: 20 (programmed Pods now: 19, expected programmed + 1)
+== chain with counters:
+Chain ORBIT-POD-GATE (1 references)
+    pkts      bytes target     prot opt in     out     source               destination         
+    1061   638404            0    --  *      *       0.0.0.0/0            0.0.0.0/0            /* orbit-pod-egress-gate 642cd83186c5 */
+    1047   637246 RETURN     0    --  *      *       0.0.0.0/0            0.0.0.0/0            ! ctstate NEW
+       0        0 RETURN     0    --  *      *       10.42.0.104          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.106          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.108          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.117          0.0.0.0/0           
+       9      752 RETURN     0    --  *      *       10.42.0.118          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.122          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.125          0.0.0.0/0           
+       3      264 RETURN     0    --  *      *       10.42.0.126          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.139          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.140          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.165          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.167          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.168          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.182          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.2            0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.3            0.0.0.0/0           
+       2      142 RETURN     0    --  *      *       10.42.0.4            0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.5            0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.7            0.0.0.0/0           
+       0        0 DROP       0    --  *      *       0.0.0.0/0            0.0.0.0/0            /* Pod not yet programmed by kube-router */
+== journalctl -u orbit-pod-egress-gate (last 15 lines)
+2026-12-06T07:25:06+0800 gateway systemd[1]: Starting orbit-pod-egress-gate.service - Hold new Pods' connections until kube-router has programmed their NetworkPolicy...
+2026-12-06T07:25:06+0800 gateway orbit-pod-egress-gate.sh[3438313]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 642cd83186c5)
+2026-12-06T07:25:06+0800 gateway orbit-pod-egress-gate.sh[3438313]: orbit-pod-egress-gate: jump installed in mangle PREROUTING for cni0 10.42.0.0/16
+2026-12-06T07:25:06+0800 gateway systemd[1]: Started orbit-pod-egress-gate.service - Hold new Pods' connections until kube-router has programmed their NetworkPolicy.
+== journal lines since install: 4; errors (sync failed / error / not found / denied): 0
+== restarts: NRestarts=0
+2026-12-05T23:25:18Z
+== existing Pods watched:
+10.42.0.125 orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a
+10.42.0.106 orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b
+10.42.0.118 orbit-cloud/mr-01a20751-3d80-7539-abd5-7fbdb46d425f
+10.42.0.108 orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86
+10.42.0.182 orbit-cloud-sandboxes/sandbox-4a785aaa-fe3f-4455-a783-e783929bc4f6-run
+== A. over 90s: NEW connections the gate passed per existing Pod, and new conntrack flows (proto dst:port state, count)
+orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a (10.42.0.125): gate RETURN pkts 0 -> 87 (+87); new flows: udp 10.43.0.10:53 seen x64; tcp 172.217.118.4:443 ASSURED x3; tcp 172.217.116.4:443 ASSURED x3; tcp 172.217.115.4:443 ASSURED x3; tcp 10.66.0.4:443 ASSURED x3; tcp 74.125.200.95:443 ASSURED x1; tcp 172.253.124.132:443 ASSURED x1; tcp 160.79.104.10:443 ASSURED x1; 
+orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b (10.42.0.106): gate RETURN pkts 0 -> 44 (+44); new flows: udp 10.43.0.10:53 seen x32; tcp 172.67.138.157:443 ASSURED x2; tcp 46.250.234.74:443 ASSURED x1; tcp 160.79.104.10:443 ASSURED x1; 
+orbit-cloud/mr-01a20751-3d80-7539-abd5-7fbdb46d425f (10.42.0.118): gate RETURN pkts 17 -> 99 (+82); new flows: udp 10.43.0.10:53 seen x76; tcp 71.18.1.162:443 ASSURED x6; tcp 71.18.1.161:443 ASSURED x4; tcp 71.18.1.163:443 ASSURED x2; 
+orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86 (10.42.0.108): gate RETURN pkts 0 -> 27 (+27); new flows: udp 10.43.0.10:53 seen x16; tcp 46.250.234.74:443 ASSURED x1; tcp 172.67.138.157:443 ASSURED x1; 
+orbit-cloud-sandboxes/sandbox-4a785aaa-fe3f-4455-a783-e783929bc4f6-run (10.42.0.182): gate RETURN pkts 0 -> 0 (+0); new flows: none
+== B. new throwaway Pod in orbit-cloud with the runner image
+dns kubernetes.default ok at 5.02s
+dns c1.link.orbitd.io ok (46.250.234.74) at 5.06s
+tcp 10.66.0.4/443 (allowed) ok at 5.09s
+tcp 10.66.0.2/7480 (allowed) ok at 5.13s
+tcp 192.168.1.12/7480 (allowed) ok at 5.14s
+tcp 10.66.0.2/22 (blocked) not connected
+phase Succeeded
+probe Pods left: 0

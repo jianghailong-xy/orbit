@@ -1815,7 +1815,7 @@ func checkedProjectBranch(t *testing.T, r *integrationRepo) (sourceSha string, c
 	return sourceSha, checked
 }
 
-// automaticLanding is the LAND_PROMOTION the project's Automatic setting queues for that check
+// automaticLanding is the LAND_PROMOTION the platform queues for that check
 // (§3.3 M-T11): the same frozen facts an owner-confirmed landing carries, plus the mark.
 func automaticLanding(r *integrationRepo, sourceSha string, checked integrationResult) IntegrationJobCommand {
 	land := r.promotionCommand("LAND_PROMOTION", "project/p", "PROJECT_BRANCH")

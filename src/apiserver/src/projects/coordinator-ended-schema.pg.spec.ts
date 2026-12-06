@@ -175,7 +175,9 @@ test('2195 over rows of every earlier value: RETIRED and COORDINATOR_ENDED are a
       return [...(/ARRAY\[([^\]]*)\]/.exec(def)?.[1] ?? '').matchAll(/'([^']*)'::text/g)].map((m) => m[1]).sort();
     };
     assert.deepEqual(listed('project_open_item_resolution_chk'), [...OPEN_ITEM_RESOLUTIONS].sort());
-    assert.deepEqual(listed('project_paused_shape'), [...PROJECT_PAUSE_REASONS].sort());
+    // 2210 took LEGACY_AUTOMATIC_OFF out of the readers' set, and the CHECK keeps admitting it until 2211:
+    // an old replica may still write it while the release rolls out.
+    assert.deepEqual(listed('project_paused_shape'), [...PROJECT_PAUSE_REASONS, 'LEGACY_AUTOMATIC_OFF'].sort());
 
     const migration = readFileSync(path.join(MIGRATIONS, UNIT, 'migration.sql'), 'utf8');
     await sql.query(migration);

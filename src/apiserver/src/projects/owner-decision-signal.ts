@@ -401,20 +401,19 @@ async function readDispatchedEvidenceSignals(
  * the items still owed (`openItemOwed`): one about a candidate or a task that has moved on waits on
  * nobody, whether or not anything has closed it yet.
  *
- * THE CONVERSATION, NOT THE SWITCH. `coordinatorEnabled` is deliberately NOT part of this
- * predicate, and it used to be. That column is the authority: whether the coordinator may ACT —
- * `deliver()` reads it to decide whether an item can be handed to the conversation at all, and
- * hands it to the owner when it cannot; the four wake producers read it the same way. Where the
+ * THE CONVERSATION, NOT THE SWITCH. The project's Automatic switch was deliberately NOT part of
+ * this predicate, and it used to be. That switch was the authority: whether the coordinator might
+ * ACT — `deliver()` read it to decide whether an item could be handed to the conversation at all,
+ * and handed it to the owner when it could not; the wake producers read it the same way. Where the
  * CARD is drawn is a different fact, and it is the binding: the client's read is
  * `session.projectId` (`sessions.service.ts`, from `Project.coordinatorSessionId`) and it never
- * looks at the switch, so a project whose coordinator is switched off still draws its owner items
+ * looked at the switch, so a project whose coordinator was switched off still drew its owner items
  * in that conversation. Gating the count on the switch therefore broke the very rule this file
  * works under — the badge and the card disagreeing — and it broke it in the worst direction: a
  * dark row over a conversation that does hold an unanswered card, on a project where nothing else
  * will ever pick the item up (the account owner's report, 2026-09-22: a project confirmed but
  * never started, three escalations drawn in its coordinator conversation, nothing pointing at
- * them). The switch still decides everything it decided before; it just no longer decides where
- * the badge points.
+ * them). Since every project is Automatic there is no switch to read at all.
  */
 async function readOwnerItemSignals(
   tx: Prisma.TransactionClient,

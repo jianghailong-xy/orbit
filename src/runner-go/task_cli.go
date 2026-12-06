@@ -290,7 +290,7 @@ Options:
                               Why this task keeps a criterion after the server questions its shape
   --owner-confirmation-reason DEPLOY|IRREVERSIBLE|OWNER_DEVICE_OR_ACCOUNT|OWNER_TRADE_OFF
                               Why only the account owner can settle this OWNER_CONFIRMED task;
-                              required outside an Automatic project (see below)
+                              required in no project (see below)
   --owner-confirmation-reason-note TEXT
                               One sentence beside that reason (max 500 characters)
   --acceptance-command SHELL  EXECUTABLE's one command; requires the expected exit code
@@ -410,7 +410,7 @@ Orbit app. An agent cannot confirm an OWNER_CONFIRMED task, a coordinator includ
 can. Runner task creation never infers EVIDENCE_JUDGMENT: every task must pass the flag.
 Related verifier, executable, and completion-policy flags do not replace that declaration.
 
-Declaring OWNER_CONFIRMED on a task in no project, or in a project whose Automatic is off, also
+Declaring OWNER_CONFIRMED on a task in no project also
 takes --owner-confirmation-reason: DEPLOY (a release, a deploy, a change to a live database),
 IRREVERSIBLE (a DROP, deleting data), OWNER_DEVICE_OR_ACCOUNT (the owner's own device, account or
 keys) or OWNER_TRADE_OFF (a trade-off only the owner can make), with an optional sentence in
@@ -418,7 +418,7 @@ keys) or OWNER_TRADE_OFF (a trade-off only the owner can make), with an optional
 OWNER_CONFIRMATION_REASON_REQUIRED and nothing is written. Work a test or a reviewer can settle is
 EVIDENCE_JUDGMENT instead: outside a project, each evidence revision its run submits is handed to
 the session that filed the task, which decides it with 'orbit task evidence-decide', and the owner
-is asked only if that session has not decided within 30 minutes or has ended. In an Automatic
+is asked only if that session has not decided within 30 minutes or has ended. In a
 project the criterion the task serves decides instead, and no reason is asked.
 
 --completion-policy VERIFICATION_PASSED makes this row a pure gate, and a pure gate is NOT
@@ -505,7 +505,7 @@ Every item must set "completionCriterion" explicitly. EVIDENCE_JUDGMENT remains 
 intended, but omission never selects it on a runner write. Related verifier, executable, and
 completion-policy fields do not replace that declaration.
 
-An item declaring OWNER_CONFIRMED in no project, or in a project whose Automatic is off, carries
+An item declaring OWNER_CONFIRMED in no project carries
 "ownerConfirmationReason" (DEPLOY, IRREVERSIBLE, OWNER_DEVICE_OR_ACCOUNT or OWNER_TRADE_OFF) and
 optionally "ownerConfirmationReasonNote", as on 'orbit task create'; without it the whole batch is
 refused 409 OWNER_CONFIRMATION_REASON_REQUIRED, naming the item.
@@ -749,8 +749,8 @@ Options:
                               beside the criterion being left behind and read back by task get
   --owner-confirmation-reason DEPLOY|IRREVERSIBLE|OWNER_DEVICE_OR_ACCOUNT|OWNER_TRADE_OFF
                               Replace why only the account owner can settle this OWNER_CONFIRMED
-                              task; asked when the write lands it on OWNER_CONFIRMED outside an
-                              Automatic project (see 'orbit task create --help')
+                              task; asked when the write lands it on OWNER_CONFIRMED in no
+                              project (see 'orbit task create --help')
   --owner-confirmation-reason-note TEXT
                               Replace the sentence beside that reason (max 500 characters)
   --clear-owner-confirmation-reason

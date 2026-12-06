@@ -442,7 +442,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     const owner = await account('receipts');
     const at = await machine(owner);
     const projectId = randomUUID();
-    await db.project.create({ data: { id: projectId, ownerId: owner, title: 'receipts', coordinatorEnabled: false } });
+    await db.project.create({ data: { id: projectId, ownerId: owner, title: 'receipts' } });
     const codexKey = await connect(owner, 'openai');
     const task = async () => (await db.task.create({ data: {
       ownerId: owner, projectId, assigneeId: at.workspaceId, title: 'pinned on OpenCode', creatorType: CreatorType.USER,
@@ -689,7 +689,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     } });
     await db.workspace.create({ data: { id: agentId, ownerId: owner, runnerId, name: 'quota-agent', enabled: true } });
     await db.project.create({ data: {
-      id: projectId, ownerId: owner, title: 'quota', coordinatorEnabled: false, maxConcurrentTasks: 10, startedAt: new Date(),
+      id: projectId, ownerId: owner, title: 'quota', maxConcurrentTasks: 10, startedAt: new Date(),
     } });
     await establishProjectContractForPgTest(db, owner, projectId, 'quota');
     const key = await connect(owner, 'glm');
