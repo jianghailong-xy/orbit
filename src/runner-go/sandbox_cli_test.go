@@ -428,6 +428,104 @@ func TestSandboxExecGivesUpAfterTenMinutesAsLost(t *testing.T) {
 	}
 }
 
+// A relay that accepts every op=attach upgrade and drops it at once, with no frame or only the attach's `started`
+// echo, gives the client nothing: such a connection does not restart the reattach window. exec exits 255 within the
+// window from the first loss instead of reattaching for ever (CI job 146167658937 hung 20 minutes on this).
+func TestSandboxExecAcceptThenDropDoesNotRestartTheReattachWindow(t *testing.T) {
+	for _, echo := range []bool{false, true} {
+		name := "bare"
+		if echo {
+			name = "started echo"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ORBIT_SESSION_ID", "")
+			const cap = 200 // past this the old client was reattaching for ever: refuse, so the test fails, not hangs
+			relay := newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) {
+				if n > cap {
+					relayRefuse(w, http.StatusNotFound, "SANDBOX_EXEC_UNKNOWN_COMMAND", "No such command.")
+					return
+				}
+				c := relayAccept(t, w, r)
+				if n == 0 {
+					relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-4", "offset": 0})
+					relaySend(c, sandboxKindStdout, "running\n")
+					// Take the client's end of stdin first: closing over unread bytes resets the connection, and on
+					// Windows a reset discards the output the client has not read yet.
+					_, _, _ = c.Read(r.Context())
+				} else if echo {
+					relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-4", "offset": 13})
+				}
+				_ = c.CloseNow()
+			})
+			c, out, errb, clock := newTestExecClient(t, relay, strings.NewReader(""))
+			code := runTestExec(t, c, "make")
+			if code != 255 {
+				t.Fatalf("exit %d, want 255", code)
+			}
+			if strings.TrimSpace(errb.String()) != "orbit sandbox exec: "+sandboxExecLostMessage {
+				t.Errorf("stderr = %q", errb.String())
+			}
+			if out.String() != "running\n" {
+				t.Errorf("stdout = %q", out.String())
+			}
+			if n := relay.count() - 1; n > cap {
+				t.Fatalf("%d reattaches, every one accepted and dropped: the window restarted on each upgrade", n)
+			}
+			if spent := clock.Since(testClockStart); spent > sandboxReattachWindow {
+				t.Errorf("gave up after %s, past the %s window", spent, sandboxReattachWindow)
+			}
+		})
+	}
+}
+
+// A reattach that does bring something, output or the apiserver's heartbeat ping, starts a new window at its loss:
+// a command that keeps going across many short connections is not given up on.
+func TestSandboxExecProgressRestartsTheReattachWindow(t *testing.T) {
+	t.Setenv("ORBIT_SESSION_ID", "")
+	const rounds = 12
+	relay := newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		c := relayAccept(t, w, r)
+		switch {
+		case n == 0:
+			relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-5", "offset": 0})
+			_, _, _ = c.Read(r.Context())
+		case n < rounds && n%3 == 1:
+			relaySend(c, sandboxKindStdout, "x")
+			_, _, _ = c.Read(r.Context())
+		case n < rounds:
+			// Two heartbeat-only connections in a row: without the ping counting, the second loss is past the window.
+			go func() {
+				for {
+					if _, _, err := c.Read(r.Context()); err != nil {
+						return
+					}
+				}
+			}()
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			err := c.Ping(ctx)
+			cancel()
+			if err != nil {
+				t.Errorf("ping: %v", err)
+			}
+		default:
+			relayControl(c, map[string]interface{}{"type": "exit", "code": 0})
+			_ = c.Close(websocket.StatusNormalClosure, "")
+			return
+		}
+		_ = c.CloseNow()
+	})
+	c, out, errb, _ := newTestExecClient(t, relay, strings.NewReader(""))
+	// The first reattach after progress waits 1 s, the next 2 s: only a window restarted by each connection's progress
+	// lasts all of them.
+	c.window = 1500 * time.Millisecond
+	if code := runTestExec(t, c, "make"); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errb.String())
+	}
+	if relay.count() != rounds+1 || out.String() != strings.Repeat("x", (rounds+1)/3) {
+		t.Errorf("%d connections, stdout %q", relay.count(), out.String())
+	}
+}
+
 // A connection lost before the command was named has nothing to reattach to: exec says the state is unknown at once.
 func TestSandboxExecLostBeforeTheCommandWasNamed(t *testing.T) {
 	t.Setenv("ORBIT_SESSION_ID", "")
