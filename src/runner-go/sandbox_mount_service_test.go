@@ -105,6 +105,85 @@ func TestMountStandingDaemonLoss(t *testing.T) {
 	if err := mountfs.Supported(); err != nil {
 		t.Skip(err)
 	}
+	for _, tc := range []struct {
+		name     string
+		failures int
+		replaced bool
+	}{
+		{"disconnected local bind", 1, false},
+		{"three setup refusals", 3, false},
+		{"replaced during retry", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMountTestRelay(t)
+			configureCLITestRunner(t, f.srv.URL)
+			wt := sessionWorktree(t, "sKilled")
+			s, _ := f.service(t, wt, t.TempDir())
+			socketDir := shortSocketDir(t)
+			sock := filepath.Join(socketDir, "jobs.sock")
+			stop, err := startBgJobService(t.Context(), s, sock, filepath.Join(socketDir, "token"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stop)
+			t.Setenv(envBgSocket, sock)
+			t.Setenv(envBgToken, s.token)
+			m, _ := s.mountSlot(testSandbox)
+			opts := mountOptions{Mode: mountRW, Exclude: []string{"dist/"}, Local: []string{"walk-local/"}}
+			if err := m.configure(opts); err != nil {
+				t.Fatal(err)
+			}
+			first := f.next(t)
+			f.mu.Lock()
+			f.deadID, f.setupFailures, f.replacedOnRefusal = first.id, tc.failures, tc.replaced
+			f.mu.Unlock()
+			// SIGKILL breaks the stream. ctl mount-attach then reports that the daemon is gone.
+			_ = first.conn.Close(websocket.StatusInternalError, "ctl stream lost")
+			if tc.failures == 1 && !tc.replaced {
+				second := f.next(t)
+				if second.id == first.id || second.open.K == first.open.K || second.open.Mode != 1 ||
+					second.open.LocalKey != first.open.LocalKey || !slices.Equal(second.open.Excludes, opts.Exclude) ||
+					len(second.open.Locals) != 1 || !slices.Equal(second.open.Locals[0], mountfs.Path{"walk-local"}) {
+					t.Fatal("replacement did not preserve the options with a fresh mount id and key")
+				}
+				if _, err := runSandboxTool(s.t, wt.Session, "sandbox_unmount", map[string]any{"id": testSandbox}); err != nil {
+					t.Fatal(err)
+				}
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				if m.live != nil || m.record.ID != "" || m.record.Standing {
+					t.Fatal("explicit unmount kept standing intent")
+				}
+				return
+			}
+			linkWaitFor(t, 8*time.Second, "standing recovery to end", func() bool {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				return !m.record.Standing && m.live == nil
+			})
+			m.mu.Lock()
+			attempts := slices.Clone(m.record.Attempts)
+			m.mu.Unlock()
+			if tc.replaced {
+				if len(attempts) != 1 {
+					t.Fatalf("retried over a replacement: %v", attempts)
+				}
+				return
+			}
+			if len(attempts) != 3 || attempts[2].Sub(attempts[0]) >= 10*time.Minute {
+				t.Fatalf("remount attempts: %v", attempts)
+			}
+			list, err := runSandboxTool(s.t, wt.Session, "sandbox_list", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := list.(map[string]any)["sandboxes"].([]any)
+			note := getString(rows[0].(map[string]any), "mountNote")
+			if !strings.Contains(note, "three remount attempts") || !strings.Contains(note, "transport endpoint is not connected") {
+				t.Fatalf("missing remount failure in sandbox_list: %q", note)
+			}
+		})
+	}
 	f := newMountTestRelay(t)
 	configureCLITestRunner(t, f.srv.URL)
 	wt := sessionWorktree(t, "sDaemon")
