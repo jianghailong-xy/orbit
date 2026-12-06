@@ -9284,13 +9284,13 @@ button.toast--pill:focus-visible {
 .cu-acct-use b.spent {
   color: var(--error-solid);
 }
-.cu-acct > .orbit-button,
-.cu-acct-busy {
+.cu-acct > .orbit-button {
   flex: none;
 }
-.cu-acct-busy {
-  font-size: 12px;
-  color: var(--brand);
+.cu-acct-switch-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 /* Focus lands on the popover body when a press opens it; the controls inside carry the rings. */
 .cu-pop:focus {
