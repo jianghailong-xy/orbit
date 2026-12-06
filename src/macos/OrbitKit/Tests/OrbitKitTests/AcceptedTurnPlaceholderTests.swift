@@ -560,6 +560,7 @@ final class AcceptedTurnPlaceholderTests: XCTestCase {
             confirmationReviewRequest: .object([:]), confirmationReturn: .object([:]), confirmationAnswers: .object([:]),
             evidenceReview: .object([:]), evidenceSendBack: .object([:]),
             runQuestion: .object([:]), runNotice: .object([:]), sessionOpening: .object([:]),
+            scheduledRun: .object([:]),
             placement: "accepted", createdAt: Self.filedAt, targetTurnId: "t-a", delivery: "failed",
             deliveryCode: "CODE", deliveryReason: "reason",
             translation: .object(["state": .string("DONE"), "from": .string("zh-Hans"), "original": .string("w")]),
