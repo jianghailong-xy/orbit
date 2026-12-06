@@ -1154,12 +1154,14 @@ class ComposerDeviceTest {
 
     /** A07-8: a Retry pressed after picking a provider in the composer re-sends on it. */
     @Test fun a07cRetryCarriesTheProviderPick() = journey("a07c-retry-provider") {
-        login("""{"status":"FAILED"}""")
+        login("""{"status":"FAILED","retryAttempts":3,"rows":[{"seq":1,"type":"user","payload":{"text":"Run the migration"}},
+            {"seq":2,"type":"assistant","payload":{"text":"API Error: 529 {\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}"}}]}""")
         modelChip(); awaitText("Custom account"); appClick("Custom account")
         // What the pick will do, and when (A07-19 (a)): the session has ended, so its next message.
         awaitText("Your next message uses Custom account.")
         compose.onNodeWithText("Close").performClick()
-        compose.onNodeWithTag("composer-plus").performClick(); awaitText("Retry last failed message"); appClick("Retry last failed message")
+        awaitText("Retry now")
+        compose.onNode(hasText("Retry now") and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(10000) { controls().any { it["action"]?.jsonPrimitive?.content == "retry-message" } }
         val retry = controls().last { it["action"]?.jsonPrimitive?.content == "retry-message" }
         assertEquals("custom-codex", retry["body"]!!.jsonObject["provider"]!!.jsonPrimitive.content)

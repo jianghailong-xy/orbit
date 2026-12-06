@@ -178,4 +178,17 @@ class ComposerToolbarTest : ComposerShellTest() {
         compose.onNode(hasText("Command") and hasClickAction()).assertIsEnabled()
         compose.onNode(hasText("Skill") and hasClickAction()).assertIsEnabled()
     }
+
+    /** On an existing session, the `+` menu keeps only iOS's items (no legacy Queued messages / Retry entries). */
+    @Test fun thePlusMenuOnAnExistingSessionHasNoExtraSessionItems() {
+        signIn(); openSession()
+        compose.onNodeWithTag("composer-plus").performClick()
+        await { has(hasTestTag("composer-plus-menu")) }
+        assertFalse(has(hasText("Queued messages", substring = true)))
+        assertFalse(has(hasText("Retry last failed message")))
+        assertFalse(has(hasText("Cancel automatic retry")))
+        val labels = listOf("File", "Image", "Shell", "Skill", "Command")
+        val tops = labels.map { compose.onNode(hasText(it) and hasClickAction()).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals("expected top-to-bottom order $labels, got tops $tops", tops.sorted(), tops)
+    }
 }

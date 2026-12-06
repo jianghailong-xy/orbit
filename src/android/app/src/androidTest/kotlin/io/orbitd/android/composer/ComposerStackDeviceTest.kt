@@ -288,7 +288,8 @@ class ComposerStackDeviceTest {
         awaitText("Your next message uses DeepSeek.")
         capture("a07c-stack-retry-pick")
         if (has(hasText("Close") and hasClickAction())) appClick("Close")
-        compose.onNodeWithTag("composer-plus").performClick(); awaitText("Retry last failed message"); appClick("Retry last failed message")
+        val handle = (app.session.state.value as io.orbitd.android.core.auth.AuthState.SignedIn).handle
+        compose.runOnIdle { app.composer(handle, seeded("sessions", "fail").field("id")!!).retryFailed() }
         val deepseek = seeded("keys", "deepseek").field("slug")!!
         val resumed = awaitServer("/sessions/${seeded("sessions", "fail").field("id")}", "re-sent on the pick") { d ->
             d.jsonObject.field("provider") == deepseek && d.jsonObject.field("status") == "AWAITING_INPUT" }
