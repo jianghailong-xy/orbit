@@ -1696,6 +1696,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public let evidenceSendBack: JSONValue?
     public let runQuestion: JSONValue?
     public let runNotice: JSONValue?
+    public let taskFailure: JSONValue?
     public let sessionOpening: JSONValue?
     /// The same for a scheduled run's opening turn (`scheduledRun`) — held raw for
     /// `ScheduledRunCard.parseCard`, the reader the echo's payload is read by. Nil on every other
@@ -1714,6 +1715,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                   evidenceSendBack: EvidenceSendBackCard.parseCard(evidenceSendBack),
                   runQuestion: RunQuestionCard.parseCard(runQuestion),
                   runNotice: RunNoticeCard.parseCard(runNotice),
+                  taskFailure: TaskFailureCard.parseCard(taskFailure),
                   sessionOpening: SessionOpeningCard.parseCard(sessionOpening),
                   scheduledRun: ScheduledRunCard.parseCard(scheduledRun))
     }
@@ -1738,7 +1740,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                 sessionReplies: JSONValue? = nil, authoredByOrbit: Bool? = nil, confirmationReviewRequest: JSONValue? = nil,
                 confirmationReturn: JSONValue? = nil, confirmationAnswers: JSONValue? = nil,
                 evidenceReview: JSONValue? = nil, evidenceSendBack: JSONValue? = nil,
-                runQuestion: JSONValue? = nil, runNotice: JSONValue? = nil, sessionOpening: JSONValue? = nil,
+                runQuestion: JSONValue? = nil, runNotice: JSONValue? = nil, taskFailure: JSONValue? = nil, sessionOpening: JSONValue? = nil,
                 scheduledRun: JSONValue? = nil,
                 placement: String? = nil, createdAt: String? = nil,
                 targetTurnId: String? = nil, delivery: String? = nil, deliveryCode: String? = nil,
@@ -1770,6 +1772,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
         self.evidenceSendBack = evidenceSendBack
         self.runQuestion = runQuestion
         self.runNotice = runNotice
+        self.taskFailure = taskFailure
         self.sessionOpening = sessionOpening
         self.scheduledRun = scheduledRun
         self.opening = opening

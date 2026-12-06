@@ -38,7 +38,7 @@ final class UserTurnRowWiringTests: XCTestCase {
         "ProjectStartedCardView(", "ReviewRequestedCardView(", "SentBackByReviewerCardView(",
         "YouConfirmedCardView(",
         "EvidenceToReviewCardView(", "EvidenceSentBackCardView(", "RunQuestionCardView(",
-        "RunNoticeCardView(", "SessionOpeningRowView(",
+        "RunNoticeCardView(", "TaskFailureCardView(", "SessionOpeningRowView(",
         "SessionReplyCardsView(", "WatchWakeCardView(", "BackgroundWakeCardView(",
         "LandingFixCardView(",
     ]

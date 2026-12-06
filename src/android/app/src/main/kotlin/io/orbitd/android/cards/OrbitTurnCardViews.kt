@@ -114,6 +114,47 @@ internal fun OrbitTurnCardView(card: InteractionCard, event: RunEvent?, open: (S
             if (undelivered) Undelivered()
             event?.let { BlockFold("${card.key}:told", it, OrbitTurnCards.coordinatorTold) }
         }
+        "taskFailure" -> {
+            val openCard = OrbitTurnCards.taskFailureOpen(source)
+            val icon = when (source.text("kind")) {
+                "ACCEPTANCE_FAILED" -> R.drawable.ic_mark_failed
+                "ACCEPTANCE_UNAVAILABLE" -> R.drawable.ic_warning
+                "DISPATCH_REFUSED" -> R.drawable.ic_stop
+                else -> R.drawable.ic_badge_exclamation
+            }
+            TurnCardFrame(
+                tag = "turn-task-failure",
+                tone = if (openCard) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant,
+                icon = icon,
+                head = OrbitTurnCards.taskFailureHead(source),
+                ts = ts,
+            ) {
+                val taskId = source.text("taskId").takeIf { source.text("state") != "DELETED" }
+                TaskTitle(source.text("title"), taskId, open)
+                Meta(OrbitTurnCards.taskFailureMeta(source))
+                source.text("command")?.takeIf { it.isNotBlank() }?.let { cmd ->
+                    Text(
+                        text = "$ $cmd",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
+                source.text("detail")?.takeIf { it.isNotBlank() }?.let { detail ->
+                    if (source.text("kind") == "TASK_MARKED_FAILED") Quote("“$detail”")
+                    else Claim("${card.key}:detail", detail)
+                }
+                StateText(OrbitTurnCards.taskFailureState(source))
+                if (openCard) source.text("runSessionId")?.let { OpenTaskSession(it, open) }
+                if (undelivered) Undelivered()
+                event?.let { BlockFold("${card.key}:told", it, OrbitTurnCards.sessionTold) }
+            }
+        }
     }
 }
 
@@ -141,7 +182,7 @@ private fun liveRunQuestion(card: InteractionCard): JsonObject {
 
 /** Whether a card is one of Orbit's turns this file draws — the five, a scheduled run's opening, and Project started: the row is then only that card (and the opening, only its line). */
 internal fun isOrbitTurnCard(card: InteractionCard) =
-    card.key.substringAfterLast(':') in setOf("evidenceReview", "evidenceSendBack", "runQuestion", "runNotice", "sessionOpening", "scheduledRun", "projectStarted")
+    card.key.substringAfterLast(':') in setOf("evidenceReview", "evidenceSendBack", "runQuestion", "runNotice", "taskFailure", "sessionOpening", "scheduledRun", "projectStarted")
 
 @Composable
 private fun TurnCardFrame(tag: String, tone: Color, icon: Int, head: String, ts: String?, body: @Composable ColumnScope.() -> Unit) {

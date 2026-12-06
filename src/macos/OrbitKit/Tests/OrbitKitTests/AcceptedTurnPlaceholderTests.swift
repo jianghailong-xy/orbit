@@ -559,7 +559,7 @@ final class AcceptedTurnPlaceholderTests: XCTestCase {
             sessionMessage: .object([:]), externalSender: .object([:]), sessionReplies: .array([]), authoredByOrbit: true,
             confirmationReviewRequest: .object([:]), confirmationReturn: .object([:]), confirmationAnswers: .object([:]),
             evidenceReview: .object([:]), evidenceSendBack: .object([:]),
-            runQuestion: .object([:]), runNotice: .object([:]), sessionOpening: .object([:]),
+            runQuestion: .object([:]), runNotice: .object([:]), taskFailure: .object([:]), sessionOpening: .object([:]),
             scheduledRun: .object([:]),
             placement: "accepted", createdAt: Self.filedAt, targetTurnId: "t-a", delivery: "failed",
             deliveryCode: "CODE", deliveryReason: "reason",

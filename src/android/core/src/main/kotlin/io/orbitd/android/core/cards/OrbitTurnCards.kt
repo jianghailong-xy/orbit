@@ -24,6 +24,18 @@ object OrbitTurnCards {
     const val hideBrief = "Hide brief"
     const val aTaskRun = "A task run"
     const val noticeState = "Nothing to reply to. It did not reach you."
+    const val taskRunFailed = "Task run failed"
+    const val acceptanceCheckFailed = "Acceptance check failed"
+    const val acceptanceCheckUnavailable = "Acceptance check unavailable"
+    const val taskCouldNotStart = "Task could not start"
+    const val taskMarkedFailed = "Task marked failed"
+    const val taskFailureHandlesIt = "This session handles it."
+    const val taskFailureUnavailableState = "No verdict was derived. This session handles it."
+    const val taskFailureRetried = "Retried in a newer run."
+    const val taskFailureDone = "Task completed."
+    const val taskFailureCancelled = "Task cancelled."
+    const val taskFailureDeleted = "Task deleted."
+    const val taskFailureFiled = "Filed in Completed."
 
     /** How a state line reads: its words and the tone they are drawn in. */
     enum class Tone { PLAIN, WARNING, SUCCESS }
@@ -148,4 +160,77 @@ object OrbitTurnCards {
 
     /** The owner's own comment a mention's reply was opened for, shown as theirs. */
     fun openingMention(card: JsonObject): String? = card.text("mention")?.takeIf { card.text("kind") == "MENTION" && it.isNotBlank() }
+
+    // ── Standalone task failure ──────────────────────────────────────────────────────────────────
+
+    private val taskFailureKinds = setOf(
+        "ACCEPTANCE_FAILED", "ACCEPTANCE_UNAVAILABLE", "RUN_FAILED", "DISPATCH_REFUSED", "TASK_MARKED_FAILED",
+    )
+    private val taskFailureStates = setOf("OPEN", "RETRIED", "DONE", "CANCELLED", "DELETED", "FILED")
+    private fun JsonObject.intValue(key: String): Int? = (get(key) as? JsonPrimitive)?.intOrNull
+
+    fun isTaskFailure(card: JsonObject) =
+        card.text("kind") in taskFailureKinds &&
+        !card.text("taskId").isNullOrBlank() &&
+        !card.text("title").isNullOrBlank() &&
+        !card.text("taskStatus").isNullOrBlank() &&
+        card.text("state") in taskFailureStates
+
+    fun taskFailureOpen(card: JsonObject) = card.text("state") == "OPEN"
+
+    fun taskFailureHead(card: JsonObject): String = when (card.text("kind")) {
+        "ACCEPTANCE_FAILED" -> acceptanceCheckFailed
+        "ACCEPTANCE_UNAVAILABLE" -> acceptanceCheckUnavailable
+        "DISPATCH_REFUSED" -> taskCouldNotStart
+        "TASK_MARKED_FAILED" -> taskMarkedFailed
+        else -> taskRunFailed
+    }
+
+    fun taskFailureMeta(card: JsonObject): String {
+        val status = "Task ${card.text("taskStatus")}"
+        val kind = card.text("kind")
+        if (kind == "RUN_FAILED") {
+            val parts = mutableListOf(status)
+            card.text("runtime")?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+            card.intValue("numTurns")?.let { parts.add("$it ${if (it == 1) "turn" else "turns"}") }
+            card.intValue("changedFiles")?.let { parts.add("$it ${if (it == 1) "file" else "files"} changed") }
+            card.text("branch")?.takeIf { it.isNotBlank() }?.let { parts.add("branch $it") }
+            return parts.joinToString(" · ")
+        }
+        if (kind == "ACCEPTANCE_FAILED") {
+            val parts = mutableListOf(status)
+            val exitCode = card.intValue("exitCode")
+            val expected = card.intValue("expectedExitCode")
+            if (exitCode != null && expected != null) parts.add("Exited $exitCode, expected $expected")
+            else if (expected != null) parts.add("No exit code, expected $expected")
+            card.text("branch")?.takeIf { it.isNotBlank() }?.let { parts.add("branch $it") }
+            return parts.joinToString(" · ")
+        }
+        if (kind == "ACCEPTANCE_UNAVAILABLE") {
+            val parts = mutableListOf(status)
+            card.intValue("expectedExitCode")?.let { parts.add("Expected exit $it") }
+            parts.add("no comparable result")
+            return parts.joinToString(" · ")
+        }
+        if (kind == "DISPATCH_REFUSED") {
+            val code = card.text("code")?.takeIf { it.isNotBlank() }
+            return if (code != null) "$status · Refused before engine started ($code)"
+            else "$status · Refused before engine started"
+        }
+        return "$status · Reported by run session"
+    }
+
+    fun taskFailureState(card: JsonObject): StateLine = when (card.text("state")) {
+        "RETRIED" -> StateLine(taskFailureRetried, Tone.SUCCESS)
+        "DONE" -> StateLine(taskFailureDone, Tone.SUCCESS)
+        "CANCELLED" -> StateLine(taskFailureCancelled)
+        "DELETED" -> StateLine(taskFailureDeleted)
+        "FILED" -> StateLine(taskFailureFiled)
+        else -> when {
+            card.text("kind") == "DISPATCH_REFUSED" && !card.text("nextStep").isNullOrBlank() ->
+                StateLine(card.text("nextStep")!!.trim())
+            card.text("kind") == "ACCEPTANCE_UNAVAILABLE" -> StateLine(taskFailureUnavailableState)
+            else -> StateLine(taskFailureHandlesIt)
+        }
+    }
 }

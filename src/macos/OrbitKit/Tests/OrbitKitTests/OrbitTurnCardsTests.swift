@@ -218,6 +218,10 @@ final class OrbitTurnCardsTests: XCTestCase {
                  "questions": []}
                 """),
             ("runNotice", #"{"requestId": "rn", "runSessionId": "s", "message": "m"}"#),
+            ("taskFailure", """
+                {"kind": "RUN_FAILED", "taskId": "t", "title": "Fix plan-usage sheet", "taskStatus": "OPEN",
+                 "runSessionId": "s", "state": "OPEN", "detail": "boom"}
+                """),
             ("sessionOpening", #"{"kind": "OTHER", "target": null}"#),
         ]
         for payload in payloads {
@@ -238,5 +242,27 @@ final class OrbitTurnCardsTests: XCTestCase {
             XCTAssertEqual(filled, [payload.field])
             XCTAssertFalse(SteerDelivery.isReadersOwn(bubble), "\(payload.field) read as the reader's own words")
         }
+    }
+
+    func testTaskFailureCardParsesAndFormatsEveryKindAndState() throws {
+        let card = try XCTUnwrap(TaskFailureCard.parse(try json("""
+            {"taskFailure": {"kind": "RUN_FAILED", "taskId": "t1", "title": "Fix plan-usage sheet",
+             "taskStatus": "OPEN", "runSessionId": "s1", "state": "OPEN",
+             "runtime": "opencode / deepseek-v4.1-flash-free", "numTurns": 0, "changedFiles": 0,
+             "detail": "opencode runtime not initialized"}}
+            """)))
+        XCTAssertEqual(OrbitTurnCardCopy.taskFailureHead(card.kind), "Task run failed")
+        XCTAssertEqual(OrbitTurnCardCopy.taskFailureMeta(card),
+                       "Task OPEN · opencode / deepseek-v4.1-flash-free · 0 turns · 0 files changed")
+        XCTAssertEqual(OrbitTurnCardCopy.taskFailureState(card),
+                       .init(text: "This session handles it.", tone: .secondary))
+        XCTAssertEqual(OrbitTurnCardCopy.taskFailureState(TaskFailureCard(
+            kind: .runFailed, taskId: "t1", title: "x", taskStatus: "OPEN", state: .retried
+        )), .init(text: "Retried in a newer run.", tone: .success))
+        XCTAssertEqual(OrbitTurnCardCopy.taskFailureMeta(TaskFailureCard(
+            kind: .dispatchRefused, taskId: "t1", title: "x", taskStatus: "OPEN", code: "BASE_REF_NOT_FOUND"
+        )), "Task OPEN · Refused before engine started (BASE_REF_NOT_FOUND)")
+        XCTAssertNil(TaskFailureCard.parse(try json(#"{"taskFailure": {"kind": "UNKNOWN", "taskId": "t", "title": "x", "taskStatus": "OPEN", "state": "OPEN"}}"#)))
+        XCTAssertNil(TaskFailureCard.parse(try json(#"{"taskFailure": {"kind": "RUN_FAILED", "taskId": "t", "title": "x", "taskStatus": "OPEN", "state": "MAYBE"}}"#)))
     }
 }

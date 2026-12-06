@@ -155,6 +155,7 @@ fun transcriptCards(event: RunEvent): List<InteractionCard> = buildList {
         addTurnCard("evidenceSendBack", OrbitTurnCards.evidenceSentBack, CardFamily.REVIEW, OrbitTurnCards::isEvidenceSendBack)
         addTurnCard("runQuestion", OrbitTurnCards.questionFromRun, CardFamily.SESSION_REQUEST, OrbitTurnCards::isRunQuestion)
         addTurnCard("runNotice", OrbitTurnCards.noticeFromRun, CardFamily.SESSION_REQUEST, OrbitTurnCards::isRunNotice)
+        addTurnCard("taskFailure", OrbitTurnCards.taskRunFailed, CardFamily.REVIEW, OrbitTurnCards::isTaskFailure)
         addTurnCard("sessionOpening", "Orbit started this session", CardFamily.SESSION_REQUEST, OrbitTurnCards::isSessionOpening)
         addProjection("taskStart", "Task started", CardFamily.SESSION_REQUEST, listOf("taskId", "title"))
         // A scheduled run's opening turn (docs/mocks/scheduled-run-opening-card; web `ScheduledRunCard`): the run it starts, never

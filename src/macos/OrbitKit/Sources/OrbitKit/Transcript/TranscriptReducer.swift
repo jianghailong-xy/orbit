@@ -1897,6 +1897,7 @@ public struct TranscriptReducer: Sendable, Codable {
         let evidenceSendBack = EvidenceSendBackCard.parse(ev.payload)
         let runQuestion = RunQuestionCard.parse(ev.payload)
         let runNotice = RunNoticeCard.parse(ev.payload)
+        let taskFailure = TaskFailureCard.parse(ev.payload)
         let sessionOpening = SessionOpeningCard.parse(ev.payload)
         // And a scheduled run's opening turn (`scheduledRun`, `ScheduledRunCard.parse`), by the same rule.
         let scheduledRun = ScheduledRunCard.parse(ev.payload)
@@ -1994,6 +1995,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 b.evidenceSendBack = evidenceSendBack
                 b.runQuestion = runQuestion
                 b.runNotice = runNotice
+                b.taskFailure = taskFailure
                 b.sessionOpening = sessionOpening
                 b.scheduledRun = scheduledRun
                 b.authoredByOrbit = b.authoredByOrbit || echoedByOrbit
@@ -2044,7 +2046,7 @@ public struct TranscriptReducer: Sendable, Codable {
                                 reviewRequest: reviewRequest,
                                 reviewReturn: reviewReturn,
                                 reviewAnswers: reviewAnswers,
-                                evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, sessionOpening: sessionOpening,
+                                evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, taskFailure: taskFailure, sessionOpening: sessionOpening,
                                 scheduledRun: scheduledRun,
                                 opensTurn: steer ? nil : opening, translation: translation)
         // A steer of the reader's that nothing has read yet is not part of the conversation: it

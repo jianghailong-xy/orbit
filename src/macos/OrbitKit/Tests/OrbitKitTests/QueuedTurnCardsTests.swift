@@ -83,6 +83,11 @@ final class QueuedTurnCardsTests: XCTestCase {
             {"requestId": "rn-1", "taskId": "task-4", "taskTitle": "Three clients", "runSessionId": "s-run",
              "message": "Android emulator is down.", "state": "OPEN"}
             """),
+        ("taskFailure", "taskFailure", """
+            {"kind": "RUN_FAILED", "taskId": "task-5", "title": "Fix plan-usage sheet", "taskStatus": "OPEN",
+             "runSessionId": "s-run", "state": "OPEN", "runtime": "opencode / deepseek-v4.1-flash-free",
+             "numTurns": 0, "changedFiles": 0, "branch": null, "detail": "opencode runtime not initialized"}
+            """),
         ("sessionOpening", "sessionOpening", """
             {"kind": "COORDINATOR", "target": {"kind": "PROJECT", "id": "01a0cca0-aeaa-7618-bd5a-caccc089108c",
              "title": "Landing checks"}, "mention": null}

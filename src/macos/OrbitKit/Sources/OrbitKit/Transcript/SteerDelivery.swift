@@ -110,7 +110,7 @@ public enum SteerDelivery {
             && b.sessionMessage == nil && b.sessionReplies == nil
             && b.reviewRequest == nil && b.reviewReturn == nil && b.reviewAnswers == nil
             && b.evidenceReview == nil && b.evidenceSendBack == nil && b.runQuestion == nil
-            && b.runNotice == nil && b.sessionOpening == nil
+            && b.runNotice == nil && b.taskFailure == nil && b.sessionOpening == nil
             && b.scheduledRun == nil
             && WatchWakeText.parse(b.text) == nil
             && BackgroundWakeText.parse(b.text) == nil && BackgroundWakeText.parse(b.note) == nil
