@@ -1019,8 +1019,9 @@ secret.
     the lighter step, each printing its total; then one row per earlier month with any usage, its total; opened (by
     the row or its column), its sandboxes and their shares.
   - **History** (S32), folded behind "All sandboxes" with their count: every sandbox the account has had on this deployment, a purged one included
-    (`GET /sandboxes/account/page`, cursor-paginated 50 at a time on demand when opened, while the page's live poll reads
-    only `?scope=active` plus the total count; `GET /sandboxes/account` remains for full reads), ordered running (and on
+    (`GET /sandboxes/account/page`, cursor-paginated 50 at a time on demand when opened and loaded automatically while
+    scrolling with a Show more fallback, while the page's live poll reads only `?scope=active` plus the total count;
+    `GET /sandboxes/account` remains for full reads), ordered running (and on
     their way), stopped, failed, deleted, newest first within each. Each row has its purpose, its state with its reason
     (a failed one its failure, without the state or code it starts with; a deleted one the date and reason its storage
     went), the time left or the purge date, its disk and its image in the short form; and its total core-hours over all

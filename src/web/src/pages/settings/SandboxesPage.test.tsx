@@ -407,6 +407,56 @@ describe('Settings → Sandboxes: All sandboxes', () => {
     await openAllSandboxes();
     expect(text(rowOf(kept).querySelector('.sandbox-bill-hours'))).toBe('9.75 core-hours');
   });
+
+  it('loads the next page automatically when the footer sentinel intersects while scrolling', async () => {
+    const observers: Array<{
+      cb: IntersectionObserverCallback;
+      options: IntersectionObserverInit | undefined;
+      observed: Element[];
+      disconnected: boolean;
+    }> = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        entry: (typeof observers)[number];
+        constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          this.entry = { cb, options, observed: [], disconnected: false };
+          observers.push(this.entry);
+        }
+        observe(el: Element) {
+          this.entry.observed.push(el);
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.disconnected = true;
+        }
+      },
+    );
+    mockAccountPages(captured.sandboxes, { pageSize: 2 });
+    await mount();
+    await openAllSandboxes();
+    expect(observers).toHaveLength(1);
+    expect(observers[0].options?.rootMargin).toBe('400px');
+    expect(observers[0].observed).toEqual([container.querySelector('.sandbox-history-more')]);
+
+    // First intersection loads page 2 (rows 3-4) and re-arms a fresh observer.
+    await act(async () => {
+      observers[0].cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+    });
+    await settle();
+    expect(observers[0].disconnected).toBe(true);
+    expect(container.querySelectorAll('.sandbox-trouble-row')).toHaveLength(4);
+    expect(observers).toHaveLength(2);
+
+    // Second intersection loads the final page (row 5) and tears down the observer.
+    await act(async () => {
+      observers[1].cb([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+    });
+    await settle();
+    expect(observers[1].disconnected).toBe(true);
+    expect(container.querySelectorAll('.sandbox-trouble-row')).toHaveLength(5);
+    expect(container.querySelector('.sandbox-history-more')).toBeNull();
+  });
 });
 
 describe('Settings → Sandboxes: the account\'s switch', () => {

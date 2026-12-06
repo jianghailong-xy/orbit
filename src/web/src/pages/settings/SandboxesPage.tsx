@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RightOutlined } from '@ant-design/icons';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AccountSandboxView } from '@orbit/shared';
@@ -67,6 +67,7 @@ export function SandboxesSettingsPage() {
   const toast = useToast();
   const now = useNow(30_000);
   const switchRef = useRef<HTMLDivElement>(null);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const [asking, setAsking] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [openMonth, setOpenMonth] = useState<string | null>(null);
@@ -86,6 +87,37 @@ export function SandboxesSettingsPage() {
     getNextPageParam: (page) => page.nextCursor,
     enabled: troubleOpen,
   });
+
+  // Load the next History page automatically as the sentinel nears the bottom of .settings-main (the Settings scroll
+  // container), re-arming once each page lands and pausing on error so a failed request does not spin.
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (
+      !troubleOpen ||
+      !sentinel ||
+      !historyPages.hasNextPage ||
+      historyPages.isFetchingNextPage ||
+      historyPages.isFetchNextPageError ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void historyPages.fetchNextPage();
+      },
+      { root: sentinel.closest('.settings-main'), rootMargin: '400px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    troubleOpen,
+    historyPages.hasNextPage,
+    historyPages.isFetchingNextPage,
+    historyPages.isFetchNextPageError,
+    historyPages.fetchNextPage,
+    historyPages.data?.pages.length,
+  ]);
 
   const activeRows = activeList.data?.items ?? [];
   const historyRows = (() => {
@@ -283,7 +315,7 @@ export function SandboxesSettingsPage() {
                     ))
                   )}
                   {historyPages.hasNextPage && (
-                    <div className="settings-row sandbox-history-more">
+                    <div ref={loadMoreRef} className="settings-row sandbox-history-more">
                       <Button size="small" loading={historyPages.isFetchingNextPage} onClick={() => void historyPages.fetchNextPage()}>
                         Show more
                       </Button>
