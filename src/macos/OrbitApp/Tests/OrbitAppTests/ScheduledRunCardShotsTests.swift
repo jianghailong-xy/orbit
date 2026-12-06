@@ -69,6 +69,18 @@ final class ScheduledRunCardShotsTests: XCTestCase {
 
     private func gallery(_ scheme: ColorScheme, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            foldedAndExpanded
+            rawAndCondition
+        }
+        .padding(12)
+        .frame(width: width, alignment: .leading)
+        .background(scheme == .dark ? Color.black : Color.white)
+        .environment(\.colorScheme, scheme)
+    }
+
+    /// The card as a session draws it (`UserTurnRow`), folded, then opened with Show details.
+    private var foldedAndExpanded: some View {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Folded, as the transcript draws it").font(.caption).foregroundStyle(.secondary)
             UserTurnRow(bubble: UserBubble(id: "folded", text: Self.text,
                                            ts: "2026-12-04T10:00:02.000Z",
@@ -76,6 +88,12 @@ final class ScheduledRunCardShotsTests: XCTestCase {
             Text("Expanded").font(.caption).foregroundStyle(.secondary)
             ScheduledRunCardView(card: Self.card, text: Self.text, ts: "2026-12-04T10:00:02.000Z",
                                  detailsOpen: true)
+        }
+    }
+
+    /// The verbatim turn behind its disclosure, and a condition run's firing, folded.
+    private var rawAndCondition: some View {
+        VStack(alignment: .leading, spacing: 6) {
             Text("What the agent was handed").font(.caption).foregroundStyle(.secondary)
             ScheduledRunCardView(card: Self.card, text: Self.text, ts: "2026-12-04T10:00:02.000Z",
                                  detailsOpen: true, rawOpen: true)
@@ -84,35 +102,48 @@ final class ScheduledRunCardShotsTests: XCTestCase {
                                            ts: "2026-12-04T10:00:02.000Z",
                                            pending: false, scheduledRun: Self.fired))
         }
-        .padding(12)
-        .frame(width: width, alignment: .leading)
-        .background(scheme == .dark ? Color.black : Color.white)
-        .environment(\.colorScheme, scheme)
     }
+
+    #if os(iOS)
+    /// One panel at the screen's width, kept well under the 8192-pixel texture ceiling: one tall
+    /// image for every state on a phone renders transparent (the v1 gallery at 8496 px came back
+    /// blank), so the states are two images a scheme.
+    private func shoot<V: View>(_ name: String, _ content: V, scheme: ColorScheme, width: CGFloat) {
+        let host = UIHostingController(rootView:
+            content
+                .padding(12)
+                .frame(width: width, alignment: .leading)
+                .background(scheme == .dark ? Color.black : Color.white)
+                .environment(\.colorScheme, scheme))
+        host.safeAreaRegions = []
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 3000))
+        XCTAssertLessThan(size.height * 3, 8192, "\(name) is taller than a texture can hold")
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        XCTAssertFalse(image.isTransparent, "\(name) rendered blank")
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        window.isHidden = true
+    }
+    #endif
 
     func testFoldedAndExpandedLightAndDark() throws {
         for scheme in [ColorScheme.light, .dark] {
             let name = (scheme == .dark ? "dark" : "light")
             #if os(iOS)
             let width = UIScreen.main.bounds.width
-            let host = UIHostingController(rootView: gallery(scheme, width: width))
-            host.safeAreaRegions = []
-            let size = host.sizeThatFits(in: CGSize(width: width, height: 4000))
-            let window = UIWindow(frame: CGRect(origin: .zero, size: size))
-            window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
-            window.rootViewController = host
-            window.isHidden = false
-            host.view.frame = window.bounds
-            host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            let image = UIGraphicsImageRenderer(size: size).image { _ in
-                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
-            }
-            let attachment = XCTAttachment(image: image)
-            attachment.name = "scheduled-run-card-" + name
-            attachment.lifetime = .keepAlways
-            add(attachment)
-            window.isHidden = true
+            shoot("scheduled-run-card-" + name, foldedAndExpanded, scheme: scheme, width: width)
+            shoot("scheduled-run-card-extra-" + name, rawAndCondition, scheme: scheme, width: width)
             #else
             let width: CGFloat = 620
             let host = NSHostingView(rootView: gallery(scheme, width: width))
@@ -136,3 +167,21 @@ final class ScheduledRunCardShotsTests: XCTestCase {
         }
     }
 }
+
+#if os(iOS)
+private extension UIImage {
+    /// Whether every pixel is clear — the signature of hitting the texture ceiling. Unknown pixel
+    /// layouts answer false rather than fail a good shot.
+    var isTransparent: Bool {
+        guard let image = cgImage, image.bitsPerPixel == 32, let raw = image.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(raw) else { return false }
+        let length = CFDataGetLength(raw)
+        var i = 3
+        while i < length {
+            if bytes[i] != 0 { return false }
+            i += 4096
+        }
+        return true
+    }
+}
+#endif
