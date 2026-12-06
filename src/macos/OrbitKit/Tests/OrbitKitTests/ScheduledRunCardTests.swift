@@ -73,13 +73,13 @@ final class ScheduledRunCardTests: XCTestCase {
     /// The web reader's three checks (`parseScheduledRunOpening`): a payload missing the run's
     /// number, the schedule's title or the reported keys is no card at all.
     func testTheSameThreeFieldsMakeACardAtAll() throws {
-        XCTAssertNil(ScheduledRunCard.parse(payload("""
+        XCTAssertNil(ScheduledRunCard.parse(try payload("""
             {"title": "x", "reported": []}
             """)), "no runNumber")
-        XCTAssertNil(ScheduledRunCard.parse(payload("""
+        XCTAssertNil(ScheduledRunCard.parse(try payload("""
             {"runNumber": 1, "reported": []}
             """)), "no title")
-        XCTAssertNil(ScheduledRunCard.parse(payload("""
+        XCTAssertNil(ScheduledRunCard.parse(try payload("""
             {"runNumber": 1, "title": "x"}
             """)), "no reported")
         XCTAssertNil(ScheduledRunCard.parse(.object([:])), "no scheduledRun key")
