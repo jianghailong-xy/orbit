@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
@@ -388,5 +389,79 @@ func TestMountSIGTERMDrainAndReattachLimit(t *testing.T) {
 				t.Fatal("daemon did not end")
 			}
 		})
+	}
+}
+
+// A TREE that crosses a slow relay holds the runner's PONGs behind it. The runner takes 10 s
+// with no message from the daemon as a lost stream, so while the TREE keeps arriving the daemon
+// must go on pinging past its four unanswered ones. Live on .3, a mount set up behind a 4.4 MB
+// TREE at 0.4 MB/s sent READY, TREE and four PINGs, then nothing, and was dropped at 10 s.
+func TestMountPingsWhileTheRunnerStillSends(t *testing.T) {
+	r, q := newTreeRig(t, testOpen())
+	r.autoPong.Store(false)
+	r.d.mu.Lock()
+	now := r.d.now()
+	r.d.now = func() time.Time { return now }
+	r.d.mu.Unlock()
+	const pongDelay = 12 * time.Second // PONGs queued behind the TREE on the relay
+	sent := map[int64]bool{}
+	var pending []int64
+	lastPing, worstGap := now, time.Duration(0)
+	tick := func() {
+		r.d.mu.Lock()
+		now = now.Add(mountPingPeriod)
+		r.d.tick()
+		if len(r.d.pings) > maxWaitingPings {
+			t.Errorf("%d PINGs unanswered", len(r.d.pings))
+		}
+		for clock := range r.d.pings {
+			if !sent[clock] {
+				sent[clock] = true
+				pending = append(pending, clock)
+				worstGap, lastPing = max(worstGap, now.Sub(lastPing)), now
+			}
+		}
+		at := now
+		r.d.mu.Unlock()
+		for len(pending) > 0 && at.Sub(time.Unix(0, pending[0])) >= pongDelay {
+			r.send(t, &mountMessage{Type: msgTypePong, Body: &pingBody{Clock: pending[0]}})
+			clock := pending[0]
+			pending = pending[1:]
+			r.until(t, func() bool { _, waiting := r.d.pings[clock]; return !waiting })
+		}
+	}
+	root := fixture("", 1, unix.S_IFDIR|0755, 0)
+	for i := range 40 {
+		entries := []pathEntry{fixture("f"+strconv.Itoa(i), uint64(i+2), unix.S_IFREG|0644, 1)}
+		if i == 0 {
+			entries = append([]pathEntry{root}, entries...)
+		}
+		r.d.mu.Lock()
+		now = now.Add(time.Nanosecond) // marks this chunk's arrival in lastHeard
+		chunk := now
+		r.d.mu.Unlock()
+		r.send(t, &mountMessage{Type: msgTypeReply, Op: opTree, ID: q.ID, Flags: flagMore, Body: &replyBody{Tree: entries}})
+		r.until(t, func() bool { return r.d.lastHeard.Equal(chunk) })
+		for range 4 { // one chunk a second: 40 s of TREE
+			tick()
+		}
+	}
+	if worstGap >= 10*time.Second {
+		t.Fatalf("the daemon sent no PING for %v while the TREE was arriving", worstGap)
+	}
+	// With the runner silent, the daemon is back to at most four unanswered.
+	pending = nil
+	r.d.mu.Lock()
+	clear(r.d.pings)
+	r.d.mu.Unlock()
+	for range 16 {
+		r.d.mu.Lock()
+		now = now.Add(mountPingPeriod)
+		r.d.tick()
+		n := len(r.d.pings)
+		r.d.mu.Unlock()
+		if n > 4 {
+			t.Fatalf("%d unanswered PINGs with the runner silent", n)
+		}
 	}
 }
