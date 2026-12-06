@@ -183,8 +183,9 @@ struct ScheduledRunCardView: View {
             chip.swiftUI.backgroundColor = Color.primary.opacity(0.08)
             text = text + Text(chip)
             if open {
-                text = text + Text(" " + (key.firstReported.map { ScheduledRunCardCopy.day($0) }
-                                          ?? ScheduledRunCardCopy.baseline))
+                // A non-breaking space: the date wraps with its key, as the web keeps them in one chip.
+                text = text + Text("\u{00A0}" + (key.firstReported.map { ScheduledRunCardCopy.day($0) }
+                                                 ?? ScheduledRunCardCopy.baseline))
                     .font(.orbitMeta)
                     .foregroundStyle(.tertiary)
             }
