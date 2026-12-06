@@ -167,9 +167,10 @@ struct ScheduledRunCardView: View {
 
     /// The keys already reported: while folded, one wrapping Text of highlighted mono segments — it
     /// wraps between keys and can never force the card wider than the screen, the way loose chip
-    /// views measured at their ideal widths could. Once open, one row per key with its
-    /// first-reported date beside it: a pair the narrowest phone cannot split, which an inline
-    /// "key date" always could (the web keeps them in one chip). Then "+N more".
+    /// views measured at their ideal widths could. Once open, every key in full — wrapping
+    /// mid-token inside its chip rather than truncating, since keys that differ only at the end
+    /// are indistinguishable shortened — with its first-reported date on the line under it. Then
+    /// "+N more".
     @ViewBuilder
     private var keysValue: some View {
         let keys = ScheduledRunCardCopy.keys(card, open: open)
@@ -177,19 +178,15 @@ struct ScheduledRunCardView: View {
             Text(ScheduledRunCardCopy.nothingReported)
                 .foregroundStyle(.secondary)
         } else if open {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(keys.shown, id: \.key) { key in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(key.key)
-                            .font(.orbitMeta.monospaced())
-                            .lineLimit(1)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
+                    VStack(alignment: .leading, spacing: 1) {
+                        chipText(key.key)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(key.firstReported.map { ScheduledRunCardCopy.day($0) }
                                 ?? ScheduledRunCardCopy.baseline)
                             .font(.orbitMeta)
                             .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if keys.hidden > 0 {
@@ -204,15 +201,21 @@ struct ScheduledRunCardView: View {
         }
     }
 
+    /// One key as a chip: mono on a highlight, so it reads as one token. It wraps mid-token rather
+    /// than truncating — a key is only worth showing whole.
+    private func chipText(_ key: String) -> Text {
+        var chip = AttributedString(key)
+        chip.swiftUI.font = .orbitMeta.monospaced()
+        chip.swiftUI.backgroundColor = Color.primary.opacity(0.08)
+        return Text(chip)
+    }
+
     /// The folded keys as one wrapping Text of highlighted mono segments, then "+N more".
     private func foldedKeysText(_ shown: [ScheduledRunCard.ReportedKey], hidden: Int) -> Text {
         var text = Text("")
         for (index, key) in shown.enumerated() {
             if index > 0 { text = text + Text("  ") }
-            var chip = AttributedString(key.key)
-            chip.swiftUI.font = .orbitMeta.monospaced()
-            chip.swiftUI.backgroundColor = Color.primary.opacity(0.08)
-            text = text + Text(chip)
+            text = text + chipText(key.key)
         }
         if hidden > 0 {
             text = text + Text("  ")
