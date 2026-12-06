@@ -82,6 +82,7 @@ public enum StickySummary {
             || b.reviewRequest != nil || b.reviewReturn != nil || b.reviewAnswers != nil
             || b.evidenceReview != nil || b.evidenceSendBack != nil || b.runQuestion != nil
             || b.runNotice != nil || b.sessionOpening != nil
+            || b.scheduledRun != nil
     }
 }
 

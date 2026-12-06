@@ -129,6 +129,14 @@ struct UserTurnRow: View {
                     UserBubbleView(bubble: inputsOnly(b))
                 }
             }
+        } else if let card = b.scheduledRun {
+            // A scheduled run's opening turn is the control plane's block and the schedule's prompt,
+            // written for the agent — nobody typed it either. With the run recorded beside it
+            // (`scheduledRun`, `ScheduledRunCard.parse`) it is drawn as the run it starts; a turn
+            // without the payload keeps the bubble (web parity: `Transcript.tsx`'s scheduledRun).
+            ScheduledRunCardView(card: card, text: b.text, ts: b.ts,
+                                 undelivered: undelivered,
+                                 onCancelQueued: cancel)
         } else if let started = b.startedCard {
             // The message telling the coordinator its project was started: prose for the agent,
             // drawn as the card the payload recorded beside it (`projectStarted`,

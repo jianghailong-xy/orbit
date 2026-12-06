@@ -1697,6 +1697,10 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public let runQuestion: JSONValue?
     public let runNotice: JSONValue?
     public let sessionOpening: JSONValue?
+    /// The same for a scheduled run's opening turn (`scheduledRun`) — held raw for
+    /// `ScheduledRunCard.parseCard`, the reader the echo's payload is read by. Nil on every other
+    /// turn, and from a server that predates the field.
+    public let scheduledRun: JSONValue?
     /// Every card this turn is drawn as while it waits, each read as above — the one place the queue's
     /// cards are gathered, so the row reconciled in place and the row first seen in a listing carry
     /// the same ones (`TranscriptReducer.reconcileQueuedTurns`).
@@ -1710,7 +1714,8 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                   evidenceSendBack: EvidenceSendBackCard.parseCard(evidenceSendBack),
                   runQuestion: RunQuestionCard.parseCard(runQuestion),
                   runNotice: RunNoticeCard.parseCard(runNotice),
-                  sessionOpening: SessionOpeningCard.parseCard(sessionOpening))
+                  sessionOpening: SessionOpeningCard.parseCard(sessionOpening),
+                  scheduledRun: ScheduledRunCard.parseCard(scheduledRun))
     }
     /// The control plane wrote this turn itself — an acceptance round, a task's brief, a wake, a
     /// delivery — so nobody typed its words. Nil on every turn somebody sent, and from a server that
@@ -1734,6 +1739,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                 confirmationReturn: JSONValue? = nil, confirmationAnswers: JSONValue? = nil,
                 evidenceReview: JSONValue? = nil, evidenceSendBack: JSONValue? = nil,
                 runQuestion: JSONValue? = nil, runNotice: JSONValue? = nil, sessionOpening: JSONValue? = nil,
+                scheduledRun: JSONValue? = nil,
                 placement: String? = nil, createdAt: String? = nil,
                 targetTurnId: String? = nil, delivery: String? = nil, deliveryCode: String? = nil,
                 deliveryReason: String? = nil, translation: JSONValue? = nil, opening: Bool? = nil) {
@@ -1765,6 +1771,7 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
         self.runQuestion = runQuestion
         self.runNotice = runNotice
         self.sessionOpening = sessionOpening
+        self.scheduledRun = scheduledRun
         self.opening = opening
     }
 }

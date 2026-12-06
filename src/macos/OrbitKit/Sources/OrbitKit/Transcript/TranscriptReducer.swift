@@ -1895,6 +1895,8 @@ public struct TranscriptReducer: Sendable, Codable {
         let runQuestion = RunQuestionCard.parse(ev.payload)
         let runNotice = RunNoticeCard.parse(ev.payload)
         let sessionOpening = SessionOpeningCard.parse(ev.payload)
+        // And a scheduled run's opening turn (`scheduledRun`, `ScheduledRunCard.parse`), by the same rule.
+        let scheduledRun = ScheduledRunCard.parse(ev.payload)
         // The runner echoes `attachments` (an array of `{id, mime, name}`) on the durable user
         // event, NOT `attachmentIds` — parse those so the bubble can render images / file chips
         // after a reload (web reads the same field).
@@ -1990,6 +1992,7 @@ public struct TranscriptReducer: Sendable, Codable {
                 b.runQuestion = runQuestion
                 b.runNotice = runNotice
                 b.sessionOpening = sessionOpening
+                b.scheduledRun = scheduledRun
                 b.translation = translation
                 if !atts.isEmpty { b.attachments = atts }   // durable refs carry mime; keep ids if absent
                 b.ts = ev.ts ?? b.ts
@@ -2037,6 +2040,7 @@ public struct TranscriptReducer: Sendable, Codable {
                                 reviewReturn: reviewReturn,
                                 reviewAnswers: reviewAnswers,
                                 evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, sessionOpening: sessionOpening,
+                                scheduledRun: scheduledRun,
                                 opensTurn: steer ? nil : opening, translation: translation)
         // A steer of the reader's that nothing has read yet is not part of the conversation: it
         // waits in the tray — the row it was drawn as while queued, under the same id — until its
