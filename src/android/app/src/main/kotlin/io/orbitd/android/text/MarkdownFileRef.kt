@@ -19,7 +19,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.cards.EvidenceFiles
 import kotlinx.coroutines.*
 import org.commonmark.node.Image
@@ -154,15 +155,22 @@ internal fun ImageFileRow(ref: MarkdownFileRef, open: (String) -> Unit) {
     }
     if (viewer && image != null && resources?.available() == true) {
         // The session's other pictures stay one swipe away when this one is among them.
-        var selected by remember(ref) { mutableStateOf(ref.href) }
         val gallery = resources.images()
-        val index = gallery.indexOf(selected)
-        val info = resources.metadata(selected)
-        AttachmentActions(if (selected == ref.href) ref.fileName else info?.first ?: "image",
-            info?.second?.takeIf { it.startsWith("image/") } ?: "image/*", { resources.bytes(selected) },
-            closeLabel = "Close image", contentKey = selected,
-            previous = if (index > 0) ({ selected = gallery[index - 1] }) else null,
-            next = if (index >= 0 && index < gallery.lastIndex) ({ selected = gallery[index + 1] }) else null) { viewer = false }
+        val sources = if (ref.href in gallery) gallery else listOf(ref.href)
+        val startIndex = sources.indexOf(ref.href).coerceAtLeast(0)
+        ImageViewer(
+            pages = sources.map { src ->
+                val info = resources.metadata(src)
+                ImageViewerPage(
+                    key = src,
+                    name = if (src == ref.href) ref.fileName else info?.first ?: "image.png",
+                    mime = info?.second?.takeIf { it.startsWith("image/") } ?: "image/*",
+                    bytes = { resources.bytes(src) },
+                )
+            },
+            startIndex = startIndex,
+            close = { viewer = false },
+        )
     }
 }
 

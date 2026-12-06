@@ -22,7 +22,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.net.AttachmentFolder
 import io.orbitd.android.core.net.AttachmentFolderFile
 import kotlinx.coroutines.CancellationException
@@ -165,14 +166,16 @@ private fun FolderThumb(file: AttachmentFolderFile, folder: AttachmentFolder, mo
     }
     if (viewer && bitmap != null && resources?.available() == true) {
         // The folder's pictures page together, as the session's do (iOS passes the grid's pages).
-        val gallery = folder.pictures.map { "orbit-attachment:${it.id}" }
-        var selected by remember(file.id) { mutableStateOf(href) }
-        val index = gallery.indexOf(selected)
-        val info = resources.metadata(selected)
-        AttachmentActions(if (selected == href) file.path else info?.first ?: "image",
-            info?.second?.takeIf { it.startsWith("image/") } ?: "image/*", { resources.bytes(selected) },
-            closeLabel = "Close image", contentKey = selected,
-            previous = if (index > 0) ({ selected = gallery[index - 1] }) else null,
-            next = if (index >= 0 && index < gallery.lastIndex) ({ selected = gallery[index + 1] }) else null) { viewer = false }
+        val pages = folder.pictures.map { pic ->
+            val picHref = "orbit-attachment:${pic.id}"
+            ImageViewerPage(
+                key = picHref,
+                name = pic.path.substringAfterLast('/'),
+                mime = pic.mimeType.takeIf { it.startsWith("image/") } ?: "image/*",
+                bytes = { resources.bytes(picHref) },
+            )
+        }
+        val startIndex = folder.pictures.indexOfFirst { it.id == file.id }.coerceAtLeast(0)
+        ImageViewer(pages = pages, startIndex = startIndex, close = { viewer = false })
     }
 }

@@ -361,8 +361,9 @@ class ComposerDeviceTest {
             }
             repeat(2) {
                 val savedBefore=savedImages()
-                compose.waitUntil(5000) { compose.onNodeWithText("Save image").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled)==null }
-                appClick("Save image")
+                compose.onNodeWithTag("image-viewer").performTouchInput { longClick() }
+                compose.waitUntil(5000) { compose.onAllNodesWithText("Save to Photos").fetchSemanticsNodes().isNotEmpty() }
+                appClick("Save to Photos")
                 var saved:Uri?=null
                 compose.waitUntil(5000) {
                     (savedImages()-savedBefore).singleOrNull()?.let { saved=ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,it) }
@@ -375,7 +376,8 @@ class ComposerDeviceTest {
                 resolver.delete(saved!!,null,null)
             }
             File(evidence,"photo-save-sha256.txt").writeText(sha(bytes))
-            appClick("Close attachment")
+            compose.onNodeWithTag("image-viewer").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
             app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(resolver,"test photo",uri))
             compose.onNodeWithTag("composer-plus").performClick();compose.onNodeWithText("Paste image",useUnmergedTree=true).performClick()
             compose.waitUntil(10000) { model.state.value.draft.attachments.size==2 && model.state.value.draft.attachments.all { it.remoteId!=null } }
@@ -383,14 +385,16 @@ class ComposerDeviceTest {
             val pasted=model.state.value.draft.attachments.single { it.source=="paste" }
             assertArrayEquals(bytes,runBlocking { model.attachmentBytes(pasted.id) })
             appClick("${photo.name} · ${photo.size/1024} KB")
+            compose.waitUntil(5000) { compose.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty() }
             repeat(6) { round ->
-                appClick("Next image")
+                compose.onNodeWithTag("image-viewer").performTouchInput { swipeLeft() }
                 compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("pasted.png").fetchSemanticsNodes().isNotEmpty() }
                 if (round==0) capture("gallery-next")
-                appClick("Previous image")
+                compose.onNodeWithTag("image-viewer").performTouchInput { swipeRight() }
                 compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("photo.png").fetchSemanticsNodes().isNotEmpty() }
             }
-            appClick("Close attachment")
+            compose.onNodeWithTag("image-viewer").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
             ready();clickSendWhenEnabled()
             compose.waitUntil(10000) { !model.state.value.busy && model.state.value.draft.pending==null && model.state.value.draft.attachments.isEmpty() }
             assertEquals(2,stats()["attachments"]!!.jsonObject.size)
@@ -819,7 +823,9 @@ class ComposerDeviceTest {
                 appClick("${file.name} · ${file.size/1024} KB")
                 compose.waitUntil(5000) { compose.onAllNodesWithContentDescription(file.name).fetchSemanticsNodes().isNotEmpty() }
                 capture("exif-$orientation-preview")
-                appClick("Close attachment"); compose.runOnIdle { model.removeAttachment(file.id) }
+                compose.onNodeWithTag("image-viewer").performClick()
+                compose.waitUntil(5000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
+                compose.runOnIdle { model.removeAttachment(file.id) }
             }
         } finally { input.delete() }
     }

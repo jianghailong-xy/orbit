@@ -94,8 +94,14 @@ class ImageFileLinkTest {
         val row = compose.onNodeWithContentDescription("runner.png")
         assertEquals("Preview image", row.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label)
         row.performClick()
-        compose.onNodeWithText("Close image").assertIsDisplayed()
-        compose.onNodeWithText("Save image").assertIsDisplayed()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("image-viewer:image").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed()
+        compose.onNodeWithText("Close image").assertDoesNotExist()
+        compose.onNodeWithTag("image-viewer").performTouchInput { longClick() }
+        compose.onNodeWithText("Save to Photos").assertIsDisplayed()
+        compose.onNodeWithText("Copy").assertIsDisplayed()
+        compose.onNodeWithText("Share…").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").assertIsDisplayed()
         assertTrue("the viewer opened in place, not through the link handler", opened.isEmpty())
         assertTrue(server.calls.any { it.path == listOf("sessions", session, "artifacts") && it.query.toMap()["path"] == path })
     }

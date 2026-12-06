@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.EvidenceFiles
@@ -160,7 +162,6 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
     val resources = LocalReaderResources.current
     var retry by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableStateOf(false) }
-    var selected by remember(source) { mutableStateOf(source) }
     var failed by remember(source, resources) { mutableStateOf(false) }
     // Told its bytes have gone, there is nothing to try again: what is left of it is the placeholder.
     var expired by remember(source, resources) { mutableStateOf<ExpiredRead?>(null) }
@@ -199,9 +200,9 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
                 loaded != null && inBubble -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" },
                     (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(loaded.width.toFloat() / loaded.height)).clip(shape)
                         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
-                        .clickable { selected = source; zoom = true }.testTag("user-turn-image"),
+                        .clickable { zoom = true }.testTag("user-turn-image"),
                     contentScale = if (square) ContentScale.Crop else ContentScale.Fit)
-                loaded != null -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" }, Modifier.fillMaxSize().clickable { selected = source; zoom = true }, contentScale = ContentScale.Fit)
+                loaded != null -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" }, Modifier.fillMaxSize().clickable { zoom = true }, contentScale = ContentScale.Fit)
                 gone != null -> ExpiredAttachmentFace(gone.at, Modifier.size(120.dp, 90.dp).testTag("attachment-expired"))
                 failed -> TextButton(onClick = { retry++ }) { Text("Image unavailable · Retry") }
                 else -> CircularProgressIndicator()
@@ -211,11 +212,21 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
         if (!inBubble && !source.startsWith("data:") && expired == null) TextButton(onClick = { open(source) }) { Text("Open image") }
     }
     if (zoom && bitmap != null && resources?.available() == true) {
-        val info = resources.metadata(selected)
-        val gallery = resources.images(); val index = gallery.indexOf(selected)
-        AttachmentActions(info?.first ?: alt.ifBlank { "image.png" }, info?.second ?: "image/*",
-            { resources.bytes(selected) }, closeLabel = "Close image", contentKey = selected,
-            previous = if (index > 0) ({ selected = gallery[index - 1] }) else null,
-            next = if (index >= 0 && index < gallery.lastIndex) ({ selected = gallery[index + 1] }) else null) { zoom = false }
+        val gallery = resources.images()
+        val sources = if (source in gallery) gallery else listOf(source)
+        val startIndex = sources.indexOf(source).coerceAtLeast(0)
+        ImageViewer(
+            pages = sources.map { src ->
+                val info = resources.metadata(src)
+                ImageViewerPage(
+                    key = src,
+                    name = info?.first ?: (if (src == source) alt.ifBlank { "image.png" } else "image.png"),
+                    mime = info?.second?.takeIf { it.startsWith("image/") } ?: "image/*",
+                    bytes = { resources.bytes(src) },
+                )
+            },
+            startIndex = startIndex,
+            close = { zoom = false },
+        )
     }
 }
