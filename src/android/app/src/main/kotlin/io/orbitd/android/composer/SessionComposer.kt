@@ -314,7 +314,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     LaunchedEffect(model, capsule.gap != null) { if (capsule.gap != null && state.catalog == null && !state.catalogLoading) model.loadCatalog() }
     val modeLabel = capsule.label
     // The plan's binding window, which the gauge draws beside the ring once the catalogue that reports it is in.
-    val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis()) }
+    val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis(), effective.text("model")) }
     var modeMenu by remember { mutableStateOf(false) }
     val focused = inputFocused && imeUp
     // The band under the card is the page's own colour (iOS `ComposerBand`): a tonal elevation tinted it grey-blue apart from the page.

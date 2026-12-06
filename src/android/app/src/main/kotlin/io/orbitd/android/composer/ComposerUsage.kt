@@ -26,7 +26,8 @@ import io.orbitd.android.management.Ink
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.UsageRow
-import io.orbitd.android.management.usageRows
+import io.orbitd.android.management.currentUsageRows
+import io.orbitd.android.management.isoMs
 import kotlinx.serialization.json.*
 
 /**
@@ -84,7 +85,14 @@ internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: J
                 }
                 Text(CursorRuntime.CONTEXT_UNAVAILABLE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Text("Context: $contextLabel")
-            if (window != null && !noContext) LinearProgressIndicator(progress = { (tokens.toFloat() / window).coerceIn(0f, 1f) })
+            if (window != null && !noContext) LinearProgressIndicator(
+                progress = { (tokens.toFloat() / window).coerceIn(0f, 1f) },
+                color = when {
+                    percent >= 90 -> MaterialTheme.colorScheme.error
+                    percent >= 75 -> io.orbitd.android.ui.LocalOrbitColors.current.needsYou
+                    else -> ProgressIndicatorDefaults.linearColor
+                },
+            )
             // Cursor CLI's model by the chip's words (iOS 5 ④), never its value with the parameters in brackets.
             if (noContext) Row(Modifier.fillMaxWidth()) {
                 Text("Model", Modifier.weight(1f))
@@ -108,17 +116,23 @@ internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: J
                 snapshot.text("fetchedAt")?.let { Text("Updated $it", style = MaterialTheme.typography.bodySmall) }
                 // An Antigravity account's buckets say what is left, as agy does; a Kimi Code account's windows are its own
                 // /usage panel's three, the month among them; a Cursor CLI account's its included usage, read only above 0%.
+                val nowMs = System.currentTimeMillis()
                 val provider = snapshot.text("provider")
                 if (provider == ProviderEngines.CURSOR) snapshot.text("planName")?.let { Text(CursorCopy.plan(it)) }
-                if (provider == "antigravity" || provider == "kimi" || provider == ProviderEngines.CURSOR) usageRows(snapshot).forEach { row ->
+                val rows = if (provider == "antigravity" || provider == "kimi" || provider == ProviderEngines.CURSOR) currentUsageRows(snapshot, nowMs) else emptyList()
+                rows.forEach { row ->
                     row.groupLabel?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text("${row.label}: ${row.reading}")
-                    // A spent window's bar is full and red: at 0% remaining it would otherwise be an empty track.
-                    LinearProgressIndicator(progress = { row.gaugeFraction }, Modifier.testTag("composer-usage-bar-${row.key}"),
-                        color = if (row.spent) Ink.red else ProgressIndicatorDefaults.linearColor)
-                    row.window.text("resetsAt")?.let { RunnerPage.resetsWhen(it, System.currentTimeMillis()) }?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
+                    // A spent window's bar is full and red, near-limit amber (iOS `UsageBar`).
+                    val barColor = when {
+                        row.spent -> Ink.red
+                        (if (row.remaining) row.nearLimit else row.percent >= 90) -> io.orbitd.android.ui.LocalOrbitColors.current.needsYou
+                        else -> ProgressIndicatorDefaults.linearColor
+                    }
+                    LinearProgressIndicator(progress = { row.gaugeFraction }, Modifier.testTag("composer-usage-bar-${row.key}"), color = barColor)
+                    row.window.text("resetsAt")?.let { RunnerPage.resetsWhen(it, nowMs) }?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
                 }
-                if (provider == ProviderEngines.CURSOR && usageRows(snapshot).isEmpty())
+                if (provider == ProviderEngines.CURSOR && rows.isEmpty())
                     Text(CursorCopy.USAGE_UNAVAILABLE + " — " + CursorCopy.usageUnavailable(snapshot.text("planName")), style = MaterialTheme.typography.bodySmall)
                 val limits = snapshot.objects("rateLimits")
                 val blocks = if (provider == "kimi" || provider == ProviderEngines.CURSOR) emptyList() else if (limits.isEmpty()) listOf(snapshot) else limits
@@ -126,12 +140,20 @@ internal fun ComposerUsage(model: ComposerModel, state: ComposerState, detail: J
                     block.text("limitName")?.let { Text(it) }
                     listOf("fiveHour" to "5 hours", "sevenDay" to "7 days", "sevenDayOpus" to "Opus · 7 days", "sevenDaySonnet" to "Sonnet · 7 days", "primary" to "Primary", "secondary" to "Secondary").forEach { (key, label) ->
                         (block[key] as? JsonObject)?.let { row ->
-                            val percent = (row["utilization"] as? JsonPrimitive)?.doubleOrNull
-                            if (percent != null) {
-                                Text("${row.text("label") ?: label}: ${percent.toInt()}%")
-                                LinearProgressIndicator(progress = { (percent.toFloat() / 100).coerceIn(0f, 1f) },
-                                    color = if (percent >= 100) Ink.red else ProgressIndicatorDefaults.linearColor)
-                                row.text("resetsAt")?.let { RunnerPage.resetsWhen(it, System.currentTimeMillis()) }?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
+                            val rawPercent = (row["utilization"] as? JsonPrimitive)?.doubleOrNull
+                            if (rawPercent != null) {
+                                val resetsAt = row.text("resetsAt")
+                                val rolledOver = resetsAt != null && (isoMs(resetsAt)?.let { it <= nowMs } == true)
+                                val blockPercent = if (rolledOver) 0.0 else rawPercent
+                                val rounded = Math.round(blockPercent).toInt().coerceIn(0, 100)
+                                Text("${row.text("label") ?: label}: ${blockPercent.toInt()}%")
+                                val barColor = when {
+                                    blockPercent >= 100 -> Ink.red
+                                    rounded >= 90 -> io.orbitd.android.ui.LocalOrbitColors.current.needsYou
+                                    else -> ProgressIndicatorDefaults.linearColor
+                                }
+                                LinearProgressIndicator(progress = { (blockPercent.toFloat() / 100).coerceIn(0f, 1f) }, color = barColor)
+                                if (!rolledOver) resetsAt?.let { RunnerPage.resetsWhen(it, nowMs) }?.let { Text("Resets $it", style = MaterialTheme.typography.bodySmall) }
                             }
                         }
                     }

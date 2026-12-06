@@ -2033,10 +2033,42 @@ internal fun currentUsageRows(snapshot: JsonObject, nowMs: Long): List<UsageRow>
     })
 }
 
+/** The group an Antigravity bucket belongs to, from its id, which agy spells `<group>-<window>`:
+ * `gemini` for `gemini-5h`, `gemini-argon-wtu` for `gemini-argon-wtu-weekly` (shared `bucketGroup`). */
+private fun bucketGroup(bucket: JsonObject): String {
+    val id = bucket.text("id").lowercase()
+    val suffix = "-${bucket.text("window").lowercase()}"
+    return if (id.endsWith(suffix)) id.dropLast(suffix.length) else id
+}
+
+/**
+ * The buckets of an Antigravity account that a run on [model] spends (iOS `PlanUsageBucket.spent(by:of:)`, shared
+ * `antigravityModelBuckets`). A `gemini-` model spends the `gemini` group and any other model the `3p` group, unless a
+ * group of their own names the model (`gemini-argon-wtu`, of `gemini-4-argon`). Every bucket when no model is named or
+ * no group is the model's.
+ */
+internal fun antigravityModelBuckets(buckets: List<JsonObject>, model: String?): List<JsonObject> {
+    val name = model?.trim()?.lowercase().orEmpty()
+    if (name.isEmpty()) return buckets
+    val family = if (name.startsWith("gemini-")) "gemini" else "3p"
+    val words = name.split('-').filter { it.isNotEmpty() }.toSet()
+    val own = buckets.filter { bucket ->
+        val group = bucketGroup(bucket)
+        group.startsWith("$family-") && group.drop(family.length + 1).split('-').any { it.isNotEmpty() && it in words }
+    }
+    if (own.isNotEmpty()) return own
+    val shared = buckets.filter { bucketGroup(it) == family }
+    return shared.ifEmpty { buckets }
+}
+
 /** PlanUsageSnapshot.bindingRow: the window that stops this login, or will stop it first — a spent one before any other (of
- * several, the one that resets last), else the one closest to its limit, a tie going to the first. */
-internal fun bindingRow(snapshot: JsonObject, nowMs: Long): UsageRow? {
-    val current = currentUsageRows(snapshot, nowMs)
+ * several, the one that resets last), else the one closest to its limit, a tie going to the first. Of an Antigravity account,
+ * only the buckets a run on [model] spends ([antigravityModelBuckets], iOS `PlanUsageBucket.spent(by:of:)`). */
+internal fun bindingRow(snapshot: JsonObject, nowMs: Long, model: String? = null): UsageRow? {
+    val spends = if (snapshot.str("provider") == "antigravity")
+        antigravityModelBuckets(snapshot.list("buckets"), model).map { it.text("id") }.toSet()
+    else null
+    val current = currentUsageRows(snapshot, nowMs).filter { spends == null || it.key in spends }
     val spent = current.filter { it.utilization >= 100 }
     // A spent window with no reset named holds the login for as long as anyone can tell.
     fun reset(row: UsageRow) = isoMs(row.window.str("resetsAt")) ?: Long.MAX_VALUE

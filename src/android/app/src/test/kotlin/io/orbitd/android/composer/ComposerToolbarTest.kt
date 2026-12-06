@@ -114,4 +114,26 @@ class ComposerToolbarTest : ComposerShellTest() {
         signIn(); openSession()
         await { has(hasTestTag("composer-context") and hasContentDescription("23%", substring = true)) }
     }
+
+    /** As iOS (`FooterPlanUsage.row` -> `bindingRow(model:)`): an Antigravity Gemini session's bar reads its Gemini bucket, not
+     * a 3p bucket, and the sheet drops past reset timestamps rather than showing stale epoch dates. */
+    @Test fun antigravityPlanBarReadsTheSessionsModelBucket() {
+        val futureWeek = java.time.Instant.now().plusSeconds(5 * 86400).toString()
+        val futureFiveHour = java.time.Instant.now().plusSeconds(3 * 3600).toString()
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
+            "engines":[{"engine":"antigravity","installed":true,"auth":"yes","planUsage":{"provider":"antigravity","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remainingFraction":0.95,"resetTime":"$futureWeek"},
+                {"id":"gemini-5h","window":"5h","remainingFraction":0.82,"resetTime":"$futureFiveHour"},
+                {"id":"3p-weekly","window":"weekly","remainingFraction":0.09,"resetTime":"$futureWeek"},
+                {"id":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"1970-01-01T00:00:00Z"}]}}],
+            "modelCatalog":{"antigravity":[{"value":"gemini-4-neon","label":"Gemini 4 Neon"},{"value":"claude-opus-5-5","label":"Opus 5.5"}]}}""")
+        ComposerShell.session = mapOf("provider" to JsonPrimitive("antigravity"), "model" to JsonPrimitive("gemini-4-neon"))
+        signIn(); openSession()
+        await { has(hasTestTag("composer-context") and hasContentDescription("5-hour 18%", substring = true)) }
+        assertFalse(has(hasTestTag("composer-context") and hasContentDescription("91%", substring = true)))
+        compose.onNodeWithTag("composer-context").performClick()
+        await { has(hasTestTag("composer-context-sheet")) }
+        assertTrue(has(hasText("Weekly: 91%")))
+        assertFalse("past reset time is dropped by currentUsageRows", has(hasText("Jan 1", substring = true)))
+    }
 }
