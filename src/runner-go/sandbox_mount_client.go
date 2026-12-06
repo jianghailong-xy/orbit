@@ -176,6 +176,10 @@ func (c *mountClient) connect(ctx, attempt context.Context, reattach bool) (*mou
 	}
 	if err != nil {
 		l.Close()
+	} else if reattach {
+		// ctl mount-attach sends no `mounted`, and ctl mount's can be lost with its relay. The handshake
+		// reached the daemon that holds K, which ctl leaves running only once its mount and binds are in place.
+		l.mounted()
 	}
 	return l, lost, err
 }
