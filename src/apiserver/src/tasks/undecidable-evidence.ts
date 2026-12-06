@@ -11,7 +11,7 @@ import { TaskStatus } from '@prisma/client';
 import type { Prisma as PrismaTypes } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
-import { completionEvidenceWakeKey } from '../projects/completion-input';
+import { completionEvidenceRecordedWakeKey, completionEvidenceWakeKey } from '../projects/completion-input';
 import { deliveryRecordOf } from '../projects/coordinator-evidence-queue';
 import { derivedUuid } from '../projects/project-dispatch-identity';
 import { SESSION_ENDING_SELECT, sessionHasEnded } from '../projects/project-open-item';
@@ -43,7 +43,7 @@ import {
  *
  *   * each live run of the task is steered (`steerIfLive`) with why the revision cannot be decided
  *     and the standard it is held to now, word for word (`runMessage`);
- *   * the project's coordinator, when the project is Automatic and its conversation has not ended,
+ *   * the project's coordinator, when the project has one and its conversation has not ended,
  *     is told (`coordinatorMessage`), and told whether a run was: with none, it is the coordinator's
  *     to act on — `task_start`, or change the standard. Nothing restarts the task by itself (D2 = A);
  *   * with neither, the owner's pending read offers Restart the task on the row
@@ -109,7 +109,7 @@ export interface UndecidableEvidenceOutcome {
   standardDigest: string;
   /** The live runs that have the steer on their conversation (written now or before). */
   runsTold: string[];
-  /** Whether the Automatic coordinator has the notice on its conversation. */
+  /** Whether the project's coordinator has the notice on its conversation. */
   coordinatorTold: boolean;
 }
 
@@ -231,7 +231,7 @@ export function runMessage(e: UndecidableEvidence): string {
 }
 
 /**
- * To an Automatic project's coordinator: the revision cannot be decided, and whether a run was told.
+ * To a project's coordinator: the revision cannot be decided, and whether a run was told.
  * `handedToYou`: a request to decide this revision was written to this conversation before the
  * standard moved, so the notice withdraws it instead of saying it was never handed over.
  */
@@ -282,13 +282,13 @@ export interface UndecidablePlace {
   addressee: UndecidableAddressee;
   /** The task's runs whose conversations have not ended. */
   liveRunIds: Set<string>;
-  /** The project's coordinator conversation, Automatic or not, if it has one. */
+  /** The project's coordinator conversation, live or not, if it has one. */
   coordinatorSessionId: string | null;
 }
 
 /**
- * Who can move each of these tasks' undecidable revisions now — a live run, else an Automatic
- * project's live coordinator, else the owner — with the live runs by task. The pending read places
+ * Who can move each of these tasks' undecidable revisions now — a live run, else the project's
+ * live coordinator, else the owner — with the live runs by task. The pending read places
  * rows by it and the Restart press is allowed by it, so the two cannot disagree; it is the same
  * order `tellEvidenceUndecidable` delivers in.
  */
@@ -308,15 +308,12 @@ export async function undecidableAddressees(
     where: { ownerId, id: { in: projectIds } },
     select: {
       id: true,
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
-  const automatic = new Set(projects.flatMap((project) => (
-    project.coordinatorEnabled && project.coordinatorSession && !sessionHasEnded(project.coordinatorSession)
-      ? [project.id]
-      : []
+  const coordinated = new Set(projects.flatMap((project) => (
+    project.coordinatorSession && !sessionHasEnded(project.coordinatorSession) ? [project.id] : []
   )));
   for (const task of tasks) {
     const liveRunIds = new Set(runs.flatMap((run) => (
@@ -324,7 +321,7 @@ export async function undecidableAddressees(
     )));
     const addressee: UndecidableAddressee = liveRunIds.size > 0
       ? 'RUN'
-      : task.projectId && automatic.has(task.projectId) ? 'COORDINATOR' : 'OWNER';
+      : task.projectId && coordinated.has(task.projectId) ? 'COORDINATOR' : 'OWNER';
     const coordinatorSessionId = task.projectId
       ? projects.find((project) => project.id === task.projectId)?.coordinatorSessionId ?? null
       : null;
@@ -412,15 +409,15 @@ export async function tellEvidenceUndecidable(
     })) runsTold.push(runId);
   }
 
-  // The coordinator of an Automatic project, as the evidence door itself would reach it: a project
-  // whose switch is off is told no evidence fact, and an ended conversation is not revived.
+  // The project's coordinator, as the evidence door itself would reach it: an ended conversation is
+  // not revived.
   let coordinatorTold = false;
   if (task.projectId) {
     const project = await prisma.project.findFirst({
       where: { id: task.projectId, ownerId: input.ownerId },
-      select: { coordinatorEnabled: true, coordinatorSessionId: true, coordinatorSession: { select: SESSION_ENDING_SELECT } },
+      select: { coordinatorSessionId: true, coordinatorSession: { select: SESSION_ENDING_SELECT } },
     });
-    if (project?.coordinatorEnabled && project.coordinatorSessionId && project.coordinatorSession
+    if (project?.coordinatorSessionId && project.coordinatorSession
       && !sessionHasEnded(project.coordinatorSession)) {
       const handed = await withdrawReviewTurns(prisma, sessions, input.ownerId, {
         taskId: task.id,
@@ -444,11 +441,12 @@ export async function tellEvidenceUndecidable(
 
 /**
  * Whether this revision was delivered to this coordinator conversation to decide
- * (`CompletionEvidenceProducer`: a DELIVERED wake under the revision's own key, or the key a
- * confirmed move handed it over under), and, if so, take each of its review turns still queued
- * unread off the queue — the door would refuse whatever the coordinator answered. A turn already
- * taken up is left: the notice that follows it withdraws the request in words. Read off the wake
- * rather than the turn, so a repeat of the trigger, after the turn is gone, says the same thing.
+ * (`CompletionEvidenceProducer`: a DELIVERED wake under the revision's own key, the key a confirmed
+ * move handed it over under, or the key it was delivered under after it was only recorded), and, if
+ * so, take each of its review turns still queued unread off the queue — the door would refuse
+ * whatever the coordinator answered. A turn already taken up is left: the notice that follows it
+ * withdraws the request in words. Read off the wake rather than the turn, so a repeat of the
+ * trigger, after the turn is gone, says the same thing.
  */
 async function withdrawReviewTurns(
   prisma: PrismaTypes.TransactionClient,
@@ -467,6 +465,7 @@ async function withdrawReviewTurns(
         in: [
           completionEvidenceWakeKey(input.taskId, input.revision),
           completionEvidenceWakeKey(input.taskId, input.revision, input.projectId),
+          completionEvidenceRecordedWakeKey(input.taskId, input.revision, input.projectId),
         ],
       },
       projectId: input.projectId,

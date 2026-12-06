@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.2.1"
+const agentGuideVersion = "1.2.2"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
@@ -137,7 +137,7 @@ var guideTopics = []guideTopic{
 			"Newly discovered work belongs in one task by default. Several related tasks from a plan already worked out are task-batch, written with their edges in one atomic call. A project is worth proposing only for a plan of 4+ dependent steps, or work that plainly wants several agents over days (project-create); proposing one does not block this call, and if the answer is no, or you did not ask, a task is the right record.",
 			"Creating is not starting, and autoRunWhenReady is required: true makes an assigned task start by itself once every prerequisite is DONE and, in a project, the project has started; false keeps it recorded until someone starts it, which is what to pass when the person said nothing should run until they say so. To run it now pass startNow: true (task-start); at a set time, runAt (task-schedule).",
 			"Ask the person what would settle the task before you write it, and pass their answer as acceptanceCriteria: the observable result a reader who did not watch the work can verify, where description says what work to perform. If they have not said, ask and end your turn with the question; never file criteria they did not state. Where one command decides it, pass acceptanceCommand with acceptanceExpectedExitCode and the task settles itself; a task filed with neither leaves its run no legal way to finish (ATTEMPT_ENDED_WITHOUT_JUDGMENT_PATH).",
-			"Declare completionCriterion every time. EVIDENCE_JUDGMENT is work a reviewer settles: outside a project each evidence revision its run submits reaches this session as an <orbit-evidence-review> message to decide with task_evidence_decide, and the owner is asked only if you have not decided within 30 minutes. OWNER_CONFIRMED outside an Automatic project takes ownerConfirmationReason. VERIFICATION with completionPolicy VERIFICATION_PASSED is a pure gate: pass verification: {title, assigneeId} in the same call. If TASK_CRITERION_SHAPE_ADVICE questions the criterion, adopt its suggestedCriterion or retry with completionCriterionOverrideReason.",
+			"Declare completionCriterion every time. EVIDENCE_JUDGMENT is work a reviewer settles: outside a project each evidence revision its run submits reaches this session as an <orbit-evidence-review> message to decide with task_evidence_decide, and the owner is asked only if you have not decided within 30 minutes. OWNER_CONFIRMED in no project takes ownerConfirmationReason. VERIFICATION with completionPolicy VERIFICATION_PASSED is a pure gate: pass verification: {title, assigneeId} in the same call. If TASK_CRITERION_SHAPE_ADVICE questions the criterion, adopt its suggestedCriterion or retry with completionCriterionOverrideReason.",
 			"projectId files the task under a project (what the work is for) and listId under a dispatch policy; the two are orthogonal. parentTaskId makes it a subtask of a task in the same project. Order work with dependsOnTaskIds naming the subject of the work, never with preconditions written into the description. codeless: true marks work that produces no code.",
 			"Key the create with an idempotencyKey derived from the work, so a retry after a timeout or in a later turn answers with the first task instead of filing a second.",
 		},
@@ -362,7 +362,7 @@ var guideTopics = []guideTopic{
 			"Run services as root or on high ports: file capabilities are not kept. On your own machine, its Docker is usually faster when it has one.",
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at orbit-settings:sandboxesEnabled: say so and do not retry. settings_propose can ask to turn them off, never on.",
-			sandboxQueueAdvice + " A receipt that says QUEUED gives its position and when it stops waiting. With still no room then, the sandbox says SANDBOX_NO_CAPACITY and nothing was stopped to make room: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Try again later, or with less cpu.",
+			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
 			sandboxLimitsAdvice,
 		}, worktreeMountGuide...),
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",

@@ -431,8 +431,8 @@ export class ProjectsController {
 
   /**
    * The account owner starts the project: the criteria the card showed, confirmed by their seal,
-   * and how it is to run — its integration line, Automatic, its concurrency limit and its merge
-   * check — in one write (`ProjectAcceptanceService.startProject`).
+   * and how it is to run — its integration line, its concurrency limit and its merge check — in
+   * one write (`ProjectAcceptanceService.startProject`).
    *
    * The owner's alone, on the same rule as the confirmation above. That rule lives in the service;
    * what this door adds is the header an agent's request carries, `X-Orbit-Session-Id`, handed on
@@ -446,19 +446,16 @@ export class ProjectsController {
     @Body() dto: StartProjectDto,
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ): Promise<StartProjectResponse> {
-    // Automatic is the coordinator running the project, so a start that turns it on leaves the
+    // Every project is Automatic, which is its coordinator running it, so a start leaves the
     // project one (the owner, 2026-10-07): whether one can open is checked before the start writes
-    // anything, and it is opened once the start has. A request carrying a session is the start's
-    // own refusal, so it is not read for anything first.
-    if (dto.automatic && !actingSessionId) {
+    // anything, and it is opened once the start has. A request carrying a session, or an Automatic
+    // off from a client that still has the switch, is the start's own refusal, so it is not read
+    // for anything first.
+    if (dto.automatic !== false && !actingSessionId) {
       await this.projects.assertStartCanOpenCoordinator(user.userId, id);
     }
     const started = await this.acceptance.startProject(user.userId, id, dto, actingSessionId);
-    const coordinator = await this.projects.coordinatorAfterStart(
-      user.userId,
-      id,
-      started.settings.automatic,
-    );
+    const coordinator = await this.projects.coordinatorAfterStart(user.userId, id);
     return { ...started, coordinator };
   }
 

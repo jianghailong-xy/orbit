@@ -156,9 +156,8 @@ internal object ProjectShell {
 
     // A15 F-22: How it runs' authorization set, fenced on its revision as `PATCH projects/:id` fences it. Off by default, which
     // leaves the set out of Launch's document as before.
-    /** Launch's `configRevision`; null leaves Automatic and At most out of its document, so neither can be pressed. */
+    /** Launch's `configRevision`; null leaves At most out of its document, so it cannot be pressed. */
     @Volatile var configRevision: Int? = null
-    @Volatile var automatic = true
     @Volatile var maxConcurrentTasks = 2
     /** The crossings `projects/:id/handoffs` lists, as a JSON array; null answers as before, which the page cannot read. */
     @Volatile var crossings: String? = null
@@ -200,7 +199,7 @@ internal object ProjectShell {
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state.
         trashed = emptySet(); holdDelete = null; holdMembers = null; attention = null
         quietAttention = null; coordinatorWorking = false
-        configRevision = null; automatic = true; maxConcurrentTasks = 2; crossings = null; tasks = null; coordEvents = null; onDecision = null; onMoveBatch = null
+        configRevision = null; maxConcurrentTasks = 2; crossings = null; tasks = null; coordEvents = null; onDecision = null; onMoveBatch = null
         lineIdle = false; memberWaiting = true; coordinatorWaiting = false; waitingEvents = null; waitingAround = null; waitingApprovals = null; waitingReadsProject = false; plainWaiting = false
         while (accountEvents.tryReceive().isSuccess) Unit
     }
@@ -269,7 +268,7 @@ internal object ProjectShell {
     private val openItems get() = if (!startRequest) """{"needsYou":${needsYouItems ?: "[]"},"withCoordinator":[${holder.orEmpty()}],"closedQuestions":$closedQuestions}""" else
         """{"needsYou":${needsYouItems ?: "[]"},"withCoordinator":[],"closedQuestions":$closedQuestions,
         "startRequest":{"itemId":"start-1","waitingSince":"${ago(130)}","startRequest":{"criteriaDigest":"digest-1","why":"Everything is filed.",
-        "settings":{"line":"PROJECT_BRANCH","automatic":true,"maxConcurrentTasks":3,"mergeCheckCommand":null,"projectBranchName":"project/launch"}}}}"""
+        "settings":{"line":"PROJECT_BRANCH","maxConcurrentTasks":3,"mergeCheckCommand":null,"projectBranchName":"project/launch"}}}}"""
     /** The projection a current server carries for a done project: six criteria, five on main and one with no code to land — or,
      * with `doneCounts` off, an older server's, which has the criteria but no counts behind them. */
     private val projection get() = """{${if (doneCounts) """"counts":{"criteria":6,"met":6,"landed":6,"onMain":5,"byReason":{"IN_FLIGHT":0,
@@ -280,7 +279,7 @@ internal object ProjectShell {
         "startedAt":${if (started) "\"2026-10-02T00:00:00Z\"" else "null"}${
         if (done) ""","doneBy":"$doneBy","derivedDone":$projection""" else ""}${criteria?.let { ""","acceptanceCriteriaItems":$it""" }.orEmpty()}${
         attention?.let { ""","attention":$it""" }.orEmpty()}${configRevision?.let {
-        ""","configRevision":"$it","coordinatorEnabled":$automatic,"maxConcurrentTasks":$maxConcurrentTasks""" }.orEmpty()}}"""
+        ""","configRevision":"$it","maxConcurrentTasks":$maxConcurrentTasks""" }.orEmpty()}}"""
     /** [TASK] as `GET tasks/:id` reads it: open with no run, or — once its Run has started — in progress, with [WORKER] running it. */
     private val task get() = """{"id":"$TASK","title":"Wire the run","status":"${if (taskRunning) "IN_PROGRESS" else "OPEN"}","priority":0,
         "projectId":"$LAUNCH","project":{"id":"$LAUNCH","title":"Launch","status":"OPEN"},"assignee":{"id":"$ALPHA","name":"Alpha"},
@@ -307,9 +306,8 @@ internal object ProjectShell {
         if (expected != null && expected != "$configRevision") return ApiResponse(409, ("""{"message":"this project is at configRevision """ +
             """$configRevision, not $expected — its coordination settings changed after you read them, so nothing was written",""" +
             """"code":"STALE_CONFIG_REVISION"}""").encodeToByteArray())
-        sent["automatic"]?.jsonPrimitive?.booleanOrNull?.let { automatic = it }
         sent["maxConcurrentTasks"]?.jsonPrimitive?.intOrNull?.let { maxConcurrentTasks = it }
-        if ("automatic" in sent || "maxConcurrentTasks" in sent) configRevision = configRevision!! + 1
+        if ("maxConcurrentTasks" in sent) configRevision = configRevision!! + 1
         return ok(project)
     }
 

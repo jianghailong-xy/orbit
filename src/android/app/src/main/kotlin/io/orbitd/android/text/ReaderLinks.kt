@@ -1,5 +1,6 @@
 package io.orbitd.android.text
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -17,6 +18,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.EvidenceFiles
@@ -114,6 +117,12 @@ val LocalReaderResources = staticCompositionLocalOf<ReaderResources?> { null }
 /** A read of a file told its bytes have gone (410), and when they expired, from a server that says. */
 internal data class ExpiredRead(val at: String?)
 
+/** A web page in the browser, named outright: a page of the server that the App Links filter claims (AndroidManifest.xml)
+ * would otherwise come straight back here. */
+fun openInBrowser(context: Context, url: String) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    .addCategory(Intent.CATEGORY_BROWSABLE)
+    .apply { selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) })
+
 @Composable
 fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> Unit): (String) -> Unit {
     val context = LocalContext.current
@@ -122,7 +131,8 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(resources.available()) { if (!resources.available()) file = null }
     val handler: (String) -> Unit = remember(resources, context) { { raw ->
-        val route = OrbitLinks.parse(raw, resources.handle.account.server)
+        val server = resources.handle.account.server
+        val route = OrbitLinks.parse(raw, server) ?: OrbitLinks.page(raw, server)
         when {
             route != null -> latestOpen(route)
             resourceRequest(raw, resources.sessionId) != null -> file = raw
@@ -152,7 +162,6 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
     val resources = LocalReaderResources.current
     var retry by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableStateOf(false) }
-    var selected by remember(source) { mutableStateOf(source) }
     var failed by remember(source, resources) { mutableStateOf(false) }
     // Told its bytes have gone, there is nothing to try again: what is left of it is the placeholder.
     var expired by remember(source, resources) { mutableStateOf<ExpiredRead?>(null) }
@@ -191,9 +200,9 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
                 loaded != null && inBubble -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" },
                     (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(loaded.width.toFloat() / loaded.height)).clip(shape)
                         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
-                        .clickable { selected = source; zoom = true }.testTag("user-turn-image"),
+                        .clickable { zoom = true }.testTag("user-turn-image"),
                     contentScale = if (square) ContentScale.Crop else ContentScale.Fit)
-                loaded != null -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" }, Modifier.fillMaxSize().clickable { selected = source; zoom = true }, contentScale = ContentScale.Fit)
+                loaded != null -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" }, Modifier.fillMaxSize().clickable { zoom = true }, contentScale = ContentScale.Fit)
                 gone != null -> ExpiredAttachmentFace(gone.at, Modifier.size(120.dp, 90.dp).testTag("attachment-expired"))
                 failed -> TextButton(onClick = { retry++ }) { Text("Image unavailable · Retry") }
                 else -> CircularProgressIndicator()
@@ -203,11 +212,21 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
         if (!inBubble && !source.startsWith("data:") && expired == null) TextButton(onClick = { open(source) }) { Text("Open image") }
     }
     if (zoom && bitmap != null && resources?.available() == true) {
-        val info = resources.metadata(selected)
-        val gallery = resources.images(); val index = gallery.indexOf(selected)
-        AttachmentActions(info?.first ?: alt.ifBlank { "image.png" }, info?.second ?: "image/*",
-            { resources.bytes(selected) }, closeLabel = "Close image", contentKey = selected,
-            previous = if (index > 0) ({ selected = gallery[index - 1] }) else null,
-            next = if (index >= 0 && index < gallery.lastIndex) ({ selected = gallery[index + 1] }) else null) { zoom = false }
+        val gallery = resources.images()
+        val sources = if (source in gallery) gallery else listOf(source)
+        val startIndex = sources.indexOf(source).coerceAtLeast(0)
+        ImageViewer(
+            pages = sources.map { src ->
+                val info = resources.metadata(src)
+                ImageViewerPage(
+                    key = src,
+                    name = info?.first ?: (if (src == source) alt.ifBlank { "image.png" } else "image.png"),
+                    mime = info?.second?.takeIf { it.startsWith("image/") } ?: "image/*",
+                    bytes = { resources.bytes(src) },
+                )
+            },
+            startIndex = startIndex,
+            close = { zoom = false },
+        )
     }
 }

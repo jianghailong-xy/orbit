@@ -22,7 +22,7 @@ import {
   ProjectPromotionCard,
   ProjectPromotionReceipt,
   MERGED_HEADING,
-  UNDER_AUTOMATIC,
+  BY_ORBIT,
   mergeTo,
   mergedAutomaticallyHeading,
   mergedHeading,
@@ -476,12 +476,12 @@ describe('state C — it merged, and the card is the receipt', () => {
 });
 
 /**
- * State C when nobody pressed Merge (§3.3 M-T11): the project integrates on a branch of its own, its
- * Automatic setting is on, and the check was clean — so the platform merged it, and this receipt is
- * the only place the owner learns that it did. It has to say three things a pressed merge's receipt
- * does not need to: that it was the setting, which commit is now on main, and how to take it back.
+ * State C when nobody pressed Merge (§3.3 M-T11): the project integrates on a branch of its own and
+ * the check was clean — so the platform merged it, and this receipt is the only place the owner
+ * learns that it did. It has to say three things a pressed merge's receipt does not need to: that
+ * Orbit made it, which commit is now on main, and how to take it back.
  */
-describe('state C, merged by the Automatic setting — the receipt says so and how to undo it', () => {
+describe('state C, merged by Orbit — the receipt says so and how to undo it', () => {
   const automatic = promotion({
     state: 'MERGED',
     merged: {
@@ -493,10 +493,12 @@ describe('state C, merged by the Automatic setting — the receipt says so and h
     },
   });
 
-  it('says it merged into main automatically, under the owner\'s Automatic setting — not by them', () => {
+  it('says it merged into main automatically, by Orbit — not by them', () => {
     const html = card(automatic);
     expect(html).toContain(MERGED_AUTOMATICALLY_HEADING);
-    expect(html).toContain(`merge of project/bg-jobs · ${UNDER_AUTOMATIC} · 2m ago`);
+    expect(BY_ORBIT).toBe('by Orbit');
+    expect(html).toContain(`merge of project/bg-jobs · ${BY_ORBIT} · 2m ago`);
+    expect(html).not.toContain('Automatic setting');
     expect(html).not.toContain('by you');
   });
 
@@ -510,7 +512,7 @@ describe('state C, merged by the Automatic setting — the receipt says so and h
   it('says the same where the conversation draws the record, and still asks for nothing', () => {
     const html = markup(<ProjectPromotionReceipt promotion={automatic} now={NOW} />);
     expect(html).toContain(MERGED_AUTOMATICALLY_HEADING);
-    expect(html).toContain(UNDER_AUTOMATIC);
+    expect(html).toContain(BY_ORBIT);
     expect(html).toContain('git revert -m 1 324cf003a7b8c9d0e1f2a3b4c5d6e7f809a1b2c3');
     expect(html).not.toContain('<button');
   });
@@ -1171,15 +1173,15 @@ describe('the merge check says what a pass leads to', () => {
 // The card's content/decision contract is tested inline; real dialogs are covered in ReviewCard.test.tsx.
 vi.mock('./ReviewCard', () => import('../test/inlineReviewCard'));
 
-describe('why a card asks with Automatic on (owner decision 2026-11-10)', () => {
-  /** A project landing directly on main, Orbit landing its work, Automatic on: the one case the
-   *  line is for. */
+describe('why a card asks on a main line (owner decision 2026-11-10)', () => {
+  /** A project landing directly on main, Orbit landing its work: the one case the line is for. The
+   *  read carries no `coordinatorEnabled`: every project is Automatic. */
   const onMain = (over: Partial<PromotionProjectView> = {}): PromotionProjectView => project({
-    coordinatorEnabled: true,
     integration: { line: 'MAIN', deliveryMode: 'PLATFORM' },
     ...over,
   });
-  const REASON = 'Asks you because this project lands directly on main, where Automatic never merges by itself.';
+  // The approved board's wording (docs/mocks/all-projects-automatic ⑤).
+  const REASON = 'Asks you because this project lands directly on main, where no merge happens by itself.';
 
   it('says why above the presses, and offers the way not to be asked', () => {
     const html = card(promotion(), { project: onMain() });
@@ -1191,16 +1193,14 @@ describe('why a card asks with Automatic on (owner decision 2026-11-10)', () => 
 
   it('names the project’s main branch', () => {
     expect(promotionAsksBecauseMain('feature/v1.1.1')).toBe(
-      'Asks you because this project lands directly on feature/v1.1.1, where Automatic never merges by itself.');
+      'Asks you because this project lands directly on feature/v1.1.1, where no merge happens by itself.');
     const html = card(promotion({ upstreamRef: 'refs/heads/feature/v1.1.1' }), { project: onMain() });
     expect(html).toContain(promotionAsksBecauseMain('feature/v1.1.1'));
   });
 
-  it('says nothing when any of the three is false or unknown, or the card is not asking', () => {
+  it('says nothing when either is not so or unknown, or the card is not asking', () => {
     const without: Array<[string, PromotionProjectView | null]> = [
       ['the project not read', null],
-      ['Automatic off', onMain({ coordinatorEnabled: false })],
-      ['Automatic unknown', onMain({ coordinatorEnabled: undefined })],
       ['a project branch', onMain({ integration: { line: 'PROJECT_BRANCH', deliveryMode: 'PLATFORM' } })],
       ['the agent pushing', onMain({ integration: { line: 'MAIN', deliveryMode: 'AGENT_PUSH' } })],
       ['no delivery mode', onMain({ integration: { line: 'MAIN' } })],

@@ -28,7 +28,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.orbitd.android.OrbitApplication
-import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.attachments.importGuestImage
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
@@ -165,8 +166,7 @@ private fun GuestHeldMessage(turn: GuestOwnTurn, model: GuestConversation) {
     val state = turn.translation ?: return
     Box(Modifier.testTag("guest-held")) {
         UserTurnColumn {
-            val atts = turn.attachments.map { "orbit-attachment:${it.id}" to "Attachment" }
-            UserTurnAttachments(atts, emptyList(), {})
+            UserTurnAttachments(turn.attachments.map { SentFile("orbit-attachment:${it.id}", null, it.mime) }, {})
             if (turn.content.isNotBlank()) UserWordsBubble(turn.content, null, {})
             UserTranslationFoot(state, flipped = false, onFlip = {}, retry = { model.retryHeld(turn.turnId) },
                 sendAsWritten = { model.sendHeldAsWritten(turn.turnId) }, cancel = { model.cancelHeld(turn.turnId) }, stacked = true)
@@ -296,10 +296,13 @@ private fun GuestComposer(model: GuestConversation, owner: String) {
             color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
     preview?.let { image ->
-        val index = view.images.indexOfFirst { it.id == image.id }
-        AttachmentActions(image.name, image.mime, { model.imageBytes(image.id) ?: error("This image is no longer attached.") },
-            contentKey = image.id,
-            previous = if (index > 0) ({ preview = view.images[index - 1] }) else null,
-            next = if (index >= 0 && index < view.images.lastIndex) ({ preview = view.images[index + 1] }) else null) { preview = null }
+        val startIndex = view.images.indexOfFirst { it.id == image.id }.coerceAtLeast(0)
+        ImageViewer(
+            pages = view.images.map { img ->
+                ImageViewerPage(img.id, img.name, img.mime) { model.imageBytes(img.id) ?: error("This image is no longer attached.") }
+            },
+            startIndex = startIndex,
+            close = { preview = null },
+        )
     }
 }

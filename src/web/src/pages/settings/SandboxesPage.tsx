@@ -27,6 +27,8 @@ import {
   queuedLine,
   queuedPlaceLine,
   runningNowLine,
+  sandboxResourceStrip,
+  sandboxSizeLine,
   stateLine,
   stoppedByTurningOff,
   timeLine,
@@ -43,6 +45,8 @@ const QUERY_KEY = 'sandboxes';
 const SETTLED = new Set(['RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
 /** The states the meter counts (§9: a run is recorded from RUNNING or SEEDING): these are adding core-hours now. */
 const METERED = new Set(['RUNNING', 'SEEDING']);
+/** Starting/waking rows list their requested size inline on their facts line. */
+const STARTING_STATES = new Set(['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'WAKING']);
 /** The page's own name for the account's switch; search and the other clients' cards call it Sandboxes (PERSONAL_SETTINGS). */
 const ENABLE_TITLE = 'Enable sandboxes';
 
@@ -77,6 +81,8 @@ export function SandboxesSettingsPage() {
     refetchInterval: (q) => (q.state.data?.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
   });
   const usage = useQuery({ queryKey: [QUERY_KEY, 'usage'], queryFn: sandboxUsage, refetchInterval: 60_000 });
+  const rows = list.data ?? [];
+  const running = rows.filter((row) => METERED.has(row.state));
   const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
   const stop = useMutation({
     mutationFn: (id: string) => stopSandbox(id),
@@ -89,11 +95,9 @@ export function SandboxesSettingsPage() {
     onError: (error: Error) => toast.error(error.message),
   });
 
-  const rows = list.data ?? [];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const question = turnOffQuestion(stoppedByTurningOff(rows).length);
   const [current, ...earlier] = usage.data?.months ?? [];
-  const running = rows.filter((row) => METERED.has(row.state));
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
   const queued = rows.filter((row) => row.state === 'QUEUED').length;
   // Only the sandboxes running or on their way to it (starting, copying, waking, stopping): a stopped one is All sandboxes'.
@@ -162,7 +166,14 @@ export function SandboxesSettingsPage() {
             <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox is running or starting.' : 'Loading…'}</div>
           ) : (
             active.map(({ row, coreHours }) => (
-              <BillRow key={row.id} row={row} now={now} coreHours={coreHours} largest={largest} onStop={() => stop.mutateAsync(row.id)} />
+              <BillRow
+                key={row.id}
+                row={row}
+                now={now}
+                coreHours={coreHours}
+                largest={largest}
+                onStop={() => stop.mutateAsync(row.id)}
+              />
             ))
           )}
         </SettingsCard>
@@ -240,7 +251,7 @@ export function SandboxesSettingsPage() {
   );
 }
 
-/** A sandbox running or on its way to it, with its share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
+/** A sandbox running or on its way to it, with its share of this month, its requested resources while running, and Stop. */
 function BillRow({
   row,
   now,
@@ -255,40 +266,71 @@ function BillRow({
   onStop: () => unknown;
 }) {
   const live = row.state === 'RUNNING';
-  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : row.state === 'QUEUED' ? queuedPlaceLine(row) : stateLine(row);
+  const metered = METERED.has(row.state);
+  const state = live
+    ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ')
+    : row.state === 'QUEUED'
+      ? queuedPlaceLine(row)
+      : STARTING_STATES.has(row.state)
+        ? `${stateLine(row)} · ${sandboxSizeLine(row)}`
+        : stateLine(row);
+  const res = metered ? sandboxResourceStrip(row) : null;
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
-      <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
-      <div className="settings-row-text">
-        <div className="settings-row-title sandbox-account-name">{billName(row)}</div>
-        <div className="settings-row-description sandbox-account-facts">
-          {state}
-          {row.runsForSessionId === null ? (
-            ' · for your own terminal'
-          ) : row.runsForSessionTitle === null ? null : (
-            <>
-              {' · for '}
-              <SessionLink id={row.runsForSessionId} title={row.runsForSessionTitle} />
-            </>
-          )}
+      <div className="sandbox-bill-top">
+        <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
+        <div className="settings-row-text">
+          <div className="settings-row-title sandbox-account-name">{billName(row)}</div>
+          <div className="settings-row-description sandbox-account-facts">
+            {state}
+            {row.runsForSessionId === null ? (
+              ' · for your own terminal'
+            ) : row.runsForSessionTitle === null ? null : (
+              <>
+                {' · for '}
+                <SessionLink id={row.runsForSessionId} title={row.runsForSessionTitle} />
+              </>
+            )}
+          </div>
+        </div>
+        <div className="settings-row-control sandbox-account-side">
+          <ShareBar coreHours={coreHours} largest={largest} />
+          <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
+          <span className="sandbox-account-stop">
+            {live && (
+              <Popconfirm
+                title="Stop this sandbox?"
+                description="It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
+                confirmText="Stop"
+                danger
+                onConfirm={onStop}
+                trigger={<Button size="small">Stop</Button>}
+              />
+            )}
+          </span>
         </div>
       </div>
-      <div className="settings-row-control sandbox-account-side">
-        <ShareBar coreHours={coreHours} largest={largest} />
-        <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
-        <span className="sandbox-account-stop">
-          {live && (
-            <Popconfirm
-              title="Stop this sandbox?"
-              description="It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
-              confirmText="Stop"
-              danger
-              onConfirm={onStop}
-              trigger={<Button size="small">Stop</Button>}
-            />
-          )}
-        </span>
-      </div>
+      {res && (
+        <div className="sandbox-meters" aria-label={`Resources for ${billName(row)}`}>
+          <div className="sandbox-meter" data-resource="cpu">
+            <span className="sandbox-meter-label">CPU</span>
+            <span className="sandbox-meter-value">{res.cpu}</span>
+          </div>
+          <div className="sandbox-meter" data-resource="memory">
+            <span className="sandbox-meter-label">Memory</span>
+            <span className="sandbox-meter-value">{res.memory}</span>
+          </div>
+          <div className={`sandbox-meter${res.disk.warn ? ' warn' : ''}`} data-resource="disk">
+            <span className="sandbox-meter-label">Disk</span>
+            <span className="sandbox-meter-value">{res.disk.detail}</span>
+            {res.disk.percent !== null && (
+              <span className="sandbox-meter-track" aria-hidden>
+                <span className="sandbox-meter-fill" style={{ width: `${res.disk.percent}%` }} />
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

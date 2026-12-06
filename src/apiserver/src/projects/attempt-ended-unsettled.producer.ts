@@ -18,9 +18,6 @@ import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-l
 /** The project vanished between the committed attempt read and wake authorization. */
 export const ATTEMPT_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
-/** The project still exists, but its automation switch is off at authorization time. */
-export const ATTEMPT_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
 /** A task without a Project has no coordinator to which an L2 judgment can be delivered. */
 export const ATTEMPT_WAKE_NO_PROJECT_COORDINATOR = 'NO_PROJECT_COORDINATOR';
 
@@ -163,13 +160,10 @@ export class AttemptEndedUnsettledProducer {
     const result = await this.judgments.wake(fact, async (claimedFact, claim) => {
       const project = await this.prisma.project.findUnique({
         where: { id: projectId },
-        select: { coordinatorEnabled: true },
+        select: { id: true },
       });
       if (!project) {
         return { allowed: false as const, refusalCode: ATTEMPT_WAKE_PROJECT_GONE };
-      }
-      if (!project.coordinatorEnabled) {
-        return { allowed: false as const, refusalCode: ATTEMPT_WAKE_COORDINATOR_DISABLED };
       }
       return this.convergence.authorizeWake(claimedFact, claim);
     });

@@ -96,6 +96,7 @@ import io.orbitd.android.cards.LocalResolutionTurns
 import io.orbitd.android.cards.WaitingTurn
 import io.orbitd.android.cards.resolutionTurns
 import io.orbitd.android.composer.canCompose
+import io.orbitd.android.composer.showsReconnectNotice
 import io.orbitd.android.cards.LocalRevealItemCard
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.cards.LocalSteerDeliveries
@@ -706,8 +707,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // line) asks for the tail again; nothing else re-anchors the bottom of a list that shrank.
     val viewport = remember(model) { TranscriptViewport() }
     var repin by remember(model) { mutableIntStateOf(0) }
+    LaunchedEffect(composerState.sending) {
+        if (composerState.sending && placed) {
+            follow = true
+            if (state.window.newerAfter != null) model.latest()
+        }
+    }
     LaunchedEffect(state.window.events, transcript?.textDrafts, transcript?.thinkingDrafts, transcript?.toolOutputs, follow, placed, repin,
-        state.session?.snapshot?.queuedTurns) {
+        state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId) {
         if (placed && follow && !dragging && state.window.newerAfter == null && !state.loading) {
             withFrameNanos { }
             // A reader who stopped following during that frame stays where they went: a card brought into view, a touch.
@@ -926,6 +933,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // Capture all lazy intervals in this composition, preserving A05's measurement fix.
                 val displayedRows = shownRows
                 val displayedWindow = state.window
+                val hasLocalTail = displayedWindow.newerAfter == null && (sentShown != null || pendingShown != null)
                 // Inside the row it follows, so no list index moves: the reader's jumps count rows.
                 val ownerPlaced = remember(displayedRows, ownerRequests) { OwnerRequests.place(displayedRows.map { it.event.ts }, ownerRequests) }
                 val crossingPlaced = remember(displayedRows, crossingBatches) { CrossingCards.place(displayedRows.map { it.event.ts }, crossingBatches) }
@@ -939,7 +947,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         ?: return@LaunchedEffect
                     follow = false
                     // Ahead of the rows: the loading line until the window is seeded, the older-messages item, and the created-workspace line.
-                    val lead = (if (displayedWindow.seeded) 0 else 1) + 1 + (if (createdWorkspaceLine != null && !displayedWindow.hasOlder) 1 else 0)
+                    val lead = (if (displayedWindow.seeded || hasLocalTail) 0 else 1) + 1 + (if (createdWorkspaceLine != null && !displayedWindow.hasOlder) 1 else 0)
                     list.scrollToItem(if (index < 0) 0 else index + lead)
                 }
                 val schedulePlaced = remember(displayedRows, scheduleInserts) { ScheduleInsert.place(displayedRows.map { it.event.ts }, scheduleInserts) }
@@ -987,7 +995,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // No room under the rows but the tail row's own: every follow and jump lands on it (iOS 9d3751ec2).
                     // iOS `rowInsets`: 16 at the sides, 6 above and below every row, so 12 between two.
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (!displayedWindow.seeded) item(key = "loading") { LoadingMessage("Loading messages…") }
+                    if (!displayedWindow.seeded && !hasLocalTail) item(key = "loading") { LoadingMessage("Loading messages…") }
                     item(key = "older") {
                         if (displayedWindow.hasOlder) TextButton(enabled = !displayedLoading, onClick = { follow = false; model.older() }) { Text(if (displayedLoading) "Loading messages…" else "Load earlier messages") }
                         else if (ownerPlaced[-1] != null || crossingPlaced[-1] != null || schedulePlaced[-1] != null || modePlaced[-1] != null) Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -999,7 +1007,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                     // Board 02 ③: a successor opens with the note its predecessor wrote, and the waits that moved here.
                     val receivedHandoff = CoordinatorHandoff.received(detail)
-                    rowsStart[0] = (if (!displayedWindow.seeded) 1 else 0) + 1 + (if (receivedHandoff != null && displayedWindow.seeded && !displayedWindow.hasOlder) 1 else 0) +
+                    rowsStart[0] = (if (!displayedWindow.seeded && !hasLocalTail) 1 else 0) + 1 + (if (receivedHandoff != null && displayedWindow.seeded && !displayedWindow.hasOlder) 1 else 0) +
                         (if (createdWorkspaceLine != null && !displayedWindow.hasOlder) 1 else 0)
                     if (receivedHandoff != null && displayedWindow.seeded && !displayedWindow.hasOlder) item(key = "handoff-note") { Box(Modifier.conversationCard()) {
                         HandoffNoteCard(receivedHandoff, io.orbitd.android.core.cards.CoordinatorCleanStart.history(
@@ -1081,6 +1089,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // explanation, centred on an empty conversation (web `RunnerUpdatingQueued`).
                     val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty() }
                     val cloneCard = cloneHeld != null && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty()
+                    val hasLiveContent = live != null && (accepted.isNotEmpty() || queued.isNotEmpty() || live.thinkingDrafts.isNotEmpty() || live.textDrafts.isNotEmpty())
+                    val emptyConfirmed = session?.let { it.snapshotReads > 0 || it.showsReconnectNotice() } == true
                     if (cloneCard) item(key = "clone-wait") {
                         if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             CloneWaitNotice(cloneWait, QueuedClone.isFailed(cloneHeld), runnerUpdatingMachine, compact = false)
@@ -1092,7 +1102,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
                         } else RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
                     }
-                    else if (displayedWindow.seeded && displayedRows.isEmpty() && (live == null || accepted.isEmpty())) item(key = "empty") { Text("No messages yet") }
+                    else if (displayedWindow.seeded && emptyConfirmed && displayedRows.isEmpty() && !hasLiveContent && !hasLocalTail) item(key = "empty") { Text("No messages yet") }
                     if (live != null) {
                         items(live.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { entry ->
                             LiveMessage("Thinking", entry.key, entry.value, openLink)
@@ -1115,9 +1125,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 gate?.let { RunnerUpdatingFoot(it, runnerUpdatingMachine, Modifier.align(Alignment.End), later = runnerUpdatingLater, cancel = withdraw, runNow = runNow) }
                             }
                         }
+                    }
+                    if (displayedWindow.newerAfter == null) {
                         // The reader's own message the server has not drawn yet (docs/mocks/composer-sending-bubble): taken, as the
                         // ordinary bubble until the queue or its echo does; on its way, or not sent, as the outbox's bubble.
-                        sentShown?.let { sent -> item(key = "sent:${sent.turnId}") { SentBubble(sent.words, sent.attachments, openLink) } }
+                        sentShown?.let { sent -> item(key = "sent:${sent.turnId.ifEmpty { "opening" }}") { SentBubble(sent.words, sent.attachments, openLink) } }
                         pendingShown?.let { pending -> item(key = "pending-send:${pending.clientTurnId}") {
                             val ready = composerState.loaded && !composerState.sending && !composerState.busy
                             PendingSendBubble(pending.words, pending.attachments, composerState.sending, composerState.notSentReason,
@@ -1162,9 +1174,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 if (!follow || state.window.newerAfter != null)
                     JumpToLatestDisc(Modifier.align(Alignment.BottomCenter).padding(bottom = COMPOSER_BAND_FADE + 6.dp)) { follow = true; model.latest() }
                 }
-                // Android's own, as iOS's console shows no connection: only while the stream is being made again (A06-18), under
+                // Android's own, as iOS's console shows no connection: only while genuinely disconnected/reconnecting (A06-18), under
                 // the list so its coming and going never moves the line being read, and folded with the chrome while a phone types.
-                val reconnecting = session?.fresh != true && state.window.seeded
+                val reconnecting = session.showsReconnectNotice() && state.window.seeded
                 if (reconnecting && !foldsChrome) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag("reconnecting"),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("Saved messages · Reconnecting…", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,

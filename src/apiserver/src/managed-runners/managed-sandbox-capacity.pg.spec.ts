@@ -6,15 +6,15 @@
  *
  *   (1) a sandbox holds its own size, and Orbit keeps no pool for the sandboxes: no capacity row is written, and the
  *       one migration 2111 deleted is not made again;
- *   (2) a third running sandbox is refused with the running ones listed, a create or a wake; a sandbox queued for
- *       room (§16) counts among the running;
+ *   (2) there is no per-account running cap: a third and further running or queued sandboxes are admitted, creates
+ *       and wakes alike;
  *   (3) a sixth kept one is not refused: the kept limit is 1000, and a create at the limit (a small one, set by the
  *       case) recycles the account's oldest stopped sandbox, by its last stop, in the create's transaction, and
  *       never one that holds compute;
  *   (4) the size refusals are these and no others: a cpu that is no positive number of half cores, a cpu above the
  *       administrators' largest, and an older runner's memory or disk that is not what the cpu gives (all 400);
  *       nothing is written, and no refusal names a total;
- *   (5) twenty concurrent creates for one account never pass the running cap or the kept limit and never recycle one
+ *   (5) twenty concurrent creates for one account never pass the kept limit and never recycle one
  *       sandbox twice, nor do creates, wakes and stops at once;
  *   (6) each half of a reservation is released exactly once on each path;
  *   (7) memory follows CPU at the profile's memoryGiBPerCore: the default create is 1 core and 4 GiB, 4 cores are
@@ -48,7 +48,6 @@ import {
   releaseSandboxDisk,
   SANDBOX_EPHEMERAL_MIB,
   SANDBOX_KEPT_CAP,
-  SANDBOX_RUNNING_CAP,
   sandboxSizes,
   wakeSandbox,
   type NewSandbox,
@@ -191,49 +190,34 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     assert.equal(await sandboxPoolRows(), 0);
   });
 
-  await t.test('(2) a third running sandbox is refused with the running ones listed', async () => {
+  await t.test('(2) no per-account running cap: a third and further creates and wakes are admitted alongside running and queued ones', async () => {
     const w = await environment();
     const accountId = await w.account();
     const first = await w.create(accountId, { purpose: 'Run the apiserver pg specs' });
     const second = await w.create(accountId, { imageRef: 'postgres:17' });
-    const third = await refusal(w.create(accountId));
-    assert.equal(third.code, 'SANDBOX_RUNNING_LIMIT');
-    assert.match(third.message, /at most 2 sandboxes at once, and 2 are running/);
-    assert.deepEqual(third.sandboxes!.map((s) => s.id).sort(), [first.id, second.id].sort());
-    // Each is listed with what it is for, so the caller can tell which to stop; one from before the purpose says null.
-    assert.deepEqual(Object.fromEntries(third.sandboxes!.map((s) => [s.id, s.purpose])), { [first.id]: 'Run the apiserver pg specs', [second.id]: null });
-    assert.deepEqual(await w.counts(accountId), { running: 2, kept: 2, rows: 2 }, 'a refusal writes nothing');
+    const third = await w.create(accountId, { purpose: 'Third concurrent sandbox' });
+    assert.deepEqual(await w.counts(accountId), { running: 3, kept: 3, rows: 3 });
 
-    // One STOPPING still holds its compute, so it still counts.
-    await w.move(accountId, first.id, 'STOPPING', { hasRun: true });
-    assert.equal((await refusal(w.create(accountId))).code, 'SANDBOX_RUNNING_LIMIT');
-
-    // A wake beyond the cap is refused the same way, and the sandbox stays stopped.
+    // Stopping one and waking it beside two others also succeeds.
     await w.stop(accountId, first.id);
     const replacement = await w.create(accountId);
-    const woken = await refusal(w.wake(accountId, first.id));
-    assert.equal(woken.code, 'SANDBOX_RUNNING_LIMIT');
-    assert.deepEqual(woken.sandboxes!.map((s) => s.id).sort(), [second.id, replacement.id].sort());
-    assert.equal((await w.row(first.id)).state, 'STOPPED');
-    assert.equal((await w.row(first.id)).reservedPods, 0);
+    const woken = await w.wake(accountId, first.id);
+    assert.equal(woken.state, 'WAKING');
+    assert.equal(woken.reservedPods, 1);
+    assert.deepEqual(await w.counts(accountId), { running: 4, kept: 4, rows: 4 });
+    assert.ok(second.id && third.id && replacement.id);
 
-    // Another account's cap is its own.
-    await w.create(await w.account());
-
-    // A sandbox queued for room counts among the running (§16.4, §12.7): one running and one queued refuse a third
-    // create and a wake at once, and the refusal lists the queued one as queued.
+    // Alongside running and queued sandboxes, further creates and wakes are still admitted.
     const other = await w.account();
     const asleep = await w.create(other);
     await w.stop(other, asleep.id);
-    const running = await w.create(other);
+    await w.create(other);
     const queued = await w.create(other);
     await db.managedSandbox.update({ where: { id: queued.id }, data: { state: 'QUEUED', queuedFrom: 'UNPACKING', queuedAt: new Date() } });
-    const fourth = await refusal(w.create(other));
-    assert.equal(fourth.code, 'SANDBOX_RUNNING_LIMIT');
-    assert.equal(fourth.message, 'An account runs at most 2 sandboxes at once, and 2 are running or queued. Stop one first.');
-    assert.deepEqual(Object.fromEntries(fourth.sandboxes!.map((s) => [s.id, s.state])), { [running.id]: 'RESOLVING', [queued.id]: 'QUEUED' });
-    assert.equal((await refusal(w.wake(other, asleep.id))).code, 'SANDBOX_RUNNING_LIMIT');
-    assert.deepEqual(await w.counts(other), { running: 2, kept: 3, rows: 3 }, 'neither refusal wrote anything');
+    const fourth = await w.create(other);
+    assert.equal(fourth.reservedPods, 1);
+    assert.equal((await w.wake(other, asleep.id)).state, 'WAKING');
+    assert.deepEqual(await w.counts(other), { running: 4, kept: 4, rows: 4 });
   });
 
   await t.test('(3) a sixth kept sandbox is not refused; at the kept limit a create recycles the oldest stopped one', async () => {
@@ -309,13 +293,12 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     assert.equal((await w.admit(mixed, {}, 2)).recycled?.id, idle.id);
     assert.deepEqual([(await w.row(live.id)).state, (await w.row(live.id)).purgeReason, (await w.row(live.id)).reservedPods], ['RUNNING', null, 1]);
 
-    // A refusal recycles nothing: at the limit and at the running cap, the running cap answers and no row changes.
+    // A refusal recycles nothing: a bad size at the kept limit refuses before recycling and changes no row.
     const full = await w.account();
     const asleep = await w.create(full);
     await w.stop(full, asleep.id);
     await w.create(full);
     await w.create(full);
-    assert.equal((await refusal(w.admit(full, {}, 3))).code, 'SANDBOX_RUNNING_LIMIT');
     assert.equal((await refusal(w.admit(full, { diskGiB: 21 }, 3))).code, 'SANDBOX_DISK_FOLLOWS_CPU');
     assert.deepEqual([(await w.row(asleep.id)).state, await w.recycled(full)], ['STOPPED', []]);
 
@@ -405,7 +388,7 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     assert.equal(await sandboxPoolRows(), 0);
   });
 
-  await t.test('(5) twenty concurrent creates never pass the running cap or the kept limit, and never recycle one sandbox twice', async () => {
+  await t.test('(5) twenty concurrent creates never pass the kept limit, and never recycle one sandbox twice', async () => {
     const w = await environment();
     const outcomes = async (accountId: string, keptLimit?: number) => {
       const settled = await Promise.allSettled(Array.from({ length: 20 }, () => w.admit(accountId, {}, keptLimit)));
@@ -416,21 +399,21 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
       };
     };
 
-    // From nothing: the running cap is the one met.
-    for (let round = 0; round < 5; round += 1) {
+    // From nothing, with no running cap: all twenty creates succeed under the production kept limit.
+    {
       const accountId = await w.account();
       const { made, codes } = await outcomes(accountId);
-      assert.equal(made, SANDBOX_RUNNING_CAP);
-      assert.deepEqual(codes, Array(18).fill('SANDBOX_RUNNING_LIMIT'));
-      assert.deepEqual(await w.counts(accountId), { running: 2, kept: 2, rows: 2 });
-      assert.equal((await w.held([accountId])).pods, 2, 'the eighteen refused wrote nothing');
+      assert.equal(made, 20);
+      assert.deepEqual(codes, []);
+      assert.deepEqual(await w.counts(accountId), { running: 20, kept: 20, rows: 20 });
+      assert.equal((await w.held([accountId])).pods, 20);
       for (const s of await db.managedSandbox.findMany({ where: { accountId } })) await w.move(accountId, s.id, 'PURGED');
       assert.equal((await w.held([accountId])).pods, 0);
     }
 
-    // At the kept limit, here five, all stopped: twenty creates at once. Two are made, which is the running cap, each
-    // recycles one sandbox, the two oldest by their last stop, and no sandbox is recycled twice. Round after round,
-    // with the two new ones stopped in between, the account never keeps more than five.
+    // At the kept limit, here five, all stopped: twenty creates at once. Five are made, each recycling one of the
+    // five stopped sandboxes (never recycling any twice), and the remaining fifteen are refused SANDBOX_KEPT_LIMIT
+    // once every kept sandbox holds compute. Round after round, the account never keeps more than five.
     const LIMIT = 5;
     for (let trial = 0; trial < 3; trial += 1) {
       const accountId = await w.account();
@@ -444,13 +427,13 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
       };
       for (let i = 0; i < LIMIT; i += 1) await stopNext((await w.create(accountId)).id);
       const taken: string[] = [];
-      for (let round = 0; round < 4; round += 1) {
+      for (let round = 0; round < 3; round += 1) {
         const { made, recycled, codes } = await outcomes(accountId, LIMIT);
-        assert.equal(made, SANDBOX_RUNNING_CAP);
-        assert.deepEqual(codes, Array(18).fill('SANDBOX_RUNNING_LIMIT'), 'no create is refused for the number kept');
-        assert.deepEqual([...recycled].sort(), byLastStop.slice(taken.length, taken.length + 2).sort(), `round ${round}: the two oldest stopped`);
+        assert.equal(made, LIMIT);
+        assert.deepEqual(codes, Array(20 - LIMIT).fill('SANDBOX_KEPT_LIMIT'));
+        assert.deepEqual([...recycled].sort(), byLastStop.slice(taken.length, taken.length + LIMIT).sort(), `round ${round}: the five stopped`);
         taken.push(...recycled);
-        assert.deepEqual(await w.counts(accountId), { running: 2, kept: LIMIT, rows: LIMIT + taken.length });
+        assert.deepEqual(await w.counts(accountId), { running: LIMIT, kept: LIMIT, rows: LIMIT + taken.length });
         for (const s of await db.managedSandbox.findMany({ where: { accountId, reservedPods: { gt: 0 } }, orderBy: { createdAt: 'asc' } })) await stopNext(s.id);
       }
       assert.equal(new Set(taken).size, taken.length, 'no sandbox was recycled twice');
@@ -460,7 +443,7 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
       assert.equal(await db.managedSandbox.count({ where: { accountId, state: 'PURGED' } }), taken.length, 'nothing else was purged');
     }
 
-    // Creates, wakes and stops at once: neither cap is passed at any moment they are looked at.
+    // Creates, wakes and stops at once: the kept limit is never passed at any moment it is looked at.
     const accountId = await w.account();
     const asleep: string[] = [];
     for (let i = 0; i < 3; i += 1) {
@@ -482,7 +465,7 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     done = true;
     await watching;
     seen.push(await w.counts(accountId));
-    assert.ok(seen.every((c) => c.running <= 2 && c.kept <= LIMIT), JSON.stringify(seen.filter((c) => c.running > 2 || c.kept > LIMIT)));
+    assert.ok(seen.every((c) => c.kept <= LIMIT), JSON.stringify(seen.filter((c) => c.kept > LIMIT)));
     // Whatever the order, a sandbox a wake took first was not recycled, and none was recycled twice.
     const lost = await w.recycled(accountId);
     assert.ok(lost.every((r) => r.state === 'PURGED' && r.purged.length === 1), JSON.stringify(lost));

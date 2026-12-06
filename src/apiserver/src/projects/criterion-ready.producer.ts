@@ -12,14 +12,6 @@ import { criterionKeyOf } from './project-acceptance';
 export const CRITERION_READY_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
 /**
- * The project still exists and its automation switch is off at authorization time.
- *
- * Spelled as the two sibling producers spell it, because it is the same refusal about the same
- * column: a refusal of automation, not a claim that the committed criterion fact was false.
- */
-export const CRITERION_READY_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
-/**
  * Who this fact is recorded FOR when it is recorded rather than judged.
  *
  * A criterion whose work has finished looks like a strong candidate for a judgment session, and
@@ -80,7 +72,7 @@ export interface CriterionReadyDelivery {
  * =============================================================
  * `CompletionInputRouter.route`'s default allows every committed input, which is right for a
  * revision an agent chose to submit and wrong here: readiness is derived from the project's rows,
- * so it answers to the project's coordinator switch. `authorize` below is composed cheapest refusal
+ * so it answers to the project as it is at authorization (still there). `authorize` below is composed cheapest refusal
  * first with `convergence.authorizeWake` LAST — that records a judgment, so no refusal may follow
  * it and leave a record of a wake that never happened.
  *
@@ -140,12 +132,9 @@ export class CriterionReadyProducer {
     // hoisting it would make permission decide who wins the idempotency key.
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: CRITERION_READY_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: CRITERION_READY_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

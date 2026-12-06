@@ -852,7 +852,6 @@ final class ProjectPageTests: XCTestCase {
         """.utf8))
         XCTAssertEqual(doc.taskCount, 7)
         XCTAssertEqual(doc.configRevision, "7")
-        XCTAssertEqual(doc.coordinatorEnabled, true)
         XCTAssertEqual(doc.coordinatorWorkspaceId, "w1", "the workspace whose Wiki space the Wiki opens from the project")
         XCTAssertEqual(try JSONDecoder().decode(ProjectDocument.self, from: JSONEncoder().encode(doc)).coordinatorWorkspaceId, "w1")
         XCTAssertEqual(doc.acceptanceCriteriaItems.first?.unmet.first?.clause, "NO_WORK_SERVES_IT")
@@ -1093,8 +1092,6 @@ final class ProjectAPIClientTests: XCTestCase {
         let opened = try await api.openProjectCoordinator("p1")
         _ = try await api.updateProjectStatus("p1", to: .done)
         _ = try await api.updateProjectAuthorization(
-            "p1", UpdateProjectAuthorizationRequest(automatic: true, expectedConfigRevision: "7"))
-        _ = try await api.updateProjectAuthorization(
             "p1", UpdateProjectAuthorizationRequest(maxConcurrentTasks: 4, expectedConfigRevision: "8"))
         let line = try await api.updateProjectIntegration(
             "p1", UpdateProjectIntegrationRequest(line: .main, mergeCheckCommand: .some(nil),
@@ -1124,8 +1121,6 @@ final class ProjectAPIClientTests: XCTestCase {
             "GET /api/projects/p1/coordinator/status",
             "POST /api/projects/p1/coordinator",
             #"PATCH /api/projects/p1 {"status":"DONE"}"#,
-            // `automatic`, never `coordinatorEnabled`, whose off the server also reads as a pause.
-            #"PATCH /api/projects/p1 {"automatic":true,"expectedConfigRevision":"7"}"#,
             #"PATCH /api/projects/p1 {"expectedConfigRevision":"8","maxConcurrentTasks":4}"#,
             #"PATCH /api/projects/p1/integration {"exceptionEscalationSeconds":3600,"line":"MAIN","mergeCheckCommand":null}"#,
             "POST /api/projects/p1/pause",

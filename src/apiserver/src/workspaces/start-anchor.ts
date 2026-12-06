@@ -62,9 +62,7 @@ export async function sessionAnchor(
 
 /**
  * The anchor of each task's unpinned run: its project's current coordinator session, whenever the project
- * has one that is not trashed. `coordinator_enabled` is not read: it is the project's Automatic switch
- * (may the platform hand exceptions to the coordinator, land on main by itself), not whether a
- * coordinator exists. Tasks with none are absent from the map.
+ * has one that is not trashed. Tasks with none are absent from the map.
  */
 export async function taskRunAnchors(
   db: Prisma.TransactionClient,

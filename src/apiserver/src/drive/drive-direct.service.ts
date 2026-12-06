@@ -247,7 +247,8 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
    * The integrity probe (design §4.1), through the direct endpoint with presigned URLs as a writer has them, signed as a
    * grant to a chunk's name is. A body with one byte changed, a checksum other than the signed one and no checksum at all
    * must each be refused and leave nothing; the right body must be accepted, come back on HEAD with the checksum the
-   * bucket computed and the grant the PUT signed, and read back through a presigned GET. With the key there, another
+   * bucket computed and the grant the PUT signed, and read back with the bucket owner's key (HEAD and GET: the URL's
+   * user is another) and through a presigned GET. With the key there, another
    * grant's PUT must be refused and leave the object as it was, a body that does not match must be answered as it was
    * before the key existed, and a copy source outside the signature must copy nothing. Direct transfer is on exactly
    * while the last run passed. It never throws.
@@ -291,11 +292,22 @@ export class DriveDirectService implements OnApplicationBootstrap, OnModuleDestr
       if (await bucket.headIncoming(key)) throw new Error('the bucket kept a PUT it refused');
       const kept = await probeRequest('PUT', key, put.url, put.headers, body);
       if (kept.status !== 200) throw new Error(`the bucket refused the right body (${kept.status})`);
-      const incoming = await bucket.headIncoming(key);
+      // The URL's user is not the bucket's owner (design §9.5), whose key makes the confirm's HEAD and the door's reads:
+      // the owner must read what a URL wrote, with HEAD in checksum mode and with GET (design §4.1).
+      const asOwner = async <T>(method: string, read: () => Promise<T>): Promise<T> => {
+        try {
+          return await read();
+        } catch (error) {
+          throw new Error(`the bucket's owner could not ${method} the object a direct URL wrote: ${messageOf(error)}`);
+        }
+      };
+      const incoming = await asOwner('HEAD', () => bucket.headIncoming(key));
       if (incoming?.sizeBytes !== body.length || incoming.checksumSha256 !== sha256) {
         throw new Error('the bucket returned no checksum, or another one, for the body it accepted');
       }
       if (incoming.grant !== mark) throw new Error('the bucket did not return the metadata the PUT signed');
+      const owned = await asOwner('GET', () => bucket.readIncoming(key));
+      if (!owned?.equals(body)) throw new Error("the bucket's owner read other bytes than the ones a direct URL wrote");
       const read = await probeRequest('GET', key, signer.presignGet(key, 60), {});
       if (read.status !== 200 || !read.body.equals(body)) throw new Error(`a presigned GET did not return the body (${read.status})`);
 

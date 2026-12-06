@@ -120,9 +120,10 @@ class TranscriptDeviceTest {
         capture("review-failed-turn")
         list.performScrollToNode(hasContentDescription("Task preview"))
         compose.onNodeWithContentDescription("Task preview").performClick()
-        compose.onNodeWithText("Close image").assertIsDisplayed()
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed()
         capture("review-linked-image-zoom")
-        compose.onNodeWithText("Close image").performClick()
+        compose.onNodeWithTag("image-viewer").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
         list.performScrollToNode(hasText("Open link") and hasAnyAncestor(hasTestTag("event:417")))
         compose.onNode(hasText("Open link") and hasAnyAncestor(hasTestTag("event:417"))).performClick()
         awaitText("Related reading task")
@@ -212,9 +213,10 @@ class TranscriptDeviceTest {
         compose.onNodeWithTag("transcript-list", useUnmergedTree = true).performScrollToNode(hasText("PNG image · Tap to preview"))
         capture("a06c-image-file-row")
         tap(hasContentDescription("runner.png"))
-        compose.onNodeWithText("Close image").assertIsDisplayed()
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed()
         capture("a06c-image-file-viewer")
-        compose.onNodeWithText("Close image").performClick()
+        compose.onNodeWithTag("image-viewer").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
         // The worktree bar and its merge (baseline): the fixture's runner answers a second later.
         compose.onNodeWithContentDescription("Jump to latest").performClick()
         awaitText("Merge to main")
@@ -370,7 +372,8 @@ class TranscriptDeviceTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Fixed 1440 × 2560 image").fetchSemanticsNodes().isNotEmpty() }
         capture("image")
         compose.onNodeWithContentDescription("Fixed 1440 × 2560 image").performClick()
-        compose.onNodeWithText("Close image").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
         openRecord()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("event:4899").fetchSemanticsNodes().isNotEmpty() }
         capture("record-anchor")

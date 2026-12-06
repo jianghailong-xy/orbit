@@ -104,8 +104,8 @@ test('a forked task refused at dispatch is recorded and not re-dispatched', { sk
     );
     // A started project with room, so the sweep's independent scan offers its tasks.
     await admin.query(
-      `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","started_at","max_concurrent_tasks","updated_at")
-       VALUES ($1,$2,$3,true,now(),4,now())`,
+      `INSERT INTO "project" ("id","owner_id","title","started_at","max_concurrent_tasks","updated_at")
+       VALUES ($1,$2,$3,now(),4,now())`,
       [w.projectId, w.ownerId, `${label}-project`],
     );
     await admin.query(

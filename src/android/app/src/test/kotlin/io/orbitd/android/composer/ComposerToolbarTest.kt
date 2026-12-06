@@ -114,4 +114,66 @@ class ComposerToolbarTest : ComposerShellTest() {
         signIn(); openSession()
         await { has(hasTestTag("composer-context") and hasContentDescription("23%", substring = true)) }
     }
+
+    /** As iOS (`FooterPlanUsage.row` -> `bindingRow(model:)`): an Antigravity Gemini session's bar reads its Gemini bucket, not
+     * a 3p bucket, and the sheet drops past reset timestamps rather than showing stale epoch dates. */
+    @Test fun antigravityPlanBarReadsTheSessionsModelBucket() {
+        val futureWeek = java.time.Instant.now().plusSeconds(5 * 86400).toString()
+        val futureFiveHour = java.time.Instant.now().plusSeconds(3 * 3600).toString()
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
+            "engines":[{"engine":"antigravity","installed":true,"auth":"yes","planUsage":{"provider":"antigravity","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remainingFraction":0.95,"resetTime":"$futureWeek"},
+                {"id":"gemini-5h","window":"5h","remainingFraction":0.82,"resetTime":"$futureFiveHour"},
+                {"id":"3p-weekly","window":"weekly","remainingFraction":0.09,"resetTime":"$futureWeek"},
+                {"id":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"1970-01-01T00:00:00Z"}]}}],
+            "modelCatalog":{"antigravity":[{"value":"gemini-4-neon","label":"Gemini 4 Neon"},{"value":"claude-opus-5-5","label":"Opus 5.5"}]}}""")
+        ComposerShell.session = mapOf("provider" to JsonPrimitive("antigravity"), "model" to JsonPrimitive("gemini-4-neon"))
+        signIn(); openSession()
+        await { has(hasTestTag("composer-context") and hasContentDescription("5-hour 18%", substring = true)) }
+        assertFalse(has(hasTestTag("composer-context") and hasContentDescription("91%", substring = true)))
+        compose.onNodeWithTag("composer-context").performClick()
+        await { has(hasTestTag("composer-context-sheet")) }
+        assertTrue(has(hasText("Weekly: 91%")))
+        assertFalse("past reset time is dropped by currentUsageRows", has(hasText("Jan 1", substring = true)))
+    }
+
+    /** The `+` menu follows iOS's on-screen order and sizing (docs/mocks/composer-attach-menu-phone.html):
+     * media above the divider, Shell / Skill / Command under the thumb, at least 250 dp wide, and
+     * Command/Skill disabled when the engine has none. */
+    @Test fun thePlusMenuMatchesIosOrderSizingAndSlashGating() {
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
+            "engines":[{"engine":"antigravity","installed":true,"auth":"yes"}],"modelCatalog":{"antigravity":[{"value":"gemini-4-neon","label":"Gemini 4 Neon"}]}}""")
+        ComposerShell.workspace = mapOf("provider" to JsonPrimitive("antigravity"), "lastProvider" to JsonPrimitive("antigravity"),
+            "lastEngine" to JsonPrimitive("antigravity"), "model" to JsonPrimitive("gemini-4-neon"))
+        signIn(); openDraft()
+        await { ComposerShell.calls.any { it.startsWith("GET runners") } }
+        compose.onNodeWithTag("composer-plus").performClick()
+        await { has(hasTestTag("composer-plus-menu")) }
+        val menuBounds = compose.onNodeWithTag("composer-plus-menu").fetchSemanticsNode().boundsInRoot
+        val density = compose.activity.resources.displayMetrics.density
+        assertTrue("menu width ${menuBounds.width / density} dp should be >= 250 dp", menuBounds.width / density >= 249.5f)
+        // Top-to-bottom order matches iOS: media group above, then Shell, Skill, Command beside +.
+        val labels = listOf("File", "Image", "Shell", "Skill", "Command")
+        val tops = labels.map { compose.onNode(hasText(it) and hasClickAction()).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals("expected top-to-bottom order $labels, got tops $tops", tops.sorted(), tops)
+        assertFalse(has(hasText("Shell command")))
+        // Antigravity has no runner slash commands or skills: both rows stay visible but disabled, as on iOS.
+        compose.onNode(hasText("Skill") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasText("Command") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasText("Shell") and hasClickAction()).assertIsEnabled()
+    }
+
+    /** On an engine that advertises commands and skills, both rows in the `+` menu are enabled. */
+    @Test fun thePlusMenuEnablesCommandAndSkillWhenCatalogListsThem() {
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"Fixture runner","online":true,"status":"ONLINE",
+            "engines":[{"engine":"claude","installed":true,"auth":"yes"}],"modelCatalog":{"claude":[{"value":"claude-opus-5-5","label":"Opus 5.5"}]},
+            "commands":[{"name":"review","type":"command","provider":"claude"}],
+            "skills":[{"name":"deploy","type":"skill","provider":"claude"}]}""")
+        signIn(); openDraft()
+        await { ComposerShell.calls.any { it.startsWith("GET runners") } }
+        compose.onNodeWithTag("composer-plus").performClick()
+        await { has(hasTestTag("composer-plus-menu")) }
+        compose.onNode(hasText("Command") and hasClickAction()).assertIsEnabled()
+        compose.onNode(hasText("Skill") and hasClickAction()).assertIsEnabled()
+    }
 }

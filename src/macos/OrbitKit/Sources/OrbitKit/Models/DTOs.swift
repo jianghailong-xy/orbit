@@ -1591,9 +1591,12 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public struct Attachment: Codable, Equatable, Sendable {
         public let id: String
         public let mimeType: String
-        public init(id: String, mimeType: String) {
+        /// What the file was called; nil from a server that does not list it.
+        public let name: String?
+        public init(id: String, mimeType: String, name: String? = nil) {
             self.id = id
             self.mimeType = mimeType
+            self.name = name
         }
     }
 

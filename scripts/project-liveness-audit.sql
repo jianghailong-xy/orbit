@@ -4,7 +4,7 @@
 --   psql "$DATABASE_URL" -f scripts/project-liveness-audit.sql
 --
 -- It returns ONE ROW PER VIOLATION, and nothing at all when the control loop is healthy. A row
--- here is AC3's silent-idling defect: a project that is OPEN, switched on, not waiting on a person
+-- here is AC3's silent-idling defect: a project that is OPEN, not waiting on a person
 -- and not settled, for which none of §10.3's four clauses holds —
 --
 --   (a) a LIVE session of one of its tasks that a person started (`dispatch_origin = 'USER'`). A
@@ -36,7 +36,6 @@ WITH in_loop AS (
     FROM "project" p
     JOIN "project_runtime" r ON r."project_id" = p."id"
    WHERE p."status" = 'OPEN'
-     AND p."coordinator_enabled"
      -- §10.3's own scope. AWAITING_HUMAN is excluded because §10.4 N-null lets exactly that state
      -- stop its own clock; it stays visible through clause (c), which its blocker satisfies.
      AND r."run_state"::text NOT IN ('AWAITING_HUMAN', 'SETTLED')

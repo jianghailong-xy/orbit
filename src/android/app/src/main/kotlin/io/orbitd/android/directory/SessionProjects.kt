@@ -30,14 +30,14 @@ import kotlinx.serialization.json.booleanOrNull
 /** A project's progress as `GET /projects/sidebar` stores it, CANCELLED left out of the total (`ProjectSidebarTaskCounts`). */
 data class ProjectTaskCounts(val done: Int, val failed: Int, val total: Int)
 
-/** A project's pause as its `GET /projects/sidebar` row says it (OrbitKit `ProjectSummary.pausedAt` / `fuse`): Pause project (or the
- * older Automatic switch) in [pausedAt] and [pausedReason], and the daily limit's pause in [fusePaused], lifted through
+/** A project's pause as its `GET /projects/sidebar` row says it (OrbitKit `ProjectSummary.pausedAt` / `fuse`): Pause project in
+ * [pausedAt] and [pausedReason], and the daily limit's pause in [fusePaused], lifted through
  * `/fuse/[fuseEpisodeId]/resume`, with the reading it was taken on. A row without the fields — an older server — is not paused. */
 data class ProjectPause(
     val pausedAt: String? = null, val pausedReason: String? = null,
     val fusePaused: Boolean = false, val fuseEpisodeId: String? = null, val fuseObserved: Int? = null, val fuseLimit: Int? = null,
 ) {
-    /** Paused either way: by you (or the older Automatic switch), or at the daily limit. */
+    /** Paused either way: by you, or at the daily limit. */
     val paused: Boolean get() = pausedAt != null || fusePaused
     companion object {
         val NONE = ProjectPause()
@@ -352,7 +352,7 @@ object SessionProjectCopy {
     /** …directly into the main branch the start opens with, [main] — the suggestion's own when nothing else is read. */
     fun startSuggestion(settings: JsonObject, main: String = RunSettings.mainBranchName(settings.text("upstreamRef"))) =
         "${if (settings.text("line") == "MAIN") RunSettings.lineMain(main) else "Project branch"} · " +
-        "Automatic ${if (settings.flag("automatic")) "on" else "off"} · ${settings.number("maxConcurrentTasks") ?: 1} at a time"
+        "${settings.number("maxConcurrentTasks") ?: 1} at a time"
     const val startReview = "Review and start"
     /** …and when nobody has, beside the owner's own Start…. */
     const val startNotAsked = "The coordinator hasn’t asked yet"

@@ -108,7 +108,6 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
       seeding: { stallSeconds: 120, capSeconds: 3600 },
       wakingSeconds: 600,
       stoppingSeconds: 300,
-      queuedSeconds: 1800,
     },
     // Today's per-sandbox sizes, written out as an operator would (sandbox-sizes.ts).
     sizes: {
@@ -116,6 +115,7 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
       memoryGiBPerCore: 4,
       diskGiBPerCore: 10,
       ephemeralMiB: 1024,
+      cpuRequestFactor: 0.75,
       cpuLimitFactor: 2,
     },
   };

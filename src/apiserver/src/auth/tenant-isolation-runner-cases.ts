@@ -651,7 +651,7 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     request: (of, mine) => ({
       params: { id: of.projectId },
       headers: calling(mine.runner.coordinatorSessionId),
-      body: { line: 'MAIN', automatic: false, maxConcurrentTasks: 1, why: 'the census' },
+      body: { line: 'MAIN', maxConcurrentTasks: 1, why: 'the census' },
     }),
   },
   // Any session may ask (design D1): the caller's own session asks about A's project, which the door reads under the
@@ -1024,7 +1024,7 @@ const coordinatorRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenan
   }),
   'POST /runner/projects/:id/start-requests': (mine) => ({
     params: { id: mine.projectId },
-    body: { line: 'MAIN', automatic: false, maxConcurrentTasks: 1, why: 'the census' },
+    body: { line: 'MAIN', maxConcurrentTasks: 1, why: 'the census' },
   }),
   'POST /runner/projects/:id/done-requests': (mine) => ({ params: { id: mine.projectId }, body: { judgment: 'Done.', gaps: [] } }),
   'POST /runner/projects/:id/open-items/:itemId/resolve': (mine) => ({

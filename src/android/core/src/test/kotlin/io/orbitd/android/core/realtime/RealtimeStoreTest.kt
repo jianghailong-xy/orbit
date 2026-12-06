@@ -1234,4 +1234,48 @@ class RealtimeStoreTest {
             assertEquals(RealtimeCache(), RealtimeCache.read(auth, handle))
         }
     }
+
+    /** A background snapshot refresh behind a send or a live event keeps `session.fresh` true while connected, as the directory does
+     * for account events — never flashing "Saved messages · Reconnecting…" or "Reconnect to send" on every turn. */
+    @Test fun aSessionRefreshOrAccountEventKeepsFreshWhileConnected() = runTest {
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        val beforeReads = store.state.value.session!!.snapshotReads
+        val held = CompletableDeferred<Unit>()
+        rig.heldDetail = held
+        store.refreshSession(); runCurrent()
+        assertTrue("refreshing while connected keeps session fresh", store.state.value.session!!.fresh)
+        rig.event("session.updated", sessionId = "s1")
+        advanceTimeBy(WINDOW_MS); runCurrent()
+        assertTrue("account event while connected keeps session fresh", store.state.value.session!!.fresh)
+        rig.heldDetail = null
+        held.complete(Unit); runCurrent()
+        assertTrue(store.state.value.session!!.fresh)
+        assertTrue(store.state.value.session!!.snapshotReads > beforeReads)
+    }
+
+    /** Seeding a freshly created session's detail supplies its snapshot immediately on `selectSession` in `CONNECTING` state so the
+     * session page renders its model/engine right away and never treats its first load as disconnected. */
+    @Test fun seedCreatedSessionProvidesDetailImmediatelyOnSelect() = runTest {
+        val rig = Rig(this)
+        val (auth, store) = rig.start()
+        val handle = (auth.state.value as AuthState.SignedIn).handle
+        val held = CompletableDeferred<Unit>()
+        rig.heldDetail = held
+        val detail = Wire.decode("""{"id":"s2","status":"PENDING","provider":"claude","model":"claude-opus-5-5"}""".encodeToByteArray(),
+            kotlinx.serialization.json.JsonObject.serializer())
+        store.seedCreatedSession(handle, "s2", detail)
+        store.selectSession("s2"); runCurrent()
+        val opening = store.state.value.session!!
+        assertEquals("s2", opening.id)
+        assertTrue("connecting or connected, never stopped/backoff", opening.connection in setOf(ConnectionState.CONNECTING, ConnectionState.CONNECTED))
+        assertEquals("claude-opus-5-5", opening.snapshot?.detail?.text("model"))
+        assertEquals(0L, opening.snapshotReads)
+        assertFalse(opening.fresh)
+        rig.heldDetail = null
+        held.complete(Unit); runCurrent()
+        val settled = store.state.value.session!!
+        assertTrue(settled.fresh)
+        assertTrue(settled.snapshotReads >= 1L)
+    }
 }

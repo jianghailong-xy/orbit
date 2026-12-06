@@ -103,7 +103,7 @@ internal fun ControlEvent.concerns(session: SessionState?): Boolean {
 private fun sameId(a: String?, b: String?): Boolean = a != null && b != null && a.isNotEmpty() && (a == b || canonicalId(a)?.let { it == canonicalId(b) } == true)
 
 /** A UUID or its public Base62 spelling, as a lower-case UUID; null for anything else. */
-private fun canonicalId(value: String): String? {
+internal fun canonicalId(value: String): String? {
     if (uuid.matches(value)) return value.lowercase()
     if (value.length > 22 || value.any { it !in base62 }) return null
     var number = java.math.BigInteger.ZERO

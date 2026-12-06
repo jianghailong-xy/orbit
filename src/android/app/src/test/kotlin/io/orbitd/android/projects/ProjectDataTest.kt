@@ -80,12 +80,11 @@ class ProjectDataTest {
         api.ready("p1"); api.confirmation("p1"); api.share("p1"); api.tasks("p1", "c2", 50)
         assertEquals("s1", api.openCoordinator("p1").text("sessionId"))
         api.setStatus("p1", "DONE", "r:1")
-        api.authorize("p1", RunSettings.authorization(obj("""{"configRevision":"7"}"""), automatic = true)!!)
         api.authorize("p1", RunSettings.authorization(obj("""{"configRevision":"8"}"""), maxConcurrentTasks = 4)!!)
         api.updateIntegration("p1", buildJsonObject { put("line", "MAIN"); put("mergeCheckCommand", JsonNull); put("exceptionEscalationSeconds", 3600) }, "r:1")
         api.pause("p1", true, "r:1"); api.pause("p1", false, "r:2")
-        api.start("p1", StartProjectCopy.body(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("MAIN", null, true, 2, null), "d1"),
-            StartProjectCopy.Draft("MAIN", true, 2, " "), requestId = null))
+        api.start("p1", StartProjectCopy.body(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("MAIN", null, 2, null), "d1"),
+            StartProjectCopy.Draft("MAIN", 2, " "), requestId = null))
         api.resumeFuse("p1", "f1"); api.resolveBlocker("p1", "b1", "agent added")
         api.run("t1", "press-1", "t1:OPEN:READY"); api.resumeList("l1")
         assertEquals("s2", api.replaceCoordinator("p1", "replace:s1")?.text("sessionId"))
@@ -110,13 +109,11 @@ class ProjectDataTest {
             "GET /projects/p1/acceptance/confirmation", "GET /projects/p1/share", "GET /projects/p1/tasks/page?limit=50&cursor=c2",
             "POST /projects/p1/coordinator",
             """PATCH /projects/p1 {"status":"DONE"}""",
-            // `automatic`, never `coordinatorEnabled`, whose off the server also reads as a pause.
-            """PATCH /projects/p1 {"automatic":true,"expectedConfigRevision":"7"}""",
             """PATCH /projects/p1 {"maxConcurrentTasks":4,"expectedConfigRevision":"8"}""",
             """PATCH /projects/p1/integration {"line":"MAIN","mergeCheckCommand":null,"exceptionEscalationSeconds":3600}""",
             "POST /projects/p1/pause", "POST /projects/p1/resume",
             // The owner's own start answers no request: the key is sent, and it is null.
-            """POST /projects/p1/start {"criteriaDigest":"d1","line":"MAIN","automatic":true,"maxConcurrentTasks":2,"mergeCheckCommand":null,"mergeCheckTimeoutSeconds":null,"requestId":null}""",
+            """POST /projects/p1/start {"criteriaDigest":"d1","line":"MAIN","maxConcurrentTasks":2,"mergeCheckCommand":null,"mergeCheckTimeoutSeconds":null,"requestId":null}""",
             "POST /projects/p1/fuse/f1/resume", """POST /projects/p1/blockers/b1/resolve {"reason":"agent added"}""",
             """POST /tasks/t1/execute {"triggerId":"press-1"}""",
             """PATCH /task-lists/l1 {"paused":false,"note":"Resumed from the project Run queue"}""",
@@ -160,7 +157,7 @@ class ProjectDataTest {
         try { offline.pause("p1", true, "r"); fail() } catch (_: FeatureWriteRefused) { }
         assertEquals(before, fixture.calls.size)
         val online = ProjectApi(fixture.session, fixture.handle!!)
-        val refused = runCatching { online.authorize("p1", RunSettings.authorization(obj("""{"configRevision":"1"}"""), automatic = false)!!) }.exceptionOrNull()!!
+        val refused = runCatching { online.authorize("p1", RunSettings.authorization(obj("""{"configRevision":"1"}"""), maxConcurrentTasks = 2)!!) }.exceptionOrNull()!!
         assertEquals("Configuration changed — reload and try again", failureReason(refused))
         assertEquals("the server returned 403", failureReason(ApiError.parse(403, "{}".encodeToByteArray())))
         assertEquals("first\nsecond", failureReason(ApiError.parse(400, """{"message":["first","second"]}""".encodeToByteArray())))

@@ -390,7 +390,6 @@ async function project(stack: Stack, owner: Owner, label: string): Promise<Proje
       ownerId: owner.ownerId,
       title: `closed questions: ${label}`,
       goal: 'an answered question is still readable as what it asked',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: owner.workspaceId,
       coordinatorSessionId,
     },

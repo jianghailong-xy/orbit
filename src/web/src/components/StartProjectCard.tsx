@@ -36,7 +36,6 @@ import {
 import {
   DEFAULT_MAIN_BRANCH,
   RUN_AT_MOST,
-  RUN_AUTOMATIC,
   RUN_DELIVERY,
   RUN_DELIVERY_AGENT_PUSH,
   RUN_DELIVERY_PLATFORM,
@@ -128,7 +127,6 @@ import { Drawer } from './ui/Drawer';
 import { NumberInput } from './ui/NumberInput';
 import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
-import { Switch } from './ui/Switch';
 import { Textarea } from './ui/Textarea';
 import { streamPoll } from '../lib/listBudget';
 import { useProjectIntegration } from '../lib/pollOwner';
@@ -176,7 +174,6 @@ export interface StartSettingsDraft {
   /** The main branch by name, `refs/heads/` left off: what the menu shows and the reader types —
    *  null for a project with no repository, which has no main branch to choose. */
   upstream: string | null;
-  automatic: boolean;
   maxConcurrentTasks: number | null;
   mergeCheckCommand: string;
   landingCheckCommand?: string;
@@ -195,11 +192,8 @@ export const START_MAX_CONCURRENT_TASKS = 100;
  *  default). */
 const DEFAULT_ESCALATION_SECONDS = 7_200;
 
-/**
- * The card's draft of what a suggestion says — with Automatic on whatever was suggested: delegating
- * is the owner's default (the owner, 2026-10-07), and a coordinator that would keep it off says so in
- * its own words, which the card quotes.
- */
+/** The card's draft of what a suggestion says. Every project is Automatic, so a suggestion's
+ *  `automatic`, from a coordinator that still sends one, is not read. */
 export function startDraftOf(
   settings: ProjectStartSettings,
   standing: Pick<
@@ -212,7 +206,6 @@ export function startDraftOf(
     // Only a project with a repository has a main branch to choose, and a request with no line offers
     // none (the line, and so the branch, is decided later); a read that does not say offers none.
     upstream: settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,
-    automatic: true,
     maxConcurrentTasks: settings.maxConcurrentTasks,
     mergeCheckCommand: settings.mergeCheckCommand ?? '',
     landingCheckCommand: settings.landingCheckCommand ?? '',
@@ -255,7 +248,6 @@ export function startBody(
     ...(draft.line ? { line: draft.line } : {}),
     ...(draft.line === 'PROJECT_BRANCH' && branch ? { projectBranchName: branch } : {}),
     ...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),
-    automatic: draft.automatic,
     maxConcurrentTasks: draft.maxConcurrentTasks ?? request.settings.maxConcurrentTasks,
     mergeCheckCommand: draft.mergeCheckCommand.trim() || null,
     mergeCheckTimeoutSeconds: draft.mergeCheckTimeoutSeconds,
@@ -277,8 +269,6 @@ export interface StartPlanView {
   levels: PlanLevelTask[][] | null;
   /** Its OWNER_CONFIRMED tasks, by label and the rest of their title. */
   ownerConfirmed: Array<{ label: string; title: string }>;
-  /** How many of its tasks are settled by a judgment of their evidence. */
-  evidenceJudged: number;
   /** The labels of the tasks Orbit starts the moment the project does. */
   startsNow: string[];
 }
@@ -416,17 +406,15 @@ export function StartProjectCard({
   const startable = !busy && stale === null && startDraftComplete(draft);
   const editable = !busy && stale === null;
   const hasMergeCheck = draft.mergeCheckCommand.trim() !== '';
-  const opensCoordinator = draft.automatic && !facts.hasCoordinator;
+  const opensCoordinator = !facts.hasCoordinator;
   // The branch every sentence about where work goes names: the one on the card, or main for a
   // project with no repository to have another.
   const main = draft.upstream ?? DEFAULT_MAIN_BRANCH;
   // The agent pushes its own work only on a main line (§10.5 O-L2): no merge into main asks anybody.
   const agentPushes = draft.line === 'MAIN' && draft.deliveryMode === 'AGENT_PUSH';
   const comesToYou = startComesToYou({
-    automatic: draft.automatic,
     line: draft.line,
     ownerConfirmed: plan.ownerConfirmed,
-    evidenceJudged: plan.evidenceJudged,
     escalationSeconds: facts.escalationSeconds,
     main,
     deliveryMode: agentPushes ? 'AGENT_PUSH' : 'PLATFORM',
@@ -556,26 +544,17 @@ export function StartProjectCard({
         ) : null}
         <p className="start-card-note">{startExplanation(items.length)}</p>
 
-        {/* How it runs: Automatic first, with what still comes to the owner under it — the switch's
-            consequence, listed — then one row per setting: its name, its current value and a chevron.
+        {/* How it runs: what the coordinator does first, with what still comes to the owner under it,
+            listed — then one row per setting: its name, its current value and a chevron.
             A press opens that setting's editor where the row is; every hint is inside an editor or a
             menu, none stands under a row (docs/design/start-card-system.md §5). */}
         <div className="start-card-section">{START_HOW_IT_RUNS}</div>
         <div className="start-card-settings">
           <div className="start-card-row">
-            <div className="start-card-row-head">
-              <span>{RUN_AUTOMATIC}</span>
-              <Switch
-                checked={draft.automatic}
-                disabled={!editable}
-                aria-label={RUN_AUTOMATIC}
-                onCheckedChange={(automatic) => set({ automatic })}
-              />
-            </div>
             <div className="start-card-hint">
               {agentPushes
-                ? runAutomaticSaysAgentPush(draft.automatic, main)
-                : runAutomaticSays(draft.automatic, draft.line, hasMergeCheck, main)}
+                ? runAutomaticSaysAgentPush(main)
+                : runAutomaticSays(draft.line, hasMergeCheck, main)}
             </div>
             {opensCoordinator ? <div className="start-card-opens">{START_OPENS_COORDINATOR}</div> : null}
             <div className="start-card-comes">
@@ -772,7 +751,7 @@ export function StartProjectCard({
           </div>
         </div>
         <p className="start-card-note">
-          {startHowItRunsNote(asked, asked && request.settings.automatic === false)}
+          {startHowItRunsNote(asked)}
         </p>
         </div>
         <div className="start-card-side">
@@ -874,7 +853,6 @@ export function startPlanView(
       count: graph?.taskCount ?? fallbackCount,
       levels: null,
       ownerConfirmed: [],
-      evidenceJudged: 0,
       startsNow: [],
     };
   }
@@ -900,7 +878,6 @@ export function startPlanView(
         const label = planTaskLabel(task.title);
         return { label, title: planTaskRest(task.title, label) };
       }),
-    evidenceJudged: planned.filter((task) => task.completionCriterion === 'EVIDENCE_JUDGMENT').length,
     startsNow: (levels?.[0] ?? []).filter((task) => task.now).map((task) => task.label),
   };
 }
@@ -1142,7 +1119,7 @@ export function SessionStartProjectCard({
  * The settings a start takes when nobody suggested any — the rule the older confirmation door
  * starts a project by (`defaultStartLine`), read off what the project page holds: the line the
  * project is already on or its owner chose, else a project branch when its tasks wait on one
- * another and main when they do not; Automatic on; the concurrency it has; the merge check it has.
+ * another and main when they do not; the concurrency it has; the merge check it has.
  *
  * The line half is the page's reading of that rule — over the dependency graph, where the server
  * counts its code tasks — and where the two differ (a project with no repository, where no branch
@@ -1163,7 +1140,6 @@ export function defaultStartSettings(
     // The main branch the project already stands on, where it has one: what a start that names none
     // would keep. The card's own order puts the owner's choices before it (`startMainBranch`).
     ...(view.upstreamRef ? { upstreamRef: mainBranchRef(view.upstreamRef) } : {}),
-    automatic: true,
     maxConcurrentTasks: project.maxConcurrentTasks ?? 1,
     landingCheckCommand: view.landingCheckCommand ?? null,
     landingCheckTimeoutSeconds: view.landingCheckTimeoutSeconds ?? null,

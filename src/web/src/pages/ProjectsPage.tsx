@@ -189,11 +189,9 @@ interface ProjectCriterionStanding extends AcceptanceCriterionItem {
 interface ProjectDetail extends Omit<Project, 'integration'> {
   instructions?: string | null;
   tasksByStatus?: Record<string, number>;
-  /** Automatic: whether the coordinator runs the project for its owner. Already in the payload — the
-   *  endpoint reads the project with `include`, so every scalar column comes back — and read by the
-   *  How it runs block. */
-  coordinatorEnabled: boolean;
-  /** How many of its tasks may be in flight at once, beside Automatic in How it runs. */
+  /** How many of its tasks may be in flight at once, in How it runs. Already in the payload — the
+   *  endpoint reads the project with `include`, so every scalar column comes back. A read may still
+   *  carry `coordinatorEnabled` for installed clients; nothing here reads it. */
   maxConcurrentTasks: number;
   /** The revision every write of the authorization set is fenced against. A `bigint` column, and a
    *  decimal STRING on the wire (main.ts gives BigInt a `toJSON`), which is also how the DTO wants

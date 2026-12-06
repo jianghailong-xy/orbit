@@ -16490,7 +16490,7 @@ export function usePendingTray({
       const steering = steeringTurns.has(turn.turnId);
       const intoTurn = turn.placement === 'steer' || steering;
       const withdrawing = withdrawingSteers.has(turn.turnId);
-      const refs: TurnAttachmentRef[] | undefined = turn.attachments?.map((a) => ({ id: a.id, mime: a.mimeType || undefined }));
+      const refs: TurnAttachmentRef[] | undefined = turn.attachments?.map((a) => ({ id: a.id, mime: a.mimeType || undefined, name: a.name }));
       return {
         key: turn.turnId,
         heading: intoTurn ? 'current' : 'next',

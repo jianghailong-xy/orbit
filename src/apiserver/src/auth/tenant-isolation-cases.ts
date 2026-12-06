@@ -463,7 +463,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /projects/:id/start': {
     request: (of) => ({
       params: { id: of.projectId },
-      body: { criteriaDigest: 'e'.repeat(64), line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null },
+      body: { criteriaDigest: 'e'.repeat(64), line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null },
     }),
   },
   'GET /projects/:id/done-check': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -1409,7 +1409,7 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({
       params: { id: mine.projectId },
       body: {
-        criteriaDigest: 'e'.repeat(64), line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+        criteriaDigest: 'e'.repeat(64), line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null,
         requestId: of.openItemId,
       },
     }),

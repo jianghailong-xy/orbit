@@ -39,6 +39,7 @@ import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
 import { Fragment, createContext, isValidElement, memo, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, ReactNode } from 'react';
+import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
   AgentProvider,
   apiErrorRetryAt,
@@ -4018,7 +4019,7 @@ function TurnAttachments({ node }: { node: TextNode }) {
       {fileRefs.length > 0 && (
         <div className="chat-files">
           {fileRefs.map((r) => (
-            <AttachmentFile key={r.id} id={r.id} name={r.name} />
+            <AttachmentFile key={r.id} id={r.id} name={r.name} mime={r.mime} card />
           ))}
         </div>
       )}
@@ -4252,22 +4253,36 @@ function ResolvedAttachmentImage({
 
 // A non-image file the user sent: a chip that downloads the blob on click (the download
 // endpoint is bearer-guarded, so a plain <a href> would 401 — fetch with the token, then
-// trigger a download from the object URL). The bytes are fetched only when clicked.
-export function AttachmentFile({ id, name }: { id: string; name?: string }) {
+// trigger a download from the object URL). The bytes are fetched only when clicked. Sent with a
+// message (`card`), it is drawn as a file card instead — a badge for its kind, the name, and the
+// kind or its state under it (docs/mocks/chat-file-attachment, option A); a link in a reply's
+// text keeps the inline chip.
+export function AttachmentFile({ id, name, mime, card = false }: { id: string; name?: string; mime?: string; card?: boolean }) {
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{ at: string | null } | null>(null);
   const [previewing, setPreviewing] = useState(false);
-  const label = name || 'file';
+  const label = name || (card ? UNTITLED_FILE : 'file');
+  const kind = card ? fileKind(name, mime) : null;
+  // The card's face: its badge, then the name over `line` (the kind, or what is happening to it).
+  const cardFace = (line: ReactNode): ReactNode => kind && (
+    <>
+      <span className={`chat-file-icon is-${kind.tone}`} aria-hidden>{kind.badge}</span>
+      <span className="chat-file-text">
+        <span className="chat-file-name">{label}</span>
+        <span className="chat-file-kind">{line}</span>
+      </span>
+    </>
+  );
+  const cardClass = kind ? ' is-card' : '';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
   if (exp) {
     return (
-      <span className="chat-file" title={label}>
-        <PaperClipOutlined />
-        <span className="chat-file-name">{label}</span>
+      <span className={`chat-file${cardClass}`} title={label}>
+        {kind ? cardFace(kind.kind) : <><PaperClipOutlined /><span className="chat-file-name">{label}</span></>}
       </span>
     );
   }
@@ -4275,10 +4290,14 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   if (expired) {
     return (
       <Tooltip content={label} truncatedOnly>
-        <span className="chat-file is-expired">
-          <PaperClipOutlined />
-          <span className="chat-file-name">{label}</span>
-          <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+        <span className={`chat-file is-expired${cardClass}`}>
+          {kind ? cardFace(evidenceFileExpiredLine(expired.at)) : (
+            <>
+              <PaperClipOutlined />
+              <span className="chat-file-name">{label}</span>
+              <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+            </>
+          )}
         </span>
       </Tooltip>
     );
@@ -4324,13 +4343,19 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
     <Tooltip content={failed ? `Retry download ${label}` : `Download ${label}`}>
       <button
         type="button"
-        className={`chat-file${failed ? ' is-error' : ''}`}
+        className={`chat-file${failed ? ' is-error' : ''}${cardClass}`}
         onClick={download}
         aria-label={failed ? `Retry download ${label}` : `Download ${label}`}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
       >
-        {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
-        <span className="chat-file-name">{label}</span>
+        {kind ? cardFace(
+          busy ? <><LoadingOutlined spin />Downloading…</> : failed ? <><CloseCircleFilled />Couldn't download · Click to retry</> : kind.kind,
+        ) : (
+          <>
+            {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
+            <span className="chat-file-name">{label}</span>
+          </>
+        )}
       </button>
     </Tooltip>
   );

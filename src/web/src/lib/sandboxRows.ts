@@ -110,11 +110,11 @@ export function stateLine(row: SandboxView): string {
 /** "14:32", in the reader's own time zone. */
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-/** "1h 50m left" for a running one; "Waiting for room · position 2 · until 14:32" for a queued one (§16.8); "Disk kept
- *  until Jan 3, 2027" for a stopped one; null when it has none of these. */
+/** "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35
+ *  no time it stops waiting); "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
 export function timeLine(row: SandboxView, now: number): string | null {
   if (row.state === 'QUEUED') {
-    return ['Waiting for room', row.queuePosition && `position ${row.queuePosition}`, row.queueEndsAt && `until ${clock(row.queueEndsAt)}`]
+    return ['Waiting for room', row.queuePosition && `position ${row.queuePosition}`, row.queuedAt && `since ${clock(row.queuedAt)}`]
       .filter(Boolean)
       .join(' · ');
   }
@@ -148,11 +148,10 @@ export function historyTime(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { ...DAY, hour: 'numeric', minute: '2-digit' });
 }
 
-/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02 · until 14:32". */
+/** A queued sandbox as All sandboxes says it: "Queued: waiting for room since 14:02" (no "until" since S35). */
 export function queuedLine(row: SandboxView): string {
   const since = row.queuedAt ? ` since ${clock(row.queuedAt)}` : '';
-  const until = row.queueEndsAt ? ` · until ${clock(row.queueEndsAt)}` : '';
-  return `${STATE_WORDS.QUEUED}: waiting for room${since}${until}`;
+  return `${STATE_WORDS.QUEUED}: waiting for room${since}`;
 }
 
 /** A queued sandbox on this month's by-sandbox list: "Queued · position 2". */
@@ -160,12 +159,19 @@ export function queuedPlaceLine(row: SandboxView): string {
   return row.queuePosition ? `${STATE_WORDS.QUEUED} · position ${row.queuePosition}` : STATE_WORDS.QUEUED;
 }
 
-/** "45 s", "12 min", "12 min 5 s": a wait as the server's notices say it (apiserver sandbox-deadlines.ts `spokenDuration`). */
-function waitLine(ms: number): string {
+/**
+ * "45 s", "12 min", "12 min 5 s", and hours where it waited hours, "2 h 10 min": a wait as the server's notices say it
+ * (apiserver sandbox-queue.ts `spokenWait`).
+ */
+export function waitLine(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   if (minutes === 0) return `${seconds} s`;
+  if (minutes >= 60) {
+    const rest = minutes % 60;
+    return rest === 0 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 60)} h ${rest} min`;
+  }
   return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
 }
 
@@ -175,6 +181,7 @@ function queueEndLine(event: SandboxEventView): string {
   switch (event.queueOutcome) {
     case 'STARTED':
       return `Started${after} in the queue`;
+    // Written only before S35, when the queue had a limit; such a line keeps its words.
     case 'TIMED_OUT':
       return `Left the queue${after}: no room`;
     case 'CANCELLED':
@@ -334,4 +341,51 @@ export function monthSlots(months: ReadonlyArray<{ month: string; coreHours: num
     const at = index(current) - count + 1 + i;
     return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
   });
+}
+
+/** Disk at or above this share turns amber (matching MachineResources). */
+const RESOURCE_WARN_PERCENT = 90;
+
+const fmtOneDecimal = (n: number): string => (Math.round(n * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+/** A sandbox's requested size on a starting/waking row: "2 cores · 8 GB · 20 GB disk". */
+export function sandboxSizeLine(row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB' | 'diskGiB'>): string {
+  const cores = row.cpuMillis / 1000;
+  const memGB = row.memoryMiB / 1024;
+  return `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'} · ${fmtOneDecimal(memGB)} GB · ${row.diskGiB} GB disk`;
+}
+
+export interface SandboxResourceStrip {
+  cpu: string;
+  memory: string;
+  disk: {
+    detail: string;
+    percent: number | null;
+    warn: boolean;
+  };
+}
+
+/**
+ * The resources a running sandbox currently holds (Settings → Sandboxes, Option A without extra k8s polling):
+ * requested CPU and memory from the row, plus disk used of its volume size from the sweep's persisted reading.
+ */
+export function sandboxResourceStrip(row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB' | 'diskGiB' | 'diskUsedBytes'>): SandboxResourceStrip {
+  const cores = row.cpuMillis / 1000;
+  const memGB = row.memoryMiB / 1024;
+  const diskTotalBytes = row.diskGiB * GIB;
+  const diskUsed = row.diskUsedBytes !== null ? Number(row.diskUsedBytes) : null;
+  const diskPercent =
+    diskUsed !== null && Number.isFinite(diskUsed) && diskTotalBytes > 0
+      ? Math.min(100, Math.max(0, Math.round((diskUsed / diskTotalBytes) * 100)))
+      : null;
+
+  return {
+    cpu: `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'}`,
+    memory: `${fmtOneDecimal(memGB)} GB`,
+    disk: {
+      detail: diskPercent !== null && diskUsed !== null ? `${fmtOneDecimal(diskUsed / GIB)} / ${row.diskGiB} GB` : `${row.diskGiB} GB`,
+      percent: diskPercent,
+      warn: diskPercent !== null && diskPercent >= RESOURCE_WARN_PERCENT,
+    },
+  };
 }

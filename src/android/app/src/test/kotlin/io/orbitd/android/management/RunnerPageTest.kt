@@ -63,6 +63,25 @@ class RunnerPageTest {
         }
     }
 
+    /** machines-list-quiet-attention: red only for a machine nothing can run on; an engine signed out beside others that still run is
+     * amber in the list (OrbitKit RunnerPageFormatTests.testTheListLineIsRedOnlyWhenNothingCanRun). */
+    @Test fun theListLineIsRedOnlyWhenNothingCanRun() {
+        val nowMs = java.time.Instant.parse("2026-10-07T09:00:00.000Z").toEpochMilli()
+        fun runner(engines: String) = Json.parseToJsonElement("""{"id":"r1","name":"wikova","online":true,"version":"0.1.219",
+            "lastHeartbeatAt":"2026-10-07T08:59:50.000Z","maxConcurrent":12,"activeSessions":4,"engines":[$engines]}""").jsonObject
+        val onClaude = listOf(Json.parseToJsonElement("""{"id":"w1","name":"orbit","runnerId":"r1","lastProvider":"claude"}""").jsonObject)
+        val claudeOut = runner("""{"engine":"claude","installed":true,"auth":"no"},{"engine":"kimi","installed":true,"auth":"yes"}""")
+        val some = RunnerPage.attention(claudeOut, onClaude, nowMs, "0.1.197")
+        assertEquals("engineSignedOut", some.first().kind)
+        assertEquals("bad", some.first().tone) // the machine's own page keeps it red
+        assertEquals("warn", RunnerPage.listTone(some))
+
+        val allOut = runner("""{"engine":"claude","installed":true,"auth":"no"},{"engine":"kimi","installed":true,"auth":"no"}""")
+        val none = RunnerPage.attention(allOut, emptyList(), nowMs, "0.1.197")
+        assertTrue(none.any { it.kind == "noCliSignedIn" })
+        assertEquals("bad", RunnerPage.listTone(none))
+    }
+
     /** GET /runners says `managed` on the managed runner's row, so it is Orbit Cloud with no managed status read yet (or one that
      * failed) — the drawer's Set up row included, never its stored name `orbit-cloud`; the owner's name still wins, and a row marked
      * false keeps its own name. */

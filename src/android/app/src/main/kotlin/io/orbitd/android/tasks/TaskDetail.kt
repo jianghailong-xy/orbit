@@ -382,17 +382,15 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                         Text(TaskDetailCopy.projectCancelledNote, style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                     SelectionContainer { Text(task.text("title") ?: "Untitled task", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }
-                    // The status line: one status (with how long a run has been going), who has the task, what its newest run is on, and
-                    // what its runs have cost. When it was filed is on the Activity timeline. Wraps rather than squeezing a word a line.
+                    // The status line: one status (with how long a run has been going), who has the task, and what its newest run is on.
+                    // When it was filed is on the Activity timeline. Wraps rather than squeezing a word a line.
                     FlowRow(Modifier.testTag("task-status-line"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                         itemVerticalAlignment = Alignment.CenterVertically) {
                         TaskStatusPill(TaskDetailLogic.headPill(task))
                         task.obj("assignee")?.let { assignee -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Avatar(assignee.text("name")); Text(assignee.text("name") ?: TaskListCopy.unassigned, maxLines = 1, style = MaterialTheme.typography.bodySmall) } }
-                        // Model and cost are one item with the dot between them, so a wrapped line never starts with "·".
-                        listOfNotNull(task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }?.let { modelName(it, task, data) },
-                            TaskDetailLogic.totalCost(task)).takeIf { it.isNotEmpty() }?.let {
-                            Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
+                        task.objects("sessions").firstNotNullOfOrNull { it.text("model")?.takeIf(String::isNotEmpty) }?.let {
+                            Text(modelName(it, task, data), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
                     }
                     TaskJudgment.chip(task)?.let { chip ->
                         Text("${if (chip.isGate) "◈" else "✓"} ${chip.text}", Modifier.testTag("task-judgment").background(
@@ -882,9 +880,8 @@ private fun NowSection(task: JsonObject, run: JsonObject, data: TaskDetailData, 
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(if (resolvedRunState(run) == "RUNNING") TaskDetailCopy.isWorking(name) else TaskDetailLogic.runLabel(run),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                // `Started 7m ago · Opus 5.5 · $0.84 so far`.
-                Text(listOfNotNull(run.text("createdAt")?.let(TaskTime::relative)?.let { "Started $it" }, run.text("model")?.let { modelName(it, task, data) },
-                    TaskDetailLogic.costLabel(TaskDetailLogic.runCost(run))?.let { "$it so far" }).joinToString(" · "),
+                // `Started 7m ago · Opus 5.5`.
+                Text(listOfNotNull(run.text("createdAt")?.let(TaskTime::relative)?.let { "Started $it" }, run.text("model")?.let { modelName(it, task, data) }).joinToString(" · "),
                     style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text("›", color = muted)

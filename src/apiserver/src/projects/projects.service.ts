@@ -256,13 +256,12 @@ import { ProjectReadyToRun, readProjectReadyToRun } from './project-ready-to-run
 import { tellCoordinatorProjectPaused, tellCoordinatorProjectStarted } from './project-started';
 import {
   type ProjectPauseRow,
-  legacySwitchPauseWrite,
   ownerPauseWrite,
   projectPauseSessionRefusal,
   projectPauseState,
   resumeWrite,
 } from './project-pause';
-import { projectMoves } from '../tasks/project-pause-dispatch';
+import { ALWAYS_AUTOMATIC_READ, RETIRED_AUTOMATIC_FIELDS, refuseAutomaticOff } from './project-always-automatic';
 import { readProjectTaskWorkStates, type ProjectTaskWorkStateFields } from './project-task-work-state';
 import {
   isLockNotAvailable,
@@ -308,9 +307,8 @@ export const COORDINATOR_SESSION_LIVE_CODE = 'COORDINATOR_SESSION_LIVE';
 export const COORDINATOR_MESSAGE_UNDELIVERED_CODE = 'COORDINATOR_MESSAGE_UNDELIVERED';
 
 /**
- * "This start would turn Automatic on, and the project has nowhere to open the coordinator that
- * runs an Automatic project" (`assertStartCanOpenCoordinator`). A 409 that writes nothing: the
- * start is refused before it begins, and starting with Automatic off is one of the two ways out.
+ * "The project has nowhere to open the coordinator that runs it" (`assertStartCanOpenCoordinator`).
+ * A 409 that writes nothing: the start is refused before it begins.
  */
 export const START_COORDINATOR_UNAVAILABLE = 'START_COORDINATOR_UNAVAILABLE';
 
@@ -695,13 +693,16 @@ type WithCoordination = {
  */
 function withCoordination<T extends WithCoordination>(
   project: T,
-): Omit<T, keyof WithCoordination> & {
+): Omit<T, keyof WithCoordination> & typeof ALWAYS_AUTOMATIC_READ & {
   coordinatorAgentId: string | null;
   coordinatorGeneration: bigint;
 } {
   const { members, runtime, ...rest } = project;
   return {
     ...rest,
+    // Every project is Automatic. Said as a constant, with no column behind it since 2225, for the
+    // installed clients that draw their switch from it (`project-always-automatic.ts`).
+    ...ALWAYS_AUTOMATIC_READ,
     coordinatorAgentId: members[0]?.agentId ?? null,
     // A project whose runtime row is somehow missing reads as generation 0 rather than as an
     // error: the row is created with the project and backfilled by the migration, so its absence
@@ -1026,30 +1027,41 @@ export class ProjectsService {
    * being named. What is left decides whether there is a coordinator, how much of it runs at once,
    * and what it may spend — all of it a bound rather than a grant.
    *
-   * `automatic` is the same column as `coordinatorEnabled` — Automatic, as a newer client writes it,
-   * without the older switch's pause (`project-pause.ts`) — so it is in the set for the same reason.
+   * `coordinatorEnabled` and `automatic` were in it while a project had an Automatic switch. Every
+   * project is Automatic now, so neither is written by any door and neither bumps `configRevision`;
+   * the runner door and the token door still refuse both by name (`RETIRED_AUTOMATIC_FIELDS`,
+   * `project-always-automatic.ts`).
    *
    * `coordinatorAgentId` is deliberately NOT one: it says WHO decides, not what a decider may do.
    * Nor is a pause: it has doors of its own (`pause`, `resume`), which the runner door does not
    * carry, and it grants nothing — every automatic door re-reads it at the moment it would act.
    */
   static readonly AUTHORIZATION_FIELDS = [
-    'coordinatorEnabled',
-    'automatic',
     'maxConcurrentTasks',
     'sessionBudgetPerDay',
   ] as const;
 
   /**
-   * How far this project's coordinator may act and who it is, as `dto` carries them: the
-   * authorization set and `coordinatorAgentId` — what the runner door refuses an agent
-   * (`RunnerProjectsController.refuseGovernance`), and what `create` and `update` refuse a personal
-   * access token, whole (docs/personal-access-token-design.md §5.1).
+   * The fields an agent and a personal access token are refused by name, in the order a refusal
+   * lists them: the two retired names of the Automatic switch, the authorization set, and
+   * `coordinatorAgentId`. One list for both doors (`RunnerProjectsController.refuseGovernance`,
+   * `governanceFields`), so a field added here is refused at both.
+   */
+  static readonly GOVERNANCE_FIELDS = [
+    ...RETIRED_AUTOMATIC_FIELDS,
+    ...ProjectsService.AUTHORIZATION_FIELDS,
+    'coordinatorAgentId',
+  ] as const;
+
+  /**
+   * How far this project's coordinator may act and who it is, as `dto` carries them
+   * (`GOVERNANCE_FIELDS`) — what `create` and `update` refuse a personal access token, whole
+   * (docs/personal-access-token-design.md §5.1).
    */
   private static governanceFields(dto: CreateProjectDto | UpdateProjectDto): Record<string, unknown> {
     const sent = dto as unknown as Record<string, unknown>;
     return Object.fromEntries(
-      [...ProjectsService.AUTHORIZATION_FIELDS, 'coordinatorAgentId'].map((field) => [field, sent[field]]),
+      ProjectsService.GOVERNANCE_FIELDS.map((field) => [field, sent[field]]),
     );
   }
 
@@ -2461,6 +2473,8 @@ export class ProjectsService {
   ) {
     if (!dto.title) throw new BadRequestException('title is required');
     refuseOwnerFieldsToToken(credential, { integration: dto.integration, ...ProjectsService.governanceFields(dto) });
+    // An Automatic off is refused; an on is accepted and writes nothing (`project-always-automatic.ts`).
+    refuseAutomaticOff(dto);
     ProjectsService.assertOneAcceptanceAuthoringShape(dto);
     const structuredCriteria = dto.acceptanceCriteriaItems === undefined
       ? undefined
@@ -2475,17 +2489,6 @@ export class ProjectsService {
             ownerId,
             goal: ProjectsService.blankToNull(dto.goal),
             instructions: ProjectsService.blankToNull(dto.instructions),
-            // WHETHER it may run at all is written only when the caller names it, and that is what
-            // makes it an authorization rather than a setting: the person who gives it is the one
-            // who confirms what would settle this project
-            // (`ProjectAcceptanceService.confirmStandardSet`, which turns the column on). So a new
-            // project lands on the column default, false, and stays there until somebody has said
-            // what done means — a project nobody has answered that for is not one to dispatch
-            // agents into. A caller that names the field explicitly still gets what it asked for;
-            // that door is owner-only and unchanged (the runner boundary refuses it).
-            ...(dto.coordinatorEnabled !== undefined
-              ? { coordinatorEnabled: dto.coordinatorEnabled }
-              : {}),
             ...(dto.maxConcurrentTasks !== undefined
               ? { maxConcurrentTasks: dto.maxConcurrentTasks }
               : {}),
@@ -2697,7 +2700,6 @@ export class ProjectsService {
       coordinatorInstructions: buildCoordinatorInstructions(
         project.title,
         project.id,
-        project.coordinatorEnabled,
         // Read on its own rather than with the project, whose payload is returned as it is.
         modelRoutingEnabled(await this.prisma.user.findUnique({
           where: { id: ownerId },
@@ -4042,9 +4044,8 @@ export class ProjectsService {
     ProjectsService.assertOneAcceptanceAuthoringShape(dto);
     if (dto.coordinatorEnabled !== undefined && dto.automatic !== undefined) {
       throw new BadRequestException(
-        'send Automatic as one of `automatic` or `coordinatorEnabled`, not both: they write the same '
-          + 'setting, and `coordinatorEnabled` also pauses or resumes the project the way the older '
-          + 'switch did',
+        'send Automatic as one of `automatic` or `coordinatorEnabled`, not both: they name the same '
+          + 'setting',
       );
     }
     ProjectsService.assertStatusIsNotWrittenFromASession(dto, actingSessionId);
@@ -4060,6 +4061,10 @@ export class ProjectsService {
       acceptanceCriteriaItems: dto.acceptanceCriteriaItems,
       ...ProjectsService.governanceFields(dto),
     });
+    // An Automatic off is refused here, before anything is locked or written. An on is accepted and
+    // is not a write: no column, no `configRevision` bump, no pause lifted, nobody told
+    // (`project-always-automatic.ts`).
+    refuseAutomaticOff(dto);
     await this.assertHumanOnlyProjectWrites(ownerId, dto, actingSessionId);
 
     const agentId =
@@ -4083,10 +4088,6 @@ export class ProjectsService {
       ...(dto.instructions !== undefined
         ? { instructions: ProjectsService.blankToNull(dto.instructions) }
         : {}),
-      ...(dto.coordinatorEnabled !== undefined
-        ? { coordinatorEnabled: dto.coordinatorEnabled }
-        : {}),
-      ...(dto.automatic !== undefined ? { coordinatorEnabled: dto.automatic } : {}),
       ...(dto.maxConcurrentTasks !== undefined
         ? { maxConcurrentTasks: dto.maxConcurrentTasks }
         : {}),
@@ -4124,18 +4125,13 @@ export class ProjectsService {
         // below (project before its team row), which is the order every path takes.
         const select = Prisma.sql`
           SELECT "config_revision", "status"::text AS "status",
-                 "coordinator_session_id" AS "coordinator_session_id",
-                 "coordinator_enabled", "started_at", "paused_at", "paused_reason"
+                 "coordinator_session_id" AS "coordinator_session_id"
             FROM "project"
            WHERE id = ${id}::uuid AND "owner_id" = ${ownerId}::uuid`;
         const [locked] = await tx.$queryRaw<Array<{
           config_revision: bigint;
           status: string;
           coordinator_session_id: string | null;
-          coordinator_enabled: boolean;
-          started_at: Date | null;
-          paused_at: Date | null;
-          paused_reason: string | null;
         }>>(Prisma.sql`${select} FOR NO KEY UPDATE`);
         if (!locked) throw new NotFoundException('project not found');
         if (
@@ -4217,15 +4213,6 @@ export class ProjectsService {
         if (agentId !== undefined) {
           await ProjectsService.writeCoordinatorAgent(tx, ownerId, id, agentId);
         }
-        // The older clients' Automatic switch, which on those clients is also whether the project
-        // moves: its off pauses a started project, its on lifts the pause its off wrote
-        // (`project-pause.ts`). Decided on the row this lock holds, so it cannot pause a project a
-        // start is committing underneath it, nor lift a pause the owner has just made their own.
-        const pause = legacySwitchPauseWrite(dto.coordinatorEnabled, {
-          startedAt: locked.started_at,
-          pausedAt: locked.paused_at,
-          pausedReason: locked.paused_reason,
-        }, new Date());
         const reopen = await ProjectsService.reopenRecord(
           tx, ownerId, id, dto.status, locked.status, credential,
         );
@@ -4240,7 +4227,7 @@ export class ProjectsService {
           : [];
         const project = await tx.project.update({
           where: { id },
-          data: { ...data, ...pause, ...reopen },
+          data: { ...data, ...reopen },
           omit: NOT_IN_THE_PROJECT_DOCUMENT,
           include: {
             ...COORDINATION_INCLUDE,
@@ -4261,25 +4248,13 @@ export class ProjectsService {
           // Publish after commit so list/detail clients refresh the backlink as well as the title.
           changedSessionId = locked.coordinator_session_id;
         }
-        // Read under the lock, so "this write turned it on" is a fact about the row this write
-        // replaced rather than about one somebody else's write had already replaced. The older
-        // switch turns a project on only where the project then moves by itself: switching it on
-        // for a project nobody has started, or one its owner paused, starts nothing — and a
-        // coordinator told "from now on Orbit starts this project's tasks" would wait for runs that
-        // do not come. Lifting the pause its own off wrote is turning it back on, whatever the
-        // setting already said.
-        const switchedOn = dto.coordinatorEnabled === true
-          && (locked.coordinator_enabled === false || pause?.pausedAt === null)
-          && projectMoves(project);
-        return { project, changedSessionId, held, switchedOn, pauseMoved: pause !== null, reopenRequests };
+        return { project, changedSessionId, held, reopenRequests };
       }, loggedRetry(this.logger, 'projects.update'));
     try {
       let projectResult: {
         project: ProjectMutationPayload;
         changedSessionId: string | null;
         held: HeldCriteriaEdit | null;
-        switchedOn: boolean;
-        pauseMoved: boolean;
         reopenRequests: SettledProjectReopen[];
       } | null = null;
       for (let bindingAttempt = 1; bindingAttempt <= 4; bindingAttempt += 1) {
@@ -4302,26 +4277,11 @@ export class ProjectsService {
         }
       }
       if (!projectResult) throw new CoordinatorBindingChanged();
-      const { project, changedSessionId, held, switchedOn, pauseMoved, reopenRequests } = projectResult;
+      const { project, changedSessionId, held, reopenRequests } = projectResult;
       if (changedSessionId) this.sessions?.announceProjectSessionChanged?.(changedSessionId);
       // The answered reopen requests' askers read their waiting state again; the delivery worker's poll sends the endings.
       if (reopenRequests.length > 0) {
         this.realtime?.publishOwnerSignalChanged(ownerId, reopenRequests.flatMap((request) => request.askers));
-      }
-      // The older switch paused or resumed the project: every other client of the owner re-reads it.
-      if (pauseMoved) this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CHANGED, id);
-      // The Automatic switch is the other press that starts a project (`project-started.ts`), and
-      // its coordinator is told the same way: only when this write turned it on, after the commit,
-      // and never at the cost of a write that already happened.
-      if (switchedOn && this.sessions) {
-        await tellCoordinatorProjectStarted(this.prisma, this.sessions, {
-          ownerId,
-          projectId: id,
-          start: { by: 'SWITCH', configRevision: String(project.configRevision), at: project.updatedAt },
-        }).catch((e) =>
-          this.logger.warn(`coordinator not told project ${id} was switched on: ${
-            (e as { message?: string })?.message ?? String(e)}`),
-        );
       }
       // A held edit is a new question on the owner's pending criteria decisions. The nudge names
       // the project and nothing else: the proposal, and the key that answers it, stay on the
@@ -5042,9 +5002,8 @@ export class ProjectsService {
       select: {
         id: true,
         title: true,
-        // Which of the two instruction texts the opening says (`coordinator-opening.ts`), and
-        // whether it asks for a tier: the owner's smart model selection, the switch delivery reads.
-        coordinatorEnabled: true,
+        // Whether the opening asks for a tier: the owner's smart model selection, the switch
+        // delivery reads (`coordinator-opening.ts`).
         owner: { select: { preferences: true } },
         coordinatorSessionId: true,
         coordinatorWorkspaceId: true,
@@ -5146,7 +5105,6 @@ export class ProjectsService {
           prompt: buildCoordinatorOpening(
             project.title,
             project.id,
-            project.coordinatorEnabled,
             modelRoutingEnabled(project.owner),
             openingHandoff,
           ),
@@ -5532,10 +5490,10 @@ export class ProjectsService {
   }
 
   /**
-   * Whether a start with Automatic on can leave this project the coordinator it needs — checked
-   * BEFORE the start writes anything, so a start that could not have one changes nothing.
+   * Whether a start can leave this project the coordinator it needs — checked BEFORE the start
+   * writes anything, so a start that could not have one changes nothing.
    *
-   * Automatic is the coordinator running the project for its owner: deciding when tasks are done,
+   * Every project is Automatic: the coordinator runs it for its owner, deciding when tasks are done,
    * handling what goes wrong, merging. A project with no coordinator at all — the owner's own
    * Start… on a project nobody planned from a conversation — would be started into a state where
    * that is nobody's job. So the start opens its first one (`coordinatorAfterStart`), and this is
@@ -5565,24 +5523,21 @@ export class ProjectsService {
       error: 'Conflict',
       code: START_COORDINATOR_UNAVAILABLE,
       message: landing
-        ? 'Automatic needs a coordinator, and the workspace this project’s tasks run in cannot '
+        ? 'A project starts with a coordinator, and the workspace this project’s tasks run in cannot '
           + 'open one: it is disabled, deleted or not on a runner. Nothing was started.'
-        : 'Automatic needs a coordinator, and this project has nowhere to open one: none of its '
+        : 'A project starts with a coordinator, and this project has nowhere to open one: none of its '
           + 'tasks is assigned to a workspace. Nothing was started.',
-      requiredAction:
-        'Assign the project’s tasks to a workspace on a runner, or start it with Automatic off.',
+      requiredAction: 'Assign the project’s tasks to a workspace on a runner.',
     });
   }
 
   /**
    * The coordinator a start leaves the project with, for the start's answer.
    *
-   * Automatic on: resolve-or-create through `coordinator`, the same door every link that opens a
-   * coordinator goes through — the standing conversation handed back, or the project's first one
-   * opened where its work runs (`assertStartCanOpenCoordinator` checked it could be, before the
-   * start). Opened AFTER the start committed, so its opening is written for a started, Automatic
-   * project. Automatic off: whatever the project already has, and nothing opened — the owner is
-   * running it.
+   * Resolve-or-create through `coordinator`, the same door every link that opens a coordinator
+   * goes through — the standing conversation handed back, or the project's first one opened where
+   * its work runs (`assertStartCanOpenCoordinator` checked it could be, before the start). Opened
+   * AFTER the start committed, so its opening is written for a started project.
    *
    * Never a reason the start did not happen: it already has. A coordinator that could not be opened
    * after all is logged and answered as null, and the project page offers to open one.
@@ -5590,22 +5545,12 @@ export class ProjectsService {
   async coordinatorAfterStart(
     ownerId: string,
     id: string,
-    automatic: boolean,
   ): Promise<{ sessionId: string; created: boolean } | null> {
-    if (!automatic) {
-      const project = await this.prisma.project.findFirst({
-        where: { id, ownerId },
-        select: { coordinatorSessionId: true },
-      });
-      return project?.coordinatorSessionId
-        ? { sessionId: project.coordinatorSessionId, created: false }
-        : null;
-    }
     try {
       const opened = await this.coordinator(ownerId, id);
       return { sessionId: opened.sessionId, created: opened.created };
     } catch (error) {
-      this.logger.warn(`project ${id} was started with Automatic on and no coordinator opened: ${
+      this.logger.warn(`project ${id} was started and no coordinator opened: ${
         (error as { message?: string })?.message ?? String(error)}`);
       return null;
     }

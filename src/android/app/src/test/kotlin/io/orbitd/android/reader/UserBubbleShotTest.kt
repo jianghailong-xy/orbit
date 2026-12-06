@@ -166,6 +166,32 @@ class UserBubbleShotTest {
         }
     }
 
+    /** A file sent with a message is a card (docs/mocks/chat-file-attachment, option A): its kind's badge, its name, and the kind under
+     *  it; a file sent with no name says Untitled file rather than the word "Attachment". */
+    @Test fun aSentFileIsACardNamingItsKind() {
+        val rows = transcriptRows(listOf(RunEvent("user", 1, buildJsonObject {
+            put("text", "debug it")
+            putJsonArray("attachments") {
+                addJsonObject { put("id", "a-log"); put("name", "build-2026-12-05.log"); put("mime", "text/plain") }
+                addJsonObject { put("id", "a-zip"); put("mime", "application/zip") }
+            }
+        }, "turn-1", ago)))
+        for (dark in listOf(false, true)) {
+            compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) { TranscriptRowView(rows.single(), { error("no full read") }, null, {}) }
+                }
+            } } }
+            compose.waitForIdle()
+            compose.onAllNodes(hasTestTag("sent-file"), useUnmergedTree = true).assertCountEquals(2)
+            listOf("LOG", "build-2026-12-05.log", "Log file", "ZIP", "Untitled file", "Archive").forEach { word ->
+                compose.onAllNodes(hasText(word) and hasAnyAncestor(hasTestTag("sent-file")), useUnmergedTree = true).assertCountEquals(1)
+            }
+            compose.onAllNodes(hasText("Attachment"), useUnmergedTree = true).assertCountEquals(0)
+            shot(if (dark) "file-cards-dark" else "file-cards-light")
+        }
+    }
+
     private fun shot(name: String) {
         compose.waitForIdle()
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }

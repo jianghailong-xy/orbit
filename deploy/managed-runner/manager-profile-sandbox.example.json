@@ -23,6 +23,7 @@
     "memoryGiBPerCore": 4,
     "diskGiBPerCore": 10,
     "ephemeralMiB": 1024,
+    "cpuRequestFactor": 0.75,
     "cpuLimitFactor": 2
   },
   "deadlines": {
@@ -32,7 +33,6 @@
     "startingSeconds": 300,
     "seeding": { "stallSeconds": 120, "capSeconds": 3600 },
     "wakingSeconds": 600,
-    "stoppingSeconds": 300,
-    "queuedSeconds": 1800
+    "stoppingSeconds": 300
   }
 }

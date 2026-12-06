@@ -431,7 +431,9 @@ class WorktreeBarTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Scroll to explore").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("2 × 2").assertIsDisplayed()
         compose.onNodeWithText("⤢ Full screen").performClick()
-        compose.onNodeWithText("Close image").performClick()
+        compose.onNodeWithTag("image-viewer").assertIsDisplayed().performClick()
+        compose.mainClock.advanceTimeBy(450)
+        compose.onNodeWithTag("image-viewer").assertDoesNotExist()
         compose.onNodeWithText("‹ Worktree changes").performClick()
         compose.onNodeWithText("app.zip", substring = true, useUnmergedTree = true).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("No preview available").fetchSemanticsNodes().isNotEmpty() }

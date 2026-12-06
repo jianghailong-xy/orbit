@@ -155,6 +155,24 @@ class MachinesAndModelsTest {
         assertNull(MachinesAndModels.machinesCount(emptyList()))
     }
 
+    /** machines-list-quiet-attention, A: what needs a person takes the engines' summary's place on the line — the slots, then the first
+     * item, "+1" for the rest (OrbitKit RunnerPageFormatTests.testTheAttentionTakesTheSummarysPlaceOnTheSecondLine). */
+    @Test fun theAttentionTakesTheSummarysPlaceOnTheSecondLine() {
+        val workspaces = listOf(obj("""{"id":"w1","name":"orbit","runnerId":"mac","lastProvider":"codex"}"""))
+        val items = RunnerPage.attention(macStudio, workspaces, now, null)
+        assertEquals(listOf("engineSignedOut"), items.map { it.kind })
+        val line = MachinesAndModels.attentionLine(macStudio, items)!!
+        assertEquals("2 / 4 running · ", line.lead)
+        assertEquals("Codex signed out", line.attention)
+        assertNull("one item counts no more", line.more)
+        val two = MachinesAndModels.attentionLine(macStudio,
+            items + AttentionItem("diskLow", "warn", "Disk 92% full", "Disk 92% full", ""))!!
+        assertEquals("+1", two.more)
+        assertNull(MachinesAndModels.attentionLine(macStudio, emptyList()))
+        val offline = RunnerPage.attention(thinkPad, emptyList(), now, null)
+        assertNull("an offline row keeps its summary", MachinesAndModels.attentionLine(thinkPad, offline))
+    }
+
     /** The web card's folded summary: an install or update under way or failed first, then engines not keeping current on a machine
      * online, then how many of the listed engines are signed in. */
     @Test fun aMachinesSummaryIsTheWebCards() {

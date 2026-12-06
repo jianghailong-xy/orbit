@@ -1679,6 +1679,66 @@ button.sandbox-chart-slot {
   background: var(--brand);
 }
 
+/* Requested resources + persisted disk on Running and pending (Option A, zero extra k8s polling). */
+.sandbox-bill-row {
+  display: block;
+}
+.sandbox-bill-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.sandbox-meters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 10px 0 2px 20px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.sandbox-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.sandbox-meter-label {
+  color: var(--text-2);
+  font-weight: 500;
+  flex: none;
+}
+.sandbox-meter-value {
+  color: var(--text-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sandbox-meter-track {
+  flex: 1;
+  min-width: 36px;
+  max-width: 72px;
+  height: 5px;
+  margin-left: auto;
+  border-radius: 3px;
+  background: var(--fill-muted);
+  overflow: hidden;
+}
+.sandbox-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+.sandbox-meter.warn .sandbox-meter-value {
+  color: var(--warning);
+}
+.sandbox-meter.warn .sandbox-meter-fill {
+  background: var(--warning-solid);
+}
+
 /* A phone: the title and its facts take the full width; core-hours and Stop go on a line under them. */
 @media (max-width: 600px) {
   .sandbox-share {
@@ -1689,17 +1749,20 @@ button.sandbox-chart-slot {
   .sandbox-chart-axis {
     margin-left: 24px;
   }
-  .sandbox-account-row {
+  .sandbox-account-row,
+  .sandbox-bill-top {
     flex-wrap: wrap;
     row-gap: 4px;
   }
-  .sandbox-account-row > .settings-row-text {
+  .sandbox-account-row > .settings-row-text,
+  .sandbox-bill-top > .settings-row-text {
     flex-basis: calc(100% - 20px);
   }
   .sandbox-account-facts {
     white-space: normal;
   }
-  .sandbox-account-row > .sandbox-account-side {
+  .sandbox-account-row > .sandbox-account-side,
+  .sandbox-bill-top > .sandbox-account-side {
     width: calc(100% - 20px);
     margin: 0 0 -4px 20px;
   }
@@ -1707,6 +1770,11 @@ button.sandbox-chart-slot {
     min-width: 0;
     margin-right: auto;
     text-align: left;
+  }
+  .sandbox-meters {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-top: 12px;
   }
   .sandbox-month-row,
   .sandbox-month-shares {

@@ -6636,11 +6636,11 @@ export class RunnerApiController {
             titleBeforeProjectManagement: true,
             coordinatorContextEpoch: true,
             coordinatorContextAckKey: true,
-            // The switch picks which instruction text is delivered, and so is part of the context
-            // key — read here and in turnComplete alike, so both sides compute the same key. So does
-            // the project owner's smart model selection (common/model-routing-switch.ts).
+            // The project owner's smart model selection (common/model-routing-switch.ts) picks which
+            // instruction text is delivered, and so is part of the context key — read here and in
+            // turnComplete alike, so both sides compute the same key.
             coordinatorForProject: {
-              select: { id: true, coordinatorEnabled: true, owner: { select: { preferences: true } } },
+              select: { id: true, owner: { select: { preferences: true } } },
             },
             // A wiki chat's messages carry its notes (appendWikiChatNotes, below).
             wikiChatSpaceId: true,
@@ -6897,13 +6897,12 @@ export class RunnerApiController {
               modelRoutingEnabled(sessionContext.coordinatorForProject?.owner ?? null),
             );
           } else if (t.kind !== 'steer' && sessionContext.coordinatorForProject) {
-            const { id: projectId, coordinatorEnabled, owner } = sessionContext.coordinatorForProject;
+            const { id: projectId, owner } = sessionContext.coordinatorForProject;
             const modelRouting = modelRoutingEnabled(owner);
             const contextKey = buildCoordinatorDeliveryContextKey(
               projectId,
               leaseGeneration,
               sessionContext.coordinatorContextEpoch,
-              coordinatorEnabled,
               modelRouting,
             );
             if (sessionContext.coordinatorContextAckKey !== contextKey) {
@@ -6911,14 +6910,14 @@ export class RunnerApiController {
               // opening. Stamp it for acknowledgement without appending a second copy. A resumed
               // delivery is not treated as that opening: its content is a continuation nudge and
               // the replacement engine must receive the standing context again. Nor is an opening
-              // rendered before the Automatic switch flipped: it is not the text this key names.
+              // rendered with other instructions: it is not the text this key names.
               const openingAlreadyPresent =
                 !runtimeStarted
                 && t.clientTurnId === `initial-${sessionId}`
                 && sessionContext.titleBeforeProjectManagement == null
-                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, coordinatorEnabled, modelRouting);
+                && coordinatorOpeningIsCurrent(sessionContext.prompt, projectId, modelRouting);
               if (!openingAlreadyPresent) {
-                content = wrapCoordinatorDeliveryContext(content, projectId, coordinatorEnabled, modelRouting);
+                content = wrapCoordinatorDeliveryContext(content, projectId, modelRouting);
               }
               if (t.coordinatorContextKey !== contextKey) {
                 await tx.conversationTurn.updateMany({
@@ -7139,7 +7138,7 @@ export class RunnerApiController {
     // what makes an automatic allow tellable from a human one afterwards.
     const autoAllowed = existing || refused || conditionRun ? false : await this.standingGrantCovers(session, dto, checkOnly);
     // The same shape for a coordinator's task creates in its own project when nobody has started it
-    // (the start card reviews them) or its Automatic is on (the coordinator decides them): none of
+    // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
     const allowedMessage = conditionAnswer?.status === 'ALLOWED'
       ? conditionAnswer.message
@@ -7856,7 +7855,7 @@ export class RunnerApiController {
           inboxLeaseGeneration: true,
           coordinatorContextEpoch: true,
           coordinatorForProject: {
-            select: { id: true, coordinatorEnabled: true, owner: { select: { preferences: true } } },
+            select: { id: true, owner: { select: { preferences: true } } },
           },
           mergeStatus: true,
           mergedSourceSha: true,
@@ -7933,16 +7932,14 @@ export class RunnerApiController {
       });
       // A dequeue only proposes that context was delivered. The successful top-level turn is its
       // acknowledgement. Recompute from current state under the Session lock: a late completion
-      // from an old process, a pre-compaction turn, a re-bound project, an older instruction
-      // body or one rendered before the Automatic switch flipped cannot acknowledge the context
-      // needed now.
+      // from an old process, a pre-compaction turn, a re-bound project or an older instruction
+      // body cannot acknowledge the context needed now.
       const expectedCoordinatorContextKey =
         current.coordinatorForProject && current.inboxLeaseGeneration
           ? buildCoordinatorDeliveryContextKey(
               current.coordinatorForProject.id,
               current.inboxLeaseGeneration,
               current.coordinatorContextEpoch,
-              current.coordinatorForProject.coordinatorEnabled,
               modelRoutingEnabled(current.coordinatorForProject.owner),
             )
           : null;
@@ -12458,8 +12455,7 @@ export class RunnerApiController {
    * writer holds: that batch is sent alone, and waits for its session there, as a batch always has. For each session
    * it locked that is assigned to the batch's runner: whether the batch's process holds its inbox lease, whether it is
    * a landing (assertEngineSessionById's question, which the events route asks first), and whether it coordinates a
-   * project with the coordinator on (the spend fuse's first question, announceIngest). The projects are read, not
-   * locked.
+   * project (the spend fuse's first question, announceIngest). The projects are read, not locked.
    */
   private async lockLinkCallSessions(
     tx: Prisma.TransactionClient,
@@ -12471,7 +12467,7 @@ export class RunnerApiController {
              (s."inbox_lease_owner" IS NOT DISTINCT FROM f.lease_owner) AS "leaseOwnerMatches",
              s."kind" AS "kind",
              EXISTS (
-               SELECT 1 FROM "project" p WHERE p."coordinator_session_id" = s."id" AND p."coordinator_enabled"
+               SELECT 1 FROM "project" p WHERE p."coordinator_session_id" = s."id"
              ) AS "coordinator"
         FROM "session" s
         JOIN unnest(

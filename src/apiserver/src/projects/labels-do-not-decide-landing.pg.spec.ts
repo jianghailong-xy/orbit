@@ -143,7 +143,7 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'labels do not decide landing',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
       startedAt: new Date(),
     },
   });

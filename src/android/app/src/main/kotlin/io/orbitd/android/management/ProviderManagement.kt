@@ -53,7 +53,7 @@ fun MachinesAndModelsSettings(api: ManagementApi, revision: Long, record: String
     when {
         record?.startsWith("own:") == true -> PoolScreen(api, revision, ownId = record.removePrefix("own:"), sharedId = null, back = back)
         record?.startsWith("shared:") == true -> PoolScreen(api, revision, ownId = null, sharedId = record.removePrefix("shared:"), back = back)
-        record?.startsWith("key:") == true -> DeepSeekKeyPage(api, revision, record.removePrefix("key:"))
+        record?.startsWith("key:") == true -> DeepSeekKeyPage(api, revision, record.removePrefix("key:"), back)
         record?.startsWith("cursor-key:") == true -> CursorKeyPage(api, revision, record.removePrefix("cursor-key:"))
         else -> MachinesAndModelsPage(api, revision, open)
     }
@@ -97,6 +97,9 @@ internal object KeyEngines {
     /** A key's page footer: where it changes, and that turning it off there stops it on every engine it runs on. */
     fun footer(engines: List<String>) = if (engines.isEmpty()) DeepSeekBalance.EDIT_ON_WEB
         else "${DeepSeekBalance.EDIT_ON_WEB} Turning it off there stops it on ${andList(engines)}."
+
+    /** A key's page footer where the page edits the key: turning it off stops it on every engine it runs on. */
+    fun turnOffNote(engines: List<String>) = if (engines.isEmpty()) null else "Turning it off stops it on ${andList(engines)}."
 
     private fun andList(names: List<String>) = if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " and " + names.last()
 

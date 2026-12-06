@@ -1,7 +1,6 @@
 package io.orbitd.android
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
@@ -96,6 +95,7 @@ import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.reader.LandingPullRequestEnv
 import io.orbitd.android.reader.LocalLandingPullRequest
 import io.orbitd.android.text.ReaderResources
+import io.orbitd.android.text.openInBrowser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -202,12 +202,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         val raw = webLink ?: return@LaunchedEffect
         val handle = signedIn?.handle ?: return@LaunchedEffect
         webLink = null
-        val route = OrbitLinks.parse(raw, handle.account.server, Origin.EXTERNAL)
+        val server = handle.account.server
+        val route = OrbitLinks.parse(raw, server, Origin.EXTERNAL) ?: OrbitLinks.page(raw, server, Origin.EXTERNAL)
         if (route == null) {
-            // Another server's page, or one this app has no page for: the browser — named outright, since the link itself
-            // would come straight back here.
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw)).addCategory(Intent.CATEGORY_BROWSABLE)
-                .apply { selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) }) }
+            // Another server's page, or one this app has no page for.
+            runCatching { openInBrowser(context, raw) }
         } else {
             if (navigation.current != route) LastPageMarks.arrived(route, raw)
             navigation = navigation.receive(route)
@@ -287,7 +286,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         fun open(next: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             if (navigation.current != next) LastPageMarks.opened(next)
-            navigation = navigation.push(next)
+            // A link to the app itself (`https://<server>/`) goes home: there is no page of its own to push.
+            navigation = if (next.destination == Destination.WORKSPACES) navigation.receive(next) else navigation.push(next)
         }
         fun replaceTop(next: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()

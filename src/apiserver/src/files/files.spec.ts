@@ -137,7 +137,7 @@ test('a presigned URL carries AWS\'s own signature for its IAM ListUsers example
   );
 });
 
-test('a direct PUT signs the host of the direct endpoint, the length, the checksum and the algorithm header that makes Ceph check it', () => {
+test('a direct PUT signs the host of the direct endpoint, the length, the checksum, the algorithm header that makes Ceph check it and the ACL that lets the bucket owner read it', () => {
   const signer = new S3DirectSigner(
     { endpoint: 'http://10.66.0.2:7480', accessKeyId: AWS_EXAMPLE.accessKeyId, secretAccessKey: AWS_EXAMPLE.secretAccessKey },
     'orbit-files', 'default', () => new Date('2026-12-04T01:02:03.456Z'),
@@ -146,14 +146,16 @@ test('a direct PUT signs the host of the direct endpoint, the length, the checks
   const put = signer.presignPut('incoming/abc', body.length, sha256(body), 300);
   const url = new URL(put.url);
   assert.equal(`${url.protocol}//${url.host}${url.pathname}`, 'http://10.66.0.2:7480/orbit-files/incoming/abc');
-  assert.equal(url.searchParams.get('X-Amz-SignedHeaders'), 'content-length;host;x-amz-checksum-sha256;x-amz-sdk-checksum-algorithm');
+  assert.equal(url.searchParams.get('X-Amz-SignedHeaders'), 'content-length;host;x-amz-acl;x-amz-checksum-sha256;x-amz-sdk-checksum-algorithm');
   assert.equal(url.searchParams.get('X-Amz-Expires'), '300');
   assert.equal(url.searchParams.get('X-Amz-Date'), '20261204T010203Z');
   assert.deepEqual(put.headers, {
     'x-amz-checksum-sha256': createHash('sha256').update(body).digest('base64'),
     'x-amz-sdk-checksum-algorithm': 'SHA256',
+    // The signing user is not the bucket's owner: without this the owner is refused HEAD and GET on what it wrote (design §4.1).
+    'x-amz-acl': 'bucket-owner-full-control',
   });
-  // The same signature as signing those four headers by hand, UNSIGNED-PAYLOAD as the payload line.
+  // The same signature as signing those five headers by hand, UNSIGNED-PAYLOAD as the payload line.
   assert.equal(url.search.slice(1), sigV4PresignedQuery({
     method: 'PUT',
     path: '/orbit-files/incoming/abc',
@@ -164,7 +166,7 @@ test('a direct PUT signs the host of the direct endpoint, the length, the checks
   const create = signer.presignPut('files/ab/abcd', body.length, sha256(body), 300, grant);
   assert.equal(
     new URL(create.url).searchParams.get('X-Amz-SignedHeaders'),
-    'content-length;host;if-none-match;x-amz-checksum-sha256;x-amz-meta-orbit-grant;x-amz-sdk-checksum-algorithm',
+    'content-length;host;if-none-match;x-amz-acl;x-amz-checksum-sha256;x-amz-meta-orbit-grant;x-amz-sdk-checksum-algorithm',
   );
   assert.deepEqual(create.headers, { ...put.headers, 'if-none-match': '*', 'x-amz-meta-orbit-grant': grant });
   assert.equal(new URL(create.url).search.slice(1), sigV4PresignedQuery({

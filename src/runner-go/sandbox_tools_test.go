@@ -415,13 +415,13 @@ func TestSandboxListShowsThePurpose(t *testing.T) {
 	}
 }
 
-// §16.5: a create or a wake queued at the call answers QUEUED with its position, when it stops waiting and the
-// message, as the server sent them; the schema names QUEUED and the queue's fields; both descriptions and the guide's
-// topic say what the queue asks of an agent.
+// §16.5: a create or a wake queued at the call answers QUEUED with its position, since when it waits and the message,
+// as the server sent them; the schema names QUEUED and the queue's fields, and since S35 no time it stops waiting;
+// both descriptions and the guide's topic say what the queue asks of an agent.
 func TestSandboxToolsCarryTheQueue(t *testing.T) {
 	const message = "Orbit Cloud has no room for this sandbox right now, so it is queued: position 2. It starts when room frees, and this session is told. " +
-		"If there is still no room at 2026-12-05T14:32:00Z, it ends with SANDBOX_NO_CAPACITY. Nothing is stopped to make room."
-	receipt := map[string]interface{}{"id": "sb1", "state": "QUEUED", "queuePosition": 2, "queuedAt": "2026-12-05T14:02:00.000Z", "queueEndsAt": "2026-12-05T14:32:00.000Z", "message": message}
+		"It waits until then unless it is stopped. Nothing is stopped to make room."
+	receipt := map[string]interface{}{"id": "sb1", "state": "QUEUED", "queuePosition": 2, "queuedAt": "2026-12-05T14:02:00.000Z", "message": message}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_ = json.NewEncoder(w).Encode([]interface{}{receipt})
@@ -441,15 +441,15 @@ func TestSandboxToolsCarryTheQueue(t *testing.T) {
 		if result["isError"] == true {
 			t.Errorf("%s: a queued sandbox is not an error: %s", name, text)
 		}
-		for _, part := range []string{`"state": "QUEUED"`, `"queuePosition": 2`, `"queuedAt": "2026-12-05T14:02:00.000Z"`, `"queueEndsAt": "2026-12-05T14:32:00.000Z"`, message} {
+		for _, part := range []string{`"state": "QUEUED"`, `"queuePosition": 2`, `"queuedAt": "2026-12-05T14:02:00.000Z"`, message} {
 			if !strings.Contains(text, part) {
 				t.Errorf("%s does not show %s: %s", name, part, text)
 			}
 		}
 	}
 
-	const advice = "When Orbit Cloud is full, a create or a wake is queued for up to 30 minutes and you are told when it starts. " +
-		"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
+	const advice = "When Orbit Cloud is full, a create or a wake is queued until room frees, and you are told when it starts. " +
+		"Do not create a duplicate while you wait; stop a queued sandbox if you no longer need it."
 	for _, tool := range toolDescriptors(true, true) {
 		name := tool["name"].(string)
 		if !sandboxToolNames[name] {
@@ -469,14 +469,23 @@ func TestSandboxToolsCarryTheQueue(t *testing.T) {
 		if state := out["state"].(map[string]interface{})["description"].(string); !strings.Contains(state, "QUEUED") {
 			t.Errorf("%s's schema does not name QUEUED among the states: %s", name, state)
 		}
-		for _, field := range []string{"queuePosition", "queuedAt", "queueEndsAt"} {
+		for _, field := range []string{"queuePosition", "queuedAt"} {
 			if _, ok := out[field]; !ok {
 				t.Errorf("%s's schema has no %s", name, field)
 			}
+		}
+		if _, ok := out["queueEndsAt"]; ok {
+			t.Errorf("%s's schema still names queueEndsAt: nothing fills it since S35", name)
+		}
+		if strings.Contains(tool["description"].(string), "30 minutes") {
+			t.Errorf("%s still names the queue's removed limit", name)
 		}
 	}
 	topic := guideTopicByID("sandbox")
 	if topic == nil || !strings.Contains(strings.Join(topic.Rules, "\n"), advice) {
 		t.Errorf("the sandbox topic does not say the queue's advice")
+	}
+	if rules := strings.Join(topic.Rules, "\n"); strings.Contains(rules, "stops waiting") || strings.Contains(rules, "30 minutes") {
+		t.Errorf("the sandbox topic still names a time the queue stops waiting: %s", rules)
 	}
 }
