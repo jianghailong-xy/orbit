@@ -179,16 +179,20 @@ struct ScheduledRunCardView: View {
         for (index, key) in keys.shown.enumerated() {
             if index > 0 { text = text + Text("  ") }
             var chip = AttributedString(key.key)
+            if open {
+                // One unbreakable segment, as the web keeps key and date in one chip: no space
+                // anywhere in it, or a full line breaks the pair — or the date itself — apart.
+                let when = "\u{00A0}" + (key.firstReported.map { ScheduledRunCardCopy.day($0) }
+                                         ?? ScheduledRunCardCopy.baseline)
+                    .replacingOccurrences(of: " ", with: "\u{00A0}")
+                chip += AttributedString(when)
+                if let range = chip.range(of: when) {
+                    chip[range].swiftUI.foregroundColor = .tertiary
+                }
+            }
             chip.swiftUI.font = .orbitMeta.monospaced()
             chip.swiftUI.backgroundColor = Color.primary.opacity(0.08)
             text = text + Text(chip)
-            if open {
-                // A non-breaking space: the date wraps with its key, as the web keeps them in one chip.
-                text = text + Text("\u{00A0}" + (key.firstReported.map { ScheduledRunCardCopy.day($0) }
-                                                 ?? ScheduledRunCardCopy.baseline))
-                    .font(.orbitMeta)
-                    .foregroundStyle(.tertiary)
-            }
         }
         if keys.hidden > 0 {
             text = text + Text("  ")
