@@ -335,8 +335,8 @@ public enum AccountSandboxes {
 
     public static func timeLine(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current) -> String? {
         if row.state == "QUEUED" {
-            let until = row.queueEndsAt.flatMap { clock($0, timeZone: timeZone) }.map { "until \($0)" }
-            return ["Waiting for room", row.queuePosition.map { "position \($0)" }, until]
+            let since = row.queuedAt.flatMap { clock($0, timeZone: timeZone) }.map { "since \($0)" }
+            return ["Waiting for room", row.queuePosition.map { "position \($0)" }, since]
                 .compactMap { $0 }.joined(separator: " · ")
         }
         if row.state == "RUNNING", let at = row.stopsAt.flatMap(RelativeTime.parse) {
@@ -358,8 +358,7 @@ public enum AccountSandboxes {
 
     public static func queuedLine(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {
         let since = row.queuedAt.flatMap { clock($0, timeZone: timeZone) }.map { " since \($0)" } ?? ""
-        let until = row.queueEndsAt.flatMap { clock($0, timeZone: timeZone) }.map { " · until \($0)" } ?? ""
-        return "Queued: waiting for room\(since)\(until)"
+        return "Queued: waiting for room\(since)"
     }
 
     public static func queuedPlaceLine(_ row: AccountSandbox) -> String {
@@ -405,6 +404,10 @@ public enum AccountSandboxes {
         let minutes = total / 60
         let seconds = total % 60
         if minutes == 0 { return "\(seconds) s" }
+        if minutes >= 60 {
+            let rest = minutes % 60
+            return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
+        }
         return seconds == 0 ? "\(minutes) min" : "\(minutes) min \(seconds) s"
     }
 

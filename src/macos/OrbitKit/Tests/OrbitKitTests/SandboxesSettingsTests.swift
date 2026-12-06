@@ -147,6 +147,8 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q1", kind: "QUEUED", at: "2026-12-04T00:00:00Z")), "Queued for room")
         XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q2", kind: "QUEUE_ENDED", at: "2026-12-04T00:00:00Z", queueOutcome: "STARTED", waitedMs: 725_000)),
                        "Started after 12 min 5 s in the queue")
+        XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q2h", kind: "QUEUE_ENDED", at: "2026-12-04T00:00:00Z", queueOutcome: "STARTED", waitedMs: 7_800_000)),
+                       "Started after 2 h 10 min in the queue")
         XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q3", kind: "QUEUE_ENDED", at: "2026-12-04T00:00:00Z", queueOutcome: "CANCELLED")),
                        "Left the queue: stopped")
     }
