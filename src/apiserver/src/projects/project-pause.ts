@@ -57,7 +57,8 @@ export function resumeWrite(row: ProjectPauseRow): ProjectPauseWrite | null {
 /**
  * The reason a paused row carries, as its readers name it. A value this build does not know reads as
  * the owner's: the pause only Resume project lifts. That includes `LEGACY_AUTOMATIC_OFF`, which an
- * older replica may still write during the rollout of 2210 until 2211 rewrites it to `OWNER`.
+ * older replica could write during the rollout of 2210, until 2225 rewrote it to `OWNER` and took it
+ * out of the CHECK.
  */
 export function projectPauseReasonOf(stored: string | null): ProjectPauseReason {
   return stored === 'COORDINATOR_ENDED' ? stored : 'OWNER';

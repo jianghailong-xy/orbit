@@ -788,7 +788,6 @@ test('the owner channel refuses a personal access token door by door and field b
     const row = await projectRow(projectId);
     const coordinators = await db.projectMember.findMany({ where: { projectId, role: 'COORDINATOR' }, select: { agentId: true } });
     return {
-      coordinatorEnabled: row.coordinatorEnabled,
       maxConcurrentTasks: row.maxConcurrentTasks,
       sessionBudgetPerDay: row.sessionBudgetPerDay,
       configRevision: row.configRevision,
@@ -832,9 +831,8 @@ test('the owner channel refuses a personal access token door by door and field b
       'a login writing the authorization set and the coordinator',
     );
     // The retired Automatic switch is not one of them any more: a login's on is accepted and writes
-    // nothing, so the column is as it was and the one bump is the limits'.
+    // nothing, so the one bump is the limits'.
     const written = {
-      coordinatorEnabled: original.coordinatorEnabled,
       maxConcurrentTasks: 7,
       sessionBudgetPerDay: 5,
       configRevision: original.configRevision + 1n,
@@ -877,12 +875,9 @@ test('the owner channel refuses a personal access token door by door and field b
       await api('POST', '/projects', login, { title: `governed by a login ${RUN}`, coordinatorEnabled: true, maxConcurrentTasks: 7, sessionBudgetPerDay: 5 }),
       'a login setting them',
     );
-    // The limits are written; the retired Automatic switch's on is accepted and writes nothing, so
-    // the column is whatever a project naming none of them gets.
+    // The limits are written; the retired Automatic switch's on is accepted and writes nothing.
     const set = await authorizationOf(toUuid(governed.json.id));
-    const unnamed = await authorizationOf(toUuid(byLogin.json.id));
-    assert.deepEqual([set.coordinatorEnabled, set.maxConcurrentTasks, set.sessionBudgetPerDay],
-      [unnamed.coordinatorEnabled, 7, 5]);
+    assert.deepEqual([set.maxConcurrentTasks, set.sessionBudgetPerDay], [7, 5]);
     assert.equal(governed.json.coordinatorEnabled, true, 'and the project reads Automatic');
     for (const off of [{ coordinatorEnabled: false }, { automatic: false }]) {
       const title = `off by a login ${Object.keys(off)[0]} ${RUN}`;

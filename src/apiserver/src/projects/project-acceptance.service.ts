@@ -629,8 +629,6 @@ export class ProjectAcceptanceService {
    *   3. The concurrency limit — `max_concurrent_tasks`, written only where it changes, with the
    *      one `configRevision` bump every write of `ProjectsService.AUTHORIZATION_FIELDS` owes — and
    *      `started_at`, in the same statement, as a compare-and-set on its still being null.
-   *      `coordinator_enabled` is turned on, with that same bump, on a row that still holds off:
-   *      one an older replica wrote while a release was rolling out, which no start asks for.
    *   4. The confirmation (rank 60), naming the version confirmed and carrying what the start left
    *      the project with and which of that is not what it was asked for (`started_with`), at the
    *      same instant as `started_at`. What it was asked for is the coordinator's request when the
@@ -654,11 +652,9 @@ export class ProjectAcceptanceService {
     return withTransactionRetry(this.prisma, async (tx) => {
       const [project] = await tx.$queryRaw<Array<{
         startedAt: Date | null;
-        coordinatorEnabled: boolean;
         maxConcurrentTasks: number;
       }>>(Prisma.sql`
-        SELECT "started_at" AS "startedAt", "coordinator_enabled" AS "coordinatorEnabled",
-               "max_concurrent_tasks" AS "maxConcurrentTasks"
+        SELECT "started_at" AS "startedAt", "max_concurrent_tasks" AS "maxConcurrentTasks"
           FROM "project"
          WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
            FOR NO KEY UPDATE`);
@@ -708,7 +704,6 @@ export class ProjectAcceptanceService {
 
       const at = new Date();
       const authorization = {
-        ...(project.coordinatorEnabled ? {} : { coordinatorEnabled: true }),
         ...(asked.maxConcurrentTasks !== project.maxConcurrentTasks
           ? { maxConcurrentTasks: asked.maxConcurrentTasks }
           : {}),

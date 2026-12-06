@@ -21,7 +21,8 @@ import { conversationIsOver } from './project-open-item';
  * 2210 and populated the way production can be: Manual projects running, unstarted, paused by their
  * owner, paused by the older switch (`LEGACY_AUTOMATIC_OFF`), with a live coordinator, an ended one, a
  * coordinator that is only down, none at all; and Automatic
- * projects beside them. Then `prisma migrate deploy` runs the rest of the way, and the case reads:
+ * projects beside them. Then `prisma migrate deploy` runs from 2210 up to, not including, 2225 (which drops
+ * the column this file reads), and the case reads:
  *
  *   * every formerly Manual project is `coordinator_enabled = true` with `config_revision` one higher,
  *     and an Automatic one is not written at all;
@@ -43,6 +44,8 @@ const skip = !PG_URL;
 const API = path.resolve(__dirname, '../..');
 const MIGRATIONS = path.join(API, 'prisma', 'migrations');
 const UNIT = '2210_all_projects_automatic';
+/** The migration that drops the column this file reads: the replay stops short of it. */
+const DROP = '2225_drop_project_coordinator_enabled';
 const PRISMA = require.resolve('prisma/build/index.js');
 
 /** How a fixture's coordinator conversation stands, as the session columns record it. */
@@ -156,6 +159,7 @@ test('2210 over a populated database: every project Automatic, nothing paused on
       .map((entry) => entry.name)
       .sort();
     assert.ok(history.includes(UNIT), `${UNIT} is not in prisma/migrations`);
+    assert.ok(history.includes(DROP), `${DROP} is not in prisma/migrations`);
     /** `prisma migrate deploy` over the listed migrations, which are copied into the tree first. Its stdout. */
     const deploy = (dirs: string[]): string => {
       for (const dir of dirs) {
@@ -281,7 +285,7 @@ test('2210 over a populated database: every project Automatic, nothing paused on
     assert.equal(contractsBefore.size, FIXTURES.length, 'CONTROL: a contract row is missing');
 
     // ── deploy 2210 through the real Prisma ────────────────────────────────────────────────────────
-    const applied = deploy(history.filter((dir) => dir >= UNIT));
+    const applied = deploy(history.filter((dir) => dir >= UNIT && dir < DROP));
     assert.match(applied, new RegExp(UNIT), `prisma migrate deploy did not apply ${UNIT}`);
 
     const projectsAfter = await readProjects();
@@ -356,7 +360,7 @@ test('2210 over a populated database: every project Automatic, nothing paused on
     assert.equal((await sql.query<{ on: boolean }>(`SELECT "coordinator_enabled" AS "on" FROM "project" WHERE "id" = $1`,
       [created])).rows[0].on, true, 'a project an old replica creates without naming the column lands Manual');
     await sql.query(`DELETE FROM "project" WHERE "id" = $1`, [created]);
-    // The CHECK still admits the legacy reason: an old replica may write it until 2211.
+    // The CHECK still admits the legacy reason after 2210: an old replica could write it until 2225.
     const legacyLate = seeded.find((one) => one.label === 'manual running, live coordinator')!;
     await sql.query(`UPDATE "project" SET "paused_at" = now(), "paused_reason" = 'LEGACY_AUTOMATIC_OFF' WHERE "id" = $1`,
       [legacyLate.id]);

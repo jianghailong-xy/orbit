@@ -30,6 +30,7 @@ import {
 import { pausedProjectOf, projectPausedRefusal } from '../tasks/project-pause-dispatch';
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
 import { TasksService } from '../tasks/tasks.service';
+import { dropAutomaticSwitchColumnAgain, putBackAutomaticSwitchColumn } from './automatic-switch-column-test-helper';
 import { CompletionEvidenceProducer } from './completion-evidence.producer';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
@@ -1102,7 +1103,8 @@ test('evidence the coordinator would not have been handed stays the owner\'s car
 // Migration 2210 (docs/all-projects-automatic-design.md §3.2, D2): a formerly Manual project whose coordinator
 // conversation is over gets the sweep's own ledger row, paused or not, so becoming Automatic pauses nothing. Here
 // the project was paused by the older switch, so it is the owner who resumes it. Last in this file on purpose:
-// the shipped file runs over every project in this database, and the cases above are done with theirs.
+// the shipped file runs over every project in this database, and the cases above are done with theirs. The
+// switch's column is put back for it, and the shipped 2225 drops it again before the rest is read.
 test('2210: a paused formerly Manual project with an ended coordinator gets its row, and after the owner\'s Resume is not paused again',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
@@ -1111,10 +1113,11 @@ test('2210: a paused formerly Manual project with an ended coordinator gets its 
     try {
       const w = await world(stack, 'manual-2210');
       const legacyPausedAt = new Date(Date.now() - 1_800_000);
-      await stack.db.project.update({
-        where: { id: w.projectId },
-        data: { coordinatorEnabled: false, pausedAt: legacyPausedAt, pausedReason: 'LEGACY_AUTOMATIC_OFF' },
-      });
+      await putBackAutomaticSwitchColumn(sql);
+      await sql.query(
+        `UPDATE "project" SET "coordinator_enabled" = false, "paused_at" = $2, "paused_reason" = 'LEGACY_AUTOMATIC_OFF'
+          WHERE "id" = $1::uuid`,
+        [w.projectId, legacyPausedAt]);
       await endCoordinator(stack, w, 'END');
       await submit(stack, w);
       const revisionBefore = (await stack.db.project.findUniqueOrThrow({
@@ -1123,13 +1126,16 @@ test('2210: a paused formerly Manual project with an ended coordinator gets its 
 
       await sql.query(readFileSync(
         path.resolve(__dirname, '../../prisma/migrations/2210_all_projects_automatic/migration.sql'), 'utf8'));
+      const { rows: [switched] } = await sql.query<{ on: boolean }>(
+        `SELECT "coordinator_enabled" AS "on" FROM "project" WHERE "id" = $1::uuid`, [w.projectId]);
+      assert.equal(switched.on, true, '2210 did not turn the project on');
+      await dropAutomaticSwitchColumnAgain(sql);
 
       const migrated = await stack.db.project.findUniqueOrThrow({
         where: { id: w.projectId },
-        select: { coordinatorEnabled: true, configRevision: true, pausedAt: true, pausedReason: true },
+        select: { configRevision: true, pausedAt: true, pausedReason: true },
       });
       assert.deepEqual(migrated, {
-        coordinatorEnabled: true,
         configRevision: revisionBefore + 1n,
         pausedAt: legacyPausedAt,
         pausedReason: 'OWNER',

@@ -267,7 +267,7 @@ test('every reader names the reason a paused project carries', () => {
   assert.equal(projectPauseReasonOf('A_REASON_A_NEWER_BUILD_WROTE'), 'OWNER',
     'an unknown reason reads as the pause only Resume project lifts');
   assert.equal(projectPauseReasonOf('LEGACY_AUTOMATIC_OFF'), 'OWNER',
-    'the removed switch\'s pause, as an older replica may still write it until 2211, reads as the owner\'s');
+    'the removed switch\'s pause, as an older replica could write it until 2225, reads as the owner\'s');
   assert.equal(projectPauseReasonOf(null), 'OWNER');
   assert.equal(projectPauseState(PROJECT, row({ pausedReason: 'COORDINATOR_ENDED' })).pausedReason, null,
     'a project that is not paused carries no reason');

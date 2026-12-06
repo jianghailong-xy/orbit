@@ -4416,35 +4416,6 @@ model Project {
   coordinatorWorkspaceId String?    @map("coordinator_workspace_id") @db.Uuid
   coordinatorWorkspace   Workspace? @relation("ProjectCoordinatorWorkspace", fields: [coordinatorWorkspaceId], references: [id], onDelete: SetNull)
 
-  /// Whether this project's coordinator may act at all. The off switch. It was kept separate from
-  /// `automationPolicy` — "stop for now" and "how far may it go when it runs" were two decisions a
-  /// user changed independently, and one column would have let a pause overwrite the level they
-  /// chose. `automationPolicy` is gone (0292); the switch stays, because whether there is a
-  /// coordinator at all is a different question from which acts one may perform.
-  ///
-  /// FALSE at the database, which is what makes the migration safe: every project that existed
-  /// before this column stays exactly as silent as it was. A project created AFTER it lands on the
-  /// same false, and is turned on by the one act that says what would settle it — the owner
-  /// confirming its acceptance standard set (`ProjectAcceptanceService.confirmStandardSet`). So
-  /// the two populations differ by a decision rather than by when they happened to be created, and
-  /// the decision is a person's: a project nobody has answered "what is done" for coordinates
-  /// nothing.
-  ///
-  /// IT IS ALSO THE AUTHORIZATION TO MERGE INTO MAIN BY ITSELF (owner decision 2026-09-23,
-  /// integration contract §3.3 M7/M-T11). On a project that integrates on a branch of its own
-  /// (`PROJECT_BRANCH`), this switch being on at the moment a promotion's check comes back clean is
-  /// what lets the platform merge that branch into the upstream without putting a card in front of
-  /// the owner — it leaves a receipt instead (`project_promotion.confirmed_automatically`). So the
-  /// one switch now answers two questions: "may the platform hand this project's exceptions to its
-  /// coordinator on its own" and "may the platform land this project's branch on main on its own".
-  /// A project turned on for the first reason gets the second with it; the owner chose that over a
-  /// second switch, and the Automatic control says so where it is flipped. A `MAIN`-line project is
-  /// unaffected: its merges into main always ask, whatever this says.
-  ///
-  /// EVERY PROJECT IS AUTOMATIC (owner, 2026-12-04; docs/all-projects-automatic-design.md §3.2): 2210
-  /// set this true on every row and made true the default. It awaits its drop in 2211 and no new code
-  /// may read it.
-  coordinatorEnabled  Boolean                 @default(true) @map("coordinator_enabled")
   /// How many of this project's tasks may be in flight at once — the user's own number, and an
   /// ADMISSION limit rather than a statement about the present: lowering it is always allowed,
   /// never cancels anything already running, and applies to the next start. (Killing sessions to
@@ -4490,7 +4461,7 @@ model Project {
   /// transaction that also confirms the criteria and writes the settings the owner chose, as a
   /// compare-and-set on this column still being null. So a second press is refused rather than
   /// counted, and "started" is a fact about the project rather than something read off
-  /// `coordinatorEnabled`, which is the Automatic switch and says how the project runs, not whether.
+  /// `coordinatorEnabled`, the Automatic switch (dropped in 2225), which said how the project ran, not whether.
   /// Projects started before the column existed carry the earliest of their first confirmation,
   /// their first task-work session, or — switched on with neither — their creation.
   startedAt DateTime? @map("started_at") @db.Timestamptz(3)
@@ -4502,7 +4473,7 @@ model Project {
   pausedAt DateTime? @map("paused_at") @db.Timestamptz(3)
   /// Who paused it, set and cleared with `pausedAt`: 'OWNER' (Pause project) or 'COORDINATOR_ENDED'
   /// (the orphan sweep, migration 2195). The older Automatic switch's 'LEGACY_AUTOMATIC_OFF' became
-  /// 'OWNER' in 2210; the CHECK still admits it until 2211, for old replicas during the rollout.
+  /// 'OWNER' in 2210, and 2225 took it out of the CHECK.
   /// The CHECK holds the set, and holds a pause to a started project.
   pausedReason String? @map("paused_reason")
 

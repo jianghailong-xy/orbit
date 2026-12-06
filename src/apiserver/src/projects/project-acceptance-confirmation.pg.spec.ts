@@ -38,9 +38,8 @@
  *
  * WHAT ELSE THE CONFIRMATION DOES
  * -------------------------------
- * It starts the project. `ProjectsService.create` no longer writes `coordinator_enabled`, so a new
- * project lands on the column's default — true since 2210, every project being Automatic — and
- * nothing runs until a person has said what would settle it and the project is started, which
+ * It starts the project. Every project is Automatic, and since 2225 there is no switch column to
+ * write, so nothing runs until a person has said what would settle it and the project is started, which
  * makes this door the one authorization to work on a project, and its HUMAN_ONLY refusal the thing
  * that stops an agent from authorising its own. (Since 0331 that start
  * is the one `POST /projects/:id/start` makes, with the default settings — `started_at` written and
@@ -226,16 +225,16 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     return rows;
   }
 
-  /** The two columns that say whether a project is started, off the ROW rather than off a
-   * projection that could agree with itself — as the rest of this file reads everything. */
-  async function authorization(id: string): Promise<{ enabled: boolean; revision: string }> {
-    const { rows } = await sql.query<{ coordinator_enabled: boolean; config_revision: string }>(
-      `SELECT "coordinator_enabled", "config_revision"::text AS "config_revision"
+  /** The authorization set's revision, off the ROW rather than off a projection that could agree
+   * with itself — as the rest of this file reads everything. */
+  async function authorization(id: string): Promise<{ revision: string }> {
+    const { rows } = await sql.query<{ config_revision: string }>(
+      `SELECT "config_revision"::text AS "config_revision"
          FROM "project" WHERE "id" = $1::uuid`,
       [id],
     );
     assert.equal(rows.length, 1, 'the project this assertion is about is not there');
-    return { enabled: rows[0].coordinator_enabled, revision: rows[0].config_revision };
+    return { revision: rows[0].config_revision };
   }
 
   /** When the project was started, off the row; null while nobody has started it. */
@@ -436,11 +435,10 @@ test('the owner confirms one version of a project’s acceptance standard set, a
       acceptanceCriteriaItems: [{ text: FIRST, verificationMethod: METHOD }],
     } as never) as { id: string };
 
-    // `create` writes the column no more, so it lands on the database's default: Automatic, since
-    // 2210. What keeps a project nobody has answered "what would settle this" for from dispatching
-    // anything is that it is not started.
-    assert.deepEqual(await authorization(created.id), { enabled: true, revision: '0' },
-      'a new project is not Automatic, or its creation moved the authorization set');
+    // Every project is Automatic. What keeps a project nobody has answered "what would settle
+    // this" for from dispatching anything is that it is not started.
+    assert.deepEqual(await authorization(created.id), { revision: '0' },
+      'a new project\'s creation moved the authorization set');
     assert.equal(await startedAt(created.id), null,
       'a new project must not dispatch agents before a person has said what done means');
 
@@ -457,7 +455,7 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     assert.equal(status, 403);
     assert.equal(body.code, 'PROJECT_CRITERIA_CONFIRMATION_OWNER_CHANNEL_ONLY');
     assert.equal(body.tier, 'HUMAN_ONLY');
-    assert.deepEqual(await authorization(created.id), { enabled: true, revision: '0' });
+    assert.deepEqual(await authorization(created.id), { revision: '0' });
     assert.equal(await startedAt(created.id), null, 'a refused confirmation started the project anyway');
 
     // The owner's confirmation, through the same method: it records the version AND starts the
@@ -467,7 +465,7 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     );
     assert.equal(after.state, 'CONFIRMED');
     assert.ok(await startedAt(created.id), 'confirming the standard set is what authorises work on the project');
-    assert.deepEqual(await authorization(created.id), { enabled: true, revision: '0' },
+    assert.deepEqual(await authorization(created.id), { revision: '0' },
       'confirming an Automatic project\'s standard set moved the authorization set');
 
     // And it is idempotent. Re-issuing the confirmation appends a second row naming the same
@@ -479,7 +477,7 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     await acceptance.confirmStandardSet(
       ownerId, created.id, { criteriaDigest: standing.currentVersion.digest },
     );
-    assert.deepEqual(await authorization(created.id), { enabled: true, revision: '0' },
+    assert.deepEqual(await authorization(created.id), { revision: '0' },
       'a second confirmation of the same version moved the authorization set');
   });
 
@@ -593,8 +591,6 @@ test('the owner confirms one version of a project’s acceptance standard set, a
         id,
         ownerId,
         title: `${label} 的项目`,
-        // Off, as a project created before 2210 is, so the start is what turns it on.
-        coordinatorEnabled: false,
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: sessionId,
       },
@@ -625,8 +621,8 @@ test('the owner confirms one version of a project’s acceptance standard set, a
         },
       });
     }
-    assert.deepEqual(await authorization(id), { enabled: false, revision: '0' },
-      'the fixture project is not started yet');
+    assert.deepEqual(await authorization(id), { revision: '0' },
+      'the fixture project\'s authorization set moved before its start');
     return { id, sessionId, heldId, runnerId };
   }
 
@@ -682,14 +678,15 @@ test('the owner confirms one version of a project’s acceptance standard set, a
     // still queue onto. The project starts; the conversation is not revived to be told.
     const closed = await coordinated('closed', new Date());
     await start(closed.id);
-    assert.deepEqual(await authorization(closed.id), { enabled: true, revision: '1' });
+    assert.deepEqual(await authorization(closed.id), { revision: '0' },
+      'a start with the project\'s own limit wrote the authorization set');
     assert.equal((await turns(closed.sessionId)).length, 1,
       'a conversation that was closed was written to, which revives it');
 
     // Then the one that is waiting: told exactly once, with the task it holds by name.
     const waiting = await coordinated('waiting', null);
     await start(waiting.id);
-    assert.deepEqual(await authorization(waiting.id), { enabled: true, revision: '1' });
+    assert.deepEqual(await authorization(waiting.id), { revision: '0' });
     const { rows: [confirmation] } = await sql.query<{ id: string; confirmed_at: Date }>(
       `SELECT "id", "confirmed_at" FROM "project_standard_set_confirmation"
         WHERE "project_id" = $1::uuid`,
