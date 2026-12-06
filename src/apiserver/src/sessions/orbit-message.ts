@@ -44,6 +44,7 @@ export function orbitMessageOf(
     || cards.runNotice !== undefined
     || cards.evidenceReview !== undefined
     || cards.evidenceSendBack !== undefined
+    || cards.taskFailure !== undefined
     || cards.sessionOpening !== undefined
     || cards.scheduledRun !== undefined
   );

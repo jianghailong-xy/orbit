@@ -184,6 +184,7 @@ import type {
   RunNoticeCard,
   RunQuestionCard,
   SessionOpeningCard,
+  TaskFailureCard,
 } from '@orbit/shared';
 import { ReviewRequestedCard, SentBackByReviewerCard, YouConfirmedCard } from './ConfirmationReviewTurnCards';
 import {
@@ -192,6 +193,7 @@ import {
   RunNoticeTurnCard,
   RunQuestionTurnCard,
   SessionOpeningLine,
+  TaskFailureTurnCard,
 } from './OrbitTurnCards';
 import {
   parseEvidenceReview,
@@ -199,6 +201,7 @@ import {
   parseRunNotice as parseRunNoticeCard,
   parseRunQuestion,
   parseSessionOpening,
+  parseTaskFailure,
 } from '../lib/orbitTurnCards';
 import type { ExternalMessageFrom, SessionMessageCard as SessionMessage, SessionReplyCard as SessionReply } from '@orbit/shared';
 import { SessionMessageCard } from './SessionMessageCard';
@@ -782,6 +785,7 @@ type TextNode = {
   evidenceSendBack?: EvidenceSendBackCard;
   runQuestion?: RunQuestionCard;
   runNotice?: RunNoticeCard;
+  taskFailure?: TaskFailureCard;
   sessionOpening?: SessionOpeningCard;
   /** Orbit wrote this turn (apiserver orbit-message.ts `orbitMessageOf`, stored on the echo; the queue's
    *  `authoredByOrbit`): when nothing above draws it as a card or a line of its own, it is still nobody's
@@ -1150,6 +1154,7 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !node.evidenceSendBack
   && !node.runQuestion
   && !node.runNotice
+  && !node.taskFailure
   && !node.sessionOpening
   && !parseWatchWake(node.text)
   && !resolutionTurnLabel(node.text)
@@ -1576,6 +1581,7 @@ function buildTranscript(
         const evidenceSendBack = parseEvidenceSendBack(p) ?? undefined;
         const runQuestion = parseRunQuestion(p) ?? undefined;
         const runNotice = parseRunNoticeCard(p) ?? undefined;
+        const taskFailure = parseTaskFailure(p) ?? undefined;
         const sessionOpening = parseSessionOpening(p) ?? undefined;
         const priorSteer = ev.turnId ? userByTurn.get(ev.turnId) : undefined;
         if (priorSteer?.steer && p.steer !== true) {
@@ -1627,6 +1633,7 @@ function buildTranscript(
             evidenceSendBack,
             runQuestion,
             runNotice,
+            taskFailure,
             sessionOpening,
             authoredByOrbit: p.authoredByOrbit === true || undefined,
             ts: ev.ts,
@@ -2414,7 +2421,7 @@ function orbitTurnOf(
   if (node.kind !== 'user' || !node.turnHead || node.steer) return null;
   if (node.delivery === 'failed' || node.delivery === 'unconfirmed') return null;
   if (node.itemCard || node.ownerAnswer || node.taskStart || node.scheduledRun || node.startedCard) return null;
-  if (node.reviewRequest || node.reviewReturn) return null;
+  if (node.reviewRequest || node.reviewReturn || node.taskFailure) return null;
   const ts = node.ts;
   // Another session's message: a task's run reporting to its coordinator, folded under that task.
   // The agent's answer under it says what it did; anything the owner must decide comes as a card.
@@ -2949,7 +2956,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       // run's question and its notify, and the opening of a session Orbit opened. Each is drawn as
       // what happened; the block the agent read — the turn's words, or its note when the turn has
       // none — folds at the card's foot.
-      if (node.evidenceReview || node.evidenceSendBack || node.runQuestion || node.runNotice) {
+      if (node.evidenceReview || node.evidenceSendBack || node.runQuestion || node.runNotice || node.taskFailure) {
         const hasWords = node.text.trim() !== '';
         const told = hasWords ? node.text : node.note ?? '';
         const props = {
@@ -2962,6 +2969,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         if (node.evidenceReview) return <EvidenceToReviewCard card={node.evidenceReview} {...props} />;
         if (node.evidenceSendBack) return <EvidenceSentBackCard card={node.evidenceSendBack} {...props} />;
         if (node.runQuestion) return <RunQuestionTurnCard card={node.runQuestion} {...props} />;
+        if (node.taskFailure) return <TaskFailureTurnCard card={node.taskFailure} {...props} />;
         return <RunNoticeTurnCard card={node.runNotice!} {...props} />;
       }
       if (node.sessionOpening) {

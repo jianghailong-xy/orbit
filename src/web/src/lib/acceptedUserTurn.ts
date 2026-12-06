@@ -50,6 +50,7 @@ export const TURN_CARD_FIELDS = {
   evidenceSendBack: true,
   runQuestion: true,
   runNotice: true,
+  taskFailure: true,
   sessionMessage: true,
   sessionReplies: true,
 } satisfies Record<keyof TurnCards, true>;

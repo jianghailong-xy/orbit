@@ -10,6 +10,8 @@ import {
   acceptanceUnavailableTurnId,
   deliverRunFailureToCreator,
   dispatchRefusalTurnId,
+  parseTaskFailureBlock,
+  readTaskFailureCard,
   runFailureTurnId,
   taskFailureMessage,
   taskMarkedFailedTurnId,
@@ -226,4 +228,190 @@ test('deliverRunFailureToCreator defers when deferToReplacement is set and repla
   });
   assert.equal(res, 'DEFERRED');
   assert.equal(createdTurns, 0);
+});
+
+test('parseTaskFailureBlock round-trips all five failure kinds produced by taskFailureMessage', () => {
+  const runCard = parseTaskFailureBlock(taskFailureMessage({
+    kind: 'RUN_FAILED',
+    taskId: TASK,
+    taskTitle: 'Fix plan-usage sheet',
+    taskStatus: TaskStatus.OPEN,
+    runSessionId: RUN,
+    engine: 'opencode',
+    provider: 'opencode',
+    model: 'opencode/deepseek-v4.1-flash-free',
+    numTurns: 0,
+    changedFiles: 0,
+    branch: 'orbit/task-fix-plan-usage',
+    error: 'opencode runtime not initialized',
+  }));
+  assert.deepEqual(runCard, {
+    kind: 'RUN_FAILED',
+    taskId: TASK,
+    title: 'Fix plan-usage sheet',
+    taskStatus: 'OPEN',
+    runSessionId: RUN,
+    state: 'OPEN',
+    runtime: 'opencode / deepseek-v4.1-flash-free',
+    numTurns: 0,
+    changedFiles: 0,
+    branch: 'orbit/task-fix-plan-usage',
+    detail: 'opencode runtime not initialized',
+  });
+
+  const accCard = parseTaskFailureBlock(taskFailureMessage({
+    kind: 'ACCEPTANCE_FAILED',
+    taskId: TASK,
+    taskTitle: 'Contain panic',
+    taskStatus: TaskStatus.FAILED,
+    runSessionId: RUN,
+    command: 'go test ./...',
+    exitCode: 42,
+    expectedExitCode: 0,
+    branchSha: 'f35136a075b5be73d0539d1a2f74eb552ad1b830',
+    outputTail: 'go: command not found\n',
+  }));
+  assert.deepEqual(accCard, {
+    kind: 'ACCEPTANCE_FAILED',
+    taskId: TASK,
+    title: 'Contain panic',
+    taskStatus: 'FAILED',
+    runSessionId: RUN,
+    state: 'OPEN',
+    command: 'go test ./...',
+    exitCode: 42,
+    expectedExitCode: 0,
+    branch: 'f35136a075',
+    detail: 'go: command not found',
+  });
+
+  const unavailCard = parseTaskFailureBlock(taskFailureMessage({
+    kind: 'ACCEPTANCE_UNAVAILABLE',
+    taskId: TASK,
+    taskTitle: 'Verify build',
+    taskStatus: TaskStatus.OPEN,
+    runSessionId: RUN,
+    command: 'npm test',
+    expectedExitCode: 0,
+    reason: 'runner disconnected',
+    outputTail: '',
+  }));
+  assert.deepEqual(unavailCard, {
+    kind: 'ACCEPTANCE_UNAVAILABLE',
+    taskId: TASK,
+    title: 'Verify build',
+    taskStatus: 'OPEN',
+    runSessionId: RUN,
+    state: 'OPEN',
+    command: 'npm test',
+    expectedExitCode: 0,
+    detail: 'runner disconnected',
+  });
+
+  const refCard = parseTaskFailureBlock(taskFailureMessage({
+    kind: 'DISPATCH_REFUSED',
+    taskId: TASK,
+    taskTitle: 'Land change',
+    taskStatus: TaskStatus.OPEN,
+    runSessionId: null,
+    code: 'BASE_REF_NOT_FOUND',
+    fixAction: 'FIX_REF',
+    ref: 'refs/heads/missing',
+    reason: 'refs/heads/missing does not exist on origin',
+  }));
+  assert.equal(refCard?.kind, 'DISPATCH_REFUSED');
+  assert.equal(refCard?.runSessionId, null);
+  assert.equal(refCard?.code, 'BASE_REF_NOT_FOUND');
+  assert.equal(refCard?.detail, 'refs/heads/missing does not exist on origin');
+  assert.ok(refCard?.nextStep && refCard.nextStep.length > 0);
+
+  const markedCard = parseTaskFailureBlock(taskFailureMessage({
+    kind: 'TASK_MARKED_FAILED',
+    taskId: TASK,
+    taskTitle: 'Investigate flake',
+    taskStatus: TaskStatus.FAILED,
+    runSessionId: RUN,
+    comment: 'Blocked: staging credentials missing.',
+  }));
+  assert.deepEqual(markedCard, {
+    kind: 'TASK_MARKED_FAILED',
+    taskId: TASK,
+    title: 'Investigate flake',
+    taskStatus: 'FAILED',
+    runSessionId: RUN,
+    state: 'OPEN',
+    detail: 'Blocked: staging credentials missing.',
+  });
+
+  assert.equal(parseTaskFailureBlock('not a block'), null);
+});
+
+test('readTaskFailureCard resolves live state (OPEN, RETRIED, FILED, DONE, CANCELLED, DELETED)', async () => {
+  const content = taskFailureMessage({
+    kind: 'RUN_FAILED',
+    taskId: TASK,
+    taskTitle: 'Standalone task',
+    taskStatus: TaskStatus.OPEN,
+    runSessionId: RUN,
+    engine: 'opencode',
+    provider: 'opencode',
+    model: 'deepseek',
+    numTurns: 0,
+    changedFiles: 0,
+    branch: null,
+    error: 'boom',
+  });
+  const turn = { clientTurnId: runFailureTurnId(RUN), content };
+
+  const mkDb = (
+    task: { title: string; status: TaskStatus } | null,
+    run: { createdAt: Date; completedAt: Date | null; archivedAt: Date | null; deletedAt: Date | null } | null,
+    newer: { id: string } | null,
+  ) => ({
+    task: { findFirst: async () => task },
+    session: {
+      findFirst: async (q: { where?: { id?: unknown } }) => (q?.where?.id === RUN ? run : newer),
+    },
+  });
+
+  assert.equal(
+    (await readTaskFailureCard(mkDb(null, null, null) as never, 'owner', turn))?.state,
+    'DELETED',
+  );
+  assert.equal(
+    (await readTaskFailureCard(mkDb({ title: 'Standalone task', status: TaskStatus.DONE }, null, null) as never, 'owner', turn))?.state,
+    'DONE',
+  );
+  assert.equal(
+    (await readTaskFailureCard(mkDb({ title: 'Standalone task', status: TaskStatus.CANCELLED }, null, null) as never, 'owner', turn))?.state,
+    'CANCELLED',
+  );
+  assert.equal(
+    (await readTaskFailureCard(mkDb(
+      { title: 'Standalone task', status: TaskStatus.OPEN },
+      { createdAt: new Date(1000), completedAt: null, archivedAt: null, deletedAt: null },
+      { id: 'newer-run' },
+    ) as never, 'owner', turn))?.state,
+    'RETRIED',
+  );
+  assert.equal(
+    (await readTaskFailureCard(mkDb(
+      { title: 'Standalone task', status: TaskStatus.OPEN },
+      { createdAt: new Date(1000), completedAt: new Date(2000), archivedAt: new Date(2000), deletedAt: null },
+      null,
+    ) as never, 'owner', turn))?.state,
+    'FILED',
+  );
+  assert.equal(
+    (await readTaskFailureCard(mkDb(
+      { title: 'Standalone task', status: TaskStatus.OPEN },
+      { createdAt: new Date(1000), completedAt: null, archivedAt: null, deletedAt: null },
+      null,
+    ) as never, 'owner', turn))?.state,
+    'OPEN',
+  );
+  assert.equal(
+    await readTaskFailureCard(mkDb(null, null, null) as never, 'owner', { clientTurnId: 'regular-turn', content }),
+    null,
+  );
 });

@@ -69,6 +69,7 @@ import { SessionRequestService } from './session-request.service';
 import { SessionsService } from './sessions.service';
 import type { TurnCards } from './turn-cards';
 import { evidenceReviewTurnId, evidenceSendBackMessage, evidenceSendBackTurnId } from '../tasks/evidence-review';
+import { runFailureTurnId, taskFailureMessage } from '../tasks/task-failure-to-creator';
 import {
   CONFIRMATION_RETURN_TURN_KEY_PREFIX,
   OWNER_CONFIRMATION_ANSWERS_TURN_KEY_PREFIX,
@@ -96,6 +97,7 @@ const CARD_FIELDS: Record<keyof TurnCards, true> = {
   runNotice: true,
   evidenceReview: true,
   evidenceSendBack: true,
+  taskFailure: true,
   sessionOpening: true,
   scheduledRun: true,
   sessionMessage: true,
@@ -587,6 +589,48 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
       byTitle: 'files: the parity evidence sent back',
     });
     await assertSameCards('evidenceSendBack', work.run, told.turnId, { ahead, listedWhileHanded: true });
+  });
+
+  // ── taskFailure ───────────────────────────────────────────────────────────────────────────────
+
+  await t.test('a standalone task failure handed to the session that created it (taskFailure)', async () => {
+    const creator = await session('creates: the failing standalone task');
+    const taskId = await task('the failing standalone task', { creatorSessionId: creator });
+    const run = await session('Failed run', { taskId, startsTaskWork: true });
+    const ahead = await ownerSays(creator, 'the owner goes first');
+    const told = await sessions.createTurn(ownerId, creator, {
+      clientTurnId: runFailureTurnId(run),
+      content: taskFailureMessage({
+        kind: 'RUN_FAILED',
+        taskId,
+        taskTitle: 'the failing standalone task',
+        taskStatus: 'OPEN',
+        runSessionId: run,
+        engine: 'opencode',
+        provider: 'opencode',
+        model: 'opencode/deepseek-v4.1-flash-free',
+        numTurns: 0,
+        changedFiles: 0,
+        branch: null,
+        error: 'opencode runtime not initialized',
+      }),
+      intent: 'NEXT_TURN',
+    });
+    const queued = (await sessions.listQueuedTurns(ownerId, creator)).find((row) => row.turnId === told.turnId);
+    assert.deepEqual(queued?.taskFailure, {
+      kind: 'RUN_FAILED',
+      taskId,
+      title: 'the failing standalone task',
+      taskStatus: 'OPEN',
+      runSessionId: run,
+      state: 'OPEN',
+      runtime: 'opencode / deepseek-v4.1-flash-free',
+      numTurns: 0,
+      changedFiles: 0,
+      branch: null,
+      detail: 'opencode runtime not initialized',
+    });
+    await assertSameCards('taskFailure', creator, told.turnId, { ahead, listedWhileHanded: true });
   });
 
   // ── runNotice ─────────────────────────────────────────────────────────────────────────────────

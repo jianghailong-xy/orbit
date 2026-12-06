@@ -1,4 +1,12 @@
-import { dispatchRefusalNextStep, uuidToBase62, type TaskDispatchRefusal } from '@orbit/shared';
+import {
+  base62ToUuid,
+  dispatchRefusalNextStep,
+  uuidToBase62,
+  type TaskDispatchRefusal,
+  type TaskFailureCard,
+  type TaskFailureCardKind,
+  type TaskFailureCardState,
+} from '@orbit/shared';
 import { TaskStatus, type Prisma } from '@prisma/client';
 
 import { heldFilter } from '../common/session-release';
@@ -536,4 +544,209 @@ export async function deliverTaskMarkedFailedToCreator(
       comment: latestComment?.body ?? null,
     }),
   );
+}
+
+const TASK_FAILURE_KINDS = new Set<TaskFailureCardKind>([
+  'ACCEPTANCE_FAILED',
+  'ACCEPTANCE_UNAVAILABLE',
+  'RUN_FAILED',
+  'DISPATCH_REFUSED',
+  'TASK_MARKED_FAILED',
+]);
+
+function safeUuid(id: string): string | null {
+  try {
+    return base62ToUuid(id);
+  } catch {
+    return null;
+  }
+}
+
+function compactRuntime(raw: string): string {
+  const parts = raw.split(/\s*\/\s*/u).map((part) => part.trim()).filter(Boolean);
+  const deduped: string[] = [];
+  for (const part of parts) {
+    if (deduped.length > 0 && deduped[deduped.length - 1] === part) continue;
+    deduped.push(part);
+  }
+  return deduped.join(' / ') || raw.trim();
+}
+
+/**
+ * Parse an `<orbit-task-failure>` block produced by `taskFailureMessage` into the snapshot fields of
+ * a `TaskFailureCard` (with `state: 'OPEN'`). Returns null when the text is not a well-formed block.
+ */
+export function parseTaskFailureBlock(content: string | null | undefined): TaskFailureCard | null {
+  if (!content) return null;
+  const open = /<orbit-task-failure\s+kind="([^"]+)"\s+task="([0-9A-Za-z]+)"(?:\s+run-session="([0-9A-Za-z]+)")?\s+task-status="([^"]+)">/u.exec(content);
+  if (!open) return null;
+  const kind = open[1] as TaskFailureCardKind;
+  if (!TASK_FAILURE_KINDS.has(kind)) return null;
+  const taskId = safeUuid(open[2]);
+  if (!taskId) return null;
+  const runSessionId = open[3] ? safeUuid(open[3]) : null;
+  const taskStatus = open[4];
+
+  const start = open.index + open[0].length;
+  const end = content.indexOf('</orbit-task-failure>', start);
+  const body = (end === -1 ? content.slice(start) : content.slice(start, end)).trim();
+
+  const titleMatch = /^The task “([\s\S]+?)”, which this session created/u.exec(body);
+  const title = titleMatch?.[1]?.trim() ?? '';
+
+  if (kind === 'RUN_FAILED') {
+    const runtimeMatch = /^- Runtime: (.+)$/mu.exec(body);
+    const statsMatch = /^- Turns: (\d+) · Changed files: (\d+)(?: · Branch: (.+))?$/mu.exec(body);
+    const errorMatch = /\n\nError:\n([\s\S]*?)\n\nNext steps:/u.exec(body);
+    const detail = errorMatch?.[1]?.trim() || null;
+    return {
+      kind,
+      taskId,
+      title,
+      taskStatus,
+      runSessionId,
+      state: 'OPEN',
+      runtime: runtimeMatch ? compactRuntime(runtimeMatch[1]) : null,
+      numTurns: statsMatch ? Number(statsMatch[1]) : null,
+      changedFiles: statsMatch ? Number(statsMatch[2]) : null,
+      branch: statsMatch?.[3]?.trim() ?? null,
+      detail,
+    };
+  }
+
+  if (kind === 'ACCEPTANCE_FAILED') {
+    const exitMatch = /(?:exited (-?\d+)|returned no exit code); the task expects (-?\d+)(?: \(branch at ([0-9a-fA-F]+)\))?/u.exec(body);
+    const commandMatch = /\n\nCommand:\n([\s\S]*?)\n\nEnd of its output:/u.exec(body);
+    const outputMatch = /\n\nEnd of its output:\n([\s\S]*?)\n\nRead the output/u.exec(body);
+    const rawOut = outputMatch?.[1]?.trim() ?? '';
+    return {
+      kind,
+      taskId,
+      title,
+      taskStatus,
+      runSessionId,
+      state: 'OPEN',
+      command: commandMatch?.[1]?.trim() ?? null,
+      exitCode: exitMatch?.[1] !== undefined ? Number(exitMatch[1]) : null,
+      expectedExitCode: exitMatch?.[2] !== undefined ? Number(exitMatch[2]) : null,
+      branch: exitMatch?.[3]?.trim() ?? null,
+      detail: rawOut && rawOut !== '(no output)' ? rawOut : null,
+    };
+  }
+
+  if (kind === 'ACCEPTANCE_UNAVAILABLE') {
+    const expectedMatch = /expected exit code (-?\d+)/u.exec(body);
+    const commandMatch = /\n\nCommand:\n([\s\S]*?)\n\nReason:/u.exec(body);
+    const reasonMatch = /\n\nReason:\n([\s\S]*?)\n\n(?:End of its output:\n([\s\S]*?)\n\n)?Fix the run environment/u.exec(body);
+    const reason = reasonMatch?.[1]?.trim() ?? '';
+    const out = reasonMatch?.[2]?.trim() ?? '';
+    const detail = [reason, out].filter(Boolean).join('\n') || null;
+    return {
+      kind,
+      taskId,
+      title,
+      taskStatus,
+      runSessionId,
+      state: 'OPEN',
+      command: commandMatch?.[1]?.trim() ?? null,
+      expectedExitCode: expectedMatch ? Number(expectedMatch[1]) : null,
+      detail,
+    };
+  }
+
+  if (kind === 'DISPATCH_REFUSED') {
+    const codeMatch = /with ([A-Z0-9_]+) \(task status/u.exec(body);
+    const reasonMatch = /\n\nReason:\n([\s\S]*?)\n\nNext steps:/u.exec(body);
+    const nextMatch = /\n\nNext steps:\n- ([^\n]+)/u.exec(body);
+    return {
+      kind,
+      taskId,
+      title,
+      taskStatus,
+      runSessionId,
+      state: 'OPEN',
+      code: codeMatch?.[1] ?? null,
+      nextStep: nextMatch?.[1]?.trim() ?? null,
+      detail: reasonMatch?.[1]?.trim() || null,
+    };
+  }
+
+  const commentMatch = /\n\nLatest task comment:\n([\s\S]*?)\n\nNext steps:/u.exec(body);
+  const rawComment = commentMatch?.[1]?.trim() ?? '';
+  return {
+    kind,
+    taskId,
+    title,
+    taskStatus,
+    runSessionId,
+    state: 'OPEN',
+    detail: rawComment && rawComment !== '(no comment recorded)' ? rawComment : null,
+  };
+}
+
+/**
+ * The card a `task-failure:v1:` turn carries on the queued row and the runner's echo (`turn-cards.ts`).
+ * Snapshot facts come from the turn's own `<orbit-task-failure>` block (so they survive task deletion
+ * or later edits), while `state` is read from the current task and run rows.
+ */
+export async function readTaskFailureCard(
+  db: Prisma.TransactionClient,
+  ownerId: string,
+  turn: { clientTurnId: string | null; content: string | null; createdAt?: Date },
+): Promise<TaskFailureCard | null> {
+  if (!turn.clientTurnId?.startsWith(TASK_FAILURE_TURN_KEY_PREFIX)) return null;
+  const parsed = parseTaskFailureBlock(turn.content);
+  if (!parsed) return null;
+
+  const task = await db.task.findFirst({
+    where: { id: parsed.taskId, ownerId },
+    select: { title: true, status: true },
+  });
+  let state: TaskFailureCardState = 'OPEN';
+  if (!task) {
+    state = 'DELETED';
+  } else if (task.status === TaskStatus.DONE) {
+    state = 'DONE';
+  } else if (task.status === TaskStatus.CANCELLED) {
+    state = 'CANCELLED';
+  } else if (parsed.runSessionId) {
+    const run = await db.session.findFirst({
+      where: { id: parsed.runSessionId, ownerId },
+      select: { createdAt: true, completedAt: true, archivedAt: true, deletedAt: true },
+    });
+    const newer = await db.session.findFirst({
+      where: {
+        ownerId,
+        taskId: parsed.taskId,
+        startsTaskWork: true,
+        id: { not: parsed.runSessionId },
+        ...(run ? { createdAt: { gt: run.createdAt } } : {}),
+      },
+      select: { id: true },
+    });
+    if (newer) {
+      state = 'RETRIED';
+    } else if (run && (run.completedAt || run.archivedAt || run.deletedAt)) {
+      state = 'FILED';
+    }
+  } else if (task.status === TaskStatus.IN_PROGRESS) {
+    state = 'RETRIED';
+  } else if (turn.createdAt) {
+    const newer = await db.session.findFirst({
+      where: {
+        ownerId,
+        taskId: parsed.taskId,
+        startsTaskWork: true,
+        createdAt: { gt: turn.createdAt },
+      },
+      select: { id: true },
+    });
+    if (newer) state = 'RETRIED';
+  }
+
+  return {
+    ...parsed,
+    title: parsed.title || task?.title || '',
+    state,
+  };
 }

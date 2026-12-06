@@ -2,15 +2,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
-import type { EvidenceReviewCard, RunQuestionCard } from '@orbit/shared';
+import type { EvidenceReviewCard, RunQuestionCard, TaskFailureCard } from '@orbit/shared';
 import {
   parseEvidenceReview,
   parseEvidenceSendBack,
   parseRunNotice,
   parseRunQuestion,
   parseSessionOpening,
+  parseTaskFailure,
 } from '../lib/orbitTurnCards';
 import {
+  ACCEPTANCE_CHECK_FAILED,
+  ACCEPTANCE_CHECK_UNAVAILABLE,
   ANSWERED_BY_SESSION,
   ANSWERED_BY_YOU,
   CLOSED_WITHOUT_ANSWER,
@@ -32,9 +35,22 @@ import {
   SESSION_WAS_TOLD,
   SHOW_BRIEF,
   SessionOpeningLine,
+  TASK_COULD_NOT_START,
+  TASK_FAILURE_CANCELLED,
+  TASK_FAILURE_DELETED,
+  TASK_FAILURE_DONE,
+  TASK_FAILURE_FILED,
+  TASK_FAILURE_HANDLES_IT,
+  TASK_FAILURE_RETRIED,
+  TASK_FAILURE_UNAVAILABLE_STATE,
+  TASK_MARKED_FAILED_LABEL,
+  TASK_RUN_FAILED,
+  TaskFailureTurnCard,
   evidenceState,
   openingSentence,
   runQuestionState,
+  taskFailureMeta,
+  taskFailureState,
 } from './OrbitTurnCards';
 import { OPEN_TASK_SESSION } from './ConfirmationReviewTurnCards';
 
@@ -189,5 +205,92 @@ describe('A session Orbit opened', () => {
     const list = html(<SessionOpeningLine card={{ kind: 'DISPATCH', target: { ...target, kind: 'LIST' }, mention: null }} brief="…" />);
     expect(list).toContain('/lists/');
     expect(parseSessionOpening({ sessionOpening: { kind: 'SOMETHING' } })).toBeNull();
+  });
+});
+
+const failure = (over: Partial<TaskFailureCard> = {}): TaskFailureCard => ({
+  kind: 'RUN_FAILED',
+  taskId: TASK,
+  title: 'Fix plan-usage sheet',
+  taskStatus: 'OPEN',
+  runSessionId: RUN,
+  state: 'OPEN',
+  runtime: 'opencode / deepseek-v4.1-flash-free',
+  numTurns: 0,
+  changedFiles: 0,
+  branch: null,
+  detail: 'opencode runtime not initialized',
+  ...over,
+});
+
+describe('Task failure', () => {
+  it('draws active failures in the amber .crc.is-returned card with task link, facts, error, session button, and folded raw block', () => {
+    const block = '<orbit-task-failure kind="RUN_FAILED" task="t" run-session="r" task-status="OPEN">\n…\n</orbit-task-failure>';
+    const card = parseTaskFailure({ text: block, taskFailure: failure() });
+    expect(card).not.toBeNull();
+    const out = html(<TaskFailureTurnCard card={card!} told={block} />);
+    expect(out).toContain('crc-task-failure is-returned');
+    expect(out).toContain(TASK_RUN_FAILED);
+    expect(out).toContain('Fix plan-usage sheet');
+    expect(out).toContain('/tasks/');
+    expect(out).toContain('Task OPEN · opencode / deepseek-v4.1-flash-free · 0 turns · 0 files changed');
+    expect(out).toContain('opencode runtime not initialized');
+    expect(out).toContain(TASK_FAILURE_HANDLES_IT);
+    expect(out).toContain(OPEN_TASK_SESSION);
+    expect(out).toContain(SESSION_WAS_TOLD);
+  });
+
+  it('draws all other failure kinds consistently and omits Open task session when there is no run session', () => {
+    const acc = html(<TaskFailureTurnCard card={failure({
+      kind: 'ACCEPTANCE_FAILED', taskStatus: 'FAILED', command: 'go test ./...', exitCode: 42, expectedExitCode: 0,
+      branch: 'f35136a075', detail: 'go: command not found',
+    })} told="" />);
+    expect(acc).toContain(ACCEPTANCE_CHECK_FAILED);
+    expect(acc).toContain('Task FAILED · Exited 42, expected 0 · branch f35136a075');
+    expect(acc).toContain('$ go test ./...');
+    expect(acc).toContain('go: command not found');
+
+    const unavail = html(<TaskFailureTurnCard card={failure({
+      kind: 'ACCEPTANCE_UNAVAILABLE', command: 'npm test', expectedExitCode: 0, detail: 'Runner disconnected',
+    })} told="" />);
+    expect(unavail).toContain(ACCEPTANCE_CHECK_UNAVAILABLE);
+    expect(unavail).toContain(TASK_FAILURE_UNAVAILABLE_STATE);
+
+    const refused = html(<TaskFailureTurnCard card={failure({
+      kind: 'DISPATCH_REFUSED', runSessionId: null, code: 'BASE_REF_NOT_FOUND',
+      nextStep: 'Fix the source ref before retrying.', detail: 'refs/heads/missing does not exist',
+    })} told="" />);
+    expect(refused).toContain(TASK_COULD_NOT_START);
+    expect(refused).toContain('Task OPEN · Refused before engine started (BASE_REF_NOT_FOUND)');
+    expect(refused).toContain('Fix the source ref before retrying.');
+    expect(refused).not.toContain(OPEN_TASK_SESSION);
+
+    const marked = html(<TaskFailureTurnCard card={failure({
+      kind: 'TASK_MARKED_FAILED', taskStatus: 'FAILED', detail: 'Staging credentials missing.',
+    })} told="" />);
+    expect(marked).toContain(TASK_MARKED_FAILED_LABEL);
+    expect(marked).toContain('“Staging credentials missing.”');
+  });
+
+  it('recedes to neutral grey and drops Open task session once resolved, and validates payloads strictly', () => {
+    expect(taskFailureState(failure({ state: 'RETRIED' }))).toEqual({ text: TASK_FAILURE_RETRIED, tone: 'ok' });
+    expect(taskFailureState(failure({ state: 'DONE' }))).toEqual({ text: TASK_FAILURE_DONE, tone: 'ok' });
+    expect(taskFailureState(failure({ state: 'CANCELLED' }))).toEqual({ text: TASK_FAILURE_CANCELLED });
+    expect(taskFailureState(failure({ state: 'DELETED' }))).toEqual({ text: TASK_FAILURE_DELETED });
+    expect(taskFailureState(failure({ state: 'FILED' }))).toEqual({ text: TASK_FAILURE_FILED });
+    expect(taskFailureMeta(failure({ numTurns: 1, changedFiles: 1 }))).toContain('1 turn · 1 file changed');
+
+    const resolved = html(<TaskFailureTurnCard card={failure({ state: 'RETRIED' })} told="" />);
+    expect(resolved).toContain('crc-task-failure is-neutral');
+    expect(resolved).not.toContain('is-returned');
+    expect(resolved).not.toContain(OPEN_TASK_SESSION);
+
+    const deleted = html(<TaskFailureTurnCard card={failure({ state: 'DELETED' })} told="" />);
+    expect(deleted).not.toContain('/tasks/');
+
+    expect(parseTaskFailure({ text: 'hi' })).toBeNull();
+    expect(parseTaskFailure({ taskFailure: { ...failure(), kind: 'UNKNOWN' } })).toBeNull();
+    expect(parseTaskFailure({ taskFailure: { ...failure(), state: 'MAYBE' } })).toBeNull();
+    expect(parseTaskFailure({ taskFailure: { kind: 'RUN_FAILED', taskId: '' } })).toBeNull();
   });
 });

@@ -39,6 +39,7 @@ import type {
   RunNoticeCard,
   RunQuestionCard,
   SessionOpeningCard,
+  TaskFailureCard,
   ConfirmationReviewRequestCard,
   CoordinatorDeliveryCard,
   ConversationTurnKind,
@@ -979,6 +980,7 @@ export interface TurnCards {
   evidenceSendBack?: EvidenceSendBackCard;
   runQuestion?: RunQuestionCard;
   runNotice?: RunNoticeCard;
+  taskFailure?: TaskFailureCard;
   /** Another Orbit session's message (`SessionMessageCard`): who sent it, as the runner's echo will
    *  carry it. Its words are that session's, not the reader's. Absent on every turn nobody's session
    *  sent. */
