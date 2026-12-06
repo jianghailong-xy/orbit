@@ -361,10 +361,11 @@ internal data class RunnerDrag(val id: String, val order: List<String>, val offs
     }
 }
 
-/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it how many of them
- * run and how many of its engines are signed out, in amber, or where its engines stand (MachinesAndModels.machineLine); and, only when
- * something needs a person, the list's third line. A press opens it, its handle — the list's drag — moves it, and its ⋯ menu removes it
- * (iOS's swipe). TalkBack, which cannot drag, moves it with the row's Move up and Move down actions. */
+/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it where its engines
+ * stand (MachinesAndModels.machineLine) — or, when something needs a person, its first item in place of the engines' summary, only its
+ * words coloured and "+1" for the rest: no triangle, no third line (docs/mocks/machines-list-quiet-attention, A). A press opens it, its
+ * handle — the list's drag — moves it, and its ⋯ menu removes it (iOS's swipe). TalkBack, which cannot drag, moves it with the row's
+ * Move up and Move down actions. */
 @Composable
 private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: String?, now: Long, managed: ManagedRunner.Row?,
                       pinned: Boolean, managedId: String?, canMoveUp: Boolean, canMoveDown: Boolean, open: () -> Unit,
@@ -404,14 +405,24 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         color = managedToneColour(managed.tone))
                     else if (slots != null) {
                         val (active, max) = slots
-                        Gauge(if (max > 0) active.toFloat() / max else 0f, if (active >= max) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
+                        // Blue even when every slot is taken: a busy machine is not a fault in the list
+                        // (docs/mocks/machines-list-quiet-attention). The machine's own page still turns its gauge amber.
+                        Gauge(if (max > 0) active.toFloat() / max else 0f, MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
                     } else if (RunnerPage.isOffline(runner, now)) Text(RunnerCopy.OFFLINE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
-                // The asleep line is a whole sentence: it wraps rather than being cut.
-                Text(managed?.detail ?: MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
-                    maxLines = if (managed?.detail != null) 2 else 1)
-                RunnerPage.listAttentionLine(items)?.let { line ->
-                    Text("⚠ $line", style = MaterialTheme.typography.bodySmall, color = Ink.tone(RunnerPage.listTone(items) ?: "warn"), maxLines = 2)
+                val attention = if (managed == null) MachinesAndModels.attentionLine(runner, items) else null
+                if (attention != null) {
+                    // What needs a person takes the engines' summary's place on this line, only its words coloured (iOS 8cb798c471).
+                    val ink = Ink.tone(RunnerPage.listTone(items) ?: "warn")
+                    Text(buildAnnotatedString {
+                        append(attention.lead)
+                        withStyle(SpanStyle(color = ink)) { append(attention.attention) }
+                        attention.more?.let { append(" $it") }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else {
+                    // The asleep line is a whole sentence: it wraps rather than being cut.
+                    Text(managed?.detail ?: MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
+                        maxLines = if (managed?.detail != null) 2 else 1)
                 }
             }
         }

@@ -93,6 +93,18 @@ class MachinesAndModelsPageTest {
         listOf("On your runners", "Your API keys", "Providers").forEach { compose.onAllNodesWithText(it, substring = true).assertCountEquals(0) }
     }
 
+    /** machines-list-quiet-attention, A (iOS 8cb798c471): what needs a person takes the engines' summary's place on the row's second
+     * line — the slots, then the first item — with no ⚠ and no third line. */
+    @Test fun aMachineThatNeedsAPersonSaysSoOnItsSecondLine() {
+        // Claude signed out while Codex still runs: the workspace on it makes it the machine's one attention.
+        fixture.runnerEngines = """[{"engine":"claude","installed":true,"auth":"no"},{"engine":"codex","installed":true,"auth":"yes"}]"""
+        page()
+        await("Claude signed out")
+        compose.onNodeWithText("0 / 2 running · Claude signed out").assertExists()
+        compose.onAllNodesWithText("0 / 2 running · 1 of 3 signed in").assertCountEquals(0)
+        compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
+    }
+
     @Test fun eachLineOfNeedsYouOpensItsWayOutInTheApp() {
         codexSignedOut()
         fixture.secondRunner = true; fixture.runnerTwoOnline = false

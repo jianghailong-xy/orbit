@@ -761,7 +761,9 @@ class ManagementDeviceTest {
                 val tops = sections.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
                 assertEquals("top to bottom: $sections", tops.sorted(), tops)
                 compose.onNodeWithText("2 machines · 1 / 4 slots busy").performScrollTo()
-                await("1 / 4 running · 1 of 3 signed in"); capture("machines-and-models-machines")
+                // What needs a person takes the engines' summary's place on the row's second line (machines-list-quiet-attention, A):
+                // the stuck checkout first, "+1" for the disk — no ⚠, no third line.
+                await("1 / 4 running · Fixture workspace checkout stuck in a rebase +1"); capture("machines-and-models-machines")
                 compose.onNodeWithText("API keys").performScrollTo(); await("No keys yet"); capture("machines-and-models-pools-keys")
                 // Every line's way out stays in the app: the machine's record, the pool's page.
                 click(hasText("Details") and hasClickAction() and hasAnyAncestor(hasTestTag("needs-you:offline:$thinkPadId")))

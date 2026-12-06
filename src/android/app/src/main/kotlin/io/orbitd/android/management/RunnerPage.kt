@@ -1173,7 +1173,7 @@ internal object RunnerPage {
         return items
     }
 
-    /** The list's third line: the first two items' short lines; none for an offline runner. */
+    /** What needs a person on the machine, as the list row says it: the first two items' short lines; none for an offline runner. */
     fun listAttentionLine(items: List<AttentionItem>): String? {
         if (items.any { it.kind == "offline" }) return null
         return items.take(2).map { it.short }.takeIf { it.isNotEmpty() }?.joinToString(RunnerCopy.SEP)
@@ -1267,7 +1267,15 @@ internal object RunnerPage {
         return (runner.int("activeSessions") ?: 0) to max
     }
 
-    fun listTone(items: List<AttentionItem>) = if (listAttentionLine(items) == null) null else items.firstOrNull()?.tone
+    /** The list line's colour: red only for a machine nothing can run on (no coding CLI signed in), amber for everything else — a
+     * signed-out engine beside one that still runs is not red here (docs/mocks/machines-list-quiet-attention). The machine's own page
+     * keeps each item's tone. Null when the list shows no attention line. */
+    fun listTone(items: List<AttentionItem>): String? {
+        if (listAttentionLine(items) == null) return null
+        val first = items.firstOrNull() ?: return null
+        if (items.any { it.kind == "noCliSignedIn" }) return "bad"
+        return if (first.tone == "bad") "warn" else first.tone
+    }
 
     fun statusLine(runner: JsonObject, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
         if (isOffline(runner, nowMs)) return runner.str("lastHeartbeatAt")?.let { lastSeen(it, zone) }?.let(RunnerCopy::offlineLastSeen) ?: RunnerCopy.OFFLINE
