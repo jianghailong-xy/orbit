@@ -82,6 +82,7 @@ import kotlinx.serialization.json.*
 
 @Composable
 internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessionId: String, session: SessionState?, target: DraftTarget? = null, focusRequest: Int = 0,
+    seedDetail: JsonObject? = null,
     inputFocusChanged: (Boolean) -> Unit = {},
     openTask: ((String) -> Unit)? = null, openRunner: ((runner: String, engine: String) -> Unit)? = null,
     openTranslationSettings: (() -> Unit)? = null,
@@ -134,7 +135,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         uris.take(5).forEach { importAttachment(context, model, it, "photo") }
     }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    val detail = session?.snapshot?.detail ?: JsonObject(emptyMap())
+    val detail = session?.snapshot?.detail ?: seedDetail ?: JsonObject(emptyMap())
     if (drivePicker) {
         // It opens on the session's project folder (D22), named as the project is.
         val project = ((detail["projectMembership"] as? JsonObject)?.get("projectTitle") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
@@ -336,7 +337,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         Text(reason); TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check Again") }
                     }
                 }
-                if (session.showsReconnectNotice()) Text("Reconnect to send. Your draft is saved.", style = MaterialTheme.typography.bodySmall)
                 // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
                 // only a chat's create, which has no bubble,, still says it above the box.
                 draft.pending?.takeIf { !bubbled(it.endpoint) }?.let { pending ->

@@ -1196,15 +1196,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 if (!follow || state.window.newerAfter != null)
                     JumpToLatestDisc(Modifier.align(Alignment.BottomCenter).padding(bottom = COMPOSER_BAND_FADE + 6.dp)) { follow = true; model.latest() }
                 }
-                // Android's own, as iOS's console shows no connection: only while genuinely disconnected/reconnecting (A06-18), under
-                // the list so its coming and going never moves the line being read, and folded with the chrome while a phone types.
-                val reconnecting = session.showsReconnectNotice() && state.window.seeded
-                if (reconnecting && !foldsChrome) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag("reconnecting"),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Saved messages · Reconnecting…", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = model::retry) { Text("Retry") }
-                }
+                // iOS `ConsoleView` shows no connection/reconnecting bar under the transcript: the saved messages appear at once and
+                // the stream connects quietly in the background without shifting the composer band.
                 }
                 // The reader's messages nothing has read yet: the conversation's next lines, so the band's first card, right under the
                 // conversation and above the parking strip (docs/mocks/pending-tray-above-parking, decided 2026-10-28). Not folded while
@@ -1300,7 +1293,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // does not work then, and the line would say it does.
                     ManagedRunnerAsleepLine(data.workspaces.firstOrNull { ObjectId.same(it.id, workspaceOfSession) }?.runnerId,
                         composerLocked = handoff?.locksComposer == true)
+                    // Seed the composer's first frame from the directory row (iOS `ConsoleModel.seedSessionContext`) so the real
+                    // model/mode appear immediately while the session snapshot loads.
+                    val seedDetail = remember(route.id, data.sessions) {
+                        app.realtime.state.value.directory?.sessions?.values?.asSequence()?.flatten()
+                            ?.firstOrNull { ObjectId.same(it.string("id"), route.id) }
+                    }
                     Box(Modifier.heightIn(max = composerHeight).then(if (composerHeight == 0.dp) Modifier.clipToBounds() else Modifier)) { SessionComposer(app, handle, route.id!!, state.session,
+                    seedDetail = seedDetail,
                     focusRequest = composeFocus, inputFocusChanged = { composerFocused = it },
                     openTask = { open(OrbitRoute(Destination.TASK, it)) },
                     openRunner = { runner, engine -> open(OrbitRoute(Destination.RUNNER, runner, recordId = "engine:$engine")) },

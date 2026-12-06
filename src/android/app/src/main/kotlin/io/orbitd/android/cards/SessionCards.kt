@@ -218,7 +218,6 @@ fun SessionCards(cards: SessionCardsModel, open: (String) -> Unit, discuss: ((St
         if (shown.isNotEmpty()) {
             Text("Decisions and requests", style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check status") }
-            if (!session.fresh) Text("Reconnecting · actions are unavailable until the server is checked.", style = MaterialTheme.typography.bodySmall)
         }
         val asked = CardFocus.pending(session.id)
         val focus = CardFocus.resolve(asked, shown)
