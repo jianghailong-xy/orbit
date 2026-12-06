@@ -64,6 +64,7 @@ class ScheduledRunCardTest {
             ScheduledRunCard.ReportedKey("olap-ready:euttp:app55:20260913", null)), card.reported)
         assertEquals(1, card.reportedMore)
         assertEquals("Reading from the source at 18:01 SGT.", card.note)
+        assertEquals("OPEN_PR", card.accessLevel)
         assertNull(card.firing)
         assertEquals("Check EU-TTP's app_id=55 rows and report.", card.prompt)
         assertEquals(ScheduledRunCards.label, ScheduledRunCards.head(card))

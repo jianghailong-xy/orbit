@@ -29,7 +29,7 @@ import io.orbitd.android.core.cards.OwnerAnswerLine
 import io.orbitd.android.core.cards.ScheduledRunCard
 import io.orbitd.android.core.cards.ScheduledRunCards
 import io.orbitd.android.core.realtime.RunEvent
-import io.orbitd.android.reader.personWords
+import io.orbitd.android.reader.body
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.wiki.RelativeTime
 
@@ -94,11 +94,12 @@ internal fun ScheduledRunCardView(card: InteractionCard, event: RunEvent?, open:
         }
         // FlowRow: the schedule's link drops to a row of its own whole rather than breaking mid-words beside the button.
         FlowRow {
-            TextButton(onClick = { shown = !shown }, Modifier.testTag("turn-scheduled-run:details")) {
+            TextButton(onClick = { shown = !shown }, Modifier.testTag("turn-scheduled-run:details"),
+                colors = ButtonDefaults.textButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Text(if (shown) ScheduledRunCards.hideDetails else ScheduledRunCards.showDetails, softWrap = false)
             }
             model.scheduleId?.let { scheduleId ->
-                TextButton(onClick = { open("orbit://schedule:$scheduleId") }, Modifier.testTag("turn-scheduled-run:open")) {
+                TextButton(onClick = { open("orbit://schedule/$scheduleId") }, Modifier.testTag("turn-scheduled-run:open")) {
                     Text(ScheduledRunCards.openSchedule, softWrap = false)
                 }
             }
@@ -157,7 +158,7 @@ private fun ReportedKeys(model: ScheduledRunCard, shown: Boolean) {
 /** The turn the agent was handed, verbatim, behind its disclosure (web's `details`/`summary`). */
 @Composable
 private fun ScheduledRunRaw(tag: String, event: RunEvent?) {
-    val text = event?.personWords()?.takeIf { it.isNotBlank() } ?: return
+    val text = event?.body()?.takeIf { it.isNotBlank() } ?: return
     var open by rememberSaveable(tag) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {

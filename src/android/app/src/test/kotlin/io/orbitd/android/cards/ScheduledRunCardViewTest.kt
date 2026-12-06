@@ -16,6 +16,8 @@ import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.ScheduledRunCards
 import io.orbitd.android.core.cards.transcriptCards
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.navigation.Destination
+import io.orbitd.android.navigation.OrbitLinks
 import io.orbitd.android.reader.TranscriptRowView
 import io.orbitd.android.reader.transcriptRows
 import io.orbitd.android.ui.OrbitTheme
@@ -43,7 +45,7 @@ class ScheduledRunCardViewTest {
         "  The person asked: \"Create scheduled tasks separately for US_TTP, EU_TTP, and SG\"\n</scheduled-run>\nCheck EU-TTP's app_id=55 rows and report."
 
     private fun payload(
-        scheduleId: String? = "sch-1",
+        scheduleId: String? = "019a0000-0000-7000-8000-000000000010",
         trigger: String = "SCHEDULED",
         firing: Boolean = false,
         keys: Int = 4,
@@ -135,11 +137,16 @@ class ScheduledRunCardViewTest {
     }
 
     @Test fun theTurnTheAgentWasHandedStaysVerbatimOneDisclosureAway() {
-        showCard()
+        val note = "\nAdditional delivery context."
+        val event = RunEvent("user", 9, buildJsonObject {
+            put("text", text + note)
+            put("controlPlaneNote", note)
+            put("scheduledRun", payload())
+        })
+        show { TranscriptCardView(transcriptCards(event).single(), {}, event) }
         compose.onNodeWithText("Show what the agent was handed", useUnmergedTree = true).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("The person asked:", substring = true, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Run 17 of \"EU-TTP readiness check, 18:00 daily\"", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(text + note, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test fun theSchedulesPageIsALinkAwayOnlyWhenTheCardNamesIt() {
@@ -147,7 +154,9 @@ class ScheduledRunCardViewTest {
         showCard(opened = opened)
         compose.onNodeWithText("Open the scheduled task ↗", useUnmergedTree = true).performClick()
         compose.waitForIdle()
-        assertEquals(listOf("orbit://schedule:sch-1"), opened)
+        val route = OrbitLinks.parse(opened.single())
+        assertEquals(Destination.SCHEDULED, route?.destination)
+        assertEquals("019a0000-0000-7000-8000-000000000010", route?.id)
         showCard(payload(scheduleId = null))
         compose.onAllNodesWithText("Open the scheduled task ↗", useUnmergedTree = true).assertCountEquals(0)
     }

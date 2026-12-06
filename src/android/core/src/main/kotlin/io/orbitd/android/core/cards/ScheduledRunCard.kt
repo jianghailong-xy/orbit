@@ -37,6 +37,7 @@ data class ScheduledRunCard(
     /** Keys the block counted rather than listed. */
     val reportedMore: Int,
     val note: String?,
+    val accessLevel: String?,
     /** A condition run's firing: the condition in words, then the reading and how long it held. */
     val firing: Firing?,
     /** The schedule's prompt: everything after the block. */
@@ -115,6 +116,7 @@ object ScheduledRunCards {
             reported = reported,
             reportedMore = source.number("reportedMore") ?: 0,
             note = source.text("note")?.takeIf { it.isNotEmpty() },
+            accessLevel = source.text("accessLevel"),
             firing = firing,
             prompt = source.text("prompt").orEmpty(),
         )
