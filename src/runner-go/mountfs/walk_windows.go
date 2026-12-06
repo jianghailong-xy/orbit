@@ -181,11 +181,28 @@ func openRoot(path string, now func() time.Time) (*root, error) {
 	}
 	r.dev = id.VolumeSerialNumber
 	r.maxPath = maxPathUnits
-	if out, err := exec.Command("git", "-C", r.final, "config", "--bool", "core.longpaths").Output(); err == nil && strings.TrimSpace(string(out)) == "true" {
+	if repoLongPaths(r.final) {
 		r.maxPath = maxLongPathUnits
 	}
 	r.execs = newExecIndex(r.final, now)
 	return r, nil
+}
+
+// repoLongPaths reports whether the repository's own configuration — the local, global and system
+// files — sets core.longpaths (§3.5 E39). The runner hands every git it runs a core.longpaths=true
+// through GIT_CONFIG_COUNT/KEY/VALUE (enableGitLongPaths), for its own checkouts; that injection is
+// taken out of this one git's environment, or the cap would always be the long one.
+func repoLongPaths(root string) bool {
+	cmd := exec.Command("git", "-C", root, "config", "--bool", "core.longpaths")
+	for _, e := range os.Environ() {
+		name, _, _ := strings.Cut(e, "=")
+		if name == "GIT_CONFIG_COUNT" || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
+			continue
+		}
+		cmd.Env = append(cmd.Env, e)
+	}
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
 func (r *root) close() { windows.CloseHandle(r.h) }
