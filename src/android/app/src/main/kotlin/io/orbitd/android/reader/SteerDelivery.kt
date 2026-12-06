@@ -77,7 +77,7 @@ internal object SteerDelivery {
     fun runtimeTakesMidTurnSteer(runtime: String) = runtime == "claude" || runtime == "codex"
 
     /** The payload keys a turn carries its Orbit cards under (`TurnCards`), on its echo and its queued row alike. */
-    val cardKeys = listOf("openItemDelivery", "ownerAnswer", "coordinatorDelivery", "taskStart", "projectStarted",
+    val cardKeys = listOf("openItemDelivery", "ownerAnswer", "coordinatorDelivery", "taskStart", "scheduledRun", "projectStarted",
         "confirmationReviewRequest", "confirmationReturn", "confirmationAnswers", "evidenceReview", "evidenceSendBack", "runQuestion",
         "runNotice", "sessionOpening", "sessionMessage", "sessionReplies")
 
