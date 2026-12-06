@@ -55,6 +55,15 @@ export const SESSION_CODEX_STEER_V1 = 'session-codex-steer-v1';
 export const SESSION_ANTIGRAVITY_STEER_V1 = 'session-antigravity-steer-v1';
 
 /**
+ * The runner capability a Kimi steer must be declared under (`X-Orbit-Runner-Capabilities`).
+ *
+ * Kimi mid-turn delivery runs over `kimi server --json` (`POST /api/v1/sessions/{id}/steer`),
+ * which arrived after the ACP driver that refused steers; gating on this token keeps older
+ * runners safely queueing mid-turn messages.
+ */
+export const SESSION_KIMI_STEER_V1 = 'session-kimi-steer-v1';
+
+/**
  * The runner protocol that makes CURRENT_WORK receipts decidable: startup-envelope delivery,
  * target-aware steer delivery, and a durable USER flush before every turn-complete/finalize.
  * API admission and inbox dequeue both require it, so a stale heartbeat cannot authorize an old
@@ -81,14 +90,15 @@ const NEVER = false;
  * what the runner holding the session must have declared before one is filed.
  *
  * Keyed on the RUNTIME rather than its transport, because the transport does not answer the
- * question: codex and kimi are both driven over JSON-RPC and only one of them can take a
- * mid-turn message (codex app-server has `turn/steer`; ACP has nothing that corresponds), and
- * claude and antigravity are both stream-json while only claude folds a frame into the turn.
+ * question: codex, kimi, antigravity, dsh and cursor are all driven over resident JSON-RPC/server
+ * sessions, while only the runtimes with an actual mid-turn delivery method steer.
  */
 const MID_TURN_STEER: Record<AgentProvider, string | typeof ALWAYS | typeof NEVER> = {
   [AgentProvider.CLAUDE]: ALWAYS,
   [AgentProvider.CODEX]: SESSION_CODEX_STEER_V1,
-  [AgentProvider.KIMI]: NEVER,
+  // `kimi server --json` supports mid-turn steering via `POST /api/v1/sessions/{id}/steer` on
+  // runners that declare SESSION_KIMI_STEER_V1; older ACP runners keep queueing mid-turn messages.
+  [AgentProvider.KIMI]: SESSION_KIMI_STEER_V1,
   [AgentProvider.DSH]: NEVER,
   [AgentProvider.OPENCODE]: NEVER,
   // `agy acp` supports mid-turn steering via concurrent `session/prompt` handoff on runners
