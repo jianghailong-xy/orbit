@@ -1,0 +1,27 @@
+NAMESPACE                NAME                                               READY   STATUS      RESTARTS        AGE     IP             NODE          NOMINATED NODE   READINESS GATES
+ceph-csi-rbd             ceph-csi-rbd-nodeplugin-qfffg                      3/3     Running     3               20d     192.168.1.11   workstation   <none>           <none>
+ceph-csi-rbd             ceph-csi-rbd-provisioner-56c74d65-mqtmh            7/7     Running     11 (4d7h ago)   20d     10.42.0.3      workstation   <none>           <none>
+kube-system              coredns-577d995dff-5r2ms                           1/1     Running     1               22d     10.42.0.4      workstation   <none>           <none>
+kube-system              helm-install-gateway-api-crd-2kg7h                 0/1     Completed   0               22d     <none>         workstation   <none>           <none>
+kube-system              local-path-provisioner-56c6584955-gcvrr            1/1     Running     1               22d     10.42.0.2      workstation   <none>           <none>
+kube-system              metrics-server-778c4649b4-mwwk2                    1/1     Running     1               22d     10.42.0.7      workstation   <none>           <none>
+orbit-cloud-sandboxes    sandbox-4a785aaa-fe3f-4455-a783-e783929bc4f6-run   1/1     Running     0               31m     10.42.0.182    workstation   <none>           <none>
+orbit-cloud              mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a            1/1     Running     0               7h15m   10.42.0.125    workstation   <none>           <none>
+orbit-cloud              mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b            1/1     Running     0               8h      10.42.0.106    workstation   <none>           <none>
+orbit-cloud              mr-01a20751-3d80-7539-abd5-7fbdb46d425f            1/1     Running     0               20h     10.42.0.118    workstation   <none>           <none>
+orbit-cloud              mr-01a2320d-da1b-7058-b6ae-15d7366f6a86            1/1     Running     0               8h      10.42.0.108    workstation   <none>           <none>
+orbit-documents-system   orbit-documents-csi-j449c                          3/3     Running     3               11d     10.42.0.5      workstation   <none>           <none>
+orbit-drive-system       orbit-drive-csi-7sqzt                              3/3     Running     0               7h28m   10.42.0.122    workstation   <none>           <none>
+orbit-gitlab             cloudflared-7b5c48d665-m8lgt                       1/1     Running     0               2d14h   10.42.0.168    workstation   <none>           <none>
+orbit-gitlab             cloudflared-7b5c48d665-nsnn8                       1/1     Running     0               2d14h   10.42.0.167    workstation   <none>           <none>
+orbit-gitlab             gitlab-9854b8fdf-swm76                             1/1     Running     0               2d14h   10.42.0.165    workstation   <none>           <none>
+orbit-monitoring         kube-state-metrics-5d7b4796fd-qqr7w                1/1     Running     0               2d16h   10.42.0.139    workstation   <none>           <none>
+orbit-monitoring         kubelet-metrics-5bd946c97f-rv25w                   1/1     Running     0               2d16h   10.42.0.140    workstation   <none>           <none>
+orbit-pg-standby         pg-standby-0                                       1/1     Running     0               2d17h   10.42.0.117    workstation   <none>           <none>
+orbit-pg-standby         pg-standby-basebackup-qjcjm                        0/1     Completed   0               2d17h   10.42.0.118    workstation   <none>           <none>
+orbit-pg-standby         pg-standby-exporter-b876c9ccb-ckd8w                1/1     Running     0               2d17h   10.42.0.126    workstation   <none>           <none>
+orbit-registry           registry-5bc568694c-l6n45                          1/1     Running     0               8h      10.42.0.104    workstation   <none>           <none>
+orbit-registry           registry-prune-29941747-fkj64                      0/1     Completed   0               133m    10.42.0.169    workstation   <none>           <none>
+orbit-registry           registry-prune-29941807-c2grh                      0/1     Completed   0               73m     10.42.0.176    workstation   <none>           <none>
+orbit-registry           registry-prune-29941867-tjdsg                      0/1     Completed   0               13m     10.42.0.183    workstation   <none>           <none>
+qbittorrent              qbittorrent-54dbb54696-b5fgw                       1/1     Running     1 (3d7h ago)    9d      192.168.1.11   workstation   <none>           <none>
