@@ -78,9 +78,12 @@ type bgJobService struct {
 	sessionID string
 	// What the gate reads (background_gate.go): the session's permission mode at this moment, the engine
 	// it runs on, and where a card is filed. A nil mode refuses every job.
-	mode   func() string
-	engine string
-	t      *Transport
+	mounts   sync.Map // sandbox id to its sessionMount
+	mountCtx context.Context
+	liveMode *sessionLiveMode
+	mode     func() string
+	engine   string
+	t        *Transport
 	// Who is asking, for the hosted job of a call that waits for the owner (startOwnerWait).
 	agentID            string
 	taskID             string
@@ -141,6 +144,11 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 	}
 
 	var wg sync.WaitGroup
+	var cancelMounts context.CancelFunc
+	svc.mountCtx, cancelMounts = context.WithCancel(ctx)
+	if svc.t != nil && svc.sessionID != "" && svc.scratchDir != "" {
+		svc.restoreMounts()
+	}
 	done := make(chan struct{})
 	svc.leaseStop, svc.leaseCtx = done, ctx
 	if svc.sessionEnded == nil {
@@ -172,9 +180,11 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 	var stopOnce sync.Once
 	return func() {
 		stopOnce.Do(func() {
+			cancelMounts()
 			close(done)
 			listener.Close()
 			wg.Wait()
+			svc.stopSessionMounts()
 			_ = os.Remove(socketPath)
 			_ = os.Remove(tokenPath)
 		})
@@ -202,6 +212,13 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 		return
 	}
 	// A lease is held on its connection for as long as the command using it runs.
+	if req.Op == mountCallOp {
+		s.serveMountCall(conn, req.Args)
+		return
+	}
+	if req.Op == "sandbox_mount" {
+		_ = conn.SetDeadline(time.Time{})
+	}
 	if req.Op == "secret_lease" {
 		s.serveSecretLease(conn, req.Args)
 		return
@@ -238,6 +255,13 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	switch req.Op {
 	case "run":
 		sandbox := strings.TrimSpace(getString(args, "sandbox"))
+		mount, err := mountMode(args["mount"])
+		if err != nil {
+			return bgSocketResponse{Error: err.Error()}
+		}
+		if mount != "" && sandbox == "" {
+			return bgSocketResponse{Error: "mount requires a sandbox."}
+		}
 		dir, err := s.resolveDir(getString(args, "cwd"))
 		if sandbox != "" {
 			// What runs in a sandbox runs in its /work, with nothing of this machine's environment (§7.3).
@@ -273,6 +297,7 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 			// A tool the job runs opens its pages as one the engine's shell runs does (browser_opener.go).
 			BrowserOpener: job != nil && job.BrowserEnabled && sandbox == "",
 			Sandbox:       sandbox,
+			Mount:         mount,
 		}
 		if err := validateBgJobSpec(spec); err != nil {
 			return bgSocketResponse{Error: err.Error()}
@@ -295,6 +320,12 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	case "owner_wait":
 		return s.startOwnerWait(args)
 
+	case "sandbox_mount", "sandbox_unmount", mountConfigOp, mountCheckOp, mountNotesOp:
+		data, err := s.mountOperation(req.Op, args)
+		if err != nil {
+			return bgSocketResponse{Error: err.Error()}
+		}
+		return bgSocketResponse{OK: true, Result: data}
 	case sandboxSeedOp:
 		// sandbox_create {seed: checkout} from this session: the runner seeds it once it takes commands (sandbox_seed.go).
 		return s.startSandboxSeed(args)
@@ -490,6 +521,9 @@ func bgSocketCall(socketPath, token, op string, args map[string]interface{}) (js
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(bgSocketTimeout))
+	if op == "sandbox_mount" {
+		_ = conn.SetDeadline(time.Time{})
+	}
 	req := bgSocketRequest{V: bgSocketProtocolVersion, Token: token, Op: op, Args: args}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return nil, err
@@ -527,7 +561,7 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 	if err != nil {
 		return nil, err
 	}
-	liveMode := &sessionLiveMode{mode: job.Agent.PermissionMode}
+	liveMode := &sessionLiveMode{mode: job.Agent.PermissionMode, orbitMode: job.Agent.PermissionMode, orbitKnown: !job.configOnClaim}
 	job.liveMode = liveMode
 	jobDir, jobDirs := bgJobDirs(job, execDir)
 	svc := &bgJobService{
@@ -539,6 +573,7 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 		env:                job.Agent.Env,
 		sessionID:          job.SessionID,
 		mode:               liveMode.current,
+		liveMode:           liveMode,
 		engine:             runtimeProvider(job),
 		t:                  t,
 		agentID:            publicID(job.AgentID),

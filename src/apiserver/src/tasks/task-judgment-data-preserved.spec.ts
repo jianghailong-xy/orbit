@@ -3847,7 +3847,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2223 adds the enum managed_sandbox_queue_cause, a nullable queue_cause column on managed_sandbox and on
       // managed_sandbox_event, and clears state_deadline_at on QUEUED managed_sandbox rows (S35). The sandbox tables
       // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
-      '2223_managed_sandbox_queue_cause'],
+      '2223_managed_sandbox_queue_cause',
+      // 2224 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
+      // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
+      // table, trigger, function or DONE fence is named.
+      '2224_managed_sandbox_mount'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

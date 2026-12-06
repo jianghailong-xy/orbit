@@ -99,6 +99,27 @@ type guideTopic struct {
 	Related []string
 }
 
+var worktreeMountGuide = []string{
+	mountAvailability,
+	"`/mnt/worktree` is the session's worktree on its runner, read and written over the sandbox's connection. " +
+		"Use it to read code, to edit a modest number of files, and to build and test with caches and outputs on the sandbox's volume.",
+	"What this exposes. " + mountDisclosure,
+	mountSpeed,
+	"Send bulk file generation and large writes to `/work`, `$HOME`, `$TMPDIR` or a worktree-relative directory backed by the sandbox's disk " +
+		"(`mountLocal` on create, wake or bg_run, `local` on sandbox_mount). Use local directories for `node_modules/`, `.venv/`, `target/` or `dist/`. " +
+		mountLocalAdvice + " Each local directory hides the runner's copy and is kept per worktree. Copy out what the session needs through the mount or with `orbit sandbox cp`.",
+	"Keep Go's cache off the mount and use `go build -o /work/bin/app`. For Rust set `CARGO_TARGET_DIR=/work/target`. For Python use `python -m venv /work/venv`.",
+	mountIgnoredAdvice,
+	mountFreshness,
+	"A runner update or restart, a dead daemon or a relay outage longer than 60 s ends the mount. " +
+		"Programs with open files can get `EIO` or `ENOTCONN` and must reopen the files. While the run and session still live, a standing mount can recover " +
+		"up to three times in ten minutes. A per-call mount ends when its last holder exits and has no automatic recovery. A run stop, the mounting session ending or an explicit unmount also ends the mount.",
+	"Locks stay on the side that took them. Run a package manager on only one side at a time. " +
+		"Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. " +
+		"`RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. " +
+		"Engine configuration, git hooks, hook managers' files and CI files are read-only. The mount hides `.git` and nested repositories.",
+}
+
 // guideTopics is every topic, in the order the index lists them.
 var guideTopics = []guideTopic{
 	{
@@ -327,12 +348,14 @@ var guideTopics = []guideTopic{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
 			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work."},
 			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
+			{Op: "sandbox_mount", Optional: true, Why: "Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command."},
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
 			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
+			{Op: "sandbox_unmount", Optional: true, Why: "End the mount while the sandbox keeps running."},
 			{Op: "sandbox_stop", Why: "Stop it when you are done; its files are kept until the purge date."},
 			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
 		},
-		Rules: []string{
+		Rules: append([]string{
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
 			sandboxMemoryAdvice,
@@ -341,7 +364,7 @@ var guideTopics = []guideTopic{
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at orbit-settings:sandboxesEnabled: say so and do not retry. settings_propose can ask to turn them off, never on.",
 			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
 			sandboxLimitsAdvice,
-		},
+		}, worktreeMountGuide...),
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",
 		Related: []string{"finish-task"},
 	},

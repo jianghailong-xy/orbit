@@ -51,6 +51,27 @@ import {
   type SupervisorEnd,
 } from './sandbox-exec-records';
 import {
+  beatMount,
+  ctlUnmount,
+  detachMount,
+  dropMount,
+  endMount,
+  mountFate,
+  mountToUnmount,
+  reportMount,
+  retakeMount,
+  SANDBOX_MOUNT_NEEDS_SESSION,
+  SANDBOX_MOUNT_UNSUPPORTED,
+  SANDBOX_MOUNT_UNSUPPORTED_MESSAGE,
+  settleMount,
+  supervisorMounts,
+  takeMount,
+  unheldMount,
+  unmountedMount,
+  type MountAttachment,
+  type SupervisorMount,
+} from './sandbox-mount-records';
+import {
   controlMessage,
   ctlCommand,
   endMessage,
@@ -58,6 +79,7 @@ import {
   encodeFrame,
   FrameReader,
   KIND_CONTROL,
+  KIND_MOUNT,
   KIND_STDERR,
   KIND_STDIN,
   KIND_STDOUT,
@@ -92,11 +114,19 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
  *     closes them with SANDBOX_STOPPED.
  *   - Every SETTLE_MS each apiserver brings the rows no relay holds in line with `ctl status`, so a command that ended
  *     or was killed with no client attached is recorded too.
+ *   - A worktree mount rides the same socket (docs/sandbox-worktree-mount-plan.md §6.3.1, §6.5, §6.6.3): `op=mount`
+ *     and `op=mount-attach` run `ctl mount|mount-attach <id>` and carry kind-4 messages both ways, one fragment a
+ *     frame, counted and never read or logged (the first holds the mount's secret); `op=unmount` is a query, as kill
+ *     is. The mount's row and who may do what are sandbox-mount-records.ts. The socket closes with 1000 when the mount
+ *     is over, 1011 when the `pods/exec` is lost and 1012 when this apiserver stops; after the last two the mounting
+ *     session reattaches, and the daemon in the sandbox has gone on meanwhile.
  */
 
 const ROUTE = /^\/api\/sandboxes\/([^/]+)\/exec\/?$/;
-/** The largest message a client may send: a stdin frame the supervisor takes whole. */
-const MAX_CLIENT_MESSAGE = MAX_FRAME + 1;
+/** The largest message a client may send: a stdin frame, or a mount fragment, that the supervisor takes whole. */
+export const MAX_CLIENT_MESSAGE = MAX_FRAME + 1;
+/** How the exec route's WebSocket server is made: a message over MAX_CLIENT_MESSAGE closes its socket with 1009. */
+export const EXEC_WS_OPTIONS = { noServer: true, maxPayload: MAX_CLIENT_MESSAGE, perMessageDeflate: false, clientTracking: false } as const;
 /** Output waiting for a slow client past this pauses the sandbox's side until it falls below RESUME_BELOW. */
 const PAUSE_ABOVE = 4 << 20;
 const RESUME_BELOW = 1 << 20;
@@ -104,7 +134,7 @@ const RESUME_BELOW = 1 << 20;
 const STDIN_PAUSE_ABOVE = 4 << 20;
 /** How often the rows no relay holds are settled against the supervisor. */
 export const SETTLE_MS = 60_000;
-/** How long `ctl status` and `ctl kill` may take. */
+/** How long `ctl status` may take. */
 const CTL_QUERY_TIMEOUT_MS = 30_000;
 /** How long a stopping apiserver waits for its relays' last row writes. */
 const DRAIN_WRITES_MS = 5_000;
@@ -173,7 +203,7 @@ export interface SandboxExecDeps {
 }
 
 /** One client's socket and its `pods/exec`, from the upgrade to the close. */
-class ExecRelay {
+export class ExecRelay {
   private ws: WsSocket | null = null;
   private exec: KubeExec | null = null;
   private ended = false;
@@ -194,6 +224,14 @@ class ExecRelay {
   private copied = 0;
   private stderrTail = '';
   private readonly began = Date.now();
+  /** op=mount and op=mount-attach: this relay's hold on the mount's row. */
+  private readonly mountAt: MountAttachment | null;
+  /** The supervisor said `mounted`: from then on a mount's row is never dropped. */
+  private mounted = false;
+  /** `ctl` sent a control frame of its own: it has the subcommand, whatever it then exits with. */
+  private ctlSpoke = false;
+  /** Kind-4 messages and their bytes, each way: counted for the log, never read. */
+  private readonly mountTraffic = { toSandbox: 0, toSandboxBytes: 0, toClient: 0, toClientBytes: 0 };
   /** Row writes still in flight, awaited by a stopping apiserver. */
   readonly writes = new Set<Promise<unknown>>();
 
@@ -201,9 +239,17 @@ class ExecRelay {
     private readonly deps: SandboxExecDeps,
     readonly sandbox: Pick<ManagedSandbox, 'id' | 'accountId' | 'podName' | 'imageEnv' | 'imageWorkingDir'>,
     private readonly request: ExecRequest,
-    private readonly attachment: ExecAttachment | null,
+    private readonly attachment: ExecAttachment | MountAttachment | null,
     private readonly onEnd: (relay: ExecRelay) => void,
-  ) {}
+    /** op=unmount: the row of the mount it unmounts. */
+    private readonly unmounting: { execId: string; mountId: string } | null = null,
+  ) {
+    this.mountAt = this.mounting && attachment && 'holder' in attachment ? attachment : null;
+  }
+
+  private get mounting(): boolean {
+    return this.request.op === 'mount' || this.request.op === 'mount-attach';
+  }
 
   /** A copy (tar-in or tar-out), which cannot reattach: a stopping apiserver lets one in flight finish first. */
   get copying(): boolean {
@@ -231,11 +277,12 @@ class ExecRelay {
     this.timer.unref?.();
 
     const op = this.request.op;
-    const frames = op === 'run' || op === 'attach';
+    const frames = op === 'run' || op === 'attach' || this.mounting;
     const env = Array.isArray(this.sandbox.imageEnv) ? (this.sandbox.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
     const command = ctlCommand(this.request, { env, workingDir: this.sandbox.imageWorkingDir });
-    const query = op === 'kill';
+    const query = op === 'kill' || op === 'unmount';
     const out: Buffer[] = [];
+    const since = this.deps.now();
     let exec: KubeExec;
     try {
       exec = await this.deps.runtime.lifecycle.kube.exec(this.sandbox.podName!, {
@@ -252,7 +299,8 @@ class ExecRelay {
         },
       });
     } catch (error) {
-      this.fail(`The sandbox could not be reached: ${(error as Error).message}`, 1011);
+      // A mount that never reached the sandbox is not one to reattach to.
+      this.fail(`The sandbox could not be reached: ${(error as Error).message}`, op === 'mount' ? 1000 : 1011);
       return;
     }
     if (this.ended) {
@@ -263,8 +311,12 @@ class ExecRelay {
     this.markOpened();
     try {
       const { exitCode } = await exec.done;
-      if (frames) {
+      if (this.mounting) {
+        if (!this.exited) this.mountCtlGone(exitCode);
+      } else if (frames) {
         if (!this.exited) this.lost(exitCode);
+      } else if (op === 'unmount') {
+        this.answerUnmount(exitCode, since);
       } else if (query) {
         this.answerKill(Buffer.concat(out), exitCode);
       } else if (!this.ended) {
@@ -274,6 +326,7 @@ class ExecRelay {
       }
     } catch (error) {
       if (frames && this.exited) return;
+      if (this.mounting) return this.mountCtlGone(null, (error as Error).message);
       if (!frames && !query && this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'LOST', null, this.deps.now()));
       this.lost(null, (error as Error).message);
     }
@@ -305,7 +358,9 @@ class ExecRelay {
 
   /** The sandbox stopped under the command (§8, "close on stop"). */
   private stopped(stopReason: string | null): void {
-    if (this.request.op === 'run' || this.request.op === 'attach') {
+    if (this.mounting) {
+      this.send(controlMessage({ type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', ...(stopReason ? { stopReason } : {}) }));
+    } else if (this.request.op === 'run' || this.request.op === 'attach') {
       this.send(controlMessage({ ...endMessage({ killed: 'SANDBOX_STOPPED' }), ...(stopReason ? { stopReason } : {}) }));
     } else {
       this.send(controlMessage({ type: 'error', message: 'The sandbox stopped during the copy.' }));
@@ -315,8 +370,139 @@ class ExecRelay {
 
   private fail(text: string, code = 1000): void {
     if (this.request.op === 'run' && this.attachment && this.commandId === null) this.record(() => dropExec(this.deps.prisma, this.attachment!.execId));
+    if (this.request.op === 'mount' && this.mountAt && !this.mounted) this.record(() => dropMount(this.deps.prisma, this.mountAt!));
     this.send(controlMessage({ type: 'error', message: text }));
     this.end('sandbox', text, code);
+  }
+
+  // ---- mount and mount-attach: kind 4 both ways, and the supervisor's own words ----------------------------------------
+
+  /** `ctl mount`'s and `ctl mount-attach`'s frames: kind 4 to the client as it came, kind 3 read here, nothing else passed. */
+  private fromMountCtl(frames: Array<{ kind: number; payload: Buffer }>): void {
+    for (const { kind, payload } of frames) {
+      if (kind === KIND_MOUNT) {
+        this.mountTraffic.toClient++;
+        this.mountTraffic.toClientBytes += payload.length;
+        this.send(message(KIND_MOUNT, payload));
+        continue;
+      }
+      if (kind !== KIND_CONTROL) continue;
+      let control: { mounted?: unknown; end?: unknown; error?: unknown };
+      try {
+        control = JSON.parse(payload.toString('utf8'));
+      } catch {
+        continue;
+      }
+      if (control === null || typeof control !== 'object') continue;
+      this.ctlSpoke = true;
+      if (typeof control.error === 'string') {
+        this.exited = true;
+        // Before `mounted`, a mount's error is its refusal: nothing was mounted. Any other error says nothing of the
+        // mount itself, which the daemon may still serve: the client reattaches, and that attach finds out.
+        if (this.request.op === 'mount' && !this.mounted) this.fail(control.error);
+        else this.fail(control.error, 1011);
+        return;
+      }
+      if (control.mounted !== undefined) {
+        this.mounted = true;
+        this.send(controlMessage({ ...(control.mounted !== null && typeof control.mounted === 'object' ? control.mounted : {}), type: 'mounted' }));
+      }
+      if (control.end !== undefined) {
+        const end = (control.end !== null && typeof control.end === 'object' ? control.end : { reason: control.end }) as { reason?: unknown; message?: unknown };
+        const reason = typeof end.reason === 'string' && end.reason ? end.reason : 'ended';
+        const said = typeof end.message === 'string' && end.message ? end.message : null;
+        this.exited = true;
+        const at = this.mountAt;
+        if (at) {
+          const unmounted = reason === 'unmounted';
+          this.record(() => endMount(this.deps.prisma, at.execId, unmounted ? 'EXITED' : 'LOST', unmounted ? null : (said ?? `The supervisor ended the mount: ${reason}.`).slice(0, 500), this.deps.now()));
+        }
+        this.mountOver(reason, said);
+        return;
+      }
+    }
+  }
+
+  /** The mount is over, and the client is told so: no reattach. */
+  private mountOver(reason: string, said: string | null): void {
+    if (this.ended) return;
+    this.send(controlMessage({ type: 'end', reason, ...(said ? { message: said } : {}) }));
+    this.end('sandbox', `the mount is over (${reason})`, 1000);
+  }
+
+  /** Another attach took this mount's row: this relay, the older one, closes and takes nothing with it. */
+  superseded(): void {
+    this.mountOver('superseded', 'A newer attach took this mount over.');
+  }
+
+  /**
+   * What became of this relay's mount, read from its row: the sandbox stopped, the mount ended (an unmount, the sweep,
+   * the settle pass), or another attach took it. Each is told and closed with 1000; `held` runs when none is so.
+   */
+  private mountRowSays(held: () => void): void {
+    const at = this.mountAt;
+    if (!at) return held();
+    void mountFate(this.deps.prisma, at.execId)
+      .then((row) => {
+        if (this.ended) return;
+        if (!row || !(EXEC_SANDBOX_STATES as readonly string[]).includes(row.sandbox.state)) return this.stopped(row?.sandbox.stopReason ?? null);
+        if (row.state !== 'RUNNING') return this.mountOver(row.state === 'EXITED' ? 'unmounted' : 'lost', row.mountEndReason);
+        if (row.mountHolder !== at.holder) return this.superseded();
+        held();
+      })
+      .catch(() => {
+        if (!this.ended) held();
+      });
+  }
+
+  /**
+   * `ctl mount` or `ctl mount-attach` went with no word of its own. Status 2 from a `ctl` that never spoke is one
+   * without the subcommand: an older base image. A `ctl mount` that exited before `mounted` refused the mount. Anything
+   * else is the `pods/exec` lost under a mount its daemon may still serve: 1011, and the client reattaches.
+   */
+  private mountCtlGone(exitCode: number | null, why?: string): void {
+    if (this.ended) return;
+    if (exitCode === 2 && !this.ctlSpoke) return this.refuseOlderImage();
+    const said = this.stderrTail.trim().replace(/^orbit-sandbox-init: /, '') || why || (exitCode === null ? 'no status' : `ctl exited ${exitCode}`);
+    this.mountRowSays(() => {
+      if (this.request.op === 'mount' && !this.mounted && exitCode !== null) return this.fail(said.slice(0, 500));
+      this.send(controlMessage({ type: 'error', message: `connection to the sandbox lost; reattach to the mount (${said.slice(0, 300)})` }));
+      this.end('sandbox', 'the connection to the sandbox was lost', 1011);
+    });
+  }
+
+  /** The sandbox's `ctl` has no mount subcommands (plan §6.2.3): nothing was mounted, and no retry will change it. */
+  private refuseOlderImage(): void {
+    if (this.request.op === 'mount' && this.mountAt) this.record(() => dropMount(this.deps.prisma, this.mountAt!));
+    this.send(controlMessage({ type: 'error', code: SANDBOX_MOUNT_UNSUPPORTED, status: 409, message: SANDBOX_MOUNT_UNSUPPORTED_MESSAGE }));
+    this.end('sandbox', 'the base image has no mounts', 1000);
+  }
+
+  /** A mounting runner's control message: its report of the directories it does not watch. */
+  private mountReport(payload: Buffer): void {
+    let control: { type?: unknown; unwatched?: unknown };
+    try {
+      control = JSON.parse(payload.toString('utf8'));
+    } catch {
+      return;
+    }
+    const n = control?.unwatched;
+    if (control?.type !== 'mount-report' || typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 0x7fffffff || !this.mountAt) return;
+    this.record(() => reportMount(this.deps.prisma, this.mountAt!, n));
+  }
+
+  private answerUnmount(exitCode: number, since: Date): void {
+    if (this.ended) return;
+    if (exitCode === 2) return this.refuseOlderImage();
+    if (exitCode !== 0) {
+      this.fail(this.stderrTail.trim().replace(/^orbit-sandbox-init: /, '') || `ctl unmount exited ${exitCode}`);
+      return;
+    }
+    const target = this.unmounting!;
+    this.record(() => unmountedMount(this.deps.prisma, target.execId, since, this.deps.now()));
+    this.send(controlMessage({ type: 'unmounted', id: target.mountId }));
+    this.send(controlMessage({ type: 'exit', code: 0 }));
+    this.end('sandbox', 'the unmount was answered', 1000);
   }
 
   // ---- run and attach: the supervisor's frames ---------------------------------------------------------------------
@@ -330,6 +516,7 @@ class ExecRelay {
       this.fail(`The sandbox's supervisor answered something else: ${(error as Error).message}`, 1011);
       return;
     }
+    if (this.mounting) return this.fromMountCtl(frames);
     for (const { kind, payload } of frames) {
       if (kind === KIND_STDOUT || kind === KIND_STDERR) {
         this.send(message(kind, payload));
@@ -375,6 +562,14 @@ class ExecRelay {
     const kind = data[0];
     const payload = data.subarray(1);
     const op = this.request.op;
+    if (this.mounting) {
+      if (kind === KIND_MOUNT) {
+        this.mountTraffic.toSandbox++;
+        this.mountTraffic.toSandboxBytes += payload.length;
+        this.toSandbox(encodeFrame(KIND_MOUNT, payload));
+      } else if (kind === KIND_CONTROL) this.mountReport(payload);
+      return;
+    }
     if (op === 'run' || op === 'attach') {
       if (kind === KIND_STDIN) this.toSandbox(encodeFrame(KIND_STDIN, payload));
       else if (kind === KIND_CONTROL) {
@@ -490,7 +685,12 @@ class ExecRelay {
     }
     this.alive = false;
     this.ws.ping();
-    if (this.attachment) this.record(() => beatExec(this.deps.prisma, this.attachment!, this.deps.now()));
+    if (this.mountAt) {
+      const at = this.mountAt;
+      this.record(async () => {
+        if (!(await beatMount(this.deps.prisma, at, this.deps.now()))) this.mountRowSays(() => undefined);
+      });
+    } else if (this.attachment) this.record(() => beatExec(this.deps.prisma, this.attachment!, this.deps.now()));
     void this.deps.prisma.managedSandbox
       .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
       .then((row) => {
@@ -514,7 +714,7 @@ class ExecRelay {
     if (exec) {
       // Run and attach: the supervisor reads the end of its stdin as this client leaving. A copy's stdin is never
       // closed here: a tar cut short must not read as a whole one.
-      if ((this.request.op === 'run' || this.request.op === 'attach') && !this.exited) {
+      if ((this.request.op === 'run' || this.request.op === 'attach' || this.mounting) && !this.exited) {
         try {
           exec.closeStdin();
         } catch {
@@ -524,7 +724,10 @@ class ExecRelay {
       exec.resume();
       exec.close();
     }
-    if (this.attachment) {
+    if (this.mountAt) {
+      const at = this.mountAt;
+      this.record(() => detachMount(this.deps.prisma, at, this.deps.now()));
+    } else if (this.attachment) {
       const at = this.attachment;
       // A copy the client abandoned ends with it: its helper reads EOF or a closed pipe.
       if (by !== 'sandbox' && (this.request.op === 'tar-in' || this.request.op === 'tar-out')) {
@@ -537,7 +740,11 @@ class ExecRelay {
     this.onEnd(this);
     this.deps.log.log(
       `sandbox ${this.sandbox.id}: ${this.request.op}${this.commandId ? ` of command ${this.commandId}` : ''} ended by the ${by} ` +
-        `after ${Math.round((Date.now() - this.began) / 1000)} s: ${why}`,
+        `after ${Math.round((Date.now() - this.began) / 1000)} s: ${why}` +
+        (this.mounting
+          ? `; ${this.mountTraffic.toSandbox} mount messages (${this.mountTraffic.toSandboxBytes} bytes) to the sandbox, ` +
+            `${this.mountTraffic.toClient} (${this.mountTraffic.toClientBytes} bytes) from it`
+          : ''),
     );
   }
 }
@@ -546,6 +753,8 @@ class ExecRelay {
 export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger('SandboxExec');
   private readonly relays = new Set<ExecRelay>();
+  /** The relay this process holds on each mount's row, by the row's id: a reattach here closes the one it replaces. */
+  private readonly mountRelays = new Map<string, ExecRelay>();
   private wss: WsServer | null = null;
   private unroute: (() => void) | null = null;
   private settleTimer?: ReturnType<typeof setInterval>;
@@ -574,7 +783,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     if (!this.deps) return;
     const server = this.adapterHost.httpAdapter?.getHttpServer() as Server | undefined;
     if (!server) return;
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE, perMessageDeflate: false, clientTracking: false });
+    this.wss = new WebSocketServer(EXEC_WS_OPTIONS);
     this.unroute = routeUpgrades(server, (pathname) => ROUTE.test(pathname), this.onUpgrade);
     // A deploy: every command's socket closes with 1012 and its command runs on; the client reattaches on
     // another apiserver. A copy in flight is drained instead (beginCopyDrain).
@@ -695,10 +904,27 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message, state: sandbox.state });
     }
 
-    // A kill is a query, not an attachment: it neither counts against the cap nor makes a row.
-    let attachment: ExecAttachment | null = null;
-    if (request.op !== 'kill') {
-      try {
+    // A kill and an unmount are queries, not attachments: neither counts against the cap nor makes a row.
+    let attachment: ExecAttachment | MountAttachment | null = null;
+    let unmounting: { execId: string; mountId: string } | null = null;
+    try {
+      if (request.op === 'mount') {
+        // A mount shows the checkout of the session that asks (plan §6.2.3): the owner's own path has none to show.
+        if (caller.sessionId === null) {
+          throw new ExecAttachRefused(403, SANDBOX_MOUNT_NEEDS_SESSION, 'Only a session mounts its worktree in a sandbox, through the runner that hosts it. Your own terminal has no session, so it cannot mount.');
+        }
+        await this.settleUnheldMount(sandbox);
+        attachment = await takeMount(
+          this.prisma,
+          { accountId: caller.accountId, sandboxId, sessionId: caller.sessionId, mountId: request.mountId, mode: request.readOnly ? 'READ_ONLY' : 'READ_WRITE' },
+          deps.now(),
+        );
+      } else if (request.op === 'mount-attach') {
+        attachment = await retakeMount(this.prisma, { accountId: caller.accountId, sandboxId, sessionId: caller.sessionId, mountId: request.mountId }, deps.now());
+      } else if (request.op === 'unmount') {
+        unmounting = await mountToUnmount(this.prisma, sandboxId, request.mountId);
+        request = { op: 'unmount', mountId: unmounting.mountId };
+      } else if (request.op !== 'kill') {
         attachment = await attachExec(
           this.prisma,
           {
@@ -710,22 +936,45 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
           },
           deps.now(),
         );
-      } catch (error) {
-        if (error instanceof ExecAttachRefused) throw new Refusal(error.status, { code: error.code, message: error.message });
-        throw error;
       }
+    } catch (error) {
+      if (error instanceof ExecAttachRefused) throw new Refusal(error.status, { code: error.code, message: error.message, ...error.more });
+      throw error;
     }
+    const mountRow = request.op === 'mount' || request.op === 'mount-attach' ? attachment!.execId : null;
     const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => {
       this.relays.delete(r);
       this.copyEnded(r);
-    });
+      if (mountRow !== null && this.mountRelays.get(mountRow) === r) this.mountRelays.delete(mountRow);
+    }, unmounting);
     if (!socket.writable || this.stopping) {
       relay.end('client', 'the client left before the socket opened');
       socket.destroy();
       return;
     }
     this.relays.add(relay);
+    if (mountRow !== null) {
+      // The reattach took the row over (§6.5): the relay it replaced, when it is this process's, closes now. Another
+      // apiserver's finds out at its next beat, or sooner, when the daemon drops its stream.
+      this.mountRelays.get(mountRow)?.superseded();
+      this.mountRelays.set(mountRow, relay);
+    }
     this.wss!.handleUpgrade(req, socket, head, (ws) => void relay.start(ws));
+  }
+
+  /**
+   * Before a mount is taken: a RUNNING mount row that no relay holds is brought in line with the supervisor now, not
+   * at the next settle pass, so a mount whose daemon is gone (past the reattach limit, or killed) does not refuse its
+   * own replacement for a minute. One whose daemon still serves stays, and the mount is refused as the row says.
+   */
+  private async settleUnheldMount(sandbox: Pick<ManagedSandbox, 'id' | 'podName'>): Promise<void> {
+    const now = this.deps!.now();
+    const row = await unheldMount(this.prisma, sandbox.id, now);
+    if (!row || !sandbox.podName) return;
+    const status = await this.supervisorStatus(sandbox.podName);
+    if (!status) return;
+    const outcome = await settleMount(this.prisma, row, status.mounts, now, (id) => ctlUnmount(this.deps!.runtime.lifecycle.kube, sandbox.podName!, id));
+    if (outcome !== 'unchanged') this.log.log(`sandbox ${sandbox.id}: mount row ${row.id} settled before a new mount (${outcome})`);
   }
 
   /** The caller: a runner credential with its session rule, or the owner's web login. */
@@ -782,11 +1031,14 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       for (const [sandboxId, held] of bySandbox) {
         const pod = held[0].sandbox.podName;
         if (!pod) continue;
-        const commands = await this.supervisorCommands(pod);
-        if (!commands) continue;
+        const status = await this.supervisorStatus(pod);
+        if (!status) continue;
         for (const row of held) {
-          const outcome = await settleExec(this.prisma, row, commands, now);
-          if (outcome !== 'unchanged') this.log.log(`sandbox ${sandboxId}: exec row ${row.id} settled (${outcome})`);
+          // A mount is read against the supervisor's mounts, never its commands (plan §6.6.3).
+          const outcome = row.mountMode
+            ? await settleMount(this.prisma, row, status.mounts, now, (id) => ctlUnmount(deps.runtime.lifecycle.kube, pod, id))
+            : await settleExec(this.prisma, row, status.commands, now);
+          if (outcome !== 'unchanged') this.log.log(`sandbox ${sandboxId}: ${row.mountMode ? 'mount' : 'exec'} row ${row.id} settled (${outcome})`);
         }
       }
     } catch (error) {
@@ -796,8 +1048,8 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
-  /** The supervisor's commands, by id, from `ctl status`; null when it cannot be asked now. */
-  private async supervisorCommands(pod: string): Promise<Map<string, SupervisorCommand> | null> {
+  /** The supervisor's commands, by id, and its mounts, from `ctl status`; null when it cannot be asked now. */
+  private async supervisorStatus(pod: string): Promise<{ commands: Map<string, SupervisorCommand>; mounts: SupervisorMount[] } | null> {
     const out: Buffer[] = [];
     let exec: KubeExec;
     try {
@@ -810,8 +1062,8 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     try {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return null;
-      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { commands?: SupervisorCommand[] };
-      return new Map((status.commands ?? []).map((c) => [c.id, c]));
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { commands?: SupervisorCommand[]; mounts?: unknown };
+      return { commands: new Map((status.commands ?? []).map((c) => [c.id, c])), mounts: supervisorMounts(status) };
     } catch {
       return null;
     } finally {
