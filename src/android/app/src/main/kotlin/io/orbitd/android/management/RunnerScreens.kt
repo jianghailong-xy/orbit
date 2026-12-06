@@ -410,9 +410,15 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         Gauge(if (max > 0) active.toFloat() / max else 0f, MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
                     } else if (RunnerPage.isOffline(runner, now)) Text(RunnerCopy.OFFLINE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
-                val attention = if (managed == null) MachinesAndModels.attentionLine(runner, items) else null
-                if (attention != null) {
-                    // What needs a person takes the engines' summary's place on this line, only its words coloured (iOS 8cb798c471).
+                // iOS 8cb798c471's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
+                // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
+                val detail = managed?.detail
+                val attention = MachinesAndModels.attentionLine(runner, items)
+                if (detail != null) {
+                    // The asleep line is a whole sentence: it wraps rather than being cut.
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else if (attention != null) {
+                    // Only its words are coloured.
                     val ink = Ink.tone(RunnerPage.listTone(items) ?: "warn")
                     Text(buildAnnotatedString {
                         append(attention.lead)
@@ -420,9 +426,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         attention.more?.let { append(" $it") }
                     }, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
                 } else {
-                    // The asleep line is a whole sentence: it wraps rather than being cut.
-                    Text(managed?.detail ?: MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
-                        maxLines = if (managed?.detail != null) 2 else 1)
+                    Text(MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
                 }
             }
         }

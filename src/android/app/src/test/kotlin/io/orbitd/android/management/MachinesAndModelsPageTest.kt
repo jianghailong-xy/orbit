@@ -10,6 +10,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.cards.ClaudeRegionCopy
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.runBlocking
@@ -102,6 +103,22 @@ class MachinesAndModelsPageTest {
         await("Claude signed out")
         compose.onNodeWithText("0 / 2 running · Claude signed out").assertExists()
         compose.onAllNodesWithText("0 / 2 running · 1 of 3 signed in").assertCountEquals(0)
+        compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
+    }
+
+    /** machines-list-quiet-attention on Orbit Cloud's row (review of b2d3926ac5): a Ready managed row has no detail line, so what needs
+     * a person still takes the engines' summary's place on its second line — iOS 8cb798c471's order is detail, then attention, then the
+     * summary. */
+    @Test fun aReadyManagedRowShowsWhatNeedsAPersonOnItsSecondLine() {
+        fixture.capabilities = ManagementFixture.MANAGED_ON
+        fixture.managedStatus = ManagementFixture.managed("READY", runnerId = ManagementFixture.CLOUD_RUNNER, usable = true)
+        fixture.secondRunner = true
+        fixture.runnerOrder = listOf(ManagementFixture.CLOUD_RUNNER, ManagementFixture.RUNNER)
+        fixture.cloudRunnerExtra = ""","maxConcurrent":2,"activeSessions":1,"engines":[{"engine":"claude","installed":true,"auth":"yes"}],"region":{"verdict":"blocked","name":"China"}"""
+        page()
+        await("Orbit Cloud")
+        compose.onNodeWithText("1 / 2 running · ${ClaudeRegionCopy.CLAUDE_REGION_ATTENTION}").assertExists()
+        compose.onAllNodesWithText("1 / 2 running · All signed in").assertCountEquals(0)
         compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
     }
 
