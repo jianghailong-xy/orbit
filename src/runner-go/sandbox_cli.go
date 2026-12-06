@@ -926,6 +926,10 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 					s.offset = *m.Offset
 				}
 				c.noteCommandID(m.ID)
+				// PROBE ONLY (task 35A7LSZhEE8VOZ5xyY4yx): a slow reader, as on a loaded Windows runner.
+				if d, _ := time.ParseDuration(os.Getenv("ORBIT_PROBE_DELAY_AFTER_STARTED")); d > 0 {
+					time.Sleep(d)
+				}
 			case "exit":
 				code := sandboxExecFailed
 				if m.Code != nil {

@@ -1,0 +1,15 @@
+diff --git a/src/runner-go/sandbox_mount_test.go b/src/runner-go/sandbox_mount_test.go
+index fccde407e2..422257e0c4 100644
+--- a/src/runner-go/sandbox_mount_test.go
++++ b/src/runner-go/sandbox_mount_test.go
+@@ -218,6 +218,10 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
+ 	case "run":
+ 		relayControl(conn, map[string]any{"type": "started", "id": "cmd", "offset": 0})
+ 		relayControl(conn, map[string]any{"type": "exit", "code": 0})
++		// Close as the relay does, 1000 after the exit. The deferred CloseNow alone resets the connection
++		// while the client's stdin end is still unread here, and Windows then drops the exit the client has
++		// not read yet: the client sees a lost command and reattaches with op=attach.
++		_ = conn.Close(websocket.StatusNormalClosure, "")
+ 		return
+ 	case "mount", "mount-attach":
+ 	default:
