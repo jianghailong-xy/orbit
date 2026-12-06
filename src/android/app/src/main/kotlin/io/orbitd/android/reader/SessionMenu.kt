@@ -15,6 +15,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -41,12 +43,12 @@ private val LIVE = setOf("QUEUED", "RUNNING", "AWAITING_INPUT", "INTERRUPTED")
 internal val SessionMenuShape = RoundedCornerShape(26.dp)
 
 /**
- * The session page's ⋯ in the bar (iOS d2858a5e8, `ConsoleView.sessionMenu`), in iOS's order and floating card style:
- * Share… and Copy Link; Rename…, Pin/Unpin, Move…, Tags… and Settings; Open Task or Open Project for a session one of
- * them runs; Complete Session, or Move to Open for a completed one; Move to Trash. A trashed session offers Settings,
- * Move to Open and, asked first, Delete Permanently. What would stop a live run says so. Its writes wait for a fresh
- * session and directory ([writable]), as every Android write does; [left] takes the page away once the session is
- * completed, and on the press of Move to Trash — before its request goes, as the row leaves every list then (A05-9).
+ * The session page's horizontal `⋯` in the floating header bar (iOS d2858a5e8, `ConsoleView.sessionMenu`), in iOS's order and
+ * floating card style: Share… and Copy Link; Rename…, Pin/Unpin, Move…, Tags… and Settings; Open Task or Open Project for a
+ * session one of them runs; Complete Session, or Move to Open for a completed one; Move to Trash. A trashed session offers
+ * Settings, Move to Open and, asked first, Delete Permanently. What would stop a live run says so. Its writes wait for a fresh
+ * session and directory ([writable]), as every Android write does; [left] takes the page away once the session is completed,
+ * and on the press of Move to Trash — before its request goes, as the row leaves every list then (A05-9).
  *
  * Settings ([settings], docs/mocks/session-settings ⑤) follows Tags…, and heads a trashed one's: its page took in what Android's
  * own Session details showed (worktree and git, the diff, background work), under Info.
@@ -56,14 +58,26 @@ internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: 
     open: (OrbitRoute) -> Unit, dialog: (DirectoryDialog) -> Unit, settings: () -> Unit, left: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    val enabled = session != null
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    Box {
-        IconButton(onClick = { expanded = true }, enabled = session != null) { Icon(painterResource(R.drawable.ic_more), "Session actions") }
+    Box(
+        modifier = Modifier
+            .size(SESSION_HEADER_PILL_HEIGHT)
+            .clickable(enabled = enabled, role = Role.Button, onClick = { expanded = true })
+            .semantics { contentDescription = "Session actions" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_more_horiz),
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+        )
         if (session != null) DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.widthIn(min = 250.dp, max = 280.dp).testTag("session-menu"),
-            offset = DpOffset((-8).dp, 4.dp),
+            offset = DpOffset((-8).dp, 6.dp),
             shape = SessionMenuShape,
             containerColor = if (light) Color.White else Color(0xFF252527),
             tonalElevation = 0.dp,
