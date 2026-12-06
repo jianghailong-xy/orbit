@@ -946,6 +946,58 @@ func TestAntigravityContractDefaultModeRefusesUnapproved(t *testing.T) {
 	})
 }
 
+// agy streams call_mcp_tool parameters as a display subset that truncates long strings at 512 chars + "…".
+// Verify against the real agy binary that delegateCallLog.take still resolves the engine's exact tool_use id
+// for both ASCII and multi-byte UTF-8 prompts longer than 512 chars.
+func TestAntigravityContractTruncatedDelegatePromptMatchesCallLog(t *testing.T) {
+	c := newAgyContract(t)
+	job := c.job("contract-delegate-trunc", "auto")
+	session := c.start(job)
+	cases := []struct {
+		turnID string
+		desc   string
+		prompt string
+	}{
+		{
+			turnID: "t1",
+			desc:   "Build and test macOS/iOS Drive marks",
+			prompt: "Start of prompt. " + strings.Repeat("abcdefghij ", 80) + "End of prompt.",
+		},
+		{
+			turnID: "t2",
+			desc:   "Verify multi-byte prompt truncation",
+			prompt: "prefix " + strings.Repeat("café résumé αβγδεζηθ ", 40) + " suffix",
+		},
+	}
+	for _, tc := range cases {
+		c.send(RunInboxResponse{TurnID: tc.turnID, Kind: "message", Content: "delegate\n" +
+			agyToolCall("call_mcp_tool", map[string]interface{}{
+				"ServerName": "orbit",
+				"ToolName":   "delegate",
+				"Arguments": map[string]interface{}{
+					"description": tc.desc,
+					"prompt":      tc.prompt,
+					"background":  true,
+				},
+			})})
+		if turn := c.completion(tc.turnID); turn.Status != stSucceeded {
+			t.Fatalf("%s turn = %s/%s (%s); events:\n%s", tc.turnID, turn.Status, turn.Subtype, turn.Error, c.describeEvents())
+		}
+		uses := c.eventsOf(tc.turnID, evToolUse)
+		if len(uses) != 1 || uses[0]["name"] != delegateEngineToolName {
+			t.Fatalf("%s tool_use = %v, want one %s", tc.turnID, uses, delegateEngineToolName)
+		}
+		log := &delegateCallLog{changed: make(chan struct{}), sessions: map[string][]*delegateCall{}}
+		log.note(job.SessionID, evToolUse, uses[0])
+		wantID := asString(uses[0]["id"])
+		if got := log.take(job.SessionID, delegateToolName, tc.prompt, tc.desc, 0); got != wantID {
+			t.Fatalf("%s take() = %q, want %q (announced input = %v)", tc.turnID, got, wantID, uses[0]["input"])
+		}
+	}
+	c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
+	session.wait(t)
+}
+
 func filterSubtype(events []map[string]interface{}, subtype string) []map[string]interface{} {
 	var out []map[string]interface{}
 	for _, e := range events {
