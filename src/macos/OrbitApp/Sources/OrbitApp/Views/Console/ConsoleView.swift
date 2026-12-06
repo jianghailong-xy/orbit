@@ -1265,8 +1265,29 @@ struct TranscriptView: View {
     }
 
     /// What `stranded` is re-decided on: the tail leaving or entering the view, the pin, and every
-    /// publish — whose follow may yet close the gap.
-    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)" }
+    /// publish or non-state insert — whose follow may yet close the gap.
+    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.decisionCards.count)" }
+
+    /// The conversation's creation stamp, preferring the console's own detail read so sessions
+    /// opened outside `app.sessions` still filter `.beforeConversation` records.
+    private var conversationCreatedAt: String? {
+        console.conversationCreatedAt ?? app.session(id: console.sessionID)?.createdAt
+    }
+
+    /// The row sources rendered beside `console.state` (`builtRows`; web's `transcriptInserts`).
+    /// Observed in `follows` so a pinned reader stays at the tail — and a held row stays put — when
+    /// late receipts, cards, or a recap land without bumping `stateRevision` (web fd1fbec4e4).
+    private var insertsKey: TranscriptInsertsKey {
+        TranscriptInsertsKey(
+            decisionIDs: console.decisionCards.map(\.id),
+            permissionIDs: console.permissionModeCards.map(\.id),
+            chatIDs: chatCards?.cards.map(\.id) ?? [],
+            hasRecap: recapCard != nil,
+            hasHandoff: app.session(id: console.sessionID)?.coordinatorHandoffReceived != nil,
+            hasCreatedWorkspace: console.createdWorkspaceLine != nil,
+            working: console.showWorkingIndicator,
+            conversationCreatedAt: conversationCreatedAt)
+    }
 
     /// Whether the load-earlier row is offered at all. Gated to the same floor as `ScrollTracker`:
     /// below it `atBottom` can never leave true, so the follow-on publish of a prepended page would
@@ -1478,6 +1499,19 @@ struct TranscriptView: View {
                 proxy.scrollTo(ruler.topAnchorID ?? prependAnchor, anchor: .top)
             }
             recomputeStuck()   // a new turn — or one measured for the first time — can change the answer
+        }
+        // Rows that arrive outside `console.state` (decision receipts/cards, permission-mode notes,
+        // recap, handoff, created-workspace line, working indicator, chat cards) — web's
+        // `transcriptInserts` effect (WorkspaceView.tsx, fd1fbec4e4). Receipts older than the loaded
+        // tail window insert into `headRecords` at index 0; re-pinning inside the update keeps a
+        // freshly opened session at its tail instead of stranding it inside old head receipts.
+        .onChange(of: insertsKey) {
+            if keepLanding(proxy) {
+                // Opened at a waiting card or a record: keep it in place as receipts and cards land.
+            } else if atBottom && !console.detached && !reviewingCard {
+                proxy.scrollTo(bottomID, anchor: .bottom)
+            }
+            recomputeStuck()
         }
         // An Orbit link card is a reading of a live object, so the links this transcript is
         // showing are asked for again as the console refreshes — one write per publish that
@@ -1787,7 +1821,7 @@ struct TranscriptView: View {
                              running: console.state.status == .running,
                              decisionCards: console.decisionCards + console.permissionModeCards,
                              clocks: console.receiptClocks,
-                             conversationCreatedAt: app.session(id: console.sessionID)?.createdAt,
+                             conversationCreatedAt: conversationCreatedAt,
                              recap: recapCard,
                              watchName: watchWakeName,
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
@@ -1903,7 +1937,7 @@ struct TranscriptView: View {
             CoordinatorHandoffNoteCardView(
                 received: received,
                 counts: console.coordinatorHistoryCounts(
-                    createdAt: app.session(id: console.sessionID)?.createdAt)) {
+                    createdAt: conversationCreatedAt)) {
                 app.route(to: .session(received.handoffFromSessionId))
             }
         case .loadOlder:
@@ -2510,6 +2544,17 @@ struct SessionStatusCardView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Session status")
     }
+}
+
+private struct TranscriptInsertsKey: Equatable {
+    let decisionIDs: [String]
+    let permissionIDs: [String]
+    let chatIDs: [String]
+    let hasRecap: Bool
+    let hasHandoff: Bool
+    let hasCreatedWorkspace: Bool
+    let working: Bool
+    let conversationCreatedAt: String?
 }
 
 /// A transcript scroll waiting for the next update to make it (`TranscriptView.heldScroll`).
