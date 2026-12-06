@@ -66,7 +66,7 @@ def a06c_events():
 A06C = a06c_events()
 
 # SCHEDULED_RUN: a scheduled run's session — its opening turn is the control plane's <scheduled-run> block with the card
-# recorded beside the echo (docs/mocks/scheduled-run-opening-card), then an ordinary turn that keeps its bubble.
+# recorded beside the echo (docs/mocks/scheduled-run-opening-card), then one reply, so the whole card stays within two shots.
 def scheduled_run_events():
     rows = []
     def add(kind, payload): rows.append({'seq': len(rows) + 1, 'type': kind, 'payload': payload, 'ts': '2026-12-05T10:00:00.000Z'})
@@ -93,9 +93,7 @@ def scheduled_run_events():
             '  Access: OPEN_PR.\n</scheduled-run>\n'
             'Check EU-TTP (euttp) app_id=55 rows and confirm the readiness day advanced to D; if not, find the cause.')
     add('user', {'text': text, 'scheduledRun': card})
-    add('assistant', {'text': "I'll work out the target business day first, then read app 55's markers on EU-TTP through the EU serve."})
-    add('user', {'text': 'Also check the SG table while you are at it.'})
-    add('assistant', {'text': 'Done — SG shows the same readiness day; the detail is in the run report.'})
+    add('assistant', {'text': "I'll work out the target business day first, then read app 55's markers on EU-TTP."})
     return rows
 SCHEDULED_RUN = scheduled_run_events()
 
