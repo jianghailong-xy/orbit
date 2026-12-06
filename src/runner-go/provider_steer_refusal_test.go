@@ -180,9 +180,9 @@ func TestOnlyEnginesWithAMidTurnMethodClaimToSteer(t *testing.T) {
 	// The method each steering engine writes a mid-turn message with. An engine reaching this
 	// list is a deliberate act: there is no transport-shaped rule that would put it here.
 	methods := map[string]string{
-		providerClaude:      "userFrame(",      // a `user` frame on a stdin that stays open (session.go)
-		providerCodex:       "turn/steer",      // written into the turn in progress (codex_steer.go)
-		providerAntigravity: "session/prompt",  // concurrent prompt handoff on `agy acp` (antigravity_acp.go)
+		providerClaude:      "userFrame(",     // a `user` frame on a stdin that stays open (session.go)
+		providerCodex:       "turn/steer",     // written into the turn in progress (codex_steer.go)
+		providerAntigravity: "session/prompt", // concurrent prompt handoff on `agy acp` (antigravity_acp.go)
 	}
 	for provider, runtime := range providerRuntimes {
 		if !runtime.steersMidTurn {

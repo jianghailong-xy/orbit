@@ -614,12 +614,12 @@ type agyACPSteerSubmit struct {
 type agyACPPromptResult struct {
 	StopReason string `json:"stopReason"`
 	Usage      *struct {
-		InputTokens      int `json:"inputTokens"`
-		OutputTokens     int `json:"outputTokens"`
-		CachedReadTokens int `json:"cachedReadTokens"`
+		InputTokens       int `json:"inputTokens"`
+		OutputTokens      int `json:"outputTokens"`
+		CachedReadTokens  int `json:"cachedReadTokens"`
 		CachedWriteTokens int `json:"cachedWriteTokens"`
-		ThoughtTokens    int `json:"thoughtTokens"`
-		TotalTokens      int `json:"totalTokens"`
+		ThoughtTokens     int `json:"thoughtTokens"`
+		TotalTokens       int `json:"totalTokens"`
 	} `json:"usage,omitempty"`
 }
 
