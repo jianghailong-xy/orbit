@@ -1159,3 +1159,4 @@ TestMountStandingReattachLimit | files/ACL | requires a serving Windows mount fo
 TestMountToolLifecycle | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
 TestMountRefusalDoesNotMarkWorktree | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
 TestMountAgainAfterExplicitUnmount | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountReattachDuringSetup | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)

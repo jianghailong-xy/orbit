@@ -154,6 +154,7 @@ type mountTestRelay struct {
 	setupFailures     int
 	refusedID         string
 	replacedOnRefusal bool
+	dropBeforeMounted int // op=mount relays lost after the tree loads and before `mounted`
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
@@ -272,6 +273,19 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 				break
 			}
 		}
+		f.mu.Lock()
+		drop := f.dropBeforeMounted > 0
+		if drop {
+			f.dropBeforeMounted--
+			f.last = p
+		}
+		f.mu.Unlock()
+		if drop {
+			// ctl mount's binds are done and its daemon stays; only the relay is gone.
+			f.row(id, "RUNNING")
+			_ = conn.Close(websocket.StatusInternalError, "relay lost before mounted")
+			return
+		}
 	} else {
 		hello, ok := m.Body.(*mountfs.HelloBody)
 		if !ok || prev == nil || id != prev.id || id != hex.EncodeToString(hello.MountID[:]) || m.ID < 2 {
@@ -301,7 +315,9 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	f.mu.Lock()
 	f.last = p
 	f.mu.Unlock()
-	relayControl(conn, map[string]any{"type": "mounted"})
+	if op == "mount" { // as the supervisor: ctl mount-attach sends no `mounted`
+		relayControl(conn, map[string]any{"type": "mounted"})
+	}
 	f.accepted <- p
 	for {
 		m, err := p.read()
