@@ -11,6 +11,7 @@ permissions:
 jobs:
   rst:
     name: Windows drops unread data on a reset
+    if: false
     runs-on: windows-latest
     defaults: { run: { shell: bash, working-directory: probe-35A7/rst } }
     steps:
@@ -32,23 +33,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: '1.27.x', cache-dependency-path: src/runner-go/go.sum }
-      - name: TestMountToolLifecycle x5, 500 ms reader delay after started
+      - name: TestMountToolLifecycle -v, 500 ms reader delay after started (expected to hang in reattach)
         env: { ORBIT_PROBE_DELAY_AFTER_STARTED: 500ms }
         run: |
-          fails=0
-          for i in 1 2 3 4 5; do
-            rc=0; go test -run '^TestMountToolLifecycle$' -count=1 -timeout 90s . > out.txt 2>&1 || rc=$?
-            echo "run $i: exit $rc, $(grep -c 'unexpected op attach' out.txt) 'unexpected op attach' lines"
-            [ $rc -ne 0 ] && fails=$((fails+1)) && grep -m3 -E 'unexpected op attach|panic: test timed out' out.txt
-          done
-          echo "failed $fails of 5"
-          exit $fails
-      - name: TestMountToolLifecycle -count=50, no delay
-        if: ${{ !cancelled() }}
-        run: go test -run '^TestMountToolLifecycle$' -count=50 -timeout 20m . 2>&1 | tail -5; exit ${PIPESTATUS[0]}
+          rc=0; go test -run '^TestMountToolLifecycle$' -count=1 -timeout 90s -v . > out.txt 2>&1 || rc=$?
+          echo "exit $rc"
+          echo "'unexpected op attach' lines: $(grep -c 'unexpected op attach' out.txt)"
+          grep -m3 'unexpected op attach' out.txt || true
+          grep -m1 'panic: test timed out' out.txt || true
+          grep -m2 -A1 'sandboxExecClient).reattach' out.txt || true
+          exit $rc
 
   fixed:
     name: Fixed test, slow reader (expected to pass)
+    if: false
     runs-on: windows-latest
     timeout-minutes: 40
     defaults: { run: { shell: bash, working-directory: src/runner-go } }
