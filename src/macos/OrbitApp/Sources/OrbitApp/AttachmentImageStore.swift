@@ -244,9 +244,9 @@ extension View {
     /// in turn: an image-viewer page and its neighbour flickered between picture and spinner,
     /// re-downloading both, for as long as the viewer stayed open. Pinned for the view's lifetime,
     /// the image isn't evicted, so the task only has to start when the view appears or its id changes.
-    func loadsAttachmentImage(_ id: String, from store: AttachmentImageStore) -> some View {
-        task(id: id) {
-            await store.keep(id)
+    func loadsAttachmentImage(_ id: String, from store: AttachmentImageStore?) -> some View {
+        task(id: store.map { "\(ObjectIdentifier($0)):\(id)" }) {
+            await store?.keep(id)
         }
     }
 }

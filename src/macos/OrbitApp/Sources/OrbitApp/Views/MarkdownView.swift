@@ -646,9 +646,12 @@ private struct CodeBlockView: View {
 private struct MarkdownImageView: View {
     let source: String
     let alt: String
-    // Every call site (assistant bubble, thinking block, tool card, approval plan) renders inside the
-    // transcript's `AttachmentImageStore` environment — the same store `ChatAttachmentImage` reads.
-    @Environment(AttachmentImageStore.self) private var store
+    // `ConsoleView` / `WikiChatViews` / `GuestSessionView` inject their own store (for guest
+    // sessions that is the guest-route store, so it takes precedence). Outside a console — task
+    // briefs/comments, project goals, Drive previews — fall back to the signed-in account's shared
+    // store, and stay nil in previews/tests without either, never trapping on a missing environment.
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
+    private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
     @Namespace private var previewNS
     // A tap opens the shared full-screen viewer, like a sent-image thumbnail. Unused on macOS,
     // where the image isn't tappable.
@@ -716,26 +719,30 @@ private struct MarkdownImageView: View {
     }
 
     @ViewBuilder private func attachmentImage(_ id: String) -> some View {
-        Group {
-            if let img = store.image(for: id) {
-                let size = fitted(img.size)
-                withPreview(
-                    Image(platformImage: img)
-                        .resizable().scaledToFit()
-                        .frame(width: size.width, height: size.height)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) },
-                    image: img
-                )
-            } else if let expired = store.expiry(id) {
-                ExpiredAttachmentFace(at: expired.expiredAt).frame(width: 120, height: 90)
-            } else if store.isNotImage(id) {
-                unavailable   // the bytes didn't decode as an image
-            } else {
-                placeholder
+        if let store {
+            Group {
+                if let img = store.image(for: id) {
+                    let size = fitted(img.size)
+                    withPreview(
+                        Image(platformImage: img)
+                            .resizable().scaledToFit()
+                            .frame(width: size.width, height: size.height)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) },
+                        image: img
+                    )
+                } else if let expired = store.expiry(id) {
+                    ExpiredAttachmentFace(at: expired.expiredAt).frame(width: 120, height: 90)
+                } else if store.isNotImage(id) {
+                    unavailable   // the bytes didn't decode as an image
+                } else {
+                    placeholder
+                }
             }
+            .loadsAttachmentImage(id, from: store)
+        } else {
+            unavailable
         }
-        .loadsAttachmentImage(id, from: store)
     }
 
     /// iOS: a tap expands the image into the shared full-screen viewer (pinch/pan/drag-to-dismiss) —
@@ -812,7 +819,7 @@ private struct MarkdownImageView: View {
     /// The path to ask the artifact route for, when this source is one of the session's own files
     /// (see `AttachmentLink.runnerArtifactPath`) and a console is around to ask through.
     private var fetchablePath: String? {
-        guard let sessionID = sessionPreview?.sessionID else { return nil }
+        guard store != nil, let sessionID = sessionPreview?.sessionID else { return nil }
         return AttachmentLink.runnerArtifactPath(source: source, sessionID: sessionID)
     }
 
@@ -822,7 +829,7 @@ private struct MarkdownImageView: View {
     /// has no such viewer. A fetch that comes back empty, or a tap on a path that turned out not to
     /// be an image, says so rather than leaving the reader unanswered.
     private func fetch(_ path: String) {
-        guard !fetching else { return }
+        guard !fetching, let store else { return }
         let preview = sessionPreview
         fetching = true
         Task {
@@ -845,7 +852,7 @@ private struct MarkdownImageView: View {
     /// handed to the platform here: bytes that do not decode as an image (a file wearing a .png name,
     /// a path whose file is gone) leave the chip in place, and the reader can still tap it.
     private func loadInline(_ path: String) {
-        guard inlineImage == nil, !fetching, let sessionID = sessionPreview?.sessionID else { return }
+        guard inlineImage == nil, !fetching, let store, let sessionID = sessionPreview?.sessionID else { return }
         fetching = true
         Task {
             defer { fetching = false }
@@ -878,10 +885,11 @@ private struct MarkdownImageView: View {
 private struct MarkdownFileLinkView: View {
     let ref: MarkdownFileRef
 
-    @Environment(AttachmentImageStore.self) private var store
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.previewOwnerID) private var ownerID
+    private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
     @Namespace private var previewNS
     @State private var previewTarget: ImagePreviewTarget?
     @State private var localImage: PlatformImage?
@@ -899,16 +907,16 @@ private struct MarkdownFileLinkView: View {
     }
     private var fileName: String { ref.fileName }
     private var label: String { ref.label.isEmpty ? fileName : ref.label }
-    private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store.image(for: $0) } }
+    private var image: PlatformImage? { localImage ?? attachmentID.flatMap { store?.image(for: $0) } }
     private var previewKey: String {
         ownerID.map { SessionPreviewImages.markdownKey(itemID: $0, source: ref.href) } ?? ref.href
     }
     private var previewImages: [PreviewImage] {
         image.map { [.inline(id: previewKey, image: $0)] } ?? []
     }
-    private var canFetch: Bool { (attachmentID != nil || artifactPath != nil) && expired == nil }
+    private var canFetch: Bool { store != nil && (attachmentID != nil || artifactPath != nil) && expired == nil }
     /// What a read of this file was told, once its bytes have gone: the card says so and opens nothing.
-    private var expired: ExpiredAttachment? { attachmentID.flatMap { store.expiry($0) } }
+    private var expired: ExpiredAttachment? { attachmentID.flatMap { store?.expiry($0) } }
 
     var body: some View {
         Group {
@@ -1053,13 +1061,13 @@ private struct MarkdownFileLinkView: View {
     /// owner's store: a guest view keeps the chip without calling the route.
     private func loadFolder() async {
         folder = nil
-        guard !ref.isImage, let id = attachmentID else { return }
+        guard !ref.isImage, let id = attachmentID, let store else { return }
         folder = await store.folder(for: id)
     }
 
     private func loadThumbnail() async {
         localImage = nil
-        guard ref.shouldLoadImage else { return }
+        guard ref.shouldLoadImage, let store else { return }
         if let id = attachmentID {
             fetching = true
             await store.load(id)
@@ -1083,7 +1091,7 @@ private struct MarkdownFileLinkView: View {
     }
 
     private func fetch() {
-        guard !fetching else { return }
+        guard !fetching, let store else { return }
         fetching = true
         let id = attachmentID
         let path = artifactPath
@@ -1138,9 +1146,11 @@ struct AttachmentFolderCard: View {
     /// The link's own words, the card's first title candidate.
     let linkText: String
 
-    @Environment(AttachmentImageStore.self) private var store
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.previewOwnerID) private var ownerID
+    private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
     @Namespace private var previewNS
     @State private var all = false
     @State private var previewTarget: ImagePreviewTarget?
@@ -1199,7 +1209,7 @@ struct AttachmentFolderCard: View {
                 .aspectRatio(4 / 3, contentMode: .fit)
                 .overlay {
                     GeometryReader { geo in
-                        if let image = store.image(for: file.id) {
+                        if let image = store?.image(for: file.id) {
                             Image(platformImage: image)
                                 .resizable()
                                 .scaledToFill()
