@@ -238,6 +238,11 @@ func detachFuse(m []mountEntry, root string, unmount func(string, int) error) er
 	var errs []error
 	for _, point := range points {
 		if err := unmount(point, unix.MNT_DETACH|unix.UMOUNT_NOFOLLOW); err != nil && err != unix.ENOENT && err != unix.EINVAL {
+			// Looking up a local bind through a dead daemon can fail before umount2
+			// reaches the bind. MNT_DETACH on its FUSE parent takes the bind with it.
+			if err == unix.ENOTCONN && !slices.Contains(bases, point) {
+				continue
+			}
 			errs = append(errs, err)
 		}
 	}

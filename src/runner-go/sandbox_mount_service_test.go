@@ -108,9 +108,11 @@ func TestMountStandingDaemonLoss(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		failures int
+		replaced bool
 	}{
-		{"disconnected local bind", 1},
-		{"three setup refusals", 3},
+		{"disconnected local bind", 1, false},
+		{"three setup refusals", 3, false},
+		{"replaced during retry", 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newMountTestRelay(t)
@@ -133,11 +135,11 @@ func TestMountStandingDaemonLoss(t *testing.T) {
 			}
 			first := f.next(t)
 			f.mu.Lock()
-			f.deadID, f.setupFailures = first.id, tc.failures
+			f.deadID, f.setupFailures, f.replacedOnRefusal = first.id, tc.failures, tc.replaced
 			f.mu.Unlock()
 			// SIGKILL breaks the stream. ctl mount-attach then reports that the daemon is gone.
 			_ = first.conn.Close(websocket.StatusInternalError, "ctl stream lost")
-			if tc.failures == 1 {
+			if tc.failures == 1 && !tc.replaced {
 				second := f.next(t)
 				if second.id == first.id || second.open.K == first.open.K || second.open.Mode != 1 ||
 					second.open.LocalKey != first.open.LocalKey || !slices.Equal(second.open.Excludes, opts.Exclude) ||
@@ -162,6 +164,12 @@ func TestMountStandingDaemonLoss(t *testing.T) {
 			m.mu.Lock()
 			attempts := slices.Clone(m.record.Attempts)
 			m.mu.Unlock()
+			if tc.replaced {
+				if len(attempts) != 1 {
+					t.Fatalf("retried over a replacement: %v", attempts)
+				}
+				return
+			}
 			if len(attempts) != 3 || attempts[2].Sub(attempts[0]) >= 10*time.Minute {
 				t.Fatalf("remount attempts: %v", attempts)
 			}
