@@ -211,9 +211,14 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
         if (!inBubble && alt.isNotBlank()) Text(alt, style = MaterialTheme.typography.bodySmall)
         if (!inBubble && !source.startsWith("data:") && expired == null) TextButton(onClick = { open(source) }) { Text("Open image") }
     }
+    val docImages = LocalMarkdownImages.current
     if (zoom && bitmap != null && resources?.available() == true) {
-        val gallery = resources.images()
-        val sources = if (source in gallery) gallery else listOf(source)
+        val sessionGallery = resources.images()
+        val sources = when {
+            source in sessionGallery -> sessionGallery
+            source in docImages -> docImages
+            else -> listOf(source)
+        }
         val startIndex = sources.indexOf(source).coerceAtLeast(0)
         ImageViewer(
             pages = sources.map { src ->

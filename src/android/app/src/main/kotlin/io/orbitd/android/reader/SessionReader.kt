@@ -213,8 +213,15 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val attachmentMetadata by rememberUpdatedState(state.window.events.flatMap { event ->
         (event.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
     }.associateBy { ObjectId.canonical(it.string("id").orEmpty()) })
-    // The session's pictures in transcript order: image attachments, and uploads linked by name in prose.
-    val galleryImages by rememberUpdatedState(remember(state.window.events) { sessionImages(state.window.events) })
+    // The session's pictures in transcript order: image attachments, inline/linked Markdown images, tool images, and live drafts.
+    val liveTranscript = state.session?.transcript
+    val galleryImages by rememberUpdatedState(remember(state.window.events, route.id, liveTranscript?.thinkingDrafts, liveTranscript?.textDrafts) {
+        sessionImages(
+            state.window.events,
+            sessionId = route.id,
+            extraMarkdown = liveTranscript?.let { it.thinkingDrafts.values + it.textDrafts.values }.orEmpty(),
+        )
+    })
     val resources = remember(handle, route.id) { ReaderResources(app.session, handle, route.id,
         available = { readable }, metadata = { source ->
             attachmentMetadata[ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
@@ -1379,15 +1386,17 @@ internal fun SourceLandingChip(detail: JsonObject?, open: (String) -> Unit) {
     }
 }
 
-/** Every picture a reader can page through: image attachments, and `[label](orbit-attachment:id "name.png")` links. */
-internal fun sessionImages(events: List<RunEvent>): List<String> {
-    val linked = Regex("""\[[^\]\n]+\]\((orbit-attachment:[^)\s]+)(?:\s+"((?:\\.|[^"\\])*)")?\)""")
-    return events.flatMap { event ->
+/** Every picture a reader can page through in transcript order: image attachments, Markdown inline images and image-file links,
+ * tool-result images, and live streaming drafts (mirrors OrbitKit `SessionPreviewImages`). */
+internal fun sessionImages(events: List<RunEvent>, sessionId: String? = null, extraMarkdown: List<String> = emptyList()): List<String> {
+    val fromEvents = events.flatMap { event ->
         val attached = (event.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             .filter { (it.string("mime") ?: it.string("mimeType"))?.startsWith("image/") == true }
             .mapNotNull { it.string("id")?.let { id -> "orbit-attachment:$id" } }
-        val body = event.body()
-        attached + if ("orbit-attachment:" !in body) emptyList() else linked.findAll(body)
-            .filter { MarkdownFileRef(it.groupValues[1], "", it.groupValues[2].ifEmpty { null }).isImage }.map { it.groupValues[1] }.toList()
-    }.distinct()
+        val inBody = io.orbitd.android.text.markdownImages(event.body(), sessionId)
+        val fromTools = contentImages(event.fields["content"])
+        attached + inBody + fromTools
+    }
+    val fromDrafts = extraMarkdown.flatMap { io.orbitd.android.text.markdownImages(it, sessionId) }
+    return (fromEvents + fromDrafts).distinct()
 }

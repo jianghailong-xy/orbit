@@ -153,10 +153,15 @@ internal fun ImageFileRow(ref: MarkdownFileRef, open: (String) -> Unit) {
             if (!loading && gone == null) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    val docImages = LocalMarkdownImages.current
     if (viewer && image != null && resources?.available() == true) {
         // The session's other pictures stay one swipe away when this one is among them.
-        val gallery = resources.images()
-        val sources = if (ref.href in gallery) gallery else listOf(ref.href)
+        val sessionGallery = resources.images()
+        val sources = when {
+            ref.href in sessionGallery -> sessionGallery
+            ref.href in docImages -> docImages
+            else -> listOf(ref.href)
+        }
         val startIndex = sources.indexOf(ref.href).coerceAtLeast(0)
         ImageViewer(
             pages = sources.map { src ->

@@ -49,7 +49,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
@@ -290,13 +290,46 @@ private fun ImageViewerBody(
         )
 
         // Gesture canvas hosting the current page and its immediate neighbors.
+        // `detectTapGestures` sits outer so `awaitEachGesture` runs first in PointerEventPass.Main,
+        // consuming drag/pinch moves before tap/long-press sees them.
         Box(
             Modifier
                 .fillMaxSize()
                 .clipToBounds()
                 .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            if (!latestMenuOpen) latestClose()
+                        },
+                        onDoubleTap = {
+                            if (latestMenuOpen) return@detectTapGestures
+                            val fit = ImageViewerGeometry(
+                                imageWidth = latestCurrentBitmap?.width?.toDouble() ?: 0.0,
+                                imageHeight = latestCurrentBitmap?.height?.toDouble() ?: 0.0,
+                                viewportWidth = latestViewport.width.toDouble(),
+                                viewportHeight = latestViewport.height.toDouble(),
+                            )
+                            val next = if (scale.value > 1.01f) 1f else 2.6f
+                            val target = fit.pan(panX.value.toDouble(), panY.value.toDouble(), scale.value.toDouble(), next.toDouble())
+                            val spec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
+                            scope.launch {
+                                launch { scale.animateTo(next, spec) }
+                                launch { panX.animateTo(target.x.toFloat(), spec) }
+                                launch { panY.animateTo(target.y.toFloat(), spec) }
+                            }
+                        },
+                        onLongPress = {
+                            if (!latestMenuOpen && latestCurrentBitmap != null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                latestOnMenuOpenChange(true)
+                            }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        val activeId = down.id
                         var mode = DragMode.IDLE
                         var totalDx = 0f
                         var totalDy = 0f
@@ -315,7 +348,12 @@ private fun ImageViewerBody(
                         while (true) {
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
+                            if (pressed.isEmpty()) {
+                                event.changes.firstOrNull { it.id == activeId }?.let { up ->
+                                    velocityTracker?.addPosition(up.uptimeMillis, up.position)
+                                }
+                                break
+                            }
                             if (latestMenuOpen) continue
 
                             if (pressed.size >= 2) {
@@ -346,7 +384,7 @@ private fun ImageViewerBody(
 
                             if (mode == DragMode.PINCH) {
                                 val change = pressed.first()
-                                val delta = change.positionChange()
+                                val delta = change.positionChangeIgnoreConsumed()
                                 if (scale.value > 1.01f && delta != Offset.Zero) {
                                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         panX.snapTo(panX.value + delta.x)
@@ -357,8 +395,8 @@ private fun ImageViewerBody(
                                 continue
                             }
 
-                            val change = pressed.first()
-                            val delta = change.positionChange()
+                            val change = pressed.firstOrNull { it.id == activeId } ?: pressed.first()
+                            val delta = change.positionChangeIgnoreConsumed()
                             if (delta == Offset.Zero) continue
                             totalDx += delta.x
                             totalDy += delta.y
@@ -416,8 +454,8 @@ private fun ImageViewerBody(
                                 val stride = w + gapPx
                                 val curIdx = latestIndex
                                 val count = latestPages.size
-                                val minFlingDx = with(density) { 24.dp.toPx() }
-                                val minFlingVx = with(density) { 600.dp.toPx() }
+                                val minFlingDx = with(density) { 20.dp.toPx() }
+                                val minFlingVx = with(density) { 400.dp.toPx() }
                                 var next = curIdx
                                 if ((totalDx < -w * 0.25f || (velocity.x < -minFlingVx && totalDx < -minFlingDx)) && curIdx < count - 1) {
                                     next = curIdx + 1
@@ -473,36 +511,6 @@ private fun ImageViewerBody(
                         }
                     }
                 }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = {
-                            if (!latestMenuOpen) latestClose()
-                        },
-                        onDoubleTap = {
-                            if (latestMenuOpen) return@detectTapGestures
-                            val fit = ImageViewerGeometry(
-                                imageWidth = latestCurrentBitmap?.width?.toDouble() ?: 0.0,
-                                imageHeight = latestCurrentBitmap?.height?.toDouble() ?: 0.0,
-                                viewportWidth = latestViewport.width.toDouble(),
-                                viewportHeight = latestViewport.height.toDouble(),
-                            )
-                            val next = if (scale.value > 1.01f) 1f else 2.6f
-                            val target = fit.pan(panX.value.toDouble(), panY.value.toDouble(), scale.value.toDouble(), next.toDouble())
-                            val spec = tween<Float>(durationMillis = 220, easing = FastOutSlowInEasing)
-                            scope.launch {
-                                launch { scale.animateTo(next, spec) }
-                                launch { panX.animateTo(target.x.toFloat(), spec) }
-                                launch { panY.animateTo(target.y.toFloat(), spec) }
-                            }
-                        },
-                        onLongPress = {
-                            if (!latestMenuOpen && latestCurrentBitmap != null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                latestOnMenuOpenChange(true)
-                            }
-                        },
-                    )
-                }
                 .graphicsLayer {
                     val s = 1f - dismissProgress * 0.12f
                     scaleX = s
@@ -517,7 +525,7 @@ private fun ImageViewerBody(
                 val page = pages[i]
                 key(page.key) {
                     val isCurrent = i == index
-                    val offsetX = (i - index) * stride + pageDX.value
+                    val deltaIndex = i - index
                     ViewerPage(
                         page = page,
                         isCurrent = isCurrent,
@@ -531,7 +539,7 @@ private fun ImageViewerBody(
                         },
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { translationX = offsetX },
+                            .graphicsLayer { translationX = deltaIndex * stride + pageDX.value },
                     )
                 }
             }
