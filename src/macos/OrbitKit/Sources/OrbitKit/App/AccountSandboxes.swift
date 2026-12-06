@@ -1,0 +1,645 @@
+import Foundation
+
+// Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/ios-settings-sandboxes):
+// the account's Orbit Cloud sandboxes, monthly/daily core-hours usage, per-sandbox event history,
+// and pure formatting/chart rules mirrored 1:1 from web's `SandboxesPage.tsx`, `SandboxUsageCharts.tsx`
+// and `lib/sandboxRows.ts`.
+
+public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let state: String
+    public let purpose: String?
+    public let imageRef: String
+    public let imageDigest: String?
+    public let cpuMillis: Int
+    public let memoryMiB: Int?
+    public let diskGiB: Int
+    public let runsForSessionId: String?
+    public let runsForSessionTitle: String?
+    public let createdAt: String
+    public let stopsAt: String?
+    public let stopReason: String?
+    public let purgeAt: String?
+    public let purgedAt: String?
+    public let purgeReason: String?
+    public let diskUsedBytes: String?
+    public let failure: String?
+    public let seedFailure: String?
+    public let queuePosition: Int?
+    public let queuedAt: String?
+    public let queueEndsAt: String?
+
+    public init(id: String, state: String, purpose: String? = nil, imageRef: String, imageDigest: String? = nil,
+                cpuMillis: Int = 1000, memoryMiB: Int? = nil, diskGiB: Int = 10,
+                runsForSessionId: String? = nil, runsForSessionTitle: String? = nil,
+                createdAt: String, stopsAt: String? = nil, stopReason: String? = nil,
+                purgeAt: String? = nil, purgedAt: String? = nil, purgeReason: String? = nil,
+                diskUsedBytes: String? = nil, failure: String? = nil, seedFailure: String? = nil,
+                queuePosition: Int? = nil, queuedAt: String? = nil, queueEndsAt: String? = nil) {
+        self.id = id
+        self.state = state
+        self.purpose = purpose
+        self.imageRef = imageRef
+        self.imageDigest = imageDigest
+        self.cpuMillis = cpuMillis
+        self.memoryMiB = memoryMiB
+        self.diskGiB = diskGiB
+        self.runsForSessionId = runsForSessionId
+        self.runsForSessionTitle = runsForSessionTitle
+        self.createdAt = createdAt
+        self.stopsAt = stopsAt
+        self.stopReason = stopReason
+        self.purgeAt = purgeAt
+        self.purgedAt = purgedAt
+        self.purgeReason = purgeReason
+        self.diskUsedBytes = diskUsedBytes
+        self.failure = failure
+        self.seedFailure = seedFailure
+        self.queuePosition = queuePosition
+        self.queuedAt = queuedAt
+        self.queueEndsAt = queueEndsAt
+    }
+
+    public var deleted: Bool { state == "PURGED" }
+}
+
+public struct SandboxEvent: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let kind: String
+    public let at: String
+    public let stopReason: String?
+    public let purgeReason: String?
+    public let sessionId: String?
+    public let sessionTitle: String?
+    public let detail: String?
+    public let queueOutcome: String?
+    public let waitedMs: Int?
+
+    public init(id: String, kind: String, at: String, stopReason: String? = nil, purgeReason: String? = nil,
+                sessionId: String? = nil, sessionTitle: String? = nil, detail: String? = nil,
+                queueOutcome: String? = nil, waitedMs: Int? = nil) {
+        self.id = id
+        self.kind = kind
+        self.at = at
+        self.stopReason = stopReason
+        self.purgeReason = purgeReason
+        self.sessionId = sessionId
+        self.sessionTitle = sessionTitle
+        self.detail = detail
+        self.queueOutcome = queueOutcome
+        self.waitedMs = waitedMs
+    }
+}
+
+public struct SandboxShare: Decodable, Identifiable, Equatable, Sendable {
+    public let sandboxId: String
+    public let coreHours: Double
+    public var id: String { sandboxId }
+
+    public init(sandboxId: String, coreHours: Double) {
+        self.sandboxId = sandboxId
+        self.coreHours = coreHours
+    }
+}
+
+public struct SandboxMonthUsage: Decodable, Identifiable, Equatable, Sendable {
+    public let month: String
+    public let coreHours: Double
+    public let sandboxes: [SandboxShare]
+    public var id: String { month }
+
+    public init(month: String, coreHours: Double, sandboxes: [SandboxShare] = []) {
+        self.month = month
+        self.coreHours = coreHours
+        self.sandboxes = sandboxes
+    }
+}
+
+public struct SandboxDayUsage: Decodable, Identifiable, Equatable, Sendable {
+    public let day: String
+    public let coreHours: Double
+    public let sandboxes: Int
+    public var id: String { day }
+
+    public init(day: String, coreHours: Double, sandboxes: Int) {
+        self.day = day
+        self.coreHours = coreHours
+        self.sandboxes = sandboxes
+    }
+}
+
+public struct SandboxUsage: Decodable, Equatable, Sendable {
+    public let asOf: String
+    public let months: [SandboxMonthUsage]
+    public let sandboxes: [SandboxShare]
+    public let days: [SandboxDayUsage]?
+
+    public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil) {
+        self.asOf = asOf
+        self.months = months
+        self.sandboxes = sandboxes
+        self.days = days
+    }
+}
+
+/// Pure formatting, ordering, copy and chart calculations for Settings → Sandboxes.
+public enum AccountSandboxes {
+    // MARK: - Copy (web parity: SandboxesPage.tsx, sandboxRows.ts, settingsIndex.ts)
+
+    public static let pageDescription =
+        "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
+    public static let enableTitle = "Enable sandboxes"
+    public static let enableDescription =
+        "Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days."
+    public static let thisMonthFallback = "This month"
+    public static let coreHoursUnit = "core-hours"
+    public static let byDayTitle = "By day"
+    public static let heroNote =
+        "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC."
+    public static let runningAndPendingHeader = "Running and pending"
+    public static let emptyRunning = "No sandbox is running or starting."
+    public static let loading = "Loading…"
+    public static let byMonthHeader = "By month"
+    public static let historyHeader = "History"
+    public static let allSandboxesLabel = "All sandboxes"
+    public static let emptyHistory = "No sandbox yet. An agent creates one when a check needs it."
+    public static let stopButton = "Stop"
+    public static let stopTitle = "Stop this sandbox?"
+    public static let stopDescription =
+        "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
+    public static let stopConfirm = "Stop"
+    public static let turnOffConfirm = "Turn off"
+    public static let historyButton = "History"
+    public static let hideHistoryButton = "Hide history"
+    public static let historyLoadFailed = "Couldn't load the history. Close and open it to try again."
+    public static let stopWaiting = "Stop waiting"
+    public static let deleteMenu = "Delete…"
+    public static let deleteConfirm = "Delete"
+    public static let forYourOwnTerminal = "for your own terminal"
+    public static let untitledConversation = "Untitled conversation"
+    public static let aSandbox = "A sandbox"
+    public static let couldNotLoad = "Couldn't load sandboxes."
+
+    // MARK: - State classification & ordering
+
+    public enum DotKind: Equatable, Sendable {
+        case live, pending, stopped, failed, purged
+    }
+
+    public static let settledStates: Set<String> = ["RUNNING", "STOPPED", "FAILED", "PURGED"]
+    public static let meteredStates: Set<String> = ["RUNNING", "SEEDING"]
+    public static let pendingStates: Set<String> = [
+        "RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING", "STOPPING", "QUEUED",
+    ]
+
+    public static func dotKind(_ state: String) -> DotKind {
+        if meteredStates.contains(state) { return .live }
+        if pendingStates.contains(state) { return .pending }
+        if state == "FAILED" { return .failed }
+        if state == "PURGED" { return .purged }
+        return .stopped
+    }
+
+    public static func hasTransitioning(_ rows: [AccountSandbox]) -> Bool {
+        rows.contains { !settledStates.contains($0.state) }
+    }
+
+    /// Running and on their way first, then stopped, then failed, deleted last; newest first within each.
+    public static func groupRank(_ state: String) -> Int {
+        if state == "PURGED" { return 3 }
+        if state == "FAILED" { return 2 }
+        if state == "STOPPED" { return 1 }
+        return 0
+    }
+
+    public static func orderedHistory(_ rows: [AccountSandbox]) -> [AccountSandbox] {
+        rows.enumerated().sorted { a, b in
+            let ra = groupRank(a.element.state)
+            let rb = groupRank(b.element.state)
+            return ra == rb ? a.offset < b.offset : ra < rb
+        }.map(\.element)
+    }
+
+    /// Running and pending rows (board 05 / SandboxesPage.tsx): running or on their way (a queued one is included
+    /// only if it already has a share this month, as a queued wake does), running first, then largest share.
+    public struct ActiveRow: Identifiable, Equatable, Sendable {
+        public let row: AccountSandbox
+        public let coreHours: Double
+        public var id: String { row.id }
+    }
+
+    public static func activeRows(_ rows: [AccountSandbox], currentMonth: SandboxMonthUsage?) -> [ActiveRow] {
+        let shareOf = Dictionary(uniqueKeysWithValues: (currentMonth?.sandboxes ?? []).map { ($0.sandboxId, $0.coreHours) })
+        return rows
+            .filter { groupRank($0.state) == 0 && ($0.state != "QUEUED" || shareOf[$0.id] != nil) }
+            .map { ActiveRow(row: $0, coreHours: shareOf[$0.id] ?? 0) }
+            .sorted { a, b in
+                let am = meteredStates.contains(a.row.state) ? 1 : 0
+                let bm = meteredStates.contains(b.row.state) ? 1 : 0
+                if am != bm { return am > bm }
+                return a.coreHours > b.coreHours
+            }
+    }
+
+    /// Sandboxes turning the account switch off would stop: every one running or on its way to running.
+    public static func stoppedByTurningOff(_ rows: [AccountSandbox]) -> [AccountSandbox] {
+        let inactive: Set<String> = ["STOPPING", "STOPPED", "FAILED", "PURGED"]
+        return rows.filter { !inactive.contains($0.state) }
+    }
+
+    /// Settings Home row trailing value (approved mockup A):
+    /// "Off" when disabled, "N running" / "N queued" when active, nil when enabled and idle.
+    public static func homeRowValue(enabled: Bool, rows: [AccountSandbox]?) -> (text: String, active: Bool)? {
+        if !enabled { return ("Off", false) }
+        guard let rows else { return nil }
+        let running = rows.filter { meteredStates.contains($0.state) || (groupRank($0.state) == 0 && $0.state != "QUEUED" && $0.state != "STOPPING") }.count
+        let queued = rows.filter { $0.state == "QUEUED" }.count
+        if running > 0 && queued > 0 { return ("\(running) running · \(queued) queued", true) }
+        if running > 0 { return ("\(running) running", true) }
+        if queued > 0 { return ("\(queued) queued", true) }
+        return nil
+    }
+
+    // MARK: - Formatting (exact parity with src/web/src/lib/sandboxRows.ts)
+
+    public static func purposeLine(_ row: AccountSandbox) -> String? {
+        guard let line = row.purpose?.trimmingCharacters(in: .whitespacesAndNewlines), !line.isEmpty else { return nil }
+        return line
+    }
+
+    public static func imageParts(_ row: AccountSandbox) -> (image: String, digest: String?) {
+        let parts = row.imageRef.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
+        let named = String(parts[0])
+        let pinned = parts.count > 1 ? String(parts[1]) : nil
+        let short = named.split(separator: "/").last.map(String.init) ?? ""
+        let image = short.isEmpty ? row.imageRef : short
+        let full = row.imageDigest ?? pinned
+        let digest: String? = full.flatMap { raw in
+            guard !raw.isEmpty else { return nil }
+            let trimmed = raw.hasPrefix("sha256:") ? String(raw.dropFirst(7)) : raw
+            return String(trimmed.prefix(12))
+        }
+        return (image, digest)
+    }
+
+    public static func imageLine(_ row: AccountSandbox) -> String {
+        let parts = imageParts(row)
+        return parts.digest.map { "\(parts.image) @\($0)" } ?? parts.image
+    }
+
+    public static func billName(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {
+        if let purpose = purposeLine(row) { return purpose }
+        let day: String
+        if let date = RelativeTime.parse(row.createdAt) {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US")
+            f.timeZone = timeZone
+            f.dateFormat = "MMM d"
+            day = f.string(from: date)
+        } else {
+            day = ""
+        }
+        return "\(imageParts(row).image), made \(day)"
+    }
+
+    public static func diskLine(_ row: AccountSandbox) -> String {
+        let total = "\(row.diskGiB) GB"
+        guard let raw = row.diskUsedBytes, let bytes = Double(raw) else { return "\(total) disk" }
+        let gib = bytes / 1_073_741_824
+        let size = gib >= 1
+            ? String(format: "%g GB", (gib * 10).rounded() / 10)
+            : "\(max(1, Int((bytes / 1_048_576).rounded()))) MB"
+        return "\(size) of \(total)"
+    }
+
+    public static func accountDiskLine(_ row: AccountSandbox) -> String {
+        row.deleted ? "\(row.diskGiB) GB disk" : diskLine(row)
+    }
+
+    public static func stateLine(_ row: AccountSandbox) -> String {
+        let word = stateWords[row.state] ?? row.state
+        if row.state == "STOPPED", let reason = row.stopReason {
+            return "\(word): \(stopWords[reason] ?? reason)"
+        }
+        return word
+    }
+
+    private static func clock(_ iso: String, timeZone: TimeZone = .current) -> String? {
+        guard let date = RelativeTime.parse(iso) else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        f.dateFormat = "HH:mm"
+        return f.string(from: date)
+    }
+
+    public static func timeLine(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current) -> String? {
+        if row.state == "QUEUED" {
+            let until = row.queueEndsAt.flatMap { clock($0, timeZone: timeZone) }.map { "until \($0)" }
+            return ["Waiting for room", row.queuePosition.map { "position \($0)" }, until]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
+        if row.state == "RUNNING", let at = row.stopsAt.flatMap(RelativeTime.parse) {
+            let minutes = max(0, Int(ceil(at.timeIntervalSince(now) / 60)))
+            if minutes < 1 { return "Stops now" }
+            let h = minutes / 60
+            let m = minutes % 60
+            return h > 0 ? "\(h)h \(m)m left" : "\(m)m left"
+        }
+        if row.state == "STOPPED", let at = row.purgeAt.flatMap(RelativeTime.parse) {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US")
+            f.timeZone = timeZone
+            f.dateFormat = "MMM d, yyyy"
+            return "Disk kept until \(f.string(from: at))"
+        }
+        return nil
+    }
+
+    public static func queuedLine(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {
+        let since = row.queuedAt.flatMap { clock($0, timeZone: timeZone) }.map { " since \($0)" } ?? ""
+        let until = row.queueEndsAt.flatMap { clock($0, timeZone: timeZone) }.map { " · until \($0)" } ?? ""
+        return "Queued: waiting for room\(since)\(until)"
+    }
+
+    public static func queuedPlaceLine(_ row: AccountSandbox) -> String {
+        row.queuePosition.map { "Queued · position \($0)" } ?? "Queued"
+    }
+
+    public static func deletedLine(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String? {
+        guard row.deleted else { return nil }
+        let on: String
+        if let date = row.purgedAt.flatMap(RelativeTime.parse) {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US")
+            f.timeZone = timeZone
+            f.dateFormat = "MMM d, yyyy"
+            on = " on \(f.string(from: date))"
+        } else {
+            on = ""
+        }
+        let reason = row.purgeReason.map { ": \(purgeWords[$0] ?? $0)" } ?? ""
+        return "Deleted\(on)\(reason)"
+    }
+
+    public static func failureLine(_ row: AccountSandbox) -> String {
+        let raw = (row.failure ?? row.seedFailure ?? "")
+        let stripped = raw.replacingOccurrences(of: "^[A-Z_]+: ", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stripped.isEmpty else { return "Failed" }
+        let clean = stripped.hasSuffix(".") ? String(stripped.dropLast()) : stripped
+        return "Failed: \(clean)"
+    }
+
+    public static func historyTime(_ iso: String, timeZone: TimeZone = .current) -> String {
+        guard let date = RelativeTime.parse(iso) else { return iso }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.timeZone = timeZone
+        f.dateFormat = "MMM d, yyyy, h:mm a"
+        return f.string(from: date)
+    }
+
+    private static func waitLine(_ ms: Int) -> String {
+        let total = max(0, Int((Double(ms) / 1000.0).rounded()))
+        let minutes = total / 60
+        let seconds = total % 60
+        if minutes == 0 { return "\(seconds) s" }
+        return seconds == 0 ? "\(minutes) min" : "\(minutes) min \(seconds) s"
+    }
+
+    public static func historyLine(_ event: SandboxEvent) -> String {
+        switch event.kind {
+        case "CREATED": return "Created"
+        case "WOKEN": return "Woken"
+        case "STOPPED":
+            return event.stopReason.map { "Stopped: \(stopWords[$0] ?? $0)" } ?? "Stopped"
+        case "FAILED":
+            return event.detail.flatMap { $0.isEmpty ? nil : "Failed: \($0)" } ?? "Failed"
+        case "PURGED":
+            return event.purgeReason.map { "Deleted: \(purgeWords[$0] ?? $0)" } ?? "Deleted"
+        case "QUEUED": return "Queued for room"
+        case "QUEUE_ENDED":
+            let after = event.waitedMs.map { " after \(waitLine($0))" } ?? ""
+            switch event.queueOutcome {
+            case "STARTED": return "Started\(after) in the queue"
+            case "TIMED_OUT": return "Left the queue\(after): no room"
+            case "CANCELLED": return "Left the queue: stopped"
+            case "CANNOT_FIT": return "Left the queue: too large to fit"
+            default: return "Left the queue"
+            }
+        default:
+            return event.kind
+        }
+    }
+
+    /// "1.67 core-hours", "1 core-hour", "0 core-hours": at most two decimals.
+    public static func coreHoursLine(_ coreHours: Double) -> String {
+        let rounded = (coreHours * 100).rounded() / 100
+        let num = formatNumber(rounded, maxDecimals: 2)
+        return "\(num) core-hour\(rounded == 1 ? "" : "s")"
+    }
+
+    public static func coreHoursNumber(_ coreHours: Double) -> String {
+        let rounded = (coreHours * 100).rounded() / 100
+        return formatNumber(rounded, maxDecimals: 2)
+    }
+
+    public static func runningNowLine(count: Int, cores: Double, queued: Int = 0) -> String {
+        let n = formatNumber(cores, maxDecimals: 1)
+        let running: String
+        if count == 0 {
+            running = "Nothing running now"
+        } else {
+            let coreWord = cores == 1 ? "core" : "cores"
+            let chWord = cores == 1 ? "core-hour" : "core-hours"
+            running = "\(count) running now · \(n) \(coreWord) · adds \(n) \(chWord) an hour"
+        }
+        return queued > 0 ? "\(running) · \(queued) waiting for room" : running
+    }
+
+    public static func turnOffQuestion(running: Int) -> (title: String, description: String) {
+        let stops: String
+        if running == 0 {
+            stops = "No sandbox is running."
+        } else if running == 1 {
+            stops = "1 running sandbox will stop. It keeps its disk for 30 days."
+        } else {
+            stops = "\(running) running sandboxes will stop. Each keeps its disk for 30 days."
+        }
+        return (
+            title: "Turn sandboxes off?",
+            description: "\(stops) Agents cannot create or wake a sandbox until you turn this on again."
+        )
+    }
+
+    public static func deleteQuestion(_ row: AccountSandbox) -> (title: String, description: String) {
+        let image = imageParts(row).image
+        let used = row.diskUsedBytes == nil ? "its \(row.diskGiB) GB disk" : "its disk (\(diskLine(row)) used)"
+        return (
+            title: "Delete this sandbox (\(image))?",
+            description: "This deletes \(used) and everything on it now, not after 30 days. It cannot be undone."
+        )
+    }
+
+    // MARK: - Chart math (exact parity with sandboxRows.ts & SandboxUsageCharts.tsx)
+
+    public static func chartTop(_ largest: Double) -> Double {
+        guard largest > 0 else { return 1 }
+        let k = pow(10.0, floor(log10(largest)))
+        let steps: [Double] = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
+        return steps.map { $0 * k }.first { $0 >= largest * (1 - 1e-9) } ?? (10 * k)
+    }
+
+    public static func chartNumber(_ value: Double) -> String {
+        let text: String
+        if value >= 10 {
+            text = String(Int(value.rounded()))
+        } else if value >= 1 {
+            text = String(format: "%.1f", value)
+        } else {
+            text = String(format: "%.2f", value)
+        }
+        guard text.contains(".") else { return text }
+        var s = text
+        while s.hasSuffix("0") { s.removeLast() }
+        if s.hasSuffix(".") { s.removeLast() }
+        return s
+    }
+
+    public static func monthLabel(_ month: String) -> String {
+        guard let date = utcMonthDate(month) else { return month }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.dateFormat = "MMMM yyyy"
+        return f.string(from: date)
+    }
+
+    public static func monthShortLabel(_ month: String) -> String {
+        guard let date = utcMonthDate(month) else { return month }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.dateFormat = "MMM"
+        return f.string(from: date)
+    }
+
+    public static func dayLabel(_ month: String, day: Int) -> String {
+        let parts = month.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 2 else { return "\(day)" }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard let date = cal.date(from: DateComponents(year: parts[0], month: parts[1], day: day)) else { return "\(day)" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.dateFormat = "MMM d"
+        return f.string(from: date)
+    }
+
+    public static func daysInMonth(_ month: String) -> Int {
+        guard let date = utcMonthDate(month) else { return 30 }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal.range(of: .day, in: .month, for: date)?.count ?? 30
+    }
+
+    public static func utcDayOfMonth(_ iso: String) -> Int {
+        let date = RelativeTime.parse(iso) ?? Date()
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal.component(.day, from: date)
+    }
+
+    public static func dayDetailLabel(month: String, day: Int, today: Int, usage: SandboxDayUsage?) -> String {
+        let base = dayLabel(month, day: day) + (day == today ? ", so far" : "")
+        let count = usage.map { " · \($0.sandboxes) sandbox\($0.sandboxes == 1 ? "" : "es")" } ?? ""
+        return "\(base)\(count): \(coreHoursLine(usage?.coreHours ?? 0))"
+    }
+
+    /// Months for the month chart, oldest first and ending at `current`: 6 to 12 slots.
+    public static func monthSlots(_ months: [SandboxMonthUsage], current: String) -> [String] {
+        func monthIndex(_ m: String) -> Int? {
+            let parts = m.split(separator: "-").compactMap { Int($0) }
+            guard parts.count == 2 else { return nil }
+            return parts[0] * 12 + parts[1] - 1
+        }
+        guard let cur = monthIndex(current) else { return [current] }
+        let used = months.filter { $0.coreHours > 0 }.compactMap { monthIndex($0.month) }
+        let earliest = ([cur] + used).min() ?? cur
+        let span = cur - earliest + 1
+        let count = min(12, max(6, span))
+        return (0..<count).map { i in
+            let at = cur - count + 1 + i
+            let year = at / 12
+            let m = (at % 12) + 1
+            return String(format: "%04d-%02d", year, m)
+        }
+    }
+
+    public static func shareFraction(coreHours: Double, largest: Double) -> Double {
+        guard coreHours > 0, largest > 0 else { return 0 }
+        return max(0.02, min(1, coreHours / largest))
+    }
+
+    // MARK: - Helpers
+
+    private static func utcMonthDate(_ month: String) -> Date? {
+        let parts = month.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal.date(from: DateComponents(year: parts[0], month: parts[1], day: 1))
+    }
+
+    private static func formatNumber(_ value: Double, maxDecimals: Int) -> String {
+        let nf = NumberFormatter()
+        nf.locale = Locale(identifier: "en_US")
+        nf.numberStyle = .decimal
+        nf.minimumFractionDigits = 0
+        nf.maximumFractionDigits = maxDecimals
+        // Normalize -0.0 to 0
+        let clean = value == 0 ? 0 : value
+        return nf.string(from: NSNumber(value: clean)) ?? "\(clean)"
+    }
+
+    private static let stateWords: [String: String] = [
+        "RESOLVING": "Starting",
+        "PROVISIONING": "Starting",
+        "UNPACKING": "Starting",
+        "STARTING": "Starting",
+        "SEEDING": "Copying checkout",
+        "RUNNING": "Running",
+        "STOPPING": "Stopping",
+        "STOPPED": "Stopped",
+        "WAKING": "Waking",
+        "FAILED": "Failed",
+        "PURGED": "Deleted",
+        "QUEUED": "Queued",
+    ]
+
+    private static let stopWords: [String: String] = [
+        "AGENT": "stopped by an agent",
+        "OWNER": "stopped by you",
+        "ADMIN": "stopped by an administrator",
+        "SESSION_ENDED": "its session ended",
+        "TTL": "its time ran out",
+        "IDLE": "idle for 15 minutes",
+        "ACCOUNT_DISABLED": "the account is disabled",
+        "SWITCHED_OFF": "sandboxes were switched off",
+        "LOST": "its Pod was lost",
+        "OUT_OF_MEMORY": "it ran out of memory",
+        "NETWORK_UNCONFINED": "its network was not confined",
+        "NO_CAPACITY": "no room to wake it right now",
+        "TURNED_OFF_IN_SETTINGS": "turned off in Settings",
+    ]
+
+    private static let purgeWords: [String: String] = [
+        "EXPIRED": "30 days after its last stop",
+        "AGENT": "by an agent",
+        "OWNER": "by you",
+        "ACCOUNT_DELETED": "the account was deleted",
+        "RECYCLED": "recycled to make room for a new sandbox",
+    ]
+}

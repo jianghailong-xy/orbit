@@ -546,6 +546,26 @@ public final class APIClient: @unchecked Sendable {
         let _: SessionSandbox = try await postEmpty("sandboxes/\(id)/stop")
     }
 
+    /// Every sandbox this account has had, newest first, a deleted one included (Settings → Sandboxes, §9).
+    public func accountSandboxes() async throws -> [AccountSandbox] {
+        try await get("sandboxes/account")
+    }
+
+    /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
+    public func sandboxUsage() async throws -> SandboxUsage {
+        try await get("sandboxes/usage")
+    }
+
+    /// One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (Settings → Sandboxes, §9).
+    public func sandboxHistory(_ id: String) async throws -> [SandboxEvent] {
+        try await get("sandboxes/\(id)/history")
+    }
+
+    /// Permanently delete a sandbox and its kept disk (Settings → Sandboxes, §9).
+    public func deleteSandbox(_ id: String) async throws {
+        try await deleteRaw("sandboxes/\(id)")
+    }
+
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.

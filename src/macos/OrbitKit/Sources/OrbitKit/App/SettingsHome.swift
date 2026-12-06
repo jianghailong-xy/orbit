@@ -7,7 +7,7 @@ import CoreGraphics   // CGSize/CGRect's Swift members on Apple platforms; Found
 /// (`NavNode.settingsPage`). Change password and Model routing are the ones opened from a page rather than the list:
 /// Profile's, and Providers' (Machines & models' on a Mac and an iPad), as the web has Model routing under Providers.
 public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
-    case general, notifications, storage, profile, sharedLinks, accessTokens, github, providers, changePassword
+    case general, notifications, storage, sandboxes, profile, sharedLinks, accessTokens, github, providers, changePassword
     case modelRouting
 
     /// The page's navigation title — the same words as the row that opens it.
@@ -16,6 +16,7 @@ public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
         case .general:        return SettingsHome.title(.general)
         case .notifications:  return SettingsHome.title(.notifications)
         case .storage:        return SettingsHome.title(.storage)
+        case .sandboxes:      return SettingsHome.title(.sandboxes)
         case .profile:        return SettingsHome.title(.profile)
         case .sharedLinks:    return SettingsHome.title(.sharedLinks)
         case .accessTokens:   return SettingsHome.title(.accessTokens)
@@ -48,7 +49,7 @@ public enum SettingsHome {
     }
 
     public enum Row: String, CaseIterable, Sendable {
-        case general, notifications, appearance, storage, profile, sharedLinks, accessTokens
+        case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens
         /// Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations group's GitHub page.
         case github
         case providers
@@ -68,7 +69,7 @@ public enum SettingsHome {
     /// The rows a group shows, in order. Machines has none of its own: its rows are the machines.
     public static func rows(_ group: Group) -> [Row] {
         switch group {
-        case .personal:  return [.general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens]
+        case .personal:  return [.general, .notifications, .appearance, .storage, .sandboxes, .profile, .sharedLinks, .accessTokens]
         case .integrations: return [.github]
         case .machines:  return []
         case .providers: return [.providers]
@@ -82,6 +83,7 @@ public enum SettingsHome {
         case .notifications: return "Notifications"
         case .appearance:    return "Appearance"
         case .storage:       return "Storage"
+        case .sandboxes:     return "Sandboxes"
         case .profile:       return "Profile"
         case .sharedLinks:   return "Shared links"
         case .accessTokens:  return AccessTokensList.title
@@ -97,6 +99,7 @@ public enum SettingsHome {
         case .notifications: return "bell"
         case .appearance:    return "sun.max"
         case .storage:       return "chart.pie"
+        case .sandboxes:     return "server.rack"
         case .profile:       return "person"
         case .sharedLinks:   return "link"
         case .accessTokens:  return "key.horizontal"
@@ -112,6 +115,7 @@ public enum SettingsHome {
         case .notifications: return .notifications
         case .appearance:    return nil
         case .storage:       return .storage
+        case .sandboxes:     return .sandboxes
         case .profile:       return .profile
         case .sharedLinks:   return .sharedLinks
         case .accessTokens:  return .accessTokens

@@ -1,0 +1,268 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+import XCTest
+@testable import OrbitKit
+
+private final class AccountSandboxesProtocol: URLProtocol, @unchecked Sendable {
+    static var handler: (@Sendable (URLRequest) -> (status: Int, data: Data))?
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let answer = Self.handler?(request) ?? (status: 500, data: Data())
+        let response = HTTPURLResponse(url: request.url!, statusCode: answer.status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: answer.data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// Settings → Sandboxes on iOS (docs/sandbox-design.md §9; docs/mocks/ios-settings-sandboxes):
+/// decoding real apiserver captures, pure formatting/chart parity with web `sandboxRows.ts` &
+/// `SandboxesPage.tsx`, APIClient routes, copy parity, and iOS SettingsSheet / SandboxesSettingsView wiring.
+final class SandboxesSettingsTests: XCTestCase {
+
+    override func tearDown() {
+        AccountSandboxesProtocol.handler = nil
+        super.tearDown()
+    }
+
+    private func repoRoot() throws -> URL {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent("src/web/src/test/sandboxSettingsPayloads.json").path) {
+                return dir
+            }
+            dir.deleteLastPathComponent()
+        }
+        throw CocoaError(.fileNoSuchFile)
+    }
+
+    private func read(_ relative: String) throws -> String {
+        let url = try repoRoot().appendingPathComponent(relative)
+        return try String(contentsOf: url, encoding: .utf8)
+            .replacingOccurrences(of: "'\\s*\\+\\s*'", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+    }
+
+    private func raw(_ relative: String) throws -> String {
+        let url = try repoRoot().appendingPathComponent(relative)
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    private struct Capture: Decodable {
+        let me: User
+        let sandboxes: [AccountSandbox]
+        let history: [String: [SandboxEvent]]
+        let usageOff: SandboxUsage
+        let emptyUsage: SandboxUsage
+        let turnedOn: User
+    }
+
+    private func capture() throws -> Capture {
+        let data = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxSettingsPayloads.json"))
+        return try JSONDecoder().decode(Capture.self, from: data)
+    }
+
+    private func client() -> APIClient {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AccountSandboxesProtocol.self]
+        return APIClient(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore(),
+                         session: URLSession(configuration: config))
+    }
+
+    // MARK: - Payloads & formatting
+
+    func testDecodesRealServerCaptureAndOrdersRowsLikeWeb() throws {
+        let cap = try capture()
+        XCTAssertEqual(cap.me.sandboxesAvailable, true)
+        XCTAssertTrue(cap.me.preferences?.sandboxesOn ?? true)
+        XCTAssertEqual(cap.turnedOn.preferences?.sandboxesEnabled, true)
+        XCTAssertEqual(cap.sandboxes.count, 5)
+
+        // History order: Running/Pending -> Stopped -> Failed -> Deleted (newest first within each).
+        let ordered = AccountSandboxes.orderedHistory(cap.sandboxes)
+        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "STOPPED", "FAILED", "PURGED"])
+
+        // Running & pending rows sorted by metered first then largest core-hours share.
+        let current = try XCTUnwrap(cap.usageOff.months.first)
+        let active = AccountSandboxes.activeRows(cap.sandboxes, currentMonth: current)
+        XCTAssertEqual(active.count, 2)
+        XCTAssertEqual(active[0].row.id, "7FJq7kEt9DOP4iddZo88lA")
+        XCTAssertEqual(active[0].coreHours, 1.668, accuracy: 0.0001)
+        XCTAssertEqual(active[1].row.id, "EoWy9nkGys4VuGj7R3lqL")
+        XCTAssertEqual(active[1].coreHours, 0.334, accuracy: 0.0001)
+
+        // StoppedByTurningOff counts only active/pending sandboxes.
+        XCTAssertEqual(AccountSandboxes.stoppedByTurningOff(cap.sandboxes).count, 2)
+
+        // Empty usage decodes cleanly.
+        XCTAssertEqual(cap.emptyUsage.months.first?.coreHours, 0)
+        XCTAssertTrue(cap.emptyUsage.days?.isEmpty == true)
+    }
+
+    func testFormattingMatchesSandboxRowsTS() throws {
+        let cap = try capture()
+        let running = try XCTUnwrap(cap.sandboxes.first { $0.id == "7FJq7kEt9DOP4iddZo88lA" })
+        let failed = try XCTUnwrap(cap.sandboxes.first { $0.state == "FAILED" })
+        let stopped = try XCTUnwrap(cap.sandboxes.first { $0.state == "STOPPED" })
+        let purged = try XCTUnwrap(cap.sandboxes.first { $0.state == "PURGED" })
+
+        XCTAssertEqual(AccountSandboxes.billName(running), "Run the apiserver pg specs for the canary fix")
+        XCTAssertEqual(AccountSandboxes.imageLine(running), "orbit-sandbox @eeeeeeeeeeee")
+        XCTAssertEqual(AccountSandboxes.accountDiskLine(running), "1.2 GB of 20 GB")
+        XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: stopped (AGENT) before it first ran")
+        XCTAssertEqual(AccountSandboxes.stateLine(stopped), "Stopped: its time ran out")
+        XCTAssertEqual(AccountSandboxes.accountDiskLine(purged), "10 GB disk")
+        XCTAssertEqual(AccountSandboxes.deletedLine(purged, timeZone: TimeZone(secondsFromGMT: 0)!),
+                       "Deleted on Nov 14, 2026: 30 days after its last stop")
+
+        // Core-hours & running-now copy
+        XCTAssertEqual(AccountSandboxes.coreHoursLine(0), "0 core-hours")
+        XCTAssertEqual(AccountSandboxes.coreHoursLine(1), "1 core-hour")
+        XCTAssertEqual(AccountSandboxes.coreHoursLine(1.668), "1.67 core-hours")
+        XCTAssertEqual(AccountSandboxes.coreHoursNumber(32.51), "32.51")
+        XCTAssertEqual(AccountSandboxes.runningNowLine(count: 0, cores: 0), "Nothing running now")
+        XCTAssertEqual(AccountSandboxes.runningNowLine(count: 2, cores: 4), "2 running now · 4 cores · adds 4 core-hours an hour")
+        XCTAssertEqual(AccountSandboxes.runningNowLine(count: 1, cores: 1, queued: 2),
+                       "1 running now · 1 core · adds 1 core-hour an hour · 2 waiting for room")
+
+        // Confirmation prompts
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 0).description,
+                       "No sandbox is running. Agents cannot create or wake a sandbox until you turn this on again.")
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 1).description,
+                       "1 running sandbox will stop. It keeps its disk for 30 days. Agents cannot create or wake a sandbox until you turn this on again.")
+        XCTAssertEqual(AccountSandboxes.turnOffQuestion(running: 2).description,
+                       "2 running sandboxes will stop. Each keeps its disk for 30 days. Agents cannot create or wake a sandbox until you turn this on again.")
+        let delQ = AccountSandboxes.deleteQuestion(running)
+        XCTAssertEqual(delQ.title, "Delete this sandbox (orbit-sandbox)?")
+        XCTAssertEqual(delQ.description, "This deletes its disk (1.2 GB of 20 GB used) and everything on it now, not after 30 days. It cannot be undone.")
+
+        // History event lines
+        let events = try XCTUnwrap(cap.history["4q19545VqSxOHpZwI6FGK4"])
+        XCTAssertEqual(events.prefix(3).map(AccountSandboxes.historyLine), ["Created", "Stopped: stopped by an agent", "Woken"])
+        XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q1", kind: "QUEUED", at: "2026-12-04T00:00:00Z")), "Queued for room")
+        XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q2", kind: "QUEUE_ENDED", at: "2026-12-04T00:00:00Z", queueOutcome: "STARTED", waitedMs: 725_000)),
+                       "Started after 12 min 5 s in the queue")
+        XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q3", kind: "QUEUE_ENDED", at: "2026-12-04T00:00:00Z", queueOutcome: "CANCELLED")),
+                       "Left the queue: stopped")
+    }
+
+    func testChartMathAndHomeRowValue() throws {
+        XCTAssertEqual(AccountSandboxes.chartTop(0), 1)
+        XCTAssertEqual(AccountSandboxes.chartTop(5.7), 6)
+        XCTAssertEqual(AccountSandboxes.chartTop(35.4), 40)
+        XCTAssertEqual(AccountSandboxes.chartNumber(35.4), "35")
+        XCTAssertEqual(AccountSandboxes.chartNumber(5.7), "5.7")
+        XCTAssertEqual(AccountSandboxes.chartNumber(0.69), "0.69")
+        XCTAssertEqual(AccountSandboxes.chartNumber(3.0), "3")
+        XCTAssertEqual(AccountSandboxes.monthLabel("2026-12"), "December 2026")
+        XCTAssertEqual(AccountSandboxes.monthShortLabel("2026-12"), "Dec")
+        XCTAssertEqual(AccountSandboxes.dayLabel("2026-12", day: 15), "Dec 15")
+        XCTAssertEqual(AccountSandboxes.daysInMonth("2026-12"), 31)
+        XCTAssertEqual(AccountSandboxes.daysInMonth("2026-02"), 28)
+
+        let slots = AccountSandboxes.monthSlots([
+            SandboxMonthUsage(month: "2026-12", coreHours: 32.51),
+            SandboxMonthUsage(month: "2026-11", coreHours: 35.4),
+            SandboxMonthUsage(month: "2026-10", coreHours: 12.4),
+        ], current: "2026-12")
+        XCTAssertEqual(slots, ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"])
+
+        // Settings Home trailing value
+        let offVal = AccountSandboxes.homeRowValue(enabled: false, rows: [])
+        XCTAssertEqual(offVal?.text, "Off")
+        XCTAssertEqual(offVal?.active, false)
+        XCTAssertNil(AccountSandboxes.homeRowValue(enabled: true, rows: nil))
+        XCTAssertNil(AccountSandboxes.homeRowValue(enabled: true, rows: []))
+        let cap = try capture()
+        let activeVal = AccountSandboxes.homeRowValue(enabled: true, rows: cap.sandboxes)
+        XCTAssertEqual(activeVal?.text, "2 running")
+        XCTAssertEqual(activeVal?.active, true)
+    }
+
+    // MARK: - APIClient routes
+
+    func testAPIClientSandboxRoutes() async throws {
+        let capData = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxSettingsPayloads.json"))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: capData) as? [String: Any])
+        let sandboxesData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(json["sandboxes"]))
+        let usageData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(json["usageOff"]))
+        let historyMap = try XCTUnwrap(json["history"] as? [String: Any])
+        let historyData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(historyMap["3Y210iG0LV6DEnmCB08zvQ"]))
+
+        final class Seen: @unchecked Sendable { var calls: [(String, String)] = [] }
+        let seen = Seen()
+        AccountSandboxesProtocol.handler = { req in
+            let method = req.httpMethod ?? ""
+            let path = req.url?.path ?? ""
+            seen.calls.append((method, path))
+            if path == "/api/sandboxes/account" { return (200, sandboxesData) }
+            if path == "/api/sandboxes/usage" { return (200, usageData) }
+            if path == "/api/sandboxes/3Y210iG0LV6DEnmCB08zvQ/history" { return (200, historyData) }
+            if method == "DELETE" && path == "/api/sandboxes/sb-1" { return (200, Data("{}".utf8)) }
+            return (404, Data())
+        }
+
+        let api = client()
+        let rows = try await api.accountSandboxes()
+        let usage = try await api.sandboxUsage()
+        let events = try await api.sandboxHistory("3Y210iG0LV6DEnmCB08zvQ")
+        try await api.deleteSandbox("sb-1")
+
+        XCTAssertEqual(rows.count, 5)
+        XCTAssertEqual(usage.months.count, 3)
+        XCTAssertEqual(events.count, 2)
+        XCTAssertEqual(seen.calls.map { "\($0.0) \($0.1)" }, [
+            "GET /api/sandboxes/account",
+            "GET /api/sandboxes/usage",
+            "GET /api/sandboxes/3Y210iG0LV6DEnmCB08zvQ/history",
+            "DELETE /api/sandboxes/sb-1",
+        ])
+    }
+
+    // MARK: - Copy parity & wiring
+
+    func testCopyMatchesWebSandboxesPage() throws {
+        let page = try read("src/web/src/pages/settings/SandboxesPage.tsx")
+        let index = try read("src/shared/src/settingsIndex.ts")
+        let rows = try read("src/web/src/lib/sandboxRows.ts")
+
+        XCTAssertTrue(page.contains(AccountSandboxes.pageDescription))
+        XCTAssertTrue(page.contains("const ENABLE_TITLE = '\(AccountSandboxes.enableTitle)';"))
+        XCTAssertTrue(index.contains("'\(AccountSandboxes.enableDescription)'"))
+        XCTAssertTrue(page.contains(AccountSandboxes.heroNote))
+        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.runningAndPendingHeader)\""))
+        XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyRunning)'"))
+        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.byMonthHeader)\""))
+        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.historyHeader)\""))
+        XCTAssertTrue(page.contains(">\(AccountSandboxes.allSandboxesLabel)<"))
+        XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyHistory)'"))
+        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.stopTitle)\""))
+        XCTAssertTrue(page.contains("description=\"\(AccountSandboxes.stopDescription)\""))
+        XCTAssertTrue(page.contains(AccountSandboxes.historyLoadFailed))
+        XCTAssertTrue(rows.contains("title: 'Turn sandboxes off?'"))
+    }
+
+    func testIOSSandboxesWiringAndConventions() throws {
+        let sheet = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsSheet.swift")
+        XCTAssertTrue(sheet.contains("case .sandboxes:      SandboxesSettingsPage()"))
+        XCTAssertTrue(sheet.contains("if row == .sandboxes { return model.user?.sandboxesAvailable == true }"))
+        XCTAssertTrue(sheet.contains("await model.sandboxes?.load()"))
+
+        let view = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SandboxesSettingsView.swift")
+        XCTAssertTrue(view.contains("struct SandboxesSettingsPage: View"))
+        XCTAssertTrue(view.contains(".settingRow(\"sandboxesEnabled\")"))
+        XCTAssertTrue(view.contains("SettingChangedLineView(key: \"sandboxesEnabled\")"))
+        XCTAssertTrue(view.contains(".settingsAnchorScroll()"))
+        XCTAssertTrue(view.contains(".orbitConfirmation("))
+        XCTAssertFalse(view.contains(".confirmationDialog("), "must use .orbitConfirmation, never .confirmationDialog")
+        XCTAssertFalse(view.contains(".system(size:"), "must use Typography.swift semantic font tokens")
+
+        let app = try raw("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(app.contains("private(set) var sandboxes: SandboxesModel?"))
+        XCTAssertTrue(app.contains("sandboxes = SandboxesModel(baseURL: url, tokenStore: tokenStore)"))
+    }
+}
