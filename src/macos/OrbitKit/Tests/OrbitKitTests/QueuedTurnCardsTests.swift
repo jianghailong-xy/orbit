@@ -87,6 +87,18 @@ final class QueuedTurnCardsTests: XCTestCase {
             {"kind": "COORDINATOR", "target": {"kind": "PROJECT", "id": "01a0cca0-aeaa-7618-bd5a-caccc089108c",
              "title": "Landing checks"}, "mention": null}
             """),
+        ("scheduledRun", "scheduledRun", """
+            {"scheduleId": "01a0d7b2-3e1f-7c4a-9d2e-5f6a7b8c9d0e", "runNumber": 12,
+             "title": "Watch the moonshot-dashboard releases", "trigger": "SCHEDULED",
+             "plannedLocal": "18:00 Asia/Singapore", "intent": "Tell me when a release lands",
+             "lastRun": {"state": "CHANGED", "date": "2026-12-04"},
+             "reported": [{"key": "v0.9.0", "firstReported": "2026-11-30"},
+                          {"key": "v0.9.1", "firstReported": "2026-12-02"},
+                          {"key": "v0.9.2", "firstReported": null}],
+             "reportedMore": 4, "note": "The 0.9 line is still settling.",
+             "accessLevel": "CHECK_ONLY", "firing": null,
+             "prompt": "Check the releases page and report anything new."}
+            """),
     ]
 
     /// Everything on a `UserBubble` that is not a card: the turn's words and inputs, and how far it got.
@@ -221,6 +233,14 @@ final class QueuedTurnCardsTests: XCTestCase {
             XCTAssertEqual(b.runQuestion?.questions.first?.options, ["Keep", "Back"])
             XCTAssertEqual(b.runNotice?.message, "Android emulator is down.")
             XCTAssertEqual(b.sessionOpening?.target?.title, "Landing checks")
+            XCTAssertEqual(b.scheduledRun?.runNumber, 12)
+            XCTAssertEqual(b.scheduledRun?.title, "Watch the moonshot-dashboard releases")
+            XCTAssertEqual(b.scheduledRun?.trigger, .scheduled)
+            XCTAssertEqual(b.scheduledRun?.lastRun, ScheduledRunCard.LastRun(state: .changed, date: "2026-12-04"))
+            XCTAssertEqual(b.scheduledRun?.reported.map(\.key), ["v0.9.0", "v0.9.1", "v0.9.2"])
+            XCTAssertEqual(b.scheduledRun?.reportedMore, 4)
+            XCTAssertEqual(b.scheduledRun?.note, "The 0.9 line is still settling.")
+            XCTAssertEqual(b.scheduledRun?.prompt, "Check the releases page and report anything new.")
         }
     }
 

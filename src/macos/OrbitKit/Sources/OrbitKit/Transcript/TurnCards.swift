@@ -30,6 +30,7 @@ public struct TurnCards: Equatable, Sendable {
     public var runQuestion: RunQuestionCard?
     public var runNotice: RunNoticeCard?
     public var sessionOpening: SessionOpeningCard?
+    public var scheduledRun: ScheduledRunCard?
 
     public init(itemCard: OpenItemDelivery? = nil, ownerAnswer: OwnerAnswer? = nil,
                 coordinatorDelivery: CoordinatorDelivery? = nil, taskStart: TaskStart? = nil,
@@ -43,7 +44,8 @@ public struct TurnCards: Equatable, Sendable {
                 evidenceSendBack: EvidenceSendBackCard? = nil,
                 runQuestion: RunQuestionCard? = nil,
                 runNotice: RunNoticeCard? = nil,
-                sessionOpening: SessionOpeningCard? = nil) {
+                sessionOpening: SessionOpeningCard? = nil,
+                scheduledRun: ScheduledRunCard? = nil) {
         self.itemCard = itemCard
         self.ownerAnswer = ownerAnswer
         self.coordinatorDelivery = coordinatorDelivery
@@ -60,6 +62,7 @@ public struct TurnCards: Equatable, Sendable {
         self.runQuestion = runQuestion
         self.runNotice = runNotice
         self.sessionOpening = sessionOpening
+        self.scheduledRun = scheduledRun
     }
 }
 
@@ -74,7 +77,8 @@ extension UserBubble {
                       sessionReplies: sessionReplies,
                       reviewRequest: reviewRequest, reviewReturn: reviewReturn,
                       reviewAnswers: reviewAnswers,
-                      evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, sessionOpening: sessionOpening)
+                      evidenceReview: evidenceReview, evidenceSendBack: evidenceSendBack, runQuestion: runQuestion, runNotice: runNotice, sessionOpening: sessionOpening,
+                      scheduledRun: scheduledRun)
         }
         set {
             itemCard = newValue.itemCard
@@ -93,6 +97,7 @@ extension UserBubble {
             runQuestion = newValue.runQuestion
             runNotice = newValue.runNotice
             sessionOpening = newValue.sessionOpening
+            scheduledRun = newValue.scheduledRun
         }
     }
 }

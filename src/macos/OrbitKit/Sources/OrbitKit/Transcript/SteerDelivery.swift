@@ -111,6 +111,7 @@ public enum SteerDelivery {
             && b.reviewRequest == nil && b.reviewReturn == nil && b.reviewAnswers == nil
             && b.evidenceReview == nil && b.evidenceSendBack == nil && b.runQuestion == nil
             && b.runNotice == nil && b.sessionOpening == nil
+            && b.scheduledRun == nil
             && WatchWakeText.parse(b.text) == nil
             && BackgroundWakeText.parse(b.text) == nil && BackgroundWakeText.parse(b.note) == nil
             && SubagentFinishedText.parse(b.text) == nil && SubagentFinishedText.parse(b.note) == nil
