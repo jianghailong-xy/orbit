@@ -98,8 +98,10 @@ class ManagementDeviceTest {
     /** Providers → Model routing's pass: the tier list and a month of SubAgent runs, the same data the iOS probe's stub serves. */
     @Volatile private var routingFixture = false
     /** A13g: the Machines & models pass — Codex signed out on the remote and OpenCode missing there, a second machine offline, a pool no
-     * session can start on, and no keys, so OpenCode is Not set up. POST runners/:id/install starts [installRelay] for its engine. */
+     * session can start on, and no keys, so OpenCode is Not set up. POST runners/:id/install starts [installRelay] for its engine.
+     * [slotsFull] takes every slot, for the list row's blue-when-full bar (machines-list-quiet-attention). */
     @Volatile private var infraPass = false
+    @Volatile private var slotsFull = false
     @Volatile private var installRelay = "null"
     private val installs = CopyOnWriteArrayList<String>()
     /** When each GET /api/runners came, by the device's clock, and each directory snapshot (the shell's own read of the runners,
@@ -806,6 +808,29 @@ class ManagementDeviceTest {
         }
     }
 
+    /** machines-list-quiet-attention, A (iOS 8cb798c471): a machine that needs a person says so on its row's second line — the slots,
+     * then the first item in its tone, "+1" for the rest — with no ⚠ and no third line, and its bar stays blue with every slot taken;
+     * the Settings Machines group is that list. */
+    @Test fun machinesListShowsWhatNeedsAPersonOnTheSecondLine() {
+        start()
+        MockWebServer().use { server ->
+            server.dispatcher = dispatcher()
+            try {
+                role = "ADMIN"; runnerOnline = true; infraPass = true; slotsFull = true; installRelay = "null"
+                signIn(server); settings()
+                val row = "4 / 4 running · Fixture workspace checkout stuck in a rebase +1"
+                compose.onNodeWithText(row).performScrollTo()
+                compose.waitForIdle()
+                compose.onAllNodesWithText("4 / 4 running · 1 of 3 signed in").assertCountEquals(0)
+                compose.onAllNodesWithText("⚠", substring = true).assertCountEquals(0)
+                capture("machines-list-quiet-attention")
+            } finally {
+                infraPass = false; slotsFull = false
+                runBlocking { app.session.logout() }
+            }
+        }
+    }
+
     /**
      * TalkBack itself, driven by its own gestures. The instrumentation's UiAutomation is taken with
      * FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES: the default one turns every accessibility service off while it is
@@ -1339,7 +1364,7 @@ class ManagementDeviceTest {
     }
     /** The remote in the Machines & models pass: Claude Code signed in, Codex signed out, Kimi Code and OpenCode not installed. */
     private fun infraRunner() = """{"id":"$runnerId","name":"controlled-remote","displayName":"Controlled remote","hostname":"ci-runner-01","version":"0.1.200",
-        "online":true,"status":"ONLINE","lastHeartbeatAt":"$now","maxConcurrent":4,"activeSessions":1,"runsAsRoot":false,"selfUpdate":null,
+        "online":true,"status":"ONLINE","lastHeartbeatAt":"$now","maxConcurrent":4,"activeSessions":${if (slotsFull) 4 else 1},"runsAsRoot":false,"selfUpdate":null,
         "minFreeDiskMb":null,"reposRoot":"/home/ci/orbit-repos","enrolledAt":"2026-09-01T10:00:00Z","capabilities":["claude-account-remove/v1","os:linux"],
         "engines":[{"engine":"claude","installed":true,"version":"2.1.284 (Claude Code)","auth":"yes"},
           {"engine":"codex","installed":true,"version":"codex-cli 0.158.0","auth":"no"},{"engine":"kimi","installed":false},
