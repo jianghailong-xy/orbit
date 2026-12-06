@@ -1175,6 +1175,24 @@ type kimiActiveTurn struct {
 	// runs by itself is not sent at all (waitKimiOwnTurn).
 	unsent       chan struct{}
 	unsentClosed bool
+	// waiting is true while the Orbit turn is parked waiting for a turn Kimi opened on its own
+	// to finish (before session/prompt is sent, or while backing off after turn.agent_busy).
+	// Kimi 2.9.0 streams session/update notifications for its own turns; ignoring them while
+	// waiting keeps them from leaking into this turn's transcript, reply, and admission state.
+	waiting bool
+}
+
+// resetForBusyRetry clears any stray own-turn updates that landed during the brief RPC roundtrip
+// before Kimi rejected session/prompt with turn.agent_busy, and re-parks the turn as waiting.
+func (a *kimiActiveTurn) resetForBusyRetry() {
+	a.waiting = true
+	a.text.Reset()
+	a.thought.Reset()
+	a.textFlushed = 0
+	a.thoughtFlushed = 0
+	clear(a.seenTools)
+	clear(a.doneTools)
+	a.plans = 0
 }
 
 // Kimi's deltas carry no ordering across kinds, so the transcript's order is the runner's to
@@ -1347,7 +1365,7 @@ func handleKimiNotification(sessionID string, msg kimiRPCMessage, emit emitFn, a
 	}
 	activeMu.Lock()
 	defer activeMu.Unlock()
-	if *active == nil {
+	if *active == nil || (*active).waiting {
 		return
 	}
 	a := *active
@@ -1825,7 +1843,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 			if item.message != nil {
 				handleKimiNotification(expectedSessionID.Load().(string), *item.message, observed, &activeMu, &active, gauge, bg)
 				activeMu.Lock()
-				inTurn := active != nil
+				inTurn := active != nil && !active.waiting
 				activeMu.Unlock()
 				if inTurn {
 					kimiPingContext(&ctxPing, gauge, job, emit)
@@ -2101,6 +2119,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 						seenTools:   map[string]bool{},
 						doneTools:   map[string]bool{},
 						unsent:      make(chan struct{}),
+						waiting:     true,
 					}
 				}
 				activeMu.Unlock()
@@ -2127,51 +2146,62 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 				app.wg.Add(1)
 				go func() {
 					defer app.wg.Done()
-					// A prompt sent while Kimi runs a turn of its own is queued behind it and answered
-					// at once without running (kimiTurnLedger): it goes when that turn has ended.
-					waited, ownTurnErr := waitKimiOwnTurn(ctx, app.done, unsent, turns)
-					if ownTurnErr != nil {
-						done := kimiPromptResult{turnID: turnID, err: ownTurnErr}
-						if ownTurnErr == errKimiPromptUnsent {
-							done = kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}
-						}
-						select {
-						case promptDone <- done:
-						case <-ctx.Done():
-						}
-						return
-					}
-					if waited >= kimiForeignTurnPoll {
-						logln("kimi ran a turn of its own; prompt for", job.SessionID, "sent after", waited.Round(time.Millisecond))
-					}
-					// Under activeMu, with an interrupt's check of unsent: a Stop pressed while the
-					// prompt waited is never followed by the prompt itself.
-					activeMu.Lock()
-					select {
-					case <-unsent:
-						activeMu.Unlock()
-						select {
-						case promptDone <- kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}:
-						case <-ctx.Done():
-						}
-						return
-					default:
-					}
-					app.beginPermissionTurn()
-					wire, wireFrom := kimiTurnWire(realHome, sessionID)
-					pending, writeAck, promptErr := app.queueRequest("session/prompt", prompt)
-					activeMu.Unlock()
-					if promptErr != nil {
-						select {
-						case promptDone <- kimiPromptResult{turnID: turnID, err: promptErr}:
-						case <-ctx.Done():
-						}
-						return
-					}
 					var result map[string]interface{}
 					var waitErr error
 					var outcome kimiTurnOutcome
-					for attempt := 0; ; attempt++ {
+					compactionRetries := 0
+					busyRetries := 0
+					totalWaited := time.Duration(0)
+					loggedOwnTurn := false
+					for {
+						// A prompt sent while Kimi runs a turn of its own is either queued behind it
+						// and answered end_turn at once (kimi 2.6.0) or rejected with turn.agent_busy
+						// (kimi 2.9.0): wait until no turn is open on the main agent's wire first.
+						waited, ownTurnErr := waitKimiOwnTurn(ctx, app.done, unsent, turns)
+						totalWaited += waited
+						if ownTurnErr != nil {
+							done := kimiPromptResult{turnID: turnID, err: ownTurnErr}
+							if ownTurnErr == errKimiPromptUnsent {
+								done = kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}
+							}
+							select {
+							case promptDone <- done:
+							case <-ctx.Done():
+							}
+							return
+						}
+						// Under activeMu, with an interrupt's check of unsent: a Stop pressed while the
+						// prompt waited is never followed by the prompt itself.
+						activeMu.Lock()
+						select {
+						case <-unsent:
+							activeMu.Unlock()
+							select {
+							case promptDone <- kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}:
+							case <-ctx.Done():
+							}
+							return
+						default:
+						}
+						if active != nil && active.orbitTurnID == turnID {
+							active.waiting = false
+						}
+						app.beginPermissionTurn()
+						wire, wireFrom := kimiTurnWire(realHome, sessionID)
+						pending, writeAck, promptErr := app.queueRequest("session/prompt", prompt)
+						activeMu.Unlock()
+						if promptErr != nil {
+							select {
+							case promptDone <- kimiPromptResult{turnID: turnID, err: promptErr}:
+							case <-ctx.Done():
+							}
+							return
+						}
+						if !loggedOwnTurn && totalWaited >= kimiForeignTurnPoll {
+							loggedOwnTurn = true
+							logln("kimi ran a turn of its own; prompt for", job.SessionID, "sent after", totalWaited.Round(time.Millisecond))
+						}
+
 						result, waitErr, outcome = nil, nil, kimiTurnOutcome{}
 						select {
 						case waitErr = <-writeAck:
@@ -2187,6 +2217,44 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 							app.forget(pending.id)
 							waitErr = ctx.Err()
 						}
+
+						// Kimi 2.9.0 rejects a session/prompt sent while another turn is in progress
+						// with turn.agent_busy instead of queuing it (e.g. a race right as an own turn
+						// opens, or a quiet-timeout probe while a long silent command in an own turn
+						// is still running). Park notifications and permissions again, wait for the
+						// in-progress turn to finish, and retry the same prompt.
+						if isKimiAgentBusy(waitErr) && ctx.Err() == nil {
+							busyRetries++
+							if busyRetries == 1 {
+								logln("kimi reported turn.agent_busy for", job.SessionID+"; waiting for the in-progress turn to finish before retrying prompt")
+							}
+							activeMu.Lock()
+							if active != nil && active.orbitTurnID == turnID {
+								active.resetForBusyRetry()
+							}
+							activeMu.Unlock()
+							app.cancelPermissions()
+							backoff := kimiAgentBusyPoll
+							if busyRetries > 1 && !turns.running() {
+								backoff = min(kimiAgentBusyPoll*time.Duration(busyRetries), 2*time.Second)
+							}
+							select {
+							case <-unsent:
+								select {
+								case promptDone <- kimiPromptResult{turnID: turnID, result: map[string]interface{}{"stopReason": "cancelled"}}:
+								case <-ctx.Done():
+								}
+								return
+							case <-app.done:
+								waitErr = fmt.Errorf("kimi acp closed")
+							case <-ctx.Done():
+								waitErr = ctx.Err()
+							case <-time.After(backoff):
+								continue
+							}
+							break
+						}
+
 						// A failed turn is answered as end_turn, and only then is its record read.
 						if waitErr == nil && strings.EqualFold(firstString(result, "stopReason", "stop_reason"), "end_turn") {
 							outcome = readKimiTurnOutcome(ctx, wire, wireFrom, turns)
@@ -2194,16 +2262,11 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 						// A turn failed only by the compaction Kimi dropped never reached its model: the
 						// same prompt is sent once more, as part of the same Orbit turn, and it is that
 						// attempt that answers the turn (kimiTurnRecord.compactionDropped).
-						if !outcome.compactionDropped || attempt > 0 || ctx.Err() != nil {
+						if !outcome.compactionDropped || compactionRetries > 0 || ctx.Err() != nil {
 							break
 						}
+						compactionRetries++
 						logln("kimi dropped the compaction turn", turnID, "waited on; sending its prompt again for", job.SessionID)
-						var resendErr error
-						wire, wireFrom = kimiTurnWire(realHome, sessionID)
-						pending, writeAck, resendErr = app.queueRequest("session/prompt", prompt)
-						if resendErr != nil {
-							break
-						}
 					}
 					select {
 					case promptDone <- kimiPromptResult{turnID: turnID, result: result, err: waitErr, outcome: outcome}:

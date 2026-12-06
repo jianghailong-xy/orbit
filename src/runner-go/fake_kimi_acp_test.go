@@ -47,7 +47,11 @@ func runFakeKimiACP(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "wires.json")); err == nil {
 		_ = json.Unmarshal(data, &wires)
 	}
-	var ownTurn struct{ Ms int }
+	var ownTurn struct {
+		Ms         int    `json:"ms"`
+		RejectBusy bool   `json:"rejectBusy"`
+		StreamText string `json:"streamText"`
+	}
 	if data, err := os.ReadFile(filepath.Join(dir, "ownturn.json")); err == nil {
 		_ = json.Unmarshal(data, &ownTurn)
 	}
@@ -59,8 +63,11 @@ func runFakeKimiACP(dir string) int {
 		prompts++
 		_ = os.WriteFile(filepath.Join(dir, "prompts.json"), []byte(fmt.Sprint(prompts)), 0o644)
 	}
+	var writeMu sync.Mutex
 	out := bufio.NewWriter(os.Stdout)
 	write := func(msg map[string]interface{}) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
 		line, err := json.Marshal(msg)
 		if err == nil {
 			_, _ = out.Write(line)
@@ -96,7 +103,23 @@ func runFakeKimiACP(dir string) int {
 					"origin": map[string]interface{}{"kind": "task", "status": "lost"}}})
 				mu.Unlock()
 				go func() {
-					time.Sleep(time.Duration(ownTurn.Ms) * time.Millisecond)
+					if ownTurn.StreamText != "" {
+						time.Sleep(time.Duration(ownTurn.Ms/3) * time.Millisecond)
+						write(map[string]interface{}{
+							"jsonrpc": "2.0",
+							"method":  "session/update",
+							"params": map[string]interface{}{
+								"sessionId": fakeKimiACPSession,
+								"update": map[string]interface{}{
+									"sessionUpdate": "agent_message_chunk",
+									"content":       map[string]interface{}{"type": "text", "text": ownTurn.StreamText},
+								},
+							},
+						})
+						time.Sleep(time.Duration(ownTurn.Ms-ownTurn.Ms/3) * time.Millisecond)
+					} else {
+						time.Sleep(time.Duration(ownTurn.Ms) * time.Millisecond)
+					}
 					mu.Lock()
 					defer mu.Unlock()
 					ownOpen = false
@@ -114,8 +137,21 @@ func runFakeKimiACP(dir string) int {
 		case "session/prompt":
 			mu.Lock()
 			if ownOpen {
-				queued = true
 				countPrompt()
+				if ownTurn.RejectBusy {
+					mu.Unlock()
+					write(map[string]interface{}{
+						"jsonrpc": "2.0",
+						"id":      id,
+						"error": map[string]interface{}{
+							"code":    -32600,
+							"message": "Invalid request: another turn is already in progress",
+							"data":    map[string]interface{}{"code": "turn.agent_busy"},
+						},
+					})
+					continue
+				}
+				queued = true
 				mu.Unlock()
 				result["stopReason"] = "end_turn"
 				break
@@ -217,6 +253,25 @@ func (f *fakeKimiEngine) withWires(wires ...[]map[string]interface{}) *fakeKimiE
 func (f *fakeKimiEngine) withOwnTurn(ms int) *fakeKimiEngine {
 	f.t.Helper()
 	if err := os.WriteFile(filepath.Join(f.rec, "ownturn.json"), []byte(fmt.Sprintf(`{"ms":%d}`, ms)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withBusyOwnTurn simulates kimi 2.9.0's own-turn behaviour: the fake opens a turn of its own on
+// session/resume, optionally streams own-turn text over ACP, and rejects any session/prompt that
+// arrives while it runs with turn.agent_busy.
+func (f *fakeKimiEngine) withBusyOwnTurn(ms int, streamText string) *fakeKimiEngine {
+	f.t.Helper()
+	cfg, err := json.Marshal(map[string]interface{}{
+		"ms":         ms,
+		"rejectBusy": true,
+		"streamText": streamText,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.rec, "ownturn.json"), cfg, 0o644); err != nil {
 		f.t.Fatal(err)
 	}
 	return f
