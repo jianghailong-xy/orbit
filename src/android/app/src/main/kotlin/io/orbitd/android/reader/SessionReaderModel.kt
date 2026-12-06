@@ -19,7 +19,7 @@ internal data class ReadingBookmark(val seq: Long = 0, val offset: Int = 0, val 
 internal data class ReadingState(val window: ReadingWindow = ReadingWindow(), val session: SessionState? = null,
     val ready: Boolean = false, val loading: Boolean = false, val error: String? = null,
     val targetSeq: Long? = null, val targetOffset: Int = 0, val targetTick: Long = 0,
-    val denied: Boolean = false, val firstSeed: ReadingSource? = null)
+    val highlightSeq: Long? = null, val denied: Boolean = false, val firstSeed: ReadingSource? = null)
 
 /** Where a reading window's first content came from, kept once it is seeded (D09 P02 `source`): the device's saved copies — the
  * reader's bookmark, or the store's transcript as RealtimeCache held it — or a read from the server. */
@@ -137,8 +137,12 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         val before = window.events.firstOrNull()?.seq ?: return
         page { old ->
             val loaded = read { api.page("before" to "$before") }
-            old.copy(window = old.window.older(loaded), targetSeq = bookmark.seq.takeIf { it > 0 },
-                targetOffset = bookmark.offset, targetTick = old.targetTick + 1)
+            val next = old.window.older(loaded)
+            val grew = next.events.firstOrNull()?.seq != before
+            val anchorSeq = if (following || !grew) null else bookmark.seq.takeIf { it > 0 } ?: before
+            val anchorOffset = if (anchorSeq != null && bookmark.seq > 0) bookmark.offset else 0
+            old.copy(window = next, targetSeq = anchorSeq, targetOffset = anchorOffset,
+                targetTick = if (grew || following) old.targetTick + 1 else old.targetTick)
         }
     }
     fun newer() {
@@ -149,7 +153,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
                 targetOffset = bookmark.offset, targetTick = old.targetTick + 1)
         }
     }
-    fun show(seq: Long) { following = false; mutable.update { it.copy(targetSeq = seq, targetOffset = 0, targetTick = it.targetTick + 1) } }
+    fun show(seq: Long) { following = false; mutable.update { it.copy(targetSeq = seq, targetOffset = 0, targetTick = it.targetTick + 1, highlightSeq = seq) } }
     override suspend fun full(seq: Long): RunEvent {
         val version = generation
         val event = read(recordScoped = true) { api.full(seq) }
@@ -162,7 +166,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
             try {
                 val page = read(recordScoped = true) { api.page("around" to record) }
                 val anchor = page.anchor ?: error("Missing anchor")
-                old.copy(window = ReadingWindow().seed(page), targetSeq = anchor.seq, targetOffset = 0, targetTick = old.targetTick + 1)
+                old.copy(window = ReadingWindow().seed(page), targetSeq = anchor.seq, targetOffset = 0, targetTick = old.targetTick + 1, highlightSeq = anchor.seq)
             } catch (error: ApiError) {
                 if (error.status == 404) old.copy(error = "That message is not in this session") else throw error
             }
@@ -171,7 +175,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
     fun latest() {
         following = true
         page(replace = true) { old -> old.copy(window = ReadingWindow().seed(read { api.page("tail" to "200") }),
-            targetSeq = null, targetTick = old.targetTick + 1) }
+            targetSeq = null, targetTick = old.targetTick + 1, highlightSeq = null) }
     }
     private fun restore(seq: Long, offset: Int) {
         page(replace = true) { old ->

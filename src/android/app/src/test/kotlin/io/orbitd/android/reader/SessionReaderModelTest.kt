@@ -16,6 +16,7 @@ class SessionReaderModelTest {
         val saved = mutableMapOf<String, ByteArray>()
         val calls = mutableListOf<ApiRequest>()
         var held: CompletableDeferred<Unit>? = null
+        var olderEmpty = false
         var aroundMissing = false
         var firstPage: CompletableDeferred<Unit>? = null
         var empty = false
@@ -30,8 +31,10 @@ class SessionReaderModelTest {
                     val page = when {
                         "before" in query -> {
                             held?.let { withContext(NonCancellable) { it.await() } }
-                            val end = query.getValue("before").toInt() - 1
-                            EventPage(rows(maxOf(1, end-199), end), end > 200)
+                            if (olderEmpty) EventPage(emptyList(), false) else {
+                                val end = query.getValue("before").toInt() - 1
+                                EventPage(rows(maxOf(1, end-199), end), end > 200)
+                            }
                         }
                         "around" in query -> {
                             if (aroundMissing) return@HttpTransport ApiResponse(404, "{}".toByteArray())
@@ -154,5 +157,30 @@ class SessionReaderModelTest {
         assertEquals(37, restoredSource.state.value.targetOffset)
         val explicitLink = rig.reader("record"); runCurrent()
         assertEquals(180L, explicitLink.state.value.targetSeq)
+    }
+    @Test fun olderDoesNotHighlightTheScrollAnchor() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.position(801, -20, false)
+        reader.older(); runCurrent()
+        assertEquals(801L, reader.state.value.targetSeq)
+        assertNull(reader.state.value.highlightSeq)
+    }
+    @Test fun olderWhileFollowingStaysPinnedToTail() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.position(801, 0, true)
+        reader.older(); runCurrent()
+        assertEquals(601L, reader.state.value.window.events.first().seq)
+        assertTrue(reader.following)
+        assertNull(reader.state.value.targetSeq)
+    }
+    @Test fun emptyOlderPageClearsHasOlderWithoutYankingScroll() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.position(801, -20, false)
+        val tickBefore = reader.state.value.targetTick
+        rig.olderEmpty = true
+        reader.older(); runCurrent()
+        assertFalse(reader.state.value.window.hasOlder)
+        assertNull(reader.state.value.targetSeq)
+        assertEquals(tickBefore, reader.state.value.targetTick)
     }
 }

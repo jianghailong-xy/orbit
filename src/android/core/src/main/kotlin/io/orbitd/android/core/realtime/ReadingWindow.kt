@@ -19,7 +19,7 @@ data class ReadingWindow(
     fun older(page: EventPage): ReadingWindow {
         val merged = merge(page.events, events)
         val kept = merged.take(LIMIT)
-        return copy(events = kept, hasOlder = page.hasMore,
+        return copy(events = kept, hasOlder = page.hasMore && page.events.any { it.durable },
             newerAfter = if (merged.size > LIMIT) kept.last().seq else newerAfter, seeded = true)
     }
     fun newer(page: EventPage): ReadingWindow {
@@ -39,7 +39,7 @@ data class ReadingWindow(
             else copy(newerAfter = events.lastOrNull()?.seq)
         val merged = merge(events, tail.events)
         if (!following && merged.size > LIMIT) return copy(newerAfter = events.lastOrNull()?.seq)
-        return copy(events = merged.takeLast(LIMIT), hasOlder = hasOlder || tail.hasMore || merged.size > LIMIT)
+        return copy(events = merged.takeLast(LIMIT), hasOlder = hasOlder || merged.size > LIMIT)
     }
     companion object {
         const val LIMIT = 2_000

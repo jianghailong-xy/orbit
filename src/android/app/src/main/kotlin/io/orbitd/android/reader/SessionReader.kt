@@ -272,6 +272,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val latestRelease by rememberUpdatedState(releaseHolds)
     var follow by rememberSaveable { mutableStateOf(route.recordId == null && !ontoWaitingCard) }
     var placed by remember(model) { mutableStateOf(false) }
+    var settledTargetTick by remember(model) { mutableLongStateOf(-1L) }
     var dragging by remember { mutableStateOf(false) }
     var positioning by remember { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -366,11 +367,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val nested = remember(route.id) { object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             // A card being brought into view scrolls the list as user input too; that is not the reader's drag.
-            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!)) { follow = false; dragging = true }
+            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!)) { follow = false; dragging = true; latestRelease() }
             return Offset.Zero
         }
     } }
-    LaunchedEffect(model, state.denied) { if (state.denied) { action = null; settings = false; placed = false } }
+    LaunchedEffect(model, state.denied) { if (state.denied) { action = null; settings = false; placed = false; settledTargetTick = -1L } }
     LaunchedEffect(state.ready, state.window.seeded, state.targetTick) {
         if (!state.ready || !state.window.seeded || state.denied) return@LaunchedEffect
         positioning = true
@@ -380,9 +381,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         if (target != null) {
             follow = false
             list.scrollToItem(rowsStart[0] + currentRows.indexOf(target), state.targetOffset)
-            recordHeld = target.event.seq to state.targetOffset; recordAt[0] = CardFocus.now()
+            if (!dragging) { recordHeld = target.event.seq to state.targetOffset; recordAt[0] = CardFocus.now() }
         } else if (follow) list.scrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
-        placed = true; positioning = false
+        placed = true; settledTargetTick = state.targetTick; positioning = false
     }
     // The observer writes a record+pixel offset, not an index that would change on a prepend.
     LaunchedEffect(model, list) {
@@ -584,6 +585,21 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         list.scrollToItem((list.layoutInfo.totalItemsCount - 2 - queuedShown).coerceAtLeast(0))
         placedAtCards = true
         positioning = false
+    }
+    // Mirror iOS `ConsoleView` (.loadOlder): scrolling the top spinner into view pulls the previous
+    // history page automatically once initial placement and any pending prepend re-pin have settled.
+    val olderVisible by remember(list) {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == "older" } }
+    }
+    val oldestSeq = state.window.events.firstOrNull()?.seq
+    val awaitingCards = ontoWaitingCard && !placedAtCards && route.recordId == null
+    LaunchedEffect(model, olderVisible, state.window.hasOlder, oldestSeq, placed, positioning, awaitingCards, settledTargetTick, state.targetTick) {
+        if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
+        if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
+        withFrameNanos { }
+        if (!placed || positioning || awaitingCards || settledTargetTick != state.targetTick) return@LaunchedEffect
+        if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
+        model.older()
     }
     // The questions whose answers the turns on screen hand to the coordinator — the window's, and at the live tail the accepted head and
     // the queue — are drawn by those turns, from the rail's records, and not again in the rail (`AnsweredQuestions`).
@@ -1013,7 +1029,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 val overflow = listRow?.takeIf { live != null && it.effectiveLifecycleState != "TRASH" && it.effectiveRunState == RunState.RUNNING }
                     ?.let { RunningOverLimit.of(it.runningOverLimit) }
                 val overflowSeq = if (overflow == null || accepted.isNotEmpty()) null else openTurnUserSeq(state.window.events)
-                val targetSeq = state.targetSeq
+                val highlightSeq = state.highlightSeq
                 val listTopPadding = if (chat == null) {
                     if (foldsChrome) 8.dp else SESSION_HEADER_CLEARANCE
                 } else 12.dp
@@ -1032,7 +1048,18 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!displayedWindow.seeded && !hasLocalTail) item(key = "loading") { LoadingMessage("Loading messages…") }
                     item(key = "older") {
-                        if (displayedWindow.hasOlder) TextButton(enabled = !displayedLoading, onClick = { follow = false; model.older() }) { Text(if (displayedLoading) "Loading messages…" else "Load earlier messages") }
+                        if (displayedWindow.hasOlder) Box(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                                .testTag("transcript-load-older")
+                                .semantics { contentDescription = "Loading earlier messages" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         else if (ownerPlaced[-1] != null || crossingPlaced[-1] != null || schedulePlaced[-1] != null || modePlaced[-1] != null) Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             modePlaced[-1]?.forEach { key(it.key) { PermissionModeLineView(it) } }
                             schedulePlaced[-1]?.forEach { drawSchedule(it) }
@@ -1102,9 +1129,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         val held = runnerUpdatingGate?.takeIf { heldSeq != null && row.event.seq == heldSeq }
                         val drawRow: @Composable () -> Unit = {
                             val over = overflow?.takeIf { row.event.seq == overflowSeq && row.steps.isEmpty() }
-                            if (head == null && held == null) TranscriptRowView(row, model, live, openLink, row.contains(targetSeq ?: -1), target = targetSeq, overLimit = over)
+                            if (head == null && held == null) TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
                             else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TranscriptRowView(row, model, live, openLink, row.contains(targetSeq ?: -1), target = targetSeq, overLimit = over)
+                                TranscriptRowView(row, model, live, openLink, row.contains(highlightSeq ?: -1), target = highlightSeq, overLimit = over)
                                 // Under the reader's own message, so it stands at the bubble's right edge, as on iOS and web.
                                 held?.let { RunnerUpdatingFoot(it, runnerUpdatingMachine, Modifier.align(Alignment.End), later = runnerUpdatingLater, runNow = runNow) }
                                 head?.let { TurnHeadLine(it, ticking = sessionLive && row.event.seq == newestHead) }
