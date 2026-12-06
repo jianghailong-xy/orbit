@@ -3,6 +3,17 @@
     <channel>
         <title>Orbit</title>
         <item>
+            <title>0.1.261-beta.164</title>
+            <pubDate>Sun, 06 Dec 2026 00:36:00 +0000</pubDate>
+            <link>https://github.com/jianghailong-xy/orbit</link>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>19140</sparkle:version>
+            <sparkle:shortVersionString>0.1.261-beta.164</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/jianghailong-xy/orbit/releases/download/v0.1.261-beta.164/Orbitd-v0.1.261-beta.164-arm64.zip" length="46902881" type="application/octet-stream" sparkle:edSignature="in79pbPCyW9+ZBMS4kUM3VjIjUD4GZfYoy4gqLQzzGUQ3NaGfREzeyswzL9zMB2RXYvR9Mq9+5VpXnFnvQLvCQ=="/>
+        </item>
+        <item>
             <title>0.1.261-beta.163</title>
             <pubDate>Sat, 05 Dec 2026 23:46:51 +0000</pubDate>
             <link>https://github.com/jianghailong-xy/orbit</link>
