@@ -72,9 +72,9 @@ internal object SteerDelivery {
         withdrawable && (delivery == null || delivery == "enqueued" || delivery == "written")
 
     /** Whether this runtime takes a message into a running turn at all, whatever its runner declared (shared
-     * `runtimeTakesMidTurnSteer`): Claude and Codex. Kimi, DeepSeek Harness, OpenCode and Antigravity never — a message sent there
+     * `runtimeTakesMidTurnSteer`): Claude, Codex and Antigravity. Kimi, DeepSeek Harness, OpenCode and Cursor never — a message sent there
      * mid-turn queues. The server still asks the runner, and refuses one too old. */
-    fun runtimeTakesMidTurnSteer(runtime: String) = runtime == "claude" || runtime == "codex"
+    fun runtimeTakesMidTurnSteer(runtime: String) = runtime == "claude" || runtime == "codex" || runtime == "antigravity"
 
     /** The payload keys a turn carries its Orbit cards under (`TurnCards`), on its echo and its queued row alike. */
     val cardKeys = listOf("openItemDelivery", "ownerAnswer", "coordinatorDelivery", "taskStart", "projectStarted",

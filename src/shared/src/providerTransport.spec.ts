@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AgentProvider } from './enums';
 import {
   PROVIDER_TRANSPORTS,
+  SESSION_ANTIGRAVITY_STEER_V1,
   SESSION_CODEX_STEER_V1,
   SESSION_CURRENT_WORK_ROUTING_V1,
   runtimeTakesMidTurnSteer,
@@ -18,17 +19,18 @@ import {
  * did. Every default below therefore falls the second way.
  */
 
-const DECLARED = [SESSION_CODEX_STEER_V1];
+const DECLARED = [SESSION_CODEX_STEER_V1, SESSION_ANTIGRAVITY_STEER_V1];
 
 describe('runtimeTakesMidTurnSteer', () => {
   it('offers Steer for the runtimes that can be written into mid-turn, whatever their runner said', () => {
     // A client cannot see what the runner declared; the server asks it and refuses an old one.
     expect(runtimeTakesMidTurnSteer(AgentProvider.CLAUDE)).toBe(true);
     expect(runtimeTakesMidTurnSteer(AgentProvider.CODEX)).toBe(true);
+    expect(runtimeTakesMidTurnSteer(AgentProvider.ANTIGRAVITY)).toBe(true);
   });
 
   it('never offers it where a mid-turn message can only queue', () => {
-    for (const runtime of [AgentProvider.KIMI, AgentProvider.DSH, AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, 'gemini']) {
+    for (const runtime of [AgentProvider.KIMI, AgentProvider.DSH, AgentProvider.OPENCODE, AgentProvider.CURSOR, 'gemini']) {
       expect(runtimeTakesMidTurnSteer(runtime), runtime).toBe(false);
     }
   });
@@ -65,13 +67,13 @@ describe('supportsMidTurnSteer', () => {
     expect(supportsMidTurnSteer(AgentProvider.OPENCODE, DECLARED)).toBe(false);
   });
 
-  it('keeps antigravity queueing although it shares claude\'s stream-json transport', () => {
-    // agy keeps one process and an open stdin like claude, but runs a frame written mid-turn as a
-    // turn of its own after the current result (docs/antigravity-runtime-contract.md §8). Filed as
-    // a steer, it would be leased by a loop that refuses it and never re-leased.
-    expect(PROVIDER_TRANSPORTS[AgentProvider.ANTIGRAVITY]).toBe(PROVIDER_TRANSPORTS[AgentProvider.CLAUDE]);
+  it('lets antigravity steer only on a runner that has declared session-antigravity-steer-v1', () => {
+    expect(PROVIDER_TRANSPORTS[AgentProvider.ANTIGRAVITY]).toBe('json-rpc');
     expect(supportsMidTurnSteer(AgentProvider.ANTIGRAVITY)).toBe(false);
-    expect(supportsMidTurnSteer(AgentProvider.ANTIGRAVITY, DECLARED)).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.ANTIGRAVITY, [])).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.ANTIGRAVITY, [SESSION_CODEX_STEER_V1])).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.ANTIGRAVITY, [SESSION_ANTIGRAVITY_STEER_V1])).toBe(true);
+    expect(supportsMidTurnSteer(AgentProvider.ANTIGRAVITY, [` ${SESSION_ANTIGRAVITY_STEER_V1.toUpperCase()} `])).toBe(true);
   });
 
   it('says no to a runtime it has never heard of', () => {
@@ -104,10 +106,19 @@ describe('supportsTargetBoundCurrentWorkSteer', () => {
     )).toBe(true);
   });
 
+  it('requires both routing-v1 and session-antigravity-steer-v1 for Antigravity', () => {
+    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.ANTIGRAVITY, ROUTING)).toBe(false);
+    expect(supportsTargetBoundCurrentWorkSteer(
+      AgentProvider.ANTIGRAVITY,
+      [...ROUTING, SESSION_ANTIGRAVITY_STEER_V1],
+    )).toBe(true);
+  });
+
   it('rejects runtimes without a target fence', () => {
-    const all = [...ROUTING, SESSION_CODEX_STEER_V1];
+    const all = [...ROUTING, SESSION_CODEX_STEER_V1, SESSION_ANTIGRAVITY_STEER_V1];
     expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.KIMI, all)).toBe(false);
     expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.OPENCODE, all)).toBe(false);
-    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.ANTIGRAVITY, all)).toBe(false);
+    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.DSH, all)).toBe(false);
+    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.CURSOR, all)).toBe(false);
   });
 });

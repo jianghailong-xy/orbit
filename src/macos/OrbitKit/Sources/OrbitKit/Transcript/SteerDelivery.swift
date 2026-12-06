@@ -122,10 +122,10 @@ public enum SteerDelivery {
     /// declared — what a client asks before it offers to send a queued message into the turn (the
     /// tray's Steer) or to queue one instead. The server still asks the runner and refuses one too
     /// old. The twin of `runtimeTakesMidTurnSteer` in shared/src/providerTransport.ts: claude always,
-    /// codex on a runner that declared `turn/steer`; kimi, DeepSeek Harness, OpenCode and Antigravity
-    /// never, a message sent there mid-turn queues.
+    /// codex on a runner that declared `turn/steer`, antigravity on a runner that declared `agy acp`
+    /// steering; kimi, DeepSeek Harness, OpenCode and Cursor never, a message sent there mid-turn queues.
     public static func runtimeTakesMidTurnSteer(_ runtime: String) -> Bool {
-        runtime == "claude" || runtime == "codex"
+        runtime == "claude" || runtime == "codex" || runtime == "antigravity"
     }
 
     /// Whether to offer taking a steer back: its runner said the engine can drop it unread

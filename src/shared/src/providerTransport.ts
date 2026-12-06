@@ -28,11 +28,10 @@ export const PROVIDER_TRANSPORTS: Record<AgentProvider, ProviderTransport> = {
   [AgentProvider.CURSOR]: 'json-rpc',
   // One process per turn, carrying that turn's prompt and exiting with it.
   [AgentProvider.OPENCODE]: 'one-shot',
-  // One resident `agy --print=` process per session, stream-json in both directions, a `result`
-  // per turn. Unlike Claude's, a frame written mid-turn does not reach the running turn: agy
-  // queues it and runs it as the next turn after that `result` (contract §8), so the transport
-  // alone says nothing about steering (see MID_TURN_STEER).
-  [AgentProvider.ANTIGRAVITY]: 'stream-json',
+  // One resident `agy acp` process per session, JSON-RPC 2.0 over stdio. A second
+  // `session/prompt` sent mid-turn hands off ownership of the running turn to the new prompt
+  // (`SESSION_ANTIGRAVITY_STEER_V1`).
+  [AgentProvider.ANTIGRAVITY]: 'json-rpc',
 };
 
 /**
@@ -45,6 +44,15 @@ export const PROVIDER_TRANSPORTS: Record<AgentProvider, ProviderTransport> = {
  * visible failure on every mid-turn message — see docs/codex-turn-steer-contract.md §6.1.
  */
 export const SESSION_CODEX_STEER_V1 = 'session-codex-steer-v1';
+
+/**
+ * The runner capability an Antigravity steer must be declared under (`X-Orbit-Runner-Capabilities`).
+ *
+ * Antigravity mid-turn delivery runs over `agy acp` (concurrent `session/prompt` handoff), which
+ * arrived after the stream-json driver that refused steers; gating on this token keeps older
+ * runners safely queueing mid-turn messages.
+ */
+export const SESSION_ANTIGRAVITY_STEER_V1 = 'session-antigravity-steer-v1';
 
 /**
  * The runner protocol that makes CURRENT_WORK receipts decidable: startup-envelope delivery,
@@ -83,9 +91,9 @@ const MID_TURN_STEER: Record<AgentProvider, string | typeof ALWAYS | typeof NEVE
   [AgentProvider.KIMI]: NEVER,
   [AgentProvider.DSH]: NEVER,
   [AgentProvider.OPENCODE]: NEVER,
-  // agy runs a mid-turn frame as a turn of its own after the current `result` (contract §8.1),
-  // and the runner refuses a steer for it (provider_runtime.go). A message sent mid-turn queues.
-  [AgentProvider.ANTIGRAVITY]: NEVER,
+  // `agy acp` supports mid-turn steering via concurrent `session/prompt` handoff on runners
+  // that declare SESSION_ANTIGRAVITY_STEER_V1; older runners keep queueing mid-turn messages.
+  [AgentProvider.ANTIGRAVITY]: SESSION_ANTIGRAVITY_STEER_V1,
   // A prompt sent mid-turn would cancel the running turn rather than join it (cursor contract §3.2).
   [AgentProvider.CURSOR]: NEVER,
 };

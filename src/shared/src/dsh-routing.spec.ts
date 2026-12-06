@@ -123,7 +123,7 @@ describe('P1a dsh shared routing', () => {
       codex: 'json-rpc',
       kimi: 'json-rpc',
       opencode: 'one-shot',
-      antigravity: 'stream-json',
+      antigravity: 'json-rpc',
       dsh: 'json-rpc',
       cursor: 'json-rpc',
     });
