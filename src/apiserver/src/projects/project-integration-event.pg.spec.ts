@@ -963,7 +963,7 @@ test('a stolen push records the moved commits: Automatic re-checks, the owner co
       const confirmation = firstLanding.find((entry) => entry.kind === 'CONFIRMATION')!;
       assert.equal(confirmation.actor?.type, 'AUTOMATIC');
       const attempt = firstLanding.find((entry) => entry.kind === 'AUTOMATIC_ATTEMPT')!;
-      assert.match(attempt.text, /Automatic merge 1 of 3/);
+      assert.match(attempt.text, /Merge 1 of 3/);
       // The v4 board order: the automatic landing's refused push is drawn with the commits main
       // gained, before the answer and the recheck it decided; the owner-confirmed landing's ends
       // with the next generation, after the push it was refused.
