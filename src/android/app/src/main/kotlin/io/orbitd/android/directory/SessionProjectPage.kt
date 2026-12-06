@@ -10,15 +10,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.platform.LocalDensity
-import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -367,71 +362,45 @@ internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: Sessio
     }
 }
 
-/** The width one swipe action takes: the board's circle with its name under it. */
-private val SWIPE_SLOT = 76.dp
-
 /**
- * A project row with its swipe actions behind it (design §4.3, owner 2026-11-19, docs/mocks/project-row-swipe): right reveals the one
- * state change the project can take, then Pin; left reveals Move. A drag never fires anything, however far it goes — past the actions
- * the row stretches a little and springs back — and a revealed action is a press, after which the row closes.
+ * A project row with its swipe actions behind it (design §4.3, owner 2026-11-19, docs/mocks/project-row-swipe; iOS
+ * `SessionProjectListRow` + `CircleSwipeRow`): right reveals the one state change the project can take, then Pin; left reveals Move.
+ * A drag never fires anything, however far it goes — past the actions the row resists and springs back — and every action is a press.
  */
 @Composable
 internal fun SwipeableProjectRow(row: SessionProjectRow, view: SessionView, fresh: Boolean, onAction: (ProjectRowAction) -> Unit,
     content: @Composable () -> Unit) {
-    val right = ProjectRowActions.swipeRight(row, view)
-    val left = ProjectRowActions.swipeLeft(row)
-    val slot = with(LocalDensity.current) { SWIPE_SLOT.toPx() }
-    val rightWidth = right.size * slot
-    val leftWidth = left.size * slot
-    val offset = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxWidth().testTag("project-swipe:${row.projectId}")) {
-        if (offset.value > 0f) Row(Modifier.matchParentSize().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            right.forEach { SwipeSlot(it, row, fresh) { scope.launch { offset.animateTo(0f) }; onAction(it) } }
-        }
-        if (offset.value < 0f) Row(Modifier.matchParentSize().padding(end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            left.forEach { SwipeSlot(it, row, fresh) { scope.launch { offset.animateTo(0f) }; onAction(it) } }
-        }
-        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }.background(MaterialTheme.colorScheme.surface)
-            .pointerInput(rightWidth, leftWidth) {
-                detectHorizontalDragGestures(onDragEnd = {
-                    // Settled open when pulled past half of the actions, else shut: past the end it springs back, firing nothing.
-                    val at = offset.value
-                    val target = when { at > rightWidth / 2 && rightWidth > 0 -> rightWidth; at < -leftWidth / 2 && leftWidth > 0 -> -leftWidth; else -> 0f }
-                    scope.launch { offset.animateTo(target) }
-                }, onDragCancel = { scope.launch { offset.animateTo(0f) } }) { change, delta ->
-                    change.consume()
-                    // The drag is clamped to the actions plus a little stretch, and a side with none stays still.
-                    val next = (offset.value + delta).coerceIn(-(leftWidth * 1.25f), rightWidth * 1.25f)
-                    scope.launch { offset.snapTo(next) }
-                }
-            }) { content() }
-    }
-}
-
-@Composable
-private fun SwipeSlot(action: ProjectRowAction, row: SessionProjectRow, fresh: Boolean, onClick: () -> Unit) {
-    val colors = LocalOrbitColors.current
-    val tint = when (action) {
-        ProjectRowAction.PAUSE -> Color(0xFFFF9500)
-        ProjectRowAction.RESUME, ProjectRowAction.COMPLETE -> colors.success
-        else -> MaterialTheme.colorScheme.primary
-    }
-    val icon = when (action) {
-        ProjectRowAction.PAUSE -> R.drawable.ic_pause
-        ProjectRowAction.RESUME -> R.drawable.ic_play
-        ProjectRowAction.COMPLETE -> R.drawable.ic_check
-        ProjectRowAction.PIN -> R.drawable.ic_pin
-        ProjectRowAction.UNPIN -> R.drawable.ic_pin_filled
-        ProjectRowAction.MOVE -> R.drawable.ic_folder
-    }
-    Column(Modifier.width(SWIPE_SLOT).clickable(enabled = fresh, role = Role.Button, onClickLabel = action.label, onClick = onClick)
-        .testTag("project-swipe-action:${action.name.lowercase()}"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(48.dp).background(tint, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = Color.White)
-        }
-        Text(action.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    val green = SwipePalette.green()
+    val indigo = SwipePalette.indigo()
+    val orange = SwipePalette.orange()
+    fun toSwipeAction(action: ProjectRowAction) = RowSwipeAction(
+        id = action.name.lowercase(),
+        title = action.label,
+        icon = when (action) {
+            ProjectRowAction.PAUSE -> R.drawable.ic_pause
+            ProjectRowAction.RESUME -> R.drawable.ic_play
+            ProjectRowAction.COMPLETE -> R.drawable.ic_check
+            ProjectRowAction.PIN -> R.drawable.ic_pin
+            ProjectRowAction.UNPIN -> R.drawable.ic_pin_slash
+            ProjectRowAction.MOVE -> R.drawable.ic_folder
+        },
+        tint = when (action) {
+            ProjectRowAction.PAUSE -> orange
+            ProjectRowAction.RESUME, ProjectRowAction.COMPLETE -> green
+            ProjectRowAction.PIN, ProjectRowAction.UNPIN, ProjectRowAction.MOVE -> indigo
+        },
+        enabled = fresh,
+        testTag = "project-swipe-action:${action.name.lowercase()}",
+        perform = { onAction(action) },
+    )
+    CircleSwipeRow(
+        id = row.projectId,
+        leading = ProjectRowActions.swipeRight(row, view).map(::toSwipeAction),
+        trailing = ProjectRowActions.swipeLeft(row).map(::toSwipeAction),
+        leadingFullSwipe = ProjectRowActions.fullSwipeFires,
+        modifier = Modifier.testTag("project-swipe:${row.projectId}"),
+        content = content,
+    )
 }
 
 /** What the page has read: its members and when, the landing read, and — while nobody has started the project — its open items. */
@@ -663,12 +632,29 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
             Icon(painterResource(R.drawable.ic_grid), SessionProjectCopy.openProject)
         }
     }
+    val listState = rememberLazyListState()
+    val swipeState = rememberRowSwipeState(listState)
+    val sessionActions = remember(api, projectId) {
+        SessionActions(api, app) { app.realtime.refreshDirectory(); scope.launch { loadMembers() } }
+    }
     @Composable
     fun MemberRow(session: DirectorySession) {
         val view = if (session.effectiveLifecycleState == "COMPLETED") SessionView.COMPLETED else SessionView.OPEN
-        SessionRow(session, data.machineName(session.workspace), { pick(OrbitRoute(Destination.SESSION, session.id, route.workspaceId, origin = Origin.LIST)) },
-            watching = watches.summaries[watchKey(session.id)]) {
-            action = DirectoryDialog.SessionMenu(session, view)
+        SwipeableSessionRow(
+            session = session,
+            view = view,
+            onComplete = { sessionActions.complete(session.id, session.title) },
+            onRestore = { sessionActions.restore(session.id, session.title) },
+            onPin = { sessionActions.pin(session.id, session.pinnedAt == null) },
+            onShare = { action = DirectoryDialog.Share(session) },
+            onMove = { action = DirectoryDialog.Move(session) },
+            onDelete = { sessionActions.trash(session.id, session.title) },
+            onPurge = { action = DirectoryDialog.Purge(session) },
+        ) {
+            SessionRow(session, data.machineName(session.workspace), { pick(OrbitRoute(Destination.SESSION, session.id, route.workspaceId, origin = Origin.LIST)) },
+                watching = watches.summaries[watchKey(session.id)]) {
+                action = DirectoryDialog.SessionMenu(session, view)
+            }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -687,7 +673,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
         }
     }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh() }, modifier = Modifier.fillMaxSize().testTag("project-sessions")) {
-        LazyColumn(Modifier.fillMaxSize().testTag("project-sessions-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        CompositionLocalProvider(LocalRowSwipeState provides swipeState) {
+        LazyColumn(Modifier.fillMaxSize().testTag("project-sessions-list"), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
             // The page's first card: the project's ending once it is done (docs/mocks/project-done-sessions-page, owner decision
             // 2026-10-10) — the same settled card the conversation draws, where a progress card would say nothing but "Done" — and the
             // progress card before that, and for a read that carries no projection to tally.
@@ -794,6 +781,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                         style = MaterialTheme.typography.titleMedium)
                 }
             }
+        }
         }
     }
     }
