@@ -148,9 +148,13 @@ object CardCatalog {
                 CardFamily.PROVIDER -> listOf(ProviderWriteCards.verb(approval.toolName), CardVerb.DENY)
                 // One of Orbit's own asks (iOS `Approvals.isOrbitAsk`): saying no is a conversation, and there is no standing yes.
                 // DeepSeek Harness answers each ask once and keeps no rule (iOS cef6c8e0d): there, a card is Allow and Deny alone.
-                else -> if (approval.toolName == ApprovalRules.mergeCheckChange || approval.toolName == SkipMergeCheckCards.tool) listOf(CardVerb.ALLOW, CardVerb.CHAT) else listOf(CardVerb.ALLOW, CardVerb.DENY) +
-                    if (!DshRuntime.rememberOffered(engine) || ApprovalRules.remember(approval.toolName, approval.input).isEmpty()) emptyList()
-                    else listOf(CardVerb.REMEMBER)
+                // Otherwise Allow, Allow & remember, then Deny (iOS `ToolApprovalCard.actions`), keeping destructive Deny last.
+                else -> if (approval.toolName == ApprovalRules.mergeCheckChange || approval.toolName == SkipMergeCheckCards.tool) listOf(CardVerb.ALLOW, CardVerb.CHAT)
+                    else listOfNotNull(
+                        CardVerb.ALLOW,
+                        CardVerb.REMEMBER.takeIf { DshRuntime.rememberOffered(engine) && ApprovalRules.remember(approval.toolName, approval.input).isNotEmpty() },
+                        CardVerb.DENY,
+                    )
             }
             val title = when (family) {
                 CardFamily.QUESTION -> "Your input is needed"

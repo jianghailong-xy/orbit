@@ -57,8 +57,9 @@ class ProjectRowWaitingShellTest {
     private val row get() = "project-row:${ProjectShell.LAUNCH}"
     private fun ago(minutes: Long) = Instant.now().minusSeconds(minutes * 60).toString()
 
-    /** The command's first and last lines. The card is taller than the screen, so the tail never shows the command's head: the
-     * command itself folds, and the height under it is the Allow & remember label, which names every program the command runs. */
+    /** The command's first and last lines. A second waiting card follows `a-quota` so the cards rail is taller than the screen
+     * even with `Allow & remember` capped to four names (matching iOS `Approvals.rememberLabel`): opening at `a-quota`'s top is
+     * distinct from opening at the transcript's end. */
     private val headLine = "echo HEAD-OF-THE-WAITING-CARD"
     private val footLine = "echo FOOT-OF-THE-WAITING-CARD"
 
@@ -75,10 +76,15 @@ class ProjectRowWaitingShellTest {
             }
         }.toString()
         val command = (listOf(headLine) + (1..60).map { "retry-line-$it" } + footLine).joinToString("\n")
+        val followUp = (1..20).joinToString("\n") { "echo verify-quota-$it" }
         ProjectShell.waitingApprovals = buildJsonArray {
             add(buildJsonObject {
                 put("id", "a-quota"); put("sessionId", ProjectShell.WAITING); put("toolName", "Bash"); put("status", "PENDING")
                 put("createdAt", ago(9)); putJsonObject("input") { put("command", command); put("description", "Retry the quota read") }
+            })
+            add(buildJsonObject {
+                put("id", "a-quota-2"); put("sessionId", ProjectShell.WAITING); put("toolName", "Bash"); put("status", "PENDING")
+                put("createdAt", ago(8)); putJsonObject("input") { put("command", followUp); put("description", "Verify the quota snapshot") }
             })
         }.toString()
     }
@@ -164,16 +170,18 @@ class ProjectRowWaitingShellTest {
         await { read() && CardFocus.pending(ProjectShell.WAITING) == null && CardFocus.held(ProjectShell.WAITING)?.key == "approval:a-quota" }
         settle()
         await {
-            laidOut(hasTestTag("approval:a-quota")) && laidOut(hasText("Run a command?")) &&
-                laidOut(hasText("From Orbit")) && commandHead().singleOrNull()?.isEmpty == false
+            laidOut(hasTestTag("approval:a-quota")) &&
+                laidOut(hasText("Run a command?") and hasAnyAncestor(hasTestTag("approval:a-quota"))) &&
+                laidOut(hasTestTag("tool-call:badge") and hasAnyAncestor(hasTestTag("approval:a-quota"))) &&
+                commandHead().singleOrNull()?.isEmpty == false
         }
         shot(name)
         val list = bounds(compose.onNodeWithTag("transcript-list"))
         val head = commandHead().single()
-        val title = bounds(compose.onNodeWithText("Run a command?", useUnmergedTree = true))
-        val header = bounds(compose.onNodeWithText("From Orbit", useUnmergedTree = true))
+        val title = bounds(compose.onNode(hasText("Run a command?") and hasAnyAncestor(hasTestTag("approval:a-quota")), useUnmergedTree = true))
+        val badge = bounds(compose.onNode(hasTestTag("tool-call:badge") and hasAnyAncestor(hasTestTag("approval:a-quota")), useUnmergedTree = true))
         assertTrue("the card's title is inside the transcript: $title in $list", title.top >= list.top && title.bottom <= list.bottom)
-        assertTrue("its header too: $header in $list", header.top >= list.top && header.bottom <= list.bottom)
+        assertTrue("its badge too: $badge in $list", badge.top >= list.top && badge.bottom <= list.bottom)
         assertTrue("and its command's first line: $head in $list", head.top >= list.top && head.bottom <= list.bottom)
         // A conversation carries no notice for what already waited elsewhere (07-console-one-capsule, 12-once).
         val notices = compose.onAllNodesWithTag("needs-you-toast", useUnmergedTree = true).fetchSemanticsNodes()

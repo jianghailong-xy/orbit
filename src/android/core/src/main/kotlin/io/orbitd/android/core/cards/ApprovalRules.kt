@@ -63,6 +63,19 @@ object ApprovalRules {
         tool == "Bash" -> bash(input.text("command") ?: "")
         else -> listOf(PermissionRule(tool))
     }
+    /** What each rule is called on the button: a Bash rule's command prefix ("git commit:*" → "git commit"), otherwise the tool's name
+     * (OrbitKit `Approvals.ruleNames`, web `ruleNames`). */
+    fun ruleNames(rules: List<PermissionRule>): List<String> = rules.map { rule ->
+        if (rule.toolName == "Bash" && !rule.ruleContent.isNullOrEmpty()) rule.ruleContent.removeSuffix(":*")
+        else rule.toolName
+    }
+    /** The scope shown on the "Allow & remember" button, capped at four names so a long compound line stays readable
+     * ("cd, git add, echo, grep +2"; OrbitKit `Approvals.rememberLabel`, web `rememberLabel`). */
+    fun rememberLabel(rules: List<PermissionRule>): String {
+        val names = ruleNames(rules)
+        return if (names.size <= 4) names.joinToString(", ")
+        else "${names.take(4).joinToString(", ")} +${names.size - 4}"
+    }
     /** Whether the single-task card offers Create and start (web `offersCreateAndStart`): only when the server's forecast says
      * nothing would start the task by itself (`needsManualStart` is 1). One that starts on its own, now or at its runAt, waits on a
      * prerequisite, cannot run or waits for its project to start has nothing for the press to add, and a card whose forecast
