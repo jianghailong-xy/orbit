@@ -338,4 +338,25 @@ describe("SessionAgentsStrip", () => {
     );
     expect(opened).toHaveBeenCalledTimes(1);
   });
+
+  it("finds a run's block by data-subagent-run when the row carries a fallback toolUseId", async () => {
+    const block = document.createElement("div");
+    block.dataset.delegateCall = "conv:12";
+    block.dataset.subagentRun = "run_legacy";
+    const toggle = document.createElement("div");
+    toggle.className = "chat-tool-row";
+    const opened = vi.fn(() => block.classList.add("is-open"));
+    toggle.addEventListener("click", opened);
+    block.appendChild(toggle);
+    const scroll = vi.fn();
+    block.scrollIntoView = scroll;
+    document.body.appendChild(block);
+    draw([run({ runId: "run_legacy", toolUseId: "delegate_deadbeef" })]);
+    await openList();
+    await act(async () =>
+      (host.querySelector(".ag-row .bg-shell-head") as HTMLElement).click(),
+    );
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
 });

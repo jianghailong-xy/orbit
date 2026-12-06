@@ -3298,6 +3298,10 @@ export interface SubagentFallbackResponse {
  * belongs to: what the transcript's SubAgent block shows beside the call — tier, model, Why, time and cost.
  */
 export interface SubagentRunView {
+  /** The run's public id (base62): matches the launch receipt's `runId`, `background_task.subagentRunId`,
+   *  and the `<orbit-subagent-finished>` wake block, so clients can match rows whose `toolUseId` was a
+   *  fallback `delegate_*` id back to their transcript `delegate` call. Absent from older servers. */
+  runId?: string;
   /** The `delegate` call's tool_use id. */
   toolUseId: string;
   type: string;

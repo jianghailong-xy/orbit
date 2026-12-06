@@ -21,12 +21,16 @@ import {
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from "./ui/Tooltip";
 
 /** The `delegate` block a run was started from, where it is on the page (ToolView marks it). */
-const delegateBlockOf = (toolUseId: string): HTMLElement | null =>
+const delegateBlockOf = (toolUseId: string, runId?: string): HTMLElement | null =>
   typeof document === "undefined"
     ? null
     : (Array.from(
         document.querySelectorAll<HTMLElement>("[data-delegate-call]"),
-      ).find((block) => block.dataset.delegateCall === toolUseId) ?? null);
+      ).find(
+        (block) =>
+          block.dataset.delegateCall === toolUseId ||
+          (!!runId && block.dataset.subagentRun === runId),
+      ) ?? null);
 
 /**
  * The composer band's line for the session's Agents (`mcp__orbit__delegate`), between the Tasks card and the
@@ -52,9 +56,9 @@ export function SessionAgentsStrip({
   const summary = subagentSessionSummary(runs.values(), parent);
   if (!summary) return null;
   const toggle = () => setOpen((o) => !o);
-  const reveal = (toolUseId: string) => {
+  const reveal = (toolUseId: string, runId?: string) => {
     setOpen(false);
-    const block = delegateBlockOf(toolUseId);
+    const block = delegateBlockOf(toolUseId, runId);
     if (!block) return;
     // Opened the way the reader opens it: its own row's toggle.
     if (!block.classList.contains("is-open"))
@@ -68,7 +72,7 @@ export function SessionAgentsStrip({
         <div
           className="bg-shell-head"
           role="button"
-          onClick={() => reveal(run.toolUseId)}
+          onClick={() => reveal(run.toolUseId, run.runId)}
         >
           <RunGlyph
             running={run.status === "RUNNING"}

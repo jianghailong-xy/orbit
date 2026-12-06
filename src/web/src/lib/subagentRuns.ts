@@ -1,8 +1,9 @@
 import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView } from '@orbit/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
-import type { SubagentEnd } from './subagentFinished';
+import { splitRecordedNote } from './deliveredMessage';
+import { parseSubagentFinished, type SubagentEnd } from './subagentFinished';
 import { wikiDuration } from './wikiRuns';
 
 /**
@@ -15,20 +16,36 @@ export const DELEGATE_TOOL = 'mcp__orbit__delegate';
 const NO_RUNS: ReadonlyMap<string, SubagentRunView> = new Map();
 
 /**
- * What moves a session's SubAgent runs: each top-level delegate call, its result, and the terminal
- * background_task a background run ends with. Empty when the transcript holds no delegate call, so a session
- * that never delegated reads nothing.
+ * What moves a session's SubAgent runs: each top-level delegate call, its result, any SubAgent `background_task`
+ * (matched by call id or `subagentRunId`, so fallback `delegate_*` ids and runs started above the loaded window
+ * still trigger a refresh), and any `<orbit-subagent-finished>` wake turn (which is the only transcript signal
+ * when a remote SubAgent ends after the parent runner restarted). Empty when the transcript holds none of those,
+ * so a session that never delegated reads nothing.
  */
 export function delegateRunsSignature(events: readonly RunEvent[]): string {
   const calls = new Set<string>();
   const seqs: number[] = [];
   for (const event of events) {
-    const p = (event.payload ?? {}) as { id?: unknown; name?: unknown; toolUseId?: unknown; parentToolUseId?: unknown };
+    const p = (event.payload ?? {}) as {
+      id?: unknown;
+      name?: unknown;
+      toolUseId?: unknown;
+      parentToolUseId?: unknown;
+      subagentRunId?: unknown;
+    };
     if (event.type === 'tool_use' && p.name === DELEGATE_TOOL && !p.parentToolUseId && typeof p.id === 'string') {
       calls.add(p.id);
       seqs.push(event.seq);
-    } else if ((event.type === 'tool_result' || event.type === 'background_task') && calls.has(String(p.toolUseId))) {
+    } else if (event.type === 'tool_result' && calls.has(String(p.toolUseId))) {
       seqs.push(event.seq);
+    } else if (
+      event.type === 'background_task' &&
+      (calls.has(String(p.toolUseId)) || (typeof p.subagentRunId === 'string' && p.subagentRunId !== ''))
+    ) {
+      seqs.push(event.seq);
+    } else if (event.type === 'user') {
+      const note = splitRecordedNote(p)?.note;
+      if (note && parseSubagentFinished(note)) seqs.push(event.seq);
     }
   }
   return seqs.join(',');
@@ -65,8 +82,14 @@ export function delegateStatusesOf(
         out.set(id, 'RUNNING');
         byRun.set(receipt.runId, id);
       }
-    } else if (event.type === 'background_task' && out.get(id) === 'RUNNING' && BG_END[String(p.status)]) {
-      out.set(id, BG_END[String(p.status)]);
+    } else if (event.type === 'background_task' && BG_END[String(p.status)]) {
+      // Match by toolUseId first, then by subagentRunId when an older runner emitted a fallback `delegate_*` id.
+      const target = out.has(id)
+        ? id
+        : typeof p.subagentRunId === 'string'
+          ? byRun.get(p.subagentRunId)
+          : undefined;
+      if (target && out.get(target) === 'RUNNING') out.set(target, BG_END[String(p.status)]);
     }
   }
   for (const [runId, end] of ended) {
@@ -120,26 +143,66 @@ export function readSessionSubagents(sessionId: string): Promise<SubagentRunView
   return flight.trailing;
 }
 
+const EMPTY_ROWS: readonly SubagentRunView[] = [];
+
+/**
+ * Key each SubAgent run by its transcript `delegate` call id. A run recorded with a fallback `delegate_*`
+ * `toolUseId` is re-keyed to the loaded `delegate` call whose result named its `runId`, keeping one entry per
+ * run so `SessionAgentsStrip` never counts a run twice.
+ */
+export function indexSubagentRuns(
+  rows: readonly SubagentRunView[],
+  events: readonly RunEvent[],
+): ReadonlyMap<string, SubagentRunView> {
+  if (rows.length === 0) return NO_RUNS;
+  const calls = new Set<string>();
+  const callByRun = new Map<string, string>();
+  for (const event of events) {
+    const p = (event.payload ?? {}) as {
+      id?: unknown;
+      name?: unknown;
+      toolUseId?: unknown;
+      parentToolUseId?: unknown;
+      content?: unknown;
+    };
+    if (event.type === 'tool_use' && p.name === DELEGATE_TOOL && !p.parentToolUseId && typeof p.id === 'string') {
+      calls.add(p.id);
+    } else if (event.type === 'tool_result' && calls.has(String(p.toolUseId))) {
+      const runId = delegateRunId(p.content);
+      if (runId) callByRun.set(runId, String(p.toolUseId));
+    }
+  }
+  const out = new Map<string, SubagentRunView>();
+  for (const row of rows) {
+    const key = !calls.has(row.toolUseId) && row.runId ? (callByRun.get(row.runId) ?? row.toolUseId) : row.toolUseId;
+    out.set(key, row);
+  }
+  return out;
+}
+
 /** The session's SubAgent runs by delegate call, re-read whenever one starts or ends in the transcript. */
 export function useSubagentRuns(sessionId: string, events: readonly RunEvent[]): ReadonlyMap<string, SubagentRunView> {
   const signature = delegateRunsSignature(events);
-  const [state, setState] = useState<{ sessionId: string; runs: ReadonlyMap<string, SubagentRunView> }>({
+  const [state, setState] = useState<{ sessionId: string; rows: readonly SubagentRunView[] }>({
     sessionId,
-    runs: NO_RUNS,
+    rows: EMPTY_ROWS,
   });
   useEffect(() => {
     if (!signature) return;
     let closed = false;
     readSessionSubagents(sessionId)
       .then((rows) => {
-        if (!closed) setState({ sessionId, runs: new Map(rows.map((row) => [row.toolUseId, row])) });
+        if (!closed) setState({ sessionId, rows });
       })
       .catch(() => undefined);
     return () => {
       closed = true;
     };
   }, [sessionId, signature]);
-  return state.sessionId === sessionId ? state.runs : NO_RUNS;
+  return useMemo(
+    () => (state.sessionId === sessionId ? indexSubagentRuns(state.rows, events) : NO_RUNS),
+    [state, sessionId, events],
+  );
 }
 
 /**
