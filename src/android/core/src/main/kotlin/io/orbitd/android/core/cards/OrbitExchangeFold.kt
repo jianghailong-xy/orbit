@@ -49,7 +49,7 @@ object OrbitExchangeFold {
     const val runNotice = "Run notice"
 
     /** The cards a turn can carry that are never folded: an item to act on, an owner's answer, a run's or a project's start, a review. */
-    private val keptCards = listOf("openItemDelivery", "ownerAnswer", "taskStart", "projectStarted",
+    private val keptCards = listOf("openItemDelivery", "ownerAnswer", "taskStart", "scheduledRun", "projectStarted",
         "confirmationReviewRequest", "confirmationReturn")
 
     /** What an exchange is about, as far as a tree can place it: `TASK` or `SESSION`. */
