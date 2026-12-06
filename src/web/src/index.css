@@ -11455,6 +11455,78 @@ button.chat-jump-start:hover {
   flex: none;
   white-space: nowrap;
 }
+/* A file sent with a message, drawn as a card (docs/mocks/chat-file-attachment, option A): a badge
+   for its kind, the name, and the kind — or what is happening to it — under the name. */
+.chat-file.is-card {
+  gap: 11px;
+  width: 260px;
+  max-width: 100%;
+  padding: 9px 12px 9px 9px;
+  border-radius: 14px;
+  text-align: left;
+}
+.chat-file.is-card.is-error {
+  color: var(--text-1);
+}
+.chat-file-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: center;
+  width: 34px;
+  height: 42px;
+  padding-bottom: 6px;
+  border-radius: 5px 11px 5px 5px;
+  background: #8e8e93;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  line-height: 1;
+}
+.chat-file-icon::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 0 0 0 4px;
+  background: rgb(255 255 255 / 45%);
+}
+.chat-file-icon.is-red { background: #e5483b; }
+.chat-file-icon.is-brown { background: #b07a2a; }
+.chat-file-icon.is-green { background: #2f9e5b; }
+.chat-file-icon.is-blue { background: #3a7bd5; }
+.chat-file.is-expired .chat-file-icon {
+  opacity: 0.45;
+}
+.chat-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.chat-file.is-card .chat-file-name {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.chat-file-kind {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-file.is-error .chat-file-kind {
+  color: var(--error);
+}
+.chat-file-kind .anticon {
+  margin-right: 4px;
+}
 /* The pending-decision strip. Flush under the header and OUTSIDE the transcript scroller, because
    it says what is true now rather than what happened: the transcript's vertical flow is for
    events, and a thing recomputed every turn sitting in it read as a message nobody sent. Collapsed
