@@ -49,6 +49,7 @@ class StickyQuestionHeaderTest : ComposerShellTest() {
     private fun inCapsule(matcher: SemanticsMatcher) = has(matcher and hasAnyAncestor(capsule), unmerged = true)
     private fun names(line: String) = inCapsule(hasText("↑")) && inCapsule(hasText(line))
     private fun top(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.top
+    private fun bottom(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInWindow.bottom
     private fun barTexts() = compose.onAllNodes(hasAnyAncestor(hasTestTag("app-bar")) and hasText("", substring = true), useUnmergedTree = true)
         .fetchSemanticsNodes()
 
@@ -80,8 +81,8 @@ class StickyQuestionHeaderTest : ComposerShellTest() {
 
         compose.onNode(capsule).performClick()
         await { names("First question") }
-        val below = top("event:12") - top("transcript-list")
-        assertTrue("the question it named is at the top of the transcript: $below px under it",
+        val below = top("event:12") - bottom("app-bar")
+        assertTrue("the question it named is at the top of the transcript below the floating bar: $below px under it",
             below >= 0f && below <= with(compose.density) { 48.dp.toPx() })
 
         compose.onNodeWithTag("transcript-list").performScrollToIndex(0)

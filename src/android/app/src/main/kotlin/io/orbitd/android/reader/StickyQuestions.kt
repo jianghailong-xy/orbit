@@ -188,32 +188,32 @@ internal fun rememberStuckQuestion(rows: List<TranscriptRow>, list: LazyListStat
 }
 
 /**
- * The sticky question in the bar's middle (iOS `TranscriptView.questionCapsule`, d87e5fa67): the turn's words in a capsule
- * between back and the page's buttons, one line — the arrow ([StickySummary.ARROW]), served first, and the question's first
- * line, which gives way. At most 260 dp wide, as on iOS, so a wide bar keeps a
- * capsule rather than a second content row. Up there it moves nothing in the transcript, so the band's in-flow shift is gone
- * with it. A tap goes back to the turn.
+ * The sticky question in the bar's middle (iOS `TranscriptView.questionCapsule`, d87e5fa67): the turn's words in a floating
+ * capsule between back and the page's buttons, one line — the arrow ([StickySummary.ARROW]), served first, and the question's
+ * first line, which gives way. At most 260 dp wide and 40 dp tall to match the side pills, so a wide bar keeps a capsule rather
+ * than a second content row. Up there it moves nothing in the transcript, so the band's in-flow shift is gone with it.
+ * A tap goes back to the turn.
  */
 @Composable
 internal fun QuestionCapsule(row: TranscriptRow, jump: (TranscriptRow) -> Unit) {
     val text = remember(row) { StickySummary.words(row.event) }
-    Row(Modifier.widthIn(max = 260.dp).heightIn(min = 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+    Row(Modifier.widthIn(max = 260.dp).height(SESSION_HEADER_PILL_HEIGHT).sessionHeaderPillSurface(CircleShape)
         .clickable(role = Role.Button) { jump(row) }.semantics { contentDescription = "Jump to your last question" }
-        .padding(horizontal = 12.dp, vertical = 4.dp).testTag("question-capsule"),
+        .padding(horizontal = 14.dp).testTag("question-capsule"),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(StickySummary.ARROW, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(StickySummary.ARROW, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(), Modifier.weight(1f, fill = false),
-            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** "Handing over" in the header's capsule while the handoff locks the composer (board 04; iOS `handingOverCapsule`): the web and Mac
- * headers' word, in the question capsule's shape. Nothing to press: the transcript's row carries the handoff's actions and its clock. */
+ * headers' word, in the question capsule's floating pill surface. Nothing to press: the transcript's row carries the handoff's actions and its clock. */
 @Composable
 internal fun HandingOverCapsule() {
-    Box(Modifier.heightIn(min = 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
-        .padding(horizontal = 14.dp, vertical = 4.dp).testTag("handing-over-capsule"), contentAlignment = Alignment.Center) {
+    Box(Modifier.height(SESSION_HEADER_PILL_HEIGHT).sessionHeaderPillSurface(CircleShape)
+        .padding(horizontal = 14.dp).testTag("handing-over-capsule"), contentAlignment = Alignment.Center) {
         Text(CoordinatorHandoffCopy.BADGE_HANDING_OVER, color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -222,19 +222,21 @@ internal fun HandingOverCapsule() {
 /**
  * What waits on the reader in this conversation, in the header's capsule where the question goes (iOS `waitingCapsule`; the owner,
  * 2026-11-15, `docs/mocks/needs-you-capsule/07-console-one-capsule`): the needs-you mark, the bar's own words ("1 waiting below",
- * "1 open question above") and the way the card lies, drawn as the "Changes committed" pill is: a bare glyph, no ring. A press shows the card.
+ * "1 open question above") and the way the card lies, drawn on the same floating pill surface with a subtle amber hairline edge.
+ * A press shows the card.
  */
 @Composable
 internal fun WaitingCapsule(here: WaitingBelow, show: () -> Unit) {
     val amber = LocalOrbitColors.current.needsYou
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.widthIn(max = 260.dp).heightIn(min = 40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+    Row(Modifier.widthIn(max = 260.dp).height(SESSION_HEADER_PILL_HEIGHT)
+        .sessionHeaderPillSurface(CircleShape, borderTint = amber.copy(alpha = 0.35f))
         .clickable(onClickLabel = NeedsYouLogic.belowHint, role = Role.Button, onClick = show)
-        .padding(start = 10.dp, end = 16.dp, top = 4.dp, bottom = 4.dp).testTag("waiting-capsule"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(start = 10.dp, end = 12.dp).testTag("waiting-capsule"),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(here.glyph.drawable), null, Modifier.size(20.dp), tint = amber)
-        Text(here.text, Modifier.weight(1f, fill = false).testTag("waiting-capsule-text"), style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(here.text, Modifier.weight(1f, fill = false).testTag("waiting-capsule-text"), color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Icon(painterResource(R.drawable.ic_chevron_down), null,
             Modifier.size(12.dp).rotate(if (here.side == ReaderSide.ABOVE) 180f else 0f).testTag("waiting-capsule-chevron:${here.side ?: "NONE"}"), tint = muted)
     }

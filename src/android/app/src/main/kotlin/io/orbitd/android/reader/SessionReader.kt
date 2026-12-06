@@ -889,7 +889,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         // replacement runs (the owner, 2026-11-15, coordinator-context-actions board 04, A; iOS `handingOverCapsule`).
         // A state the capsule reads, like `offTail`: the bar keeps the content it is first handed.
         val handingOver by rememberUpdatedState(CoordinatorHandoff.outgoing(snapshotDetail)?.locksComposer == true)
-        if (chat == null) PageBar.Bind(route, title = null, folds = foldsChrome, center = {
+        if (chat == null) PageBar.Bind(route, title = null, folds = foldsChrome, floats = true, center = {
             // One capsule changing between them (08-motion ⑤): the old words leave upward, the new come in from below.
             val saysWaiting = !handingOver && here != null && (here.side == ReaderSide.ABOVE || offTail)
             AnimatedContent(handingOver to saysWaiting, transitionSpec = {
@@ -922,8 +922,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     if (renamedWorkspaceName != null) line.copy(name = renamedWorkspaceName!!) else line
                 }
             }
+            val floatingTopClearance = if (chat == null && !foldsChrome) SESSION_HEADER_CLEARANCE else 0.dp
             if (state.denied) {
-                StatusMessage("Session unavailable", if (session?.error?.httpStatus == 403) "You don't have permission to access this item." else "This item is no longer available.", model::retry)
+                Box(Modifier.padding(top = floatingTopClearance)) {
+                    StatusMessage("Session unavailable", if (session?.error?.httpStatus == 403) "You don't have permission to access this item." else "This item is no longer available.", model::retry)
+                }
             } else if (scheduleStatusKind != null && scheduledRun != null && scheduleRunStatus != null) {
                 val schedule = scheduledState.run(route.id!!)?.schedule
                 val runner = data.effectiveRunnerRows.firstOrNull {
@@ -932,7 +935,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     ?: data.machineName(workspaceOfSession ?: schedule?.workspaceId) ?: "The runner"
                 val engine = detail?.text("engine") ?: schedule?.engine ?: detail?.text("provider")
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = floatingTopClearance + 12.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (schedule != null) {
@@ -953,7 +956,11 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 }
             } else {
                 Column(Modifier.weight(1f).fillMaxWidth()) {
-                state.error?.let { StatusMessage("Couldn't load messages", it, model::retry) }
+                state.error?.let {
+                    Box(Modifier.padding(top = floatingTopClearance)) {
+                        StatusMessage("Couldn't load messages", it, model::retry)
+                    }
+                }
                 // Capture all lazy intervals in this composition, preserving A05's measurement fix.
                 val displayedRows = shownRows
                 val displayedWindow = state.window
@@ -1007,6 +1014,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     ?.let { RunningOverLimit.of(it.runningOverLimit) }
                 val overflowSeq = if (overflow == null || accepted.isNotEmpty()) null else openTurnUserSeq(state.window.events)
                 val targetSeq = state.targetSeq
+                val listTopPadding = if (chat == null) {
+                    if (foldsChrome) 8.dp else SESSION_HEADER_CLEARANCE
+                } else 12.dp
+                val listTopPaddingPx = with(LocalDensity.current) { listTopPadding.roundToPx() }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().fadesIntoComposerBand().onSizeChanged {
                     listHeight = it.height
@@ -1018,7 +1029,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 }.testTag("transcript-list").lastPageProbe(lastPage, list, view), state = list,
                     // No room under the rows but the tail row's own: every follow and jump lands on it (iOS 9d3751ec2).
                     // iOS `rowInsets`: 16 at the sides, 6 above and below every row, so 12 between two.
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (!displayedWindow.seeded && !hasLocalTail) item(key = "loading") { LoadingMessage("Loading messages…") }
                     item(key = "older") {
                         if (displayedWindow.hasOlder) TextButton(enabled = !displayedLoading, onClick = { follow = false; model.older() }) { Text(if (displayedLoading) "Loading messages…" else "Load earlier messages") }
@@ -1172,7 +1183,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     item(key = "interaction-cards") {
                         Box(Modifier.onSizeChanged { cardsSize = it.height; if (rail.grew(it.height) && placed && follow && state.window.newerAfter == null) repin++ }) {
                             // Only opens without a record jump run the rail's initial scroll.
-                            val viewport = if (ontoWaitingCard && !placedAtCards && route.recordId == null) 0 else listHeight
+                            val viewport = if (ontoWaitingCard && !placedAtCards && route.recordId == null) 0 else (listHeight - listTopPaddingPx).coerceAtLeast(0)
                             CompositionLocalProvider(LocalCardViewport provides viewport) { SessionCards(cards, openLink, discuss = discussCard) }
                         }
                     }

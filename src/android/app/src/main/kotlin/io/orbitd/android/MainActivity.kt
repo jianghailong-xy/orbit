@@ -42,7 +42,10 @@ import io.orbitd.android.core.BuildIdentity
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.reader.LastPageMarks
 import io.orbitd.android.reader.ProjectLandingsWindow
+import io.orbitd.android.reader.SESSION_HEADER_BAR_HEIGHT
 import io.orbitd.android.reader.SessionDestination
+import io.orbitd.android.reader.SessionFloatingHeaderBar
+import io.orbitd.android.reader.SessionHeaderCircleButton
 import io.orbitd.android.reader.GuestSessionPage
 import io.orbitd.android.reader.WorktreeModel
 import io.orbitd.android.toast.OrbitToasts
@@ -565,7 +568,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                     data.effectiveRunnerRows.firstOrNull { ObjectId.same(it.text("id"), route.id) }?.let(RunnerPage::displayName)
                         ?: data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }
                 } else null
-                if (!PageBar.folds(route)) TopAppBar(modifier = Modifier.testTag("app-bar"),
+                val floatingBar = PageBar.floats(route)
+                if (!PageBar.folds(route) && !floatingBar) TopAppBar(modifier = Modifier.testTag("app-bar"),
                     title = {
                         PageBar.Title(route) {
                             if (machineName != null) {
@@ -674,6 +678,26 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                         }
                     }
+                    // Floating iOS-style session header overlaid on top of the transcript (no opaque TopAppBar slab).
+                    if (PageBar.floats(route) && !PageBar.folds(route)) {
+                        SessionFloatingHeaderBar(
+                            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).testTag("app-bar"),
+                            leading = {
+                                if (navigation.canGoBack) {
+                                    SessionHeaderCircleButton(contentDescription = "Back", onClick = { navigation = navigation.back() }) {
+                                        Icon(painterResource(R.drawable.ic_chevron_back), null, Modifier.size(20.dp))
+                                    }
+                                } else {
+                                    SessionHeaderCircleButton(contentDescription = "Open navigation",
+                                        onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) {
+                                        NeedsYouMenuIcon(app, null)
+                                    }
+                                }
+                            },
+                            center = { PageBar.Title(route) {} },
+                            trailing = { PageBar.Actions(route, this) },
+                        )
+                    }
                     // A05-4: the app's one toast surface, under the bar and over every page, so an outcome outlives the
                     // page that asked for it. A toast that names a session opens it — unless it is the page showing —
                     // and following it takes the toast down.
@@ -683,6 +707,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                     io.orbitd.android.directory.CompleteAskDialog()
                     // Complete asks first when the session has a question waiting (CompleteAsk): the Open list it counts from is kept read.
                     LaunchedEffect(signedIn.handle, revision) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope).load(OwnerRequestStore.OPEN) }
+                    val toastTopPad = if (PageBar.floats(route) && !PageBar.folds(route)) SESSION_HEADER_BAR_HEIGHT else 0.dp
                     ToastHost(open = { toast -> OrbitToasts.dismiss(toast.id); toast.sessionId?.let(::openSession) },
                         undo = { toast ->
                             OrbitToasts.dismiss(toast.id)
@@ -695,7 +720,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 openSession(session)
                                 WorktreeModel(api, session, app.processScope).resolveInSession(conflict.branch, conflict.target)
                             }
-                        }, modifier = Modifier.widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
+                        }, modifier = Modifier.padding(top = toastTopPad).widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
                 }
             }
         }

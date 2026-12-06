@@ -134,24 +134,35 @@ internal object ProjectSessionsSheetCopy {
 }
 
 /** The conversation bar's button for its project's sessions (owner 2026-11-11, docs/mocks/project-sessions-column board 5): the
- * project glyph and how many sessions the project has, left of the ⋮, on the coordinator's conversation and on every member's alike.
- * While anything its sheet shows is [active] the glyph gives its place to the running spinner (owner 2026-11-17,
- * docs/mocks/project-sessions-button-running, option C). */
+ * project glyph and how many sessions the project has, left of the ⋯ inside the trailing floating capsule, on the coordinator's
+ * conversation and on every member's alike. While anything its sheet shows is [active] the glyph gives its place to the running
+ * spinner (owner 2026-11-17, docs/mocks/project-sessions-button-running, option C). */
 @Composable
 internal fun ProjectSessionsButton(count: Int?, active: Boolean, onClick: () -> Unit) {
-    TextButton(onClick, Modifier.heightIn(min = 48.dp).testTag("project-sessions-button")
-        .semantics(mergeDescendants = true) {
-            contentDescription = ProjectSessionsSheetCopy.button
-            if (active) stateDescription = ProjectSessionsSheetCopy.active
-        },
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+    Row(
+        modifier = Modifier
+            .height(io.orbitd.android.reader.SESSION_HEADER_PILL_HEIGHT)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp, end = 4.dp)
+            .testTag("project-sessions-button")
+            .semantics(mergeDescendants = true) {
+                contentDescription = ProjectSessionsSheetCopy.button
+                if (active) stateDescription = ProjectSessionsSheetCopy.active
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
         if (active) CircularProgressIndicator(Modifier.size(18.dp).padding(1.dp).testTag("project-sessions-button-active"),
             color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
-        else Icon(painterResource(R.drawable.ic_grid), null, Modifier.size(18.dp))
+        else Icon(painterResource(R.drawable.ic_grid), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
         if (count != null) {
-            Spacer(Modifier.width(4.dp))
-            Text("$count", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("project-sessions-button-count"))
+            Text(
+                "$count",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("project-sessions-button-count"),
+            )
         }
     }
 }
