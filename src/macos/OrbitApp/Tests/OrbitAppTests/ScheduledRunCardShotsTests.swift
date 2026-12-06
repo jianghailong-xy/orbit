@@ -69,16 +69,20 @@ final class ScheduledRunCardShotsTests: XCTestCase {
 
     private func gallery(_ scheme: ColorScheme, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Folded").font(.caption).foregroundStyle(.secondary)
-            ScheduledRunCardView(card: Self.card, text: Self.text, ts: "2026-12-04T10:00:02.000Z")
+            Text("Folded, as the transcript draws it").font(.caption).foregroundStyle(.secondary)
+            UserTurnRow(bubble: UserBubble(id: "folded", text: Self.text,
+                                           ts: "2026-12-04T10:00:02.000Z",
+                                           pending: false, scheduledRun: Self.card))
             Text("Expanded").font(.caption).foregroundStyle(.secondary)
             ScheduledRunCardView(card: Self.card, text: Self.text, ts: "2026-12-04T10:00:02.000Z",
                                  detailsOpen: true)
             Text("What the agent was handed").font(.caption).foregroundStyle(.secondary)
             ScheduledRunCardView(card: Self.card, text: Self.text, ts: "2026-12-04T10:00:02.000Z",
                                  detailsOpen: true, rawOpen: true)
-            Text("A condition run, folded").font(.caption).foregroundStyle(.secondary)
-            ScheduledRunCardView(card: Self.fired, text: Self.text, ts: "2026-12-04T10:00:02.000Z")
+            Text("A condition run, folded, as the transcript draws it").font(.caption).foregroundStyle(.secondary)
+            UserTurnRow(bubble: UserBubble(id: "fired", text: Self.text,
+                                           ts: "2026-12-04T10:00:02.000Z",
+                                           pending: false, scheduledRun: Self.fired))
         }
         .padding(12)
         .frame(width: width, alignment: .leading)

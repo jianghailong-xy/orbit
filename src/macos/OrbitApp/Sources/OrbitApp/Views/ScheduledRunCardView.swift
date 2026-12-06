@@ -118,49 +118,30 @@ struct ScheduledRunCardView: View {
     /// What carries over from the runs before, raised: what fired it when it was fired, the last
     /// run, the keys already reported — the newest three while folded, each with its first-reported
     /// date once open — and the last run's note, folded to three lines.
+    ///
+    /// Rows, not a Grid: a Grid sizes its columns to its cells' ideal widths and reports that ideal
+    /// even when it exceeds what the screen offers, and the flexible frames up the card pass it on —
+    /// on a phone the whole card ended up wider than the screen (the "Run N" chip cut off at the
+    /// edge). A label at its ideal width beside a value that takes what is left never does that.
     private var facts: some View {
-        let keys = ScheduledRunCardCopy.keys(card, open: open)
-        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 5) {
+        VStack(alignment: .leading, spacing: 5) {
             if let firing = card.firing {
-                GridRow {
-                    Text(ScheduledRunCardCopy.firedBecause).foregroundStyle(.secondary)
+                row(ScheduledRunCardCopy.firedBecause) {
                     Text(ScheduledRunCardCopy.firingLine(firing))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            GridRow {
-                Text(ScheduledRunCardCopy.lastRun).foregroundStyle(.secondary)
+            row(ScheduledRunCardCopy.lastRun) {
                 Text(ScheduledRunCardCopy.lastRunLine(card))
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            GridRow(alignment: .top) {
-                Text(ScheduledRunCardCopy.reported).foregroundStyle(.secondary)
-                if keys.shown.isEmpty && card.reportedMore == 0 {
-                    Text(ScheduledRunCardCopy.nothingReported).foregroundStyle(.secondary)
-                } else {
-                    FlowLayout(spacing: 4) {
-                        ForEach(keys.shown, id: \.key) { key in
-                            HStack(spacing: 6) {
-                                Text(key.key)
-                                if open {
-                                    Text(key.firstReported.map { ScheduledRunCardCopy.day($0) }
-                                            ?? ScheduledRunCardCopy.baseline)
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                            .font(.orbitMeta.monospaced())
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 5))
-                        }
-                        if keys.hidden > 0 {
-                            Text(ScheduledRunCardCopy.more(keys.hidden))
-                                .font(.orbitMeta).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+            row(ScheduledRunCardCopy.reported) {
+                keysText
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let note = card.note, !note.isEmpty {
-                GridRow {
-                    Text(ScheduledRunCardCopy.note).foregroundStyle(.secondary)
+                row(ScheduledRunCardCopy.note) {
                     Text(note)
                         .lineLimit(open ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -171,6 +152,50 @@ struct ScheduledRunCardView: View {
         .padding(.horizontal, 10).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// One facts row: the label at its own width, the value in what is left.
+    private func row<Content: View>(_ label: String,
+                                    @ViewBuilder _ value: () -> Content) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text(label)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
+            value()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// The keys already reported as one wrapping Text: each key a mono segment on a chip-coloured
+    /// highlight — so the row wraps between keys and can never force the card wider than the screen,
+    /// the way loose chip views measured at their ideal widths could. The newest three while folded,
+    /// each with its first-reported date once open, then "+N more".
+    private var keysText: Text {
+        let keys = ScheduledRunCardCopy.keys(card, open: open)
+        guard !(keys.shown.isEmpty && card.reportedMore == 0) else {
+            return Text(ScheduledRunCardCopy.nothingReported).foregroundStyle(.secondary)
+        }
+        var text = Text("")
+        for (index, key) in keys.shown.enumerated() {
+            if index > 0 { text = text + Text("  ") }
+            var chip = AttributedString(key.key)
+            chip.swiftUI.font = .orbitMeta.monospaced()
+            chip.swiftUI.backgroundColor = Color.primary.opacity(0.08)
+            text = text + Text(chip)
+            if open {
+                text = text + Text(" " + (key.firstReported.map { ScheduledRunCardCopy.day($0) }
+                                          ?? ScheduledRunCardCopy.baseline))
+                    .font(.orbitMeta)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        if keys.hidden > 0 {
+            text = text + Text("  ")
+                + Text(ScheduledRunCardCopy.more(keys.hidden))
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
+        }
+        return text
     }
 
     /// The schedule's prompt, folded to three lines until Show details — faded out rather than cut,
