@@ -70,8 +70,7 @@ internal fun SentBubble(words: String, attachments: List<StagedAttachment>, open
 
 @Composable
 private fun SentAttachments(attachments: List<StagedAttachment>, open: (String) -> Unit) {
-    val shown = attachments.mapNotNull { a -> a.remoteId?.let { Triple("orbit-attachment:$it", a.name, a.mime.startsWith("image/")) } }
-    UserTurnAttachments(shown.filter { it.third }.map { it.first to it.second }, shown.filterNot { it.third }.map { it.first to it.second }, open)
+    UserTurnAttachments(attachments.mapNotNull { a -> a.remoteId?.let { SentFile("orbit-attachment:$it", a.name, a.mime) } }, open)
 }
 
 @Composable
