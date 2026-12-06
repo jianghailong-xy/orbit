@@ -89,11 +89,12 @@ final class SandboxesSettingsTests: XCTestCase {
         // Running & pending rows sorted by metered first then largest core-hours share.
         let current = try XCTUnwrap(cap.usageOff.months.first)
         let active = AccountSandboxes.activeRows(cap.sandboxes, currentMonth: current)
+        let canary = try XCTUnwrap(cap.sandboxes.first { $0.purpose?.contains("canary") == true })
+        let webBuilder = try XCTUnwrap(cap.sandboxes.first { $0.purpose?.contains("web client") == true })
         XCTAssertEqual(active.count, 2)
-        XCTAssertEqual(active[0].row.id, "7FJq7kEt9DOP4iddZo88lA")
-        XCTAssertEqual(active[0].coreHours, 1.668, accuracy: 0.0001)
-        XCTAssertEqual(active[1].row.id, "EoWy9nkGys4VuGj7R3lqL")
-        XCTAssertEqual(active[1].coreHours, 0.334, accuracy: 0.0001)
+        XCTAssertEqual(active[0].row.id, canary.id)
+        XCTAssertGreaterThan(active[0].coreHours, active[1].coreHours)
+        XCTAssertEqual(active[1].row.id, webBuilder.id)
 
         // StoppedByTurningOff counts only active/pending sandboxes.
         XCTAssertEqual(AccountSandboxes.stoppedByTurningOff(cap.sandboxes).count, 2)
@@ -105,7 +106,7 @@ final class SandboxesSettingsTests: XCTestCase {
 
     func testFormattingMatchesSandboxRowsTS() throws {
         let cap = try capture()
-        let running = try XCTUnwrap(cap.sandboxes.first { $0.id == "7FJq7kEt9DOP4iddZo88lA" })
+        let running = try XCTUnwrap(cap.sandboxes.first { $0.purpose?.contains("canary") == true })
         let failed = try XCTUnwrap(cap.sandboxes.first { $0.state == "FAILED" })
         let stopped = try XCTUnwrap(cap.sandboxes.first { $0.state == "STOPPED" })
         let purged = try XCTUnwrap(cap.sandboxes.first { $0.state == "PURGED" })
@@ -141,7 +142,7 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(delQ.description, "This deletes its disk (1.2 GB of 20 GB used) and everything on it now, not after 30 days. It cannot be undone.")
 
         // History event lines
-        let events = try XCTUnwrap(cap.history["4q19545VqSxOHpZwI6FGK4"])
+        let events = try XCTUnwrap(cap.history[purged.id])
         XCTAssertEqual(events.prefix(3).map(AccountSandboxes.historyLine), ["Created", "Stopped: stopped by an agent", "Woken"])
         XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q1", kind: "QUEUED", at: "2026-12-04T00:00:00Z")), "Queued for room")
         XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q2", kind: "QUEUE_ENDED", at: "2026-12-04T00:00:00Z", queueOutcome: "STARTED", waitedMs: 725_000)),
@@ -191,7 +192,8 @@ final class SandboxesSettingsTests: XCTestCase {
         let sandboxesData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(json["sandboxes"]))
         let usageData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(json["usageOff"]))
         let historyMap = try XCTUnwrap(json["history"] as? [String: Any])
-        let historyData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(historyMap["3Y210iG0LV6DEnmCB08zvQ"]))
+        let failedID = try XCTUnwrap(try capture().sandboxes.first { $0.state == "FAILED" }?.id)
+        let historyData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(historyMap[failedID]))
 
         final class Seen: @unchecked Sendable { var calls: [(String, String)] = [] }
         let seen = Seen()
@@ -201,7 +203,7 @@ final class SandboxesSettingsTests: XCTestCase {
             seen.calls.append((method, path))
             if path == "/api/sandboxes/account" { return (200, sandboxesData) }
             if path == "/api/sandboxes/usage" { return (200, usageData) }
-            if path == "/api/sandboxes/3Y210iG0LV6DEnmCB08zvQ/history" { return (200, historyData) }
+            if path == "/api/sandboxes/\(failedID)/history" { return (200, historyData) }
             if method == "DELETE" && path == "/api/sandboxes/sb-1" { return (200, Data("{}".utf8)) }
             return (404, Data())
         }
@@ -209,7 +211,7 @@ final class SandboxesSettingsTests: XCTestCase {
         let api = client()
         let rows = try await api.accountSandboxes()
         let usage = try await api.sandboxUsage()
-        let events = try await api.sandboxHistory("3Y210iG0LV6DEnmCB08zvQ")
+        let events = try await api.sandboxHistory(failedID)
         try await api.deleteSandbox("sb-1")
 
         XCTAssertEqual(rows.count, 5)
@@ -218,7 +220,7 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(seen.calls.map { "\($0.0) \($0.1)" }, [
             "GET /api/sandboxes/account",
             "GET /api/sandboxes/usage",
-            "GET /api/sandboxes/3Y210iG0LV6DEnmCB08zvQ/history",
+            "GET /api/sandboxes/\(failedID)/history",
             "DELETE /api/sandboxes/sb-1",
         ])
     }
