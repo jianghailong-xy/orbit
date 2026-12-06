@@ -264,6 +264,74 @@ ceph osd pool get-quota orbit-files.rgw.buckets.data
 Set `ORBIT_DRIVE_STORE_QUOTA_BYTES` to the verified pool quota at the corresponding apiserver
 configuration rollout.
 
+### Direct chunk transfer (2026-12-06)
+
+Runners and the Drive mount daemon PUT and GET chunk bytes straight to RGW through presigned URLs, and the apiserver
+keeps only the decisions ([design](drive-direct-s3-transfer-design.md), step 5 of §7). Browsers stay on the door path
+(§9, decision 7): RGW has no public name, TLS or CORS rule.
+
+**State: on since 2026-12-06 02:10Z** (release v0.1.261-beta.166, commit 43fc95fd1e). The first try, on 2026-12-05
+with 81040b5273, was turned off within minutes. Its probe failed with `S3 HEAD incoming/probe-… answered 403`: an
+object PUT through a URL that `orbit-drive-direct` signed is owned by `orbit-drive-direct`, and RGW 20.2.5 refuses
+HEAD and GET on it to the bucket owner `orbit-apiserver`, whose key the confirm, the door and the retention sweep use.
+RGW has no S3 Object Ownership (`?ownershipControls` answers with a bucket listing). Since beta.166 every direct PUT
+signs `x-amz-acl: bucket-owner-full-control`, and the probe HEADs and GETs what it wrote with the owner's key. The
+runners have the direct client from their image (hosted runners move to a release's image when idle). The mount
+daemons have it from the `orbit-drive-csi` image, which no deploy rolls: build it from the release's commit
+(`deploy/managed-runner/drive-csi/README.md`, "Restart and upgrade"), push it to `10.66.0.3:30500`, then
+`kubectl -n orbit-drive-system set image ds/orbit-drive-csi plugin=<image@digest>` and delete the plugin Pod. On
+2026-12-06 the image was `10.66.0.3:30500/orbit-drive-csi@sha256:b557d5f9ee55abc732d38940afcbae0d49bdb809d207f817af267e6534efe71a`,
+built from 43fc95fd1e. The new plugin was ready 10 s after the old Pod's deletion and adopted the node's 4 drives.
+
+- **Endpoint.** `ORBIT_DRIVE_S3_DIRECT_ENDPOINT=http://10.66.0.2:7480`, plain HTTP on the internal network (§9,
+  decision 4), in production's private Compose env file beside the store's own settings. The URL's signature covers
+  this host and port, so callers must reach RGW by exactly this address. Comment out the three
+  `ORBIT_DRIVE_S3_DIRECT_*` lines and redeploy to send every chunk through the apiserver again.
+- **Signing user.** The RGW user `orbit-drive-direct` (`--max-buckets -1`: it owns no bucket and cannot create one)
+  signs the URLs. Its keys are `ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID` and `ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY` in
+  the same env file. Its access ends at `orbit-files`' bucket policy, which `orbit-apiserver`, the bucket's owner,
+  set. It is the only statement there:
+
+  ```json
+  {"Sid": "DriveDirectSigner", "Effect": "Allow", "Principal": {"AWS": ["arn:aws:iam:::user/orbit-drive-direct"]},
+   "Action": ["s3:PutObject", "s3:GetObject"],
+   "Resource": ["arn:aws:s3:::orbit-files/incoming/*", "arn:aws:s3:::orbit-files/files/*"]}
+  ```
+
+  Checked as that user on 2026-12-05: PUT and GET under `incoming/` and a ranged GET of a `files/` chunk are
+  answered; a PUT outside both prefixes, a DELETE, a listing and reading the bucket's policy or lifecycle are
+  refused, `403`. HEAD, CopyObject and DELETE stay with the store's own key. To rotate the user's key:
+  `radosgw-admin key create --uid orbit-drive-direct --key-type s3 --gen-access-key --gen-secret`, put the new pair
+  in the env file, redeploy, then `radosgw-admin key rm --uid orbit-drive-direct --access-key <old id>`.
+- **Lifecycle rule.** `orbit-files` has one rule, `expire-incoming-1d`: objects under `incoming/` expire after
+  1 day (and unfinished multipart uploads there after 1 day). `incoming/` holds only grants' own keys and the
+  probe's objects, which nothing names once a day has passed. Nothing expires `files/`: there the retention sweep is
+  the only deleter (design §4.3). `radosgw-admin lc list` shows the bucket; RGW runs lifecycle in its nightly window.
+- **Integrity probe.** The apiserver checks that RGW refuses a body that does not match its signed checksum at start
+  and every hour. While it fails, every chunk goes through the apiserver. It logs `direct chunk transfer is on: the
+  integrity probe of the direct S3 endpoint passed` (or `… is off …: the integrity probe failed: <why>`), and
+  `/metrics` has `orbit_drive_direct_probe_passed` (1 or 0), `…_timestamp_seconds` and `…_failures_total`.
+- **Reach from `.3`.** Measured on 2026-12-05 from throwaway Pods of the Cloud runner image (uid 10001, no
+  capabilities) and from the node itself: `10.66.0.2:7480` and `192.168.1.12:7480` answer `200`. The runner Pods
+  (`orbit-cloud`) are allowed through by `runner-egress`, and the Drive CSI plugin (`orbit-drive-system`) by
+  `drive-csi-egress`. Both NetworkPolicies allow TCP 7480 to those two addresses only, and refuse every other port
+  there (`10.66.0.2:22` and `:6800` are refused). The node has no NetworkPolicy. Sandboxes (`orbit-cloud-sandboxes`) are not
+  allowed to reach RGW: `sandbox-egress` leaves out `10.0.0.0/8` and `192.168.0.0/16`. The `192.168.1.12:7480` exception is not needed now that the endpoint is `10.66.0.2`, and
+  can be removed from both policies.
+- **A new Pod's first moment.** On 2026-12-05 a Pod's first connection, made within about a second of its start,
+  reached `10.66.0.2:22`, which the policy refused 15 s later: kube-router applies a policy to a Pod only after the Pod
+  has started. Since 2026-12-05 23:25Z `orbit-pod-egress-gate` on `.3` holds a new Pod's first packets until
+  kube-router has programmed it (`docs/evidence/pod-egress-window/`). A new Pod's first DNS lookup and first RGW
+  connect therefore take about 5 s, and run normally after that.
+- **Measured in production, 2026-12-06 02:19–02:54Z.** From a hosted runner session (workspace `orbit-ws02`,
+  beta.166 image) into a throwaway Drive folder, deleted afterwards: a 5 GiB `orbit drive put` took 205 s
+  (26.1 MB/s) and a 5 GiB `cp` into `~/Drive` 169 s (31.9 MB/s); both read back by `orbit drive get` and the cp
+  also through the mount, with equal sha256. The gateway log for the window has 720 chunk-grant and 1,278
+  chunk-confirm calls, 2 chunk PUTs through the door, and 1,923 chunk GETs answered `307` to RGW. Ceph stayed
+  `HEALTH_OK` with 4/4 OSDs up and in and no PG scrubbing during the transfers, but other clients were writing
+  15–45 MB/s at the same time. This is a third of step 4b's 101.9 MB/s put and 83.5 MB/s cp on a quiet cluster;
+  the cause was not isolated.
+
 ## Sandboxes
 
 The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2), and what T19 applied (below).
