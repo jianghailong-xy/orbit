@@ -1958,6 +1958,24 @@ func (l *delegateCallLog) claim(sessionID, id string) {
 	}
 }
 
+// announcedFieldMatches reports whether a value an engine announced in its tool_use event matches the full
+// argument the MCP server received. Engines that stream a display subset truncate long parameters with "…"
+// or "..." (Antigravity truncates at 512 chars + "…").
+func announcedFieldMatches(announced, actual string) bool {
+	if announced == "" || actual == "" {
+		return false
+	}
+	if announced == actual {
+		return true
+	}
+	for _, ellipsis := range []string{"…", "..."} {
+		if prefix, ok := strings.CutSuffix(announced, ellipsis); ok && prefix != "" && strings.HasPrefix(actual, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // take is the id of the call of tool (delegate or workflow) with this prompt, waiting up to wait for it to be
 // announced; "" when none was. A workflow call has no prompt: its description picks it.
 func (l *delegateCallLog) take(sessionID, tool, prompt, description string, wait time.Duration) string {
@@ -1965,7 +1983,7 @@ func (l *delegateCallLog) take(sessionID, tool, prompt, description string, wait
 	deadline := time.Now().Add(wait)
 	for {
 		l.mu.Lock()
-		var match, oldest *delegateCall
+		var exact, truncated, byDesc, oldest *delegateCall
 		for _, c := range l.sessions[key] {
 			if c.taken || c.tool != tool {
 				continue
@@ -1973,12 +1991,33 @@ func (l *delegateCallLog) take(sessionID, tool, prompt, description string, wait
 			if oldest == nil {
 				oldest = c
 			}
-			if match == nil && c.prompt != "" && c.prompt == prompt && (description == "" || c.description == "" || c.description == description) {
-				match = c
+			descOK := description == "" || c.description == "" || announcedFieldMatches(c.description, description)
+			if c.prompt != "" {
+				if c.prompt == prompt && descOK {
+					if exact == nil {
+						exact = c
+					}
+				} else if announcedFieldMatches(c.prompt, prompt) && descOK {
+					if truncated == nil {
+						truncated = c
+					}
+				}
+			} else if description != "" && announcedFieldMatches(c.description, description) {
+				if byDesc == nil {
+					byDesc = c
+				}
 			}
 		}
-		if match == nil && oldest != nil && oldest.prompt == "" {
-			// A call announced without its input: the oldest open one.
+		var match *delegateCall
+		switch {
+		case exact != nil:
+			match = exact
+		case truncated != nil:
+			match = truncated
+		case byDesc != nil:
+			match = byDesc
+		case oldest != nil && oldest.prompt == "" && (description == "" || oldest.description == "" || announcedFieldMatches(oldest.description, description)):
+			// A call announced without its input (or a workflow with no description to match): the oldest open one.
 			match = oldest
 		}
 		if match != nil {

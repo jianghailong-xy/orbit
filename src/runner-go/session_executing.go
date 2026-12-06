@@ -77,12 +77,13 @@ var workflowLaunchReceiptRe = regexp.MustCompile(`^Workflow launched in backgrou
 
 // subagentLaunchReceipt reports whether a top-level tool_result says its subagent runs on past it: an async Agent's ack, a
 // workflow's receipt, a background SubAgent's or an Orbit workflow's `running` receipt. Its end comes later, as a
-// terminal background_task. The control plane's isAsyncAgentLaunchAck, workflowLaunchReceipt, orbitWorkflowLaunchReceipt
-// and delegateLaunchReceipt.
-func subagentLaunchReceipt(content interface{}) bool {
+// terminal background_task. When the receipt names an Orbit SubAgent or workflow run, runID is that id so the terminal
+// background_task can still clear the launch call even if it carried a fallback toolUseId. The control plane's
+// isAsyncAgentLaunchAck, workflowLaunchReceipt, orbitWorkflowLaunchReceipt and delegateLaunchReceipt.
+func subagentLaunchReceipt(content interface{}) (bool, string) {
 	text := toolResultText(content)
 	if strings.Contains(text, "Async agent launched") || workflowLaunchReceiptRe.MatchString(strings.TrimLeft(text, " \t\r\n")) {
-		return true
+		return true, ""
 	}
 	var receipt struct {
 		Status        string `json:"status"`
@@ -90,9 +91,13 @@ func subagentLaunchReceipt(content interface{}) bool {
 		WorkflowRunID string `json:"workflowRunId"`
 	}
 	if json.Unmarshal([]byte(strings.TrimSpace(text)), &receipt) != nil {
-		return false
+		return false, ""
 	}
-	return receipt.Status == "running" && (receipt.RunID != "" || receipt.WorkflowRunID != "")
+	if receipt.Status != "running" {
+		return false, ""
+	}
+	runID := firstNonEmpty(receipt.RunID, receipt.WorkflowRunID)
+	return runID != "", runID
 }
 
 // executingFold folds one session run's events into whether its engine is in a turn and which subagents run, the way
@@ -102,13 +107,15 @@ type executingFold struct {
 	mu         sync.Mutex
 	generating bool
 	// subagents are the launch ids of the subagents running, in launch order; inEngine marks those that run inside
-	// the engine's process.
+	// the engine's process; byRun maps an Orbit SubAgent or workflow run id to its launch call id so its terminal
+	// background_task still clears it if the run carried a fallback toolUseId.
 	subagents []string
 	inEngine  map[string]bool
+	byRun     map[string]string
 }
 
 func newExecutingFold() *executingFold {
-	return &executingFold{inEngine: map[string]bool{}}
+	return &executingFold{inEngine: map[string]bool{}, byRun: map[string]string{}}
 }
 
 func (f *executingFold) add(id string, inEngine bool) {
@@ -146,6 +153,7 @@ func (f *executingFold) observe(eventType string, payload map[string]interface{}
 		if subtype, _ := payload["subtype"].(string); subtype == "resumed" {
 			f.subagents = nil
 			f.inEngine = map[string]bool{}
+			f.byRun = map[string]string{}
 		}
 	case evToolUse:
 		name, _ := payload["name"].(string)
@@ -155,23 +163,35 @@ func (f *executingFold) observe(eventType string, payload map[string]interface{}
 		}
 	case evToolResult:
 		id, _ := payload["toolUseId"].(string)
-		if id != "" && parent == "" && !subagentLaunchReceipt(payload["content"]) {
-			f.remove(id)
+		if id != "" && parent == "" {
+			if launched, runID := subagentLaunchReceipt(payload["content"]); !launched {
+				f.remove(id)
+			} else if runID != "" {
+				f.byRun[runID] = id
+			}
 		}
 	case evBackgroundTask:
 		id, _ := payload["toolUseId"].(string)
-		if id == "" {
+		run := firstNonEmpty(asString(payload["subagentRunId"]), asString(payload["workflowRunId"]))
+		if id == "" && run == "" {
 			return
 		}
 		status, _ := payload["status"].(string)
 		switch status {
 		case "completed", "failed", "killed", "stopped":
-			f.remove(id)
+			if id != "" {
+				f.remove(id)
+			}
+			if run != "" {
+				if launchID := f.byRun[run]; launchID != "" {
+					f.remove(launchID)
+					delete(f.byRun, run)
+				}
+			}
 		case "running":
-			run, _ := payload["subagentRunId"].(string)
-			workflow, _ := payload["workflowRunId"].(string)
-			if run != "" || workflow != "" {
+			if id != "" && run != "" {
 				f.add(id, false)
+				f.byRun[run] = id
 			}
 		}
 	}
