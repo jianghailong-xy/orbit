@@ -428,3 +428,91 @@ func TestMountRefusalDoesNotMarkWorktree(t *testing.T) {
 	// Wait for the mount's exact-id cleanup before closing the fake relay.
 	linkWaitFor(t, 2*time.Second, "refused mount cleanup", func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.live == nil })
 }
+
+// An explicit unmount ends a standing mount for good (§6.4.5), but it must not
+// spend the sandbox: a later sandbox_mount, or a wake with a mount, mounts again.
+func TestMountAgainAfterExplicitUnmount(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		killFirst bool
+		viaWake   bool
+	}{
+		{"after a daemon kill and remake", true, false},
+		{"without a daemon kill", false, false},
+		{"through stop and wake", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMountTestRelay(t)
+			configureCLITestRunner(t, f.srv.URL)
+			wt := sessionWorktree(t, "sAgain")
+			s, _ := f.service(t, wt, t.TempDir())
+			socketDir := shortSocketDir(t)
+			sock := filepath.Join(socketDir, "jobs.sock")
+			stop, err := startBgJobService(t.Context(), s, sock, filepath.Join(socketDir, "token"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stop)
+			t.Setenv(envBgSocket, sock)
+			t.Setenv(envBgToken, s.token)
+			m, _ := s.mountSlot(testSandbox)
+			opts := mountOptions{Mode: mountRW, Local: []string{"remount-local"}}
+			if err := m.configure(opts); err != nil {
+				t.Fatal(err)
+			}
+			p := f.next(t)
+			if tc.killFirst {
+				f.mu.Lock()
+				f.deadID = p.id
+				f.mu.Unlock()
+				_ = p.conn.Close(websocket.StatusInternalError, "ctl stream lost")
+				p = f.next(t)
+			}
+			got, err := runSandboxTool(s.t, wt.Session, "sandbox_unmount", map[string]any{"id": testSandbox})
+			var unmounted struct{ Unmounted string }
+			if err == nil {
+				err = remarshal(got, &unmounted)
+			}
+			if err != nil || unmounted.Unmounted != p.id {
+				t.Fatal("explicit unmount", got, err)
+			}
+			if tc.viaWake {
+				if err := m.configure(opts); err != nil {
+					t.Fatal("wake with a mount", err)
+				}
+			} else {
+				r, err := runSandboxTool(s.t, wt.Session, "sandbox_mount", map[string]any{"id": testSandbox, "local": []string{"remount-local"}})
+				var result mountResult
+				if err == nil {
+					err = remarshal(r, &result)
+				}
+				if err != nil {
+					t.Fatal("sandbox_mount after an explicit unmount", err)
+				}
+				if result.ID == "" || result.ID == p.id {
+					t.Fatalf("mount again reused %q", result.ID)
+				}
+			}
+			again := f.next(t)
+			if again.id == p.id || again.open.K == p.open.K || len(again.open.Locals) != 1 ||
+				!slices.Equal(again.open.Locals[0], mountfs.Path{"remount-local"}) {
+				t.Fatal("mount again did not open a fresh mount with the local directory")
+			}
+			r := again.reply(t, &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpStatfs, ID: 3, Floor: 1, Body: &mountfs.RequestBody{}})
+			if r.Errno != 0 {
+				t.Fatalf("the new mount does not serve: errno %d", r.Errno)
+			}
+		})
+	}
+}
+
+func remarshal(v, out any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}
