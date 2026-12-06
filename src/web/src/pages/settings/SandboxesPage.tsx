@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { EllipsisOutlined, RightOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccountSandboxView, SandboxEventView } from '@orbit/shared';
-import { deleteSandbox, listAccountSandboxes, sandboxHistory, sandboxUsage, stopSandbox } from '../../api';
+import type { AccountSandboxView } from '@orbit/shared';
+import { deleteSandbox, listAccountSandboxes, sandboxUsage, stopSandbox } from '../../api';
 import { AppLink } from '../../components/AppLink';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { Button } from '../../components/ui/Button';
@@ -19,8 +19,6 @@ import {
   deletedLine,
   failureLine,
   groupRank,
-  historyLine,
-  historyTime,
   imageLine,
   monthLabel,
   purposeLine,
@@ -60,7 +58,7 @@ function SessionLink({ id, title }: { id: string; title: string }) {
  * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by UTC day;
  * the sandboxes running or on their way to it, each with its share of this month and a bar; the months as a chart, the earlier ones each
  * opening to its shares; and every
- * sandbox the account has had, with its history, folded under History as All sandboxes. The switch is the preference
+ * sandbox the account has had, with its total core-hours, folded under History as All sandboxes. The switch is the preference
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
 export function SandboxesSettingsPage() {
@@ -104,6 +102,7 @@ export function SandboxesSettingsPage() {
   // Each with its share of this month; the running ones first, then the largest share. A queued one is here only with a
   // share this month already, which a queued wake has (§16.8); every queued one is under All sandboxes.
   const shareOf = new Map((current?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
+  const totalOf = new Map((usage.data?.sandboxes ?? []).map((share) => [share.sandboxId, share.coreHours]));
   const active = rows
     .filter((row) => groupRank(row) === 0 && (row.state !== 'QUEUED' || shareOf.has(row.id)))
     .map((row) => ({ row, coreHours: shareOf.get(row.id) ?? 0 }))
@@ -241,7 +240,14 @@ export function SandboxesSettingsPage() {
               </button>
               {troubleOpen &&
                 ordered.map((row) => (
-                  <SandboxRow key={row.id} row={row} now={now} onStopWaiting={() => stop.mutate(row.id)} onDelete={() => remove.mutateAsync(row.id)} />
+                  <SandboxRow
+                    key={row.id}
+                    row={row}
+                    now={now}
+                    coreHours={usage.data ? (totalOf.get(row.id) ?? 0) : null}
+                    onStopWaiting={() => stop.mutate(row.id)}
+                    onDelete={() => remove.mutateAsync(row.id)}
+                  />
                 ))}
             </>
           )}
@@ -335,13 +341,23 @@ function BillRow({
   );
 }
 
-/** One sandbox under All sandboxes: its state with its reason, its disk and image; History and ⋯ → Delete, with Stop
- *  waiting before it on a queued one. */
-function SandboxRow({ row, now, onStopWaiting, onDelete }: { row: AccountSandboxView; now: number; onStopWaiting: () => void; onDelete: () => Promise<unknown> }) {
-  const [open, setOpen] = useState(false);
+/** One sandbox under All sandboxes: its state with its reason, its disk and image; total core-hours and ⋯ → Delete,
+ *  with Stop waiting before it on a queued one. */
+function SandboxRow({
+  row,
+  now,
+  coreHours,
+  onStopWaiting,
+  onDelete,
+}: {
+  row: AccountSandboxView;
+  now: number;
+  coreHours: number | null;
+  onStopWaiting: () => void;
+  onDelete: () => Promise<unknown>;
+}) {
   const [asking, setAsking] = useState(false);
   const moreRef = useRef<HTMLSpanElement>(null);
-  const history = useQuery({ queryKey: [QUERY_KEY, 'history', row.id], queryFn: () => sandboxHistory(row.id), enabled: open });
   const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
   const question = deleteQuestion(row);
@@ -359,22 +375,9 @@ function SandboxRow({ row, now, onStopWaiting, onDelete }: { row: AccountSandbox
           {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
           {` · ${image}${digest ? ` @${digest}` : ''}`}
         </div>
-        {open && (
-          <ol className="sandbox-history" aria-label={`History of ${purpose ?? image}`}>
-            {history.isError ? (
-              <li className="sandbox-history-line">Couldn't load the history. Close and open it to try again.</li>
-            ) : !history.data ? (
-              <li className="sandbox-history-line">Loading…</li>
-            ) : (
-              history.data.map((event) => <HistoryLine key={event.id} event={event} />)
-            )}
-          </ol>
-        )}
       </div>
       <div className="settings-row-control sandbox-account-side">
-        <Button size="small" variant="text" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? 'Hide history' : 'History'}
-        </Button>
+        <span className="sandbox-bill-hours">{coreHours === null ? '…' : coreHoursLine(coreHours)}</span>
         <span ref={moreRef}>
           {gone ? (
             <Button size="small" variant="text" icon={<EllipsisOutlined />} aria-hidden tabIndex={-1} style={{ visibility: 'hidden' }} />
@@ -394,26 +397,5 @@ function SandboxRow({ row, now, onStopWaiting, onDelete }: { row: AccountSandbox
           confirmText="Delete" danger side="bottom" align="end" onConfirm={onDelete} />
       </div>
     </div>
-  );
-}
-
-function HistoryLine({ event }: { event: SandboxEventView }) {
-  // A create and a wake name the session that asked; the owner's own terminal has none.
-  const by = event.kind === 'CREATED' ? ' by ' : event.kind === 'WOKEN' ? ' for ' : null;
-  return (
-    <li className="sandbox-history-line" data-history-kind={event.kind}>
-      <time className="sandbox-history-at" dateTime={event.at}>
-        {historyTime(event.at)}
-      </time>
-      <span className="sandbox-history-what">
-        {historyLine(event)}
-        {by && event.sessionId !== null && event.sessionTitle !== null && (
-          <>
-            {by}
-            <SessionLink id={event.sessionId} title={event.sessionTitle} />
-          </>
-        )}
-      </span>
-    </li>
   );
 }
