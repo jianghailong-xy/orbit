@@ -362,7 +362,7 @@ var guideTopics = []guideTopic{
 			"Run services as root or on high ports: file capabilities are not kept. On your own machine, its Docker is usually faster when it has one.",
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at orbit-settings:sandboxesEnabled: say so and do not retry. settings_propose can ask to turn them off, never on.",
-			sandboxQueueAdvice + " A receipt that says QUEUED gives its position and when it stops waiting. With still no room then, the sandbox says SANDBOX_NO_CAPACITY and nothing was stopped to make room: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Try again later, or with less cpu.",
+			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
 			sandboxLimitsAdvice,
 		}, worktreeMountGuide...),
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",

@@ -17,8 +17,6 @@ import { sandboxWorld, type SandboxWorldOptions } from './sandbox-world';
  * Orbit reads nothing of the quota: a case sets it on the fake cluster, and the manager learns of it only by a 403.
  */
 
-/** The queue's limit in the test profile: 30 minutes (`sandbox.deadlines.queuedSeconds`). */
-export const QUEUE_LIMIT_MS = 1_800_000;
 export const QUEUE_SECOND = 1000;
 export const QUEUE_MINUTE = 60_000;
 

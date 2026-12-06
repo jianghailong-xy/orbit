@@ -8,10 +8,11 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
     public let purpose, imageDigest, stopReason, purgeReason, purgeAt, purgedAt, stopsAt, diskUsedBytes: String?
     public let imageRef: String
     public let diskGiB: Int
-    /// While `QUEUED` for room (docs/sandbox-design.md §16.5): its place in line, and when it stops waiting. Null in any
-    /// other state, and absent from an apiserver that predates the queue.
+    /// While `QUEUED` for room (docs/sandbox-design.md §16.5): its place in line, and since when it has waited. Null in
+    /// any other state, and absent from an apiserver that predates the queue. Since S35 it waits until room frees, so
+    /// nothing says when it stops waiting.
     public var queuePosition: Int?
-    public var queueEndsAt: String?
+    public var queuedAt: String?
 
     public var deleted: Bool { state == "PURGED" }
     private var rank: Int {
@@ -75,18 +76,18 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
         return "\(size) of \(diskGiB) GB"
     }
 
-    /// "1h 50m left" for a running one; "Waiting for room · position 2 · until 14:32" for a queued one (§16.8); "Disk
-    /// kept until Jan 3, 2027" for a stopped one; nil when it has none of these.
+    /// "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
+    /// "Disk kept until Jan 3, 2027" for a stopped one; nil when it has none of these.
     public func timeLine(now: Date) -> String? {
         if state == "QUEUED" {
-            var until: String?
-            if let at = queueEndsAt.flatMap(RelativeTime.parse) {
+            var since: String?
+            if let at = queuedAt.flatMap(RelativeTime.parse) {
                 let format = DateFormatter()
                 format.locale = Locale(identifier: "en_US_POSIX")
                 format.dateFormat = "HH:mm"
-                until = "until " + format.string(from: at)
+                since = "since " + format.string(from: at)
             }
-            return ["Waiting for room", queuePosition.map { "position \($0)" }, until]
+            return ["Waiting for room", queuePosition.map { "position \($0)" }, since]
                 .compactMap { $0 }.joined(separator: " · ")
         }
         if state == "RUNNING", let at = stopsAt.flatMap(RelativeTime.parse) {

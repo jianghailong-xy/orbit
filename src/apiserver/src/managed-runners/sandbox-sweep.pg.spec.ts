@@ -31,6 +31,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import type { ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
+import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -47,6 +48,8 @@ import { SANDBOX_NETWORK_UNPROVEN, SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISS
 const URL = process.env.COORDINATOR_PG_URL;
 const MINUTE = 60_000;
 const DAY = 86_400_000;
+/** A sandbox's internal id, which no notice may show (the public id is base62). */
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /** The refusal `work` ends with: its HTTP status and its code. */
 async function refused(work: Promise<unknown>, status: number, code: string, says?: RegExp): Promise<void> {
@@ -326,6 +329,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     const ttlNotice = w.told.find((n) => n.key === `sandbox:${ttl.id}:ttl:${ttl.stopsAt!.getTime()}`);
     assert.ok(ttlNotice, 'told five minutes before its TTL');
     assert.equal(ttlNotice.sessionId, sessionId);
+    assert.match(ttlNotice.text, new RegExp(`^Sandbox ${uuidToBase62(ttl.id)} stops at `));
     assert.match(ttlNotice.text, /stops at .*, in 5 minutes, when its TTL runs out\. Its files are kept\. Call sandbox_extend/);
     await w.sweepNow();
     assert.equal(w.told.filter((n) => n.key === ttlNotice.key).length, 1, 'once');
@@ -368,6 +372,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     await w.sweepNow();
     const idleNotice = w.told.find((n) => n.key === `sandbox:${idle.id}:idle:${activeAt.getTime()}`);
     assert.ok(idleNotice, 'told at 10 idle minutes');
+    assert.match(idleNotice.text, new RegExp(`^Sandbox ${uuidToBase62(idle.id)} has been idle since `));
     assert.match(idleNotice.text, /has been idle since .*It stops at .*, in 5 minutes, unless something runs in it\. Its files are kept/);
     w.later(5 * MINUTE);
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: idle.id, reason: 'IDLE' }]);
@@ -391,13 +396,13 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     const runningNotice = w.told.find((n) => n.key === `sandbox:${sandbox.id}:running:${sandbox.runStartedAt!.getTime()}`);
     assert.ok(runningNotice);
     assert.equal(runningNotice.sessionId, sessionId);
-    assert.match(runningNotice.text, new RegExp(`Sandbox ${sandbox.id} is running, postgres:17 \\(sha256:d{64}\\), until `));
+    assert.match(runningNotice.text, new RegExp(`Sandbox ${uuidToBase62(sandbox.id)} is running, postgres:17 \\(sha256:d{64}\\), until `));
 
     w.cluster.stopPod(sandboxRunPodName(sandbox.id), 137, 'OOMKilled');
     await w.lifecycle.advance(sandbox.id);
     await new Promise((resolve) => setImmediate(resolve));
     const oom = w.told.find((n) => n.key.startsWith(`sandbox:${sandbox.id}:oom:`));
-    assert.equal(oom?.text, `Sandbox ${sandbox.id} ran out of memory at 2 GiB and stopped; its files are kept. Wake it with more cpu (sandbox_wake cpu): memory follows CPU at 4 GiB per core.`);
+    assert.equal(oom?.text, `Sandbox ${uuidToBase62(sandbox.id)} ran out of memory at 2 GiB and stopped; its files are kept. Wake it with more cpu (sandbox_wake cpu): memory follows CPU at 4 GiB per core.`);
 
     // A create that fails at its deadline: the session is told why.
     const stalled = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17' });
@@ -406,7 +411,11 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     await w.lifecycle.advance(stalled.id);
     await new Promise((resolve) => setImmediate(resolve));
     const failed = w.told.find((n) => n.key.startsWith(`sandbox:${stalled.id}:failed:`));
-    assert.match(failed?.text ?? '', new RegExp(`^Sandbox ${stalled.id} failed: UNPACKING did not finish within its deadline`));
+    assert.match(failed?.text ?? '', new RegExp(`^Sandbox ${uuidToBase62(stalled.id)} failed: UNPACKING did not finish within its deadline`));
+
+    // A notice names the sandbox as the tools, sandbox_list and the CLI do: by its public id, never its UUID.
+    assert.ok(w.told.length >= 3);
+    for (const notice of w.told) assert.doesNotMatch(notice.text, UUID_RE, notice.text);
   });
 
   await t.test('(6) orphans: a Pod no row knows is deleted after 10 minutes; a PVC no row holds is reported and kept', async () => {

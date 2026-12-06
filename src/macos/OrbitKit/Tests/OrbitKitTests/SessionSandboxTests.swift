@@ -113,16 +113,16 @@ final class SessionSandboxTests: XCTestCase {
     }
     /// A sandbox waiting for room (docs/sandbox-design.md §16.8), as a real apiserver answered it
     /// (sandbox-queue-wire.pg.spec.ts): a smaller one running beside a queued wake.
-    func testQueuedRowSaysItsPlaceAndUntilWhen() throws {
+    func testQueuedRowSaysItsPlaceAndSinceWhen() throws {
         struct Queue: Decodable { let listQueued, listRunningAndQueued: [SessionSandbox]; let stopWaitingReply: SessionSandbox }
         let queue = try JSONDecoder().decode(Queue.self, from: captureData("sandboxQueuePayloads"))
         let waiting = try XCTUnwrap(queue.listRunningAndQueued.first { $0.state == "QUEUED" })
-        let ends = try XCTUnwrap(waiting.queueEndsAt.flatMap(RelativeTime.parse))
+        let since = try XCTUnwrap(waiting.queuedAt.flatMap(RelativeTime.parse))
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.dateFormat = "HH:mm"
         XCTAssertEqual(waiting.stateLine(now: .now), "Queued")
-        XCTAssertEqual(waiting.timeLine(now: .now), "Waiting for room · position 2 · until \(format.string(from: ends))")
+        XCTAssertEqual(waiting.timeLine(now: .now), "Waiting for room · position 2 · since \(format.string(from: since))")
         XCTAssertTrue(waiting.transitioning)
         XCTAssertEqual(queue.listQueued.compactMap(\.queuePosition).sorted(), [2, 3])
         // Listed with the running one, ahead of anything settled.

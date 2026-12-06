@@ -163,7 +163,8 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
       ...base.pods,
       create: async (pod, createOptions) => {
         const made = await base.pods.create(pod, createOptions);
-        if (sandboxPodOfName(pod.metadata.name)?.kind === 'canary') {
+        // A canary Pod the scheduler left unplaced (`cluster.scheduler`) runs nothing, so it does not end (§16.11).
+        if (sandboxPodOfName(pod.metadata.name)?.kind === 'canary' && made.spec.nodeName) {
           canary.pods.push(pod.metadata.name);
           const failed = canary.outcome !== 'pass';
           cluster.mutate<Pod>('pods', pod.metadata.name, (p) => {

@@ -56,7 +56,7 @@ import { reviewSandboxPodAdmission } from './managed-runner-admission.controller
 import { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes } from './managed-sandbox-capacity';
 import { canonicalCpu, canonicalMiB, SANDBOX_SERVE_COMMAND, SANDBOX_UNPACK_COMMAND, sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
 import { SANDBOX_KEEP_DAYS, SandboxLifecycle, type SandboxEvent } from './sandbox-lifecycle';
-import { queueLimitFailure, SANDBOX_CANNOT_FIT_FAILURE, SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS } from './sandbox-queue';
+import { SANDBOX_CANNOT_FIT_FAILURE, SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS } from './sandbox-queue';
 import { RegistryImageResolver, RegistryUnavailable, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -636,7 +636,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       w.later(2 * SECOND);
       await w.lifecycle.advance(made.id);
       const failed = await w.row(made.id);
-      assert.equal(failed.failure, 'UNPACKING: its image was not pulled within 5 min (ImagePullBackOff: Back-off pulling image "postgres@sha256:dddd").');
+      assert.equal(failed.failure, 'UNPACKING: its image was not pulled within 5 min (its unpack container did not start: Kubernetes said ImagePullBackOff: Back-off pulling image "postgres@sha256:dddd").');
       for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
       assert.equal(w.pvcOf(made.id), undefined);
     });
@@ -802,10 +802,11 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       assert.equal(real.cluster.count('create'), 0, 'and nothing is made for it');
     }
   });
-  await t.test('(9) a volume or Pod the namespace\'s ResourceQuota refuses is queued for room, and ends SANDBOX_NO_CAPACITY at the queue\'s limit', async (s) => {
+  await t.test('(9) a volume or Pod the namespace\'s ResourceQuota refuses is queued for room with no limit, and ends SANDBOX_NO_CAPACITY only when it cannot fit', async (s) => {
     const QUOTA = 'sandbox-budget';
-    const QUEUE_LIMIT = 1800 * SECOND;
-    const NO_CAPACITY = queueLimitFailure(QUEUE_LIMIT);
+    // S35: past the 30 minutes that used to end it, and well past them.
+    const WAITED = 3 * 3600 * SECOND;
+    const NO_CAPACITY = SANDBOX_CANNOT_FIT_FAILURE;
     /** What the lifecycle told the session, per sandbox. */
     const heard = (w: Awaited<ReturnType<typeof environment>>) => {
       const events: Array<[string, SandboxEvent]> = [];
@@ -817,24 +818,36 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       const queued = await w.row(id);
       assert.deepEqual([queued.state, queued.queuedFrom, queued.failure, queued.stopReason], ['QUEUED', from, null, null]);
       assert.equal(queued.queuedAt?.toISOString(), w.clock.now.toISOString());
-      assert.equal(queued.stateDeadlineAt?.toISOString(), new Date(w.clock.now.getTime() + QUEUE_LIMIT).toISOString(), 'its deadline is the queue\'s limit');
+      assert.equal(queued.stateDeadlineAt, null, 'a queued request has no deadline (S35)');
+      assert.equal(queued.queueCause, 'QUOTA');
       assert.equal(queued.reservedPods, 1, 'it keeps its reservation as its place');
       return queued;
     };
-    /** A queued create at the queue's limit: FAILED with §5's reason and no figure of the quota, its reservation given back and nothing left. */
+    /** Three hours on, a queued request is still QUEUED with no deadline: nothing ends it for its wait (S35). */
+    const stillQueued = async (w: Awaited<ReturnType<typeof environment>>, id: string) => {
+      w.later(WAITED);
+      for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(id);
+      const waiting = await w.row(id);
+      assert.deepEqual([waiting.state, waiting.stateDeadlineAt, waiting.failure], ['QUEUED', null, null], 'still waiting after 3 hours');
+      assert.equal((await w.lifecycle.due(100)).includes(id), false, 'a queued row has no step of its own');
+      return waiting;
+    };
+    /**
+     * A queued create the quota refuses twice, at least 30 s apart, with nothing else in the namespace: it cannot fit,
+     * and is FAILED with §5's reason and no figure of the quota, its reservation given back and nothing left. Its entry
+     * was the first lone refusal; three hours on, the first pass is the second.
+     */
     const endedCreate = async (w: Awaited<ReturnType<typeof environment>>, id: string) => {
-      w.later(QUEUE_LIMIT - SECOND);
-      await w.lifecycle.advance(id);
-      assert.equal((await w.row(id)).state, 'QUEUED', 'still waiting a second before the limit');
-      w.later(SECOND);
-      await w.lifecycle.advance(id);
+      const { queuedAt, queueEmptyRefusedAt } = await stillQueued(w, id);
+      assert.ok(queueEmptyRefusedAt && w.clock.now.getTime() - queueEmptyRefusedAt.getTime() >= SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS,
+        'its entry was a refusal alone in the namespace, more than 30 s ago');
+      await w.lifecycle.queuePass();
       const failed = await w.row(id);
       assert.deepEqual([failed.state, failed.failure], ['FAILED', NO_CAPACITY]);
-      assert.equal(failed.failure, 'SANDBOX_NO_CAPACITY: Orbit Cloud had no room for this sandbox for 30 minutes. Nothing was stopped to make room.');
       for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(id);
       const settled = await w.row(id);
       assert.deepEqual([settled.state, settled.hasRun, settled.reservedPods, settled.reservedCpu, settled.reservedMemoryMiB, settled.reservedDiskGiB], ['FAILED', false, 0, 0, 0, 0]);
-      assert.deepEqual([settled.queuedFrom, settled.queuedAt, settled.queuedMs], [null, null, QUEUE_LIMIT]);
+      assert.deepEqual([settled.queuedFrom, settled.queuedAt, settled.queuedMs], [null, null, w.clock.now.getTime() - queuedAt!.getTime()]);
       assert.equal(w.pvcOf(id), undefined, 'no PVC is left (§12.7)');
       assert.equal(w.cluster.object('pods', sandboxUnpackPodName(id)), undefined);
       assert.equal(w.cluster.object('pods', sandboxRunPodName(id)), undefined);
@@ -844,7 +857,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     const create = (w: Awaited<ReturnType<typeof environment>>, accountId: string) =>
       w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
 
-    await s.test('a create whose volume the quota refuses: QUEUED, then FAILED with no PVC; with room, the same create runs', async () => {
+    await s.test('a create whose volume the quota refuses: QUEUED with no limit, and a stop FAILS it with no PVC; with room, the same create runs', async () => {
       const w = await environment();
       const events = heard(w);
       const accountId = await w.account();
@@ -853,10 +866,20 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       await w.drive(made.id, 'PROVISIONING');
       await w.lifecycle.advance(made.id);
       await queuedFrom(w, made.id, 'PROVISIONING');
-      await endedCreate(w, made.id);
       assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 1, 'asked for once and refused; only a queue pass asks again');
+      await stillQueued(w, made.id);
+      await w.lifecycle.queuePass();
+      w.later(SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS);
+      await w.lifecycle.queuePass();
+      assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 3, 'each pass asks again');
+      assert.equal((await w.row(made.id)).state, 'QUEUED', 'cannot-fit is about a Pod: a volume refused waits');
+      await w.lifecycle.stop(accountId, made.id, 'AGENT');
+      for (let i = 0; i < 3; i += 1) await w.lifecycle.advance(made.id);
+      const failed = await w.row(made.id);
+      assert.deepEqual([failed.state, failed.failure, failed.reservedPods, failed.reservedDiskGiB], ['FAILED', 'QUEUED: stopped (AGENT) before it first ran.', 0, 0]);
+      assert.equal(w.pvcOf(made.id), undefined, 'no PVC is left (§12.7)');
       assert.equal(w.cluster.count('create', 'pods'), 0, 'no Pod was asked for');
-      assert.deepEqual(events, [[made.id, 'QUEUED'], [made.id, 'FAILED']], 'the session is told it is queued, then that it failed');
+      assert.deepEqual(events, [[made.id, 'QUEUED']], 'the session is told it is queued; the stop is its own');
 
       w.cluster.resourceQuota = { name: QUOTA, hard: { persistentvolumeclaims: 1 } };
       const again = await w.running(accountId);
@@ -906,8 +929,9 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       await w.lifecycle.advance(live.id);
       const queued = await queuedFrom(w, live.id, 'WAKING');
       assert.deepEqual([queued.reservedCpu, queued.reservedMemoryMiB, queued.purgeAt, queued.stopsAt], [2000, 8192, null, null], 'at the size asked for; not purged and no TTL while it waits');
-      w.later(QUEUE_LIMIT);
-      await w.lifecycle.advance(live.id);
+      // Its entry was the first lone refusal; three hours on, the first pass is the second: it cannot fit.
+      await stillQueued(w, live.id);
+      await w.lifecycle.queuePass();
       const stopped = await w.row(live.id);
       assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', NO_CAPACITY]);
       assert.deepEqual([stopped.hasRun, stopped.reservedPods, stopped.reservedCpu, stopped.reservedMemoryMiB, stopped.reservedDiskGiB], [true, 0, 0, 0, 10], 'compute given back, the disk kept');
@@ -923,7 +947,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       const still = await w.row(live.id);
       assert.deepEqual([still.state, still.stopReason, still.reservedDiskGiB], ['STOPPED', 'NO_CAPACITY', 10]);
       assert.equal((await w.lifecycle.due(100)).includes(live.id), false);
-      assert.equal(w.cluster.count('create', 'pods'), 3, 'the unpack Pod, the first run Pod and the one refused');
+      assert.equal(w.cluster.count('create', 'pods'), 4, 'the unpack Pod, the first run Pod, the one refused and the one refused by the pass');
 
       // Room again: the same sandbox wakes on its volume, as it was.
       w.cluster.resourceQuota = { name: QUOTA, hard: { pods: 1 } };

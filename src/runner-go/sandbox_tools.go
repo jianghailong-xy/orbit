@@ -86,7 +86,7 @@ const sandboxLimitsAdvice = "An account runs at most 2 sandboxes at once: a thir
 
 // sandboxQueueAdvice is what a caller is told about the no-room queue (docs/sandbox-design.md §16.5): in both tools'
 // descriptions and the guide's sandbox topic.
-const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued for up to 30 minutes and you are told when it starts. " +
+const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued until room frees, and you are told when it starts. " +
 	"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
 
 // sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
@@ -184,9 +184,8 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"failure":       map[string]interface{}{"type": []string{"string", "null"}},
 		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
-		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue."},
-		"queueEndsAt":   map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox stops waiting and ends with SANDBOX_NO_CAPACITY."},
-		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, its position and when it stops waiting."},
+		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, and its position."},
 	}
 	view["mount"] = map[string]any{"type": "object", "description": "The current mount or the last mount that ended unexpectedly: mountId, sessionId, mode, since, state, attached, unwatched, memory (budgetBytes and heldBytes), endedAt and endReason."}
 	sandboxOut := obj(view, "id", "state")

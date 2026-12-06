@@ -5588,7 +5588,7 @@ export interface IntegrationJobResultResponse {
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
   | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
-  /** Waiting for room on Orbit Cloud (§16): it starts when room frees, or stops waiting at `queueEndsAt`. */
+  /** Waiting for room on Orbit Cloud (§16): it starts when room frees, and waits until then unless it is stopped (S35). */
   | 'QUEUED';
 
 /** Why a sandbox stopped (§6); the stop always keeps the storage. */
@@ -5615,9 +5615,9 @@ export type SandboxPurgeReason =
  * sandbox made before create asked for one, and absent from an apiserver that predates it.
  *
  * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
- * behind may still start first), `queuedAt` (when it last joined the queue) and `queueEndsAt` (when it stops
- * waiting); all three are null in any other state and absent from an apiserver that predates the queue. `message` is
- * on the receipt of a create or a wake that was queued at the call, and says so.
+ * behind may still start first) and `queuedAt` (when it last joined the queue); both are null in any other state and
+ * absent from an apiserver that predates the queue. Since S35 a queued sandbox has no time it stops waiting, so no
+ * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
  */
 export interface SandboxView {
   id: string;
@@ -5642,7 +5642,6 @@ export interface SandboxView {
   createdAt: string;
   queuePosition?: number | null;
   queuedAt?: string | null;
-  queueEndsAt?: string | null;
   message?: string;
 }
 
@@ -5660,7 +5659,7 @@ export interface AccountSandboxView extends SandboxView {
 /** What a line of a sandbox's history says happened (§9). */
 export type SandboxEventKind = 'CREATED' | 'STOPPED' | 'WOKEN' | 'FAILED' | 'PURGED' | 'QUEUED' | 'QUEUE_ENDED';
 
-/** How a request's wait for room ended (§16.1): on a `QUEUE_ENDED` line of history. */
+/** How a request's wait for room ended (§16.1): on a `QUEUE_ENDED` line of history. Nothing writes `TIMED_OUT` since S35. */
 export type SandboxQueueOutcome = 'STARTED' | 'TIMED_OUT' | 'CANCELLED' | 'CANNOT_FIT';
 
 /**

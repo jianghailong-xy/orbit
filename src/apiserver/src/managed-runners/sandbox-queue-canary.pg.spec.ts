@@ -14,8 +14,8 @@
  *       until a canary passes again;
  *   (3) a new apiserver on a full pool does not refuse SANDBOX_NETWORK_UNPROVEN: its first canary waits for room, its
  *       creates are queued, and it starts no sandbox until that canary has passed;
- *   (4) a queued create and a queued wake that reach the limit under a real refusal end with that refusal's code and
- *       sentence, not SANDBOX_NO_CAPACITY; the wake's stop reason is still NO_CAPACITY;
+ *   (4) a queued create and a queued wake wait through a real refusal: hours of it end neither, no failure or notice
+ *       names it, and when the refusal clears and room frees the create starts (S35: the queue has no limit);
  *   (5) the cannot-fit rule sees a canary's Pod as another Pod in the namespace.
  */
 import assert from 'node:assert/strict';
@@ -206,42 +206,51 @@ test('the sandbox queue: the canary waits with it and runs ahead of it', { skip:
     assert.equal((await w.settle(made.id)).state, 'RUNNING');
   });
 
-  await t.test('(4) a limit reached under a real refusal ends with that refusal\'s code, not SANDBOX_NO_CAPACITY', async () => {
+  await t.test('(4) a request queued under a real refusal waits through it, and starts when it clears', async () => {
     const w = await queueWorld(db);
     const [x, a, k] = [await w.account(), await w.account(), await w.account()];
     const [sa, sk] = [await w.session(a), await w.session(k)];
     const asleep = await w.stopped(k, (await w.made(k, { createdBySessionId: sk, runsForSessionId: sk })).id);
     w.quota({ 'requests.cpu': '1' });
-    await w.made(x);
+    const holder = await w.made(x);
     const queued = await w.made(a, { createdBySessionId: sa, runsForSessionId: sa });
     w.later(SECOND);
     const waking = await w.lifecycle.wake({ accountId: k, sandboxId: asleep.id, runsForSessionId: sk });
     assert.deepEqual([queued.state, waking.state], ['QUEUED', 'QUEUED']);
+    const toldBefore = w.told.length;
 
-    // The RuntimeClass goes: a real refusal. The queue is held, and the queued sandboxes' time runs on.
+    // The RuntimeClass goes: a real refusal. The queue is held, and with no limit (S35) nothing ends the requests.
     w.later(MINUTE);
     w.cluster.runtimeClasses.delete('gvisor');
     await w.sweepNow();
     const refusal = await w.readiness!.refusal();
     assert.equal(refusal?.code, SANDBOX_RUNTIME_MISSING);
-    assert.equal((await w.lifecycle.queuePass()).outcome, 'refused');
-    const said = `${SANDBOX_RUNTIME_MISSING}: ${refusal!.message}`;
+    for (let i = 0; i < 3; i += 1) {
+      w.later(30 * MINUTE);
+      for (const id of await w.lifecycle.due(100)) await w.lifecycle.advance(id);
+      // Held: by the refusal, or, once the canary is due again, by the canary the full pool has no room for.
+      const pass = await w.lifecycle.queuePass();
+      assert.ok(['refused', 'no-room'].includes(pass.outcome) && pass.moved.length === 0, `after ${(i + 1) * 30} minutes the queue is still held: ${pass.outcome}`);
+    }
+    for (const row of [await w.row(queued.id), await w.row(asleep.id)]) {
+      assert.deepEqual([row.state, row.stateDeadlineAt, row.failure, row.stopReason], ['QUEUED', null, null, null], row.id);
+    }
+    assert.equal((await w.history(queued.id)).some((line) => line.startsWith('QUEUE_ENDED')), false, 'its wait has not ended');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(w.told.slice(toldBefore).map((notice) => notice.text), [], 'no session is told of the refusal');
 
-    w.later(queued.stateDeadlineAt!.getTime() - w.clock.now.getTime());
-    for (const id of await w.lifecycle.due(100)) await w.lifecycle.advance(id);
-    w.later(SECOND);
-    for (const id of await w.lifecycle.due(100)) await w.lifecycle.advance(id);
-    const [failed, stopped] = [await w.row(queued.id), await w.row(asleep.id)];
-    assert.deepEqual([failed.state, failed.failure], ['FAILED', said]);
-    assert.deepEqual([stopped.state, stopped.stopReason, stopped.failure], ['STOPPED', 'NO_CAPACITY', said], 'a wake\'s stop reason is still NO_CAPACITY');
-    assert.doesNotMatch(said, /SANDBOX_NO_CAPACITY|no room/, '"no room" would be false');
-    assert.deepEqual((await w.history(queued.id)).slice(-2), ['QUEUE_ENDED TIMED_OUT 1800000', 'FAILED']);
-
-    // The notices carry the same code and sentence, and do not send the agent to ask for less cpu.
-    for (let i = 0; i < 100 && w.told.filter((notice) => notice.text.includes(said)).length < 2; i += 1) await new Promise((resolve) => setTimeout(resolve, 20));
-    const told = (sessionId: string) => w.told.filter((notice) => notice.sessionId === sessionId).map((notice) => notice.text).at(-1);
-    assert.equal(told(sa), `Sandbox ${failed.id} failed: ${said}`);
-    assert.equal(told(sk), `Sandbox ${stopped.id} was not woken: ${said}`);
+    // The RuntimeClass comes back and room frees: the queue goes on, the create first, and its wait counts it all.
+    w.cluster.runtimeClasses.add('gvisor');
+    await w.sweepNow();
+    assert.equal(await w.readiness!.refusal(), null);
+    await w.stopped(x, holder.id);
+    w.later(3 * SECOND);
+    const pass = await w.lifecycle.queuePass();
+    assert.deepEqual([pass.outcome, pass.moved], ['passed', [queued.id]]);
+    const ran = await w.settle(queued.id);
+    assert.deepEqual([ran.state, ran.queuedMs], ['RUNNING', SECOND + 91 * MINUTE + 3 * SECOND]);
+    assert.deepEqual((await w.history(queued.id)).filter((line) => line.startsWith('QUEUE_ENDED')), [`QUEUE_ENDED STARTED ${ran.queuedMs}`]);
+    assert.equal((await w.row(asleep.id)).state, 'QUEUED', 'the wake waits on for room');
   });
 
   await t.test('(5) cannot fit: a canary\'s Pod is another Pod in the namespace', async () => {

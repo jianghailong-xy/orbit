@@ -16,10 +16,13 @@ import {
   groupRank,
   historyLine,
   monthLabel,
+  queuedLine,
   runningNowLine,
   stateLine,
   stoppedByTurningOff,
+  timeLine,
   turnOffQuestion,
+  waitLine,
 } from './sandboxRows';
 
 /**
@@ -188,5 +191,24 @@ describe('the usage charts\' scale and labels', () => {
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')).toHaveLength(12);
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')[0]).toBe('2026-04');
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-07', coreHours: 2 }], '2027-03')).toHaveLength(9);
+  });
+});
+
+describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when, never until', () => {
+  const queuedAt = '2026-12-05T14:02:00.000Z';
+  const hhmm = new Date(queuedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const row = { state: 'QUEUED', queuePosition: 2, queuedAt } as unknown as AccountSandboxView;
+
+  it('says since when it waits in the panel and in All sandboxes, and no time it stops waiting', () => {
+    expect(timeLine(row, Date.parse(queuedAt))).toBe(`Waiting for room · position 2 · since ${hhmm}`);
+    expect(queuedLine(row)).toBe(`Queued: waiting for room since ${hhmm}`);
+    // A server from before S35 still sends queueEndsAt: it is not shown.
+    const old = { ...row, queueEndsAt: '2026-12-05T14:32:00.000Z' } as unknown as AccountSandboxView;
+    expect(`${timeLine(old, Date.parse(queuedAt))} ${queuedLine(old)}`).not.toMatch(/until/);
+  });
+
+  it('counts hours where a wait took hours', () => {
+    expect([waitLine(45_000), waitLine(12 * 60_000), waitLine(12 * 60_000 + 5_000), waitLine(2 * 3_600_000), waitLine(130 * 60_000 + 9_000)])
+      .toEqual(['45 s', '12 min', '12 min 5 s', '2 h', '2 h 10 min']);
   });
 });

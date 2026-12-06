@@ -3850,6 +3850,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the bucket) with two indexes and no foreign key. No existing table, row or column is touched, and no task,
       // preserved relation, trigger, function or DONE fence is named.
       '2222_drive_direct_grant',
+      // 2223 adds the enum managed_sandbox_queue_cause, a nullable queue_cause column on managed_sandbox and on
+      // managed_sandbox_event, and clears state_deadline_at on QUEUED managed_sandbox rows (S35). The sandbox tables
+      // only: no task, preserved relation, ledger table, trigger, function or DONE fence is named.
+      '2223_managed_sandbox_queue_cause',
       // 2224 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
       // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
       // table, trigger, function or DONE fence is named.

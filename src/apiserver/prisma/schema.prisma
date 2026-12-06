@@ -11756,7 +11756,8 @@ enum ManagedSandboxEventKind {
   @@map("managed_sandbox_event_kind")
 }
 
-/// How a request's wait for room ended (docs/sandbox-design.md §16.1; migration 2215).
+/// How a request's wait for room ended (docs/sandbox-design.md §16.1; migration 2215). Nothing writes TIMED_OUT since
+/// the queue lost its limit (S35, migration 2223); lines written before keep it.
 enum ManagedSandboxQueueOutcome {
   STARTED
   TIMED_OUT
@@ -11764,6 +11765,18 @@ enum ManagedSandboxQueueOutcome {
   CANNOT_FIT
 
   @@map("managed_sandbox_queue_outcome")
+}
+
+/// Why a sandbox is queued (docs/sandbox-design.md §16.11; migration 2223): the operator's remedy differs by cause.
+enum ManagedSandboxQueueCause {
+  /// The namespace's ResourceQuota refused its volume or a Pod.
+  QUOTA
+  /// The scheduler reported its Pod Unschedulable for 30 seconds (S33).
+  SCHEDULER
+  /// Queued at the call, or by the gate, behind an earlier request, without a refusal of its own.
+  BEHIND
+
+  @@map("managed_sandbox_queue_cause")
 }
 
 /// How one command of a sandbox ended, or that it has not (§8, §10).
@@ -11856,8 +11869,11 @@ model ManagedSandbox {
   queuedFrom            ManagedSandboxState?       @map("queued_from")
   /// When it last entered the queue; null unless QUEUED.
   queuedAt              DateTime?                  @map("queued_at") @db.Timestamptz(3)
-  /// Milliseconds this request has already spent queued, 0 at each create and wake call (§16.4's limit is in all).
+  /// Milliseconds this request has already spent queued, 0 at each create and wake call: the running notice's wait and
+  /// the histogram's figure. It bounds nothing since S35 (migration 2223).
   queuedMs              Int                        @default(0) @map("queued_ms")
+  /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
+  queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
   /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
   /// cleared by any other outcome.
   queueEmptyRefusedAt   DateTime?                  @map("queue_empty_refused_at") @db.Timestamptz(3)
@@ -11969,6 +11985,8 @@ model ManagedSandboxEvent {
   /// A QUEUE_ENDED line's: how the wait ended, and how long the request waited in all (migration 2215).
   queueOutcome ManagedSandboxQueueOutcome? @map("queue_outcome")
   waitedMs    Int?                       @map("waited_ms")
+  /// A QUEUED line's: the cause of that request's first entry (migration 2223). Null on lines written before, read as QUOTA.
+  queueCause  ManagedSandboxQueueCause?  @map("queue_cause")
   at          DateTime                   @default(now()) @db.Timestamptz(3)
 
   @@index([sandboxId, at])
