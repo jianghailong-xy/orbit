@@ -88,8 +88,8 @@ export { quotaRefused };
  *   STOPPED       the volume kept, its compute given back, its purge date 30 days on
  *   WAKING        compute taken again (managed-sandbox-capacity.ts), the volume's old VolumeAttachment waited out, a
  *                 new run Pod on the same volume
- *   QUEUED        waiting for room (§16): no Pod, a volume only if it had one, its reservation kept as its place
- *                 under the running cap, and no deadline. `queuedFrom` is the state it goes back to, with that state's
+ *   QUEUED        waiting for room (§16): no Pod, a volume only if it had one, its reservation kept so it is not
+ *                 recycled while waiting, and no deadline. `queuedFrom` is the state it goes back to, with that state's
  *                 deadline counted afresh, when a queue pass is given the object it waits for (`queuePass`);
  *                 `queueCause` says why it waits: QUOTA, SCHEDULER or BEHIND
  *   PURGED        the PVC deleted, and with it the RBD image (reclaimPolicy Delete); no Pod is ever started for it

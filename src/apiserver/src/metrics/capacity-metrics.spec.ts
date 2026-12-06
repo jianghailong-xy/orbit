@@ -45,7 +45,7 @@ const POOL_ROW = {
 const SANDBOX_ROW = {
   states: { RUNNING: 3, STOPPED: 4, PURGED: 9, FAILED: 1, QUEUED: 3 },
   cpu_millis: 2_500, memory_mib: 6_144, ephemeral_mib: 3_072, pods: 3, attachments: 3, disk_gib: 70,
-  accounts_running: 1, accounts_kept: 2,
+  accounts_kept: 2,
   queued: { create: { quota: 1, scheduler: 1, behind: 0 }, wake: { quota: 0, scheduler: 0, behind: 1 } }, oldest_wait_seconds: 754.5, queued_cpu_millis: 5_500, queued_memory_mib: 22_528,
 };
 /** The QUEUE_ENDED lines: nine requests ran, after waits counted at or under each of the twelve bounds. */
@@ -160,10 +160,9 @@ test('sandboxes: every state of the schema, what they hold in base units, and th
   assert.match(body, /^orbit_sandbox_reserved\{resource="pods"\} 3$/m);
   assert.match(body, /^orbit_sandbox_reserved\{resource="attachments"\} 3$/m);
   assert.ok(body.includes(`\norbit_sandbox_reserved{resource="disk"} ${70 * GIB}\n`));
-  assert.match(body, /^orbit_sandbox_account_limit\{kind="running"\} 2$/m);
   assert.match(body, /^orbit_sandbox_account_limit\{kind="kept"\} 1000$/m);
-  assert.match(body, /^orbit_sandbox_accounts_at_limit\{kind="running"\} 1$/m);
   assert.match(body, /^orbit_sandbox_accounts_at_limit\{kind="kept"\} 2$/m);
+  assert.doesNotMatch(body, /kind="running"/);
 });
 
 test('the sandbox queue: every series of the design, in seconds, cores and bytes, with the histogram\'s buckets', async () => {
@@ -272,7 +271,7 @@ test('the label space is capped by the code: rows of any shape add no series and
   const db = database({ sandboxRow: { ...SANDBOX_ROW, states: { ...strange, RUNNING: 3 } } });
   const samples = samplesOf(await renderCapacityMetrics(asReader(db), EVERYTHING));
   assert.equal(samples.length, MAX_SERIES, 'exactly the series the closed sets allow');
-  assert.equal(MAX_SERIES, 81);
+  assert.equal(MAX_SERIES, 79);
   const series = /^orbit_[a-z0-9_]+(?:\{([^}]*)\})? [0-9.e+]+$/;
   const label = /^(resource|state|kind|cause|percent|le|outcome)="([A-Za-z0-9_+]+)"$/;
   const allowed: Record<string, readonly string[]> = {

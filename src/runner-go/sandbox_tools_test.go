@@ -449,7 +449,7 @@ func TestSandboxToolsCarryTheQueue(t *testing.T) {
 	}
 
 	const advice = "When Orbit Cloud is full, a create or a wake is queued until room frees, and you are told when it starts. " +
-		"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
+		"Do not create a duplicate while you wait; stop a queued sandbox if you no longer need it."
 	for _, tool := range toolDescriptors(true, true) {
 		name := tool["name"].(string)
 		if !sandboxToolNames[name] {

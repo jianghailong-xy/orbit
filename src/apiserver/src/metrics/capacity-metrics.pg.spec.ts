@@ -10,10 +10,10 @@
  *  - the managed runner pool: the budgets and reservations of the pools the profile names, summed; the fullest single
  *    pool's ratio for each resource, storage against usable less headroom; the volumes holding a storage share; and a
  *    pool the profile does not name left out of all of them;
- *  - sandboxes: by state, what they hold, and the accounts at the running and kept caps;
+ *  - sandboxes: by state, what they hold, and the accounts at the kept cap;
  *  - the sandbox queue (docs/sandbox-design.md §16.7), from sandboxes the real lifecycle queued behind a quota that
  *    refuses by size: its length by kind and cause, the oldest wait and what is asked for; queued compute left out of the
- *    reserved figure and a queued sandbox counted at the running cap; and, from the history lines the lifecycle wrote
+ *    reserved figure; and, from the history lines the lifecycle wrote
  *    as each left the queue, the wait histogram and the count of each ending;
  *  - the store: the bytes of s3 blobs whose bytes are still kept, and no local one;
  *  - Drive accounts: at 80% and 100% of the quota that applies (their own, else the default), the highest ratio, and
@@ -36,7 +36,6 @@ import {
   releaseSandboxCompute,
   SANDBOX_EPHEMERAL_MIB,
   SANDBOX_KEPT_CAP,
-  SANDBOX_RUNNING_CAP,
   sandboxSizes,
 } from '../managed-runners/managed-sandbox-capacity';
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -146,10 +145,10 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     });
 
     const { cpuMillis, memoryMiB, diskGiB } = sandboxSizes(undefined).defaults;
-    // A: two running, which is the running cap. B: a thousand kept, the kept limit: one stopped as a stop leaves it,
+    // A: two running. B: a thousand kept, the kept limit: one stopped as a stop leaves it,
     // 998 more written as such rows are, and one still resolving.
     const a = await account();
-    for (let i = 0; i < SANDBOX_RUNNING_CAP; i += 1) await settle(await create(a), 'RUNNING');
+    for (let i = 0; i < 2; i += 1) await settle(await create(a), 'RUNNING');
     const b = await account();
     await stop(b, await create(b));
     await prisma.managedSandbox.createMany({
@@ -159,7 +158,7 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
       })),
     });
     await create(b);
-    // C: one running, under both caps.
+    // C: one running, under the kept cap.
     await settle(await create(await account()), 'RUNNING');
 
     const after = (await readCapacityGauges(prisma, sources)).sandboxes!;
@@ -169,9 +168,9 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     // Compute is held by the four that have not stopped; disk by all of them.
     assert.deepEqual(delta(after.reserved, before.reserved), {
       cpu: (4 * cpuMillis) / 1000, memory: 4 * memoryMiB * MIB, ephemeral_storage: 4 * SANDBOX_EPHEMERAL_MIB * MIB,
-      pods: 4, attachments: 4, disk: (SANDBOX_RUNNING_CAP + SANDBOX_KEPT_CAP + 1) * diskGiB * GIB,
+      pods: 4, attachments: 4, disk: (2 + SANDBOX_KEPT_CAP + 1) * diskGiB * GIB,
     });
-    assert.deepEqual(delta(after.accountsAtLimit, before.accountsAtLimit), { running: 1, kept: 1 });
+    assert.deepEqual(delta(after.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
 
     // A create at the limit recycles (docs/sandbox-design.md §5): the purged sandbox is not kept, even while its
     // volume is still to delete, so the account is at the limit and not over it.
@@ -179,7 +178,7 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, state: 'PURGED', purgeReason: 'RECYCLED', reservedDiskGiB: { gt: 0 } } }), 1);
     assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, reservedDiskGiB: { gt: 0 }, NOT: { state: 'PURGED' } } }), SANDBOX_KEPT_CAP);
     const recycled = (await readCapacityGauges(prisma, sources)).sandboxes!;
-    assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { running: 2, kept: 1 });
+    assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
   });
 
   await t.test('the sandbox queue: length, oldest wait and demand now; the wait histogram and the endings from its history', async () => {
@@ -224,8 +223,7 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     // Reserved leaves the queued compute out: of the five, only the holder's core and Pod are room held in the cluster.
     const held = delta(queued.reserved, before.reserved);
     assert.deepEqual([held.cpu, held.pods, held.attachments], [1, 1, 1]);
-    // A queued sandbox counts at the running cap: the holder's account has one running and one queued.
-    assert.deepEqual(delta(queued.accountsAtLimit, before.accountsAtLimit), { running: 1 });
+    assert.deepEqual(delta(queued.accountsAtLimit, before.accountsAtLimit), {});
 
     // Each way out of the queue. Cancelled: the agent stops the large one, 3 seconds after it was queued.
     await w.lifecycle.stop(a, large.id, 'AGENT');

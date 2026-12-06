@@ -171,16 +171,16 @@ test('the sandbox queue on the wire: receipts at both doors, the lists, the cap 
       }
     }
 
-    // The cap counts queued sandboxes: with two queued, a third create is refused at once at both doors.
-    for (const door of ['runner', 'owner'] as const) {
-      const refused = await sent(door, 'POST', '', { purpose: 'A third' }, 409) as { code: string; message: string; sandboxes: Array<{ id: string; state: string }> };
-      assert.equal(refused.code, 'SANDBOX_RUNNING_LIMIT');
-      assert.equal(refused.message, 'An account runs at most 2 sandboxes at once, and 2 are running or queued. Stop one first.');
-      assert.deepEqual(refused.sandboxes.map((sandbox) => sandbox.state), ['QUEUED', 'QUEUED'], 'both are listed with their states');
+    // No per-account running cap: with two queued already, further creates at both doors are accepted and queued too.
+    const extraQueued: View[] = [];
+    for (const [door, position] of [['runner', 4], ['owner', 5]] as const) {
+      const receipt = await sent(door, 'POST', '', { purpose: `More queued at the ${door}'s door` }, 202) as View;
+      extraQueued.push(receipt);
+      assert.deepEqual([receipt.state, receipt.queuePosition], ['QUEUED', position], `${door}: queued past two`);
     }
 
     // Deleted, they leave the queue; a request smaller than the one queued is not held behind it: the usual receipt.
-    for (const receipt of Object.values(queued)) await sent('owner', 'DELETE', `/${receipt.id}`, undefined, 202);
+    for (const receipt of [...Object.values(queued), ...extraQueued]) await sent('owner', 'DELETE', `/${receipt.id}`, undefined, 202);
     const small: Record<string, View> = {};
     for (const door of ['runner', 'owner'] as const) {
       const receipt = await sent(door, 'POST', '', { purpose: `Half a core at the ${door}'s door`, cpu: 0.5 }, 202) as View;

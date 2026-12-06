@@ -16,8 +16,8 @@
  *   (4) a request that cannot fit ends on the second refusal with no other Pod in the namespace, 30 seconds or more
  *       after the first, and not on the first, not sooner, and not while another Pod is there; a create ends FAILED
  *       with its reservation released and no PVC left, a wake ends STOPPED with its PVC kept;
- *   (5) one running and one queued refuse the account's third create and a wake with SANDBOX_RUNNING_LIMIT, listing
- *       both with their states; twenty concurrent creates against a full quota leave at most 2 queued or running;
+ *   (5) with no per-account running cap, creates and wakes past two are accepted and queued against a full quota;
+ *       twenty concurrent creates from one account against a full quota are all admitted and queued;
  *   (6) a queued sandbox is never the one recycled at the kept limit.
  */
 import assert from 'node:assert/strict';
@@ -324,7 +324,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     assert.deepEqual((await w.history(waking.id)).slice(-3), ['QUEUED', 'QUEUE_ENDED CANNOT_FIT 30000', 'STOPPED']);
   });
 
-  await t.test('(5) a queued sandbox counts toward the running cap: a third create and a wake are refused at once; twenty at once leave 2', async () => {
+  await t.test('(5) no per-account running cap: creates and wakes past two are accepted and queued; twenty at once all queue', async () => {
     const w = await queueWorld(db);
     const [x, a, b] = [await w.account(), await w.account(), await w.account()];
     const asleep = await kept(w, a);
@@ -334,31 +334,19 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const queued = await w.made(a);
     assert.deepEqual([running.state, queued.state], ['RUNNING', 'QUEUED'], 'one running and one queued');
 
-    const third = await refusal(w.ask(a));
-    assert.equal(third.code, 'SANDBOX_RUNNING_LIMIT');
-    assert.equal(third.message, 'An account runs at most 2 sandboxes at once, and 2 are running or queued. Stop one first.');
-    assert.deepEqual(third.sandboxes!.map((s) => `${s.id} ${s.state}`).sort(), [`${running.id} RUNNING`, `${queued.id} QUEUED`].sort(), 'both are listed with their states');
-    const woken = await refusal(w.lifecycle.wake({ accountId: a, sandboxId: asleep.id, runsForSessionId: null }));
-    assert.deepEqual([woken.code, woken.message], ['SANDBOX_RUNNING_LIMIT', third.message]);
-    assert.deepEqual([(await w.row(asleep.id)).state, await db.managedSandbox.count({ where: { accountId: a } })], ['STOPPED', 3], 'a refusal writes nothing');
+    const third = await w.made(a);
+    assert.equal(third.state, 'QUEUED', 'a third create is accepted and queued');
+    const woken = await w.lifecycle.wake({ accountId: a, sandboxId: asleep.id, runsForSessionId: null });
+    assert.equal(woken.state, 'QUEUED', 'a wake past two is accepted and queued');
+    assert.equal(await db.managedSandbox.count({ where: { accountId: a, reservedPods: { gt: 0 } } }), 4);
 
-    // The queued one stopped, its place is free: the next create is taken (and queued in its turn).
-    await w.lifecycle.stop(a, queued.id, 'AGENT');
-    assert.equal((await w.made(a)).state, 'QUEUED');
-
-    // Twenty creates at once from one account, against a quota with no room: two hold a place, eighteen are refused.
+    // Twenty creates at once from one account, against a quota with no room: all twenty are admitted and queued.
     const asked = await Promise.allSettled(Array.from({ length: 20 }, () => w.ask(b)));
     const taken = asked.filter((result): result is PromiseFulfilledResult<ManagedSandbox> => result.status === 'fulfilled').map((result) => result.value);
-    assert.equal(taken.length, 2, 'twenty concurrent creates never pass the running cap');
-    for (const result of asked) {
-      if (result.status === 'rejected') assert.equal((result.reason as { getResponse(): Refusal }).getResponse().code, 'SANDBOX_RUNNING_LIMIT');
-    }
+    assert.equal(taken.length, 20, 'all twenty concurrent creates are admitted');
     for (const row of taken) await w.settle(row.id);
-    assert.deepEqual(await w.states(...taken.map((row) => row.id)), ['QUEUED', 'QUEUED']);
-    assert.equal(await db.managedSandbox.count({ where: { accountId: b, reservedPods: { gt: 0 } } }), 2, 'at most 2 queued or running');
-    const more = await Promise.allSettled(Array.from({ length: 20 }, () => w.ask(b)));
-    assert.equal(more.filter((result) => result.status === 'fulfilled').length, 0, 'and while they wait, every further create is refused');
-    assert.equal(await db.managedSandbox.count({ where: { accountId: b } }), 2);
+    assert.deepEqual(await w.states(...taken.map((row) => row.id)), Array(20).fill('QUEUED'));
+    assert.equal(await db.managedSandbox.count({ where: { accountId: b, reservedPods: { gt: 0 } } }), 20);
   });
 
   await t.test('(6) a queued sandbox is not recycled at the kept limit', async () => {

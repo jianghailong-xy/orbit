@@ -1351,7 +1351,7 @@
     {
       "type": "timeseries",
       "title": "Sandbox queue: length",
-      "description": "Sandboxes waiting for room, creates and wakes, by why they wait: quota (the namespace's quota refused them), scheduler (the quota admitted their Pod but no node had room for it), behind (queued behind an earlier request with no refusal of their own). A queued sandbox holds one of its account's two places and no compute.",
+      "description": "Sandboxes waiting for room, creates and wakes, by why they wait: quota (the namespace's quota refused them), scheduler (the quota admitted their Pod but no node had room for it), behind (queued behind an earlier request with no refusal of their own). A queued sandbox holds no compute in the cluster.",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"

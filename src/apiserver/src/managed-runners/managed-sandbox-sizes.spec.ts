@@ -116,6 +116,6 @@ test('the example profile and the code name no CPU, memory or disk ceiling', () 
   const refusals = [...source('managed-sandbox-capacity.ts').matchAll(/^export const (SANDBOX_[A-Z_]+) = '\1';/gm)].map((m) => m[1]).sort();
   assert.deepEqual(refusals, [
     'SANDBOX_CPU_INVALID', 'SANDBOX_DISK_FOLLOWS_CPU', 'SANDBOX_KEPT_LIMIT', 'SANDBOX_MEMORY_FOLLOWS_CPU', 'SANDBOX_NOT_WAKEABLE', 'SANDBOX_NO_CAPACITY',
-    'SANDBOX_OVER_LARGEST', 'SANDBOX_RUNNING_LIMIT',
+    'SANDBOX_OVER_LARGEST',
   ], 'no size refusal is a ceiling: memory and disk follow CPU, and the largest CPU is the administrators\'');
 });

@@ -77,17 +77,16 @@ const sandboxInstructionLine = "When a check needs root, another OS, or a servic
 	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
 	"Run services as root or on high ports: file capabilities are not kept."
 
-// sandboxLimitsAdvice is the two limits an account's sandboxes are held to (docs/sandbox-design.md §5): the running
-// cap refuses, and the kept limit recycles instead (the owner's decision of 2026-12-04).
-const sandboxLimitsAdvice = "An account runs at most 2 sandboxes at once: a third sandbox_create or sandbox_wake is refused SANDBOX_RUNNING_LIMIT " +
-	"with the running ones listed, so stop one first. It keeps at most 1000, running and stopped, and no create is refused for that: " +
+// sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
+// per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
+const sandboxLimitsAdvice = "An account keeps at most 1000 sandboxes, running and stopped, and no create is refused while any stopped one can be recycled: " +
 	"at 1000 kept, sandbox_create deletes the account's oldest stopped sandbox (by its last stop) with its files to make room, " +
-	"never a running one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
+	"never a running or queued one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
 
 // sandboxQueueAdvice is what a caller is told about the no-room queue (docs/sandbox-design.md §16.5): in both tools'
 // descriptions and the guide's sandbox topic.
 const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued until room frees, and you are told when it starts. " +
-	"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
+	"Do not create a duplicate while you wait; stop a queued sandbox if you no longer need it."
 
 // sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
 const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that limit a create deletes the account's oldest stopped one to make room, never a running one."

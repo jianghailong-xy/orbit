@@ -69,7 +69,7 @@ the runner manager's.
   room for this sandbox right now; nothing was stopped to make room", with no figure. A create ends `FAILED` with no
   volume left; a wake leaves the sandbox `STOPPED` (stop reason `NO_CAPACITY`) with its volume kept. Neither is a
   stall or `LOST`. What Orbit still holds itself is per account and per sandbox, which one namespace's quota cannot
-  say: 2 running and 1000 kept per account, and each sandbox's size. The size is its CPU, with memory following at
+  say: 1000 kept per account (no per-account running cap: submissions queue when the quota is full), and each sandbox's size. The size is its CPU, with memory following at
   4 GiB per core (the profile's `sandbox.sizes.memoryGiBPerCore`), and the largest sandbox is "Largest sandbox (CPU
   cores)" in Admin → Sandboxes, 16 by default; the profile holds no CPU or memory ceiling. So at 4 GiB per core a
   quota's CPU requests and memory are best set in that ratio, or the smaller of the two is what binds. A create at 1000 kept is not refused: it recycles the account's oldest stopped sandbox. The quota's

@@ -4,7 +4,7 @@ import { ManagedSandboxState, Prisma, type PrismaClient } from '@prisma/client';
 import type { FilesConfig } from '../files/file-store';
 import type { ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import type { ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
-import { SANDBOX_KEPT_CAP, SANDBOX_RUNNING_CAP } from '../managed-runners/managed-sandbox-capacity';
+import { SANDBOX_KEPT_CAP } from '../managed-runners/managed-sandbox-capacity';
 
 /**
  * The limits Orbit enforces, and how much of each is taken, as gauges (docs/self-hosting.md, "Monitoring").
@@ -26,12 +26,11 @@ import { SANDBOX_KEPT_CAP, SANDBOX_RUNNING_CAP } from '../managed-runners/manage
  *   ResourceQuota, which it never reads (managed-runners/managed-sandbox-capacity.ts). The limits it does know are
  *   per account, `orbit_sandbox_account_limit{kind}`, and `orbit_sandbox_accounts_at_limit{kind}` counts the accounts
  *   at each.
- * - The no-room queue (docs/sandbox-design.md §16.7). A sandbox queued for room keeps its reservation as its place
- *   under the running cap, not as compute in the cluster: `orbit_sandbox_reserved` leaves its compute out, so it
- *   stays the figure to set against the quota's, and `orbit_sandbox_accounts_at_limit{kind="running"}` counts it, as
- *   the cap does. `orbit_sandbox_queue_length{kind, cause}` is the sandboxes QUEUED now, creates and wakes, by why
- *   they wait (§16.11): the quota refused them, the scheduler found no node with room, or they are behind an earlier
- *   request with no refusal of their own; the operator's remedy differs by cause;
+ * - The no-room queue (docs/sandbox-design.md §16.7). A sandbox queued for room keeps its reservation so it is never
+ *   recycled as stopped, not as compute in the cluster: `orbit_sandbox_reserved` leaves its compute out, so it stays
+ *   the figure to set against the quota's. `orbit_sandbox_queue_length{kind, cause}` is the sandboxes QUEUED now,
+ *   creates and wakes, by why they wait (§16.11): the quota refused them, the scheduler found no node with room, or
+ *   they are behind an earlier request with no refusal of their own; the operator's remedy differs by cause;
  *   `orbit_sandbox_queue_oldest_wait_seconds` how long ago the earliest of them was asked for (0 with none);
  *   `orbit_sandbox_queue_requested{resource}` what they ask for together, the demand beside the reserved figure.
  *   `orbit_sandbox_queue_wait_seconds` is a histogram of the queued-to-running wait, and
@@ -69,7 +68,7 @@ export const POOL_RESOURCES = ['cpu', 'memory', 'ephemeral_storage', 'pods', 'at
 export const POOL_RATIO_RESOURCES = [...POOL_RESOURCES, 'storage'] as const;
 export const SANDBOX_STATES = [...Object.values(ManagedSandboxState).map((state) => state.toLowerCase()), 'other'];
 export const SANDBOX_RESOURCES = ['cpu', 'memory', 'ephemeral_storage', 'pods', 'attachments', 'disk'] as const;
-export const SANDBOX_LIMIT_KINDS = ['running', 'kept'] as const;
+export const SANDBOX_LIMIT_KINDS = ['kept'] as const;
 export const SANDBOX_QUEUE_KINDS = ['create', 'wake'] as const;
 /** Why a queued sandbox waits (`managed_sandbox.queue_cause`, §16.11); a row queued before migration 2223 counts as quota. */
 export const SANDBOX_QUEUE_CAUSES = ['quota', 'scheduler', 'behind'] as const;
@@ -252,7 +251,6 @@ interface SandboxRow {
   pods: number;
   attachments: number;
   disk_gib: number;
-  accounts_running: number;
   accounts_kept: number;
 }
 
@@ -278,7 +276,7 @@ interface SandboxQueueEndedRow {
  * what is reserved and counted as what is waiting; its disk is counted, as its volume's is whenever it has one.
  */
 async function readSandboxes(db: GaugeReader): Promise<KeptSandboxGauges> {
-  // Running and kept are counted as admission counts them (managed-sandbox-capacity.ts: refuseAtRunningCap, createSandbox).
+  // Kept is counted as admission counts it (managed-sandbox-capacity.ts: recycleAtKeptLimit).
   const [row] = await db.$queryRaw<SandboxRow[]>(Prisma.sql`
     SELECT (SELECT jsonb_object_agg(g."state", g.n)
               FROM (SELECT "state"::text AS "state", count(*)::int AS n FROM managed_sandbox GROUP BY "state") g) AS states,
@@ -288,9 +286,6 @@ async function readSandboxes(db: GaugeReader): Promise<KeptSandboxGauges> {
            COALESCE(sum(reserved_pods) FILTER (WHERE "state" <> 'QUEUED'), 0)::int AS pods,
            COALESCE(sum(reserved_attachments) FILTER (WHERE "state" <> 'QUEUED'), 0)::int AS attachments,
            COALESCE(sum(reserved_disk_gib), 0)::float8 AS disk_gib,
-           (SELECT count(*) FROM (
-              SELECT 1 FROM managed_sandbox WHERE reserved_pods > 0
-               GROUP BY account_id HAVING count(*) >= ${SANDBOX_RUNNING_CAP}) a)::int AS accounts_running,
            (SELECT count(*) FROM (
               SELECT 1 FROM managed_sandbox WHERE reserved_disk_gib > 0 AND NOT ("state" = 'FAILED' AND NOT has_run) AND "state" <> 'PURGED'
                GROUP BY account_id HAVING count(*) >= ${SANDBOX_KEPT_CAP}) a)::int AS accounts_kept
@@ -321,7 +316,7 @@ async function readSandboxes(db: GaugeReader): Promise<KeptSandboxGauges> {
       attachments: n(row?.attachments),
       disk: n(row?.disk_gib) * GIB,
     },
-    accountsAtLimit: { running: n(row?.accounts_running), kept: n(row?.accounts_kept) },
+    accountsAtLimit: { kept: n(row?.accounts_kept) },
     queue: {
       wait: {
         buckets: SANDBOX_QUEUE_WAIT_BUCKETS.map((_le, index) => n(ended?.buckets?.[index])),
@@ -523,13 +518,13 @@ export async function renderCapacityMetrics(db?: GaugeReader, sources: CapacityS
     gauge(
       lines,
       'orbit_sandbox_account_limit',
-      'The most sandboxes one account may have: running at once, and kept (running and stopped together).',
-      [['{kind="running"}', SANDBOX_RUNNING_CAP], ['{kind="kept"}', SANDBOX_KEPT_CAP]],
+      'The most sandboxes one account may keep (running and stopped together).',
+      [['{kind="kept"}', SANDBOX_KEPT_CAP]],
     );
     gauge(
       lines,
       'orbit_sandbox_accounts_at_limit',
-      'Accounts at their limit of running or kept sandboxes; a sandbox queued for room counts as running, as the cap counts it.',
+      'Accounts at their limit of kept sandboxes.',
       SANDBOX_LIMIT_KINDS.map((kind) => [`{kind="${kind}"}`, sandboxes.accountsAtLimit[kind]]),
     );
     const { queue } = sandboxes;

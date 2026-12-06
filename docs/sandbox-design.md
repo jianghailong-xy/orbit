@@ -223,6 +223,13 @@ The owner's words: "Add it", and later the same morning, "The queue should not h
 | S34 | A stuck Pod says Kubernetes' reason | Any other Pod that does not start (a volume that will not attach, an image that will not pull, a scheduled Pod whose container never starts) still fails at its state's deadline, but its failure quotes Kubernetes' own reason, read from Kubernetes when it fails: the scheduler's condition, a container's waiting reason and message, or the Pod's latest event, in that order. Addresses and names inside the cluster are taken out first, and the quote is at most 300 characters. "Pulling its image" is said only when Kubernetes says the image is being pulled. §16.12 is the design. |
 | S35 | The queue has no limit | A queued create or wake waits until room frees, or until it is cancelled: stopped, deleted, its session ends, the account is disabled, or a switch is turned off. There is no time limit and no profile value for one: `sandbox.deadlines.queuedSeconds` is removed. A request that cannot fit even with nothing else running still ends at once (§16.4). This replaces S29's 30 minutes; everything else in S29 stands. |
 
+## Owner decision (2026-12-06): no per-account running cap
+
+The 2-sandbox per-account running cap (`SANDBOX_RUNNING_CAP`, S4/S29) is removed. User submissions are lenient: creates
+and wakes are admitted without a per-account running/queued cap and queued for cluster room when the namespace's
+ResourceQuota is full (§16). The 1000-kept limit (S22) remains, recycling the oldest stopped sandbox and refusing
+`SANDBOX_KEPT_LIMIT` only if all 1000 kept sandboxes hold compute.
+
 ## 3. The switch
 
 Two switches decide whether an account's sessions get a sandbox. The deployment's is the operator's; the account's is
@@ -554,17 +561,17 @@ start:
   - the other size refusals, all 400: a `cpu` that is not a positive number of cores in steps of 0.5
     (`SANDBOX_CPU_INVALID`), and a `memoryGiB` or a `diskGiB` from an older runner that is not what its `cpu` gives
     (`SANDBOX_MEMORY_FOLLOWS_CPU`, `SANDBOX_DISK_FOLLOWS_CPU`, §7.1);
-  - at most **2 running** and **1000 kept** (running plus stopped; S22);
-  - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
-  - a create at 1000 kept is **not refused**. It recycles: in the create's own transaction, under the account's
+  - no per-account running cap (removed 2026-12-06): creates and wakes beyond 2 are admitted and queue for room when
+    the namespace's ResourceQuota is full (§16);
+  - at most **1000 kept** (running plus stopped; S22);
+  - a create at 1000 kept is **not refused** while any stopped sandbox can be recycled. It recycles: in the create's own transaction, under the account's
     lock, the account's **oldest stopped** sandbox (the earliest last stop; `STOPPED`, or `FAILED` after it had run)
     becomes `PURGED` with purge reason `RECYCLED` and that line in its history, and then the new sandbox's row is
     written. Once that has committed, the recycled sandbox's PVC is deleted, and its RBD image with it, with no Pod
     started, exactly as `sandbox_delete` does it (§6); if Kubernetes does not delete it at once, the create has
     still succeeded, and the manager's next pass deletes it;
-  - only a stopped sandbox is recycled, never one that holds compute (running, on its way, stopping or waking). If
-    every kept one holds compute, the create is refused `SANDBOX_KEPT_LIMIT`, which cannot happen while the running
-    cap is 2;
+  - only a stopped sandbox is recycled, never one that holds compute (running, on its way, stopping, waking or queued).
+    If every kept one holds compute, the create is refused `SANDBOX_KEPT_LIMIT`;
   - a sandbox that failed before it first ran is not kept (§6), and neither is a purged one whose PVC is still being
     deleted: neither counts toward the 1000;
   - a wake takes no new volume, so it is not held to the kept limit and recycles nothing;
@@ -572,12 +579,10 @@ start:
     session panel, a wake of it is refused with the date it was deleted, and Settings → Sandboxes shows it with its
     history (§9). No purge sends a notice (§6);
   - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
-    concurrent calls never pass the running cap or the kept limit, and never recycle one sandbox twice.
-- **Refused, not queued.** A sandbox over the running cap or the largest size is refused at once with the reason, and one
-  the quota has no room for ends as above. No runner or running sandbox is stopped to make room; the one thing given
-  up for a create is the account's own oldest stopped sandbox, at the kept limit. S29 changes the last case only: a
-  sandbox the quota has no room for is queued first (§16). The cap, the largest size and the switches are still
-  refusals at once, and still nothing is stopped to make room.
+    concurrent calls never pass the kept limit, and never recycle one sandbox twice.
+- **Queued on no room, refused on size or switches.** A sandbox over the largest size or when a switch is off is refused
+  at once; one the quota has no room for is queued (§16). No runner or running sandbox is stopped to make room; the one
+  thing given up for a create is the account's own oldest stopped sandbox, at the kept limit.
 - **A create says what the sandbox is for** (the owner's request, 2026-12-03). `purpose` is one short sentence from
   whoever creates it, saying what it will do there, for example "Run the apiserver pg specs for the canary fix". The
   owner reads it as the sandbox's title (§9), so they can see what each sandbox is doing.
@@ -1563,12 +1568,8 @@ Orbit retries by asking again, on two triggers, both kept in the database.
     request that waits, and they are unchanged.
 
   Each releases the reservation and writes `QUEUE_ENDED` (`CANCELLED`).
-- **A queued sandbox counts toward the account's running cap.** The cap counts rows that hold a reservation, and a
-  queued row holds one (§16.1). With one running and one queued, a third create or a wake is refused at once,
-  `SANDBOX_RUNNING_LIMIT`, and the refusal lists both with their states.
-  - *Why:* otherwise one account could queue any number of requests and take every place that frees, and the queue
-    would need a length limit of its own. Counted, the queue is never longer than 2 per account, and a queued
-    request is never refused by the cap when its room comes.
+- **No per-account running cap** (owner decision, 2026-12-06): creates and wakes are not refused for how many
+  sandboxes an account already has running or queued; they are admitted and queued until room frees.
 - **The kept limit** (S22) is unchanged. A queued sandbox holds a reservation, so it is never the one recycled.
 
 ### 16.5 What callers see
@@ -1604,11 +1605,9 @@ All of it is English. None of it carries a figure of the quota. Times are ISO 86
     this size, even with nothing else running. Ask for less cpu."
   - *Why a notice for joining the queue:* a session that was told `WAKING` is waiting for "running" or "failed".
     Told it is queued, it can do other work, or stop a sandbox of its own to make room.
-- **The cap's refusal** counts queued sandboxes: "An account runs at most 2 sandboxes at once, and 2 are running or
-  queued. Stop one first."
 - **The guide's `sandbox` topic and both tools' descriptions** add: "When Orbit Cloud is full, a create or a wake is
-  queued for up to 30 minutes and you are told when it starts. A queued sandbox counts as one of your 2, so do not
-  create another while you wait; stop it if you no longer need it."
+  queued and you are told when it starts. Do not create a duplicate while you wait; stop a queued sandbox if you no
+  longer need it."
 - **Position** is where the request stands in the order of asking. It falls as earlier requests leave. A smaller
   request behind may still start first (§16.2), so it is a place in line, not a promise of when.
 - **A runner from before S29** needs no update for the queue to work: the server keeps it, and such a runner shows

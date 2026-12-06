@@ -151,7 +151,7 @@ export class SandboxSweep {
 
   /**
    * The queued sandboxes (§16.4): one whose account was disabled, or whose session has ended, leaves the queue, as a
-   * running one stops. It would otherwise hold one of its account's two places, and start for no one.
+   * running one stops. It would otherwise hold a place in the queue and start for no one.
    */
   private async queued(report: SandboxSweepReport): Promise<void> {
     const rows = await this.prisma.managedSandbox.findMany({

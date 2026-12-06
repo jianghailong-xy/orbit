@@ -28,18 +28,19 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  *   transaction that marks it STOPPED or FAILED;
  *   disk (its volume's size): taken on create, given back in the transaction that purges it, or that deletes the
  *   volume of a sandbox that failed before it first ran.
- * So a row holding compute is a running sandbox and a row holding disk is a kept one: the caps count those columns,
- * and a sandbox's Pods are sized from them (managed-sandbox-pods.ts). A sandbox queued for room keeps its columns
- * (§16.1): they are its place under the running cap and the size its Pods will be made at, so a queued sandbox counts
- * as one of the account's 2 and is never the one recycled. Every release makes a queue pass due, in its own
- * transaction (§16.3).
+ * So a row holding compute is a running or queued sandbox and a row holding disk is a kept one: the kept limit counts
+ * those columns, and a sandbox's Pods are sized from them (managed-sandbox-pods.ts). A sandbox queued for room keeps
+ * its columns (§16.1): they are the size its Pods will be made at, and mark it active so it is never the one recycled.
+ * Every release makes a queue pass due, in its own transaction (§16.3).
  *
  * Every create, wake, stop and delete of one account runs in `inSandboxAccount`, which takes a transaction advisory
  * lock on the account first. That order (account, then the sandbox row) is the only one.
  *
- * The running cap refuses. The kept limit does not (the owner's decision of 2026-12-04): a create at it recycles the
- * account's oldest stopped sandbox, in the create's own transaction (`recycleAtKeptLimit`). A wake takes no new
- * volume, so it is not held to the kept limit and recycles nothing.
+ * There is no per-account running cap: user submissions are lenient and queue for cluster room when the namespace's
+ * ResourceQuota is full. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
+ * of 2026-12-04): a create at it recycles the account's oldest stopped sandbox, in the create's own transaction
+ * (`recycleAtKeptLimit`), and refuses `SANDBOX_KEPT_LIMIT` only when every kept sandbox holds compute. A wake takes no
+ * new volume, so it is not held to the kept limit and recycles nothing.
  *
  * The account's own switch (Settings → Sandboxes, the preference `sandboxesEnabled`; §3) is read here too, inside
  * that lock: while it is off a create and a wake are refused 403 SANDBOXES_TURNED_OFF and nothing is written. Turning
@@ -47,11 +48,9 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  * was read, and is stopped, or reads the switch after it was written, and is refused.
  */
 
-/** At most this many sandboxes of one account hold compute at once. */
-export const SANDBOX_RUNNING_CAP = 2;
 /**
  * At most this many sandboxes of one account hold a volume: running and stopped together. A create at it is not
- * refused: the account's oldest stopped sandbox is recycled to make room.
+ * refused while any stopped sandbox can be recycled: the account's oldest stopped sandbox is recycled to make room.
  */
 export const SANDBOX_KEPT_CAP = 1000;
 
@@ -63,7 +62,6 @@ const logger = new Logger('Sandboxes');
 /** pg_advisory_xact_lock namespace for the per-account sandbox serializer. */
 export const SANDBOX_LOCK_NAMESPACE = 4002020;
 
-export const SANDBOX_RUNNING_LIMIT = 'SANDBOX_RUNNING_LIMIT';
 /** A create at the kept limit with no stopped sandbox to recycle: every kept one holds compute. */
 export const SANDBOX_KEPT_LIMIT = 'SANDBOX_KEPT_LIMIT';
 /** An older runner's `diskGiB` that is not what the CPU gives. */
@@ -98,17 +96,6 @@ async function refuseWhileTurnedOff(tx: Prisma.TransactionClient, accountId: str
   });
 }
 
-/** One sandbox a cap refusal lists. */
-export interface ListedSandbox {
-  id: string;
-  /** What it is for, so the caller can tell which to stop or delete; null on one made before create asked. */
-  purpose: string | null;
-  imageRef: string;
-  state: ManagedSandbox['state'];
-  /** When its storage is deleted; null while it has not stopped. */
-  purgeAt: string | null;
-}
-
 /** Run `work` as the only create, wake, stop or delete of this account's sandboxes. */
 export async function inSandboxAccount<T>(
   prisma: TransactionRunner<Prisma.TransactionClient>,
@@ -138,29 +125,9 @@ function computeOfSize(size: Pick<SandboxSize, 'cpuMillis' | 'memoryMiB'>, ephem
 
 const NO_COMPUTE = { reservedCpu: 0, reservedMemoryMiB: 0, reservedEphemeralMiB: 0, reservedPods: 0, reservedAttachments: 0 };
 
-/** Refused, with §5's reason and, for the running cap, the sandboxes holding it. Nothing was reserved or written. */
+/** Refused, with §5's reason. Nothing was reserved or written. */
 function refuse(code: string, message: string, more: Record<string, unknown> = {}): never {
   throw new ConflictException({ code, message, ...more });
-}
-
-async function listHolding(tx: Prisma.TransactionClient, where: Prisma.ManagedSandboxWhereInput): Promise<ListedSandbox[]> {
-  const rows = await tx.managedSandbox.findMany({
-    where,
-    orderBy: [{ purgeAt: 'asc' }, { createdAt: 'asc' }],
-    select: { id: true, purpose: true, imageRef: true, state: true, purgeAt: true },
-  });
-  return rows.map((r) => ({ id: r.id, purpose: r.purpose, imageRef: r.imageRef, state: r.state, purgeAt: r.purgeAt?.toISOString() ?? null }));
-}
-
-async function refuseAtRunningCap(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
-  const running = await listHolding(tx, { accountId, reservedPods: { gt: 0 } });
-  if (running.length < SANDBOX_RUNNING_CAP) return;
-  // A queued sandbox holds its place, so it counts (§16.4) and is listed with the running ones.
-  refuse(
-    SANDBOX_RUNNING_LIMIT,
-    `An account runs at most ${SANDBOX_RUNNING_CAP} sandboxes at once, and ${running.length} are running or queued. Stop one first.`,
-    { sandboxes: running },
-  );
 }
 
 /** The largest CPU a sandbox may ask for now, in millicores; null when an administrator cleared the limit. */
@@ -259,8 +226,7 @@ export interface QueueAtCall {
  * holds its disk until then. Null under the limit.
  *
  * Only a stopped one (STOPPED, or FAILED after it had run) of the creating deployment is taken, whose volume that
- * deployment can delete. One holding compute never is: with none stopped the create is refused SANDBOX_KEPT_LIMIT,
- * which the running cap keeps from happening while the limit is above it.
+ * deployment can delete. One holding compute never is: with none stopped the create is refused SANDBOX_KEPT_LIMIT.
  */
 async function recycleAtKeptLimit(
   tx: Prisma.TransactionClient,
@@ -306,10 +272,11 @@ export interface CreatedSandbox {
 }
 
 /**
- * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest, or a third
- * running; at the kept limit, recycle the account's oldest stopped one; then write its row, RESOLVING, holding compute
- * and disk. Its memory and its disk are its CPU's (sandbox-sizes.ts). Whether the cluster has room is Kubernetes'
- * to say, when the volume and the Pods are made. `keptLimit` is the limit a spec sets in place of 1000.
+ * Admit a new sandbox: refuse a CPU that is no number of half cores or is above the administrators' largest; at the
+ * kept limit, recycle the account's oldest stopped one (or refuse SANDBOX_KEPT_LIMIT if every kept sandbox holds
+ * compute); then write its row, RESOLVING (or QUEUED at the compute gate), holding compute and disk. Its memory and its
+ * disk are its CPU's (sandbox-sizes.ts). Whether the cluster has room is Kubernetes' to say, when the volume and the
+ * Pods are made. `keptLimit` is the limit a spec sets in place of 1000.
  */
 export async function createSandbox(
   prisma: TransactionRunner<Prisma.TransactionClient>,
@@ -323,7 +290,6 @@ export async function createSandbox(
     const compute = computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
     const size: SandboxSize = { ...compute, diskGiB: diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
-    await refuseAtRunningCap(tx, row.accountId);
     const recycled = await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
     const held = computeOfSize(size, sizes.ephemeralMiB);
     // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
@@ -395,7 +361,6 @@ export async function wakeSandbox(
       ? { cpuMillis: found.cpu, memoryMiB: found.memoryMiB }
       : computeOfCpu(wake.cpuMillis ?? found.cpu, wake.memoryMiB, sizes);
     await refuseOverLargest(tx, size.cpuMillis);
-    await refuseAtRunningCap(tx, wake.accountId);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
     const at = wake.at ?? new Date();
     // The compute gate, at the call (§16.2), as a create's.
