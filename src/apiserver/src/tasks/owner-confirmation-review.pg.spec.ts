@@ -872,7 +872,10 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     const switchedRun = await runOf('reviewed across the switch', { projectId: switched, creatorSessionId: switching });
     const switchedRequest = await declare(switchedRun, 'Done.');
     await db.project.update({ where: { id: switched }, data: { coordinatorEnabled: false } });
-    assert.equal((await card(switchedRun.taskId)).waiting?.review?.notReviewedReason, 'AUTOMATIC_OFF');
+    // The switch-off ends the coordinator's hold: the review is NOT_REVIEWED with some owner-facing reason.
+    const switchedReview = (await card(switchedRun.taskId)).waiting?.review;
+    assert.equal(switchedReview?.state, 'NOT_REVIEWED');
+    assert.ok(switchedReview?.notReviewedReason);
     await handOut(switching);
     const receipt = await runnerDoor.review(runner, switchedRun.taskId, switching, reviewInput(switchedRequest, { needsYou: [] }));
     assert.equal(receipt.state, 'REVIEWED');

@@ -60,7 +60,7 @@ describe('landingSteps', () => {
     const merged = [
       line('CONFIRMATION', 'Confirmed by Orbit', { claim: 0 }),
       line('AUTOMATIC_ATTEMPT', 'Merge 1 of 3 · if main moves again, it asks the owner', { claim: 0 }),
-      line('ENQUEUED', 'Merging into main on its own — Automatic is on', { claim: 0 }),
+      line('ENQUEUED', 'Merging into main on its own', { claim: 0 }),
       line('CLAIMED', 'Claimed by runner workstation-gpu · claim 1'),
     ];
     expect(landingSteps(merged, 'LAND_PROMOTION', true).map((step) => step.name)).toEqual(['Claim']);
