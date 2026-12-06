@@ -18,6 +18,7 @@ import {
   Html5Outlined,
   InfoCircleOutlined,
   LinkOutlined,
+  LoadingOutlined,
   RightOutlined,
   SearchOutlined,
   UploadOutlined,
@@ -38,6 +39,7 @@ import { ImagePreview } from '../components/ui/ImagePreview';
 import { Input } from '../components/ui/Input';
 import { Menu, type MenuItem } from '../components/ui/Menu';
 import { OverlayScope } from '../components/ui/Overlay';
+import { Tooltip } from '../components/ui/Tooltip';
 import {
   createDriveFolder,
   driveBlob,
@@ -801,9 +803,19 @@ function DetailsPane({
 // ── the page ───────────────────────────────────────────────────────────────────────────────────
 
 type Dialog =
-  | { kind: 'move'; entry: DriveEntry }
+  | { kind: 'move'; entries: readonly DriveEntry[] }
   | { kind: 'share'; entry: DriveEntry; moveToCurrent: boolean }
   | null;
+
+interface RowContextMenu {
+  entries: readonly DriveEntry[];
+  x: number;
+  y: number;
+  fromSearch?: boolean;
+}
+
+/** Stagger between consecutive browser downloads in a multi-select batch so rapid navigations aren't dropped. */
+const BATCH_DOWNLOAD_DELAY_MS = 150;
 
 /**
  * Drive (board docs/mocks/drive/02-web): the account's drive in a wide window — the folder tree, the list with
@@ -851,9 +863,15 @@ function DriveBrowser() {
   // The rows picked with ⌘/Ctrl and Shift (board drive-chat 01 ③), and where a Shift range starts.
   const [picked, setPicked] = useState<readonly string[]>([]);
   const anchor = useRef<string | null>(null);
+  // File ids currently minting a download link, so repeat clicks are ignored and their row shows a spinner.
+  const [downloadingIds, setDownloadingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const downloadingRef = useRef(new Set<string>());
+  // Right-click context menu anchored at the pointer (docs/mocks/drive-list-download/01-board.png frame 2).
+  const [contextMenu, setContextMenu] = useState<RowContextMenu | null>(null);
   useEffect(() => {
     setPicked([]);
     setViewing(null);
+    setContextMenu(null);
   }, [folderId]);
   const changes = useDriveChanges();
   const picker = useRef<HTMLInputElement>(null);
@@ -967,12 +985,23 @@ function DriveBrowser() {
   };
   // What the composer's chip carries: the picked rows, or the one the address names.
   const pickedIds = picked.length > 0 ? picked : selectedId ? [selectedId] : [];
+  const selectedEntries = useMemo(() => {
+    const pickedSet = new Set(pickedIds);
+    return entries.filter((entry) => pickedSet.has(entry.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedIds.join(','), listing.data]);
+  const selectedFiles = useMemo(() => selectedEntries.filter((entry) => entry.kind === 'FILE'), [selectedEntries]);
+  const selectedBytes = useMemo(() => selectedFiles.reduce((sum, entry) => sum + entry.sizeBytes, 0), [selectedFiles]);
   const selection = useMemo(() => {
     const here = new Map(entries.map((e) => [e.id, e.name]));
     const ids = pickedIds.filter((id) => here.has(id));
     return ids.length > 0 ? { ids, names: ids.map((id) => here.get(id)!) } : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedIds.join(','), listing.data]);
+  const clearSelection = () => {
+    setPicked([]);
+    select(null);
+  };
   const windowWidth = useWindowWidth();
   // The folder column's border drags its width, as the wiki directory's does; until dragged, the stylesheet's.
   const [sideWidth, startSideResize] = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
@@ -1040,6 +1069,20 @@ function DriveBrowser() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [selectedViewable]);
+  // Escape clears a multi-selection when no overlay (viewer, dialog, menu, inline rename) owns the key.
+  const multiSelected = !searching && selectedEntries.length >= 2 && !viewing && !dialog && !renaming && !contextMenu;
+  useEffect(() => {
+    if (!multiSelected) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest('input, textarea, select, [role="menu"], [role="dialog"]')) return;
+      clearSelection();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multiSelected]);
   const linkOf = (entry: DriveEntry) => links.data?.find((link) => link.root.id === entry.id) ?? null;
   const folderName = folder?.parentId ? folder.name : 'Drive';
 
@@ -1148,6 +1191,28 @@ function DriveBrowser() {
     }
   };
 
+  const downloadOne = async (entry: Pick<DriveEntry, 'id' | 'name'>): Promise<void> => {
+    if (downloadingRef.current.has(entry.id)) return;
+    downloadingRef.current.add(entry.id);
+    setDownloadingIds(new Set(downloadingRef.current));
+    try {
+      await download(toast, entry.id, entry.name);
+    } finally {
+      downloadingRef.current.delete(entry.id);
+      setDownloadingIds(new Set(downloadingRef.current));
+    }
+  };
+
+  const downloadMany = async (files: readonly DriveEntry[]): Promise<void> => {
+    const targets = files.filter((entry) => entry.kind === 'FILE');
+    for (let i = 0; i < targets.length; i += 1) {
+      await downloadOne(targets[i]!);
+      if (i < targets.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, BATCH_DOWNLOAD_DELAY_MS));
+      }
+    }
+  };
+
   // Move to Trash asks nothing; Undo puts it back (board choice b).
   const moveToTrash = async (entry: DriveEntry) => {
     try {
@@ -1175,13 +1240,52 @@ function DriveBrowser() {
     }
   };
 
+  const moveManyToTrash = async (items: readonly DriveEntry[]) => {
+    if (items.length === 0) return;
+    if (items.length === 1) return moveToTrash(items[0]!);
+    const trashed: Array<{ entry: DriveEntry; trashGroupId: string }> = [];
+    for (const entry of items) {
+      try {
+        const { trashGroupId } = await trashDriveEntry(entry.id);
+        trashed.push({ entry, trashGroupId });
+      } catch (error) {
+        toast.error(`Couldn't move ${entry.name} to Trash`, messageOf(error));
+      }
+    }
+    if (trashed.length === 0) return;
+    clearSelection();
+    await client.invalidateQueries({ queryKey: ['drive'] });
+    const subtitle = trashed.map((item) => item.entry.name).join(', ');
+    showToast({
+      message: trashed.length === 1 ? 'Moved to Trash' : `Moved ${trashed.length} items to Trash`,
+      subtitle,
+      tone: 'neutral',
+      icon: 'trash',
+      key: `drive-trash-batch-${trashed[0]!.trashGroupId}`,
+      action: {
+        label: 'Undo',
+        ariaLabel: `Undo moving ${trashed.length} items to Trash`,
+        onClick: () =>
+          void Promise.all(trashed.map((item) => restoreDriveGroup(item.trashGroupId)))
+            .then(() => client.invalidateQueries({ queryKey: ['drive'] }))
+            .catch((error: unknown) => toast.error("Couldn't restore items", messageOf(error))),
+      },
+    });
+  };
+
+  const openSearchEntry = (entry: DriveEntry) => {
+    const target = entry.kind === 'FOLDER' ? entry.id : entry.parentId;
+    setSearch('');
+    setParams(target ? (entry.kind === 'FOLDER' ? { folder: target } : { folder: target, file: entry.id }) : {});
+  };
+
   const rowMenu = (entry: DriveEntry): MenuItem[] => [
     entry.kind === 'FOLDER'
       ? { key: 'open', label: 'Open', onSelect: () => openFolder(entry.id) }
       : { key: 'open', label: 'Open', onSelect: () => (isViewable(entry) ? openViewer(entry) : select(entry.id)) },
     ...(entry.kind === 'FILE'
       ? [
-          { key: 'download', label: 'Download', onSelect: () => void download(toast, entry.id, entry.name) },
+          { key: 'download', label: 'Download', onSelect: () => void downloadOne(entry) },
           {
             key: 'share',
             label: 'Share link…',
@@ -1191,15 +1295,79 @@ function DriveBrowser() {
       : []),
     { type: 'separator', key: 'sep-1' },
     { key: 'rename', label: 'Rename', onSelect: () => setRenaming({ id: entry.id, name: entry.name }) },
-    { key: 'move', label: 'Move to…', onSelect: () => setDialog({ kind: 'move', entry }) },
+    { key: 'move', label: 'Move to…', onSelect: () => setDialog({ kind: 'move', entries: [entry] }) },
     { key: 'new-folder', label: 'New folder here', onSelect: () => void newFolder(folder?.id ?? null) },
     { type: 'separator', key: 'sep-2' },
     { key: 'trash', label: 'Move to Trash', danger: true, onSelect: () => void moveToTrash(entry) },
   ];
 
-  const moreButton = (entry: DriveEntry, className = 'files-row-more') => (
+  const multiRowMenu = (items: readonly DriveEntry[]): MenuItem[] => {
+    const files = items.filter((entry) => entry.kind === 'FILE');
+    return [
+      ...(files.length > 0
+        ? [
+            {
+              key: 'download',
+              label: files.length === 1 ? 'Download 1 file' : `Download ${files.length} files`,
+              onSelect: () => void downloadMany(files),
+            },
+          ]
+        : []),
+      {
+        key: 'move',
+        label: `Move ${items.length} items to…`,
+        onSelect: () => setDialog({ kind: 'move', entries: items }),
+      },
+      { type: 'separator', key: 'sep-1' },
+      {
+        key: 'trash',
+        label: `Move ${items.length} items to Trash`,
+        danger: true,
+        onSelect: () => void moveManyToTrash(items),
+      },
+    ];
+  };
+
+  const searchRowMenu = (entry: DriveEntry): MenuItem[] => [
+    { key: 'open', label: 'Open', onSelect: () => openSearchEntry(entry) },
+    ...(entry.kind === 'FILE'
+      ? [
+          { key: 'download', label: 'Download', onSelect: () => void downloadOne(entry) },
+          {
+            key: 'share',
+            label: 'Share link…',
+            onSelect: () => setDialog({ kind: 'share', entry, moveToCurrent: false }),
+          },
+        ]
+      : []),
+    { type: 'separator', key: 'sep-1' },
+    { key: 'move', label: 'Move to…', onSelect: () => setDialog({ kind: 'move', entries: [entry] }) },
+    { type: 'separator', key: 'sep-2' },
+    { key: 'trash', label: 'Move to Trash', danger: true, onSelect: () => void moveToTrash(entry) },
+  ];
+
+  const downloadButton = (entry: DriveEntry) => {
+    if (entry.kind !== 'FILE') return null;
+    const busy = downloadingIds.has(entry.id);
+    return (
+      <Tooltip content="Download" side="top" disabled={busy}>
+        <button
+          type="button"
+          className={`files-row-download${busy ? ' busy' : ''}`}
+          aria-label={`Download ${entry.name}`}
+          aria-busy={busy || undefined}
+          disabled={busy}
+          onClick={() => void downloadOne(entry)}
+        >
+          {busy ? <LoadingOutlined spin /> : <DownloadOutlined />}
+        </button>
+      </Tooltip>
+    );
+  };
+
+  const moreButton = (entry: DriveEntry, className = 'files-row-more', items?: MenuItem[]) => (
     <Menu
-      items={rowMenu(entry)}
+      items={items ?? rowMenu(entry)}
       returnFocus={renameInput}
       trigger={
         <button type="button" className={className} aria-label={`More for ${entry.name}`}>
@@ -1208,6 +1376,24 @@ function DriveBrowser() {
       }
     />
   );
+
+  const openRowContextMenu = (event: ReactMouseEvent, entry: DriveEntry) => {
+    if (renaming?.id === entry.id) return;
+    event.preventDefault();
+    if (selectedEntries.length > 1 && selectedEntries.some((item) => item.id === entry.id)) {
+      setContextMenu({ entries: selectedEntries, x: event.clientX, y: event.clientY });
+      return;
+    }
+    anchor.current = entry.id;
+    setPicked([entry.id]);
+    if (selectedId && selectedId !== entry.id) select(null);
+    setContextMenu({ entries: [entry], x: event.clientX, y: event.clientY });
+  };
+
+  const openSearchContextMenu = (event: ReactMouseEvent, entry: DriveEntry) => {
+    event.preventDefault();
+    setContextMenu({ entries: [entry], x: event.clientX, y: event.clientY, fromSearch: true });
+  };
 
   // Rows of uploads into this folder that are still going, greyed under the folder's own (board frame 3).
   const pending = uploads.filter(
@@ -1330,6 +1516,7 @@ function DriveBrowser() {
                       <col className="files-col-writer" />
                       <col className="files-col-size" />
                       <col className="files-col-when" />
+                      <col className="files-col-more" />
                       </colgroup>
                     <thead>
                       <tr>
@@ -1337,6 +1524,7 @@ function DriveBrowser() {
                         <th className="files-col-writer">Folder</th>
                         <th className="files-col-size">Size</th>
                         <th className="files-col-when">Modified</th>
+                        <th className="files-col-more" aria-label="Actions" />
                       </tr>
                     </thead>
                     <tbody>
@@ -1345,11 +1533,8 @@ function DriveBrowser() {
                           key={entry.id}
                           data-entry={entry.name}
                           className="files-row"
-                          onClick={() => {
-                            const target = entry.kind === 'FOLDER' ? entry.id : entry.parentId;
-                            setSearch('');
-                            setParams(target ? (entry.kind === 'FOLDER' ? { folder: target } : { folder: target, file: entry.id }) : {});
-                          }}
+                          onClick={() => openSearchEntry(entry)}
+                          onContextMenu={(event) => openSearchContextMenu(event, entry)}
                         >
                           <td className="files-col-name">
                             <span className="files-name-cell">
@@ -1360,6 +1545,12 @@ function DriveBrowser() {
                           <td className="files-col-writer">{entry.folderPath === '/' ? 'Drive' : `Drive${entry.folderPath}`}</td>
                           <td className="files-col-size">{entry.kind === 'FILE' ? formatSize(entry.sizeBytes) : '—'}</td>
                           <td className="files-col-when">{formatWhen(entry.lastWriter.at)}</td>
+                          <td className="files-col-more" onClick={(event) => event.stopPropagation()}>
+                            <span className="files-row-actions">
+                              {downloadButton(entry)}
+                              {moreButton(entry, 'files-row-more', searchRowMenu(entry))}
+                            </span>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1371,6 +1562,41 @@ function DriveBrowser() {
                 Couldn't read this folder: {messageOf(listing.error)}
               </div>
             ) : (
+              <>
+              {selectedEntries.length >= 2 && (
+                <div className="files-selection-bar" role="toolbar" aria-label="Selection actions">
+                  <span className="files-selection-count">{selectedEntries.length} selected</span>
+                  {selectedFiles.length > 0 && (
+                    <span className="files-selection-meta">· {formatSize(selectedBytes)}</span>
+                  )}
+                  <div className="files-selection-actions">
+                    {selectedFiles.length > 0 && (
+                      <Button
+                        size="small"
+                        variant="primary"
+                        icon={<DownloadOutlined />}
+                        onClick={() => void downloadMany(selectedFiles)}
+                      >
+                        Download ({selectedFiles.length})
+                      </Button>
+                    )}
+                    <Button size="small" onClick={() => setDialog({ kind: 'move', entries: selectedEntries })}>
+                      Move to…
+                    </Button>
+                    <Button size="small" danger onClick={() => void moveManyToTrash(selectedEntries)}>
+                      Move to Trash
+                    </Button>
+                    <button
+                      type="button"
+                      className="files-selection-clear"
+                      aria-label="Clear selection"
+                      onClick={clearSelection}
+                    >
+                      <CloseOutlined />
+                    </button>
+                  </div>
+                </div>
+              )}
               <table className={`files-list${paneEntry ? ' no-writer' : ''}`}>
                 <colgroup>
                       <col className="files-col-name" />
@@ -1400,6 +1626,7 @@ function DriveBrowser() {
                       onDragStart={(event) => startRowDrag(event, entry)}
                       onDragEnd={endRowDrag}
                       onClick={(event) => pressRow(event, entry)}
+                      onContextMenu={(event) => openRowContextMenu(event, entry)}
                     >
                       <td className="files-col-name">
                         <span className="files-name-cell">
@@ -1435,7 +1662,16 @@ function DriveBrowser() {
                       <td className="files-col-size">{entry.kind === 'FILE' ? formatSize(entry.sizeBytes) : '—'}</td>
                       <td className="files-col-when">{formatWhen(entry.lastWriter.at)}</td>
                       <td className="files-col-more" onClick={(event) => event.stopPropagation()}>
-                        {moreButton(entry)}
+                        <span className="files-row-actions">
+                          {downloadButton(entry)}
+                          {moreButton(
+                            entry,
+                            'files-row-more',
+                            selectedEntries.length > 1 && selectedEntries.some((item) => item.id === entry.id)
+                              ? multiRowMenu(selectedEntries)
+                              : undefined,
+                          )}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -1457,6 +1693,7 @@ function DriveBrowser() {
                   ))}
                 </tbody>
               </table>
+              </>
             )}
             {listing.data && entries.length === 0 && pending.length === 0 && (
               <div className="files-empty">Nothing here yet. Drop files or folders here, or press Upload.</div>
@@ -1528,7 +1765,33 @@ function DriveBrowser() {
           />
         )}
         {dialog?.kind === 'move' && rootId && (
-          <DriveMoveDialog entry={dialog.entry} rootId={rootId} onClose={() => setDialog(null)} />
+          <DriveMoveDialog
+            entries={dialog.entries}
+            rootId={rootId}
+            onMoved={() => {
+              if (dialog.entries.length > 1) clearSelection();
+            }}
+            onClose={() => setDialog(null)}
+          />
+        )}
+        {contextMenu && (
+          <Menu
+            key={`${contextMenu.x}:${contextMenu.y}`}
+            open
+            nativeButton={false}
+            returnFocus={renameInput}
+            onOpenChange={(next) => {
+              if (!next) setContextMenu(null);
+            }}
+            trigger={<span className="files-menu-point" style={{ left: contextMenu.x, top: contextMenu.y }} />}
+            items={
+              contextMenu.fromSearch
+                ? searchRowMenu(contextMenu.entries[0]!)
+                : contextMenu.entries.length > 1
+                  ? multiRowMenu(contextMenu.entries)
+                  : rowMenu(contextMenu.entries[0]!)
+            }
+          />
         )}
         {dialog?.kind === 'share' && (
           <DriveShareDialog
