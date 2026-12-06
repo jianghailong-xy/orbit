@@ -25,6 +25,8 @@ export interface SandboxSizeProfile {
   diskGiBPerCore?: number;
   /** The ephemeral storage each sandbox Pod requests and is limited to (§4.3). */
   ephemeralMiB?: number;
+  /** A sandbox Pod's CPU request, as a fraction of the CPU it reserves (managed-sandbox-pods.ts, `rowResources`). */
+  cpuRequestFactor?: number;
   /** A sandbox Pod's CPU limit, as a multiple of the CPU it reserves (managed-sandbox-pods.ts, `rowResources`). */
   cpuLimitFactor?: number;
 }
@@ -36,6 +38,7 @@ export interface SandboxSizes {
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
   ephemeralMiB: number;
+  cpuRequestFactor: number;
   cpuLimitFactor: number;
 }
 
@@ -48,12 +51,19 @@ export const SANDBOX_MEMORY_GIB_PER_CORE = 4;
 export const SANDBOX_DISK_GIB_PER_CORE = 10;
 /** The ephemeral storage a sandbox Pod requests for its base root (§4.3). */
 export const SANDBOX_EPHEMERAL_MIB = 1024;
+/** The CPU request as a fraction of the sandbox's CPU, allowing CPU overcommitment on the node. */
+export const SANDBOX_CPU_REQUEST_FACTOR = 0.75;
 /** The CPU limit above the request keeps the Pod out of the Guaranteed class. */
 export const SANDBOX_CPU_LIMIT_FACTOR = 2;
 
 /** Whether `cpuMillis` is a CPU a sandbox can ask for: a positive whole number of half cores. */
 export function isSandboxCpu(cpuMillis: unknown): cpuMillis is number {
   return typeof cpuMillis === 'number' && Number.isInteger(cpuMillis) && cpuMillis >= SANDBOX_CPU_STEP_MILLIS && cpuMillis % SANDBOX_CPU_STEP_MILLIS === 0;
+}
+
+/** The CPU millicores a sandbox Pod requests (or limits to) from its nominal CPU and a profile factor. */
+export function scaledCpuMillis(cpuMillis: number, factor: number): number {
+  return Math.max(1, Math.round(cpuMillis * factor));
 }
 
 /** The memory that follows a CPU, in MiB: a whole number for any half core and any whole ratio. */
@@ -83,13 +93,15 @@ export function sandboxSizes(sandbox: { sizes?: SandboxSizeProfile } | undefined
     memoryGiBPerCore,
     diskGiBPerCore,
     ephemeralMiB: given.ephemeralMiB ?? SANDBOX_EPHEMERAL_MIB,
+    cpuRequestFactor: given.cpuRequestFactor ?? SANDBOX_CPU_REQUEST_FACTOR,
     cpuLimitFactor: given.cpuLimitFactor ?? SANDBOX_CPU_LIMIT_FACTOR,
   };
 }
 
 /**
  * Check `sandbox.sizes` as a profile gives it: absent, or an object of the fields above. The default CPU is a whole
- * number of half cores, the other figures positive whole numbers (`cpuLimitFactor` any number of at least 1). A CPU
+ * number of half cores, the other figures positive whole numbers (`cpuRequestFactor` a number in `(0, 1]`,
+ * `cpuLimitFactor` any number of at least 1). A CPU
  * ceiling, a memory figure or a disk figure, which a profile had before memory and disk followed CPU, is a problem that says what took its place: left unread it would look like a limit Orbit keeps.
  * Every problem is reported; the value is returned as written, for the fallbacks to be filled where it is read.
  */
@@ -106,7 +118,7 @@ export function parseSandboxSizes(value: unknown, problems: string[]): SandboxSi
     return ok;
   };
   const given = value as Record<string, unknown>;
-  const known = ['cpuMillis', 'memoryGiBPerCore', 'diskGiBPerCore', 'ephemeralMiB', 'cpuLimitFactor'];
+  const known = ['cpuMillis', 'memoryGiBPerCore', 'diskGiBPerCore', 'ephemeralMiB', 'cpuRequestFactor', 'cpuLimitFactor'];
   const largestIsAdmins = 'the largest sandbox is set in Admin → Sandboxes';
   for (const key of Object.keys(given)) {
     if (key === 'memoryMiB') {
@@ -136,6 +148,10 @@ export function parseSandboxSizes(value: unknown, problems: string[]): SandboxSi
   if (given.memoryGiBPerCore !== undefined) positive(`${where}.memoryGiBPerCore`, given.memoryGiBPerCore);
   if (given.diskGiBPerCore !== undefined) positive(`${where}.diskGiBPerCore`, given.diskGiBPerCore);
   if (given.ephemeralMiB !== undefined) positive(`${where}.ephemeralMiB`, given.ephemeralMiB);
+  const requestFactor = given.cpuRequestFactor;
+  if (requestFactor !== undefined && (typeof requestFactor !== 'number' || !Number.isFinite(requestFactor) || requestFactor <= 0 || requestFactor > 1)) {
+    problems.push(`${where}.cpuRequestFactor must be a number greater than 0 and at most 1`);
+  }
   const factor = given.cpuLimitFactor;
   if (factor !== undefined && (typeof factor !== 'number' || !Number.isFinite(factor) || factor < 1)) {
     problems.push(`${where}.cpuLimitFactor must be a number of at least 1`);

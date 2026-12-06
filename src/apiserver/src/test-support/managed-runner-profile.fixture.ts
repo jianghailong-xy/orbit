@@ -115,6 +115,7 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
       memoryGiBPerCore: 4,
       diskGiBPerCore: 10,
       ephemeralMiB: 1024,
+      cpuRequestFactor: 0.75,
       cpuLimitFactor: 2,
     },
   };

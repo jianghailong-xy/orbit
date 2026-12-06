@@ -316,8 +316,9 @@ deployment.
 
 A sandbox's size is its CPU, a positive number of cores in steps of 0.5 (1 by default), and its memory follows at
 `sizes.memoryGiBPerCore`, 4 GiB per core unless the profile says otherwise: 1 core has 4 GiB, 4 cores have 16 GiB.
-Its Pod requests exactly that, with a memory limit equal to the request and a CPU limit of `cpuLimitFactor` (2) times
-it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-12-04;
+Its Pod requests `cpuRequestFactor` (0.75) times its CPU and its full memory, with a memory limit equal to the memory
+request and a CPU limit of `cpuLimitFactor` (2) times its CPU. Neither the profile nor the code holds a CPU or memory
+ceiling (owner, 2026-12-04;
 [design S23, S24](sandbox-design.md#owner-decisions-2026-12-04-a-sandboxs-size)).
 
 - **The limit is an administrator's setting,** not the operator's file: **Admin → Sandboxes, "Largest sandbox (CPU
@@ -342,8 +343,8 @@ it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-
 
 ### Upgrading to memory-follows-CPU
 
-- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiBPerCore`, `ephemeralMiB` and
-  `cpuLimitFactor`. A profile that names `sizes.memoryMiB`, `sizes.diskGiB` or `sizes.cpuMillis.ceiling` is **refused** by the
+- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiBPerCore`, `ephemeralMiB`,
+  `cpuRequestFactor` and `cpuLimitFactor`. A profile that names `sizes.memoryMiB`, `sizes.diskGiB` or `sizes.cpuMillis.ceiling` is **refused** by the
   parser, with what replaced each, as one that names `sandbox.budget` is. Remove them before deploying the release,
   and check the file with the parser command under [Before switching on](#before-switching-on). `.3`'s profile names
   no `sizes`, so it needs no change.

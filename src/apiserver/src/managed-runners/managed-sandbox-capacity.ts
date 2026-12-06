@@ -5,7 +5,7 @@ import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@or
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
 import { recordSandboxEvent } from './sandbox-history';
 import { queuedAheadNoLarger, sandboxQueueJoined, sandboxQueuePassDue } from './sandbox-queue';
-import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
+import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
  * Orbit Cloud sandbox admission (docs/sandbox-design.md §5): what each sandbox holds, and the per-account caps.
@@ -54,7 +54,7 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  */
 export const SANDBOX_KEPT_CAP = 1000;
 
-export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes };
+export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL_MIB, sandboxSizes };
 export type { SandboxSize, SandboxSizes };
 
 const logger = new Logger('Sandboxes');

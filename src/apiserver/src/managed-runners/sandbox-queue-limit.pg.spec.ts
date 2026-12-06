@@ -72,7 +72,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const w = await queueWorld(db);
     const [x, a, k, c] = [await w.account(), await w.account(), await w.account(), await w.account()];
     const asleep = await kept(w, k);
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '750m' });
     const holder = await w.made(x);
     const refused = await w.made(a);
     assert.deepEqual([refused.state, refused.queuedFrom, refused.queueCause], ['QUEUED', 'UNPACKING', 'QUOTA']);
@@ -194,7 +194,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const accounts = { stopCreate: await w.account(), stopWake: await w.account(), deleteCreate: await w.account(), deleteWake: await w.account(),
       session: await w.account(), disabled: await w.account(), settings: await w.account(), deployment: await w.account() };
     const asleep = { stopWake: await kept(w, accounts.stopWake), deleteWake: await kept(w, accounts.deleteWake) };
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '750m' });
     await w.made(x);
 
     // Eight queued sandboxes: the first refused its Pod and holding its volume, the others queued at the call behind it.
@@ -356,7 +356,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const create = (by: SandboxLifecycle, accountId: string) =>
       by.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'postgres:17' });
     const stoppedOne = await kept(w, a);
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '750m' });
     await w.made(x);
     const queued = await w.made(a);
     assert.equal(queued.state, 'QUEUED');

@@ -260,6 +260,8 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['a disk ratio of zero', (s) => (s.sizes.diskGiBPerCore = 0), /sandbox\.sizes\.diskGiBPerCore must be a positive whole number/],
     ['a fractional disk ratio', (s) => (s.sizes.diskGiBPerCore = 2.5), /sandbox\.sizes\.diskGiBPerCore must be a positive whole number/],
     ['a zero ephemeral figure', (s) => (s.sizes.ephemeralMiB = 0), /sandbox\.sizes\.ephemeralMiB must be a positive whole number/],
+    ['a CPU request factor of zero', (s) => (s.sizes.cpuRequestFactor = 0), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
+    ['a CPU request factor above 1', (s) => (s.sizes.cpuRequestFactor = 1.25), /sandbox\.sizes\.cpuRequestFactor must be a number greater than 0 and at most 1/],
     ['a CPU limit factor of zero', (s) => (s.sizes.cpuLimitFactor = 0), /sandbox\.sizes\.cpuLimitFactor must be a number of at least 1/],
     ['a size that is no object', (s) => (s.sizes.cpuMillis = 1000), /sandbox\.sizes\.cpuMillis must be an object \(default\)/],
     ['a seeding that is no object', (s) => (s.deadlines.seeding = 120), /sandbox\.deadlines\.seeding must be an object/],

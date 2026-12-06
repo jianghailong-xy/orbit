@@ -149,7 +149,7 @@ test('the sandbox queue: retries, the pass lease and a handover', { skip: !URL, 
     const w = await queueWorld(db);
     const second = await queueWorld(db, { sameDeploymentAs: w });
     const [x, a, b, c] = [await w.account(), await w.account(), await w.account(), await w.account()];
-    w.quota({ 'requests.cpu': '3' });
+    w.quota({ 'requests.cpu': '2250m' });
     const holder = await w.made(x, { cpuMillis: 3000 });
     const ids: string[] = [];
     for (const accountId of [a, b, c]) {

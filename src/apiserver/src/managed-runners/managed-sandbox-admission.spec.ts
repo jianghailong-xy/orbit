@@ -44,7 +44,10 @@ const FIXTURE = json('src/apiserver/src/managed-runners/managed-sandbox-admissio
 };
 const captured = (key: string): PodAdmissionRequest => structuredClone(FIXTURE.reviews[key].request);
 
-const profile = testManagedRunnerProfile({ sandbox: true });
+const defaultProfile = testManagedRunnerProfile({ sandbox: true });
+const profile = structuredClone(defaultProfile);
+// The captured k3s AdmissionReview fixture was recorded with requests.cpu = 1 (cpuRequestFactor: 1).
+profile.sandbox!.sizes = { ...profile.sandbox!.sizes, cpuRequestFactor: 1 };
 const sandbox = profile.sandbox!;
 const NS = sandbox.context.namespace;
 const MANAGER = sandbox.context.username;
@@ -112,6 +115,11 @@ test('each shape is admitted from the manager while its row expects it, dry runs
     assert.deepEqual(decideSandboxPodAdmission(captured('run'), row(state), policy), { allowed: true, reason: 'AUTHORIZED' }, state);
   }
   assert.deepEqual(decide(captured('canary'), 'canary'), { allowed: true, reason: 'AUTHORIZED' });
+  // With the default cpuRequestFactor (0.75), a 1-core sandbox expects requests.cpu = 750m, not 1.
+  const defaultPolicy: SandboxAdmissionPolicy = { sandbox: defaultProfile.sandbox!, deploymentId: defaultProfile.environmentId, enabled: true };
+  const overcommitted = changed('run', (pod) => { pod.spec.containers[0].resources.requests.cpu = '750m'; });
+  assert.deepEqual(decideSandboxPodAdmission(overcommitted, row('STARTING'), defaultPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  assert.match(refusal(decideSandboxPodAdmission(captured('run'), row('STARTING'), defaultPolicy)), /requests\.cpu differs/);
   // The unpack Pod's pinned command: the image's own entrypoint never runs, only Orbit's copier.
   assert.deepEqual((captured('unpack').object!.spec.containers as any)[0].command, [...SANDBOX_UNPACK_COMMAND]);
   assert.deepEqual(SANDBOX_UNPACK_COMMAND, ['/orbit-bin/init', 'unpack', '--to', '/target/rootfs']);
