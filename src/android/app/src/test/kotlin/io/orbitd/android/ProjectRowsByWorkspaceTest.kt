@@ -120,7 +120,7 @@ class ProjectRowsByWorkspaceTest {
         show(prod)
         menu("Production read-only check", "Sessions")
         // Sessions in a group of its own, then the member's own actions, its own Move… among them.
-        assertEquals(listOf("Sessions", "Rename", "Pin", "Tags…", "Complete", "Share…", "Move…", "Move to Trash", "Close"), dialogButtons())
+        assertEquals(listOf("Sessions", "Rename…", "Pin", "Tags…", "Complete", "Share…", "Move…", "Move to Trash"), dialogButtons())
         compose.onNode(inDialog("Sessions")).performClick()
         compose.waitForIdle()
         assertEquals(listOf(OrbitRoute(Destination.PROJECT_SESSIONS, project, prod, origin = Origin.LIST)), opened.toList())
@@ -129,8 +129,8 @@ class ProjectRowsByWorkspaceTest {
 
     @Test fun anOrdinaryRowsLongPressHasNoSessions() {
         show(prod)
-        menu("Certificate rotation script", "Rename")
-        assertEquals(listOf("Rename", "Pin", "Tags…", "Complete", "Share…", "Move…", "Move to Trash", "Close"), dialogButtons())
+        menu("Certificate rotation script", "Rename…")
+        assertEquals(listOf("Rename…", "Pin", "Tags…", "Complete", "Share…", "Move…", "Move to Trash"), dialogButtons())
     }
 
     /** Completed follows the same rule, decided by a coordinator still in the Open list. */
@@ -152,7 +152,7 @@ class ProjectRowsByWorkspaceTest {
         compose.activityRule.scenario.onActivity { activity -> activity.setContent { OrbitTheme {
             DirectoryActionDialog(DirectoryDialog.SessionMenu(open[2], SessionView.OPEN), api, DirectoryData(ready = true, fresh = true), {}, onChanged = {})
         } } }
-        compose.waitUntil(10_000) { exists(inDialog("Rename")) }
-        assertEquals(listOf("Rename", "Pin", "Tags…", "Complete", "Share…", "Move to Trash", "Close"), dialogButtons())
+        compose.waitUntil(10_000) { exists(inDialog("Rename…")) }
+        assertEquals(listOf("Rename…", "Pin", "Tags…", "Complete", "Share…", "Move to Trash"), dialogButtons())
     }
 }

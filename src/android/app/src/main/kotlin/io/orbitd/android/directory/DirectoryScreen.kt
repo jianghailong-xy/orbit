@@ -236,7 +236,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                 // A project is one row on the folder's page, so it counts once.
                                 FolderRow(f, children, children.distinctBy { content.held[it.id]?.let { p -> "project:$p" } ?: it.id }.size, runnerOffline, watching,
                                     onOpen = { open(OrbitRoute(Destination.FOLDER, f.id, workspace, origin = Origin.LIST, sessionView = view.query)) },
-                                    onOptions = { action = DirectoryDialog.EditFolder(f) })
+                                    onOptions = { action = DirectoryDialog.FolderMenu(f) })
                                 RowDivider()
                             }
                             content.groups.forEachIndexed { index, group ->

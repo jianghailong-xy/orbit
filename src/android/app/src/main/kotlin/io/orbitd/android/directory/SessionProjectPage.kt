@@ -310,21 +310,49 @@ internal fun ProjectProgressBar(counts: ProjectTaskCounts, running: Int, modifie
 internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: SessionView, close: () -> Unit, complete: () -> Unit,
     openSession: (String) -> Unit, openSessions: () -> Unit, openProject: () -> Unit, pin: (DirectorySession) -> Unit,
     move: (DirectorySession) -> Unit, pause: () -> Unit, resume: () -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text(row.title) }, modifier = Modifier.testTag("project-row-menu"),
-        confirmButton = { TextButton(onClick = close) { Text("Close") } },
-        text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (row.offersComplete(view)) {
-                    ActionButton(SessionProjectCopy.complete, fresh) { close(); complete() }
-                    HorizontalDivider()
+    RowContextMenu(
+        onDismiss = close,
+        menuModifier = Modifier.testTag("project-row-menu"),
+        preview = {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(row.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
                 }
-                val session = (row.target as? SessionProjectRow.Target.Session)?.id
-                ActionButton(SessionProjectCopy.openSession, session != null) { close(); session?.let(openSession) }
-                ActionButton(SessionProjectCopy.sessions, true) { close(); openSessions() }
-                ActionButton(SessionProjectCopy.openProject, true) { close(); openProject() }
-                HorizontalDivider()
-                val coordinator = row.coordinator
-                for (action in ProjectRowActions.menuGroup(row, view)) ActionButton(action.label, fresh) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    ProjectProgressChip(row.taskCounts, row.runningCount, row.status, paused = row.pause.paused)
+                    if (row.pauseLine != null) Icon(painterResource(R.drawable.ic_pause), null, Modifier.size(11.dp), tint = lineColor(row.line.tone))
+                    Text(row.line.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = lineColor(row.line.tone))
+                }
+            }
+        },
+    ) {
+        if (row.offersComplete(view)) {
+            RowContextMenuItem(SessionProjectCopy.complete, R.drawable.ic_check_circle, enabled = fresh) { close(); complete() }
+            RowContextMenuDivider()
+        }
+        val session = (row.target as? SessionProjectRow.Target.Session)?.id
+        RowContextMenuItem(SessionProjectCopy.openSession, R.drawable.ic_chat, enabled = session != null) { close(); session?.let(openSession) }
+        RowContextMenuItem(SessionProjectCopy.sessions, R.drawable.ic_sessions, enabled = true) { close(); openSessions() }
+        RowContextMenuItem(SessionProjectCopy.openProject, R.drawable.ic_grid, enabled = true) { close(); openProject() }
+        val group = ProjectRowActions.menuGroup(row, view)
+        if (group.isNotEmpty()) {
+            RowContextMenuDivider()
+            val coordinator = row.coordinator
+            for (action in group) {
+                val icon = when (action) {
+                    ProjectRowAction.PAUSE -> R.drawable.ic_pause
+                    ProjectRowAction.RESUME -> R.drawable.ic_play
+                    ProjectRowAction.PIN -> R.drawable.ic_pin
+                    ProjectRowAction.UNPIN -> R.drawable.ic_pin_filled
+                    ProjectRowAction.MOVE -> R.drawable.ic_folder
+                    ProjectRowAction.COMPLETE -> R.drawable.ic_check_circle
+                }
+                RowContextMenuItem(action.label, icon, enabled = fresh) {
                     close()
                     when (action) {
                         ProjectRowAction.PAUSE -> pause()
@@ -335,7 +363,8 @@ internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: Sessio
                     }
                 }
             }
-        })
+        }
+    }
 }
 
 /** The width one swipe action takes: the board's circle with its name under it. */

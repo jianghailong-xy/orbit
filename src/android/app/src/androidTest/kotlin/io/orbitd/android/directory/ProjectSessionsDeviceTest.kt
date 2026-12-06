@@ -80,9 +80,9 @@ class ProjectSessionsDeviceTest {
                 capture("01-list-project-row")
                 compose.onNode(hasRowMenu("Options for Launch")).openRowMenu()
                 await { exists(hasText("Open Session") and hasAnyAncestor(isDialog())) }
-                assertEquals(listOf("Open Session", "Sessions", "Open Project", "Pause", "Pin", "Move…", "Close"), dialogButtons())
+                assertEquals(listOf("Open Session", "Sessions", "Open Project", "Pause", "Pin", "Move…"), dialogButtons())
                 capture("02-project-row-menu")
-                compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick(); settle()
+                instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); settle()
 
                 // Owner 2026-11-11 (docs/mocks/project-sessions-column board 5): the row opens the coordinator's conversation, whose bar
                 // carries the project's sessions button; the button opens the project's sessions in a bottom sheet.

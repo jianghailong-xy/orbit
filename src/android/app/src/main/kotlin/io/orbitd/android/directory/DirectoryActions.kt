@@ -1,17 +1,34 @@
 package io.orbitd.android.directory
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.R
 import io.orbitd.android.core.protocol.SessionAction
+import io.orbitd.android.management.LocalSessionRecaps
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.toast.OrbitToasts
@@ -25,6 +42,7 @@ sealed interface DirectoryDialog {
     /** [project]: the project of a member whose project has no row in the list it was pressed in (owner 2026-11-07, option A): its
      * menu opens with Sessions, and it moves on its own. */
     data class SessionMenu(val session: DirectorySession, val view: SessionView, val project: SessionProjectMark? = null) : DirectoryDialog
+    data class FolderMenu(val folder: Folder) : DirectoryDialog
     data class Rename(val session: DirectorySession) : DirectoryDialog
     data class Purge(val session: DirectorySession) : DirectoryDialog
     data class Tags(val session: DirectorySession) : DirectoryDialog
@@ -89,7 +107,82 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
         }
         else -> null
     }
-    if (question != null) {
+    if (dialog is DirectoryDialog.SessionMenu) {
+        val s = dialog.session
+        RowContextMenu(
+            onDismiss = { if (!busy) setDialog(null) },
+            menuModifier = Modifier.testTag("session-row-menu"),
+            preview = { SessionMenuPreview(s, dialog.view, data.machineName(s.workspace), dialog.project) },
+        ) {
+            if (!data.fresh) Text("Refresh the directory before making changes.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            // The project's sessions, in a group of their own above this session's actions (iOS's long press).
+            dialog.project?.let { project ->
+                RowContextMenuItem(SessionProjectCopy.sessions, R.drawable.ic_sessions, enabled = !busy) {
+                    setDialog(null); openSessions(project.projectId)
+                }
+                RowContextMenuDivider()
+            }
+            if (dialog.view != SessionView.TRASH) {
+                RowContextMenuItem("Rename…", R.drawable.ic_edit, enabled = canWrite) { setDialog(DirectoryDialog.Rename(s)) }
+                RowContextMenuItem(if (s.pinnedAt == null) "Pin" else "Unpin",
+                    if (s.pinnedAt == null) R.drawable.ic_pin else R.drawable.ic_pin_filled, enabled = canWrite) {
+                    setDialog(null); actions.pin(s.id, s.pinnedAt == null)
+                }
+                RowContextMenuItem("Tags…", R.drawable.ic_tag, enabled = canWrite) { setDialog(DirectoryDialog.Tags(s)) }
+            }
+            val positive = if (dialog.view == SessionView.OPEN) SessionAction.COMPLETE else SessionAction.RESTORE
+            val allowed = data.fresh && s.capabilities?.allows(positive) == true
+            RowContextMenuItem(
+                label = if (positive == SessionAction.COMPLETE) "Complete" else "Move to Open",
+                icon = if (positive == SessionAction.COMPLETE) R.drawable.ic_check_circle else R.drawable.ic_restore,
+                enabled = !busy && allowed,
+                note = if (!allowed) "This action isn't available in the current session state." else null,
+            ) {
+                setDialog(null)
+                if (positive == SessionAction.COMPLETE) actions.complete(s.id, s.title) else actions.restore(s.id, s.title)
+            }
+            if (dialog.view != SessionView.TRASH) {
+                RowContextMenuItem("Share…", R.drawable.ic_share, enabled = canWrite) { setDialog(DirectoryDialog.Share(s)) }
+                // A project's members are listed where its coordinator is, so of its sessions only the coordinator offers Move… (A05-6),
+                // unless the list has no row for the project, where the member is a row of its own (option A).
+                if (s.projectMembership?.isCoordinator != false || dialog.project != null) {
+                    RowContextMenuItem("Move…", R.drawable.ic_folder, enabled = canWrite) { setDialog(DirectoryDialog.Move(s)) }
+                }
+            }
+            RowContextMenuDivider()
+            RowContextMenuItem(
+                label = if (dialog.view == SessionView.TRASH) "Delete Permanently…" else "Move to Trash",
+                icon = R.drawable.ic_trash,
+                enabled = canWrite,
+                danger = true,
+            ) {
+                if (dialog.view == SessionView.TRASH) setDialog(DirectoryDialog.Purge(s))
+                else { setDialog(null); actions.trash(s.id, s.title) }
+            }
+        }
+    } else if (dialog is DirectoryDialog.FolderMenu) {
+        RowContextMenu(
+            onDismiss = { if (!busy) setDialog(null) },
+            menuModifier = Modifier.testTag("folder-row-menu"),
+            preview = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(dialog.folder.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                }
+            },
+        ) {
+            RowContextMenuItem(SessionListCopy.FOLDER_RENAME, R.drawable.ic_edit, enabled = canWrite) {
+                setDialog(DirectoryDialog.EditFolder(dialog.folder))
+            }
+            RowContextMenuDivider()
+            RowContextMenuItem(SessionListCopy.FOLDER_DELETE, R.drawable.ic_trash, enabled = canWrite, danger = true) {
+                setDialog(DirectoryDialog.DeleteFolder(dialog.folder))
+            }
+        }
+    } else if (question != null) {
         AlertDialog(onDismissRequest = { if (!busy) setDialog(null) }, title = { Text(question.title) },
             text = {
                 Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -105,13 +198,13 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
             dismissButton = { TextButton(onClick = { setDialog(null) }, enabled = !busy) { Text("Cancel") } })
     } else {
         val title = when (dialog) {
-            is DirectoryDialog.SessionMenu -> dialog.session.name
             is DirectoryDialog.Rename -> "Rename session"
             is DirectoryDialog.Tags -> "Tags"
             is DirectoryDialog.Move -> "Move session"
             is DirectoryDialog.Share -> "Share session"
             is DirectoryDialog.NewFolder -> "New folder"
             is DirectoryDialog.EditFolder -> "Folder options"
+            is DirectoryDialog.SessionMenu, is DirectoryDialog.FolderMenu,
             is DirectoryDialog.Purge, is DirectoryDialog.DeleteFolder, is DirectoryDialog.ConfirmMove -> ""
         }
         AlertDialog(onDismissRequest = { if (!busy) setDialog(null) }, title = { Text(title) },
@@ -122,36 +215,6 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
                     if (!data.fresh) Text("Refresh the directory before making changes.")
                     if (busy) LoadingMessage("Saving…")
                     when (dialog) {
-                        is DirectoryDialog.SessionMenu -> {
-                            val s = dialog.session
-                            // The project's sessions, in a group of their own above this session's actions (iOS's long press).
-                            dialog.project?.let { project ->
-                                ActionButton(SessionProjectCopy.sessions, !busy) { setDialog(null); openSessions(project.projectId) }
-                                HorizontalDivider()
-                            }
-                            if (dialog.view != SessionView.TRASH) {
-                                ActionButton("Rename", canWrite) { setDialog(DirectoryDialog.Rename(s)) }
-                                ActionButton(if (s.pinnedAt == null) "Pin" else "Unpin", canWrite) { perform { api.pin(s.id, s.pinnedAt == null) } }
-                                ActionButton("Tags…", canWrite) { setDialog(DirectoryDialog.Tags(s)) }
-                            }
-                            val positive = if (dialog.view == SessionView.OPEN) SessionAction.COMPLETE else SessionAction.RESTORE
-                            val allowed = data.fresh && s.capabilities?.allows(positive) == true
-                            ActionButton(if (positive == SessionAction.COMPLETE) "Complete" else "Move to Open", !busy && allowed) {
-                                setDialog(null)
-                                if (positive == SessionAction.COMPLETE) actions.complete(s.id, s.title) else actions.restore(s.id, s.title)
-                            }
-                            if (!allowed) Text("This action isn't available in the current session state.", style = MaterialTheme.typography.bodySmall)
-                            if (dialog.view != SessionView.TRASH) {
-                                ActionButton("Share…", canWrite) { setDialog(DirectoryDialog.Share(s)) }
-                                // A project's members are listed where its coordinator is, so of its sessions only the coordinator offers Move… (A05-6),
-                                // unless the list has no row for the project, where the member is a row of its own (option A).
-                                if (s.projectMembership?.isCoordinator != false || dialog.project != null) ActionButton("Move…", canWrite) { setDialog(DirectoryDialog.Move(s)) }
-                            }
-                            ActionButton(if (dialog.view == SessionView.TRASH) "Delete Permanently…" else "Move to Trash", canWrite) {
-                                if (dialog.view == SessionView.TRASH) setDialog(DirectoryDialog.Purge(s))
-                                else { setDialog(null); actions.trash(s.id, s.title) }
-                            }
-                        }
                         is DirectoryDialog.Rename -> {
                             OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth(), label = { Text("Session name") })
                             ActionButton("Save", canWrite && draft.isNotBlank()) { setDialog(null); actions.rename(dialog.session.id, dialog.session.title, draft) }
@@ -184,6 +247,7 @@ fun DirectoryActionDialog(dialog: DirectoryDialog, api: DirectoryApi, data: Dire
                         is DirectoryDialog.Share -> io.orbitd.android.management.SessionSharePanel(dialog.session.id,
                             io.orbitd.android.management.SessionGuestContext(data.machineName(dialog.session.workspace) ?: "Shared",
                                 dialog.session.permissionMode ?: io.orbitd.android.composer.CursorRuntime.unsetMode(null)))
+                        is DirectoryDialog.SessionMenu, is DirectoryDialog.FolderMenu,
                         is DirectoryDialog.Purge, is DirectoryDialog.DeleteFolder, is DirectoryDialog.ConfirmMove -> Unit
                     }
                 }
@@ -221,6 +285,138 @@ private fun MoveChoices(session: DirectorySession, api: DirectoryApi, enabled: B
             target.folders.forEach { folder -> ActionButton("${target.name} / ${folder.name}", available) {
                 setDialog(DirectoryDialog.ConfirmMove(session, result, target, folder))
             } }
+        }
+    }
+}
+
+/** Corner radii for iOS-style `.contextMenu` on the session list: an 18 dp lifted row preview over a 26 dp floating menu card
+ * (matching [io.orbitd.android.composer.ComposerAddMenu]). */
+internal val RowContextPreviewShape = RoundedCornerShape(18.dp)
+internal val RowContextMenuShape = RoundedCornerShape(26.dp)
+
+/**
+ * Long-press context menu for a session list row (session, project, or folder), modeled on iOS's `.contextMenu`:
+ * a lifted row preview card over a 26 dp floating menu card (crisp white in light mode, elevated charcoal `#252527` in dark,
+ * hairline border, soft shadow, leading 19 dp icons, regular 17 sp labels, inset group dividers, red destructive action,
+ * and dismissal via scrim tap or Back rather than a Material Close button).
+ */
+@Composable
+internal fun RowContextMenu(
+    onDismiss: () -> Unit,
+    menuModifier: Modifier = Modifier,
+    preview: @Composable () -> Unit,
+    menu: @Composable ColumnScope.() -> Unit,
+) {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val container = if (light) Color.White else Color(0xFF252527)
+    val border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.08f else 0.14f))
+    val shadow = if (light) 14.dp else 10.dp
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 396.dp)
+                .fillMaxWidth()
+                .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
+                .padding(horizontal = 16.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures {} },
+                shape = RowContextPreviewShape,
+                color = container,
+                tonalElevation = 0.dp,
+                shadowElevation = shadow,
+                border = border,
+            ) {
+                Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { preview() }
+            }
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                modifier = menuModifier.widthIn(min = 250.dp, max = 280.dp).pointerInput(Unit) { detectTapGestures {} },
+                shape = RowContextMenuShape,
+                color = container,
+                tonalElevation = 0.dp,
+                shadowElevation = shadow,
+                border = border,
+            ) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                    menu()
+                }
+            }
+        }
+    }
+}
+
+/** One action row of [RowContextMenu]: 19 dp leading icon, 14 dp gap, 17 sp regular label; red when [danger]. */
+@Composable
+internal fun RowContextMenuItem(
+    label: String,
+    @DrawableRes icon: Int,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    note: String? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val alpha = if (enabled) 1f else 0.38f
+    val labelColor = (if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface).copy(alpha = alpha)
+    val iconColor = (when {
+        danger -> MaterialTheme.colorScheme.error
+        light -> Color(0xFF8A8A8E)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }).copy(alpha = alpha)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(19.dp), tint = iconColor)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
+        }
+    }
+}
+
+/** Inset hairline separating action groups in [RowContextMenu]. */
+@Composable
+internal fun RowContextMenuDivider() {
+    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        thickness = 0.75.dp,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.10f else 0.14f),
+    )
+}
+
+/** Lifted session row preview shown above the floating menu card, matching iOS `.contextMenu`. */
+@Composable
+private fun SessionMenuPreview(session: DirectorySession, view: SessionView, machine: String?, project: SessionProjectMark?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val recaps = LocalSessionRecaps.current
+    val line = remember(session, view, recaps, machine) {
+        SessionLine.make(session, live = view != SessionView.TRASH, recaps = recaps, machine = machine)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(session.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            SessionListTime.format(session)?.let {
+                Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false)
+            }
+        }
+        if (project != null || line.text.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                project?.let { SessionProjectMarkChip(it) }
+                if (line.text.isNotEmpty()) Text(line.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, color = lineColor(line.tone))
+            }
         }
     }
 }
