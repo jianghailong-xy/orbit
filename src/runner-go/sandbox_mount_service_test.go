@@ -428,3 +428,172 @@ func TestMountRefusalDoesNotMarkWorktree(t *testing.T) {
 	// Wait for the mount's exact-id cleanup before closing the fake relay.
 	linkWaitFor(t, 2*time.Second, "refused mount cleanup", func() bool { m.mu.Lock(); defer m.mu.Unlock(); return m.live == nil })
 }
+
+// An explicit unmount ends a standing mount for good (§6.4.5), but it must not
+// spend the sandbox: a later sandbox_mount, or a wake with a mount, mounts again.
+func TestMountAgainAfterExplicitUnmount(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		killFirst bool
+		viaWake   bool
+	}{
+		{"after a daemon kill and remake", true, false},
+		{"without a daemon kill", false, false},
+		{"through stop and wake", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMountTestRelay(t)
+			configureCLITestRunner(t, f.srv.URL)
+			wt := sessionWorktree(t, "sAgain")
+			s, _ := f.service(t, wt, t.TempDir())
+			socketDir := shortSocketDir(t)
+			sock := filepath.Join(socketDir, "jobs.sock")
+			stop, err := startBgJobService(t.Context(), s, sock, filepath.Join(socketDir, "token"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stop)
+			t.Setenv(envBgSocket, sock)
+			t.Setenv(envBgToken, s.token)
+			m, _ := s.mountSlot(testSandbox)
+			opts := mountOptions{Mode: mountRW, Local: []string{"remount-local"}}
+			if err := m.configure(opts); err != nil {
+				t.Fatal(err)
+			}
+			p := f.next(t)
+			if tc.killFirst {
+				f.mu.Lock()
+				f.deadID = p.id
+				f.mu.Unlock()
+				_ = p.conn.Close(websocket.StatusInternalError, "ctl stream lost")
+				p = f.next(t)
+			}
+			got, err := runSandboxTool(s.t, wt.Session, "sandbox_unmount", map[string]any{"id": testSandbox})
+			var unmounted struct{ Unmounted string }
+			if err == nil {
+				err = remarshal(got, &unmounted)
+			}
+			if err != nil || unmounted.Unmounted != p.id {
+				t.Fatal("explicit unmount", got, err)
+			}
+			if tc.viaWake {
+				if err := m.configure(opts); err != nil {
+					t.Fatal("wake with a mount", err)
+				}
+			} else {
+				r, err := runSandboxTool(s.t, wt.Session, "sandbox_mount", map[string]any{"id": testSandbox, "local": []string{"remount-local"}})
+				var result mountResult
+				if err == nil {
+					err = remarshal(r, &result)
+				}
+				if err != nil {
+					t.Fatal("sandbox_mount after an explicit unmount", err)
+				}
+				if result.ID == "" || result.ID == p.id {
+					t.Fatalf("mount again reused %q", result.ID)
+				}
+			}
+			again := f.next(t)
+			if again.id == p.id || again.open.K == p.open.K || len(again.open.Locals) != 1 ||
+				!slices.Equal(again.open.Locals[0], mountfs.Path{"remount-local"}) {
+				t.Fatal("mount again did not open a fresh mount with the local directory")
+			}
+			r := again.reply(t, &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpStatfs, ID: 3, Floor: 1, Body: &mountfs.RequestBody{}})
+			if r.Errno != 0 {
+				t.Fatalf("the new mount does not serve: errno %d", r.Errno)
+			}
+		})
+	}
+}
+
+func TestMountReattachDuringSetup(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	// The relay of ctl mount is lost after its binds and before `mounted` reaches the runner. The
+	// reattach succeeds, and ctl mount-attach sends no `mounted`: setup must still end, or it holds
+	// the slot's lock with the mount call or the standing mount's recovery waiting on it.
+	for _, viaTool := range []bool{true, false} {
+		name := "sandbox_mount"
+		if !viaTool {
+			name = "standing mount from create or wake"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newMountTestRelay(t)
+			configureCLITestRunner(t, f.srv.URL)
+			wt := sessionWorktree(t, "sSetupLost")
+			s, _ := f.service(t, wt, t.TempDir())
+			socketDir := shortSocketDir(t)
+			sock := filepath.Join(socketDir, "jobs.sock")
+			stop, err := startBgJobService(t.Context(), s, sock, filepath.Join(socketDir, "token"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stop)
+			t.Setenv(envBgSocket, sock)
+			t.Setenv(envBgToken, s.token)
+			f.mu.Lock()
+			f.dropBeforeMounted = 1
+			f.mu.Unlock()
+			tool := func(name string, out any) <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					got, err := runSandboxTool(s.t, wt.Session, name, map[string]any{"id": testSandbox})
+					if err == nil {
+						err = remarshal(got, out)
+					}
+					done <- err
+				}()
+				return done
+			}
+			within := func(what string, done <-chan error) {
+				t.Helper()
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatal(what, err)
+					}
+				case <-time.After(10 * time.Second):
+					t.Fatalf("%s still waits after the mount reattached during setup", what)
+				}
+			}
+			var mounted mountResult
+			var mountDone <-chan error
+			if viaTool {
+				mountDone = tool("sandbox_mount", &mounted)
+			} else {
+				m, _ := s.mountSlot(testSandbox)
+				if err := m.configure(mountOptions{Mode: mountRW}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := f.next(t) // the reattach; the dropped relay never reached `mounted`
+			if viaTool {
+				within("sandbox_mount", mountDone)
+				if mounted.ID != p.id {
+					t.Fatalf("mounted %q, reattached %q", mounted.ID, p.id)
+				}
+			}
+			r := p.reply(t, &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpStatfs, ID: 3, Floor: 1, Body: &mountfs.RequestBody{}})
+			if r.Errno != 0 {
+				t.Fatalf("the reattached mount does not serve: errno %d", r.Errno)
+			}
+			var unmounted struct{ Unmounted string }
+			within("sandbox_unmount", tool("sandbox_unmount", &unmounted))
+			if unmounted.Unmounted != p.id {
+				t.Fatalf("unmounted %q, not %q", unmounted.Unmounted, p.id)
+			}
+		})
+	}
+}
+
+func remarshal(v, out any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}

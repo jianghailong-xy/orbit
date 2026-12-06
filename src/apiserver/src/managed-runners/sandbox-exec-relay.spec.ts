@@ -16,6 +16,9 @@
  *   4. A `ctl` without the subcommand (status 2, not a word): the older image's refusal, 409 SANDBOX_MOUNT_UNSUPPORTED
  *      in a control message, and 1000; for mount, mount-attach and unmount alike. A `ctl mount` or `ctl unmount` that
  *      refused in its own words is told in them.
+ *   5. A sandbox that does not take its stdin: the client is paused past 4 MiB, and the log says how many bytes the
+ *      sandbox took and how long each side waited on the other, so a slow mount stream is placed on one side of the
+ *      apiserver or the other (task 359uHmaoUfHEkcWT74oXB).
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,7 +74,7 @@ interface Rig {
   until(pred: () => boolean, what: string): Promise<void>;
 }
 
-async function rig(t: { after(fn: () => unknown): void }, request: ExecRequest, kube?: { fails: string }): Promise<Rig> {
+async function rig(t: { after(fn: () => unknown): void }, request: ExecRequest, kube?: { fails: string }, stdin?: { held: Promise<void> }): Promise<Rig> {
   let play!: (exec: PlayedExec) => void;
   const exec = new Promise<PlayedExec>((resolve) => (play = resolve));
   const logs: string[] = [];
@@ -97,7 +100,10 @@ async function rig(t: { after(fn: () => unknown): void }, request: ExecRequest, 
             };
             play(played);
             return {
-              write: async (data) => void played.stdin.push(Buffer.from(data)),
+              write: async (data) => {
+                await stdin?.held;
+                played.stdin.push(Buffer.from(data));
+              },
               closeStdin: () => void (played.stdinClosed = true),
               resize: () => undefined,
               pause: () => undefined,
@@ -303,4 +309,50 @@ test("4. an older image's ctl (status 2 and not a word) is refused in the plan's
     assert.equal((await r.closed).code, 1000);
     assert.deepEqual(r.controls(), [{ type: 'error', message: 'no mount in this sandbox' }]);
   });
+});
+
+test('5. a sandbox slow to take its stdin: the client waits, and the log says where and for how long', async (t) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const r = await rig(t, { op: 'mount', mountId: MOUNT, readOnly: false }, undefined, { held });
+  const exec = await r.exec;
+  exec.out(control({ mounted: { id: MOUNT, mode: 'read-write' } }));
+
+  // Six full fragments, past the 4 MiB the relay holds for the sandbox: the last ones wait in the client.
+  const fragment = Buffer.alloc(MAX_FRAME, 0x33);
+  const sends = Array.from({ length: 6 }, () => r.send(Buffer.concat([Buffer.from([KIND_MOUNT]), fragment])));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(size(exec.stdin), 0, 'nothing reached the sandbox while it held its stdin');
+  release();
+  await Promise.all(sends);
+  await r.until(() => size(exec.stdin) === 6 * (5 + MAX_FRAME), 'every fragment at the sandbox once it takes its stdin');
+
+  exec.out(control({ end: { reason: 'unmounted' } }));
+  exec.exit(0);
+  assert.equal((await r.closed).code, 1000);
+  const line = r.logs.find((l) => l.includes('mount messages'));
+  assert.ok(line, r.logs.join('\n'));
+  assert.match(line, new RegExp(`6 mount messages \\(${6 * MAX_FRAME} bytes\\) to the sandbox, 0 \\(0 bytes\\) from it; the sandbox took ${6 * MAX_FRAME} bytes; `));
+  const waited = Number(/the client waited (\d+) ms on the sandbox, the sandbox (\d+) ms on the client/.exec(line)?.[1]);
+  assert.ok(waited >= 200 && waited < 10_000, `the client's wait is counted (${line})`);
+  assert.match(line, /the sandbox 0 ms on the client$/);
+});
+
+test("5b. a sandbox that never takes its stdin: what it took and the wait still on are in the log", async (t) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const r = await rig(t, { op: 'mount', mountId: MOUNT, readOnly: false }, undefined, { held });
+  const exec = await r.exec;
+  const fragment = Buffer.alloc(MAX_FRAME, 0x44);
+  for (let i = 0; i < 5; i++) void r.send(Buffer.concat([Buffer.from([KIND_MOUNT]), fragment]));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  exec.lose('the stream ended with no status');
+  await r.until(() => r.logs.some((l) => l.includes('mount messages')), 'the relay logged its end');
+  const line = r.logs.find((l) => l.includes('mount messages'))!;
+  assert.match(line, /to the sandbox, 0 \(0 bytes\) from it; the sandbox took 0 bytes; /);
+  const waited = Number(/the client waited (\d+) ms on the sandbox/.exec(line)?.[1]);
+  assert.ok(waited >= 100, `a pause still on at the end is counted (${line})`);
+  // The paused socket reads the client's close only once the held stdin lets go.
+  release();
+  assert.equal((await r.closed).code, 1011);
 });

@@ -232,6 +232,14 @@ export class ExecRelay {
   private ctlSpoke = false;
   /** Kind-4 messages and their bytes, each way: counted for the log, never read. */
   private readonly mountTraffic = { toSandbox: 0, toSandboxBytes: 0, toClient: 0, toClientBytes: 0 };
+  /** Kind-4 bytes the `pods/exec` took (its write settled): beside toSandboxBytes, how far the sandbox's side got. */
+  private mountTaken = 0;
+  /**
+   * How long each side waited on the other, in ms: the client paused while the sandbox did not take its stdin, the
+   * sandbox paused while the client did not read. With mountTaken, the log says on which side of this apiserver a
+   * slow mount stream waited (task 359uHmaoUfHEkcWT74oXB).
+   */
+  private readonly held = { client: 0, clientSince: 0, sandbox: 0, sandboxSince: 0 };
   /** Row writes still in flight, awaited by a stopping apiserver. */
   readonly writes = new Set<Promise<unknown>>();
 
@@ -566,7 +574,7 @@ export class ExecRelay {
       if (kind === KIND_MOUNT) {
         this.mountTraffic.toSandbox++;
         this.mountTraffic.toSandboxBytes += payload.length;
-        this.toSandbox(encodeFrame(KIND_MOUNT, payload));
+        this.toSandbox(encodeFrame(KIND_MOUNT, payload), payload.length);
       } else if (kind === KIND_CONTROL) this.mountReport(payload);
       return;
     }
@@ -603,23 +611,26 @@ export class ExecRelay {
     this.toSandbox(Buffer.from(payload));
   }
 
-  /** Stdin to the sandbox in order, the client paused while too much waits. */
-  private toSandbox(bytes: Buffer): void {
+  /** Stdin to the sandbox in order, the client paused while too much waits. `mountBytes`: the kind-4 payload in it. */
+  private toSandbox(bytes: Buffer, mountBytes = 0): void {
     this.stdinQueued += bytes.length;
     if (!this.clientPaused && this.stdinQueued > STDIN_PAUSE_ABOVE) {
       this.clientPaused = true;
+      this.held.clientSince = Date.now();
       this.ws?.pause();
     }
     this.stdinChain = this.stdinChain
       .then(async () => {
         if (this.ended || !this.exec) return;
         await this.exec.write(bytes);
+        this.mountTaken += mountBytes;
       })
       .catch(() => undefined)
       .finally(() => {
         this.stdinQueued -= bytes.length;
         if (this.clientPaused && this.stdinQueued <= RESUME_BELOW) {
           this.clientPaused = false;
+          this.held.client += Date.now() - this.held.clientSince;
           this.ws?.resume();
         }
       });
@@ -665,15 +676,24 @@ export class ExecRelay {
     this.unsent += data.length;
     if (!this.sandboxPaused && this.unsent > PAUSE_ABOVE && this.exec) {
       this.sandboxPaused = true;
+      this.held.sandboxSince = Date.now();
       this.exec.pause();
     }
     ws.send(data, { binary: true }, () => {
       this.unsent -= data.length;
       if (this.sandboxPaused && this.unsent <= RESUME_BELOW) {
         this.sandboxPaused = false;
+        this.held.sandbox += Date.now() - this.held.sandboxSince;
         this.exec?.resume();
       }
     });
+  }
+
+  /** How long a side has waited on the other so far, a pause still on included. */
+  private heldMs(side: 'client' | 'sandbox'): number {
+    const on = side === 'client' ? this.clientPaused : this.sandboxPaused;
+    const since = side === 'client' ? this.held.clientSince : this.held.sandboxSince;
+    return this.held[side] + (on ? Date.now() - since : 0);
   }
 
   /** Every EXEC_HEARTBEAT_MS: the client's ping, the row's beat, and whether the sandbox still runs. */
@@ -743,7 +763,9 @@ export class ExecRelay {
         `after ${Math.round((Date.now() - this.began) / 1000)} s: ${why}` +
         (this.mounting
           ? `; ${this.mountTraffic.toSandbox} mount messages (${this.mountTraffic.toSandboxBytes} bytes) to the sandbox, ` +
-            `${this.mountTraffic.toClient} (${this.mountTraffic.toClientBytes} bytes) from it`
+            `${this.mountTraffic.toClient} (${this.mountTraffic.toClientBytes} bytes) from it; ` +
+            `the sandbox took ${this.mountTaken} bytes; the client waited ${this.heldMs('client')} ms on the sandbox, ` +
+            `the sandbox ${this.heldMs('sandbox')} ms on the client`
           : ''),
     );
   }
