@@ -1,11 +1,12 @@
 /**
- * In an Automatic project a session does not hand a task back to the account owner — unless the
- * project criterion the task serves asks for the owner itself.
+ * In a project a session does not hand a task back to the account owner — unless the project
+ * criterion the task serves asks for the owner itself. Every project is Automatic (design
+ * docs/all-projects-automatic-design.md §2.5 item 2), so the rule holds in every one.
  *
  * WHAT WENT WRONG
  * ---------------
  * OWNER_CONFIRMED is settled only by the account owner pressing Confirm done in the app. A project
- * with Automatic on (`coordinatorEnabled`) is the owner saying the coordinator settles the work, and
+ * with Automatic on is the owner saying the coordinator settles the work, and
  * any session could still declare the criterion there: from 2026-09-14 to 2026-09-29 agents filed 35
  * such tasks in Automatic projects and the owner confirmed every one by hand, about ten of which
  * needed them at all. The owner's say over "done" is meant to come in through the ruler — a
@@ -18,9 +19,9 @@
  *  - refused, with nothing written: a single create, a batch (whole — the item that was fine is not
  *    written either), and an update that lands on it by changing the criterion, the criterion it
  *    serves, or the project. Against a criterion that does not ask for the owner, and against none;
- *  - let through: a criterion that asks for the owner, a write with no session header (the owner),
- *    and a project with Automatic off — where, since 2026-10-03, the session names why only the owner
- *    can settle it (`owner-confirmation-reason.pg.spec.ts` pins that rule's two sides);
+ *  - let through: a criterion that asks for the owner, and a write with no session header (the
+ *    owner). A session's reason (`owner-confirmation-reason.pg.spec.ts`) buys nothing in a project:
+ *    the reasons are for tasks in no project;
  *  - rows that already stand are not re-judged by an edit that declares nothing new, and the way
  *    out — re-declaring EVIDENCE_JUDGMENT — stays open.
  *
@@ -127,14 +128,13 @@ suite('in an Automatic project a session cannot hand a task to the owner unless 
       [workspaceId, ownerId, runnerId],
     );
 
-    /** A project with the conversation that coordinates it, Automatic on or off. */
-    async function project(title: string, coordinatorEnabled: boolean): Promise<Project> {
+    /** A project with the conversation that coordinates it. */
+    async function project(title: string): Promise<Project> {
       const id = randomUUID();
       const coordinator = randomUUID();
       await sql.query(
-        `INSERT INTO "project" ("id","owner_id","title","coordinator_enabled","updated_at")
-         VALUES ($1,$2,$3,$4,now())`,
-        [id, ownerId, title, coordinatorEnabled],
+        `INSERT INTO "project" ("id","owner_id","title","updated_at") VALUES ($1,$2,$3,now())`,
+        [id, ownerId, title],
       );
       await sql.query(
         `INSERT INTO "session" ("id","owner_id","workspace_id","title","prompt","creator_id",
@@ -167,12 +167,13 @@ suite('in an Automatic project a session cannot hand a task to the owner unless 
       return { id, key: criterionKeyOf(id) };
     }
 
-    const automatic = await project('automatic', true);
+    const automatic = await project('automatic');
     const plain = await criterion(automatic.id, 1, 'EXECUTABLE：跑 spec，退出 0 且 0 skip');
     const asksOwner = await criterion(automatic.id, 2,
       'OWNER_CONFIRMED：owner 在自己的 iPhone 上装好这一版，看过后确认');
-    const manual = await project('manual', false);
-    const manualPlain = await criterion(manual.id, 1, 'EXECUTABLE：跑 spec，退出 0 且 0 skip');
+    // A project that was Manual until every project became Automatic: the same rule, nothing else.
+    const formerlyManual = await project('formerly manual');
+    const formerlyPlain = await criterion(formerlyManual.id, 1, 'EXECUTABLE：跑 spec，退出 0 且 0 skip');
 
     const agent = { type: CreatorType.AGENT, id: workspaceId };
     /** The service's three write doors, as the runner reaches them with a session header, and as
@@ -392,38 +393,42 @@ suite('in an Automatic project a session cannot hand a task to the owner unless 
       assert.equal((await stored(judged)).completion_criterion, 'OWNER_CONFIRMED');
     });
 
-    await t.test('with Automatic off, this rule does not apply: the criterion is not asked', async () => {
-      // Not asked whether the criterion served asks for the owner — this rule is the Automatic
-      // project's. What is asked instead, since 2026-10-03, is the session's reason
-      // (`owner-confirmation-reason.ts`), which every write below names.
-      const single = await createFrom(manual.coordinator, {
-        title: 'manual-single', projectId: manual.id,
-        completionCriterion: 'OWNER_CONFIRMED', criterionKey: manualPlain.key,
+    await t.test('in every project the rule applies: a reason the session names buys no way past it', async () => {
+      // Until every project was Automatic, a Manual project asked the session's reason
+      // (`owner-confirmation-reason.ts`) instead of the criterion. Now the criterion is asked here
+      // too, and a reason is no way past it (design §2.5 item 2).
+      const singleBody = await refusalOf(() => createFrom(formerlyManual.coordinator, {
+        title: 'formerly-manual-single', projectId: formerlyManual.id,
+        completionCriterion: 'OWNER_CONFIRMED', criterionKey: formerlyPlain.key,
         ownerConfirmationReason: 'OWNER_TRADE_OFF',
-      });
-      assert.equal((await stored(single.id)).completion_criterion, 'OWNER_CONFIRMED');
-      const none = await createFrom(manual.coordinator, {
-        title: 'manual-single-none', projectId: manual.id, completionCriterion: 'OWNER_CONFIRMED',
+      }));
+      assertNotDelegated(singleBody, null, formerlyPlain);
+      assert.equal(await titled('formerly-manual-single'), 0, 'no row');
+      const noneBody = await refusalOf(() => createFrom(formerlyManual.coordinator, {
+        title: 'formerly-manual-single-none', projectId: formerlyManual.id, completionCriterion: 'OWNER_CONFIRMED',
         ownerConfirmationReason: 'OWNER_TRADE_OFF',
-      });
-      assert.equal((await stored(none.id)).completion_criterion, 'OWNER_CONFIRMED');
+      }));
+      assertNotDelegated(noneBody, null, null);
+      assert.equal(await titled('formerly-manual-single-none'), 0, 'no row');
 
-      const batch = await createManyFrom(manual.coordinator, [
+      const batchBody = await refusalOf(() => createManyFrom(formerlyManual.coordinator, [
         {
-          title: 'manual-batch', projectId: manual.id,
-          completionCriterion: 'OWNER_CONFIRMED', criterionKey: manualPlain.key,
+          title: 'formerly-manual-batch', projectId: formerlyManual.id,
+          completionCriterion: 'OWNER_CONFIRMED', criterionKey: formerlyPlain.key,
           ownerConfirmationReason: 'OWNER_TRADE_OFF',
         },
-      ]);
-      assert.equal((await stored(batch[0].id)).completion_criterion, 'OWNER_CONFIRMED');
+      ]));
+      assertNotDelegated(batchBody, 0, formerlyPlain);
+      assert.equal(await titled('formerly-manual-batch'), 0, 'no row');
 
-      const judged = await judgedWork('manual-update', manual, manualPlain);
-      await updateFrom(manual.coordinator, judged, {
+      const judged = await judgedWork('formerly-manual-update', formerlyManual, formerlyPlain);
+      const judgedBefore = await stored(judged);
+      assertNotDelegated(await refusalOf(() => updateFrom(formerlyManual.coordinator, judged, {
         completionCriterion: 'OWNER_CONFIRMED',
         completionCriterionOverrideReason: 'the owner confirms this one',
         ownerConfirmationReason: 'OWNER_TRADE_OFF',
-      });
-      assert.equal((await stored(judged)).completion_criterion, 'OWNER_CONFIRMED');
+      })), null, formerlyPlain);
+      assert.deepEqual(await stored(judged), judgedBefore, 'the refused update changed nothing');
     });
 
     await t.test('a row that already stands is not re-judged by an edit that declares nothing new',

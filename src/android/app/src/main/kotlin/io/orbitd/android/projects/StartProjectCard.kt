@@ -136,7 +136,7 @@ internal fun StartProjectCard(
             }
             // A record's press is made: no Start, no Chat about this, nothing about what pressing would do.
             if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && criteria.isNotEmpty(), tag, startTag,
-                StartProjectCopy.barCaption(draft.automatic && !hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest)))
+                StartProjectCopy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest)))
         }
     }
 }
@@ -248,13 +248,14 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
             Modifier.padding(12.dp).testTag("$tag-settings"), style = MaterialTheme.typography.bodySmall, color = muted)
     } else {
         StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
-        Text(StartProjectCopy.howItRunsNote(asked, asked && !request.settings.automatic), Modifier.testTag("$tag-note"),
+        Text(StartProjectCopy.howItRunsNote(asked), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
     }
 }
 
 /** How it runs (section 5): one row per setting — its name, its value and › — and a press opens that setting's editor where the row
- * is, one at a time; hints live in the editors only. Automatic is a switch, with what it leaves the owner under it. */
+ * is, one at a time; hints live in the editors only. The first says what the coordinator does, with what it leaves the owner under it
+ * (board docs/mocks/all-projects-automatic ③: no switch, every project is Automatic). */
 @Composable
 private fun StartSettings(projectId: String, request: StartProjectCopy.Request, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean,
     escalationSeconds: Int, draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, tag: String,
@@ -266,16 +267,17 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
         StartProjectCopy.settingRows(draft).forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
             when (row) {
-                StartProjectCopy.SettingRow.AUTOMATIC -> Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(RunSettings.automatic, Modifier.weight(1f))
-                        Switch(draft.automatic, { onDraft(draft.copy(automatic = it)) }, enabled = editable,
-                            modifier = Modifier.testTag("$tag-automatic").semantics { contentDescription = RunSettings.automatic })
+                StartProjectCopy.SettingRow.COORDINATOR -> Column(Modifier.padding(12.dp).testTag("$tag-coordinator"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Who decides what, for the line and check chosen; the coordinator a start opens; what still comes to the owner.
+                    Text(if (draft.agentPushes) RunSettings.automaticSaysAgentPush(main) else RunSettings.automaticSays(draft.line, draft.hasMergeCheck, main),
+                        Modifier.testTag("$tag-says"), style = MaterialTheme.typography.bodySmall, color = muted)
+                    if (!hasCoordinator) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text(StartProjectCopy.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.bodySmall, color = muted)
                     }
-                    // The switch's consequence, drawn under it: a coordinator it opens, and what still comes to the owner.
-                    ComesToYou(draft.automatic && !hasCoordinator, StartProjectCopy.comesToYou(draft.automatic, draft.line, plan.ownerConfirmed,
-                        plan.evidenceJudged, escalationSeconds, main, RunSettings.delivery(draft.line, draft.deliveryMode)), tag)
+                    ComesToYou(StartProjectCopy.comesToYou(draft.line, plan.ownerConfirmed, escalationSeconds, main,
+                        RunSettings.delivery(draft.line, draft.deliveryMode)), tag)
                 }
                 StartProjectCopy.SettingRow.NO_LINE -> NoLineRow(tag)
                 else -> {
@@ -470,12 +472,12 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
     // read carries them while the project is unstarted, so the card is never drawn on main and then moved. One that failed offers
     // no main branch, and the start keeps the one the project stands on.
     val integration = reads["integration"] as? JsonObject
-    // The owner's edits, kept across recreation like the other cards' drafts; until there are any, the request's settings with
-    // Automatic on, as the reads resolve them.
+    // The owner's edits, kept across recreation like the other cards' drafts; until there are any, the request's settings as the
+    // reads resolve them.
     var edited by rememberSaveable(card.key, card.binding, stateSaver = draftSaver) { mutableStateOf<StartProjectCopy.Draft?>(null) }
-    val draft = recorded?.settings?.let { pressed -> StartProjectCopy.Draft(pressed.line, pressed.automatic, pressed.maxConcurrentTasks,
+    val draft = recorded?.settings?.let { pressed -> StartProjectCopy.Draft(pressed.line, pressed.maxConcurrentTasks,
         pressed.mergeCheckCommand.orEmpty(), pressed.upstreamRef?.let(RunSettings::mainBranchName), pressed.deliveryMode) }
-        ?: edited ?: request?.let { StartProjectCopy.Draft.of(it.settings, integration) } ?: StartProjectCopy.Draft("PROJECT_BRANCH", true, 1)
+        ?: edited ?: request?.let { StartProjectCopy.Draft.of(it.settings, integration) } ?: StartProjectCopy.Draft("PROJECT_BRANCH", 1)
     Column(Modifier.fillMaxSize()) {
         if (request == null) {
             // Nothing left to draw from: said, rather than drawn blank.
@@ -504,7 +506,7 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
                 draft = draft, onDraft = { edited = it }, standing = standing,
                 enabled = fresh && CardVerb.START in card.actions && !result.uncertain && !result.settled, starting = result.busy, error = error,
                 tag = card.key, startTag = "${card.key}:${CardVerb.START.name}",
-                onStart = { submit(CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.automatic, draft.maxConcurrentTasks,
+                onStart = { submit(CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.maxConcurrentTasks,
                     draft.mergeCheckCommand, request.settings.projectBranchName, draft.upstream?.let(RunSettings::mainBranchRef), draft.deliveryMode, draft.landingCheckCommand.takeIf { it.isNotBlank() },
                     draft.landingCheckTimeoutSeconds, draft.mergeCheckTimeoutSeconds))) },
                 // The tasks the plan names, on the project's page (the browser's link when there is no list to open).
@@ -535,21 +537,16 @@ fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen:
 
 /** An edited draft across recreation; none saved while nothing has been edited. */
 private val draftSaver = Saver<StartProjectCopy.Draft?, List<Any?>>(
-    save = { draft -> draft?.let { listOf(it.line, it.automatic, it.maxConcurrentTasks, it.mergeCheckCommand, it.upstream, it.deliveryMode) } },
-    restore = { StartProjectCopy.Draft(it[0] as String?, it[1] as Boolean, it[2] as Int, it[3] as String, it[4] as String?, it[5] as String?) })
+    save = { draft -> draft?.let { listOf(it.line, it.maxConcurrentTasks, it.mergeCheckCommand, it.upstream, it.deliveryMode) } },
+    restore = { StartProjectCopy.Draft(it[0] as String?, it[1] as Int, it[2] as String, it[3] as String?, it[4] as String?) })
 
-/** The Automatic switch's consequence, on one tint under it: the coordinator a start opens, when it opens one, and what still comes
- * to the owner once the project starts with these settings. */
+/** What still comes to the owner once the project starts with these settings, on one tint. */
 @Composable
-private fun ComesToYou(opensCoordinator: Boolean, items: List<StartProjectCopy.ComesToYouItem>, tag: String) {
+private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String) {
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().background(accent.copy(alpha = 0.10f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
         .testTag("$tag-comes-to-you"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        if (opensCoordinator) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = muted)
-            Text(StartProjectCopy.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.labelMedium, color = muted)
-        }
         Text(StartProjectCopy.comesToYou.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = accent)
         items.forEach { item -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("•", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = accent)

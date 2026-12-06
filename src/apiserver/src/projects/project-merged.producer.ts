@@ -10,7 +10,6 @@ import { projectMergedIntoUpstreamFact, type WakeFact } from './coordinator-wake
 import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.service';
 
 export const PROJECT_MERGED_WAKE_PROJECT_GONE = 'PROJECT_GONE';
-export const PROJECT_MERGED_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
 
 /**
  * `PROJECT_MERGED_INTO_UPSTREAM`: tell the project's coordinator each time one of its promotions
@@ -61,12 +60,9 @@ export class ProjectMergedProducer {
   readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: PROJECT_MERGED_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: PROJECT_MERGED_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

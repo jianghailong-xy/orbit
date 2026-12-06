@@ -31,7 +31,7 @@ test('every turn the control plane files on its own account is recognised', () =
     ['a due wakeup', `${BACKGROUND_WAKE_TURN_PREFIX}wakeup:${ID}`],
     ['an exception item delivery', openItemTurnId(ID, new Date('2026-09-25T03:30:26.000Z'))],
     ["the owner's answer, as the coordinator is told it", ownerAnswerTurnId(ID, SESSION)],
-    ['a project start', projectStartedTurnId(ID, { by: 'SWITCH', configRevision: 'rev-1', at: new Date() })],
+    ['a project start', projectStartedTurnId(ID, { by: 'CONFIRMATION', confirmationId: ID, criteriaCount: 1, at: new Date() })],
     ["a task run's brief", taskRunResumeTurnId('press-1', SESSION)],
     ['an acceptance round', `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${ID}:0`],
     ["a coordinator's wake delivery", coordinatorDeliveryTurnId('wake-key-1')],

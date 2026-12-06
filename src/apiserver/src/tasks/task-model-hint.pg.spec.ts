@@ -196,7 +196,7 @@ test('task model suggestions survive create, batch, update, clearing and approva
     const workspace = randomUUID(), session = randomUUID(), projectA = randomUUID(), projectB = randomUUID();
     await sql.query(`INSERT INTO "workspace"("id","owner_id","name","runner_id","can_create_tasks","can_delegate") VALUES ($1,$2,'coordinator',$3,true,true)`, [workspace, owner, runnerId]);
     for (const project of [projectA, projectB]) {
-      await sql.query(`INSERT INTO "project"("id","owner_id","title","coordinator_enabled","updated_at") VALUES ($1,$2,'model hints',true,now())`, [project, owner]);
+      await sql.query(`INSERT INTO "project"("id","owner_id","title","updated_at") VALUES ($1,$2,'model hints',now())`, [project, owner]);
       await sql.query(`INSERT INTO "project_runtime"("project_id","updated_at") VALUES ($1,now()) ON CONFLICT DO NOTHING`, [project]);
     }
     await sql.query(`INSERT INTO "session"("id","owner_id","workspace_id","title","prompt","creator_id","provider","turn_state","dispatch_origin","updated_at")
@@ -229,14 +229,12 @@ test('task model suggestions survive create, batch, update, clearing and approva
     assert.equal(handoffPayloadDigest(empty), handoffPayloadDigest({ ...empty, plan: { ...empty.plan, modelHint: null, modelHintReason: null } }));
   });
 
-  await t.test('coordinator opening and delivery forms require suggestions even with Automatic off', () => {
-    for (const enabled of [true, false]) {
-      // Rendered for an owner with smart model selection on, the only owner they ask a tier of.
-      for (const form of [buildCoordinatorInstructions('model hints', randomUUID(), enabled, true), buildCoordinatorDeliveryInstructions(randomUUID(), enabled, true)]) {
-        assert.match(form, /every task you create a modelHint \(S\/M\/L\/XL\) and a one-sentence modelHintReason/);
-        assert.match(form, /in the project without one, add it with task_update/);
-        assert.match(form, /The engine is set with the engine field; provider only decides which credential is used/);
-      }
+  await t.test('coordinator opening and delivery forms require suggestions', () => {
+    // Rendered for an owner with smart model selection on, the only owner they ask a tier of.
+    for (const form of [buildCoordinatorInstructions('model hints', randomUUID(), true), buildCoordinatorDeliveryInstructions(randomUUID(), true)]) {
+      assert.match(form, /every task you create a modelHint \(S\/M\/L\/XL\) and a one-sentence modelHintReason/);
+      assert.match(form, /in the project without one, add it with task_update/);
+      assert.match(form, /The engine is set with the engine field; provider only decides which credential is used/);
     }
   });
 });

@@ -925,11 +925,11 @@ struct SessionProjectPage: View {
                                                           updatedAt: app.projectSessionsIntegrationReadAt,
                                                           refreshFailed: app.projectSessionsIntegrationReadFailed)
                     },
-                    // Why it asks although Automatic is on, and the way to stop it asking: How it
-                    // runs, on the project's page (owner decision 2026-11-10).
+                    // Why it asks — a main line, where no merge happens by itself — and the way to
+                    // stop it asking: How it runs, on the project's page (owner decision 2026-11-10).
                     askReason: PromotionCards.askReason(
                         merge.current, line: app.projectSessionsIntegration?.line,
-                        deliveryMode: app.projectSessionsIntegration?.deliveryMode, automatic: merge.automatic),
+                        deliveryMode: app.projectSessionsIntegration?.deliveryMode),
                     onLetAgentPush: { openProject() },
                     blockedBy: merge.current.flatMap { view in
                         app.projectSessionsIntegration.flatMap {
@@ -1082,8 +1082,7 @@ private struct ProjectMergeCardView: View {
     let shape: ProjectMergeCard.Shape
     /// The merge job's live line, drawn inside the card while one is in flight.
     let landing: ProjectPage.LandingLine?
-    /// Why the asking card asks although Automatic is on (`PromotionCards.askReason`); nil draws no
-    /// line.
+    /// Why the asking card asks on a main line (`PromotionCards.askReason`); nil draws no line.
     let askReason: String?
     /// Opens the project's How it runs, from under that line.
     let onLetAgentPush: () -> Void

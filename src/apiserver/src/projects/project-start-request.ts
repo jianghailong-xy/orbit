@@ -259,10 +259,10 @@ export function startReadiness(
         + 'once the project has started.',
       { tasks: taskRefs(byHand) });
   }
-  if (settings.automatic && settings.line === 'PROJECT_BRANCH' && !mergeCheck) {
+  if (settings.line === 'PROJECT_BRANCH' && !mergeCheck) {
     finding('WARN', 'START_NO_MERGE_CHECK',
-      'Automatic is on and tasks land on a project branch with no merge check: the branch would '
-        + 'merge into main with nothing run on the combined tree',
+      'tasks land on a project branch with no merge check: the branch would merge into main with '
+        + 'nothing run on the combined tree',
       'Suggest a mergeCheckCommand — the command that proves the combined tree works.');
   }
   return [...refusals, ...warnings];
@@ -281,7 +281,6 @@ export function startRequestDetailLine(
     : branchName(settings.projectBranchName ?? defaultProjectBranchName);
   return [
     line,
-    `Automatic ${settings.automatic ? 'on' : 'off'}`,
     `${count(settings.maxConcurrentTasks, 'task', 'tasks')} at a time`,
     settings.mergeCheckCommand ? 'merge check set' : 'no merge check',
   ].join(' · ');

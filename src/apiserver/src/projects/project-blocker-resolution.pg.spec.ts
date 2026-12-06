@@ -215,7 +215,6 @@ async function fixture(stack: Stack, label: string): Promise<Fixture> {
       id: projectId,
       ownerId,
       title: `${label} 有 blocker 的项目`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },

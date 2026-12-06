@@ -27,8 +27,8 @@ import { conversationIsOver } from './project-open-item';
  * each open, unpaused project's pending items are read (`readPendingAddressees`), and every ORPHAN —
  * an item nobody can move, or whose addressee was never told — is reported ONCE:
  *
- *   * to the project's coordinator conversation, as one platform turn, when the project is Automatic
- *     and that conversation has not ended (one that is paused is not written to: what it would be told
+ *   * to the project's coordinator conversation, as one platform turn, when the project has one and
+ *     that conversation has not ended (one that is paused is not written to: what it would be told
  *     waits for it, as everything owed to it does);
  *   * otherwise to the account owner, as one push.
  *
@@ -64,8 +64,8 @@ import { conversationIsOver } from './project-open-item';
  * the turn is keyed from it, written before the row: a sweep cut off between the two replays that
  * turn rather than writing a second one.
  *
- * WHEN THE COORDINATOR HAS ENDED (the same design, §3 D1 and §4 item 5). In an Automatic project that
- * has been started, a revision waits for the project's coordinator even when that conversation is
+ * WHEN THE COORDINATOR HAS ENDED (the same design, §3 D1 and §4 item 5). In a project that has been
+ * started, a revision waits for the project's coordinator even when that conversation is
  * over — ended by a person, completed, filed (`coordinatorHolds`, WHEN THE COORDINATOR HAS ENDED). A
  * conversation that is over is not written to, and waiting for it in silence is how a project stops
  * with nobody told, so the sweep PAUSES the project (`paused_reason` `COORDINATOR_ENDED`,
@@ -245,7 +245,7 @@ export class ProjectOrphanSweepService {
   }
 
   /**
-   * The header's WHEN THE COORDINATOR HAS ENDED: pause a started Automatic project whose coordinator
+   * The header's WHEN THE COORDINATOR HAS ENDED: pause a started project whose coordinator
    * conversation is over while evidence waits for it, and tell its owner, once per conversation.
    *
    * Null when no revision waits for an ended coordinator, and the ordinary sweep goes on. Otherwise
@@ -263,13 +263,12 @@ export class ProjectOrphanSweepService {
       where: { id: projectId, ownerId },
       select: {
         title: true,
-        coordinatorEnabled: true,
         startedAt: true,
         coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
       },
     });
     const coordinator = project?.coordinatorSession;
-    if (!project?.coordinatorEnabled || project.startedAt === null || !coordinator) return null;
+    if (!project || project.startedAt === null || !coordinator) return null;
     if (!conversationIsOver(coordinator)) return null;
     // The revision that has waited longest names the pause: the ledger row carries its task.
     const [trigger] = waiting
@@ -284,19 +283,17 @@ export class ProjectOrphanSweepService {
       const [locked] = await tx.$queryRaw<Array<{
         startedAt: Date | null;
         pausedAt: Date | null;
-        coordinatorEnabled: boolean;
         coordinatorSessionId: string | null;
       }>>(Prisma.sql`
         SELECT "started_at" AS "startedAt", "paused_at" AS "pausedAt",
-               "coordinator_enabled" AS "coordinatorEnabled",
                "coordinator_session_id" AS "coordinatorSessionId"
           FROM "project"
          WHERE "id" = ${projectId}::uuid AND "owner_id" = ${ownerId}::uuid
            FOR NO KEY UPDATE`);
-      // Decided again from the row this holds: started, not paused by anybody, still Automatic, and
-      // still coordinated from the conversation the read found over.
+      // Decided again from the row this holds: started, not paused by anybody, and still coordinated
+      // from the conversation the read found over.
       if (!locked || locked.startedAt === null || locked.pausedAt !== null) return false;
-      if (!locked.coordinatorEnabled || locked.coordinatorSessionId !== coordinator.id) return false;
+      if (locked.coordinatorSessionId !== coordinator.id) return false;
       const conversation = await tx.session.findUnique({
         where: { id: coordinator.id },
         select: COORDINATOR_PAUSE_SELECT,
@@ -426,11 +423,10 @@ export class ProjectOrphanSweepService {
 
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, ownerId },
-      select: { title: true, coordinatorEnabled: true, coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } } },
+      select: { title: true, coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } } },
     });
     if (!project) return [];
-    const coordinator = project.coordinatorEnabled && project.coordinatorSession
-      && !conversationIsOver(project.coordinatorSession)
+    const coordinator = project.coordinatorSession && !conversationIsOver(project.coordinatorSession)
       ? project.coordinatorSession
       : null;
     // A paused coordinator is still the one to tell; it is told when it is back, by a later pass.

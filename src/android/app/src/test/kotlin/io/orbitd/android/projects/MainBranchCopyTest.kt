@@ -64,10 +64,11 @@ class MainBranchCopyTest {
         assertTemplate(start, RunSettings.pauseHint(b), b to main)
         assertTemplate(start, RunSettings.automaticHint("PROJECT_BRANCH", b), b to main)
         assertTemplate(start, RunSettings.automaticHint("MAIN", b), b to main)
-        for (automatic in listOf(true, false)) for (line in listOf("MAIN", "PROJECT_BRANCH")) for (checked in listOf(true, false)) {
-            assertTemplate(start, RunSettings.automaticSays(automatic, line, checked, b), b to main)
+        // Every project is Automatic (docs/mocks/all-projects-automatic ③): the web says only the On sentences; the Off ones, and
+        // "Merging into main" under them, are this end's until its switch goes.
+        for (line in listOf("MAIN", "PROJECT_BRANCH")) for (checked in listOf(true, false)) {
+            assertTemplate(start, RunSettings.automaticSays(line, checked, b), b to main)
         }
-        assertTemplate(start, StartProjectCopy.mergingInto(b), b to main)
         assertTemplate(start, StartProjectCopy.eachMergeInto(b), b to main)
         assertTrue(start.contains("return line === 'MAIN' ? `directly into \${main}` : 'a project branch';"))
         assertEquals("directly into $b", RunSettings.lineInSentence("MAIN", b))
@@ -166,7 +167,7 @@ class MainBranchCopyTest {
         val sessions = web("lib/sessionProjects.ts")
         val suggestion = SessionProjectCopy.startSuggestion(buildJsonObject { put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 23) })
         assertTemplate(sessions, suggestion, "Project branch" to "\${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'}",
-            "Automatic on" to "Automatic \${settings.automatic ? 'on' : 'off'}", "23 at" to "\${settings.maxConcurrentTasks} at")
+            "23 at" to "\${settings.maxConcurrentTasks} at")
         assertTrue(sessions.contains("main: string = mainBranchName(settings.upstreamRef),"))
     }
 }

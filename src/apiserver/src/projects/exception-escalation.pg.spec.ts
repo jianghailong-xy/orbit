@@ -280,7 +280,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'nothing waits on somebody who stopped reading',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -941,15 +940,14 @@ test('receipt takes up an unanswered ITEM without a deadline and invalidates the
   }
 });
 
-for (const ending of ['completed', 'trash', 'automatic-off'] as const) {
+for (const ending of ['completed', 'trash'] as const) {
   test(`an unavailable delivery target still gives a new item immediately to its owner: ${ending}`,
     { skip, timeout: 180_000 }, async () => {
       const stack = await connect();
       try {
         const w = await world(stack, ending);
         if (ending === 'completed') await stack.sessions.complete(w.ownerId, w.coordinatorSessionId);
-        else if (ending === 'trash') await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
-        else await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+        else await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
         const task = await stack.tasks.create(w.ownerId, {
           title: ending, assigneeId: w.workspaceId, projectId: w.projectId,
         });
@@ -1054,7 +1052,7 @@ for (const state of ['FAILED', 'retryAt', 'completed', 'trash', 'missing'] as co
     });
 }
 
-for (const ending of ['completed', 'trash', 'replaced', 'automatic-off'] as const) {
+for (const ending of ['completed', 'trash', 'replaced'] as const) {
   test(`a taken unanswered ITEM still escalates after its coordinator is ${ending}`,
     { skip, timeout: 180_000 }, async () => {
       const stack = await connect();
@@ -1067,9 +1065,7 @@ for (const ending of ['completed', 'trash', 'replaced', 'automatic-off'] as cons
         assert.equal(await deadline(stack, item.id), null);
         if (ending === 'completed') await stack.sessions.complete(w.ownerId, w.coordinatorSessionId);
         else if (ending === 'trash') await stack.sessions.remove(w.ownerId, w.coordinatorSessionId);
-        else if (ending === 'automatic-off') {
-          await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
-        } else {
+        else {
           const replacement = await stack.db.session.create({
             data: {
               ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId,

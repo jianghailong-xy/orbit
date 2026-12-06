@@ -39,7 +39,6 @@ import { CoordinatorWakeService } from '../projects/coordinator-wake.service';
 import { CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.producer';
 import {
-  DEPENDENT_READY_WAKE_COORDINATOR_DISABLED,
   DependentReadyProducer,
 } from '../projects/dependent-ready.producer';
 import { readProjectReadyToRun } from '../projects/project-ready-to-run';
@@ -276,7 +275,7 @@ async function coordinatorSession(
 async function world(
   stack: Stack,
   label: string,
-  options: { coordinator?: Coordinator; coordinatorEnabled?: boolean } = {},
+  options: { coordinator?: Coordinator } = {},
 ): Promise<World> {
   const db = stack.db;
   const ids = {
@@ -318,7 +317,6 @@ async function world(
       ownerId: ids.ownerId,
       title: `${label} 下游开工`,
       goal: '前置落地之后，下游由协调会话手工开工',
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: ids.workspaceId,
       ...(coordinator.sessionId ? { coordinatorSessionId: coordinator.sessionId } : {}),
       // Started: only a started, unpaused project moves by itself (project-pause-dispatch.ts).
@@ -884,42 +882,6 @@ test('a coordinator conversation that has ended is not written to: the key goes 
     }
   });
 
-// -------------------------------------------------------------------------------------------------
-// The switch: registered in `coordinator-disabled-negatives.spec.ts`, whose census reads this body.
-// -------------------------------------------------------------------------------------------------
-
-test('a released dependent under a switched-off coordinator is refused once, told nothing, and opens nothing',
-  { skip, timeout: 120_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'switched-off', { coordinatorEnabled: false });
-      const prerequisite = await donePrerequisite(stack, w, 'prerequisite');
-      const dependent = await dependentOf(stack, w, 'dependent', [prerequisite.taskId]);
-      await completionEdge(stack, w, prerequisite.taskId);
-      await land(stack, w, prerequisite.sessionId, w.branch);
-
-      assert.deepEqual(await judgmentSessions(stack.db, w.ownerId), []);
-      // Exactly one row, and not zero: the ledger claims before it authorizes, so a fact refused
-      // on the switch travelled the whole way — zero would also be a producer nobody calls.
-      const wakes = await dependentWakes(stack.db, w.projectId);
-      assert.equal(wakes.length, 1, 'the released dependent never reached the ledger');
-      const [row] = wakes;
-      assert.equal(row!.status, 'REFUSED');
-      assert.equal(row!.refusalCode, DEPENDENT_READY_WAKE_COORDINATOR_DISABLED);
-      assert.equal(row!.sessionId, null);
-      assert.equal(row!.subjectId, dependent);
-      assert.deepEqual(await coordinatorMessages(stack.db, w), [],
-        'the switched-off coordinator was told anyway');
-      // Refused before the convergence ledger: the switch is the cheapest refusal, asked first.
-      assert.equal(
-        await stack.db.projectConvergenceDecision.count({ where: { projectId: w.projectId } }), 0,
-      );
-      assert.equal(await runCount(stack.db, dependent), 0);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
 test('a dependent-ready fact refused during FAILED recovers on the reconcile tick without another event',
   { skip, timeout: 120_000 }, async (t) => {
     const stack = await connect();
@@ -989,11 +951,9 @@ test('recovery leaves obsolete facts and unavailable coordinators alone without 
     await noRetry();
     await stack.db.session.update({ where: { id: w.coordinatorSessionId! }, data: { completedAt: null, deletedAt: new Date() } });
     await noRetry();
-    await stack.db.session.update({ where: { id: w.coordinatorSessionId! }, data: { deletedAt: null } });
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
-    await noRetry();
+    // Obsolete under a coordinator that is available again: the dependent was cancelled first.
     await stack.db.task.update({ where: { id: dependent }, data: { status: TaskStatus.CANCELLED } });
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: true } });
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId! }, data: { deletedAt: null } });
     await noRetry();
     assert.equal(await stack.db.conversationTurn.count({
       where: { sessionId: w.coordinatorSessionId!, content: { contains: 'dependent that becomes obsolete' } },

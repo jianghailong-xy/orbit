@@ -254,7 +254,7 @@ final class StartCardSystemTests: XCTestCase {
 
     private func draft(line: IntegrationLine = .projectBranch, upstream: String? = "main", delivery: DeliveryMode? = nil,
                        landing: String = "", merge: String = "", count: Int = 3) -> StartSettingsDraft {
-        StartSettingsDraft(line: line, upstream: upstream, automatic: true, maxConcurrentTasks: count,
+        StartSettingsDraft(line: line, upstream: upstream, maxConcurrentTasks: count,
                            mergeCheckCommand: merge, deliveryMode: delivery, landingCheckCommand: landing)
     }
 

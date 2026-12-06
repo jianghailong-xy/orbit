@@ -68,11 +68,12 @@ import '../test-support/dequeue-under-lease';
  *
  *   有自己的项目集成分支 + automatic 就可以合并；如果是 main 或非 automatic，就需要人来点。
  *
- * A project branch whose project has Automatic on, and whose promotion check came back clean, is
- * merged into main by the platform — no card, and a receipt that says so. Anything else gets the
- * card, exactly as before: a MAIN line, Automatic off, a red check, a conflict, an exception still
- * open on the project's merge into main, a runner that would re-check a moved main — and an
- * authorization taken back between the check and the moment its landing is handed out.
+ * Every project is Automatic since 2026-12-04 (docs/all-projects-automatic-design.md), so the second
+ * half is the MAIN line alone. A project branch whose promotion check came back clean is merged into
+ * main by the platform — no card, and a receipt that says so. Anything else gets the card, exactly
+ * as before: a MAIN line, a red check, a conflict, an exception still open on the project's merge
+ * into main, a runner that would re-check a moved main — and an authorization taken back (Pause
+ * project) between the check and the moment its landing is handed out.
  *
  * The owner's decision of 2026-10-15 narrowed two of those. Main moving after the check lands
  * nothing and the candidate is checked again on the new main, so the card waits for main to move
@@ -230,15 +231,15 @@ interface World {
 
 /**
  * One project in a repository, integrating on the line named, with a coordinator conversation
- * between turns and the owner's Automatic setting as given. The runner's declared capabilities are
- * written where its heartbeat writes them, because that row is what the decision reads.
+ * between turns. The runner's declared capabilities are written where its heartbeat writes them,
+ * because that row is what the decision reads: a world whose runner is `OLDER` is how a clean check
+ * on a project branch still puts the card in front of the owner, for the cases about the owner's press.
  */
 async function world(
   stack: Stack,
   label: string,
   options: {
     line: 'PROJECT_BRANCH' | 'MAIN';
-    automatic: boolean;
     requestPromotions?: boolean;
     capabilities?: string[];
     /** Two worlds sharing one repository and ref are one integration queue (J1). */
@@ -312,7 +313,6 @@ async function world(
       ownerId,
       title: `${label} project`,
       goal: 'the owner is asked about main only when they said they wanted to be',
-      coordinatorEnabled: options.automatic,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -583,11 +583,10 @@ async function assertHandedBack(stack: Stack, w: World, taskId: string, what: st
 
 // ── the rule, as a table ─────────────────────────────────────────────────────────────────────
 
-test('the rule: a project branch + Automatic + clean, and nothing less', () => {
+test('the rule: a project branch + clean, and nothing less', () => {
   const clean: AutomaticConfirmationFacts = {
     sourceKind: 'PROJECT_BRANCH',
     line: 'PROJECT_BRANCH',
-    coordinatorEnabled: true,
     projectPaused: false,
     conflicts: [],
     checks: [GREEN_CHECK],
@@ -604,7 +603,6 @@ test('the rule: a project branch + Automatic + clean, and nothing less', () => {
     ['a MAIN-line candidate', { sourceKind: 'TASK_BRANCH', line: 'MAIN' }],
     ['a project branch whose binding is now main', { line: 'MAIN' }],
     ['a project branch with no binding to read', { line: null }],
-    ['Automatic off', { coordinatorEnabled: false }],
     // Pause project stops merges into main (project-pause-dispatch.pg.spec.ts drives it end to end).
     ['the project paused', { projectPaused: true }],
     ['a conflict', { conflicts: ['src/a.ts'] }],
@@ -625,14 +623,12 @@ test('the checking card says the project\'s half of the rule before the check ha
   const merging: Parameters<typeof promotionOnPass>[0] = {
     sourceKind: 'PROJECT_BRANCH',
     line: 'PROJECT_BRANCH',
-    coordinatorEnabled: true,
     projectPaused: false,
     openIntegrationItems: 0,
   };
   assert.equal(promotionOnPass(merging), 'MERGE', 'a pass merges by itself');
   const asking: Array<[string, Partial<typeof merging>]> = [
     ['a MAIN-line candidate', { sourceKind: 'TASK_BRANCH', line: 'MAIN' }],
-    ['Automatic off', { coordinatorEnabled: false }],
     ['the project paused', { projectPaused: true }],
     ['an exception open on the merge into main', { openIntegrationItems: 1 }],
   ];
@@ -657,13 +653,13 @@ test('the runner declares the exact capability the claim fence and the decision 
   assert.match(integrate, /if landing && cmd\.Automatic && \(cmd\.UpstreamShaChecked == "" \|\| cmd\.UpstreamShaChecked != upstreamSha\)/);
 });
 
-// ── (a) project branch + Automatic + clean: merged by itself, with a receipt ─────────────────────
+// ── (a) project branch + clean: merged by itself, with a receipt ──────────────────────────────────
 
 test('a confirmed merge is queued until claimed and can be cancelled before its first phase',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'cancel-queued-merge', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'cancel-queued-merge', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       const { check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       const candidate = await promotionOf(stack.db, w.projectId);
@@ -684,11 +680,11 @@ test('a confirmed merge is queued until claimed and can be cancelled before its 
     }
   });
 
-test('(a) a project branch with Automatic on and a clean check is merged without a card, and says so',
+test('(a) a project branch with a clean check is merged without a card, and says so',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-clean', { line: 'PROJECT_BRANCH', automatic: true });
+      const w = await world(stack, 'auto-clean', { line: 'PROJECT_BRANCH' });
       const { taskId, check } = await checkInHand(stack, w);
       assert.equal((await stack.promotions.readCurrent(w.ownerId, w.projectId))?.onPass, 'MERGE',
         'while it is checked, the card says a pass merges by itself');
@@ -774,7 +770,7 @@ test('(a) a task that failed to land on the project branch does not keep the pro
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-task-item', { line: 'PROJECT_BRANCH', automatic: true });
+      const w = await world(stack, 'auto-task-item', { line: 'PROJECT_BRANCH' });
       // Task one lands on the project branch; task two's landing conflicts and is left open.
       await doneCodeTask(stack, w, `${w.label}-one`);
       await doneCodeTask(stack, w, `${w.label}-two`);
@@ -822,56 +818,35 @@ test('(a) a task that failed to land on the project branch does not keep the pro
     }
   });
 
-// ── (b) project branch + Automatic off: the card ────────────────────────────────────────────────
+// ── (c) MAIN line: the card ─────────────────────────────────────────────────────────────────────
 
-test('(b) a project branch with Automatic off is put in front of the owner, exactly as before',
+test('(c) a MAIN-line project asks for every merge into main',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-off', { line: 'PROJECT_BRANCH', automatic: false });
-      const { check } = await checkInHand(stack, w);
-      assert.equal((await stack.promotions.readCurrent(w.ownerId, w.projectId))?.onPass, 'ASK',
-        'while it is checked, the card says a pass asks the owner');
-      const checked = await report(stack, w, check, cleanCheck());
-      assert.equal(checked.accepted, true);
-      await assertAskedAsBefore(stack, w, 'Automatic off');
-      const [card] = await approvalCards(stack.db, w.projectId);
-      assert.equal(checked.openItemId, card!.id, 'the result names the card it opened, as it always has');
-      assert.equal((card!.payload as { upstreamShaChecked?: string }).upstreamShaChecked, MAIN_CHECKED);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-// ── (c) MAIN line + Automatic on: the card ──────────────────────────────────────────────────────
-
-test('(c) a MAIN-line project asks for every merge into main, Automatic on or not',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'auto-main-line', { line: 'MAIN', automatic: true });
+      const w = await world(stack, 'auto-main-line', { line: 'MAIN' });
       // On a MAIN line the DONE itself makes the candidate — the task's own branch (M-F2).
       await doneCodeTask(stack, w, w.label);
       const check = await onlyClaim(stack, w, 'CHECK_PROMOTION');
       assert.equal(check.promotionSourceKind, 'TASK_BRANCH');
       assert.equal((await stack.promotions.readCurrent(w.ownerId, w.projectId))?.onPass, 'ASK',
-        'a MAIN line asks, and its checking card says so with Automatic on');
+        'a MAIN line asks, and its checking card says so');
       const checked = await report(stack, w, check, cleanCheck({ sourceSha: TASK_BRANCH_TIP }));
       assert.equal(checked.accepted, true);
-      await assertAskedAsBefore(stack, w, 'a MAIN line with Automatic on');
+      await assertAskedAsBefore(stack, w, 'a MAIN line');
       assert.equal((await promotionOf(stack.db, w.projectId)).sourceKind, 'TASK_BRANCH');
     } finally {
       await stack.db.$disconnect();
     }
   });
 
-// ── (d) project branch + Automatic on, but not clean: the card (or today's block) ───────────────
+// ── (d) project branch, but not clean: the card (or today's block) ──────────────────────────────
 
 test('(d) a red check does not merge by itself: blocked for the coordinator as before, and nothing lands',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-red', { line: 'PROJECT_BRANCH', automatic: true });
+      const w = await world(stack, 'auto-red', { line: 'PROJECT_BRANCH' });
       const { check } = await checkInHand(stack, w);
       const failed = await report(stack, w, check, {
         state: 'CHECK_FAILED',
@@ -892,7 +867,7 @@ test('(d) a red check does not merge by itself: blocked for the coordinator as b
       assert.deepEqual(await landingsOf(stack.db, w.projectId), [], 'nothing was queued to land');
 
       // And a READY that carries a red check is not taken at its word: the card, not a merge.
-      const w2 = await world(stack, 'auto-red-ready', { line: 'PROJECT_BRANCH', automatic: true });
+      const w2 = await world(stack, 'auto-red-ready', { line: 'PROJECT_BRANCH' });
       const second = await checkInHand(stack, w2);
       await report(stack, w2, second.check, cleanCheck({ checks: [GREEN_CHECK, { ...GREEN_CHECK, exitCode: 2 }] }));
       await assertAskedAsBefore(stack, w2, 'a READY with a red check in it');
@@ -905,7 +880,7 @@ test('(d) a conflict does not merge by itself: blocked for the coordinator as be
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-conflict', { line: 'PROJECT_BRANCH', automatic: true });
+      const w = await world(stack, 'auto-conflict', { line: 'PROJECT_BRANCH' });
       const { check } = await checkInHand(stack, w);
       const conflicted = await report(stack, w, check, {
         state: 'CONFLICT',
@@ -924,7 +899,7 @@ test('(d) a conflict does not merge by itself: blocked for the coordinator as be
       assert.deepEqual(await landingsOf(stack.db, w.projectId), [], 'nothing was queued to land');
 
       // A READY that still names conflicting paths is not a clean one either.
-      const w2 = await world(stack, 'auto-conflict-ready', { line: 'PROJECT_BRANCH', automatic: true });
+      const w2 = await world(stack, 'auto-conflict-ready', { line: 'PROJECT_BRANCH' });
       const second = await checkInHand(stack, w2);
       await report(stack, w2, second.check, cleanCheck({ conflicts: ['README.md'] }));
       await assertAskedAsBefore(stack, w2, 'a READY that names a conflict');
@@ -937,7 +912,7 @@ test('(d) main moving after the check lands nothing: the candidate is checked ag
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-main-moved', { line: 'PROJECT_BRANCH', automatic: true });
+      const w = await world(stack, 'auto-main-moved', { line: 'PROJECT_BRANCH' });
       const { taskId, check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       assert.equal((await promotionOf(stack.db, w.projectId)).confirmedAutomatically, true, 'clean at the check');
@@ -1022,7 +997,7 @@ test(`(d) main moving under ${AUTOMATIC_MERGE_ATTEMPTS} automatic landings in a 
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-main-racing', { line: 'PROJECT_BRANCH', automatic: true });
+      const w = await world(stack, 'auto-main-racing', { line: 'PROJECT_BRANCH' });
       const { taskId, check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       // Landing n finds main one merge further on than its check left it: the first check ran on
@@ -1135,7 +1110,7 @@ test('(d) a runner that would re-check a moved main and merge it is never truste
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'auto-older-runner', { line: 'PROJECT_BRANCH', automatic: true, capabilities: OLDER });
+      const w = await world(stack, 'auto-older-runner', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       const { check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       await assertAskedAsBefore(stack, w, 'a runner that has not said it hands a moved main back');
@@ -1148,18 +1123,19 @@ test('(d) the authorization is read again when the landing is handed out: taken 
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      // Automatic switched off between the check that confirmed the merge and the heartbeat that
-      // would hand its landing to a runner: the yes it was queued under has been withdrawn.
-      const off = await world(stack, 'auto-revoked', { line: 'PROJECT_BRANCH', automatic: true });
+      // The project paused between the check that confirmed the merge and the heartbeat that would
+      // hand its landing to a runner: the yes it was queued under has been withdrawn.
+      const off = await world(stack, 'auto-revoked', { line: 'PROJECT_BRANCH' });
       const first = await checkInHand(stack, off);
       await report(stack, off, first.check, cleanCheck());
-      assert.equal((await promotionOf(stack.db, off.projectId)).confirmedAutomatically, true, 'clean, Automatic on, at the check');
+      assert.equal((await promotionOf(stack.db, off.projectId)).confirmedAutomatically, true, 'clean, and not paused, at the check');
+      // Only a started project can be paused (project_paused_shape); the decision reads the pause alone.
       await stack.db.project.update({
         where: { id: off.projectId },
-        data: { coordinatorEnabled: false, configRevision: { increment: 1 } },
+        data: { startedAt: new Date(), pausedAt: new Date(), pausedReason: 'OWNER', configRevision: { increment: 1 } },
       });
-      assert.deepEqual(await heartbeat(stack, off), [], 'a landing Automatic no longer covers was handed to a runner');
-      await assertHandedBack(stack, off, first.taskId, 'Automatic switched off after the check');
+      assert.deepEqual(await heartbeat(stack, off), [], 'a landing of a paused project was handed to a runner');
+      await assertHandedBack(stack, off, first.taskId, 'the project paused after the check');
       assert.equal(await stack.db.projectOpenItem.count({
         where: { projectId: off.projectId, kind: { in: ['INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILED', 'INTEGRATION_ERROR'] } },
       }), 0, 'a withdrawn authorization is the owner\'s question, not a failure for the coordinator');
@@ -1169,7 +1145,7 @@ test('(d) the authorization is read again when the landing is handed out: taken 
       // automatic one, so it is the only job that moves before the one under test is claimed. That
       // task's work is not on the branch, so it is in nothing this merge carries, and the yes the
       // landing was queued under still stands (owner decision 2026-10-15): the landing goes out.
-      const since = await world(stack, 'auto-item-since', { line: 'PROJECT_BRANCH', automatic: true });
+      const since = await world(stack, 'auto-item-since', { line: 'PROJECT_BRANCH' });
       const second = await checkInHand(stack, since);
       await report(stack, since, second.check, cleanCheck());
       assert.equal((await promotionOf(stack.db, since.projectId)).confirmedAutomatically, true, 'clean at the check');
@@ -1198,7 +1174,7 @@ test('(e) the owner\'s confirmation still merges and leaves the receipt it alway
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'owner-press', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'owner-press', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       const { taskId, check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       await assertAskedAsBefore(stack, w, 'before the press');
@@ -1290,7 +1266,7 @@ test('(f) J-T13: a refused push ends the landing only — the confirmation stand
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'owner-stolen-push', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'owner-stolen-push', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       const { check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       const promotion = await promotionOf(stack.db, w.projectId);
@@ -1359,7 +1335,7 @@ test('(f) J-T13: the generation queued under the same confirmation checks the ne
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'owner-stolen-then-lands', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'owner-stolen-then-lands', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       const { taskId, check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       const promotion = await promotionOf(stack.db, w.projectId);
@@ -1414,7 +1390,7 @@ test('(f) J-T13: the third consecutive refused push blocks the candidate, and it
   { skip, timeout: 240_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'owner-three-steals', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'owner-three-steals', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       const { check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       const promotion = await promotionOf(stack.db, w.projectId);
@@ -1460,7 +1436,7 @@ test('(f) an old runner\'s TARGET_MOVED keeps today\'s path: no commits reported
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      const w = await world(stack, 'owner-old-runner', { line: 'PROJECT_BRANCH', automatic: false });
+      const w = await world(stack, 'owner-old-runner', { line: 'PROJECT_BRANCH', capabilities: OLDER });
       const { check } = await checkInHand(stack, w);
       await report(stack, w, check, cleanCheck());
       const promotion = await promotionOf(stack.db, w.projectId);
@@ -1485,7 +1461,7 @@ test('(f) upstreamMovedCommits: outsideQueue for what the queue did not land, th
     const stack = await connect();
     try {
       // This account's own promotion lands a merge commit on main.
-      const owner = await world(stack, 'enrich-owner', { line: 'PROJECT_BRANCH', automatic: true });
+      const owner = await world(stack, 'enrich-owner', { line: 'PROJECT_BRANCH' });
       const { check: ownerCheck } = await checkInHand(stack, owner);
       await report(stack, owner, ownerCheck, cleanCheck());
       const ownerPromotion = await promotionOf(stack.db, owner.projectId);
@@ -1505,7 +1481,7 @@ test('(f) upstreamMovedCommits: outsideQueue for what the queue did not land, th
 
       // Another account's project, same repository and main: the same serial key (J1).
       const other = await world(stack, 'enrich-other', {
-        line: 'PROJECT_BRANCH', automatic: false, repoUrl: owner.repoUrl,
+        line: 'PROJECT_BRANCH', capabilities: OLDER, repoUrl: owner.repoUrl,
       });
       const { check: otherCheck } = await checkInHand(stack, other);
       await report(stack, other, otherCheck, cleanCheck());
@@ -1568,7 +1544,7 @@ test('(f) upstreamMovedCommits: outsideQueue for what the queue did not land, th
 // K7 uses the same landing result door and Automatic state machine as the scenarios above.
 test('K7: no request and unmet criteria leave a terminal landing without a candidate; an explicit request is consumed once', { skip }, async (t) => {
   const stack = await connect(); t.after(() => stack.db.$disconnect());
-  const w = await world(stack, 'k7-request', { line: 'PROJECT_BRANCH', automatic: true, requestPromotions: false });
+  const w = await world(stack, 'k7-request', { line: 'PROJECT_BRANCH', requestPromotions: false });
   const projects = new ProjectsService(stack.db as unknown as PrismaService);
   await projects.update(w.ownerId, w.projectId, { acceptanceCriteriaItems: [{ text: 'Unfinished criterion', verificationMethod: 'Verify the remaining work.' }] } as never);
   await doneCodeTask(stack, w, 'k7-work');
@@ -1605,7 +1581,7 @@ test('K7: no request and unmet criteria leave a terminal landing without a candi
 
 test('K7 request runner door: missing or different session is 403; blank or oversized reason is 400', { skip }, async (t) => {
   const stack = await connect(); t.after(() => stack.db.$disconnect());
-  const w = await world(stack, 'k7-authority', { line: 'PROJECT_BRANCH', automatic: false, requestPromotions: false });
+  const w = await world(stack, 'k7-authority', { line: 'PROJECT_BRANCH', requestPromotions: false });
   const controller = new RunnerProjectsController({} as never, {} as never, {} as never, {} as never,
    {} as never, undefined, undefined, stack.promotions);
   for (const [session, reason, status] of [[undefined, 'Ship it', 403], ['', 'Ship it', 403], [randomUUID(), 'Ship it', 403],
@@ -1629,9 +1605,9 @@ test('K7 request runner door: missing or different session is 403; blank or over
   assert.equal(await stack.promotions.considerCandidate(w.projectId), null);
 });
 
-test('K7: all criteria satisfied with only CRITERION_UNLANDED creates a candidate and preserves Automatic', { skip }, async (t) => {
+test('K7: all criteria satisfied with only CRITERION_UNLANDED creates a candidate that merges by itself', { skip }, async (t) => {
   const stack = await connect(); t.after(() => stack.db.$disconnect());
-  const w = await world(stack, 'k7-criteria', { line: 'PROJECT_BRANCH', automatic: true, requestPromotions: false });
+  const w = await world(stack, 'k7-criteria', { line: 'PROJECT_BRANCH', requestPromotions: false });
   const prisma = stack.db as unknown as PrismaService;
   const acceptance = new ProjectAcceptanceService(prisma);
   const projects = new ProjectsService(prisma, acceptance);

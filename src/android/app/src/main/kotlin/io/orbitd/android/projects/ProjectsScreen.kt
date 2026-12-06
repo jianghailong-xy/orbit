@@ -351,7 +351,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
 
     /** One write: busy while it is out and until the page has read it back; a refusal comes back as the sentence to show
      * (`write`/`runWrite`). The read is inside busy, where iOS's `defer` puts it: a press before it lands would go out over what
-     * the page read before the write — Automatic and At most under the revision the write has just moved on, refused as stale
+     * the page read before the write — At most under the revision the write has just moved on, refused as stale
      * (A15 F-22). The write belongs to the app, not to the page (iOS's model-owned Task): whoever waits on it may go away — the
      * page, a sheet — and it still finishes. */
     suspend fun attempt(refusal: String, body: suspend () -> Unit): String? {
@@ -526,11 +526,6 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         if (started != false) item(key = "runs") {
             RunSettingsSection(state, doc, now, enabled, editMergeCheck = { dialog = ProjectDialog.MergeCheck },
                 integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
-                automatic = { next ->
-                    val body = RunSettings.authorization(doc, automatic = next)
-                    if (body == null) state.notice = "${RunSettings.notSaved} — reload the project and try again."
-                    else write("${RunSettings.notSaved} — ") { api.authorize(id, body) }
-                },
                 stepConcurrency = { stepConcurrency(it) },
                 pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
                 // Read at the press: a merge still live asks before the agent takes over. One that cannot be read asks too.
@@ -661,7 +656,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             scope.launch { delay(300); listState.animateScrollToItem(maxOf(0, listState.layoutInfo.totalItemsCount - tasksTail(state))) }
         }, close = { dialog = null }) { body -> attempt("${StartProjectCopy.notRecorded} — ") { api.start(id, body) } }
         ProjectDialog.MergeCheck -> state.integration?.let { view ->
-            MergeCheckEditor(view, doc.flag("coordinatorEnabled"), enabled, close = { dialog = null }) { body ->
+            MergeCheckEditor(view, enabled, close = { dialog = null }) { body ->
                 if (body == null || body.isEmpty()) null else attempt("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) }
             }
         } ?: run { dialog = null }

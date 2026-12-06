@@ -135,7 +135,7 @@ test('a turn telling a session about a committed fact carries a coordinatorDeliv
     const projectId = randomUUID();
     await prisma.project.create({
       data: {
-        id: projectId, ownerId, title, coordinatorEnabled: true,
+        id: projectId, ownerId, title,
         coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
       },
     });

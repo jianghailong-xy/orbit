@@ -163,7 +163,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
     await db.project.create({
       data: {
         id, ownerId: a.ownerId, title, goal: title,
-        ...(coordinatorSessionId ? { coordinatorEnabled: true, coordinatorWorkspaceId: a.workspaceId, coordinatorSessionId } : {}),
+        ...(coordinatorSessionId ? { coordinatorWorkspaceId: a.workspaceId, coordinatorSessionId } : {}),
       },
     });
     return id;

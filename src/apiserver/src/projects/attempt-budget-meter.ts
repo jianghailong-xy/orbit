@@ -93,23 +93,12 @@ export function meterAttempt(
 }
 
 /**
- * Why a budget-spent wake was refused: the project has no coordinator to wake.
+ * Why a budget-spent wake was refused: the project disappeared between the metering read and the
+ * wake's authorization — spelled as the sibling producers spell it.
  *
  * The cheap refusal, composed BEFORE `CoordinatorConvergenceService.authorizeWake`, because a
- * judgment recorded there is a record that the coordinator was woken — and a project that never
- * asked for a coordinator was not.
- *
- * A refusal releases the key rather than burning it (migration 0172's PARTIAL unique index), so a
- * project whose coordinator is switched on later is still woken by the same attempt's fact the next
- * time it is metered. That is the property `project_action` did not have, and one refusal on it
- * welded the coordinator rotation path shut for good.
- *
- * The price is one refused row per turn for as long as an exhausted attempt keeps turning, and it
- * is bounded rather than open-ended: five of the six dimensions move the attempt to `WINDING_DOWN`
- * on the pass that finds them spent, and the sixth cannot be reached on a project with no
- * coordinator, because a coordinator that does not exist charges no steers.
- *
- * Declared here rather than imported because unit T6 owns the closed set of refusal codes and has
- * not landed.
+ * judgment recorded there is a record that the coordinator was woken. Every project is Automatic
+ * (owner, 2026-12-04), so a project that is still there is never refused here. A refusal releases
+ * the key rather than burning it (migration 0172's PARTIAL unique index).
  */
-export const COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
+export const ATTEMPT_BUDGET_WAKE_PROJECT_GONE = 'PROJECT_GONE';

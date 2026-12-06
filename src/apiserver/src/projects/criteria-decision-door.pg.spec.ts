@@ -609,9 +609,9 @@ test('the criteria decision door: two keys, one transaction, four refusals', {
       assert.equal(answered.confirmation.state, 'UNCONFIRMED',
         'nobody had confirmed anything, so there was nothing to move');
       assert.deepEqual(await confirmations(unconfirmed), []);
-      const { rows: [started] } = await sql.query<{ coordinator_enabled: boolean }>(
-        `SELECT "coordinator_enabled" FROM "project" WHERE "id" = $1::uuid`, [unconfirmed],
+      const { rows: [started] } = await sql.query<{ started_at: Date | null }>(
+        `SELECT "started_at" FROM "project" WHERE "id" = $1::uuid`, [unconfirmed],
       );
-      assert.equal(started!.coordinator_enabled, false, 'and the approval did not start it');
+      assert.equal(started!.started_at, null, 'and the approval did not start it');
     });
 });

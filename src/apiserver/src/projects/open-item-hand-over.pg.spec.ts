@@ -145,7 +145,6 @@ async function world(db: PrismaClient, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'hand over only deliberate coordinator exceptions',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },

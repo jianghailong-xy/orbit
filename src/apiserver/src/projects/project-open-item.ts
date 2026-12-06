@@ -937,8 +937,7 @@ export function openItemDeliveredAt(alias: string): Prisma.Sql {
 
 /**
  * Whether the project's coordinator conversation can still take this item's ITEM turn: it is
- * switched on, not filed, trashed or completed, and either live or FAILED with an auto-retry
- * pending. Only then does an undelivered item wait for its receipt with no deadline.
+ * not filed, trashed or completed, and either live or FAILED with an auto-retry pending. Only then does an undelivered item wait for its receipt with no deadline.
  *
  * A coordinator that is down with no retry coming (`conversationIsDown`, nobody scheduled one) never
  * takes the turn. Without this, its item had no deadline and no owner card for ever, and an
@@ -953,8 +952,8 @@ export function openItemCoordinatorCanTake(alias: string): Prisma.Sql {
 
 /**
  * `openItemCoordinatorCanTake`'s rule for any project, named by the SQL expression `projectId`: its
- * coordinator conversation is switched on, not filed, trashed or completed, and live or released by a
- * failure with an auto-retry pending. Parameter-free when `projectId` is. Live is the release column
+ * coordinator conversation is not filed, trashed or completed, and live or released by a failure with
+ * an auto-retry pending. Parameter-free when `projectId` is. Live is the release column
  * (plan step 4.3) and the failure the release module's question (common/session-release.ts, design §12.3).
  */
 export function projectCoordinatorCanTake(projectId: Prisma.Sql): Prisma.Sql {
@@ -963,7 +962,6 @@ export function projectCoordinatorCanTake(projectId: Prisma.Sql): Prisma.Sql {
       FROM "project" taker_project
       JOIN "session" taker ON taker."id" = taker_project."coordinator_session_id"
      WHERE taker_project."id" = ${projectId}
-       AND taker_project."coordinator_enabled" = true
        AND taker."deleted_at" IS NULL
        AND taker."completed_at" IS NULL
        AND taker."archived_at" IS NULL
@@ -1147,7 +1145,6 @@ export async function recordTaskFailure(
   const project = await tx.project.findUnique({
     where: { id: task.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
       exceptionEscalationSeconds: true,
       coordinatorSession: { select: SESSION_ENDING_SELECT },
@@ -1160,9 +1157,7 @@ export async function recordTaskFailure(
   const dedupeKey = failure.sessionId
     ? `TF:${failure.taskId}:${failure.sessionId}`
     : `TF:${failure.taskId}:write:${chain.writes + 1}`;
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     failuresInChain >= TASK_FAILURE_CHAIN_LIMIT ? ['OWNER', 'CHAIN_LIMIT']
       : !coordinator ? ['OWNER', 'NO_COORDINATOR']
@@ -1512,7 +1507,6 @@ export async function recordIntegrationFailure(
   const project = await tx.project.findUnique({
     where: { id: failure.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
       exceptionEscalationSeconds: true,
       coordinatorSession: { select: SESSION_ENDING_SELECT },
@@ -1520,9 +1514,7 @@ export async function recordIntegrationFailure(
   });
   if (!project) return null;
 
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     !coordinator ? ['OWNER', 'NO_COORDINATOR']
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
@@ -1771,7 +1763,6 @@ export async function recordDeliveryReview(
   const project = await tx.project.findUnique({
     where: { id: review.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
       exceptionEscalationSeconds: true,
       coordinatorSession: { select: SESSION_ENDING_SELECT },
@@ -1779,9 +1770,7 @@ export async function recordDeliveryReview(
   });
   if (!project) return null;
 
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     !coordinator ? ['OWNER', 'NO_COORDINATOR']
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
@@ -1878,9 +1867,8 @@ export function landingLineOf(payload: unknown): string | null {
  * so (§10.7): the observation's result (O-R4, O-R2 / O-L7) or the DONE that could not freeze the
  * identity (O-T1).
  *
- * Its assignee is `DELIVERY_REVIEW`'s rule: the coordinator, when the project is Automatic and has a
- * conversation that is not over (`conversationIsOver` — one that is only down keeps it); otherwise the
- * owner, from birth. A coordinator's item escalates on the project's window like every other; the
+ * Its assignee is `DELIVERY_REVIEW`'s rule: the coordinator, when the project has a conversation that
+ * is not over (`conversationIsOver` — one that is only down keeps it); otherwise the owner, from birth. A coordinator's item escalates on the project's window like every other; the
  * caller delivers it after the commit (`ProjectOpenItemService.deliverForTasks`), which is also what
  * tells the owner when it is theirs.
  *
@@ -1901,7 +1889,6 @@ export async function recordLandingUnobserved(
   const project = await tx.project.findUnique({
     where: { id: task.projectId },
     select: {
-      coordinatorEnabled: true,
       coordinatorSessionId: true,
       exceptionEscalationSeconds: true,
       coordinatorSession: { select: SESSION_ENDING_SELECT },
@@ -1913,9 +1900,7 @@ export async function recordLandingUnobserved(
   });
   if (!project || !codebase) return null;
 
-  const coordinator = project.coordinatorEnabled && project.coordinatorSessionId
-    ? project.coordinatorSession
-    : null;
+  const coordinator = project.coordinatorSessionId ? project.coordinatorSession : null;
   const [assignee, assigneeReason]: [OpenItemAssignee, OpenItemAssigneeReason] =
     !coordinator ? ['OWNER', 'NO_COORDINATOR']
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
@@ -2928,7 +2913,7 @@ function workAlreadyOnUpstream(doors: Pick<OpenItemDoorMessageNames, 'mergeRecei
  * by a project branch that changed, and a red that is not the work's is checked again through
  * `integration_retry` with the candidate's id. What that door brings back is the QUESTION — a
  * candidate that passed its checks — and never the answer: the merge stays the account owner's card,
- * or the Automatic setting's own rule over a clean result, exactly as it was before the red.
+ * or the platform's own rule over a clean result, exactly as it was before the red.
  *
  * That is a PROJECT_BRANCH candidate. A TASK_BRANCH one, on a MAIN line, is said differently once its
  * payload names that source (§10.5 O-L8): no project branch can change there, and its merge always asks.
@@ -2969,7 +2954,7 @@ function promotionNextStep(
   const candidate = promotionId ? uuidToBase62(promotionId) : 'this candidate’s id';
   const retry = ` (projectId: ${projectId}, promotionId: ${candidate}, reason: why this time will be different)`;
   const afterPass = 'Once the check passes, the merge is still confirmed by the account owner on the card, '
-    + (taskBranch ? 'whatever the Automatic setting says' : 'or done automatically by the Automatic setting under its usual rule')
+    + (taskBranch ? 'as every merge into main from a MAIN line is' : 'or done by the platform itself under its usual rule')
     + ': this door only brings the candidate back to a state where it can be merged, and merges nothing for anybody.';
   const timedOut = stoppedAtItsLimit(payload);
   const rerun = timedOut
@@ -3624,7 +3609,7 @@ function deliveryReviewMessage(
         ];
   return `From Orbit · exception item: ${item.title}\n\n`
     + `${observed}\n`
-    + 'This project has Automatic on: whether this delivery lands is yours to judge, and it does not go to the account owner first. '
+    + 'Whether this delivery lands is yours to judge, and it does not go to the account owner first. '
     + `Read the task’s declaration (${doors.taskGetMcp}, taskId: ${taskId}), the criterion it serves (acceptanceCriteriaItems in `
     + `project_get) and ${exemption ? 'the evidence it was judged on' : 'its actual changes'}, then choose one:\n`
     + `${answers.map((line) => `- ${line}`).join('\n')}\n`
