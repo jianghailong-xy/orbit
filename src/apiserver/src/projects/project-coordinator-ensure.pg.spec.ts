@@ -217,7 +217,7 @@ async function world(
   });
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: `${label} 项目`, coordinatorEnabled: true,
+      id: projectId, ownerId, title: `${label} 项目`,
       ...(shape.neverOpened ? {} : { coordinatorWorkspaceId: landingWorkspaceId }),
     },
   });

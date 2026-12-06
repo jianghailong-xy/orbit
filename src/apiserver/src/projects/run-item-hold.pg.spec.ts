@@ -24,7 +24,7 @@ for (const kind of ['CONFIRMATION', 'QUESTION', 'NOTIFY'] as const) {
         ownerId, creatorId: ownerId, title: 'Coordinator', prompt: 'Coordinate', provider: 'codex', turnState: null,
       } });
       const project = await db.project.create({ data: {
-        ownerId, title: 'Hold project', goal: 'Bounded wait', coordinatorEnabled: true,
+        ownerId, title: 'Hold project', goal: 'Bounded wait',
         coordinatorSessionId: coordinator.id, exceptionEscalationSeconds: 300,
       } });
       const task = await db.task.create({ data: {
@@ -42,7 +42,7 @@ for (const kind of ['CONFIRMATION', 'QUESTION', 'NOTIFY'] as const) {
           project: { include: { coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } } } },
         } });
         return {
-          kind, project: row.project ? { automatic: true, coordinatorEnabled: row.project.coordinatorEnabled } : null,
+          kind,
           coordinatorSessionId: row.project?.coordinatorSessionId ?? null,
           coordinatorSession: row.project?.coordinatorSession ?? null,
           answered: false, delivery: 'PENDING', deliveryRefusal: null, deliveredTurn: null,
@@ -66,14 +66,6 @@ for (const kind of ['CONFIRMATION', 'QUESTION', 'NOTIFY'] as const) {
       await db.session.update({ where: { id: coordinator.id }, data: { completedAt: new Date() } });
       expectFallback(await facts(), 'REVIEWER_ENDED');
       assert.deepEqual(runItemHold({ ...await facts(), answered: true }, dueAt), { place: 'ANSWERED' });
-      // Non-Automatic at creation is outside routing, not an unreviewed fallback.
-      await db.project.update({ where: { id: project.id }, data: { coordinatorEnabled: false } });
-      const manual = await facts();
-      assert.equal(runItemHold({ ...manual, project: { automatic: false, coordinatorEnabled: false } }, before), null);
-      const standalone = await db.task.create({ data: {
-        ownerId, creatorId: ownerId, creatorType: 'USER', title: 'Outside project', completionCriterion: 'OWNER_CONFIRMED',
-      } });
-      assert.equal(runItemHold(await facts(standalone.id), before), null);
     } finally {
       await db.session.deleteMany({ where: { ownerId } });
       await db.task.deleteMany({ where: { ownerId } });

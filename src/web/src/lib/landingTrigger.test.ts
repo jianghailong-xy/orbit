@@ -44,7 +44,7 @@ describe('triggerMessage', () => {
     expect(said(trigger({ cause: 'CHECK', by: 'ORBIT', ...line }), { task: 'Merged into main', main: 'main' }))
       .toEqual(['From Orbit', 'Check project/p1 · fe5db82 before merging into main']);
     expect(said(trigger({ cause: 'CONFIRMED', by: 'AUTOMATIC', ...line }), { task: '', tasks: 1, main: 'main', attempt: { attempt: 2, limit: 3 } }))
-      .toEqual(['From Automatic', 'Merge 1 task into main · project/p1 · fe5db82 · attempt 2 of 3']);
+      .toEqual(['From Orbit', 'Merge 1 task into main · project/p1 · fe5db82 · attempt 2 of 3']);
     expect(said(trigger({ cause: 'CONFIRMED', by: 'OWNER', ...line }), { task: '', tasks: 2, main: 'main', attempt: { attempt: 1, limit: 3 } }))
       .toEqual(['From you', 'Merge 2 tasks into main · project/p1 · fe5db82']);
   });

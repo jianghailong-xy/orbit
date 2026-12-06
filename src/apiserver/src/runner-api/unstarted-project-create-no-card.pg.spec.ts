@@ -1,8 +1,8 @@
 /**
  * D3 over real HTTP and a real PostgreSQL: in a project nobody has started, the tasks its
  * coordinator files are not put in front of the owner one card at a time — the start card reviews
- * them — nor in a project whose Automatic is on, where its coordinator decides them; every other
- * create is asked exactly as before.
+ * them — nor in a started one, where its coordinator decides them; every other create is asked
+ * exactly as before.
  *
  * Driven through the doors a runner reaches, in the order `askBeforeCreate` / `askBeforeBatch`
  * reach them: the batch preview, the card (`POST /api/runner/sessions/:id/approvals`) and the poll
@@ -17,15 +17,15 @@
  *      count — and the tasks are written.
  *   2. One item in a project that has started: asked.
  *   3. The same create from a conversation that does not coordinate the project: asked.
- *   4. The project already started, with Automatic off: asked.
+ *   4. (Retired with Manual mode: a started project's coordinator is not asked either — see 7.)
  *   5. The batch preview in the unstarted project promises no run, where the same batch in a
  *      started project does: nothing starts before the start.
  *   6. An item that names no project is asked even from the coordinator: which project an unnamed
  *      create lands in is the write's own derivation, and the card door does not guess it.
- *   7. All of it in a started project whose Automatic is on, from its coordinator: as in 1, under
- *      the Automatic rule's own message, and the tasks are written.
- *   8. The Automatic project, but from a conversation that does not coordinate it, or with one
- *      item in another project: asked.
+ *   7. All of it in a started project, from its coordinator: as in 1, under the Automatic rule's
+ *      own message, and the tasks are written.
+ *   8. The started project, but from a conversation that does not coordinate it, or with one item
+ *      in another project: asked.
  *   9. A single create whose own write is refused — the acceptance prose reads like a mechanically
  *      decided result under a declaration that says nothing about why — is refused at the card with
  *      that write's own body, and no card is raised: the answer to it is the CALLER's, and a person
@@ -107,7 +107,7 @@ interface Answer {
 const silent = (): unknown =>
   new Proxy({}, { get: (_target, key) => (key === 'then' ? undefined : () => undefined) });
 
-test('a coordinator’s creates in a project nobody has started, or one that is Automatic, are not carded one by one', {
+test('a coordinator’s creates in its own project, started or not, are not carded one by one', {
   skip, concurrency: 1, timeout: 300_000,
 }, async (t) => {
   const url = URL!;
@@ -253,10 +253,10 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
     return id;
   }
 
-  /** A project of this owner, coordinated from `coordinator` when one is given; Automatic off unless asked. */
+  /** A project of this owner, coordinated from `coordinator` when one is given. */
   async function project(
     title: string,
-    options: { coordinator?: string; started: boolean; automatic?: boolean },
+    options: { coordinator?: string; started: boolean },
   ): Promise<string> {
     const id = randomUUID();
     await prisma.project.create({
@@ -268,7 +268,6 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
           ? { coordinatorWorkspaceId: workspaceId, coordinatorSessionId: options.coordinator }
           : {}),
         startedAt: options.started ? new Date() : null,
-        coordinatorEnabled: options.automatic ?? false,
       },
     });
     await prisma.projectRuntime.upsert({ where: { projectId: id }, create: { projectId: id }, update: {} });
@@ -438,16 +437,6 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
     assert.equal((await raised(someoneElse)).cards, 2);
   });
 
-  // ── 4 ────────────────────────────────────────────────────────────────────────────────────────
-  await t.test('the project already started, with Automatic off: asked', async () => {
-    const coordinator = await conversation('协调：已开工');
-    const started = await project('已开工的项目（协调）', { coordinator, started: true });
-
-    const card = await ask(coordinator, 'orbit_task_create', taskBody('after the start', started));
-
-    await assertAsked(coordinator, card);
-  });
-
   // ── 5 ────────────────────────────────────────────────────────────────────────────────────────
   await t.test('the batch preview in the unstarted project promises no run', async () => {
     const coordinator = await conversation('协调：预览');
@@ -494,7 +483,7 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
   // ── 7 ────────────────────────────────────────────────────────────────────────────────────────
   await t.test('all of it in the Automatic project, from its coordinator: no card, and the tasks are written', async () => {
     const coordinator = await conversation('协调：Automatic 项目');
-    const automatic = await project('Automatic 的项目', { coordinator, started: true, automatic: true });
+    const automatic = await project('Automatic 的项目', { coordinator, started: true });
 
     const single = taskBody('a fix the coordinator decided on', automatic);
     const card = await ask(coordinator, 'orbit_task_create', single);
@@ -525,8 +514,8 @@ test('a coordinator’s creates in a project nobody has started, or one that is 
   // ── 8 ────────────────────────────────────────────────────────────────────────────────────────
   await t.test('the Automatic project from another conversation, or with an item elsewhere: asked', async () => {
     const coordinator = await conversation('协调：Automatic 项目（反例）');
-    const automatic = await project('Automatic 的项目（反例）', { coordinator, started: true, automatic: true });
-    const elsewhere = await project('另一个 Automatic 的项目', { started: true, automatic: true });
+    const automatic = await project('Automatic 的项目（反例）', { coordinator, started: true });
+    const elsewhere = await project('另一个 Automatic 的项目', { started: true });
     const someoneElse = await conversation('一个普通会话（Automatic）');
 
     const fromElsewhere = await ask(someoneElse, 'orbit_task_create', taskBody('filed from elsewhere', automatic));

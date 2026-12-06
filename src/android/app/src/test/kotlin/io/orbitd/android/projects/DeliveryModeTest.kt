@@ -12,7 +12,7 @@ class DeliveryModeTest {
     private val project = "34noHniU4wmCRkZJkR6df"
     private val seal = "d".repeat(64)
     private fun j(text: String) = Json.parseToJsonElement(text).jsonObject
-    private fun request(line: String) = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/$project", true, 2, null), "", seal)
+    private fun request(line: String) = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/$project", 2, null), "", seal)
     /** The integration read: [mode] null is a server that predates the choice. */
     private fun view(mode: String?, line: String? = "MAIN") = buildJsonObject {
         put("line", line?.let(::JsonPrimitive) ?: JsonNull); put("locked", false); put("repository", "acme/payments-api"); put("upstreamRef", "main")
@@ -37,7 +37,7 @@ class DeliveryModeTest {
     /** The way rides with a main line only — the door refuses the agent's anywhere else — and a card that offered none records none.
      * The conversation's press sends what the sheets' sends, through the card actions. */
     @Test fun aPressSendsTheWayWithAMainLineOnly() {
-        val pushes = StartProjectCopy.Draft("MAIN", true, 2, deliveryMode = "AGENT_PUSH")
+        val pushes = StartProjectCopy.Draft("MAIN", 2, deliveryMode = "AGENT_PUSH")
         assertEquals(JsonPrimitive("AGENT_PUSH"), StartProjectCopy.body(request("MAIN"), pushes, null)["deliveryMode"])
         assertEquals(JsonPrimitive("PLATFORM"), StartProjectCopy.body(request("MAIN"), pushes.copy(deliveryMode = "PLATFORM"), null)["deliveryMode"])
         assertFalse(StartProjectCopy.body(request("MAIN"), pushes.copy(deliveryMode = null), null).containsKey("deliveryMode"))
@@ -52,7 +52,7 @@ class DeliveryModeTest {
         val card = CardCatalog.project("s1", project, reads).single { it.family == CardFamily.START }
         val asked = StartProjectCopy.request(row)!!
         for (draft in listOf(pushes, pushes.copy(deliveryMode = "PLATFORM"), pushes.copy(deliveryMode = null), pushes.copy(line = "PROJECT_BRANCH"))) {
-            val sent = CardRequests.build(card, CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.automatic, draft.maxConcurrentTasks,
+            val sent = CardRequests.build(card, CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.maxConcurrentTasks,
                 draft.mergeCheckCommand, asked.settings.projectBranchName, deliveryMode = draft.deliveryMode)))
             assertEquals(listOf("projects", project, "start"), sent.path)
             assertEquals(StartProjectCopy.body(asked, draft, "item-1"), Json.parseToJsonElement(sent.body!!.decodeToString()).jsonObject)
@@ -60,17 +60,15 @@ class DeliveryModeTest {
     }
 
     /** O-L2: an agent that pushes its own work to main asks nobody to merge it — no merge comes to the owner, and the sentence under
-     * the switch says who pushes instead. */
+     * the start card opens with says who pushes instead. */
     @Test fun noMergeIntoMainComesToYouWhereTheAgentPushes() {
         assertEquals(listOf("Any change to the criteria", "Problems it can’t resolve within 2 h"),
-            StartProjectCopy.comesToYou(true, "MAIN", emptyList(), 0, 7_200, "main", "AGENT_PUSH").map { it.text })
-        assertEquals(listOf("Whether each task is done", "Problems along the way", "Any change to the criteria"),
-            StartProjectCopy.comesToYou(false, "MAIN", emptyList(), 0, 7_200, "main", "AGENT_PUSH").map { it.text })
+            StartProjectCopy.comesToYou("MAIN", emptyList(), 7_200, "main", "AGENT_PUSH").map { it.text })
         assertEquals("Orbit's way keeps the merge", "Each merge into master",
-            StartProjectCopy.comesToYou(true, "MAIN", emptyList(), 0, 7_200, "master", "PLATFORM").first().text)
+            StartProjectCopy.comesToYou("MAIN", emptyList(), 7_200, "master", "PLATFORM").first().text)
         assertEquals("The coordinator decides when each task is done. The agent pushes each task’s work to master itself.",
-            RunSettings.automaticSaysAgentPush(true, "master"))
-        assertEquals("You decide when each task is done. The agent pushes each task’s work to main itself.", RunSettings.automaticSaysAgentPush(false))
+            RunSettings.automaticSaysAgentPush("master"))
+        assertEquals("The coordinator decides when each task is done. The agent pushes each task’s work to main itself.", RunSettings.automaticSaysAgentPush())
     }
 
     /** How it runs writes the way at once, only where it can hold, and not to a server that reports none; a line moved off main

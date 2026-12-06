@@ -331,7 +331,7 @@ class ProjectSessionsShellTest {
         await { exists(hasTestTag("project-sessions-review-start")) }
         compose.onNode(hasTestTag("project-sessions-progress-line") and hasText("Not started · 8 tasks")).assertExists()
         compose.onNode(hasText("Ready to start") and hasAnyAncestor(hasTestTag("project-sessions-start"))).assertExists()
-        compose.onNode(hasText("Project branch · Automatic on · 3 at a time")).assertExists()
+        compose.onNode(hasText("Project branch · 3 at a time")).assertExists()
         compose.onNode(hasText("asked 2h ago")).assertExists()
         compose.onNodeWithTag("project-sessions-review-start").assert(hasText("Review and start"))
             .assert(SemanticsMatcher("its hint") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label ==

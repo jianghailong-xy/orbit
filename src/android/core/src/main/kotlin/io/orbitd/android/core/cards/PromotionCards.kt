@@ -56,13 +56,13 @@ object PromotionCards {
     const val provenance = "FROM ORBIT"
     const val mergedHeading = "✓ Merged into main"
     fun mergedHeading(main: String) = "✓ Merged into $main"
-    /** C's heading when nobody pressed Merge: the receipt is the only place the owner learns the Automatic setting merged it. */
+    /** C's heading when nobody pressed Merge: the receipt is the only place the owner learns Orbit merged it. */
     const val mergedAutomaticallyHeading = "✓ Merged into main automatically"
     fun mergedAutomaticallyHeading(main: String) = "✓ Merged into $main automatically"
     /** The receipt's row of what the merge put on the branch it went into: "Now on main". */
     fun nowOn(main: String) = "Now on $main"
     /** Who merged it, where a pressed merge says "by you". */
-    const val underAutomatic = "under your Automatic setting"
+    const val byOrbit = "by Orbit"
     /** What a merge the read no longer publishes says about itself, rather than vanishing. */
     const val supersededTitle = "This merge is no longer on offer"
     const val superseded = "A newer candidate replaced it, or it was answered somewhere else. The next one comes back here as its own card."
@@ -80,7 +80,7 @@ object PromotionCards {
     const val details = "Details"
     /** B's sentence on the page card, where it stands alone rather than as the `You` row's value. */
     const val pageNothingToDo = "Nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t."
-    /** The checking card's last line when the project's Automatic setting merges a candidate that passes: no card will ask. */
+    /** The checking card's last line when Orbit merges a candidate that passes by itself: no card will ask. */
     const val onPassMerges = "Merges on its own when it passes."
     /** The same line when a candidate that passes becomes the card that asks. */
     const val onPassAsks = "Asks you when it passes."
@@ -96,14 +96,14 @@ object PromotionCards {
     /** The head's clause while a stop has been asked for and the runner has not answered. */
     const val stopRequestedClause = "stop requested"
 
-    /** Why the asking card asks although Automatic is on: the project lands directly on main, where Automatic never merges. */
-    fun askReason(main: String) = "Asks you because this project lands directly on $main, where Automatic never merges by itself."
+    /** Why the asking card asks: the project lands directly on main, where no merge happens by itself. */
+    fun askReason(main: String) = "Asks you because this project lands directly on $main, where no merge happens by itself."
     /** The press under it, to How it runs, where Delivery skips the card. */
     const val letAgentPushInstead = "Let the agent push instead…"
-    /** [askReason] for [view], only while it asks and the project's facts say why: a main line, Orbit landing the work, and
-     * Automatic on. Any of them unknown — not read yet, or a server that does not say — draws nothing. */
-    fun askReason(view: JsonObject?, line: String?, deliveryMode: String?, automatic: Boolean?): String? =
-        if (view?.text("state") == "READY" && line == "MAIN" && deliveryMode == "PLATFORM" && automatic == true) askReason(mainBranch(view))
+    /** [askReason] for [view], only while it asks and the project's facts say why: a main line and Orbit landing the work. Either
+     * unknown — not read yet, or a server that does not say — draws nothing. */
+    fun askReason(view: JsonObject?, line: String?, deliveryMode: String?): String? =
+        if (view?.text("state") == "READY" && line == "MAIN" && deliveryMode == "PLATFORM") askReason(mainBranch(view))
         else null
 
     /** `refs/heads/x` and `x` are the same branch. */
@@ -273,11 +273,11 @@ object PromotionCards {
     fun mergedLine(view: JsonObject, now: Instant = Instant.now()): String {
         val merged = merged(view) ?: return "merged"
         val time = merged.text("at")?.let { elapsed(it, now) }?.let { " · $it" }.orEmpty()
-        val who = if (automatic(view)) underAutomatic else "by you"
+        val who = if (automatic(view)) byOrbit else "by you"
         return "${merged.text("sha").orEmpty().take(7)} · merge of ${branch(view)} · $who$time"
     }
 
-    /** C's undo row, on a merge the Automatic setting made; null on a pressed merge. */
+    /** C's undo row, on a merge Orbit made by itself; null on a pressed merge. */
     fun revertLine(view: JsonObject): String? = if (automatic(view)) merged(view)?.text("revert") else null
 
     /** D's first row: why it cannot merge. The job's own reason comes first (`blockedReason`): a branch already on main and a job

@@ -22,14 +22,6 @@
  * (`ownerItemKind`'s predicate, which is the only spelling of "this one is the owner's"); and with
  * an owner item on a project that has no coordinator conversation to draw the card in (a badge that
  * opens nothing is worse than a dark one). Only then does a real question make all four light.
- *
- * AND ONE POSITIVE THAT USED TO BE DARK: the same item on a project whose coordinator is SWITCHED
- * OFF but whose conversation is still bound — `coordinatorEnabled = false`. The switch decides
- * whether the coordinator may act (where an item can be handed to, which is why these items are the
- * owner's at all); where the card is DRAWN is the binding, and the client reads the binding. Gating
- * the count on the switch made the badge and the card disagree, in the worst direction: a dark row
- * over a conversation holding an unanswered card (the account owner's report, 2026-09-22 — a
- * project confirmed but never started, three escalations, nothing pointing at them).
  */
 
 import assert from 'node:assert/strict';
@@ -65,13 +57,6 @@ interface Fixture {
   coordinatorSessionId: string;
   /** A project with no coordinator bound: its page still draws the card, nothing points at it. */
   uncoordinatedProjectId: string;
-  /**
-   * A project whose coordinator is SWITCHED OFF (`coordinatorEnabled` left at its default) but whose
-   * conversation is bound and live: the card is drawn in that conversation, so all four reads have
-   * to count it there.
-   */
-  switchedOffProjectId: string;
-  switchedOffSessionId: string;
 }
 
 /**
@@ -89,8 +74,6 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
   const projectId = randomUUID();
   const coordinatorSessionId = randomUUID();
   const uncoordinatedProjectId = randomUUID();
-  const switchedOffProjectId = randomUUID();
-  const switchedOffSessionId = randomUUID();
   await db.user.create({
     data: {
       id: ownerId,
@@ -136,45 +119,11 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       id: projectId,
       ownerId,
       title: `${label} 的项目`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
-  // The same shape with the switch left OFF: `coordinatorEnabled` is the column default here, which
-  // is exactly the state a project lands in when nobody has confirmed what would settle it.
-  await db.session.create({
-    data: {
-      id: switchedOffSessionId,
-      ownerId,
-      creatorId: ownerId,
-      workspaceId,
-      assignedRunnerId: runnerId,
-      title: `协调：${label}（已关掉）`,
-      prompt: `协调：${label}（已关掉）`,
-      provider: 'claude',
-      turnState: null,
-      dispatchOrigin: SessionDispatchOrigin.USER,
-      titleManagedByProject: true,
-      startedAt: new Date(),
-      runtimeSessionId: randomUUID(),
-    },
-  });
-  await db.project.create({
-    data: {
-      id: switchedOffProjectId,
-      ownerId,
-      title: `${label} 的关掉协调者的项目`,
-      coordinatorWorkspaceId: workspaceId,
-      coordinatorSessionId: switchedOffSessionId,
-    },
-  });
-  await db.projectRuntime.upsert({
-    where: { projectId: switchedOffProjectId },
-    create: { projectId: switchedOffProjectId },
-    update: {},
-  });
   await db.project.create({
     data: { id: uncoordinatedProjectId, ownerId, title: `${label} 的无协调会话项目` },
   });
@@ -183,10 +132,7 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
     create: { projectId: uncoordinatedProjectId },
     update: {},
   });
-  return {
-    ownerId, workspaceId, projectId, coordinatorSessionId, uncoordinatedProjectId,
-    switchedOffProjectId, switchedOffSessionId,
-  };
+  return { ownerId, workspaceId, projectId, coordinatorSessionId, uncoordinatedProjectId };
 }
 
 /** One `project_open_item` row, in the columns `ownerItemKind` decides from. */
@@ -331,17 +277,6 @@ test('the four owner items light the badge, the list and the workspace count —
     { pendingApprovals: 0, workspaceNeedsYou: 0, badge: false, coordinatorCard: 0 },
     'answered, so nothing is waiting',
   );
-
-  // (7) One of the four on a project whose coordinator is SWITCHED OFF, with its conversation still
-  //     bound. The switch decides whether an item can be handed to that conversation at all — which
-  //     is why this one is the owner's — while the card is drawn there and the client reads the
-  //     binding, not the switch. All four follow the card.
-  await db.projectOpenItem.create({ data: item(f, f.switchedOffProjectId) } as never);
-  const switchedOff = await reads(f.switchedOffSessionId, f.switchedOffProjectId);
-  assert.equal(switchedOff.pendingApprovals, 1, 'the switched-off conversation counts it too');
-  assert.equal(switchedOff.workspaceNeedsYou, 1, 'so does the workspace tally');
-  assert.ok(switchedOff.badge.includes(f.switchedOffSessionId), 'and so does the APNs badge');
-  assert.equal(switchedOff.coordinatorCard, 1, 'and so does its coordinator card');
 
   // The refused row from (3) is still OPEN and still the owner's — it must not have been what lit
   // (5), which is why it stays in the table through every phase above.

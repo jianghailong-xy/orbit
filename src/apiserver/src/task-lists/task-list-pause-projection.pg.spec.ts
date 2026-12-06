@@ -419,7 +419,6 @@ test('(2b) both automatic candidate sweeps select nothing from a paused list, wh
         id: projectId,
         ownerId: ids.ownerId,
         title: `o2b-${RUN}`,
-        coordinatorEnabled: true,
         maxConcurrentTasks: 8,
         // Started: only a started, unpaused project moves by itself (project-pause-dispatch.ts).
         startedAt: new Date(),

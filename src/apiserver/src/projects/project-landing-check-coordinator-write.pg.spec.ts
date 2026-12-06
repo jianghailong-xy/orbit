@@ -239,7 +239,6 @@ async function pressStart(
   await stack.acceptance.startProject(f.ownerId, f.projectId, {
     criteriaDigest: seal,
     line: 'PROJECT_BRANCH',
-    automatic: false,
     maxConcurrentTasks: 3,
     mergeCheckCommand: MERGE_CHECK,
     ...landing,

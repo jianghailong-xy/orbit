@@ -423,7 +423,6 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
         title,
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: coordinator,
-        coordinatorEnabled: true,
       },
     });
     await prisma.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });

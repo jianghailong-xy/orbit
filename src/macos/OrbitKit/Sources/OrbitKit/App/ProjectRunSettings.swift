@@ -17,9 +17,11 @@ import Foundation
    AFTER IT
    --------
    Every setting the start card set is changed in one block, How it runs: where tasks land (until
-   the first landing locks it), Automatic, how many run at once, the merge check, how long an
-   exception waits on the coordinator, and Pause project. A question the start card answered is
-   changed here afterwards, and nowhere else — Automatic left the coordinator card for it.
+   the first landing locks it), what the coordinator does, how many run at once, the merge check,
+   how long an exception waits on the coordinator, and Pause project. A question the start card
+   answered is changed here afterwards, and nowhere else. Every project is Automatic, so the
+   coordinator's row is a sentence with no switch (docs/mocks/all-projects-automatic ①), and the
+   summary opens with where the work lands (②).
 
    EVERY WORD IS THE BROWSER'S
    ---------------------------
@@ -42,7 +44,7 @@ extension StartProject {
     public static let rowNotAsked = "not asked yet"
 
     /// The request's row under its title: who asked, and what it suggests — "The coordinator asked
-    /// · a project branch · Automatic on · at most 3 at a time". Directly into `main`: the main branch
+    /// · a project branch · at most 3 at a time". Directly into `main`: the main branch
     /// the start card opens with (`mainBranch(suggested:standing:)`), or — for a page holding no
     /// integration read — the one the request suggests.
     public static func requestSummary(_ settings: ProjectStartSettings, main: String? = nil) -> String {
@@ -50,7 +52,6 @@ extension StartProject {
         return [
             rowAsked,
             settings.line.map { RunSettings.lineInSentence($0, main: main) } ?? StartProject.landsWhenCommits,
-            "\(RunSettings.automatic) \(settings.automatic ? "on" : "off")",
             "at most \(settings.maxConcurrentTasks) at a time",
         ].joined(separator: " · ")
     }
@@ -84,7 +85,7 @@ extension StartProject {
     /// The settings a start takes when nobody suggested any — the rule the older confirmation door
     /// starts a project by, read off what the project page holds: the line the project is already
     /// on or its owner chose, else a project branch when its tasks wait on one another and main
-    /// when they do not; Automatic on; the concurrency it has; the merge check it has. Web's
+    /// when they do not; the concurrency it has; the merge check it has. Web's
     /// `defaultStartSettings`.
     public static func defaultSettings(view: ProjectIntegrationView?, maxConcurrentTasks: Int?,
                                        graph: ProjectDependencyGraph?) -> ProjectStartSettings {
@@ -95,7 +96,7 @@ extension StartProject {
         // none would keep. The card's own order puts the owner's choices before it (`mainBranch`).
         let upstream = view?.upstreamRef.flatMap { $0.isEmpty ? nil : RunSettings.mainBranchRef($0) }
         return ProjectStartSettings(line: line, projectBranchName: branch, upstreamRef: upstream,
-                                    automatic: true, maxConcurrentTasks: maxConcurrentTasks ?? 1,
+                                    maxConcurrentTasks: maxConcurrentTasks ?? 1,
                                     mergeCheckCommand: view?.mergeCheckCommand,
                                     landingCheckCommand: view?.landingCheckCommand,
                                     landingCheckTimeoutSeconds: view?.landingCheckTimeoutSeconds,
@@ -135,7 +136,8 @@ extension RunSettings {
     public static let appliesFromNextTask = "applies from the next task"
 
     /// The one-line summary How it runs opens with (web's `project-run-settings-summary`):
-    /// "Automatic On" over "A project branch · project/34yca… · 3 tasks at a time".
+    /// where the work lands — "A project branch · project/34yca…", "Directly into main", "Not code" —
+    /// over how many run at once, "3 tasks at a time" (docs/mocks/all-projects-automatic ②).
     public struct Summary: Equatable, Sendable {
         public let title: String
         public let line: String
@@ -143,25 +145,24 @@ extension RunSettings {
 
     /// The summary for the project as it stands, built from `parts` — the same words the start
     /// receipt's line uses for the line and how many tasks run at once. A line nobody has decided
-    /// says nothing, and then neither does the count, as web's does.
-    public static func summary(_ view: ProjectIntegrationView, projectID: String, automatic on: Bool,
+    /// reads as the start card's sentence for it, or Not code for a project with no repository, as
+    /// web's does.
+    public static func summary(_ view: ProjectIntegrationView, projectID: String,
                                maxConcurrentTasks: Int?) -> Summary {
-        let title = "\(automatic) \(on ? switchOn : switchOff)"
         let branch = view.line == .projectBranch && !(view.ref ?? "").isEmpty
             ? (view.ref ?? "") : (view.defaultProjectBranch ?? "project/\(projectID)")
         let settings = ProjectStartSettings(line: view.line ?? .projectBranch, projectBranchName: branch,
                                             upstreamRef: storedMainBranch(view) ?? defaultMainBranch,
-                                            automatic: on, maxConcurrentTasks: maxConcurrentTasks ?? 0)
+                                            maxConcurrentTasks: maxConcurrentTasks ?? 0)
         let said = parts(settings)
         func text(_ key: ProjectStartSettingKey) -> String { said.first { $0.key == key }?.text ?? "" }
-        var line: [String] = []
-        if let standing = view.line {
-            line.append(standing == .main ? text(.line) : "\(lineProjectBranch) · \(text(.line))")
+        let title: String
+        switch view.line {
+        case .main?: title = text(.line)
+        case .projectBranch?: title = "\(lineProjectBranch) · \(text(.line))"
+        default: title = (view.repository ?? "").isEmpty ? notCode : StartProject.landsWhenCommits
         }
-        if view.line != nil, maxConcurrentTasks != nil {
-            line.append(text(.maxConcurrentTasks))
-        }
-        return Summary(title: title, line: line.joined(separator: " · "))
+        return Summary(title: title, line: maxConcurrentTasks == nil ? "" : text(.maxConcurrentTasks))
     }
     public static let escalateAfter = "Escalate after"
     public static let escalateHint = "Items the coordinator hasn’t handled by then come to you."
@@ -230,10 +231,9 @@ extension RunSettings {
     /// Whether How it runs' merge check row is the amber one, on the line the project is on: the
     /// start card's rule (`mergeCheckMissing`), and never for a line nobody has decided — nothing
     /// merges into main off a line that is not there yet.
-    public static func mergeCheckMissing(onLine line: IntegrationLine?, automatic: Bool,
-                                         mergeCheckCommand: String?) -> Bool {
+    public static func mergeCheckMissing(onLine line: IntegrationLine?, mergeCheckCommand: String?) -> Bool {
         guard let line else { return false }
-        return mergeCheckMissing(line: line, automatic: automatic, mergeCheckCommand: mergeCheckCommand)
+        return mergeCheckMissing(line: line, mergeCheckCommand: mergeCheckCommand)
     }
 
     /// Whether How it runs is drawn: once the project is started — and for a read that does not say,
@@ -404,8 +404,8 @@ extension RunSettings {
         delivery(of: view) == .agentPush ? lineMainHintAgentPush(main) : lineMainHint(main)
     }
 
-    /// Automatic's sentence, for the line and the delivery the project stands on — what Automatic
-    /// does with a merge into main depends on both. A server that reports no delivery draws no
+    /// The Coordinator row's sentence, for the line and the delivery the project stands on — what
+    /// the coordinator does with a merge into main depends on both. A server that reports no delivery draws no
     /// Delivery row, so the main line's sentence there keeps its older words, which point at none.
     public static func automaticHint(_ view: ProjectIntegrationView, main: String) -> String {
         if delivery(of: view) == .agentPush { return automaticHintAgentPush(main) }

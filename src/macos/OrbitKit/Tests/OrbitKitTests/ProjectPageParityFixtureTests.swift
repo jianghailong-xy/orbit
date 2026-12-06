@@ -161,33 +161,36 @@ final class ProjectPageParityFixtureTests: XCTestCase {
 
     func testTheRunSettingsSummaryReadsAsWebs() throws {
         let id = "34ycavCsYoARJ89WqS2F6"
+        // Every project is Automatic (docs/mocks/all-projects-automatic ②): the headline is where the
+        // work lands, and the count is the line under it.
         XCTAssertEqual(RunSettings.summary(view(.projectBranch, ref: "project/\(id)"), projectID: id,
-                                           automatic: true, maxConcurrentTasks: 3),
-                       RunSettings.Summary(title: "Automatic On",
-                                           line: "A project branch · project/34yca… · 3 tasks at a time"))
+                                           maxConcurrentTasks: 3),
+                       RunSettings.Summary(title: "A project branch · project/34yca…", line: "3 tasks at a time"))
         // No ref yet: web names the branch the project will have.
-        XCTAssertEqual(RunSettings.summary(view(.projectBranch), projectID: id, automatic: false,
-                                           maxConcurrentTasks: 1),
-                       RunSettings.Summary(title: "Automatic Off",
-                                           line: "A project branch · project/34yca… · 1 task at a time"))
+        XCTAssertEqual(RunSettings.summary(view(.projectBranch), projectID: id, maxConcurrentTasks: 1),
+                       RunSettings.Summary(title: "A project branch · project/34yca…", line: "1 task at a time"))
         XCTAssertEqual(RunSettings.summary(ProjectIntegrationView(line: .main, upstreamRef: "master", repository: "acme/x"),
-                                           projectID: id, automatic: true, maxConcurrentTasks: 2).line,
-                       "Directly into master · 2 tasks at a time")
-        XCTAssertEqual(RunSettings.summary(view(nil), projectID: id, automatic: true, maxConcurrentTasks: 2).line, "")
-        XCTAssertEqual(RunSettings.summary(view(.main), projectID: id, automatic: true, maxConcurrentTasks: nil).line,
-                       "Directly into main")
-        // The template these are web's: Automatic + On/Off over the line, its branch and the count.
+                                           projectID: id, maxConcurrentTasks: 2),
+                       RunSettings.Summary(title: "Directly into master", line: "2 tasks at a time"))
+        // No line yet: the start card's sentence for it, or Not code for a project with no repository.
+        XCTAssertEqual(RunSettings.summary(view(nil), projectID: id, maxConcurrentTasks: 2),
+                       RunSettings.Summary(title: StartProject.landsWhenCommits, line: "2 tasks at a time"))
+        XCTAssertEqual(RunSettings.summary(ProjectIntegrationView(line: nil), projectID: id, maxConcurrentTasks: 2),
+                       RunSettings.Summary(title: "Not code", line: "2 tasks at a time"))
+        XCTAssertEqual(RunSettings.summary(view(.main), projectID: id, maxConcurrentTasks: nil),
+                       RunSettings.Summary(title: "Directly into main", line: ""))
+        // The line and the count are web's words, and so is the headline's rule.
         let web = String(decoding: try repoFile("src/web/src/components/ProjectRunSettings.tsx"), as: UTF8.self)
         for piece in ["<div className=\"project-run-settings-summary\">",
-                      "<strong>{RUN_AUTOMATIC} {draft.automatic ? RUN_SWITCH_ON : RUN_SWITCH_OFF}</strong>",
+                      "? view.repository === null ? RUN_NOT_CODE : START_NO_LINE",
                       "? runLineMain(main)",
                       ": `${RUN_LINE_PROJECT_BRANCH} · ${shortBranch(branch)}`}",
-                      "? ` · ${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`"] {
+                      "? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`"] {
             XCTAssertTrue(web.contains(piece), "web's summary no longer reads \(piece)")
         }
         // Built from the start receipt's parts: the line and the count are the same words.
         let parts = RunSettings.parts(ProjectStartSettings(line: .projectBranch, projectBranchName: "project/\(id)",
-                                                           automatic: true, maxConcurrentTasks: 3))
+                                                           maxConcurrentTasks: 3))
         XCTAssertEqual(parts.first { $0.key == .line }?.text, "project/34yca…")
         XCTAssertEqual(parts.first { $0.key == .maxConcurrentTasks }?.text, "3 tasks at a time")
     }

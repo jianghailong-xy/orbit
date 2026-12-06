@@ -40,7 +40,7 @@ Usage:
   orbit project ensure-coordinator PROJECT_ID [--json]
   orbit project send PROJECT_ID (--message TEXT | --message-file -) [--client-turn-id ID] [--expect-reply [--reply-options JSON] [--reply-within-seconds N]] [--json]
   orbit project resolve-blocker PROJECT_ID --blocker-id ID --reason TEXT [--json]
-  orbit project request-start PROJECT_ID [--line LINE] [--automatic[=BOOL]] --max-concurrent-tasks N --why TEXT [options]
+  orbit project request-start PROJECT_ID [--line LINE] --max-concurrent-tasks N --why TEXT [options]
   orbit project request-promotion PROJECT_ID --reason TEXT [--json]
   orbit project request-done PROJECT_ID --judgment TEXT (--gaps JSON | --gaps-file -) [--json]
   orbit project request-reopen PROJECT_ID --why TEXT --planned-work TEXT [--json]
@@ -211,7 +211,7 @@ Options:
 	"request-start": `orbit project request-start — ask the account owner to start the project this session coordinates
 
 Usage:
-  orbit project request-start PROJECT_ID [--line PROJECT_BRANCH|MAIN] [--automatic[=BOOL]]
+  orbit project request-start PROJECT_ID [--line PROJECT_BRANCH|MAIN]
       --max-concurrent-tasks N --why TEXT [--project-branch-name REF] [--upstream-ref REF]
       [--merge-check-command CMD] [--merge-check-timeout-seconds N]
       [--landing-check-command CMD] [--landing-check-timeout-seconds N] [--json]
@@ -224,9 +224,9 @@ Orbit checks the plan first. A plan that is not ready is refused (START_REQUEST_
 is filed, with every reason listed at once and what to do about each: no criteria or no tasks, a
 criterion no task serves, a task whose assignee is not on a runner, a project branch asked for with
 no repository to hold it. A plan that is ready is filed and the command returns at once with the
-request's itemId and any warnings — tasks set to start by hand, Automatic on a project branch with no
+request's itemId and any warnings — tasks set to start by hand, a project branch with no
 merge check. The warnings are the coordinator's: the owner's card does not show them. The owner sees a
-"Start this project?" card with these settings as suggestions — Automatic on whatever is sent — and
+"Start this project?" card with these settings as suggestions and
 presses Start; the coordinator is told when the project starts.
 
 Asking again replaces the open request, and changing the plan before the start — tasks, dependencies
@@ -247,8 +247,6 @@ Options:
   --project-branch-name REF      with PROJECT_BRANCH: the branch as a full ref (refs/heads/...)
   --upstream-ref REF             the project's main branch as a full ref (refs/heads/...), suggested
                                  only when integration.lastMainBranch is null (see above)
-  --automatic[=BOOL]             whether the coordinator runs the project for the owner (default on;
-                                 --automatic=false to suggest it off, and say why in --why)
   --max-concurrent-tasks N       how many of its tasks may run at once, 1-100 (required)
   --merge-check-command CMD      the check run on the combined tree before anything lands
   --landing-check-command CMD      project landing check; empty falls back to merge check
@@ -984,7 +982,6 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	line := fs.String("line", "", "where finished tasks land: PROJECT_BRANCH or MAIN")
 	branch := fs.String("project-branch-name", "", "with PROJECT_BRANCH: the branch as a full ref")
 	upstream := fs.String("upstream-ref", "", "the project's main branch as a full ref, suggested")
-	automatic := fs.Bool("automatic", true, "whether the coordinator runs the project for the owner (default on)")
 	maxConcurrent := fs.Int("max-concurrent-tasks", 0, "how many of its tasks may run at once")
 	mergeCheck := fs.String("merge-check-command", "", "the check run on the combined tree")
 	landingCheck := fs.String("landing-check-command", "", "the project landing check (empty falls back to the merge check)")
@@ -1008,7 +1005,6 @@ func cliProjectRequestStart(args []string, out io.Writer) error {
 	}
 	fields := map[string]interface{}{
 		"line":               *line,
-		"automatic":          *automatic,
 		"maxConcurrentTasks": float64(*maxConcurrent),
 		"why":                *why,
 		"projectBranchName":  *branch,

@@ -109,9 +109,8 @@ function refuse(
  *
  * The order is the order a reader needs the answer in, and every question but the first is
  * `integration_retry`'s own — asked through the same function, so the two doors refuse a task that
- * is not DONE, a landing already in flight, a failure whose item is the account owner's, a project
- * that is not Automatic and a conversation that does not coordinate this project in one wording that
- * cannot drift between them.
+ * is not DONE, a landing already in flight, a failure whose item is the account owner's and a
+ * conversation that does not coordinate this project in one wording that cannot drift between them.
  *
  * THE FIRST QUESTION IS THE ONE THIS DOOR ADDS. A skip answers a CHECK — a command that ran on the
  * combined tree and whose result nobody accepts (CHECK_FAILED, including the check the runner killed

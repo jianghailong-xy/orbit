@@ -233,7 +233,7 @@ orbit task create-batch --tasks-file - --idempotency-key issues-txt-part-1 --rec
 
 ## Workflows: the guide's recipes
 
-The recipes the `guide` tool hands an agent (guide 1.2.1), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
+The recipes the `guide` tool hands an agent (guide 1.2.2), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
 
 ### `task-create` — Record one piece of work the user wants kept, followed up or done later
 

@@ -26,6 +26,9 @@ SID, PID, TID, WS = cards.SID, cards.PID, cards.TID, cards.WS
 OUTSIDE, PREREQUISITE, LIST, PROJECT_PREREQUISITE = ['34ZaIKb2sLBtndX7DqxH' + end for end in ('H', 'I', 'J', 'K')]
 IDS = dict(session=SID, project=PID, task=TID, outside=OUTSIDE, prerequisite=PREREQUISITE, list=LIST, projectPrerequisite=PROJECT_PREREQUISITE, workspace=WS)
 NOW = '2026-10-05T00:00:00.000Z'
+# The server's 409 PROJECT_ALWAYS_AUTOMATIC (design docs/all-projects-automatic-design.md §3.4).
+ALWAYS_AUTOMATIC = ('Every project is Automatic now: its coordinator decides when tasks are done, handles failed checks and merges a project '
+                    'branch into main. To stop a project, pause it. Update the app if it still shows an Automatic switch.')
 LOCK, state = cards.LOCK, cards.state
 original_snapshot = cards.snapshot
 original_normalize = cards.normalize
@@ -81,9 +84,11 @@ def reset():
                                runningTasks=0, completedTasks=2, failedTasks=0, doneCount=2, taskCount=4)}
     project = copy.deepcopy(cards.CORPUS['snapshot']['standing']['project'])
     project.update(title='A11 Android launch', goal='Ship **Tasks and Projects** with server authority.', instructions='Keep review decisions in their original conversation.',
-                   startedAt=NOW, pausedAt=None, pauseReason=None, configRevision='1', maxConcurrentTasks=2, automatic=True,
-                   coordinatorEnabled=True, coordinatorAgentId=WS, exceptionEscalationSeconds=3600, createdAt=NOW, updatedAt=NOW, lastActivityAt=NOW,
+                   startedAt=NOW, pausedAt=None, pauseReason=None, configRevision='1', maxConcurrentTasks=2,
+                   coordinatorAgentId=WS, exceptionEscalationSeconds=3600, createdAt=NOW, updatedAt=NOW, lastActivityAt=NOW,
                    _count=dict(tasks=2), blockers=dict(open=[], resolved=[], resolvedCount=0), criteriaConfirmed=True)
+    # Every project is Automatic: a read the server may serve once it stops sending the switch carries neither name.
+    for retired in ('automatic', 'coordinatorEnabled'): project.pop(retired, None)
     for criterion in project['acceptanceCriteriaItems']:
         criterion.update(key='cards', satisfied=False, landing='NONE', taskCount=1, doneCount=0, unmet=[dict(taskId=TID, title='A11 project delivery', status='OPEN')], heldUpBy=[], definitionId=criterion['id'])
     # The owner's done door (`POST /projects/:id/done`) and the projection it is read beside (`derivedDone`).
@@ -527,12 +532,14 @@ class Handler(cards.Handler):
         project = state['project']
         if path == '/api/projects/' + PID:
             if self.command == 'DELETE': return dict(code='PROJECT_NOT_EMPTY', message='Project still contains tasks.'), 409
-            if any(key in body for key in ('automatic', 'maxConcurrentTasks')):
+            # The server's rule for an old sender (design §3.4): off is refused and writes nothing; on is accepted and writes nothing.
+            if any(body.get(key) is False for key in ('automatic', 'coordinatorEnabled')): return dict(code='PROJECT_ALWAYS_AUTOMATIC', message=ALWAYS_AUTOMATIC), 409
+            body = {k: v for k, v in body.items() if k not in ('automatic', 'coordinatorEnabled')}
+            if 'maxConcurrentTasks' in body:
                 if body.get('expectedConfigRevision') != project['configRevision']: return dict(code='STALE_CONFIG_REVISION', message='Reload the project settings.'), 409
                 project['configRevision'] = str(int(project['configRevision']) + 1)
             project.update({k: v for k, v in body.items() if k != 'expectedConfigRevision'})
             if body.get('status') == 'DONE' and not all(c.get('satisfied') for c in project['acceptanceCriteriaItems']): project['status'] = 'OPEN'
-            if 'automatic' in body: project['coordinatorEnabled'] = body['automatic']
             bump(project); return project, 200
         if path == '/api/projects/' + PID + '/integration':
             if 'line' in body and state['integration']['locked']: return dict(code='INTEGRATION_LINE_LOCKED', message='Integration has started.'), 409
@@ -592,14 +599,15 @@ class Handler(cards.Handler):
             state['integration'].update(integratingCount=0, queuedCount=len(jobs))
             bump(); return copy.deepcopy(state['integration']), 200
         if path == '/api/projects/' + PID + '/start':
-            required = ('criteriaDigest', 'line', 'automatic', 'maxConcurrentTasks', 'mergeCheckCommand', 'requestId')
+            required = ('criteriaDigest', 'line', 'maxConcurrentTasks', 'mergeCheckCommand', 'requestId')
             if any(key not in body for key in required): return dict(message='Every start setting is required'), 400
+            if body.get('automatic') is False: return dict(code='PROJECT_ALWAYS_AUTOMATIC', message=ALWAYS_AUTOMATIC), 409
             if body['criteriaDigest'] != cards.CORPUS['snapshot']['standing']['acceptanceConfirmation']['currentVersion']['digest']:
                 return dict(code='CRITERIA_DIGEST_MOVED', message='The criteria changed; read them again.'), 409
             if body['requestId'] is not None: return dict(message='No start request is open'), 409
             if 'projectBranchName' in body and body['line'] != 'PROJECT_BRANCH': return dict(message='A branch name needs a project branch'), 400
             state['case'] = 'normal'
-            project.update(startedAt=NOW, coordinatorEnabled=body['automatic'], automatic=body['automatic'], maxConcurrentTasks=body['maxConcurrentTasks'],
+            project.update(startedAt=NOW, maxConcurrentTasks=body['maxConcurrentTasks'],
                            configRevision=str(int(project['configRevision']) + 1))
             state['integration'].update(line=body['line'], mergeCheckCommand=body['mergeCheckCommand'])
             bump(project); return dict(projectId=PID, startedAt=NOW), 200

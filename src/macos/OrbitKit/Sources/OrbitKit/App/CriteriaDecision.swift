@@ -707,10 +707,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// The status the confirmation card's own condition turns on — a project that is not OPEN is
     /// not one anybody is about to start.
     public let status: String?
-    /// Automatic, as the same read carries it: how a started project runs — whether its
-    /// coordinator runs it for the owner — and no longer whether it runs at all. "Started" is
-    /// `startedAt` below. Optional — a read that did not say is not a "no".
-    public let coordinatorEnabled: Bool?
     /// When the project was started — the one write of the start card, or the backfill for a
     /// project that was running before starts were recorded — or nil for one nobody has started.
     /// What "started" means on all three settlement cards (`started`).
@@ -728,7 +724,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     public let doneAt: String?
     public let acceptedGaps: [AcceptedGap]
     /// The conversation that coordinates the project, if it has one — what the start card reads to
-    /// say a start with Automatic on opens one — and how long a problem waits on it before it reaches
+    /// say a start opens one — and how long a problem waits on it before it reaches
     /// the owner. Nil from a server that did not say.
     public let coordinatorSessionId: String?
     public let exceptionEscalationSeconds: Int?
@@ -759,14 +755,13 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     /// `_count.tasks` is everything filed under the project, settled work included: whether any of
     /// it MAY run is the dispatcher's question, and the card's is whether there is any at all.
     ///
-    /// A read that did not say is read as NONE, which is where this parts company with
-    /// `coordinatorEnabled` above: that one LABELS the project and has a third word for a read that
-    /// did not answer, while this one GATES an action — and a gate nobody can establish stays shut,
+    /// A read that did not say is read as NONE, which is where this parts company with `started`
+    /// below: that one LABELS the project and has a third word for a read that did not answer,
+    /// while this one GATES an action — and a gate nobody can establish stays shut,
     /// the same rule `AcceptanceConfirmations.answerable` keeps for a standing it does not have.
     public var taskCount: Int { counts?.tasks ?? 0 }
 
-    /// Whether the project has been started, read off `startedAt` and off nothing else — not off
-    /// Automatic, which is how a started project runs rather than whether it does. Nil for a read
+    /// Whether the project has been started, read off `startedAt` and off nothing else. Nil for a read
     /// that did not carry the field: a third answer, which labels a project "start not read" rather
     /// than guessing, and which no condition reads as either of the other two. Web's
     /// `projectStarted`.
@@ -776,7 +771,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
 
     public init(id: String, acceptanceCriteriaItems: [Item]? = nil,
                 title: String? = nil, status: String? = nil,
-                coordinatorEnabled: Bool? = nil, counts: ProjectTaskCounts? = nil,
+                counts: ProjectTaskCounts? = nil,
                 startedAt: String? = nil, startedAtRead: Bool = false,
                 derivedDone: ProjectDerivedDone? = nil, doneBy: ProjectDoneBy? = nil,
                 doneAt: String? = nil, acceptedGaps: [AcceptedGap] = [],
@@ -787,7 +782,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         self.acceptanceCriteriaItems = acceptanceCriteriaItems
         self.title = title
         self.status = status
-        self.coordinatorEnabled = coordinatorEnabled
         self.counts = counts
         self.startedAt = startedAt
         self.startedAtRead = startedAtRead || startedAt != nil
@@ -807,7 +801,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         acceptanceCriteriaItems = try c.decodeIfPresent([Item].self, forKey: .acceptanceCriteriaItems)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         status = try c.decodeIfPresent(String.self, forKey: .status)
-        coordinatorEnabled = try c.decodeIfPresent(Bool.self, forKey: .coordinatorEnabled)
         counts = try c.decodeIfPresent(ProjectTaskCounts.self, forKey: .counts)
         startedAtRead = c.contains(.startedAt)
         startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
@@ -831,7 +824,6 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
         try c.encodeIfPresent(acceptanceCriteriaItems, forKey: .acceptanceCriteriaItems)
         try c.encodeIfPresent(title, forKey: .title)
         try c.encodeIfPresent(status, forKey: .status)
-        try c.encodeIfPresent(coordinatorEnabled, forKey: .coordinatorEnabled)
         try c.encodeIfPresent(counts, forKey: .counts)
         if startedAtRead { try c.encode(startedAt, forKey: .startedAt) }
         try c.encodeIfPresent(derivedDone, forKey: .derivedDone)
@@ -845,7 +837,7 @@ public struct ProjectCriteriaDocument: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, acceptanceCriteriaItems, title, status, coordinatorEnabled, startedAt
+        case id, acceptanceCriteriaItems, title, status, startedAt
         case derivedDone, doneBy, doneAt, acceptedGaps
         case coordinatorSessionId, exceptionEscalationSeconds, integration, translation
         case counts = "_count"
@@ -1552,8 +1544,7 @@ public enum AcceptanceConfirmations {
 
     /// Where the project stands, as the meta line's third field says it: read off the project's own
     /// `startedAt` — the fact a start writes, backfilled for the projects that were running before
-    /// starts were recorded — and off nothing else. Not off Automatic (`coordinatorEnabled`), which
-    /// is how a started project runs rather than whether it does.
+    /// starts were recorded — and off nothing else.
     public static let notStarted = "not started"
     public static let started = "started"
     /// …and what that field says when the project itself could not be read. A failed read is not an

@@ -1,4 +1,4 @@
-// Third project, appended to seed.json by seed.mjs's caller: an AUTOMATIC project (coordinator enabled) whose one task
+// Third project, appended to seed.json by seed.mjs's caller: a project (every project is Automatic) whose one task
 // serves a criterion while arguing it does not apply. When that work lands on the project branch but not on main,
 // the server's wake disposition (projects/wake-disposition.service.ts, CRITERION_EXEMPTION_ARGUED) raises a real
 // HUMAN_DECISION_REQUIRED blocker. A landing ends that blocker (resolvedBy AUTO), so this project's merge check is a
@@ -24,7 +24,6 @@ let p = await call('POST', '/projects', T, {
     { text: 'The user guide covers the new pages', verificationMethod: 'The owner reads the guide' },
     { text: 'The sandbox README still exists', verificationMethod: 'test -f README.md' },
   ],
-  coordinatorEnabled: true,
   maxConcurrentTasks: 1,
   workspaceId: ws,
 });
@@ -42,7 +41,7 @@ const task = await call('POST', '/tasks', T, {
 const conf = await call('GET', `/projects/${p.id}/acceptance/confirmation`, T);
 const started = await call('POST', `/projects/${p.id}/start`, T, {
   criteriaDigest: conf.currentVersion.digest, line: 'PROJECT_BRANCH', projectBranchName: BRANCH,
-  automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: CHECK,
+  maxConcurrentTasks: 1, mergeCheckCommand: CHECK,
 });
 try { await call('POST', `/tasks/${task.id}/execute`, T, { triggerId: randomUUID() }); } catch (e) { if (!(e instanceof HttpError)) throw e; }
 

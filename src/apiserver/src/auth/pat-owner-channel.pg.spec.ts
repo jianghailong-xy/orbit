@@ -142,9 +142,12 @@ test('the owner channel refuses a personal access token door by door and field b
   const startBody = async (projectId: string) => ({
     criteriaDigest: await digestOf(projectId),
     line: 'MAIN',
-    automatic: false,
     maxConcurrentTasks: 2,
     mergeCheckCommand: null,
+  });
+  // Every project is Automatic, and a start opens its coordinator: these have somewhere to open one.
+  await db.project.updateMany({
+    where: { id: { in: [toStart, toPause, toFinish] } }, data: { coordinatorWorkspaceId: workspaceId },
   });
   for (const started of [toPause, toFinish]) {
     ok(await api('POST', `/projects/${started}/start`, login, await startBody(started)), 'starting a project');
@@ -804,6 +807,7 @@ test('the owner channel refuses a personal access token door by door and field b
       [{ automatic: true }, ['automatic']],
       [{ automatic: false }, ['automatic']],
       [{ coordinatorEnabled: true }, ['coordinatorEnabled']],
+      [{ coordinatorEnabled: false }, ['coordinatorEnabled']],
       [{ maxConcurrentTasks: 7 }, ['maxConcurrentTasks']],
       [{ sessionBudgetPerDay: 5 }, ['sessionBudgetPerDay']],
       [{ sessionBudgetPerDay: null }, ['sessionBudgetPerDay']],
@@ -827,16 +831,25 @@ test('the owner channel refuses a personal access token door by door and field b
       await api('PATCH', `/projects/${id}`, login, { automatic: true, maxConcurrentTasks: 7, sessionBudgetPerDay: 5, coordinatorAgentId: workspaceId }),
       'a login writing the authorization set and the coordinator',
     );
-    assert.deepEqual(await authorizationOf(id), {
-      coordinatorEnabled: true,
+    // The retired Automatic switch is not one of them any more: a login's on is accepted and writes
+    // nothing, so the column is as it was and the one bump is the limits'.
+    const written = {
+      coordinatorEnabled: original.coordinatorEnabled,
       maxConcurrentTasks: 7,
       sessionBudgetPerDay: 5,
       configRevision: original.configRevision + 1n,
       coordinators: [workspaceId],
-    });
-    ok(await api('PATCH', `/projects/${id}`, login, { coordinatorEnabled: false, sessionBudgetPerDay: null }), 'a login turning Automatic off and clearing the budget');
-    const after = await authorizationOf(id);
-    assert.deepEqual([after.coordinatorEnabled, after.sessionBudgetPerDay], [false, null]);
+    };
+    assert.deepEqual(await authorizationOf(id), written);
+    // And a login's off is refused whole: every project is Automatic.
+    for (const off of [{ coordinatorEnabled: false }, { automatic: false }]) {
+      const refused = await api('PATCH', `/projects/${id}`, login, { ...off, sessionBudgetPerDay: null });
+      assert.equal(refused.status, 409, refused.text);
+      assert.equal(refused.json.code, 'PROJECT_ALWAYS_AUTOMATIC');
+      assert.deepEqual(await authorizationOf(id), written, `${JSON.stringify(off)}: nothing the request carried was written`);
+    }
+    ok(await api('PATCH', `/projects/${id}`, login, { sessionBudgetPerDay: null }), 'a login clearing the budget');
+    assert.equal((await authorizationOf(id)).sessionBudgetPerDay, null);
   });
 
   await t.test("POST /projects: a token's authorization set and coordinator are refused whole and make no project; without them its project takes the defaults; a login sets them", async () => {
@@ -844,6 +857,7 @@ test('the owner channel refuses a personal access token door by door and field b
     const owners: Array<[Record<string, unknown>, string[]]> = [
       [{ coordinatorEnabled: true }, ['coordinatorEnabled']],
       [{ automatic: true }, ['automatic']],
+      [{ automatic: false }, ['automatic']],
       [{ maxConcurrentTasks: 7 }, ['maxConcurrentTasks']],
       [{ sessionBudgetPerDay: 5 }, ['sessionBudgetPerDay']],
       [{ coordinatorAgentId: workspaceId }, ['coordinatorAgentId']],
@@ -863,8 +877,20 @@ test('the owner channel refuses a personal access token door by door and field b
       await api('POST', '/projects', login, { title: `governed by a login ${RUN}`, coordinatorEnabled: true, maxConcurrentTasks: 7, sessionBudgetPerDay: 5 }),
       'a login setting them',
     );
+    // The limits are written; the retired Automatic switch's on is accepted and writes nothing, so
+    // the column is whatever a project naming none of them gets.
     const set = await authorizationOf(toUuid(governed.json.id));
-    assert.deepEqual([set.coordinatorEnabled, set.maxConcurrentTasks, set.sessionBudgetPerDay], [true, 7, 5]);
+    const unnamed = await authorizationOf(toUuid(byLogin.json.id));
+    assert.deepEqual([set.coordinatorEnabled, set.maxConcurrentTasks, set.sessionBudgetPerDay],
+      [unnamed.coordinatorEnabled, 7, 5]);
+    assert.equal(governed.json.coordinatorEnabled, true, 'and the project reads Automatic');
+    for (const off of [{ coordinatorEnabled: false }, { automatic: false }]) {
+      const title = `off by a login ${Object.keys(off)[0]} ${RUN}`;
+      const refused = await api('POST', '/projects', login, { title, ...off });
+      assert.equal(refused.status, 409, refused.text);
+      assert.equal(refused.json.code, 'PROJECT_ALWAYS_AUTOMATIC');
+      assert.equal(await titled(title), 0, `${JSON.stringify(off)}: no project was made`);
+    }
   });
 
   /** A space's settings, as the owner reads them. */

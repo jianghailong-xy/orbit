@@ -901,7 +901,6 @@ async function asked(stack: Stack, owner: Owner, label: string): Promise<Asked> 
       ownerId: owner.ownerId,
       title: `ask_owner: ${label}`,
       goal: 'a question the platform cannot answer reaches the person who can',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: owner.workspaceId,
       coordinatorSessionId,
     },

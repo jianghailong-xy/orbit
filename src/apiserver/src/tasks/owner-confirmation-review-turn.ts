@@ -230,7 +230,7 @@ export async function ownerConfirmationReviewBlock(db: Db, reviewId: string): Pr
     open,
     ...situation,
     ...(review.reviewerKind === 'PROJECT_COORDINATOR' ? [
-      'This Automatic project holds the request with you: the owner sees no card, count or alert while you hold it.',
+      'This project holds the request with you: the owner sees no card, count or alert while you hold it.',
       "Recording a review raises it: your judgment leads the owner's card, followed by what you put in needsYou.",
     ] : []),
     '',

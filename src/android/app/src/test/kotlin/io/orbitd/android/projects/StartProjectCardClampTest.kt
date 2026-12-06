@@ -40,7 +40,7 @@ class StartProjectCardClampTest {
         "landing runs the merge check on the combined tree, and the only decision left to you is the go-live itself, which you confirm."
 
     private fun card(why: String, criteria: List<String>) {
-        val request = StartProjectCopy.Request(StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/p", true, 3, "npm test"), why, seal)
+        val request = StartProjectCopy.Request(StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/p", 3, "npm test"), why, seal)
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             var draft by remember(request) { mutableStateOf(StartProjectCopy.Draft.of(request.settings)) }
             Box(Modifier.fillMaxSize()) {

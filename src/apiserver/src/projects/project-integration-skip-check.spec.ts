@@ -53,7 +53,6 @@ function card(over: Partial<SkipCheckApprovalFacts> = {}): SkipCheckApprovalFact
 function facts(over: Partial<IntegrationSkipCheckFacts> = {}): IntegrationSkipCheckFacts {
   return {
     requester: 'COORDINATOR',
-    coordinatorEnabled: true,
     taskStatus: 'DONE',
     newestLanding: { id: 'job-1', generation: 1, state: 'CHECK_FAILED', checks: [RED] },
     openItems: [{ id: 'item-1', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', assigneeReason: 'DEFAULT' }],

@@ -15,15 +15,11 @@ import {
 
 const PROJECT_ID = '0192f0d0-0000-7000-8000-000000000001';
 
-/** Both forms a coordinator reads its role in, for one setting of the project's Automatic switch. */
-function formsOf(coordinatorEnabled: boolean): string[] {
-  return [
-    buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID, coordinatorEnabled),
-    buildCoordinatorDeliveryInstructions(PROJECT_ID, coordinatorEnabled),
-  ];
-}
-
-const EVERY_FORM = [...formsOf(true), ...formsOf(false)];
+/** Both forms a coordinator reads its role in. There is one text: every project is Automatic. */
+const EVERY_FORM = [
+  buildCoordinatorInstructions('Crawl the corpus', PROJECT_ID),
+  buildCoordinatorDeliveryInstructions(PROJECT_ID),
+];
 
 test('a project coordinator session is titled with the project name', () => {
   assert.equal(coordinatorSessionTitle('Ship the coordinator'), 'Ship the coordinator');
@@ -131,14 +127,15 @@ test('every form of the coordinator role says the start is the owner’s, and ho
   }
 });
 
-// Automatic on: the owner has already authorized the project to move by itself, so a coordinator
-// that asks the owner to settle each task — or declares OWNER_CONFIRMED to have them do it — puts
-// back exactly the confirmations the switch took away.
-test('with Automatic on, the coordinator is told it judges task completion, and when the owner is needed', () => {
-  for (const form of formsOf(true)) {
-    assert.match(form, /This project has Automatic on/);
+// Every project is Automatic: the owner has authorized every project to move by itself, so a
+// coordinator that asks the owner to settle each task — or declares OWNER_CONFIRMED to have them do
+// it — puts back exactly the confirmations Automatic took away.
+test('the coordinator is told it judges task completion, and when the owner is needed', () => {
+  for (const form of EVERY_FORM) {
+    // One text, so it names no setting it depends on.
+    assert.doesNotMatch(form, /Automatic/);
     // Who settles a task, per criterion.
-    assert.match(form, /whether a task is done is yours to judge, not something the account owner confirms card by card/);
+    assert.match(form, /Whether a task is done is yours to judge, not something the account owner confirms card by card/);
     assert.match(form, /the platform judges EXECUTABLE and VERIFICATION by itself/);
     assert.match(
       form,
@@ -169,9 +166,9 @@ test('with Automatic on, the coordinator is told it judges task completion, and 
     assert.match(form, /cancel it, then task_create with supersedesTaskId/);
     assert.match(form, /Whether such a landing goes ahead is yours to judge, not a question for the account owner/);
     // A blocked merge into main names no task, and goes through the same door with the candidate's
-    // id — the merge itself staying the owner's or the Automatic setting's (§4.7 H1) — and a rerun
-    // leaves its item open, being handled, until its result is in.
-    assert.match(form, /use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is still confirmed by the account owner or the Automatic setting/);
+    // id — the merge itself staying the owner's or Orbit's (§4.7 H1) — and a rerun leaves its item
+    // open, being handled, until its result is in.
+    assert.match(form, /use integration_retry the same way, passing promotionId to rerun that candidate’s check; the merge itself is still confirmed by the account owner or by Orbit/);
     assert.match(form, /ask with ask_owner, giving at least two options/);
     assert.match(form, /handed to the account owner with open_item_hand_over, with an explanation/);
     // Revision 13 (§4.6, §4.4 X-D4 5): an item the coordinator took up stays its own, what needs the
@@ -181,34 +178,16 @@ test('with Automatic on, the coordinator is told it judges task completion, and 
     assert.match(form, /After a fix task attached to an open item lands, the platform delivers the item again/);
     assert.doesNotMatch(form, /leaves it unhandled for longer than the project’s/);
     assert.match(form, /After a requeue or rerun the item shows as being handled, and only when the result is in is it marked handled \(HANDLED\) or superseded by a new failure/);
-    // And not the conversational stance, whose second sentence is false with the switch on: wakes,
-    // auto-run dispatch and the automatic merge into main all act on this project.
+    // And not the conversational stance of the retired Manual text, whose second sentence is false:
+    // wakes, auto-run dispatch and the automatic merge into main all act on this project.
     assert.doesNotMatch(form, /Progress comes from talking with people/);
     assert.doesNotMatch(form, /No automatic loop decides for you when to act/);
   }
 });
 
-test('with Automatic off, the coordinator keeps the conversational text and no Automatic division', () => {
-  for (const form of formsOf(false)) {
-    assert.match(
-      form,
-      /Progress comes from talking with people: say clearly where things stand, ask what needs asking, agree on the next step, then act\. No automatic loop decides for you when to act\./,
-    );
-    assert.match(form, /Both are recorded through the account owner’s channel, and the asking is yours: say clearly what should change and what is still missing, file it as below, and let the account owner at the screen decide/);
-    assert.doesNotMatch(form, /Automatic/);
-    assert.doesNotMatch(form, /whether a task is done is yours to judge/);
-    assert.doesNotMatch(form, /task_evidence_decide/);
-    assert.doesNotMatch(form, /Only three kinds of matter need the account owner/);
-    assert.doesNotMatch(form, /ask_owner/);
-    // Without the switch a failed landing is the owner's from the start, so the coordinator is not
-    // told it decides one.
-    assert.doesNotMatch(form, /integration_retry/);
-  }
-});
-
 // "Two things are not yours to decide: … recording it as DONE" was about the project, and was read
 // as being about its tasks too — the step from there to OWNER_CONFIRMED on a task is short.
-test('the DONE a coordinator does not decide is the project’s, in both modes', () => {
+test('the DONE a coordinator does not decide is the project’s', () => {
   for (const form of EVERY_FORM) {
     assert.match(form, /Two things are not yours to decide: a change to this project’s acceptance criteria that does not plainly tighten them, and recording this project as DONE\./);
     assert.doesNotMatch(form, /recording it as DONE/);
@@ -260,21 +239,14 @@ test('what the opening says about a criteria edit is what the write path does', 
   assert.ok(refuseHumanOnlyAction('JUDGMENT', 'EDIT_ACCEPTANCE_CRITERIA'));
 });
 
-test('the two texts differ, so the switch is part of what a coordinator is told', () => {
-  assert.notEqual(
-    buildCoordinatorDeliveryInstructions(PROJECT_ID, true),
-    buildCoordinatorDeliveryInstructions(PROJECT_ID, false),
-  );
-});
-
 // The opening is the prompt a coordinator was created with, so the ones created before the copy
 // was English still open in Chinese. Both are the role already given, and only for their own project.
 test('an opening is recognized by the project id in its identity sentence, in English and in the Chinese of older openings', () => {
   const other = '0192f0d0-0000-7000-8000-000000000002';
-  const opening = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID, false);
+  const opening = buildCoordinatorOpening('Crawl the corpus', PROJECT_ID);
   assert.equal(hasCoordinatorOpening(opening, PROJECT_ID), true);
   assert.equal(hasCoordinatorOpening(opening, other), false);
-  assert.equal(hasCoordinatorOpening(buildCoordinatorDeliveryInstructions(PROJECT_ID, true), PROJECT_ID), true);
+  assert.equal(hasCoordinatorOpening(buildCoordinatorDeliveryInstructions(PROJECT_ID), PROJECT_ID), true);
 
   const older = `你是项目「Crawl the corpus」（id: ${uuidToBase62(PROJECT_ID)}）的协调会话。\n\n`
     + '这里用来跟进这个项目的进展、协调它下面的任务，不是用来替它干活的——具体实现交给各个任务自己的会话去做。';
@@ -282,7 +254,7 @@ test('an opening is recognized by the project id in its identity sentence, in En
   assert.equal(hasCoordinatorOpening(older, other), false);
   // It is the role, not today's rendering of it: the delivery puts the English instructions in front
   // of such a coordinator once.
-  assert.equal(coordinatorOpeningIsCurrent(older, PROJECT_ID, false), false);
-  assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, false), true);
+  assert.equal(coordinatorOpeningIsCurrent(older, PROJECT_ID), false);
+  assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID), true);
 
 });
