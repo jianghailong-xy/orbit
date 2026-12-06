@@ -431,14 +431,14 @@ export function confirmationText(input: {
   targetRef: string;
 }): string {
   return input.automatic
-    ? 'Confirmed by Automatic'
+    ? 'Confirmed by Orbit'
     : `Merge to ${branchNameOf(input.targetRef)} confirmed by the owner`;
 }
 
 export function automaticAttemptText(attempt: number, limit: number): string {
   return attempt < limit
-    ? `Automatic merge ${attempt} of ${limit} · if main moves again, it asks the owner`
-    : `Automatic merge ${attempt} of ${limit} · it asks the owner now`;
+    ? `Merge ${attempt} of ${limit} · if main moves again, it asks the owner`
+    : `Merge ${attempt} of ${limit} · it asks the owner now`;
 }
 
 export function fixesItemText(): string {
