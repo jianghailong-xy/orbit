@@ -116,12 +116,13 @@ var providerRuntimes = map[string]providerRuntime{
 		},
 	},
 	providerAntigravity: {
-		// One resident agy per session, a `user` line per turn over a stdin that stays open. It
-		// steers nothing: agy queues a line written mid-turn as the next turn rather than taking
-		// it into the running one (docs/antigravity-runtime-contract.md §8).
-		transport: transportStreamJSON,
+		// One resident `agy acp` per session (antigravity_acp.go), supporting mid-turn steering
+		// via concurrent `session/prompt` handoff.
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionAntigravitySteerV1,
 		run: func(p sessionProcessArgs) (string, bool, bool) {
-			return runAntigravitySessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+			return runAntigravityACPSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
 				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
 				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
 		},

@@ -839,7 +839,7 @@ func TestAntigravityEngineWiring(t *testing.T) {
 		t.Fatalf("runtimeProvider = %q", got)
 	}
 	rt := providerRuntimeFor(providerAntigravity)
-	if rt.transport != transportStreamJSON || rt.steersMidTurn || rt.steerCapability != "" {
+	if rt.transport != transportJSONRPC || !rt.steersMidTurn || rt.steerCapability != sessionAntigravitySteerV1 {
 		t.Fatalf("runtime = %+v", rt)
 	}
 	if !contains(strings.Split(runnerSupportedProviders, ","), providerAntigravity) {

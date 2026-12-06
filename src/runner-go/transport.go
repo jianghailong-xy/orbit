@@ -62,6 +62,9 @@ const (
 	// it is telling the control plane to file codex steers for this machine, and one whose
 	// loop still refuses them would make every mid-turn message fail instead of queue.
 	sessionCodexSteerV1 = "session-codex-steer-v1"
+	// Mid-turn delivery for the Antigravity runtime (`agy acp` concurrent `session/prompt`).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionAntigravitySteerV1 = "session-antigravity-steer-v1"
 	// A cold session's supervisor takes its config from its claim: the job service's env and job, and the Claude
 	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
 	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
