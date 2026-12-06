@@ -108,6 +108,18 @@ spend the original's refresh token.
 Undoing a completed swap is the same operation run again on the same two folders: a second swap,
 not a restore.
 
+**Default signed out: a move, not a swap.** When Default's credentials hold no `claudeAiOauth`
+(there is no credentials file, or it keeps only `mcpOAuth`, as after `claude /logout` or a
+Default sign-out) and `claude auth status` there reports `loggedIn: false`, there is nothing
+to swap. The added account's `claudeAiOauth` and `oauthAccount` move into Default instead.
+Default's other keys stay, and an entry is added where Default has none. Both entries are
+deleted from the added folder, which is left signed out. The steps, the backup and the
+verification of Default are the same as for a swap. A rollback puts the login back in the added
+folder (the live one from Default if a refresh happened) and returns Default's documents to how
+they were, which removes any file Default did not have before. The result is `done` with
+`now.accountAccountUuid` empty. The server swaps the two accounts' records as usual. A Default
+signed in some other way, such as an API key, is refused as before.
+
 ## 4. Verify
 
 For each folder, with the folder's own environment (Default: `CLAUDE_CONFIG_DIR` unset; added:

@@ -16,10 +16,15 @@ import {
   groupRank,
   historyLine,
   monthLabel,
+  queuedLine,
   runningNowLine,
+  sandboxResourceStrip,
+  sandboxSizeLine,
   stateLine,
   stoppedByTurningOff,
+  timeLine,
   turnOffQuestion,
+  waitLine,
 } from './sandboxRows';
 
 /**
@@ -188,5 +193,62 @@ describe('the usage charts\' scale and labels', () => {
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')).toHaveLength(12);
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')[0]).toBe('2026-04');
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-07', coreHours: 2 }], '2027-03')).toHaveLength(9);
+  });
+});
+
+describe('requested resources and persisted disk strip', () => {
+  const GIB = 1024 ** 3;
+
+  it('formats a sandbox\'s requested size', () => {
+    expect(sandboxSizeLine({ cpuMillis: 1000, memoryMiB: 4096, diskGiB: 10 })).toBe('1 core · 4 GB · 10 GB disk');
+    expect(sandboxSizeLine({ cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20 })).toBe('2 cores · 8 GB · 20 GB disk');
+    expect(sandboxSizeLine({ cpuMillis: 500, memoryMiB: 2048, diskGiB: 5 })).toBe('0.5 cores · 2 GB · 5 GB disk');
+  });
+
+  it('shows requested CPU and memory alongside disk used of volume size, turning amber at >= 90%', () => {
+    expect(
+      sandboxResourceStrip({ cpuMillis: 4000, memoryMiB: 16384, diskGiB: 40, diskUsedBytes: String(Math.round(18.6 * GIB)) }),
+    ).toEqual({
+      cpu: '4 cores',
+      memory: '16 GB',
+      disk: { detail: '18.6 / 40 GB', percent: 46, warn: false },
+    });
+
+    expect(
+      sandboxResourceStrip({ cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20, diskUsedBytes: String(Math.round(18.4 * GIB)) }),
+    ).toEqual({
+      cpu: '2 cores',
+      memory: '8 GB',
+      disk: { detail: '18.4 / 20 GB', percent: 92, warn: true },
+    });
+  });
+
+  it('shows disk size alone before the sweep has measured usage', () => {
+    expect(
+      sandboxResourceStrip({ cpuMillis: 1000, memoryMiB: 4096, diskGiB: 10, diskUsedBytes: null }),
+    ).toEqual({
+      cpu: '1 core',
+      memory: '4 GB',
+      disk: { detail: '10 GB', percent: null, warn: false },
+    });
+  });
+});
+
+describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when, never until', () => {
+  const queuedAt = '2026-12-05T14:02:00.000Z';
+  const hhmm = new Date(queuedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const row = { state: 'QUEUED', queuePosition: 2, queuedAt } as unknown as AccountSandboxView;
+
+  it('says since when it waits in the panel and in All sandboxes, and no time it stops waiting', () => {
+    expect(timeLine(row, Date.parse(queuedAt))).toBe(`Waiting for room · position 2 · since ${hhmm}`);
+    expect(queuedLine(row)).toBe(`Queued: waiting for room since ${hhmm}`);
+    // A server from before S35 still sends queueEndsAt: it is not shown.
+    const old = { ...row, queueEndsAt: '2026-12-05T14:32:00.000Z' } as unknown as AccountSandboxView;
+    expect(`${timeLine(old, Date.parse(queuedAt))} ${queuedLine(old)}`).not.toMatch(/until/);
+  });
+
+  it('counts hours where a wait took hours', () => {
+    expect([waitLine(45_000), waitLine(12 * 60_000), waitLine(12 * 60_000 + 5_000), waitLine(2 * 3_600_000), waitLine(130 * 60_000 + 9_000)])
+      .toEqual(['45 s', '12 min', '12 min 5 s', '2 h', '2 h 10 min']);
   });
 });

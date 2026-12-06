@@ -700,8 +700,8 @@ function withCoordination<T extends WithCoordination>(
   const { members, runtime, ...rest } = project;
   return {
     ...rest,
-    // Every project is Automatic. Said as a constant, whatever the column holds until it is dropped,
-    // for the installed clients that draw their switch from it (`project-always-automatic.ts`).
+    // Every project is Automatic. Said as a constant, with no column behind it since 2225, for the
+    // installed clients that draw their switch from it (`project-always-automatic.ts`).
     ...ALWAYS_AUTOMATIC_READ,
     coordinatorAgentId: members[0]?.agentId ?? null,
     // A project whose runtime row is somehow missing reads as generation 0 rather than as an

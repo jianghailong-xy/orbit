@@ -6,7 +6,7 @@ import type { PrismaClient } from '@prisma/client';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
-import { quotaRefused } from './sandbox-queue';
+import { quotaRefused, schedulerMessage, unschedulableAt } from './sandbox-queue';
 
 /**
  * Runtime readiness (docs/sandbox-design.md §3): a live fact of this apiserver, checked by behaviour and not only by
@@ -28,7 +28,8 @@ import { quotaRefused } from './sandbox-queue';
  * later than this process's last pass refuses here too, so a breach one apiserver found holds on every apiserver of
  * the deployment until each one's own canary passes after it.
  *
- * The canary Pod counts in the namespace's ResourceQuota like any Pod, so a full pool refuses it (§16.6). That is
+ * The canary Pod counts in the namespace's ResourceQuota like any Pod, so a full pool refuses it (§16.6), and a full
+ * node leaves it unschedulable, which after 30 seconds is the same (§16.11). That is
  * "waiting for room", not a failure: nothing was tested, so nothing was disproved. It stays due and logs nothing a
  * failure logs. While it waits, creates and wakes are queued at the call (`waitingForRoom`), and a queue pass runs the
  * canary before it tries any queued sandbox (sandbox-lifecycle.ts). SANDBOX_NETWORK_UNPROVEN keeps what it means: a
@@ -191,7 +192,9 @@ export class SandboxReadiness {
     try {
       this.currentCanaryPod = name;
       await this.kube.pods.create(pod);
-      outcome = await this.awaitCanary(name);
+      const ended = await this.awaitCanary(name);
+      noRoom = ended === 'no-room';
+      outcome = ended === 'no-room' ? { ok: false, why: 'the scheduler had no room for the canary Pod' } : ended;
     } catch (error) {
       noRoom = quotaRefused(error);
       const refused = error instanceof KubeApiError ? ` (HTTP ${error.status})` : '';
@@ -226,14 +229,22 @@ export class SandboxReadiness {
     else this.canaryDue = true;
   }
 
-  /** The canary Pod's end: Succeeded is a pass, Failed what its termination message says, nothing by the deadline a failure. */
-  private async awaitCanary(name: string): Promise<Check> {
+  /**
+   * The canary Pod's end: Succeeded is a pass, Failed what its termination message says, nothing by the deadline a
+   * failure. One the scheduler has reported Unschedulable for 30 seconds (§16.11) is waiting for room, as one the
+   * quota refuses is (§16.6): `no-room`, and the scheduler's message goes to the operator's log.
+   */
+  private async awaitCanary(name: string): Promise<Check | 'no-room'> {
     const until = Date.now() + CANARY_WAIT_MS;
     for (;;) {
       const pod = await this.kube.pods.get(name);
       if (!pod) return { ok: false, why: 'the canary Pod disappeared before it ended' };
       if (pod.status?.phase === 'Succeeded') return { ok: true };
       if (pod.status?.phase === 'Failed') return { ok: false, why: canaryFailure(pod) };
+      if (unschedulableAt(pod, this.now())) {
+        this.log.warn(`sandbox readiness: the scheduler could not place the canary Pod ${name} for 30 s: ${schedulerMessage(pod)}`);
+        return 'no-room';
+      }
       if (Date.now() >= until) return { ok: false, why: `the canary Pod did not end within ${CANARY_WAIT_MS / 1000} s (${pod.status?.phase ?? 'no phase'})` };
       await this.sleep(CANARY_POLL_MS);
     }

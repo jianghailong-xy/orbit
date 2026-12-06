@@ -10,6 +10,7 @@ import {
   type ConfigMap,
   type JsonPatchOperation,
   type KubeExec,
+  type KubeEvent,
   type KubeExecOptions,
   type KubeObject,
   type KubePods,
@@ -185,6 +186,12 @@ export class KubeHttpClient implements ManagedKubeClient {
   async listVolumeAttachments(): Promise<VolumeAttachment[]> {
     const response = await this.send('GET', '/apis/storage.k8s.io/v1/volumeattachments');
     return this.parse<{ items?: VolumeAttachment[] }>(response, 'LIST volumeattachments').items ?? [];
+  }
+
+  /** The namespace's events that `fieldSelector` selects (core `v1`). */
+  async listEvents(fieldSelector: string): Promise<KubeEvent[]> {
+    const response = await this.send('GET', `/api/v1/namespaces/${this.namespace}/events${query({ fieldSelector })}`);
+    return this.parse<{ items?: KubeEvent[] }>(response, 'LIST events').items ?? [];
   }
 
   /** A JSON Patch of one Pod of the namespace: all its operations, or none when a `test` fails. */
@@ -461,6 +468,7 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
     listVolumeAttachments: () => base.listVolumeAttachments(),
     runtimeClassExists: (name) => base.clusterObjectExists(`/apis/node.k8s.io/v1/runtimeclasses/${objectName(name)}`, `GET runtimeclass ${name}`),
     storageClassExists: (name) => base.clusterObjectExists(`/apis/storage.k8s.io/v1/storageclasses/${objectName(name)}`, `GET storageclass ${name}`),
+    listEvents: (fieldSelector) => base.listEvents(fieldSelector),
   };
 }
 

@@ -802,12 +802,13 @@ func TestSandboxCreateCLIRequiresPurpose(t *testing.T) {
 
 // §16.5 at the CLI: a create or a wake the server queued prints the queue's sentence, and --json the receipt; one
 // that was not queued prints as before. `orbit sandbox list` shows a queued sandbox's state as QUEUED (position N)
-// and the time it stops waiting where a running one shows its stop time; --json prints the server's fields. The help
+// and "waiting since" when it joined where a running one shows its stop time (S35: no time it stops waiting); --json
+// prints the server's fields. The help
 // of create and wake says so.
 func TestSandboxCLISaysASandboxIsQueued(t *testing.T) {
 	t.Setenv("ORBIT_SESSION_ID", "sess-1")
-	const queued = `{"id":"sbx-2","state":"QUEUED","stopsAt":null,"queuePosition":2,"queuedAt":"2026-12-05T14:02:00.000Z","queueEndsAt":"2026-12-05T14:32:00.000Z","message":"Orbit Cloud has no room for this sandbox right now, so it is queued: position 2."}`
-	const running = `{"id":"sbx-1","state":"RUNNING","stopsAt":"2026-12-05T16:00:00.000Z","queuePosition":null,"queuedAt":null,"queueEndsAt":null}`
+	const queued = `{"id":"sbx-2","state":"QUEUED","stopsAt":null,"queuePosition":2,"queuedAt":"2026-12-05T14:02:00.000Z","message":"Orbit Cloud has no room for this sandbox right now, so it is queued: position 2."}`
+	const running = `{"id":"sbx-1","state":"RUNNING","stopsAt":"2026-12-05T16:00:00.000Z","queuePosition":null,"queuedAt":null}`
 	receipt := queued
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -827,7 +828,7 @@ func TestSandboxCLISaysASandboxIsQueued(t *testing.T) {
 		return out.String()
 	}
 	want := "Sandbox sbx-2 is queued (position 2): Orbit Cloud has no room for it right now. It starts when room frees; " +
-		"`orbit sandbox list` shows when it is RUNNING. It stops waiting at 2026-12-05T14:32:00Z.\n"
+		"`orbit sandbox list` shows when it is RUNNING, and `orbit sandbox stop sbx-2` stops waiting.\n"
 	for _, args := range [][]string{{"create", "--purpose", "Run the pg specs"}, {"wake", "sbx-2"}} {
 		if got := run(args...); got != want {
 			t.Errorf("%v printed %q, want %q", args, got, want)
@@ -846,7 +847,7 @@ func TestSandboxCLISaysASandboxIsQueued(t *testing.T) {
 	}
 
 	list := run("list")
-	for _, part := range []string{`"state": "QUEUED (position 2)"`, `"stopsAt": "2026-12-05T14:32:00Z"`, `"state": "RUNNING"`, `"stopsAt": "2026-12-05T16:00:00.000Z"`} {
+	for _, part := range []string{`"state": "QUEUED (position 2)"`, `"stopsAt": "waiting since 2026-12-05T14:02:00Z"`, `"state": "RUNNING"`, `"stopsAt": "2026-12-05T16:00:00.000Z"`} {
 		if !strings.Contains(list, part) {
 			t.Errorf("orbit sandbox list does not show %s: %s", part, list)
 		}

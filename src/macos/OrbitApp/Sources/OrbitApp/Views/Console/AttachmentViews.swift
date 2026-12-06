@@ -58,9 +58,11 @@ struct ChatAttachmentImage: View {
     }
 }
 
-/// A non-image attachment: a name chip (web's `.chat-file`). Tapping it fetches the bytes and
-/// previews text in-app or hands other formats to the platform. A file that turns out not to decode
-/// as an image lands here too, so the chip a screenshot falls back to is reachable as well.
+/// A non-image attachment: a file card (docs/mocks/chat-file-attachment, option A; web's
+/// `.chat-file.is-card`) — a badge for its kind, the name, and the kind or what is happening to it
+/// under the name. Tapping it fetches the bytes and previews text in-app or hands other formats to
+/// the platform. A file that turns out not to decode as an image lands here too, so the card a
+/// screenshot falls back to is reachable as well.
 struct ChatAttachmentFile: View {
     let attachment: TurnAttachment
     @Environment(AttachmentImageStore.self) private var store
@@ -69,23 +71,38 @@ struct ChatAttachmentFile: View {
     @State private var textPreview: TextFilePreview?
     @State private var previewData: Data?
 
-    private var name: String { attachment.name ?? "file" }
+    private var name: String { attachment.name ?? FileKind.untitled }
+    private var kind: FileKind { FileKind(name: attachment.name, mime: attachment.mime) }
+
+    #if os(iOS)
+    private static let width: CGFloat = 260
+    #else
+    private static let width: CGFloat = 240
+    #endif
+
+    /// The card's face: the kind's badge, then the name over `line`.
+    private func face(_ line: some View, expired: Bool = false) -> some View {
+        HStack(spacing: 11) {
+            FileKindIcon(kind: kind).opacity(expired ? 0.45 : 1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.orbitSubtext.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(expired ? .secondary : .primary)
+                line.font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 9).padding(.leading, 9).padding(.trailing, 12)
+        .frame(width: Self.width, alignment: .leading)
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+    }
 
     /// Its bytes have gone, so there is nothing to press or to try again.
     private func expiredChip(_ expired: ExpiredAttachment) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "paperclip")
-            Text(name).lineLimit(1).truncationMode(.middle)
-            Text("· \(EvidenceFiles.expiredLine(expired.expiredAt))").fixedSize()
-        }
-        .foregroundStyle(.secondary)
-        .font(.orbitLabel)
-        .padding(.vertical, 4).padding(.horizontal, 8)
-        .frame(maxWidth: 280, alignment: .leading)
-        .background(.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        }
+        face(Text(EvidenceFiles.expiredLine(expired.expiredAt)), expired: true)
+            .background(.gray.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14).strokeBorder(.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
     }
 
     var body: some View {
@@ -98,18 +115,15 @@ struct ChatAttachmentFile: View {
 
     private var chip: some View {
         Button { fetch() } label: {
-            HStack(spacing: 6) {
+            face(Group {
                 if fetching {
-                    ProgressView().controlSize(.small)
+                    HStack(spacing: 5) { ProgressView().controlSize(.mini); Text("Opening…") }
                 } else {
-                    Image(systemName: "paperclip").foregroundStyle(.secondary)
+                    Text(kind.kind)
                 }
-                Text(name).lineLimit(1).truncationMode(.middle)
-            }
-            .font(.orbitLabel)
-            .padding(.vertical, 4).padding(.horizontal, 8)
-            .frame(maxWidth: 220, alignment: .leading)
-            .background(.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            })
+            .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.12)) }
         }
         .buttonStyle(.plain)
         .disabled(fetching)
@@ -152,6 +166,36 @@ struct ChatAttachmentFile: View {
                 app?.showToast("Couldn't open that file", detail: name, tone: .error)
             }
         }
+    }
+}
+
+/// A sent file's icon: a page in its kind's colour, a folded corner, and the badge along its foot.
+struct FileKindIcon: View {
+    let kind: FileKind
+
+    private var color: Color {
+        switch kind.tone {
+        case .grey: Color(red: 0.557, green: 0.557, blue: 0.576)
+        case .red: Color(red: 0.898, green: 0.282, blue: 0.231)
+        case .brown: Color(red: 0.690, green: 0.478, blue: 0.165)
+        case .green: Color(red: 0.184, green: 0.620, blue: 0.357)
+        case .blue: Color(red: 0.227, green: 0.482, blue: 0.835)
+        }
+    }
+
+    var body: some View {
+        UnevenRoundedRectangle(topLeadingRadius: 5, bottomLeadingRadius: 5, bottomTrailingRadius: 5, topTrailingRadius: 11)
+            .fill(color)
+            .overlay(alignment: .topTrailing) {
+                UnevenRoundedRectangle(bottomLeadingRadius: 4).fill(.white.opacity(0.45)).frame(width: 11, height: 11)
+            }
+            .overlay(alignment: .bottom) {
+                Text(kind.badge).font(.system(size: 9.5, weight: .bold)).tracking(0.3)
+                    .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 2).padding(.bottom, 6)
+            }
+            .frame(width: 34, height: 42)
+            .accessibilityHidden(true)
     }
 }
 

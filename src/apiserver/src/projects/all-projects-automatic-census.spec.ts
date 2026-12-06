@@ -7,17 +7,18 @@ import test from 'node:test';
 /**
  * Every project is Automatic (docs/all-projects-automatic-design.md §3.2): the census of the switch.
  *
- * The server no longer has a Manual code path, so nothing under `src/apiserver/src` reads
- * `project.coordinator_enabled`. What may still name it, in either spelling, is the compatibility
- * surface of §3.4 and the schema the column lives in until migration 2211 drops it:
+ * The server no longer has a Manual code path, and migration 2225 dropped `project.coordinator_enabled`,
+ * so nothing under `src/apiserver/src` reads it. What may still name it, in either spelling, is the
+ * compatibility surface of §3.4 and the specs of the migrations that wrote, read or dropped the column:
  *
  *   - the doors an older client, script or runner still reaches, which refuse an off and accept an
  *     on, writing nothing (the DTO fields, `project-always-automatic.ts`, the both-names 400);
  *   - the `coordinatorEnabled: true` every project read carries, because installed clients draw
  *     their switch from it;
- *   - the start that turns back on a row an older replica left off while a release rolled out;
- *   - the completion-contract trigger, which still lists the column;
- *   - the specs of those, and of the migrations that wrote or read the column.
+ *   - the trigger census, which names 2225 as the migration that last rebuilt the completion-contract
+ *     trigger;
+ *   - the specs of those, and of the migrations that wrote or read the column, which put it back for
+ *     a replay and drop it again.
  *
  * Each such file is listed below with how many times it names the column and why. A mention in any
  * other file is a Manual code path coming back, or a spec setting up a Manual project the server can
@@ -89,60 +90,64 @@ const COLUMN_ALLOWED: Readonly<Record<string, Allowed>> = {
     mentions: 3,
     why: 'the 400 for a request naming both names, and the retired fields an older sender is refused by',
   },
-  'projects/project-acceptance.service.ts': {
-    mentions: 6,
-    why: 'a start turns back on a row an older replica left off during a rollout, and decides nothing from it',
-  },
-  // The schema, until 2211 drops the column.
+  // The trigger census.
   'common/db-write-inventory.ts': {
     mentions: 1,
-    why: 'the completion-contract trigger\'s UPDATE OF list, generated from the database',
-  },
-  'projects/automation-policy-removal.pg.spec.ts': {
-    mentions: 1,
-    why: 'reads the same trigger\'s columns from the catalog',
-  },
-  'projects/project-done-remains-an-ordinary-write.pg.spec.ts': {
-    mentions: 1,
-    why: 'states the same trigger\'s columns',
+    why: 'the completion-contract trigger was last rebuilt by 2225_drop_project_coordinator_enabled',
   },
   // Specs of the doors and of the constant.
   'auth/pat-owner-channel.pg.spec.ts': {
-    mentions: 21,
+    mentions: 15,
     why: 'a personal access token naming either name is refused, any value; a login\'s on is accepted',
   },
   'projects/project-always-automatic-doors.pg.spec.ts': {
-    mentions: 26,
-    why: 'every door an older client, script or runner reaches, and the constant on every read',
+    mentions: 18,
+    why: 'every door an older client, script or runner reaches, and the constant on every read with no column behind it',
   },
   'projects/project-acceptance-confirmation.pg.spec.ts': {
-    mentions: 12,
-    why: 'the update door accepts an on and refuses an off; a start turns an older replica\'s off back on',
+    mentions: 7,
+    why: 'the update door accepts an on and refuses an off',
   },
   'projects/project-coordinator-identity.spec.ts': {
     mentions: 27,
     why: 'the DTO field, the doors and the read constant at unit level, and migration 0111, which added the column',
   },
+  // Specs of the migrations that wrote, read or dropped the column.
+  'projects/automatic-switch-column-test-helper.ts': {
+    mentions: 3,
+    why: 'puts the column back for a spec that replays the Manual era, and runs 2225 to drop it again',
+  },
   'projects/project-start-door.pg.spec.ts': {
-    mentions: 14,
-    why: 'a start leaves the row on, also one an older replica left off; 0331\'s backfill replayed over pre-2210 rows',
+    mentions: 3,
+    why: '0331\'s backfill replayed over the column, put back inside a transaction that is rolled back',
   },
   'tasks/project-pause-dispatch.pg.spec.ts': {
-    mentions: 6,
-    why: 'migration 0334 replayed over rows the switch had off, and an older client\'s PATCH of the switch',
+    mentions: 4,
+    why: '0334\'s backfill replayed over the column, put back inside a rolled-back transaction, and an older client\'s PATCH of the switch',
   },
-  // Specs of migration 2210, which turned every project on.
   'projects/all-projects-automatic-migration.pg.spec.ts': {
-    mentions: 8,
-    why: 'migration 2210 over every kind of row it turns on',
+    mentions: 9,
+    why: 'migration 2210 over every kind of row it turns on, deployed up to 2225',
   },
   'projects/coordinator-ended-pause.pg.spec.ts': {
-    mentions: 3,
+    mentions: 2,
     why: 'migration 2210 over a project the older switch paused, whose coordinator had ended',
   },
   'projects/all-projects-automatic-restart.pg.spec.ts': {
-    mentions: 4,
+    mentions: 3,
     why: 'the rows a Manual project left, then 2210, a restart and one tick of every pass over them (§6.3)',
+  },
+  'projects/coordinator-ended-schema.pg.spec.ts': {
+    mentions: 1,
+    why: 'migration 2195 deployed up to 2225, which narrows the pause CHECK again',
+  },
+  'tasks/task-judgment-data-preserved.spec.ts': {
+    mentions: 4,
+    why: 'the migration ledger lists 2225 and accounts for what it touches',
+  },
+  'projects/project-coordinator-enabled-drop.pg.spec.ts': {
+    mentions: 9,
+    why: 'migration 2225 over a populated database',
   },
 };
 

@@ -3,10 +3,13 @@
 **Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended; S8; after the first review, S9–S13; then
 S14 and S15; after the second review, S16–S18; on 2026-12-03, S19–S21 (Settings → Sandboxes); on 2026-12-04, S22 (the
 kept limit), S23–S25 (a sandbox's size), S26–S28 (Settings → Sandboxes leads with usage) and S29 (no room is a
-queue). **v1 is built**, and switched on on production (.3) since 2026-12-02
+queue); on 2026-12-05, S33–S35 (an unschedulable Pod is no room, a stuck Pod says Kubernetes' reason, and the queue
+has no limit). **v1 is built**, and switched on on production (.3) since 2026-12-02
 ([deployment record](managed-runner-k3s-xfs-deployment.md#sandboxes), [operator runbook](sandbox-operations.md)). This
 text was compared with the code and manifests on 2026-12-03; where v1 differs from what was decided here, §15 says so.
 **S29 is decided and not built:** §16 is its design, and until it is built §5 and §6 describe what runs.
+**S33–S35 are decided and not built:** §16.11, §16.12 and the parts of §16 that name them are their design. Until
+they are built, a queued request ends at 30 minutes, and an unschedulable Pod fails at its state's deadline.
 
 **Reviews.** Claude Fable 5.2 reviewed this design three times on 2026-12-01:
 - the first draft, against the code at `bf86ae839c` (findings F1–F15);
@@ -201,7 +204,31 @@ rejected."
 
 | # | What | Decision |
 | --- | --- | --- |
-| S29 | No room is a queue | A create or a wake that the namespace's ResourceQuota has no room for is **queued**, not ended: it waits in a new state, `QUEUED`, in the order it was asked for, across accounts, and starts when room frees. One still waiting after **30 minutes** ends as before S29: a create `FAILED` with `SANDBOX_NO_CAPACITY`, a wake `STOPPED` with `NO_CAPACITY`. This supersedes S4's "refusal, not a queue" **for the quota's no-room only**: the running cap (2 per account), the largest sandbox (S24) and both switches still refuse at once, and nothing running is stopped to make room. The totals stay in the ResourceQuota alone; Orbit still never reads it, and learns of room by asking for the Pod or the volume. §16 is the design. |
+| S29 | No room is a queue | A create or a wake that the namespace's ResourceQuota has no room for is **queued**, not ended: it waits in a new state, `QUEUED`, in the order it was asked for, across accounts, and starts when room frees. One still waiting after **30 minutes** ends as before S29: a create `FAILED` with `SANDBOX_NO_CAPACITY`, a wake `STOPPED` with `NO_CAPACITY`. This supersedes S4's "refusal, not a queue" **for the quota's no-room only**: the running cap (2 per account), the largest sandbox (S24) and both switches still refuse at once, and nothing running is stopped to make room. The totals stay in the ResourceQuota alone; Orbit still never reads it, and learns of room by asking for the Pod or the volume. §16 is the design. Its 30-minute limit was removed on 2026-12-05 (S35). |
+
+## Owner decisions (2026-12-05): an unschedulable Pod is no room, and the queue has no limit
+
+S1–S29 stand, but for two things S29 did not cover and the time limit it set. On 2026-12-04 at 23:20Z sandbox
+`660217e1` failed in a way S29 does not queue. The quota admitted its unpack Pod, but the scheduler never placed it on
+.3: no pull and no attach, with the image already on the node. It waited out the `UNPACKING` deadline and failed with
+"pulling its image", which the manager writes whenever the unpack container has no status, without looking at
+`PodScheduled` (`sandbox-lifecycle.ts`, `unpack()`). Kubernetes' own reason was lost: its events last an hour, and the
+Pod was deleted at 23:26Z. The investigation is session `3596ylDAwfiW482raTkJg`.
+
+The owner's words: "Add it", and later the same morning, "The queue should not have a 30-minute limit."
+
+| # | What | Decision |
+| --- | --- | --- |
+| S33 | An unschedulable Pod is no room | When Kubernetes reports a sandbox's Pod as unschedulable (`PodScheduled` is `False` with reason `Unschedulable`, for example "0/1 nodes are available: 1 Insufficient cpu.") for 30 seconds, Orbit deletes that Pod and puts the sandbox in S29's queue, in the same order, with the same notices, as if the quota had refused it. It applies to the unpack Pod (`UNPACKING`) and the run Pod (`STARTING`, `WAKING`), and to the canary. The totals stay in the ResourceQuota alone: Orbit reads no node's capacity, and learns that the node is full the way it learns the quota is, from Kubernetes' answer about one Pod. §16.11 is the design. |
+| S34 | A stuck Pod says Kubernetes' reason | Any other Pod that does not start (a volume that will not attach, an image that will not pull, a scheduled Pod whose container never starts) still fails at its state's deadline, but its failure quotes Kubernetes' own reason, read from Kubernetes when it fails: the scheduler's condition, a container's waiting reason and message, or the Pod's latest event, in that order. Addresses and names inside the cluster are taken out first, and the quote is at most 300 characters. "Pulling its image" is said only when Kubernetes says the image is being pulled. §16.12 is the design. |
+| S35 | The queue has no limit | A queued create or wake waits until room frees, or until it is cancelled: stopped, deleted, its session ends, the account is disabled, or a switch is turned off. There is no time limit and no profile value for one: `sandbox.deadlines.queuedSeconds` is removed. A request that cannot fit even with nothing else running still ends at once (§16.4). This replaces S29's 30 minutes; everything else in S29 stands. |
+
+## Owner decision (2026-12-06): no per-account running cap
+
+The 2-sandbox per-account running cap (`SANDBOX_RUNNING_CAP`, S4/S29) is removed. User submissions are lenient: creates
+and wakes are admitted without a per-account running/queued cap and queued for cluster room when the namespace's
+ResourceQuota is full (§16). The 1000-kept limit (S22) remains, recycling the oldest stopped sandbox and refusing
+`SANDBOX_KEPT_LIMIT` only if all 1000 kept sandboxes hold compute.
 
 ## 3. The switch
 
@@ -265,7 +292,9 @@ written as every account setting is: the owner's `PATCH /users/me/preferences`, 
 - **Its own ServiceAccount and Role** for the manager. The Role allows, in that namespace only:
   - Pods: get, list, watch, create, delete;
   - PVCs: get, list, create, delete;
-  - `pods/exec`: get and create. A WebSocket exec needs both (measured on k3s v1.36.5; T19 rechecks on v1.37).
+  - `pods/exec`: get and create. A WebSocket exec needs both (measured on k3s v1.36.5; T19 rechecks on v1.37);
+  - events (the core group's `events`): list, and nothing else. Added by S34 (§16.12), to quote a stuck Pod's latest
+    event in its failure; S33's unschedulable reading needs only the Pod's `get`, which the Role already has.
 
   The runners' Role is unchanged and has no exec, so the apiserver can never exec into a runner Pod. A ClusterRole of
   the same identity adds only reads: the `gvisor` RuntimeClass and the `sandbox-data-xfs` StorageClass by name,
@@ -357,17 +386,18 @@ with `IMAGE_TOO_LARGE`.
 - user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
   `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
 - `terminationGracePeriodSeconds: 30`;
-- requests exactly the size the sandbox holds: CPU, memory, and a little ephemeral storage for the base root. **Memory
-  request equals limit,** as the ephemeral limit does. gVisor charges file cache to the Pod's memory, and a 2 GiB
-  sandbox sat pinned at its limit during the repo's `tsc`; the sandbox with no request was the first the node's OOM
-  killer took. **The CPU limit is twice the request** (`cpuLimitFactor`), which keeps the Pod **Burstable, never
-  Guaranteed**.
-  - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. A sandbox of 4 cores
-    requests 4 CPU and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
+- requests memory and ephemeral storage equal to what the sandbox holds, and CPU equal to `cpuRequestFactor` (0.75 by
+  default) times its nominal CPU for node CPU overcommitment. **Memory request equals limit,** as the ephemeral limit
+  does. gVisor charges file cache to the Pod's memory, and a 2 GiB sandbox sat pinned at its limit during the repo's
+  `tsc`; the sandbox with no request was the first the node's OOM killer took. **The CPU limit is `cpuLimitFactor`
+  (2) times the nominal CPU**, which keeps the Pod **Burstable, never Guaranteed**.
+  - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. At the defaults, a sandbox
+    of 4 cores requests 3 CPU (`0.75 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
   - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
     (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 10, so 10 GiB of disk; ephemeral 1 GiB;
-    `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still names `cpuMillis.ceiling`,
-    `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the administrator's setting (§5).
+    `cpuRequestFactor` 0.75; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
+    names `cpuMillis.ceiling`, `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the
+    administrator's setting (§5).
   - **What goes first when the node runs short of memory** follows from the requests. A sandbox holds its whole memory
     as its request and never exceeds it. .3's runner Pods are Burstable with requests of 250m and 1 GiB and limits of
     2 CPU and 4 GiB. Kubelet eviction takes Pods over their request first, and the kernel's `oom_score_adj` is lower
@@ -494,7 +524,8 @@ start:
 
   **Since S29, a sandbox ends this way only after it has waited.** The same refusal first puts it in the queue
   (§16), and these two endings are what happens at the queue's limit. Until §16 is built, the endings come at once,
-  as written here.
+  as written here. Since S35 the queue has no limit, so these endings come only to a request that cannot fit even
+  with nothing else running (§16.4), and since S33 a Pod the scheduler cannot place joins the queue the same way.
 - **Its own size.** Each `ManagedSandbox` records what it holds in its `reserved_*` columns, which the caps count and
   its Pods are sized from; nothing outside the row is reserved against:
   - compute (CPU, memory, one Pod, one attachment) is held from create and wake, and released in the transaction
@@ -531,17 +562,17 @@ start:
   - the other size refusals, all 400: a `cpu` that is not a positive number of cores in steps of 0.5
     (`SANDBOX_CPU_INVALID`), and a `memoryGiB` or a `diskGiB` from an older runner that is not what its `cpu` gives
     (`SANDBOX_MEMORY_FOLLOWS_CPU`, `SANDBOX_DISK_FOLLOWS_CPU`, §7.1);
-  - at most **2 running** and **1000 kept** (running plus stopped; S22);
-  - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
-  - a create at 1000 kept is **not refused**. It recycles: in the create's own transaction, under the account's
+  - no per-account running cap (removed 2026-12-06): creates and wakes beyond 2 are admitted and queue for room when
+    the namespace's ResourceQuota is full (§16);
+  - at most **1000 kept** (running plus stopped; S22);
+  - a create at 1000 kept is **not refused** while any stopped sandbox can be recycled. It recycles: in the create's own transaction, under the account's
     lock, the account's **oldest stopped** sandbox (the earliest last stop; `STOPPED`, or `FAILED` after it had run)
     becomes `PURGED` with purge reason `RECYCLED` and that line in its history, and then the new sandbox's row is
     written. Once that has committed, the recycled sandbox's PVC is deleted, and its RBD image with it, with no Pod
     started, exactly as `sandbox_delete` does it (§6); if Kubernetes does not delete it at once, the create has
     still succeeded, and the manager's next pass deletes it;
-  - only a stopped sandbox is recycled, never one that holds compute (running, on its way, stopping or waking). If
-    every kept one holds compute, the create is refused `SANDBOX_KEPT_LIMIT`, which cannot happen while the running
-    cap is 2;
+  - only a stopped sandbox is recycled, never one that holds compute (running, on its way, stopping, waking or queued).
+    If every kept one holds compute, the create is refused `SANDBOX_KEPT_LIMIT`;
   - a sandbox that failed before it first ran is not kept (§6), and neither is a purged one whose PVC is still being
     deleted: neither counts toward the 1000;
   - a wake takes no new volume, so it is not held to the kept limit and recycles nothing;
@@ -549,12 +580,10 @@ start:
     session panel, a wake of it is refused with the date it was deleted, and Settings → Sandboxes shows it with its
     history (§9). No purge sends a notice (§6);
   - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
-    concurrent calls never pass the running cap or the kept limit, and never recycle one sandbox twice.
-- **Refused, not queued.** A sandbox over the running cap or the largest size is refused at once with the reason, and one
-  the quota has no room for ends as above. No runner or running sandbox is stopped to make room; the one thing given
-  up for a create is the account's own oldest stopped sandbox, at the kept limit. S29 changes the last case only: a
-  sandbox the quota has no room for is queued first (§16). The cap, the largest size and the switches are still
-  refusals at once, and still nothing is stopped to make room.
+    concurrent calls never pass the kept limit, and never recycle one sandbox twice.
+- **Queued on no room, refused on size or switches.** A sandbox over the largest size or when a switch is off is refused
+  at once; one the quota has no room for is queued (§16). No runner or running sandbox is stopped to make room; the one
+  thing given up for a create is the account's own oldest stopped sandbox, at the kept limit.
 - **A create says what the sandbox is for** (the owner's request, 2026-12-03). `purpose` is one short sentence from
   whoever creates it, saying what it will do there, for example "Run the apiserver pg specs for the canary fix". The
   owner reads it as the sandbox's title (§9), so they can see what each sandbox is doing.
@@ -588,10 +617,16 @@ S29 (§16, not built yet):
 PROVISIONING, UNPACKING, STARTING or WAKING ─(the quota has no room)─▶ QUEUED ─(room)─▶ the state it left
 a create or a wake behind an earlier queued request ─▶ QUEUED at the call
 QUEUED ─(30 minutes in all)─▶ FAILED (a create) or STOPPED, NO_CAPACITY (a wake)
+
+S33–S35 (§16.11, §16.4, not built yet):
+UNPACKING, STARTING or WAKING ─(its Pod unschedulable for 30 s)─▶ QUEUED, the Pod deleted
+QUEUED ─(cannot fit, §16.4)─▶ FAILED (a create) or STOPPED, NO_CAPACITY (a wake); there is no time limit
 ```
 
 **Deadlines.** No state waits forever. A state past its deadline goes to `FAILED`, with the state and the deadline in
-the failure:
+the failure; for a Pod that did not start, the failure quotes Kubernetes' reason (S34, §16.12). Since S35, `QUEUED`
+is the one exception: it has no deadline, and ends only when room frees, when it is cancelled, or when it cannot fit
+(§16.4):
 
 | State | Deadline |
 | --- | --- |
@@ -602,7 +637,7 @@ the failure:
 | `SEEDING` | 2 min without a byte of the seed, and never past 1 h from the run's start; the seed then fails as below |
 | `WAKING` | 10 min (the old attachment's release included) |
 | `STOPPING` | 5 min, after which the Pod is deleted with no grace |
-| `QUEUED` (S29, §16) | 30 min in all for one create or wake; at it the sandbox ends as §5's no-room endings say, which for a wake is `STOPPED`, not `FAILED` |
+| `QUEUED` (S29, §16) | none since S35 (it was 30 min in all for one create or wake); it ends as §5's no-room endings say only when it cannot fit (§16.4), which for a wake is `STOPPED`, not `FAILED` |
 
 Each figure is a profile value (`sandbox.deadlines`); the table gives what applies where the profile names none, as on
 .3.
@@ -614,7 +649,7 @@ Each figure is a profile value (`sandbox.deadlines`); the table gives what appli
 - **A sandbox that fails in `WAKING`** has run before, so its PVC is kept as for `STOPPED`, and it can be woken again.
 - **No room in the namespace's quota** is not a failure of the sandbox (§5): a create ends `FAILED` at once with
   `SANDBOX_NO_CAPACITY` and no PVC, and a wake goes back to `STOPPED` (`NO_CAPACITY`) with its PVC kept. Since S29
-  both happen only at the queue's limit (§16).
+  both happen only at the queue's limit (§16), and since S35 only to a request that cannot fit (§16.4).
 - **Throughput** (T1b, on .3 at load 3.6–6.5, single runs): the unpack copied 34.8 MB/s; through `pods/exec` a seed
   moved 15.3 MB/s into a gVisor sandbox (49.1 into a runc Pod), and 1 GiB moved 38.8 MB/s in and 110.8 MB/s out
   (73.5 and 148.1 with runc). The loaded lab host had managed about 6 MB/s unpacking and under 1 MB/s seeding. The
@@ -638,7 +673,7 @@ from their own terminal (S17) runs for no session.
 | Its Pod is gone or failed under it (a node restart among the causes) | `LOST` |
 | Its Pod is `OOMKilled` at its memory limit (§4.3) | `OUT_OF_MEMORY` |
 | Its supervisor's re-probe reaches a probe target (§4.3) | `NETWORK_UNCONFINED` |
-| A wake the namespace's ResourceQuota refuses (§5); since S29, a wake still queued at the queue's limit (§16) | `NO_CAPACITY` |
+| A wake the namespace's ResourceQuota refuses (§5); since S29, a wake still queued at the queue's limit (§16); since S35, a queued wake that cannot fit (§16.4) | `NO_CAPACITY` |
 
 | Purged when | Purge reason |
 | --- | --- |
@@ -706,7 +741,8 @@ from their own terminal (S17) runs for no session.
 | `sandbox_delete` | `id` | a receipt; stops it if running, then deletes its storage |
 
 - **The queue (S29, §16.5).** Once it is built, either receipt may say `QUEUED` instead, with the sandbox's place in
-  the queue and when it stops waiting; `sandbox_list` shows the same.
+  the queue and when it stops waiting; `sandbox_list` shows the same. Since S35 there is no time at which it stops
+  waiting, so neither carries one (§16.5).
 - **Size (S23).** `cpu` is the one size input; `memoryGiB` is no longer in either tool's schema, and a current runner
   refuses a call that still names it, before anything is sent: "memoryGiB is not an input: memory follows cpu at 4 GiB
   per core; set cpu instead". A runner from before S23 may still send `memoryGiB`: the apiserver accepts it only when
@@ -856,7 +892,8 @@ running, a third refused `SANDBOX_RUNNING_LIMIT`; and at most 1000 kept, where a
 account's oldest stopped sandbox to make room, never a running one, and a wake deletes nothing.
 
 With S29 built they add the queue's rule (§16.5): when Orbit Cloud is full a create or a wake is queued for up to 30
-minutes, the session is told when it starts, and a queued sandbox counts as one of the account's 2.
+minutes, the session is told when it starts, and a queued sandbox counts as one of the account's 2. Since S35 it is
+queued until room frees, with no limit (§16.5 gives the words).
 
 The `sandbox_create` and `sandbox_wake` descriptions add what a size costs: that the size is `cpu` and memory follows
 it at 4 GiB per core (the default 1 core has 4 GiB, 2 have 8 GiB, 4 have 16 GiB), that the largest sandbox is set by
@@ -1144,7 +1181,8 @@ Accepted when:
    kept limit, and never recycle one sandbox twice. A PVC or Pod the namespace's quota refuses gives
    `SANDBOX_NO_CAPACITY`: a create leaves no PVC, and a wake leaves the sandbox `STOPPED` with its PVC. With S29 built,
    that is where a queued sandbox ends at the queue's limit (15, below), and everything else in this item holds
-   unchanged with queued sandboxes counted among the running.
+   unchanged with queued sandboxes counted among the running. Since S35, that is where a queued sandbox that cannot
+   fit ends; the queue has no limit.
 8. **A deploy mid-job.** An apiserver handover while a `bg_run {sandbox}` job runs, and the job ends with the test's
    own exit code. With the client killed outright, the command is killed within 10 minutes, and a later reattach
    reports so. `bg_kill` leaves no process in the sandbox, on Linux, macOS and Windows.
@@ -1181,11 +1219,13 @@ Accepted when:
       enough room, and within 40 s of room that appears with no such event (the quota raised by hand). With two
       apiservers passing at once, and across a handover in the middle of a pass, every queued sandbox starts once, in
       order, and none is left behind.
-    - **Limit.** A request queued for 30 minutes ends: a create `FAILED` with `SANDBOX_NO_CAPACITY`, its reservation
-      released and no PVC left; a wake `STOPPED` with `NO_CAPACITY`, its PVC kept and a new purge date. A stop, a
-      delete, the end of its session and either switch take a sandbox out of the queue as they take one out of any
-      state before `RUNNING`. A request refused twice, 30 s apart, while no other Pod of the deployment is in the
-      namespace ends at once.
+    - **No limit (S35).** A request still queued after 3 hours is `QUEUED`, with no deadline, and starts when room
+      frees; nothing ends it for its time in the queue. A stop, a delete, the end of its session and either switch
+      take a sandbox out of the queue as they take one out of any state before `RUNNING`. A request the quota
+      refuses twice, 30 s apart, while no other Pod of the deployment is in the namespace ends at once: a create `FAILED` with
+      `SANDBOX_NO_CAPACITY`, its reservation released and no PVC left; a wake `STOPPED` with `NO_CAPACITY`, its PVC
+      kept and a new purge date. A profile that names `sandbox.deadlines.queuedSeconds` is refused with the words of
+      §16.4.
     - **Caps.** A queued sandbox counts toward the account's 2: with one running and one queued, a third create and
       a wake are refused `SANDBOX_RUNNING_LIMIT`, and the refusal lists both. A queued sandbox is never recycled.
       Twenty concurrent creates against a full quota leave at most 2 of one account queued or running.
@@ -1198,6 +1238,20 @@ Accepted when:
     - **Metrics and clients.** `/metrics` carries §16.7's series, and the capacity dashboard draws them. The web's
       session panel and Settings → Sandboxes show a queued sandbox as §16.8 says, from payloads a real apiserver
       built.
+    - **Unschedulable (S33).** An unpack Pod, a run Pod in `STARTING` and one in `WAKING` that the scheduler reports
+      `Unschedulable` for 30 seconds is deleted, and its sandbox becomes `QUEUED` with that state as `queuedFrom`, its
+      volume kept, one `QUEUED` line (cause `SCHEDULER`) and one notice; when the node has room it starts, and its
+      `QUEUE_ENDED` line's wait includes the time its Pod waited unscheduled. A Pod reported `Unschedulable` and then
+      scheduled within 30 seconds is not queued. An unschedulable Pod never ends its request by cannot-fit, even
+      with no other Pod of the deployment in the namespace: it waits until room frees or it is cancelled. A canary Pod the scheduler cannot place is
+      waiting for room, not failed. In the lab (§16.11), with the node's CPU filled outside the sandboxes' namespace
+      and the quota not full, a create is `QUEUED` within a minute and `RUNNING` within a minute of the filler going.
+    - **A stuck Pod's reason (S34).** At its state's deadline, a scheduled Pod stuck in `ContainerCreating` fails
+      quoting its latest warning (`FailedAttachVolume` and its message), an unpack Pod in `ErrImagePull` fails quoting
+      that reason and message, and a Pod with no condition, status or event fails saying Kubernetes gave no reason.
+      No failure says "pulling its image" unless Kubernetes' latest event is a pull. No quoted reason carries an IP
+      address, a `host:port`, a node's name or a cluster DNS name, and none is longer than 300 characters. The
+      apiserver that writes the failure need not be the one that stepped the Pod before.
 
 **v1.1:** §9's v1.1 surfaces.
 
@@ -1301,12 +1355,18 @@ room is SANDBOX_NO_CAPACITY" is what runs. Each rule below is followed by its re
 What does not change: the totals are the ResourceQuota's alone (§5). Orbit holds no copy of them, the manager's Role
 gains no `resourcequotas` rule, and no answer, notice or page says how much room there is or is left. "No room" is
 still learnt one way: Kubernetes refuses a sandbox's volume or Pod with 403 `exceeded quota` (`quotaRefused`).
+Since S33 there is a second way, also an answer about one Pod and never a figure: the scheduler reports the Pod
+`Unschedulable` (§16.11). Everything below that says "refused" means either, unless it names the quota.
+
+**S35 (2026-12-05) removed the queue's 30-minute limit.** The rules below are amended where they named it; each
+amendment says so.
 
 ### 16.1 State
 
 - **One new state, `QUEUED`,** for a create and a wake alike. A sandbox enters it two ways:
   - **after a refusal:** the quota refuses its volume (in `PROVISIONING`) or a Pod (the unpack Pod in `UNPACKING`,
-    the run Pod in `STARTING` or `WAKING`). Where it ended before S29, it now becomes `QUEUED`;
+    the run Pod in `STARTING` or `WAKING`), or, since S33, the scheduler cannot place one of those Pods (§16.11).
+    Where it ended before S29, it now becomes `QUEUED`;
   - **at the call:** the create or wake finds an earlier request already queued that it may not pass (§16.2), or this
     apiserver's canary waiting for room (§16.6). Its row is written `QUEUED`, and it has asked Kubernetes for nothing.
 
@@ -1324,8 +1384,9 @@ still learnt one way: Kubernetes refuses a sandbox's volume or Pod with 403 `exc
   - A create refused a Pod keeps the volume it made (empty, or holding the image once the unpack has ended). It is
     deleted if the sandbox leaves the queue without ever running (§6's rule for a failure before the first run).
   - *Why keep it:* on .3 CPU is what runs out, not storage. Deleting an RBD image and making it again on each retry
-    would add minutes to the start once room appears, and a second point where the quota can refuse. The wait is 30
-    minutes at most, and the volume holds nothing of the agent's.
+    would add minutes to the start once room appears, and a second point where the quota can refuse. The volume holds
+    nothing of the agent's. Since S35 the wait has no limit, but a queued create still runs for a session or an owner,
+    and ends with it or with a stop (§16.4), so the volume is held no longer than someone still wants the sandbox.
 - **What it reserves in Orbit: its place and its size, nothing in the cluster.** The row keeps its `reserved_*`
   columns while it is queued. They are its place under the running cap (§16.4) and the size its Pods will be made
   at. They are not room held in the namespace, so every reader that means "holds compute in the cluster" leaves
@@ -1338,12 +1399,15 @@ still learnt one way: Kubernetes refuses a sandbox's volume or Pod with 403 `exc
     queued sandbox has no `stopsAt`. `sandbox_extend` refuses a queued sandbox as it refuses any that is not running.
   - **Idle (S12) does not apply:** it is not running.
   - **A queued wake is not purged:** its 30-day clock stopped at the wake call. If it leaves the queue without
-    running it gets a new purge date, 30 days on.
-  - **Time in the queue counts toward no other state's deadline.** The queue's own limit is §16.4.
+    running it gets a new purge date, 30 days on. Since S35 this holds however long it waits: someone asked for it,
+    and its session's end or a stop still takes it out of the queue and starts the clock again.
+  - **Time in the queue counts toward no other state's deadline.** The queue's own limit is §16.4; since S35 there
+    is none, and a queued row's `stateDeadlineAt` is null.
 - **History.** The first time a create or a wake is queued, its history gets a `QUEUED` line. When that request's
   waiting is over it gets a `QUEUE_ENDED` line with how it ended (`STARTED`, `TIMED_OUT`, `CANCELLED`, `CANNOT_FIT`)
   and how long it waited in all. A timeout or a cancel also writes the `FAILED` or `STOPPED` line it writes today.
-  Going back into the queue within one request writes nothing more.
+  Going back into the queue within one request writes nothing more. Since S35 nothing writes `TIMED_OUT`; lines
+  written before keep it. Since S33 the `QUEUED` line names its cause (§16.11).
   - *Why two lines:* the table is append-only, so the wait's length cannot be written onto the first line. The
     second line is also what §16.7's histogram and counter are read from.
 - **Core-hours** (S21) count nothing for the wait: a run is recorded when the sandbox becomes `RUNNING` or `SEEDING`.
@@ -1370,6 +1434,10 @@ still learnt one way: Kubernetes refuses a sandbox's volume or Pod with 403 `exc
   - *What it costs:* a large request can be passed by smaller ones until its 30 minutes end, and then it ends as it
     did before S29. No room is held back for it: holding room idle needs a figure Orbit does not have. The operator
     sees it in §16.7 (timeouts, and the CPU waiting) and raises the quota.
+  - *Since S35* there is no end: a large request can be passed for as long as smaller ones keep arriving, and the
+    strict order would have been worse still, holding the smaller ones behind it for good. The operator sees it in
+    §16.7's oldest wait and the CPU waiting, and raises the quota (or, where the cause is the scheduler, frees the
+    node). The agent can stop it, or ask again with less `cpu`.
 - **How the order is kept, without reading the quota.** Two rules, used wherever a sandbox is about to ask
   Kubernetes for a volume or a Pod:
   - **The gate.** If an earlier request is queued for the same kind of room (a volume, or compute) and is no larger
@@ -1434,29 +1502,75 @@ Orbit retries by asking again, on two triggers, both kept in the database.
     moved on and the sandbox would start for no one. It is also well under the 2 hours the seed watcher waits.
   - *Why in all:* the receipt and the notice name one time at which the waiting stops. A clock that started again at
     each return to the queue would make that time untrue.
+- **Since S35, a request waits with no limit** (this replaces the bullet above). It leaves the queue only when it
+  starts, when it is cancelled (below), or when it cannot fit (below). Nothing ends it for the time it has waited.
+  - `sandbox.deadlines.queuedSeconds` is removed, not kept as an operator's cap that is off by default. A profile that
+    still names it is refused, as one naming the removed size fields is (§4.3): "sandbox.deadlines.queuedSeconds was
+    removed on 2026-12-05 (S35): a queued sandbox waits until room frees or it is stopped." The build task takes it
+    out of `manager-profile-sandbox.example.json` and out of .3's profile in the same change, before the release.
+    - *Why removed:* nothing asked for a cap, and a cap off by default is one more value an operator must know is
+      there. Turned on, it would bring back the failure the owner removed. The one case a cap would really guard,
+      a request that can never fit, already ends by the cannot-fit rule (larger than the quota) or is refused at the
+      call by the largest-sandbox setting (larger than the node, below); for a pool that is too small the remedy is
+      the quota, which §16.7's oldest wait shows.
+    - *Why refused rather than ignored:* an operator who set it would believe requests end at it.
+  - `queuedMs` stays. It no longer bounds anything; it is the "waited 12 min" of the running notice and the
+    histogram's figure (§16.7), and it still sums every time one request was queued.
+  - *What else bounds a queued request:* only what bounds any request before it runs.
+    - A queued wake or create for a session that ends is stopped by the session-end sweep (`SESSION_ENDED`), as
+      below, so no request waits for a session that is gone.
+    - One the owner made from their own terminal (S17) runs for no session. It waits until room frees or the owner
+      stops it; it holds one of the account's two places, which the owner sees on Settings → Sandboxes.
+    - A queued wake keeps its purge clock stopped (§16.1): someone asked for it.
+    - A canary that never gets room (§16.6) holds new requests in the queue, not refused; they wait with it.
+    - Room does free in the end without anyone's act: every running sandbox stops at its TTL (8 hours a run at
+      most) or after 15 idle minutes (§6). Where the node is full of something else (the scheduler's cause, §16.11),
+      it frees only when that does, which §16.7 shows the operator; a sandbox too large for the node is bounded by
+      the largest-sandbox setting, below.
+  - *Why no limit:* the owner's decision. An agent that asked for a test environment would rather have it late than
+    be told to ask again, and asking again only takes a place at the back of the queue.
 - **A request that cannot fit ends at once.** If a queued request is refused a Pod while the namespace holds no
   other Pod of this deployment (no sandbox's, no canary's; the manager lists Pods, not the quota), and is refused
   again in the same condition at least 30 seconds later, it ends as at the limit, with words of its own (§16.5).
   - *Why:* a sandbox larger than the whole quota is allowed by the administrator's default (§5). Before S29 it failed
     in seconds. Without this rule it would hold one of its account's two places for 30 minutes and fail in the end.
+    Since S35 it would hold that place until it was stopped.
   - *Why twice:* the first refusal may be the quota counting a Pod that has just gone.
   - Where another deployment shares the namespace, its Pods are not seen, and a request may end this way that
     would have fitted later. That is the outcome it had before S29.
+  - **Since S33, cannot-fit stays a quota-only rule.** An unschedulable Pod (§16.11) never counts toward it, alone
+    in the namespace or not: a request whose refusal is the scheduler's waits like any queued request, until room
+    frees, it is stopped or deleted, its session ends, the account is disabled or a switch is turned off.
+    - *Why:* on .3 the node is shared with the Cloud runners, so the usual way the scheduler has no room is no other
+      sandbox running and the node full of runners. Counted toward cannot-fit, that first sandbox would end within
+      about a minute, which is the very failure the owner asked to queue (S33, S35). A runner that sleeps, or a
+      Pod that goes, gives the node back, and Orbit cannot tell that from a node too small without reading the
+      node, which it does not.
+    - *The mixed case:* a request refused alone by the quota (`queueEmptyRefusedAt` set) whose next try is admitted
+      by the quota and then found unschedulable does not end. The unschedulable result is an outcome other than a
+      lone quota refusal, so it clears `queueEmptyRefusedAt` as §16.9 says any other outcome does, and cannot-fit
+      needs two lone quota refusals again, 30 seconds apart. *Why:* the quota admitting the Pod disproves "larger
+      than the whole quota", the one thing the rule exists to catch; what is left is the node's room, which waits.
+  - **What bounds a sandbox too large for the node,** without reading the node's figures: the largest sandbox
+    (S24), set in Admin → Sandboxes, with memory following CPU (S23). The operator keeps that setting, and the
+    quota, within what the node holds beside the runners (§5), so a sandbox the administrator allows can fit once
+    the runners' requests above their share are gone. *Why there:* it is the one figure about a single sandbox's
+    size that Orbit has, it is the operator's, and it refuses at the call, before anything waits. If the operator
+    sets it above what the node can ever hold, such a request waits until it is stopped or its session ends, and
+    the operator sees it on Grafana (§16.7): `orbit_sandbox_queue_length{cause="scheduler"}` above 0 and the
+    oldest wait climbing past 20 minutes while CPU reserved stays below the quota.
 - **Cancelling.** Everything that stops or deletes a sandbox before it runs does the same to a queued one, with the
   same reasons and records as today:
   - `sandbox_stop`, or Stop on a row: a queued wake is `STOPPED` (`AGENT` / `OWNER`) with its volume kept; a queued
     create is `FAILED` ("QUEUED: stopped (AGENT) before it first ran."), with nothing kept;
   - `sandbox_delete`, or Delete: `PURGED`, its volume deleted;
   - the end of the session it runs for (`SESSION_ENDED`), the account disabled, either switch turned off (§3): as
-    for any state before `RUNNING`. `QUEUED` joins the states those sweeps stop.
+    for any state before `RUNNING`. `QUEUED` joins the states those sweeps stop. Since S35 these are what end a
+    request that waits, and they are unchanged.
 
   Each releases the reservation and writes `QUEUE_ENDED` (`CANCELLED`).
-- **A queued sandbox counts toward the account's running cap.** The cap counts rows that hold a reservation, and a
-  queued row holds one (§16.1). With one running and one queued, a third create or a wake is refused at once,
-  `SANDBOX_RUNNING_LIMIT`, and the refusal lists both with their states.
-  - *Why:* otherwise one account could queue any number of requests and take every place that frees, and the queue
-    would need a length limit of its own. Counted, the queue is never longer than 2 per account, and a queued
-    request is never refused by the cap when its room comes.
+- **No per-account running cap** (owner decision, 2026-12-06): creates and wakes are not refused for how many
+  sandboxes an account already has running or queued; they are admitted and queued until room frees.
 - **The kept limit** (S22) is unchanged. A queued sandbox holds a reservation, so it is never the one recycled.
 
 ### 16.5 What callers see
@@ -1492,15 +1606,44 @@ All of it is English. None of it carries a figure of the quota. Times are ISO 86
     this size, even with nothing else running. Ask for less cpu."
   - *Why a notice for joining the queue:* a session that was told `WAKING` is waiting for "running" or "failed".
     Told it is queued, it can do other work, or stop a sandbox of its own to make room.
-- **The cap's refusal** counts queued sandboxes: "An account runs at most 2 sandboxes at once, and 2 are running or
-  queued. Stop one first."
 - **The guide's `sandbox` topic and both tools' descriptions** add: "When Orbit Cloud is full, a create or a wake is
-  queued for up to 30 minutes and you are told when it starts. A queued sandbox counts as one of your 2, so do not
-  create another while you wait; stop it if you no longer need it."
+  queued and you are told when it starts. Do not create a duplicate while you wait; stop a queued sandbox if you no
+  longer need it."
 - **Position** is where the request stands in the order of asking. It falls as earlier requests leave. A smaller
   request behind may still start first (§16.2), so it is a place in line, not a promise of when.
 - **A runner from before S29** needs no update for the queue to work: the server keeps it, and such a runner shows
   `QUEUED` as the word it was sent. The new help, tool descriptions and list column come with the runner's release.
+
+**Since S35, no copy names a time at which the waiting stops.** These replace the words above where they differ;
+everything else in this section stands.
+
+- **`queueEndsAt` is dropped** from the receipts, both lists, the routes' bodies at both doors, the tool's schema and
+  `--json`. `queuedAt` stays and is what a surface shows instead: since when it has waited.
+  - *Why not replace it with an estimate:* an estimate needs the totals and what the others will do, which Orbit
+    does not know (§5).
+- **The receipt, queued at the call:** "Orbit Cloud has no room for this sandbox right now, so it is queued:
+  position 2. It starts when room frees, and this session is told. It waits until then unless it is stopped.
+  Nothing is stopped to make room."
+- **`orbit sandbox create` and `wake`, queued at the call:** "Sandbox <id> is queued (position 2): Orbit Cloud has no
+  room for it right now. It starts when room frees; `orbit sandbox list` shows when it is RUNNING, and
+  `orbit sandbox stop <id>` stops waiting." `orbit sandbox list` shows `QUEUED (position 2)` and "waiting since
+  14:02" where a running sandbox shows its stop time.
+- **The notice, queued after the call:** "Sandbox <id> is queued: Orbit Cloud has no room for it right now. Position
+  2. It starts when room frees, and you are told. It waits until then unless it is stopped. Nothing was stopped to
+  make room."
+- **The two notices of a request that reached the limit are removed:** nothing reaches it. The running notice keeps
+  " It waited 12 min for room." (and hours where it waited hours: " It waited 2 h 10 min for room."), and the
+  cannot-fit notices are unchanged.
+- **The guide's `sandbox` topic and both tools' descriptions:** "When Orbit Cloud is full, a create or a wake is
+  queued until room frees, and you are told when it starts. A queued sandbox counts as one of your 2, so do not
+  create another while you wait; stop it if you no longer need it." §7.4's sentence follows it.
+- **A runner from before S35** may print "stops waiting at" with nothing after it, or no stop time, where the field
+  is absent; its tool schema still names `queueEndsAt`, which is never filled. Nothing breaks, and the new words come
+  with the runner's release.
+- **Since S33, no copy says why a request was queued.** The notices and receipts are the same for a quota refusal
+  and an unschedulable Pod. *Why:* to the agent both mean that Orbit Cloud has no room for this size now, and its
+  choices (wait, stop one of its own, ask for less `cpu`) are the same. Naming the node would also be a hint of
+  where the room is, which no Orbit surface gives (§5). The cause is the operator's, in §16.7.
 
 ### 16.6 The canary
 
@@ -1534,6 +1677,15 @@ and runs ahead of it. After a deploy onto a full pool, the new apiserver's first
   and its notice carry the readiness refusal's own code and sentence (as read on the apiserver that ends it), not
   `SANDBOX_NO_CAPACITY`. A wake's stop reason is still `NO_CAPACITY`: no reason is added for it.
   - *Why:* "no room" would be false, and would send the agent to ask for less CPU when the size was never the cause.
+  - **Since S35 there is no limit to reach,** so this rule falls away: a queued request waits through a real refusal
+    as it waits for room, and new requests are refused with that refusal at once, as now. *Why not end the queued
+    ones:* a refusal held by one apiserver is not the deployment's (another may pass, §16.3), a canary that fails
+    once runs again within 10 minutes, and the operator is the one who clears it. The session's end and a stop still
+    take a request out.
+- **Since S33, a canary Pod the scheduler cannot place is waiting for room,** as one the quota refuses is: after
+  30 seconds `Unschedulable` (§16.11's reading), its Pod is deleted, readiness records "waiting for room", and it
+  stays due. *Why:* otherwise a node with no room for 0.1 CPU would fail the canary at its 120 seconds and turn a
+  full node into `SANDBOX_NETWORK_UNPROVEN` refusals, the very thing this section removed for a full quota.
 - **The cannot-fit rule** (§16.4) sees a canary's Pod as another Pod in the namespace, so a canary in flight never
   makes a request look too large.
 
@@ -1563,6 +1715,31 @@ nothing, and the dashboard takes `max by`.
 - *Why from the database:* the existing series are, and a counter kept in one process would differ between two
   apiservers and start at 0 on each deploy.
 
+**Since S33 and S35:**
+
+| Series | Change |
+| --- | --- |
+| `orbit_sandbox_queue_length{kind, cause="quota"\|"scheduler"\|"behind"}` | Gains `cause`: the queued row's `queueCause` (§16.11). `behind` is a request queued at the call or by the gate without a refusal of its own |
+| `orbit_sandbox_queue_wait_seconds_bucket{le}` | Buckets at 10 s, 30 s, 1, 2, 5, 10, 20 and 30 min, then 1, 2, 4 and 8 h, and `+Inf`: with no limit a wait can pass 30 minutes, and 8 hours is a run's longest TTL |
+| `orbit_sandbox_queue_ended_total{outcome}` | Unchanged in shape. Nothing new is counted as `timed_out`; lines written before S35 still count there, so the label stays |
+
+- **Grafana:** the "Sandbox queue" row draws queue length by cause, and its "timeouts an hour" panel is removed
+  (with `timed_out`'s other panel folded into the outcomes). An oldest wait that stays above 20 minutes is still the
+  sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than
+  the quota allows for, and the operator frees the node, lowers the quota to what it holds, or lowers the largest
+  sandbox (S24) when one request waits that the node can never hold (§16.4). Each unschedulable
+  requeue also logs the scheduler's whole message for the operator (§16.11).
+  - *Why a cause on the gauge and no new counter:* the operator's remedy differs by cause, so the dashboard must
+    tell them apart. A counter of unschedulable refusals would need a history line for each attempt, and the table
+    records requests, not attempts (§16.1).
+- `orbit_sandbox_queue_oldest_wait_seconds` and the rest are unchanged.
+- **Read at every scrape:** `orbit_sandbox_queue_length`, `_oldest_wait_seconds` and `_requested` are read at each
+  scrape, by one statement over the `QUEUED` rows alone. Every other capacity series is still kept by each process
+  for 30 seconds (`CAPACITY_GAUGES_TTL_MS`), including the cumulative queue series, which lose nothing by lagging.
+  - *Why:* with the kept read, a queue shorter than about 30 seconds never showed in `orbit_sandbox_queue_length`,
+    and a queue S33 forms when the node is full can be that short. A queue shorter than the scrape interval still
+    shows only in `orbit_sandbox_queue_ended_total` and the wait histogram, as any gauge would miss it.
+
 ### 16.8 Clients
 
 Every surface that shows a sandbox's state, and what it shows for a queued one. No surface shows how full Orbit Cloud
@@ -1581,6 +1758,11 @@ is.
 | **Agent tools** (`sandbox_create`, `sandbox_wake`, `sandbox_list`; §7.1) | receipt and list | §16.5's receipt and fields |
 | **Admin → Sandboxes** (S24) | the largest sandbox | Nothing: the queue's figures are the operator's, in Grafana (§16.7) |
 
+- **Since S35** no surface shows an end time. The session panel's row reads "Waiting for room · position 2 · since
+  14:02" (local time); All sandboxes' reason is "waiting for room since 14:02" with no "until"; the CLI's `list`
+  shows "waiting since" (§16.5). History writes no new "Left the queue after 30 min: no room"; a line written before
+  S35 keeps those words. "Started after 12 min in the queue" counts hours where it waited hours.
+- **Since S33** no surface shows the cause: "Queued for room" is the history line for both (§16.5).
 - The web's payloads for these states come from a real apiserver, not from hand-made fixtures.
 - *Why "Stop waiting" and not a new action:* it is the stop the row already has, and it does what §16.4 says a stop
   does. A second verb would need a second route.
@@ -1606,6 +1788,17 @@ One migration.
 - The stop reason `NO_CAPACITY` and the code `SANDBOX_NO_CAPACITY` keep their names, so nothing that matches them
   changes.
 
+**S33–S35's migration:**
+
+- `ManagedSandbox` gains `queueCause?`: `QUOTA`, `SCHEDULER` or `BEHIND`, why it is queued now; null unless `QUEUED`,
+  set at each entry and by each refused try of a pass.
+- A `QUEUED` history line carries `queueCause`, the cause of that request's first entry. Lines written before carry
+  none, and are read as `QUOTA`.
+- `stateDeadlineAt` is null while `QUEUED` (S35). Rows already queued when the release lands have it cleared by
+  the migration, so none of them ends at its old 30 minutes.
+- `queueOutcome` keeps `TIMED_OUT` for the lines that carry it; nothing writes it again.
+- `sandbox.deadlines.queuedSeconds` leaves the profile (§16.4).
+
 ### 16.10 Acceptance
 
 §12.15 lists what must hold. These specs prove it; each pg spec runs against PostgreSQL with a fake Kubernetes client
@@ -1628,6 +1821,219 @@ Existing specs change with it: the no-capacity cases of `sandbox-lifecycle.pg.sp
 `managed-sandbox-admission.spec.ts` (a queued row's Pod). §12.7 holds as it reads, with queued sandboxes counted
 among the running.
 
+**S33–S35's specs.** The fake Kubernetes client (`test-support/fake-kube-client.ts`) learns to leave a Pod pending
+with a `PodScheduled` condition of a given reason, message and transition time, then to place it; to leave a placed
+Pod's containers waiting with a given reason; to hold events for a Pod and answer `list` with a field selector, or
+refuse it 403; and to honour a delete's `uid` precondition.
+
+| Spec | Proves |
+| --- | --- |
+| `sandbox-queue-unschedulable.pg.spec.ts` (new) | §16.11: the fake reports the unpack Pod `Unschedulable` ("0/1 nodes are available: 1 Insufficient cpu."); at 10 s the row is still `UNPACKING`; at 30 s the Pod is deleted with its `uid` as precondition and the row is `QUEUED` with `queuedFrom` `UNPACKING`, `queueCause` `SCHEDULER`, its volume and reservation kept, one `QUEUED` line with that cause and one notice; the fake then places the next Pod, and the sandbox goes on to `RUNNING` with a `QUEUE_ENDED` line `STARTED` whose wait includes the unscheduled 30 s. The same for the run Pod in `STARTING` and in `WAKING` (a wake keeps its volume and is not purged). A Pod `Unschedulable` and placed at 20 s is never queued; `SchedulingGated` is not queued and fails at the deadline quoting it. The requeue sets no `retryAt`. In one pass, a `SCHEDULER` request given its Pod skips later requests no smaller and not smaller ones. A pass that finds a queued row's leftover Pod unschedulable deletes it and leaves the row queued. Two workers judging one Pod delete it once and move the row once; a worker killed between the delete and the move leaves a row that makes its Pod again. A lone unschedulable Pod twice, 30 s apart, does not end the request, and it is still `QUEUED` at 10 minutes; a lone quota refusal, then a lone unschedulable Pod, then a lone quota refusal 30 s later does not end it either (the unschedulable result cleared `queueEmptyRefusedAt`), while two lone quota refusals 30 s apart still end it `CANNOT_FIT`. A canary Pod unschedulable for 30 s leaves readiness "waiting for room", and creates are queued. No notice, receipt or list names the cause |
+| `sandbox-stuck-reason.pg.spec.ts` (new) | §16.12: a placed unpack Pod stuck in `ContainerCreating` with a `FailedAttachVolume` warning fails at its deadline with "Kubernetes' latest warning was FailedAttachVolume: …", the volume named "its volume"; the same for a run Pod in `WAKING`, which keeps its PVC; an unpack container in `ErrImagePull` fails at the pull ceiling quoting `ErrImagePull` and its message, with the deployment's registry address taken out and a public image's reference kept; a Pod with only a `Pulling` event quotes that event; a Pod with no condition, status or event says Kubernetes gave no reason, and so does one whose events `list` is refused 403, without delay; the failure is written the same by an apiserver that never stepped the row before; no failure says "pulling its image" otherwise; a 1,000-character message is cut to 300 with "…" |
+| `sandbox-stuck-reason.spec.ts` (new) | §16.12's cleaning function on messages captured in the lab: no IP address, `host:port`, node name, cluster DNS name or volume handle survives, the agent's own `imageRef` does, and the length rule holds |
+| `sandbox-queue-limit.pg.spec.ts` (changed) | §16.4 since S35: a create and a wake queued for 3 hours are still `QUEUED` with a null `stateDeadlineAt`, and start when room frees; nothing writes `TIMED_OUT`; a row queued before the migration loses its deadline; a profile naming `sandbox.deadlines.queuedSeconds` is refused in §16.4's words. Its cancel, cannot-fit, cap and recycle cases stay |
+| `sandbox-queue-wire.pg.spec.ts`, `sandbox-queue-canary.pg.spec.ts` (changed) | §16.5 since S35: no `queueEndsAt` in any body, and the new receipt, CLI and notice words; no notice for a limit; §16.6's limit-under-a-real-refusal case replaced by a request that waits through it |
+| `capacity-metrics.spec.ts` and its pg spec (changed) | §16.7: `orbit_sandbox_queue_length` by `cause`, and the histogram's buckets to 8 h |
+| `sandboxRows.test.ts`, the Settings page's tests, runner-go `sandbox_cli_test.go` and the tool contract tests (changed) | §16.8 and §16.5 since S35: "since", never "until"; `queueEndsAt` gone from the schema and `--json` |
+| the manifest's Role (`deploy/managed-runner/sandbox/manager-rbac.json`) | §4.1: `events` with `list` only. In the lab, `kubectl auth can-i list events` as the manager's identity in `orbit-cloud-sandboxes` is yes, and `watch events`, `get events`, `create events` and `list events` in `orbit-cloud` are no |
+
+**The lab step (S33).** In the k3s lab, single node, with the sandboxes' quota not full:
+1. Fill the node's CPU from outside the sandboxes' namespace: a Deployment of `pause` Pods in a namespace of its own
+   whose CPU requests take all but 0.5 of a core of the node's allocatable CPU (`kubectl describe node` gives what
+   is already requested). The quota sees none of it.
+2. Create a sandbox of 1 core with `sandbox_create`. Its unpack Pod is `Pending`, `PodScheduled` `False`,
+   `Unschedulable`, "Insufficient cpu". Within a minute `sandbox_list` shows it `QUEUED` (position 1), the session has
+   the queued notice, the unpack Pod is gone, its PVC is there, and the operator's log has the scheduler's message.
+   Settings → Sandboxes shows it queued, with no cause.
+3. Scale the filler to 0. Within a minute the sandbox is `UNPACKING`, then `RUNNING`; the running notice says how
+   long it waited; its history has `QUEUED` (cause `SCHEDULER`) and `QUEUE_ENDED` `STARTED`.
+4. Fill the node again, and wake a stopped sandbox: it is `QUEUED` from `WAKING` with its volume, and runs once the
+   filler goes.
+5. With no other sandbox in the namespace, fill the node so that not even 1 core is left, and create a sandbox
+   of 1 core: it is `QUEUED` and stays `QUEUED` past 2 minutes (no cannot-fit ending for the scheduler's refusals,
+   §16.4), with `orbit_sandbox_queue_length{cause="scheduler"}` at 1, and it runs when the filler goes.
+
+The evidence is each step's `sandbox_list`, `kubectl get pod -o yaml` of the pending Pod, and the history lines, cited
+as tool calls.
+
+### 16.11 An unschedulable Pod (S33)
+
+**Decided by the owner on 2026-12-05; not built.** A Pod the quota admitted may still find no node with room: the
+node also holds the runners and the cluster's own Pods, and the quota is not the node's room (§5). Before S33 such a
+Pod waited out its state's deadline and failed. Now it joins the queue as a quota refusal does. Each rule is followed
+by its reason.
+
+**What counts as unschedulable.** All of these, read from the Pod the step already gets:
+- `spec.nodeName` is empty, and the Pod has no `deletionTimestamp`;
+- `status.conditions` holds `type: PodScheduled`, `status: "False"`, `reason: "Unschedulable"`;
+- that condition's `lastTransitionTime` is **30 seconds** or more before now.
+
+Any other reason on a `False` `PodScheduled` (`SchedulingGated`, `SchedulerError`), and a Pod with no such condition
+at all, is not no room: it is a stuck Pod, and fails at its deadline with that reason (§16.12).
+- *Why the condition and not the message:* `Unschedulable` is the scheduler's one fixed word for "no node can take
+  this Pod now". Its message ("0/1 nodes are available: 1 Insufficient cpu.") is for people, changes between
+  releases, and would have to be parsed. Every cause behind that word is a wait for room: too little CPU, memory or
+  Pods on the node, or a node cordoned or tainted by the operator. Queued, each starts when the node takes it again.
+- *Why 30 seconds:* the scheduler marks a Pod `Unschedulable` after one failed try, then tries again whenever the
+  cluster changes (a Pod deleted, a node updated), after a backoff of 1–10 s, and at the latest 5 minutes on. A Pod
+  made just as another sandbox's Pod is going is often refused once and placed seconds later: a terminating Pod's
+  requests count on the node until it is gone, and a run Pod has 30 seconds of grace (§4.3). 30 seconds covers that
+  hand-over and several retries. Judged too early, the cost is small: the Pod is made again at the next pass. The
+  figure is a constant beside the cannot-fit rule's 30 seconds (`SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS`), not a profile
+  value: like that one it follows from how Kubernetes behaves, not from the deployment.
+- *Why `lastTransitionTime`:* the condition stays `False` from the first failed try until the Pod is placed, so its
+  transition is when the Pod first had no room, whichever apiserver looks. It is Kubernetes' clock against the
+  apiserver's; a skew of seconds moves the moment, not the verdict.
+
+**Which states.** `UNPACKING` (the unpack Pod), `STARTING` and `WAKING` (the run Pod): every step of a row in one of
+them that reads its Pod checks this first, on whichever apiserver steps the row (every 5 seconds, §6), and the
+state's deadline (5 minutes or more) is always later. The canary's Pod is read the same way (§16.6). `PROVISIONING`
+has no Pod; `SEEDING`, `RUNNING` and `STOPPING` have a Pod that was placed.
+- *Why in the row's step and not only in a pass:* a new request the gate lets by makes its Pod at once (§16.3), and
+  it can be unschedulable as well as one a pass made.
+
+**What it reads, and the Role.** Only the Pod, by `get`, which the manager's Role already allows (§4.1). S33 adds no
+Role rule, no ClusterRole rule and no read of a node: Orbit reads no node's capacity or allocatable, and no figure of
+the scheduler's message reaches any Orbit surface. That message goes only to the operator's log. (S34 adds a Role
+rule, `events: list`, for a reason of its own, §16.12.)
+
+**What the row does,** in this order:
+1. **The Pod is deleted by name,** with no grace, and with the `uid` it was judged on as the delete's precondition.
+   A 404, or a 409 for the precondition, means another step got there first: the step reads the row again and ends.
+   - *Why the `uid`:* the Pod's name is fixed by the row, so a later pass or another apiserver may already have made a
+     new Pod under it. Only the Pod that was judged is deleted.
+   - *Why delete it rather than leave it pending:* a pending Pod holds its share of the quota, which a smaller queued
+     request could use; the scheduler would place it whenever the node had room, passing whatever §16.2's order says;
+     and it would still run into its state's deadline.
+   - *Why no grace:* it never ran.
+2. **The row moves to `QUEUED`** by compare-and-set from the state it is in, as a quota refusal of a Pod moves it
+   (§16.1): `queuedFrom` is that state, `queuedAt` is now, `queueCause` is `SCHEDULER` (§16.9), its reservation and
+   `podName` stay, and its volume is kept: a create's from `PROVISIONING`, a wake's own. The time its Pod waited
+   unscheduled (from the Pod's `creationTimestamp`) is added to `queuedMs`, so the running notice's "waited" and the
+   histogram (§16.7) count it as waiting for room, and, until S35 is built, so do the 30 minutes in all. If this is
+   the request's first entry into the queue, it writes the `QUEUED` history line (cause `SCHEDULER`) and, when the
+   receipt said `RESOLVING` or `WAKING`, sends §16.5's notice. A second entry writes nothing.
+3. **The operator's log** gets one line: the sandbox, the Pod, the state, and the scheduler's whole message.
+
+An apiserver killed between 1 and 2 leaves the row in its state with no Pod. Its next step asks for the Pod again,
+through the gate, which is a fresh try: nothing is lost, and nothing is left behind. A row that another step has moved
+in between (a stop, a delete) fails the compare-and-set, and its Pod is gone, which that step wanted anyway.
+
+**The requeue makes no pass due.** It gives back quota room but no room on the node, so `retryAt` (§16.3) is left as
+it is, and the 30-second pass tries again.
+- *Why:* a pass 3 seconds on would make the same Pod for the scheduler to refuse again.
+
+**How it fits the rest of §16.**
+- **One refusal, two causes.** An unschedulable Pod is a refusal of compute of that size, as a quota refusal of a Pod
+  is. Wherever §16.2–§16.4 say "refused", they mean either.
+- **The gate** (§16.2) is unchanged: a request queued with cause `SCHEDULER` is an earlier queued request for compute,
+  and a later one no smaller joins the queue without asking.
+- **The skip** (§16.2) needs one addition, because the scheduler answers 30 seconds after a pass has moved on. In a
+  pass, a request whose `queueCause` is `SCHEDULER` is presumed refused once it is given its Pod: later requests that
+  are no smaller are not tried in that pass. A smaller one still is.
+  - *Why:* without it each pass would make a Pod for every queued request when only the first can be judged, and the
+    node's refusals would cost one Pod per request every pass instead of one per distinct size, as the quota's do
+    (§16.3). If the first does fit, the others are tried at the next pass, at most 30 seconds later.
+  - *The order among Pods made in one pass:* at one priority the scheduler tries pending Pods in the order they were
+    made, which in a pass is the order of asking, so an earlier request is placed before a later one of its size.
+- **Passes, leases and the handover** (§16.3): the requeue asks Kubernetes for nothing, so it needs no lease: like a
+  deadline, it is one row's move by compare-and-set on whichever apiserver steps the row. A pass that reaches a
+  queued request whose Pod is already there (the handover case of §16.3) moves the row only if that Pod is not
+  unschedulable by the reading above; if it is, the pass deletes it as in step 1, leaves the row queued, and counts
+  it a refusal for the skip. The webhook and the sweep already treat a queued row's Pod as expected.
+- **Cannot fit** (§16.4) stays a quota-only rule: an unschedulable Pod never counts toward it, even alone in the
+  namespace, and it clears a lone quota refusal noted before it. A request the scheduler refuses waits until room
+  frees or it is cancelled. *Why:* on .3 the node is shared with the runners, so a lone sandbox with no room on the
+  node is the common case, and ending it would be the failure S33 queues. A sandbox too large for the node is
+  bounded by the largest-sandbox setting (S24), which the operator keeps within the node, and shows on Grafana as
+  queue length with cause `scheduler` and a climbing oldest wait (§16.4, §16.7).
+- **The canary** (§16.6): an unschedulable canary is waiting for room, as §16.6 says.
+- **What callers see** (§16.5, §16.8): the same as for a quota refusal. Only the operator sees the cause (§16.7).
+
+**The incident it answers.** Under S33, sandbox `660217e1` of 2026-12-04 would have been `QUEUED` 30 seconds after
+its unpack Pod was made, with its volume kept, and would have started when .3 had room, with the scheduler's message
+in the operator's log. That holds whether or not another sandbox's Pod was in the namespace: an unschedulable Pod
+never ends its request by cannot-fit (§16.4), so it waits however long the runners hold the node, until it is
+stopped or its session ends.
+
+### 16.12 A stuck Pod's reason (S34)
+
+**Decided by the owner on 2026-12-05; not built.** A Pod that is placed but does not start, or is held by something
+other than room, still fails at its state's deadline (§6): an unschedulable Pod is the only one S33 queues. What
+changes is the failure's words: they quote Kubernetes' own reason, not Orbit's guess.
+
+**When.** `UNPACKING`, `STARTING` or `WAKING` reaches its deadline, or `UNPACKING` its pull ceiling (§4.5), while the
+state waits on its Pod. Where it waits on a step of Orbit's own (the previous attachment to go, an earlier Pod to go,
+the supervisor to prove its egress), the failure keeps today's words for that step. `PROVISIONING` is unchanged.
+
+**Where the reason comes from.** Read from Kubernetes at that moment by the apiserver that writes the failure, in this
+order; the first that applies is quoted:
+1. **No Pod.** If Kubernetes refused to make it (not for the quota), its answer: "Kubernetes refused its Pod:
+   <message>". Otherwise: "its Pod was not there".
+2. **Not placed** (`spec.nodeName` empty): the `PodScheduled` condition's reason and message: "its Pod was not placed
+   on a node: Kubernetes said <reason>: <message>". With no such condition: "its Pod was not placed on a node, and
+   Kubernetes gave no reason".
+3. **Placed, and a container waits for a reason of its own:** the first container, init containers first, whose
+   `state.waiting.reason` is anything but `ContainerCreating` or `PodInitializing` (`ErrImagePull`,
+   `ImagePullBackOff`, `CreateContainerError`, `RunContainerError`, …): "its <container> container did not start:
+   Kubernetes said <reason>: <message>".
+4. **Placed, and its containers are only being made** (`ContainerCreating`, `PodInitializing`, or no status yet): the
+   Pod's latest event of type `Warning`, or with none its latest event of any type: "its Pod was on a node and its
+   containers had not started: Kubernetes' latest warning was <reason>: <message>" (for example `FailedAttachVolume`
+   or `FailedMount`), or "…: Kubernetes' latest event was <reason>: <message>" (for example `Pulling`). With no event:
+   "its Pod was on a node and its containers had not started, and Kubernetes gave no reason".
+
+The clause takes the place of "it was …" in the deadline's frame, which is otherwise unchanged: "UNPACKING did not
+finish within its deadline of 5 min 12 s for 120 MB of compressed image, at 2026-12-04T23:25:41Z: its Pod was on a
+node and its containers had not started: Kubernetes' latest warning was FailedAttachVolume: AttachVolume.Attach
+failed for volume "its volume" : rpc error: code = DeadlineExceeded desc = context deadline exceeded." The pull
+ceiling's "its image was not pulled within 5 min (…)" and the at-once "its image cannot be pulled (…)" put the
+same clause in their parentheses.
+- *Why this order:* each step is the earliest point the Pod stopped at, and Kubernetes says the most precise thing
+  there. A container's waiting reason is about that container; an event is the only place a volume's attach or mount
+  failure is told (the container says only `ContainerCreating`).
+- *Why the latest event of any type when there is no warning:* a slow but healthy pull has only `Normal` events
+  (`Pulling`), and that is what the 2026-12-04 failure should have said had it been a pull. "Pulling its image" is no
+  longer Orbit's own words for a container with no status; it is said only when Kubernetes' event says so.
+- *Why read at the failure, not kept from the steps:* today's note lives in one apiserver's memory, so the apiserver
+  that ends a row may have none, or an old one, and it was a guess. Read at the failure, the events are still there
+  (Kubernetes keeps them an hour), and the reason is kept in `failure` for as long as the row lives, long after the
+  events and the Pod are gone. Steps do not read events, so the cost is one list per failure.
+
+**The events read.** One `list` of the core group's events in `orbit-cloud-sandboxes`, with the field selector
+`involvedObject.uid=<the Pod's uid>`; the latest is the one with the greatest `series.lastObservedTime`, else
+`lastTimestamp`, else `eventTime`. The Role gains `events: list` (§4.1), and nothing else: no watch, no get, no create,
+and no ClusterRole rule. If the list is refused (an older Role) or fails, the clause says Kubernetes gave no reason,
+the error goes to the operator's log, and the failure is not delayed.
+- *Why a rule is needed:* a volume's attach and mount failures are only in events; the Pod's status does not carry
+  them. Reading them is the one new right, and it is in the sandboxes' namespace only.
+
+**Length.** The quoted part is the reason, kept only if it is one word of letters of at most 64 characters, and the
+message, trimmed with each run of white space made one space. Together they are at most **300 characters** after the
+cleaning below; a longer one is cut at the last space before it, and ends with "…". The whole `failure` stays under
+600 characters.
+- *Why 300:* the scheduler's and the kubelet's messages run from 80 to 250 characters (an attach failure with its
+  volume handle and its RPC error is the longest seen), so most are kept whole, while the failure stays one line a
+  notice and a Settings row can show.
+
+**No secret and no address inside the cluster.**
+- *No secret can be in it:* a sandbox's Pods carry no Secret volume, no variable from a Secret, no service-account
+  token and no pull secret, and the webhook refuses any Pod that does (§4.1). Kubernetes never writes a Secret's
+  data into a status or an event.
+- *What is taken out,* by one function before anything is quoted, in this order:
+  - the node's name (`spec.nodeName`, and the event's `source.host`) becomes "the node";
+  - the row's own `imageRef`, which the agent wrote, is kept as it is; the default image's reference, which names
+    the deployment's registry, becomes `orbit-sandbox`;
+  - every other URL, `host:port`, IPv4 and IPv6 address (with its port), and name ending in `.svc`, `.cluster.local`,
+    `.local` or `.internal`, becomes "[address]";
+  - the volume's own names (its PersistentVolume, `pvc-<uuid>`, and its CSI and RBD handles) become "its volume".
+- *How it is held:* that function is unit-tested on messages captured in the lab, one of each case above (an
+  `Unschedulable` condition, `FailedAttachVolume`, `FailedMount`, `FailedCreatePodSandBox` with its network
+  addresses, `ErrImagePull` from the deployment's registry and from a public one), and §16.10's specs check that no
+  failure and no notice carries an IP address, a `host:port`, the node's name or a cluster DNS name. Kubernetes'
+  whole text goes to the operator's log, as the quota's does (§5).
+- *Why take them out though the failure is the account's own:* the cluster's addresses and names are the operator's,
+  and §5 already keeps the quota's figures out of every Orbit surface for the same reason.
 ## S36: Worktree mount
 
 The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mount-plan.md#11-the-text-as-the-owner-confirmed-it)

@@ -27,7 +27,7 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
  * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its image's short name and digest,
  * its disk used of its size and the time left or the purge date under it, and its state beside it; one made before
  * create asked for a purpose is headed by its image. Stop is on a running one, and asks first; a queued one says
- * "Waiting for room" with its place and until when, and has Stop waiting in Stop's place, the same stop (§16.8). There
+ * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
  * is no Delete here: a stopped sandbox is deleted by itself 30 days after its last stop (Settings → Sandboxes keeps Delete). Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits

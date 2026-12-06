@@ -2092,6 +2092,14 @@ public final class APIClient: @unchecked Sendable {
         try await get("providers/mine/\(id)/balance", query: refresh ? [URLQueryItem(name: "refresh", value: "1")] : [])
     }
 
+    /// Change one of the account's own keys (PATCH /api/providers/mine/:id): only the fields the edit carries.
+    public func updatePersonalProvider(_ id: String, _ edit: ProviderKeyEdit) async throws {
+        _ = try await send(makeRequest("providers/mine/\(id)", method: "PATCH", body: edit))
+    }
+
+    /// Delete one of the account's own keys (DELETE /api/providers/mine/:id).
+    public func deletePersonalProvider(_ id: String) async throws { try await deleteRaw("providers/mine/\(id)") }
+
     /// Check Again on one of the account's own Cursor keys (POST /api/providers/mine/:id/key-check): one
     /// of its runners asks Cursor CLI's `agent models` with the key, which never comes here, and the
     /// answer is kept on the key when it can be.

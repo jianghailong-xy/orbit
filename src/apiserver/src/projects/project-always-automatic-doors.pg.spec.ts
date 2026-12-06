@@ -18,7 +18,7 @@
  *   (5) a personal access token is refused either name by name, whatever its value;
  *   (6) the runner door refuses either name 403, whatever its value, in the words it always used;
  *   (7) a project read carries `coordinatorEnabled: true` — from the owner's doors and the runner's —
- *       whatever the column still holds until it is dropped.
+ *       with no column behind it (2225 dropped it).
  *
  * The start's rows (`POST /projects/:id/start`) are case (12) of `project-start-door.pg.spec.ts`,
  * and `project_request_start`'s are case (3b) of `project-start-request.pg.spec.ts`.
@@ -182,11 +182,10 @@ test('the retired Automatic switch at the project doors', {
   // ── fixtures and reads ─────────────────────────────────────────────────────────────────────────
 
   /**
-   * A project coordinated from a parked conversation — one a turn would append to — Automatic by
-   * data unless the case says the row still holds off, started or not, paused by its owner or not.
+   * A project coordinated from a parked conversation — one a turn would append to — started or not,
+   * paused by its owner or not.
    */
   async function project(label: string, options: {
-    columnOff?: boolean;
     started?: boolean;
     ownerPaused?: boolean;
   } = {}) {
@@ -210,7 +209,6 @@ test('the retired Automatic switch at the project doors', {
     await prisma.project.create({
       data: {
         id, ownerId, title: `${label} project`, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: sessionId,
-        coordinatorEnabled: !options.columnOff,
         ...(options.started || options.ownerPaused ? { startedAt: at } : {}),
         ...(options.ownerPaused ? { pausedAt: at, pausedReason: 'OWNER' } : {}),
       },
@@ -238,10 +236,10 @@ test('the retired Automatic switch at the project doors', {
   /** The columns the switch used to write, as they stand. */
   async function switchColumns(projectId: string) {
     const { rows: [row] } = await sql.query<{
-      coordinator_enabled: boolean; config_revision: string; paused_at: string | null; paused_reason: string | null;
+      config_revision: string; paused_at: string | null; paused_reason: string | null;
       max_concurrent_tasks: number;
     }>(
-      `SELECT "coordinator_enabled", "config_revision"::text AS "config_revision", "paused_at"::text AS "paused_at",
+      `SELECT "config_revision"::text AS "config_revision", "paused_at"::text AS "paused_at",
               "paused_reason", "max_concurrent_tasks"
          FROM "project" WHERE "id" = $1::uuid`,
       [projectId],
@@ -344,24 +342,6 @@ test('the retired Automatic switch at the project doors', {
     }
   });
 
-  await t.test('(2) an on writes nothing to a row an older replica left off, and the read still says on', async () => {
-    const f = await project('patch-on-rollout-row', { columnOff: true, started: true });
-    const before = await everything(f);
-    for (const name of NAMES) {
-      const on = await patch(f.id, { [name]: true });
-      assert.equal(on.status, 200, `${name}: ${JSON.stringify(on.json)}`);
-      assert.equal(on.json.coordinatorEnabled, true, name);
-    }
-    const after = await everything(f);
-    assert.equal(after.turns, before.turns, 'the coordinator was told the project was switched on');
-    assert.equal(after.published, before.published);
-    assert.deepEqual(
-      [(await switchColumns(f.id)).coordinator_enabled, (await switchColumns(f.id)).config_revision],
-      [false, '0'],
-      'the door wrote the column: it is the migration that turns such a row on, not a client’s switch',
-    );
-  });
-
   // ═══ (3) both names at once ════════════════════════════════════════════════════════════════════
 
   await t.test('(3) both names in one request are 400, whatever they say, and nothing is written', async () => {
@@ -402,8 +382,8 @@ test('the retired Automatic switch at the project doors', {
       assert.equal(on.json.coordinatorEnabled, true, name);
       const row = await prisma.project.findFirstOrThrow({ where: { ownerId, title: `created on ${name}` } });
       assert.deepEqual(
-        [row.coordinatorEnabled, row.configRevision, row.startedAt, row.pausedAt],
-        [controlRow.coordinatorEnabled, 0n, null, null],
+        [row.configRevision, row.startedAt, row.pausedAt, row.maxConcurrentTasks],
+        [0n, null, null, controlRow.maxConcurrentTasks],
         `${name}: an on is accepted and ignored — the row is the one a create naming neither writes`,
       );
     }
@@ -466,14 +446,13 @@ test('the retired Automatic switch at the project doors', {
 
   // ═══ (7) reads ═════════════════════════════════════════════════════════════════════════════════
 
-  await t.test('(7) every project read carries coordinatorEnabled: true, whatever the column holds', async () => {
-    const on = await project('read-on');
-    const off = await project('read-rollout-row', { columnOff: true });
-    assert.deepEqual(
-      [(await switchColumns(on.id)).coordinator_enabled, (await switchColumns(off.id)).coordinator_enabled],
-      [true, false],
-      'CONTROL: one row holds on and one still holds off',
-    );
+  await t.test('(7) every project read carries coordinatorEnabled: true, with no column behind it', async () => {
+    const { rows: column } = await sql.query(
+      `SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'project' AND column_name = 'coordinator_enabled'`);
+    assert.deepEqual(column, [], 'CONTROL: the project table still has the switch\'s column');
+    const on = await project('read-unstarted');
+    const off = await project('read-paused', { ownerPaused: true });
     for (const f of [on, off]) {
       const one = await call('GET', `/${uuidToBase62(f.id)}`);
       assert.equal(one.status, 200, JSON.stringify(one.json));

@@ -474,12 +474,12 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_managed_runner_storage_volumes` | Managed runner data volumes holding a share of the storage pool, whether their runner is awake or asleep. |
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
 | `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. A sandbox queued for room holds no compute, and its compute is left out. |
-| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The limits Orbit does know: the most sandboxes one account may have `running` at once (2) and `kept` (1000, running and stopped together), and how many accounts are at each. A queued sandbox counts as running here, as it does against the limit. An account at the running limit is refused a third; one at the kept limit is not refused, and each create recycles its oldest stopped sandbox. |
-| `orbit_sandbox_queue_length{kind}` | Sandboxes queued for room now, `create` and `wake`. A create or a wake the quota has no room for waits up to 30 minutes, then ends with `SANDBOX_NO_CAPACITY`. |
-| `orbit_sandbox_queue_oldest_wait_seconds` | How long ago the earliest queued request was asked for; 0 with none queued. One that stays above 20 minutes is the sign that the quota is too small. |
+| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The per-account limit Orbit enforces: the most sandboxes one account may have `kept` (1000, running and stopped together), and how many accounts are at it. An account at the kept limit recycles its oldest stopped sandbox on create (and refuses `SANDBOX_KEPT_LIMIT` only if all 1000 are running or queued). |
+| `orbit_sandbox_queue_length{kind, cause}` | Sandboxes queued for room now, `create` and `wake`, by `cause`: `quota` (the quota refused them), `scheduler` (the quota admitted their Pod, and for 30 seconds no node had room for it) or `behind` (behind an earlier request, with no refusal of their own). A queued create or wake waits until room frees or it is stopped: there is no time limit. |
+| `orbit_sandbox_queue_oldest_wait_seconds` | How long ago the earliest queued request was asked for; 0 with none queued. One that stays above 20 minutes is the sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than the quota allows for. |
 | `orbit_sandbox_queue_requested{resource}` | What the queued sandboxes ask for together: `cpu` (cores) and `memory` (bytes). |
-| `orbit_sandbox_queue_wait_seconds` | A histogram of how long a queued request waited before its sandbox ran, with buckets from 10 seconds to 30 minutes. |
-| `orbit_sandbox_queue_ended_total{outcome}` | Requests that left the queue, by how: `started`, `timed_out`, `cancelled` or `cannot_fit`. |
+| `orbit_sandbox_queue_wait_seconds` | A histogram of how long a queued request waited before its sandbox ran, with buckets from 10 seconds to 8 hours. |
+| `orbit_sandbox_queue_ended_total{outcome}` | Requests that left the queue, by how: `started`, `cancelled` or `cannot_fit`; `timed_out` counts only requests that reached the 30-minute limit before it was removed (2026-12-05). |
 | `orbit_drive_store_quota_bytes`, `orbit_drive_store_used_bytes` | The S3 store's configured capacity (`ORBIT_DRIVE_STORE_QUOTA_BYTES`, or its older `ORBIT_DOCUMENTS_` and `ORBIT_FILES_` names) and the bytes Orbit keeps in it: the two figures Drive → Storage warns on at 80%. |
 | `orbit_drive_accounts_at_quota{percent}` | How many accounts' Drives are at or above `80` and `100` percent of the quota that applies to them: their own, or `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES`. The 80 count includes the 100 one. Accounts with no limit, and closed accounts, are not counted. Read from the Drive usage Orbit stores for each account, which follows a write within seconds. |
 | `orbit_drive_account_max_usage_ratio` | The highest Drive usage over quota of any account, 0 when no account is under a quota. |
@@ -2257,11 +2257,11 @@ with its history, and the account's usage in **core-hours** (CPU cores requested
 Nothing in `.env` sets any of this; [the runbook](sandbox-operations.md#an-accounts-own-switch-and-its-usage) says how
 an operator reads it.
 
-An account runs at most 2 sandboxes at once and keeps at most 1000, running and stopped together. A third running
-one is refused. A create at 1000 kept is not: it deletes the account's oldest stopped sandbox to make room (recycling),
-and never a running one. Neither limit is a setting. All accounts together are bounded by the ResourceQuota you set,
-which is usually reached first; [the runbook](sandbox-operations.md#an-accounts-limits-and-recycling) says what each
-looks like.
+An account has no running cap (submissions queue when the ResourceQuota is full) and keeps at most 1000 sandboxes,
+running and stopped together. A create at 1000 kept is not refused while any stopped sandbox exists: it deletes the
+account's oldest stopped sandbox to make room (recycling), and never a running or queued one. This limit is not a
+setting. All accounts together are bounded by the ResourceQuota you set, which is usually reached first;
+[the runbook](sandbox-operations.md#an-accounts-limits-and-recycling) says what each looks like.
 
 ### What an upgrade does
 

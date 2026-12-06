@@ -77,17 +77,16 @@ const sandboxInstructionLine = "When a check needs root, another OS, or a servic
 	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
 	"Run services as root or on high ports: file capabilities are not kept."
 
-// sandboxLimitsAdvice is the two limits an account's sandboxes are held to (docs/sandbox-design.md §5): the running
-// cap refuses, and the kept limit recycles instead (the owner's decision of 2026-12-04).
-const sandboxLimitsAdvice = "An account runs at most 2 sandboxes at once: a third sandbox_create or sandbox_wake is refused SANDBOX_RUNNING_LIMIT " +
-	"with the running ones listed, so stop one first. It keeps at most 1000, running and stopped, and no create is refused for that: " +
+// sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
+// per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
+const sandboxLimitsAdvice = "An account keeps at most 1000 sandboxes, running and stopped, and no create is refused while any stopped one can be recycled: " +
 	"at 1000 kept, sandbox_create deletes the account's oldest stopped sandbox (by its last stop) with its files to make room, " +
-	"never a running one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
+	"never a running or queued one, and sandbox_wake deletes nothing. So a stopped sandbox is kept for its 30 days only while the account stays under 1000."
 
 // sandboxQueueAdvice is what a caller is told about the no-room queue (docs/sandbox-design.md §16.5): in both tools'
 // descriptions and the guide's sandbox topic.
-const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued for up to 30 minutes and you are told when it starts. " +
-	"A queued sandbox counts as one of your 2, so do not create another while you wait; stop it if you no longer need it."
+const sandboxQueueAdvice = "When Orbit Cloud is full, a create or a wake is queued until room frees, and you are told when it starts. " +
+	"Do not create a duplicate while you wait; stop a queued sandbox if you no longer need it."
 
 // sandboxKeptLimitNote is the same, in one sentence, in sandbox_create's description.
 const sandboxKeptLimitNote = "An account keeps at most 1000 sandboxes: at that limit a create deletes the account's oldest stopped one to make room, never a running one."
@@ -184,9 +183,8 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"failure":       map[string]interface{}{"type": []string{"string", "null"}},
 		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
-		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue."},
-		"queueEndsAt":   map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox stops waiting and ends with SANDBOX_NO_CAPACITY."},
-		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, its position and when it stops waiting."},
+		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, and its position."},
 	}
 	view["mount"] = map[string]any{"type": "object", "description": "The current mount or the last mount that ended unexpectedly: mountId, sessionId, mode, since, state, attached, unwatched, memory (budgetBytes and heldBytes), endedAt and endReason."}
 	sandboxOut := obj(view, "id", "state")

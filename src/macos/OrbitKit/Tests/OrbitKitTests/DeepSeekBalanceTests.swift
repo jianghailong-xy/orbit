@@ -65,7 +65,7 @@ final class DeepSeekBalanceTests: XCTestCase {
                        .failed(.keyRejected, message: "DeepSeek rejected this API key (401 Authentication Fails).",
                                triedAt: "2026-10-06T08:00:00.000Z"))
         XCTAssertEqual(DeepSeekBalance.detail(.keyRejected, message: rejected.message!),
-                       "DeepSeek rejected this API key (401 Authentication Fails). Change the key on the web, then retry.")
+                       "DeepSeek rejected this API key (401 Authentication Fails). Edit the key, then retry.")
 
         let network = try answer(failure("NETWORK", "Couldn't reach api.deepseek.com. The key itself wasn't checked."))
         guard case .failed(.network, let message, _) = DeepSeekBalance.state(.answered(network)) else {

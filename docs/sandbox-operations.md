@@ -166,8 +166,7 @@ After switching on, and after any change to the node, the policy or the profile:
   | `SANDBOX_OVER_LARGEST` (400): "The largest sandbox here is 16 cores (set by an administrator)." | The `cpu` asked for is above Admin → Sandboxes' "Largest sandbox (CPU cores)" | An administrator raises or clears it ([the largest sandbox](#the-largest-sandbox)), or the agent asks for less |
   | `SANDBOX_CPU_INVALID` (400) | `cpu` is not a positive number of cores in steps of 0.5 | Nothing for the operator |
   | `SANDBOX_MEMORY_FOLLOWS_CPU` (400): "Memory follows CPU at 4 GiB per core; set cpu instead." | A runner from before 2026-12-04 sent a `memoryGiB` that is not what its `cpu` gives | The agent sets `cpu`; upgrading the runner removes the input |
-  | `SANDBOX_RUNNING_LIMIT` (409) | The account already runs 2 sandboxes; the refusal lists them | Nothing for the operator: the agent or the owner stops one ([an account's limits](#an-accounts-limits-and-recycling)) |
-  | `SANDBOX_KEPT_LIMIT` (409) | The account keeps 1000 sandboxes and none of them is stopped, so none can be recycled. The running cap rules this out | Read the account's rows: some hold compute they should not |
+  | `SANDBOX_KEPT_LIMIT` (409) | The account keeps 1000 sandboxes and none of them is stopped, so none can be recycled | Stop or delete a running or queued sandbox ([an account's limits](#an-accounts-limits-and-recycling)) |
   | `SANDBOXES_UNAVAILABLE` or `SANDBOXES_OFF`: "This Orbit server has no sandboxes." (404) | The switch is off, or there is no usable `sandbox` section | [Enable](#enable); the apiserver's log names a profile problem |
 
 - **A breach** logs an `error` line starting `NETWORK_UNCONFINED`, with the sandbox and the addresses it reached. The
@@ -280,16 +279,18 @@ logs `could not purge a closed account` and tries again every hour. With managed
 
 ## An account's limits, and recycling
 
-Orbit holds two limits per account, which one namespace's quota cannot say
-([design §5](sandbox-design.md#5-resources-and-admission)). Neither is configured: they are the same on every
+Orbit holds one limit per account, which one namespace's quota cannot say
+([design §5](sandbox-design.md#5-resources-and-admission)). It is not configured: it is the same on every
 deployment.
 
-- **2 running.** A third create, or a wake past two, is refused `409 SANDBOX_RUNNING_LIMIT`, listing the two running.
+- **No running cap.** Since 2026-12-06 there is no per-account cap on concurrent running or queued sandboxes: creates
+  and wakes are accepted leniently and queued for room when the namespace's ResourceQuota is full.
 - **1000 kept,** running and stopped together (owner, 2026-12-04; it was 5, and a sixth create was refused). A create
-  at the limit is not refused. It **recycles**: the account's oldest stopped sandbox, by its last stop, is purged in
-  the create's own transaction with the purge reason `RECYCLED`, its PVC and RBD image are deleted as after
-  `sandbox_delete`, with no Pod started, and the new sandbox is created. A running sandbox is never recycled, and a
-  wake recycles nothing.
+  at the limit is not refused while any stopped sandbox can be recycled. It **recycles**: the account's oldest stopped
+  sandbox, by its last stop, is purged in the create's own transaction with the purge reason `RECYCLED`, its PVC and
+  RBD image are deleted as after `sandbox_delete`, with no Pod started, and the new sandbox is created. A running or
+  queued sandbox is never recycled (if all 1000 kept sandboxes are running or queued, the create is refused
+  `409 SANDBOX_KEPT_LIMIT`), and a wake recycles nothing.
 - **What a recycle leaves.** The apiserver logs `sandbox <id> was recycled: …`. The sandbox's row stays, `PURGED`, and
   Settings → Sandboxes shows it as deleted, with the reason and the date, in its history. Its session is sent no
   notice, as after any purge: the sandbox leaves its list, and a wake of it is refused with the date. To list them:
@@ -315,8 +316,9 @@ deployment.
 
 A sandbox's size is its CPU, a positive number of cores in steps of 0.5 (1 by default), and its memory follows at
 `sizes.memoryGiBPerCore`, 4 GiB per core unless the profile says otherwise: 1 core has 4 GiB, 4 cores have 16 GiB.
-Its Pod requests exactly that, with a memory limit equal to the request and a CPU limit of `cpuLimitFactor` (2) times
-it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-12-04;
+Its Pod requests `cpuRequestFactor` (0.75) times its CPU and its full memory, with a memory limit equal to the memory
+request and a CPU limit of `cpuLimitFactor` (2) times its CPU. Neither the profile nor the code holds a CPU or memory
+ceiling (owner, 2026-12-04;
 [design S23, S24](sandbox-design.md#owner-decisions-2026-12-04-a-sandboxs-size)).
 
 - **The limit is an administrator's setting,** not the operator's file: **Admin → Sandboxes, "Largest sandbox (CPU
@@ -341,8 +343,8 @@ it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-
 
 ### Upgrading to memory-follows-CPU
 
-- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiBPerCore`, `ephemeralMiB` and
-  `cpuLimitFactor`. A profile that names `sizes.memoryMiB`, `sizes.diskGiB` or `sizes.cpuMillis.ceiling` is **refused** by the
+- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiBPerCore`, `ephemeralMiB`,
+  `cpuRequestFactor` and `cpuLimitFactor`. A profile that names `sizes.memoryMiB`, `sizes.diskGiB` or `sizes.cpuMillis.ceiling` is **refused** by the
   parser, with what replaced each, as one that names `sandbox.budget` is. Remove them before deploying the release,
   and check the file with the parser command under [Before switching on](#before-switching-on). `.3`'s profile names
   no `sizes`, so it needs no change.
@@ -367,8 +369,8 @@ need to.
 - **A report of "my agent cannot create a sandbox":** read the refusal's code first. `SANDBOXES_TURNED_OFF` is the
   account's own switch, and the owner turns it on in Settings. A 404 ("This Orbit server has no sandboxes") is the
   deployment's switch. `SANDBOX_RUNTIME_MISSING`, `SANDBOX_STORAGE_MISSING` and `SANDBOX_NETWORK_UNPROVEN` are the
-  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota. `SANDBOX_RUNNING_LIMIT` is the
-  account's two running sandboxes. The number of sandboxes an account keeps refuses no create
+  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota. `SANDBOX_KEPT_LIMIT` means all
+  1000 kept sandboxes are running or queued so none can be recycled
   ([an account's limits](#an-accounts-limits-and-recycling)).
 - **Which accounts have it off:**
 

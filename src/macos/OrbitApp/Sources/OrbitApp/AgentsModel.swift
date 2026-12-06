@@ -210,6 +210,46 @@ final class AgentsModel {
         if deepSeekBalances[id] != reading { deepSeekBalances[id] = reading }
     }
 
+    // MARK: editing one of the account's own keys
+
+    /// Save an edit of one of the account's own keys, then read the keys again so its page and the
+    /// pickers say it. Why it didn't save (the server's sentence), or nil.
+    func updateKey(_ id: String, _ edit: ProviderKeyEdit) async -> String? {
+        do {
+            try await api.updatePersonalProvider(id, edit)
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        await reloadKeys()
+        // A new key or endpoint may be another DeepSeek account's: its balance is asked for again.
+        let key = PublicID.storageKey(id)
+        if edit.apiKey != nil || edit.baseUrl != nil,
+           let row = personalProviders.first(where: { $0.providerID.map(PublicID.storageKey) == key }),
+           DeepSeekBalance.applies(to: row) {
+            await readBalance(id, refresh: true)
+        }
+        return nil
+    }
+
+    /// Delete one of the account's own keys: it is gone from the lists. Why it didn't, or nil.
+    func deleteKey(_ id: String) async -> String? {
+        do {
+            try await api.deletePersonalProvider(id)
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        await reloadKeys()
+        return nil
+    }
+
+    private func reloadKeys() async {
+        if let mine = try? await api.personalProviders() {
+            assignIfChanged(\.personalProviders, mine)
+            assignIfChanged(\.ownKeys, mine)
+        }
+        if let providers = try? await api.providers() { assignIfChanged(\.configuredProviders, providers) }
+    }
+
     // MARK: a Cursor key's last check (P2 follow-up)
 
     /// Check Again on one of the account's own Cursor keys: one of its runners asks Cursor with the key,
