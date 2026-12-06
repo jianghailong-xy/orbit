@@ -116,6 +116,14 @@ func (d *fakeDirectDrive) serveBucket(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, "<?xml version=\"1.0\"?><Error><Code>BadDigest</Code></Error>")
 			return
 		}
+		// The grant signs the ACL that lets the bucket's owner read what the signer wrote (design §4.1); a PUT without it
+		// breaks the signature, as every header the grant names does.
+		if r.Header.Get("x-amz-acl") != "bucket-owner-full-control" {
+			d.t.Errorf("a PUT to %s without the x-amz-acl header its grant signed", r.URL.Path)
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, "<?xml version=\"1.0\"?><Error><Code>SignatureDoesNotMatch</Code></Error>")
+			return
+		}
 		grant := strings.TrimPrefix(r.URL.Path, "/bucket/incoming/")
 		d.mu.Lock()
 		defer d.mu.Unlock()
@@ -189,7 +197,10 @@ func (d *fakeDirectDrive) serveDoor(w http.ResponseWriter, r *http.Request) {
 				status = d.grantStatus(c.Index)
 			}
 			raw, _ := hex.DecodeString(c.SHA256)
-			headers := map[string]string{"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(raw), "x-amz-sdk-checksum-algorithm": "SHA256"}
+			headers := map[string]string{
+				"x-amz-checksum-sha256": base64.StdEncoding.EncodeToString(raw), "x-amz-sdk-checksum-algorithm": "SHA256",
+				"x-amz-acl": "bucket-owner-full-control",
+			}
 			grant := fmt.Sprintf("grant-%d", c.Index)
 			key := "files/" + c.SHA256
 			if c.Refused != "" {

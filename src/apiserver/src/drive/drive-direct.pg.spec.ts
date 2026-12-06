@@ -100,8 +100,8 @@ const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
 /** A chunk large enough to go direct, of content no other chunk of this run has. */
 const big = (extra = 0) => randomBytes(DRIVE_DIRECT_MIN_BYTES + 17 + extra);
 /** What a PUT to a chunk's own name signs, and what one to a key under incoming/ signs. */
-const SIGNED_AT_NAME = 'content-length;host;if-none-match;x-amz-checksum-sha256;x-amz-meta-orbit-grant;x-amz-sdk-checksum-algorithm';
-const SIGNED_INCOMING = 'content-length;host;x-amz-checksum-sha256;x-amz-sdk-checksum-algorithm';
+const SIGNED_AT_NAME = 'content-length;host;if-none-match;x-amz-acl;x-amz-checksum-sha256;x-amz-meta-orbit-grant;x-amz-sdk-checksum-algorithm';
+const SIGNED_INCOMING = 'content-length;host;x-amz-acl;x-amz-checksum-sha256;x-amz-sdk-checksum-algorithm';
 
 interface Answer {
   status: number;
@@ -513,7 +513,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect, the 
     assert.equal(held?.sha256, aliceSha);
     assert.equal(await stagingRow(staging, 1), null, 'DOOR writes nothing');
     assert.equal(await stagingRow(staging, 2), null, 'DIRECT writes nothing until a confirm');
-    // DIRECT: the chunk's own name at the direct endpoint, for five minutes, with the four headers to send. The URL can
+    // DIRECT: the chunk's own name at the direct endpoint, for five minutes, with the five headers to send. The URL can
     // only create the object, and the object it creates carries the grant.
     const directGrant = grants[2]!;
     const granted = new URL(directGrant.url!);
@@ -525,6 +525,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect, the 
     assert.deepEqual(directGrant.headers, {
       'x-amz-checksum-sha256': createHash('sha256').update(fresh).digest('base64'),
       'x-amz-sdk-checksum-algorithm': 'SHA256',
+      'x-amz-acl': 'bucket-owner-full-control',
       'if-none-match': '*',
       'x-amz-meta-orbit-grant': directGrant.grant,
     });
@@ -833,7 +834,7 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect, the 
     const [own] = await grantsOf(direct, bob.token, bobStaging, [{ ...chunk, refused: atName!.grant }]);
     assert.equal(own!.status, 'DIRECT');
     assert.equal(keyOf(own!), `incoming/${own!.grant}`);
-    assert.deepEqual(Object.keys(own!.headers!).sort(), ['x-amz-checksum-sha256', 'x-amz-sdk-checksum-algorithm']);
+    assert.deepEqual(Object.keys(own!.headers!).sort(), ['x-amz-acl', 'x-amz-checksum-sha256', 'x-amz-sdk-checksum-algorithm']);
     assert.equal(await db.driveDirectGrant.count({ where: { ownerId: bob.id, sha256: chunk.sha256 } }), 1, 'only the grant to the name has a row');
     assert.equal((await putGrant(own!, bytes)).status, 200);
     assert.equal(await confirmed(direct, bob.token, bobStaging, chunk, own!), 'KEPT');
@@ -915,10 +916,10 @@ test('Drive: direct chunk transfer — grants, confirms, the read redirect, the 
     assert.deepEqual(forKept, forNobodys);
     // And it is what the design says: refused as a bad body both times, and the first grant counted until its URL closes.
     assert.deepEqual(forKept, [
-      `grant: DIRECT /${s3.bucket}/files/<name> ${SIGNED_AT_NAME} expiresAt,grant,headers,idx,status,url if-none-match,x-amz-checksum-sha256,x-amz-meta-orbit-grant,x-amz-sdk-checksum-algorithm`,
+      `grant: DIRECT /${s3.bucket}/files/<name> ${SIGNED_AT_NAME} expiresAt,grant,headers,idx,status,url if-none-match,x-amz-acl,x-amz-checksum-sha256,x-amz-meta-orbit-grant,x-amz-sdk-checksum-algorithm`,
       "bytes that are not the chunk's, to the name: 400 BadDigest",
       'confirm: RESEND',
-      `asked again: DIRECT /${s3.bucket}/incoming/<grant> ${SIGNED_INCOMING} expiresAt,grant,headers,idx,status,url x-amz-checksum-sha256,x-amz-sdk-checksum-algorithm`,
+      `asked again: DIRECT /${s3.bucket}/incoming/<grant> ${SIGNED_INCOMING} expiresAt,grant,headers,idx,status,url x-amz-acl,x-amz-checksum-sha256,x-amz-sdk-checksum-algorithm`,
       "bytes that are not the chunk's, to the key of his own: 400 BadDigest",
       'confirm: RESEND',
       'then 2 more grants fit',
