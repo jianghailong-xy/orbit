@@ -257,12 +257,14 @@ func (systemMountCtl) start(id string, o *openBody, wire []byte) (_ *ctlMountStr
 	return &ctlMountStream{Conn: conn, loaded: loaded, bound: bound, finish: finish}, nil
 }
 
-// startMountDaemon starts cmd, which is given notify, and waits up to wait for the daemon's first byte on ready.
-// On an error after the start, the daemon has been killed and reaped.
+// startMountDaemon starts cmd, which is given notify, closes this process's notify, and waits up to wait for
+// the daemon's first byte on ready. On an error after the start, the daemon has been killed and reaped.
 func startMountDaemon(cmd *exec.Cmd, ready, notify *os.File, wait time.Duration) (kill func(), err error) {
 	if err = cmd.Start(); err != nil {
 		return nil, err
 	}
+	// The daemon now holds the pipe's only write end, so its exit ends the read below at once.
+	_ = notify.Close()
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	kill = func() { _ = cmd.Process.Kill(); <-exited }
