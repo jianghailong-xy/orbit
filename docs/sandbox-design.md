@@ -68,11 +68,11 @@ what v1 then added; §2 onwards describes it.
   - Ceph Tentacle with two HDD OSDs, pool `kubernetes` at size 2. The OSDs run on **10.66.0.2** (LAN 192.168.1.12),
     not on .3. Since 2026-12-02 there are three monitors: on 192.168.1.12, on .3 itself (192.168.1.11:3300 and :6789)
     and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
-  - no NetworkPolicy for the runners, although kube-router's policy chains are loaded (the sandboxes' own,
-    `sandbox-egress`, is the only one). From a runner Pod the probe
+  - no NetworkPolicy for the runners on 2026-12-01, although kube-router's policy chains are loaded (the sandboxes'
+    own, `sandbox-egress`, was the only one). From a runner Pod the probe
     reached the Ceph monitor, the Kubernetes API, the kubelet, the registry (then at 10.66.0.1:5000), SSH on other hosts and
-    the LAN router. Runner egress is outside this design (Q9), but it is why §4.4 must hold from a sandbox's first
-    second;
+    the LAN router. Runner egress is outside this design and has been limited since 2026-12-04 (Q9, closed), but that
+    probe is why §4.4 must hold from a sandbox's first second;
   - Ceph-CSI v3.18.2 with Orbit's XFS reflink patch, mounted with `rbd-nbd`;
   - StorageClass `runner-data-xfs`, with `reclaimPolicy: Retain`;
   - runners in namespace `orbit-cloud`, with 10 TiB usable and 1 TiB headroom budgeted for runner volumes;
@@ -1257,8 +1257,6 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 
 - **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
   S6 says all public addresses until asked otherwise.
-- **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
-  finds that their egress is not limited some other way, it is reported as its own task.
 
 Closed questions:
 - Q1, Q4 and Q6 of earlier drafts were closed by S14: storage is the PVC, Kubernetes is the backend, and the Docker
@@ -1280,6 +1278,13 @@ Closed questions:
   since S23, and the specs-only compile (the `sandbox_create` guidance). Before that, T1b found the apiserver's full test compile with 11 pg specs
   dying at 4 GiB and passing at 8 GiB (peak about 7 GiB), in gVisor and runc alike; nothing between was tried.
 - The `subPath` questions of the Kubernetes draft were closed by S16.
+- Q9, runner Pods on .3 with no NetworkPolicy: closed on 2026-12-04. Runner egress is limited by
+  [deploy/managed-runner/network](../deploy/managed-runner/network/README.md), applied to `orbit-cloud` and to the
+  Drive plugin's namespace on .3 that day ([deployment record](managed-runner-k3s-xfs-deployment.md#runner-egress-2026-12-04)).
+  Since 2026-12-05 the policy of both namespaces has one more rule, for the web gateway's internal listener (10.66.0.4,
+  TCP 443) that runner Pods and the Drive plugin reach the server through
+  ([an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)); every other port of that
+  address stays refused.
 
 ## 14. Build plan (v1)
 

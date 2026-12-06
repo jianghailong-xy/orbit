@@ -986,8 +986,8 @@ model Runner {
   // One knob per machine, but evaluated against each workspace's own measured filesystem —
   // "keep this much headroom wherever you are writing" is the same policy on every mount.
   minFreeDiskMb     Int?         @default(10240) @map("min_free_disk_mb")
-  // Extra sessions on demand (migration 1465): how many turns past maxConcurrent its owner's Run now may start
-  // at once. 0 turns Run now off on this machine. Only an overflow claim reads it.
+  // Unused: Extra sessions on demand (migration 1465), withdrawn on 2026-12-05; Run now has no ceiling over
+  // maxConcurrent. It stays so an apiserver still reading it keeps working while a deploy rolls over.
   burstConcurrent   Int          @default(2) @map("burst_concurrent")
   // Unused: the background job limits these held were withdrawn on 2026-11-20. They stay because
   // migration 1260 already added them to production's database; nothing reads or writes them.
@@ -2154,8 +2154,8 @@ model Session {
   batchId              String?   @map("batch_id") @db.Uuid
   batchMaxConcurrent   Int?      @map("batch_max_concurrent")
   // Run now (migration 1465, docs/mocks/queued-run-now): the one queued turn its owner let start over the runner's
-  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, up to the runner's
-  // max_concurrent + burst_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
+  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, with no ceiling
+  // over the runner's max_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
   // session's next message queues normally. Kept through an overflow claim, so a RUNNING session with it set is
   // running over the limit. Deliberately not a relation: it names a conversation_turn row of this session, and a
   // stale id (a turn withdrawn since) names nothing PENDING, which the claim reads as no pass.
@@ -11753,7 +11753,7 @@ enum ManagedSandboxEventKind {
 }
 
 /// How a request's wait for room ended (docs/sandbox-design.md §16.1; migration 2215). Nothing writes TIMED_OUT since
-/// the queue lost its limit (S35, migration 2217); lines written before keep it.
+/// the queue lost its limit (S35, migration 2223); lines written before keep it.
 enum ManagedSandboxQueueOutcome {
   STARTED
   TIMED_OUT
@@ -11763,7 +11763,7 @@ enum ManagedSandboxQueueOutcome {
   @@map("managed_sandbox_queue_outcome")
 }
 
-/// Why a sandbox is queued (docs/sandbox-design.md §16.11; migration 2217): the operator's remedy differs by cause.
+/// Why a sandbox is queued (docs/sandbox-design.md §16.11; migration 2223): the operator's remedy differs by cause.
 enum ManagedSandboxQueueCause {
   /// The namespace's ResourceQuota refused its volume or a Pod.
   QUOTA
@@ -11866,9 +11866,9 @@ model ManagedSandbox {
   /// When it last entered the queue; null unless QUEUED.
   queuedAt              DateTime?                  @map("queued_at") @db.Timestamptz(3)
   /// Milliseconds this request has already spent queued, 0 at each create and wake call: the running notice's wait and
-  /// the histogram's figure. It bounds nothing since S35 (migration 2217).
+  /// the histogram's figure. It bounds nothing since S35 (migration 2223).
   queuedMs              Int                        @default(0) @map("queued_ms")
-  /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2217).
+  /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
   queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
   /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
   /// cleared by any other outcome.
@@ -11959,7 +11959,7 @@ model ManagedSandboxEvent {
   /// A QUEUE_ENDED line's: how the wait ended, and how long the request waited in all (migration 2215).
   queueOutcome ManagedSandboxQueueOutcome? @map("queue_outcome")
   waitedMs    Int?                       @map("waited_ms")
-  /// A QUEUED line's: the cause of that request's first entry (migration 2217). Null on lines written before, read as QUOTA.
+  /// A QUEUED line's: the cause of that request's first entry (migration 2223). Null on lines written before, read as QUOTA.
   queueCause  ManagedSandboxQueueCause?  @map("queue_cause")
   at          DateTime                   @default(now()) @db.Timestamptz(3)
 

@@ -7,7 +7,7 @@
  *
  *   (1) no limit (S35): a create and a wake queued for 3 hours are still QUEUED with a null `stateDeadlineAt`, and
  *       start when room frees; nothing writes TIMED_OUT;
- *   (1b) a row queued before migration 2217 loses its deadline, and a profile naming `sandbox.deadlines.queuedSeconds`
+ *   (1b) a row queued before migration 2223 loses its deadline, and a profile naming `sandbox.deadlines.queuedSeconds`
  *       is refused in §16.4's words;
  *   (2) the wait is summed over every time one request was queued, and a second entry has no deadline either;
  *   (3) stop, delete, the end of its session, the account disabled, the account's own switch and the deployment's each
@@ -124,7 +124,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     assert.equal(await db.managedSandboxEvent.count({ where: { sandboxId: { in: ids }, queueOutcome: 'TIMED_OUT' } }), 0, 'nothing writes TIMED_OUT');
   });
 
-  await t.test('(1b) a row queued before migration 2217 loses its 30-minute deadline, and a profile that names the limit is refused', async () => {
+  await t.test('(1b) a row queued before migration 2223 loses its 30-minute deadline, and a profile that names the limit is refused', async () => {
     const w = await queueWorld(db);
     const [x, a] = [await w.account(), await w.account()];
     w.quota({ 'requests.cpu': '1' });
@@ -135,7 +135,7 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     const sql = new Client({ connectionString: URL! });
     await sql.connect();
     try {
-      await sql.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/2217_managed_sandbox_queue_cause/migration.sql'), 'utf8'));
+      await sql.query(readFileSync(path.resolve(__dirname, '../../prisma/migrations/2223_managed_sandbox_queue_cause/migration.sql'), 'utf8'));
     } finally {
       await sql.end();
     }
