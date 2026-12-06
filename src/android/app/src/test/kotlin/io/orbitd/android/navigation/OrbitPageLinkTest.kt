@@ -48,6 +48,7 @@ class OrbitPageLinkTest {
         assertEquals(settings("sessions"), page("/settings/general"))
         assertEquals(settings("notifications"), page("/settings/notifications"))
         assertEquals(route(Destination.DRIVE_STORAGE), page("/settings/storage"))
+        assertEquals(settings("sandboxes"), page("/settings/sandboxes"))
         assertEquals(settings("account"), page("/settings/profile"))
         assertEquals(settings("account"), page("/settings/account"))
         assertEquals(settings("sharing"), page("/settings/shared-links"))

@@ -303,6 +303,7 @@ object OrbitLinks {
                 "general" -> settings("sessions")
                 "notifications" -> settings("notifications")
                 "storage" -> to(Destination.DRIVE_STORAGE)
+                "sandboxes" -> settings("sandboxes")
                 "profile", "account" -> settings("account")
                 "shared-links" -> settings("sharing")
                 "access-tokens" -> settings("access-tokens")
@@ -336,7 +337,7 @@ object OrbitLinks {
         } else if (scheme == "orbit" && uri.host.equals("settings", ignoreCase = true)) {
             // `orbit://settings/<page>`: a Settings page itself, as the Providers screen a key's alert opens.
             val page = uri.path.orEmpty().trim('/')
-            return if (page in setOf("providers", "machines", "machines-and-models")) OrbitRoute(Destination.SETTINGS, page, origin = origin) else null
+            return if (page in setOf("providers", "machines", "machines-and-models", "sandboxes")) OrbitRoute(Destination.SETTINGS, page, origin = origin) else null
         } else if (scheme == "orbit" && (uri.host.equals("drive", ignoreCase = true) || uri.host.equals("documents", ignoreCase = true))) {
             // `orbit://drive/uploads` (`orbit://documents/uploads` from an older build), the upload notification's Show: Drive with its uploads sheet open.
             return OrbitRoute(Destination.DRIVE, recordId = uri.path.orEmpty().trim('/').takeIf { it == "uploads" }, origin = origin)

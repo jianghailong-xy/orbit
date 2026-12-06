@@ -1,0 +1,203 @@
+package io.orbitd.android.management
+
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import io.orbitd.android.MainActivity
+import io.orbitd.android.OrbitApplication
+import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.core.auth.AuthState
+import io.orbitd.android.core.auth.OrbitApi
+import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.cards.AccountSandboxes
+import io.orbitd.android.core.net.ApiRequest
+import io.orbitd.android.core.net.ApiResponse
+import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.net.ServerAddress
+import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.navigation.Destination
+import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.ui.OrbitTheme
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * Settings → Sandboxes on Android (docs/sandbox-design.md §9; web `SandboxesPage.tsx`, iOS `SandboxesSettingsView.swift`):
+ * copy parity against web + OrbitKit, Settings Home row visibility & status, and full page rendering & actions over
+ * real captured apiserver payloads (`src/web/src/test/sandboxSettingsPayloads.json`).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h900dp")
+class SandboxesSettingsTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private val root: File by lazy {
+        generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .first { File(it, "src/web/src/test/sandboxSettingsPayloads.json").isFile }
+    }
+
+    private fun readNormalized(relative: String): String =
+        File(root, relative).readText()
+            .replace(Regex("'\\s*\\+\\s*'"), "")
+            .replace(Regex("\\s+"), " ")
+
+    private fun capture(): JsonObject =
+        Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxSettingsPayloads.json").readText()) as JsonObject
+
+    private fun signedIn(): SessionHandle {
+        val session = (compose.activity.application as OrbitApplication).session
+        compose.waitUntil(60_000) { session.state.value is AuthState.SignedOut }
+        runBlocking { session.login(ServerAddress.parse("https://fixture.test"), "alex@example.com", "fixture-password") }
+        return (session.state.value as AuthState.SignedIn).handle
+    }
+
+    private class StubApi(private val cap: JsonObject, private val available: Boolean = true) : OrbitApi {
+        val calls = mutableListOf<String>()
+        var enabled = true
+        override suspend fun request(handle: SessionHandle, request: ApiRequest): ApiResponse {
+            val path = request.path.joinToString("/")
+            calls.add("${request.method.name} /$path")
+            val body = when {
+                request.method == HttpMethod.PATCH && path == "users/me/preferences" -> {
+                    val patch = Wire.json.parseToJsonElement(request.body!!.decodeToString()) as JsonObject
+                    (patch["sandboxesEnabled"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()?.let { enabled = it }
+                    "{}"
+                }
+                path == "users/me" -> buildJsonObject {
+                    put("id", "u1")
+                    put("email", "alex@example.com")
+                    put("name", "Alex")
+                    put("sandboxesAvailable", available)
+                    put("preferences", buildJsonObject { put("sandboxesEnabled", enabled) })
+                }.toString()
+                path == "sandboxes/account" -> cap["sandboxes"]!!.toString()
+                path == "sandboxes/usage" -> cap["usageOff"]!!.toString()
+                request.path.size == 3 && request.path[0] == "sandboxes" && request.path[2] == "history" -> {
+                    val history = cap["history"] as JsonObject
+                    (history[request.path[1]] ?: "[]").toString()
+                }
+                request.method == HttpMethod.POST && request.path.size == 3 && request.path[0] == "sandboxes" && request.path[2] == "stop" -> "{}"
+                request.method == HttpMethod.DELETE && request.path.size == 2 && request.path[0] == "sandboxes" -> "{}"
+                else -> "[]"
+            }
+            return ApiResponse(200, body.encodeToByteArray())
+        }
+    }
+
+    private fun open(api: StubApi, page: String?, driveStorage: String? = null, opened: MutableList<OrbitRoute> = mutableListOf()) {
+        val management = ManagementApi(api, signedIn())
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                OrbitTheme {
+                    SettingsScreen(
+                        management,
+                        OrbitRoute(Destination.SETTINGS, page),
+                        0,
+                        open = { opened.add(it) },
+                        back = {},
+                        logout = {},
+                        changed = {},
+                        workspaceDeleted = {},
+                        deviceAlerts = { true },
+                        notifications = {},
+                        about = {},
+                        driveStorage = driveStorage,
+                    )
+                }
+            }
+        }
+    }
+
+    @Test fun copyMatchesWebSandboxesPageAndOrbitKit() {
+        val page = readNormalized("src/web/src/pages/settings/SandboxesPage.tsx")
+        val index = readNormalized("src/shared/src/settingsIndex.ts")
+        val rows = readNormalized("src/web/src/lib/sandboxRows.ts")
+        val swift = readNormalized("src/macos/OrbitKit/Sources/OrbitKit/App/AccountSandboxes.swift")
+
+        assertTrue(page.contains(AccountSandboxes.PAGE_DESCRIPTION))
+        assertTrue(page.contains("const ENABLE_TITLE = '${AccountSandboxes.ENABLE_TITLE}';"))
+        assertTrue(index.contains("'${AccountSandboxes.ENABLE_DESCRIPTION}'"))
+        assertTrue(page.contains(AccountSandboxes.HERO_NOTE))
+        assertTrue(page.contains("title=\"${AccountSandboxes.RUNNING_AND_PENDING_HEADER}\""))
+        assertTrue(page.contains("'${AccountSandboxes.EMPTY_RUNNING}'"))
+        assertTrue(page.contains("title=\"${AccountSandboxes.BY_MONTH_HEADER}\""))
+        assertTrue(page.contains("title=\"${AccountSandboxes.HISTORY_HEADER}\""))
+        assertTrue(page.contains(">${AccountSandboxes.ALL_SANDBOXES_LABEL}<"))
+        assertTrue(page.contains("'${AccountSandboxes.EMPTY_HISTORY}'"))
+        assertTrue(page.contains("title=\"${AccountSandboxes.STOP_TITLE}\""))
+        assertTrue(page.contains("description=\"${AccountSandboxes.STOP_DESCRIPTION}\""))
+        assertTrue(page.contains(AccountSandboxes.COULD_NOT_LOAD))
+        assertTrue(rows.contains("title: 'Turn sandboxes off?'"))
+        assertTrue(swift.contains(AccountSandboxes.PAGE_DESCRIPTION))
+        assertTrue(swift.contains(AccountSandboxes.HISTORY_LOAD_FAILED))
+        assertEquals("Sandboxes", settingsTitle("sandboxes"))
+    }
+
+    @Test fun settingsHomeShowsSandboxesBetweenStorageAndProfileOnlyWhenAvailable() {
+        val cap = capture()
+        val api = StubApi(cap, available = true)
+        open(api, page = null, driveStorage = "4.2 GiB")
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText("2 running").fetchSemanticsNodes().isNotEmpty()
+        }
+        val storageY = compose.onNodeWithText(SETTINGS_STORAGE).fetchSemanticsNode().positionInRoot.y
+        val sandboxesY = compose.onNodeWithText(AccountSandboxes.TITLE).fetchSemanticsNode().positionInRoot.y
+        val profileY = compose.onNodeWithText(SETTINGS_PROFILE).fetchSemanticsNode().positionInRoot.y
+        assertTrue("Sandboxes should sit after Storage", storageY < sandboxesY)
+        assertTrue("Sandboxes should sit before Profile", sandboxesY < profileY)
+    }
+
+    @Test fun settingsHomeHidesSandboxesWhenUnavailable() {
+        val api = StubApi(capture(), available = false)
+        open(api, page = null)
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText(SETTINGS_PROFILE).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText(AccountSandboxes.TITLE).assertCountEquals(0)
+    }
+
+    @Test fun sandboxesPageRendersHeroActiveRowsHistoryAndConfirmations() {
+        val cap = capture()
+        val api = StubApi(cap, available = true)
+        open(api, page = "sandboxes")
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText("Run the apiserver pg specs for the canary fix").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Enable toggle, hero, running-now line, and active row resources are rendered
+        compose.onNodeWithTag("sandboxes-enable").assertIsOn()
+        compose.onNodeWithTag("sandboxes-running-now").assertExists()
+        compose.onNodeWithText(AccountSandboxes.RUNNING_AND_PENDING_HEADER).assertExists()
+        compose.onNodeWithText(AccountSandboxes.BY_MONTH_HEADER).assertExists()
+        compose.onNodeWithText(AccountSandboxes.HISTORY_HEADER).assertExists()
+
+        // Turning off asks for confirmation with running count
+        compose.onNodeWithTag("sandboxes-enable").performClick()
+        compose.onNodeWithText("Turn sandboxes off?").assertExists()
+        compose.onNodeWithText(
+            "2 running sandboxes will stop. Each keeps its disk for 30 days. Agents cannot create or wake a sandbox until you turn this on again.",
+        ).assertExists()
+        compose.onNodeWithText(AccountSandboxes.CANCEL).performClick()
+
+        // Expanding History → All sandboxes shows all 5 captured sandboxes and loads event timeline on demand
+        compose.onNodeWithTag("sandboxes-all-toggle").performScrollTo().performClick()
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithText("Failed: stopped (AGENT) before it first ran").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodes(hasText(AccountSandboxes.HISTORY_BUTTON) and hasClickAction())[0].performScrollTo().performClick()
+        compose.waitUntil(60_000) {
+            api.calls.any { it.endsWith("/history") }
+        }
+    }
+}
