@@ -342,3 +342,50 @@ export function monthSlots(months: ReadonlyArray<{ month: string; coreHours: num
     return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
   });
 }
+
+/** Disk at or above this share turns amber (matching MachineResources). */
+const RESOURCE_WARN_PERCENT = 90;
+
+const fmtOneDecimal = (n: number): string => (Math.round(n * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+/** A sandbox's requested size on a starting/waking row: "2 cores · 8 GB · 20 GB disk". */
+export function sandboxSizeLine(row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB' | 'diskGiB'>): string {
+  const cores = row.cpuMillis / 1000;
+  const memGB = row.memoryMiB / 1024;
+  return `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'} · ${fmtOneDecimal(memGB)} GB · ${row.diskGiB} GB disk`;
+}
+
+export interface SandboxResourceStrip {
+  cpu: string;
+  memory: string;
+  disk: {
+    detail: string;
+    percent: number | null;
+    warn: boolean;
+  };
+}
+
+/**
+ * The resources a running sandbox currently holds (Settings → Sandboxes, Option A without extra k8s polling):
+ * requested CPU and memory from the row, plus disk used of its volume size from the sweep's persisted reading.
+ */
+export function sandboxResourceStrip(row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB' | 'diskGiB' | 'diskUsedBytes'>): SandboxResourceStrip {
+  const cores = row.cpuMillis / 1000;
+  const memGB = row.memoryMiB / 1024;
+  const diskTotalBytes = row.diskGiB * GIB;
+  const diskUsed = row.diskUsedBytes !== null ? Number(row.diskUsedBytes) : null;
+  const diskPercent =
+    diskUsed !== null && Number.isFinite(diskUsed) && diskTotalBytes > 0
+      ? Math.min(100, Math.max(0, Math.round((diskUsed / diskTotalBytes) * 100)))
+      : null;
+
+  return {
+    cpu: `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'}`,
+    memory: `${fmtOneDecimal(memGB)} GB`,
+    disk: {
+      detail: diskPercent !== null && diskUsed !== null ? `${fmtOneDecimal(diskUsed / GIB)} / ${row.diskGiB} GB` : `${row.diskGiB} GB`,
+      percent: diskPercent,
+      warn: diskPercent !== null && diskPercent >= RESOURCE_WARN_PERCENT,
+    },
+  };
+}

@@ -18,6 +18,8 @@ import {
   monthLabel,
   queuedLine,
   runningNowLine,
+  sandboxResourceStrip,
+  sandboxSizeLine,
   stateLine,
   stoppedByTurningOff,
   timeLine,
@@ -191,6 +193,44 @@ describe('the usage charts\' scale and labels', () => {
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')).toHaveLength(12);
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')[0]).toBe('2026-04');
     expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-07', coreHours: 2 }], '2027-03')).toHaveLength(9);
+  });
+});
+
+describe('requested resources and persisted disk strip', () => {
+  const GIB = 1024 ** 3;
+
+  it('formats a sandbox\'s requested size', () => {
+    expect(sandboxSizeLine({ cpuMillis: 1000, memoryMiB: 4096, diskGiB: 10 })).toBe('1 core · 4 GB · 10 GB disk');
+    expect(sandboxSizeLine({ cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20 })).toBe('2 cores · 8 GB · 20 GB disk');
+    expect(sandboxSizeLine({ cpuMillis: 500, memoryMiB: 2048, diskGiB: 5 })).toBe('0.5 cores · 2 GB · 5 GB disk');
+  });
+
+  it('shows requested CPU and memory alongside disk used of volume size, turning amber at >= 90%', () => {
+    expect(
+      sandboxResourceStrip({ cpuMillis: 4000, memoryMiB: 16384, diskGiB: 40, diskUsedBytes: String(Math.round(18.6 * GIB)) }),
+    ).toEqual({
+      cpu: '4 cores',
+      memory: '16 GB',
+      disk: { detail: '18.6 / 40 GB', percent: 46, warn: false },
+    });
+
+    expect(
+      sandboxResourceStrip({ cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20, diskUsedBytes: String(Math.round(18.4 * GIB)) }),
+    ).toEqual({
+      cpu: '2 cores',
+      memory: '8 GB',
+      disk: { detail: '18.4 / 20 GB', percent: 92, warn: true },
+    });
+  });
+
+  it('shows disk size alone before the sweep has measured usage', () => {
+    expect(
+      sandboxResourceStrip({ cpuMillis: 1000, memoryMiB: 4096, diskGiB: 10, diskUsedBytes: null }),
+    ).toEqual({
+      cpu: '1 core',
+      memory: '4 GB',
+      disk: { detail: '10 GB', percent: null, warn: false },
+    });
   });
 });
 

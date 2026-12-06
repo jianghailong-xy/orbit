@@ -574,3 +574,32 @@ describe('Settings → Sandboxes: sandboxes waiting for room', () => {
     expect(text(popup()!.querySelector('.orbit-popconfirm-description'))).toMatch(/^2 running sandboxes will stop\./);
   });
 });
+
+describe('Settings → Sandboxes: requested resources strip', () => {
+  const GIB = 1024 ** 3;
+
+  it('shows requested CPU, Memory and Disk usage under each running row without extra requests', async () => {
+    await mount();
+
+    const liveMeters = billOf(live).querySelector('.sandbox-meters')!;
+    expect(text(liveMeters.querySelector('[data-resource="cpu"]'))).toBe('CPU2 cores');
+    expect(text(liveMeters.querySelector('[data-resource="memory"]'))).toBe('Memory8 GB');
+    expect(text(liveMeters.querySelector('[data-resource="disk"]'))).toBe('Disk1.2 / 20 GB');
+    expect(liveMeters.querySelector('[data-resource="disk"]')!.classList.contains('warn')).toBe(false);
+    expect(liveMeters.querySelector<HTMLElement>('.sandbox-meter-fill')!.style.width).toBe('6%');
+  });
+
+  it('marks Disk amber at >= 90% and omits the strip on starting rows (showing size inline)', async () => {
+    const fullDisk = { ...live, diskUsedBytes: String(Math.round(18.4 * GIB)) };
+    const starting = { ...kept, state: 'STARTING' as const, cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20 };
+    vi.mocked(listAccountSandboxes).mockResolvedValue([fullDisk, starting]);
+    await mount();
+
+    const disk = billOf(fullDisk).querySelector('[data-resource="disk"]')!;
+    expect(text(disk)).toBe('Disk18.4 / 20 GB');
+    expect(disk.classList.contains('warn')).toBe(true);
+
+    expect(billOf(starting).querySelector('.sandbox-meters')).toBeNull();
+    expect(text(billOf(starting).querySelector('.sandbox-account-facts'))).toContain('Starting · 2 cores · 8 GB · 20 GB disk');
+  });
+});
