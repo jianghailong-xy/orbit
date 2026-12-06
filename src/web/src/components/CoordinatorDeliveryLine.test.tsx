@@ -187,6 +187,8 @@ describe('a fact told to this session', () => {
       expect(container.querySelector('[data-orbit-round]'), card.kind).not.toBeNull();
       expect(container.querySelector('.chat-user'), card.kind).toBeNull();
       expect(container.querySelector('a.coordinator-delivery-task') !== null, `${card.kind}: Its task`).toBe(card.task !== null);
+      const isAttention = card.kind === 'NOBODY_HAS_THIS' || card.kind === 'EVIDENCE_UNDECIDED';
+      expect(container.querySelector('.coordinator-delivery')?.classList.contains('is-attention'), card.kind).toBe(isAttention);
     }
   });
 

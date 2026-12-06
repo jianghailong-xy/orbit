@@ -127,6 +127,8 @@ import {
   SubagentWakesCtx,
 } from './SubagentCardEnd';
 import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
+import { orbitWrittenTone, parseOrbitWrittenNotice } from '../lib/orbitWrittenNotice';
+import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
 import { parseLandingFixTurn } from '../lib/landingFix';
 import { OrbitExchangeGroup, OrbitExchangeSolo } from './OrbitExchangeFold';
@@ -3059,10 +3061,19 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       }
       if (orbitWrittenTurn(node)) {
         const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';
+        const parsed = parseOrbitWrittenNotice(node.text, (iso) => {
+          const at = new Date(iso);
+          return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso);
+        });
+        const fallbackName = parsed ? undefined : orbitWrittenName(node.text);
         return (
           <OrbitEventLine
             note={node.note ? `${node.text}${node.note}` : node.text}
-            name={orbitWrittenName(node.text)}
+            title={parsed?.title}
+            name={parsed ? parsed.summary : fallbackName}
+            tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
+            kind={parsed ? parsed.kind : 'orbit'}
+            facts={parsed?.facts}
             seq={seq}
             ts={node.ts}
             undelivered={undelivered}

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { RightOutlined } from '@ant-design/icons';
+import { CloudServerOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
 import { describeNote } from '../lib/deliveredMessage';
+import type { OrbitEventFact, OrbitEventKind, OrbitEventTone } from '../lib/orbitWrittenNotice';
 import { relTime } from './Transcript';
 
 /** The title of the line a turn carrying only Orbit's blocks draws (OrbitEventLine). */
@@ -30,29 +31,47 @@ export function orbitWrittenName(text: string): string {
   return name || 'context';
 }
 
+function eventMark(kind: OrbitEventKind): ReactNode {
+  if (kind === 'sandbox') return <CloudServerOutlined aria-hidden="true" />;
+  if (kind === 'reply-file') return <WarningOutlined aria-hidden="true" />;
+  return ORBIT_EVENT_MARK;
+}
+
 /**
  * A turn Orbit opened whose note is a block no dedicated line knows (owner rule 2026-11-16: the
- * right side of a conversation is only for words the person typed). Before this, such a turn fell
- * through to the reader's own bubble: an empty bubble on their side with only `⊕ Orbit attached:
- * context` and the raw block — which is how a SubAgent's end first reached the owner.
+ * right side of a conversation is only for words the person typed), or a turn Orbit wrote in prose
+ * (`authoredByOrbit`) such as a sandbox lifecycle notice or an unreachable reply-file wake.
  *
- * It is one event line in the agent's stream, in BackgroundWakeCard's grammar: a neutral mark,
- * `From Orbit`, the block's name, when, and `Details ›` opening the raw blocks the agent read. It is
- * no anchor for the sticky bar (no `data-orbit-round`), and it never returns to the composer.
+ * Rendered as a compact left-aligned system strip/card in the agent's stream: semantic icon, clear
+ * title, concise human summary, relative timestamp, and `Details ›` opening structured facts (when
+ * recognised) and the folded raw text the agent read. No anchor for the sticky bar (no
+ * `data-orbit-round`), and never returned to the composer.
  */
 export function OrbitEventLine({
   note,
+  title,
   name,
+  tone = 'neutral',
+  kind = 'orbit',
+  facts,
   seq,
   ts,
   undelivered,
   queued,
   steer,
 }: {
-  /** The recorded note: the blocks the agent read. */
+  /** The recorded note: the blocks or raw text the agent read. */
   note: string;
-  /** What the line names, when it is not the note's blocks (`orbitWrittenName`). */
+  /** Semantic title when parsed (e.g. `Sandbox running`); defaults to `From Orbit`. */
+  title?: string;
+  /** What the line names, when it is not the note's blocks (`orbitWrittenName` / parsed summary). */
   name?: string;
+  /** Visual tone for the card's border, surface and mark. */
+  tone?: OrbitEventTone;
+  /** Semantic kind for the leading icon. */
+  kind?: OrbitEventKind;
+  /** Optional structured details shown cleanly above the folded raw text. */
+  facts?: OrbitEventFact[];
   /** Unset while the turn is still queued: it is no event yet. */
   seq?: number;
   ts?: string;
@@ -62,21 +81,44 @@ export function OrbitEventLine({
   /** How far a turn written into the running turn has got (`steerDeliveryState(...).label`). */
   steer?: string;
 }) {
+  const displayTitle = title ?? ORBIT_EVENT_TITLE;
+  const displayName = name ?? orbitEventName(note);
+  const hasFacts = Boolean(facts && facts.length > 0);
+  const toneClass = tone === 'error' ? 'is-failed is-tone-error' : `is-ok is-tone-${tone}`;
+
   return (
-    <div className={`bgwake orbitwake is-ok${queued ? ' is-queued' : ''}`} data-seq={seq}>
+    <div
+      className={`bgwake orbitwake ${toneClass} is-kind-${kind}${queued ? ' is-queued' : ''}`}
+      data-seq={seq}
+      data-orbit-event-kind={kind}
+      data-orbit-event-tone={tone}
+    >
       <details className="bgwake-fold">
         <summary className="bgwake-row">
-          <span className="bgwake-mark orbitwake-mark">{ORBIT_EVENT_MARK}</span>
-          <span className="bgwake-title">{ORBIT_EVENT_TITLE}</span>
-          <span className="bgwake-name">{name ?? orbitEventName(note)}</span>
-          {ts && <span className="bgwake-time">{relTime(ts)}</span>}
-          <span className="bgwake-details-label">
-            Details
-            <RightOutlined className="bgwake-caret" />
+          <span className="bgwake-mark orbitwake-mark">{eventMark(kind)}</span>
+          <span className="bgwake-title">{displayTitle}</span>
+          {displayName && <span className="orbitwake-sep" aria-hidden="true">·</span>}
+          {displayName && <span className="bgwake-name">{displayName}</span>}
+          <span className="orbitwake-trail">
+            {ts && <span className="bgwake-time">{relTime(ts)}</span>}
+            <span className="bgwake-details-label">
+              Details
+              <RightOutlined className="bgwake-caret" />
+            </span>
           </span>
         </summary>
         <div className="bgwake-body">
-          <details className="bgwake-raw" open>
+          {hasFacts && (
+            <dl className="orbitwake-facts">
+              {facts!.map((fact, idx) => (
+                <div className="orbitwake-fact" key={`${fact.label}:${idx}`}>
+                  <dt>{fact.label}</dt>
+                  <dd className={fact.mono ? 'is-mono' : undefined}>{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <details className="bgwake-raw" open={hasFacts ? undefined : true}>
             <summary>What the agent read</summary>
             <pre>{note}</pre>
           </details>

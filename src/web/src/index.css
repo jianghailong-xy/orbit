@@ -14113,6 +14113,42 @@ button.chat-jump-start:hover {
 /* A fact told to this session (components/CoordinatorDeliveryLine.tsx): the owner's answer's pill,
    saying what happened, then when it was sent. The sentence gives way with an ellipsis and the time
    does not; at phone width the two take a row each, the sentence first, and the dot between them goes. */
+.coordinator-delivery .owner-answer-line {
+  border-color: var(--border-subtle);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.coordinator-delivery .owner-answer-line:hover {
+  border-color: var(--border);
+  background: var(--bg-hover-strong);
+}
+.coordinator-delivery-icon {
+  flex: none;
+}
+.coordinator-delivery.is-attention .owner-answer-line {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--text-1);
+}
+.coordinator-delivery.is-attention .owner-answer-line:hover {
+  border-color: var(--warning);
+  background: var(--warning-bg);
+}
+.coordinator-delivery.is-attention .coordinator-delivery-icon {
+  color: var(--warning);
+}
+.coordinator-delivery.is-attention .coordinator-delivery-sentence {
+  font-weight: 500;
+}
+.coordinator-delivery.is-queued .owner-answer-line {
+  border-style: dashed;
+}
+.coordinator-delivery .owner-answer-told {
+  max-width: var(--chat-card-max, 720px);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+}
 .coordinator-delivery-words {
   display: flex;
   align-items: baseline;
@@ -27173,10 +27209,155 @@ div.landing-jobs-open {
   justify-content: flex-start;
   row-gap: 2px;
 }
-/* A turn carrying only Orbit's blocks no other line knows (OrbitEventLine): the same line, its mark
-   neutral — it is neither a success nor a failure, only Orbit's. */
+/* A turn Orbit opened whose note is an unrecognised block, or prose Orbit wrote (`authoredByOrbit`)
+   such as a sandbox lifecycle notice or unreachable reply-file wake (OrbitEventLine): a compact
+   left-aligned bordered strip matching `.session-opening` and `.crc`, with semantic tone variants
+   and clean structured details inside the fold. */
+.orbitwake {
+  margin: 8px 0;
+  max-width: var(--chat-card-max, 720px);
+}
+.orbitwake .bgwake-fold {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-hover);
+  overflow: hidden;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.orbitwake .bgwake-fold:hover {
+  border-color: var(--border);
+}
+.orbitwake.is-queued .bgwake-fold {
+  border-style: dashed;
+}
+.orbitwake.is-queued .bgwake-row {
+  border: 0;
+}
+.orbitwake .bgwake-row {
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 0;
+}
+.orbitwake .bgwake-row:hover {
+  background: rgba(127, 127, 127, 0.06);
+}
 .orbitwake .bgwake-mark {
   color: var(--text-3);
+  font-size: 13px;
+  line-height: 1;
+}
+.orbitwake .bgwake-title {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.orbitwake-sep {
+  flex: none;
+  color: var(--text-4);
+}
+.orbitwake .bgwake-name {
+  flex: 1 1 auto;
+  color: var(--text-2);
+}
+.orbitwake-trail {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+.orbitwake.is-tone-ok .bgwake-mark {
+  color: var(--success-solid);
+}
+.orbitwake.is-tone-warn .bgwake-fold {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+.orbitwake.is-tone-warn .bgwake-mark,
+.orbitwake.is-tone-warn .bgwake-title {
+  color: var(--warning);
+}
+.orbitwake.is-tone-error .bgwake-fold {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+.orbitwake.is-tone-error .bgwake-mark,
+.orbitwake.is-tone-error .bgwake-title {
+  color: var(--error);
+}
+.orbitwake .bgwake-body {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-raised);
+}
+.orbitwake.is-tone-warn .bgwake-body {
+  border-top-color: var(--warning-border);
+}
+.orbitwake.is-tone-error .bgwake-body {
+  border-top-color: var(--error-border);
+}
+.orbitwake-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0 0 8px;
+}
+.orbitwake-fact {
+  display: grid;
+  grid-template-columns: minmax(100px, auto) 1fr;
+  column-gap: 12px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.orbitwake-fact dt {
+  color: var(--text-3);
+  font-weight: 500;
+}
+.orbitwake-fact dd {
+  margin: 0;
+  color: var(--text-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orbitwake-fact dd.is-mono {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+}
+.orbitwake .bgwake-raw {
+  margin-top: 0;
+}
+.orbitwake .bgwake-undelivered,
+.orbitwake .bgwake-steer,
+.orbitwake .bgwake-queued {
+  margin-left: 12px;
+}
+@media (max-width: 600px) {
+  .orbitwake .bgwake-row {
+    flex-wrap: wrap;
+    row-gap: 3px;
+  }
+  .orbitwake-sep {
+    display: none;
+  }
+  .orbitwake .bgwake-name {
+    order: 2;
+    flex-basis: 100%;
+    padding-left: 20px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .orbitwake-trail {
+    order: 1;
+  }
+  .orbitwake-fact {
+    grid-template-columns: 1fr;
+    row-gap: 1px;
+  }
 }
 /* A background SubAgent's end, on its own card (SubagentCardEnd, docs/mocks/subagent-card-and-end-line):
    the row's word chip for every end but DONE, the folded ending where the live line was, and the
