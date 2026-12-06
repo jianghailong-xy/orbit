@@ -62,8 +62,15 @@ class ComposerStopTest {
         val askers = listOf("src/android/app/src/main", "src/android/core/src/main").flatMap { File(root, it).walk().filter { file ->
             file.extension == "kt" && file.readText().contains("stopBackgroundWork") }.map { file -> file.name } }
         assertEquals(listOf("ComposerModel.kt"), askers)
-        val model = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/composer/ComposerModel.kt").readLines()
-        assertEquals(listOf("    fun stop() = control(\"interrupt\", body = buildJsonObject { put(\"stopBackgroundWork\", true) })"),
-            model.filter { it.contains("stopBackgroundWork") })
+        // Read stop()'s body, as iOS's testTheStopButtonAsksForTheBackgroundWork reads ConsoleModel.interrupt's: the one line that asks
+        // is in it, and it posts that body to interrupt.
+        val model = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/composer/ComposerModel.kt").readText()
+        val start = model.indexOf("    fun stop()")
+        assertTrue("ComposerModel.stop was not found", start >= 0)
+        val end = model.indexOf("\n    fun ", start + 1).let { if (it < 0) model.length else it }
+        val stop = model.substring(start, end)
+        assertEquals(1, Regex("stopBackgroundWork").findAll(model).count())
+        assertTrue(stop.contains("buildJsonObject { put(\"stopBackgroundWork\", true) }"))
+        assertTrue(Regex("""mutation\("interrupt", body\b""").containsMatchIn(stop))
     }
 }
