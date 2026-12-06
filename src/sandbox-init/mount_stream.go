@@ -140,6 +140,7 @@ type mountDaemon struct {
 	pings                                  map[int64]time.Time
 	confirmed, lastHeard, lost, drainUntil time.Time
 	refused, ended, accessEnosys           bool
+	heardSincePing                         bool // a runner message arrived after the last PING went
 	ready, end                             chan struct{}
 	statfs                                 *statfsBody
 	statfsAt                               time.Time
@@ -316,9 +317,13 @@ func (d *mountDaemon) tick() {
 		d.endLocked(1, "The mount was unmounted.")
 	case d.expired(now):
 		d.endLocked(2, "The runner did not reattach within the mount's time limit.")
-	case d.stream != nil && len(d.pings) < 4:
+	// Four unanswered PINGs are enough for freshness. They are also the runner's only sign of
+	// life (10 s), so while the runner's messages keep arriving, its PONGs are queued behind them
+	// (a long TREE on a slow relay) and the daemon goes on pinging, up to what the runner accepts.
+	case d.stream != nil && (len(d.pings) < 4 || d.heardSincePing && len(d.pings) < maxWaitingPings):
 		p := now.UnixNano()
 		d.pings[p] = now
+		d.heardSincePing = false
 		d.send(mountMessage{Type: msgTypePing, Body: &pingBody{Clock: p}})
 	}
 }
@@ -462,6 +467,7 @@ func (d *mountDaemon) reader(st *mountStream) {
 			return
 		}
 		d.lastHeard = d.now()
+		d.heardSincePing = true
 		if err := d.receive(st, m); err != nil {
 			d.endLocked(3, err.Error())
 		}

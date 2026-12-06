@@ -160,6 +160,11 @@ interface FakePod {
   commands: Map<string, { attached: number }>;
   /** A base image from before mounts: its `ctl` does not know the subcommands. */
   olderImage: boolean;
+  /**
+   * How `ctl mount`'s setup goes, before `mounted`: done (null), refused with these words, or `hold`, waiting on its
+   * local binds, as behind a long tree on a slow relay. A held `ctl mount` whose stdin ends tears the mount down.
+   */
+  setup: null | 'hold' | string;
 }
 
 class FakeSupervisor {
@@ -169,7 +174,7 @@ class FakeSupervisor {
 
   pod(name: string): FakePod {
     let pod = this.pods.get(name);
-    if (!pod) this.pods.set(name, (pod = { mounts: new Map(), commands: new Map(), olderImage: false }));
+    if (!pod) this.pods.set(name, (pod = { mounts: new Map(), commands: new Map(), olderImage: false, setup: null }));
     return pod;
   }
 
@@ -264,14 +269,34 @@ class FakeSupervisor {
         this.sendFrame(ws, control({ error: `this sandbox already has mount ${there.id}` }));
         return exit(125);
       }
+      if (pod.setup !== null && pod.setup !== 'hold') {
+        this.sendFrame(ws, control({ error: pod.setup }));
+        return exit(125);
+      }
       m = { id, readOnly: command.includes('--read-only'), state: 'live', stream: null, got: [] };
       pod.mounts.set(id, m);
+      if (pod.setup === 'hold') {
+        // The end of its stdin, with the binds unfinished: the daemon killed, the mount detached, its record gone.
+        m.stream = ws;
+        const held = m;
+        const teardown = () => {
+          if (pod.mounts.get(id) === held) pod.mounts.delete(id);
+        };
+        ws.on('message', (d) => {
+          if (d[0] !== 255) return;
+          teardown();
+          exit(255);
+        });
+        ws.on('close', teardown);
+        return;
+      }
     } else {
       assert.equal(command.length, 4, 'ctl mount-attach <id>');
       m = pod.mounts.get(id);
       if (!m || m.state === 'dead') {
-        this.sendFrame(ws, control({ error: m ? `mount ${id} has no daemon` : `no mount "${id}" in this sandbox` }));
-        return exit(125);
+        // As `ctl mount-attach` answers when no daemon listens for the id, or no record names it.
+        this.sendFrame(ws, control({ end: { reason: 'lost', message: 'the mount is gone' } }));
+        return exit(0);
       }
     }
     const mount = m;
@@ -855,5 +880,42 @@ test('the worktree mount on the exec relay: who, one per sandbox, takeover, the 
     assert.equal(await c.closed, 1000);
     assert.deepEqual(last(c), { type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', stopReason: 'IDLE' });
     refusal(await openExec(B, gone.spelled, attachQ(m), as(s1)), 409, 'SANDBOX_NOT_RUNNING');
+  });
+
+  await t.test('11. a refused mount leaves no RUNNING row: a setup error leaves none, a setup lost under the runner ends LOST with why', async () => {
+    const box = await runningSandbox();
+    const pod = supervisor.pod(box.pod);
+
+    // `ctl mount` refuses before `mounted`: the runner gets its words, and the row goes.
+    pod.setup = 'The worktree daemon stopped during mount setup.';
+    const refused = mountId();
+    const c = opened(await openExec(B, box.spelled, mountQ(refused), as(s1)));
+    assert.equal(await c.closed, 1000, 'a refusal, not a reattach');
+    assert.deepEqual(c.controls, [{ type: 'error', message: 'The worktree daemon stopped during mount setup.' }]);
+    for (let i = 0; (await mountRow(refused)) !== undefined; i++) {
+      if (i > 100) assert.fail('the refused mount left a row');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    // What .3 showed after an unmount: the setup waits, the runner hears nothing for 10 s and drops the relay, and
+    // `ctl mount` tears the mount down. The runner's reattach is told the mount is gone, and so is the row.
+    pod.setup = 'hold';
+    const lost = mountId();
+    const first = opened(await openExec(B, box.spelled, mountQ(lost), as(s1)));
+    assert.equal((await rowOf(lost, (r) => r.attached_count === 1, 'the mount under setup')).state, 'RUNNING');
+    first.ws.close(1000);
+    await first.closed;
+    await first.waitFor(() => !pod.mounts.has(lost), 'ctl mount tore the mount down');
+    const again = opened(await openExec(B, box.spelled, attachQ(lost), as(s1)));
+    assert.equal(await again.closed, 1000, 'no further reattach');
+    assert.deepEqual(again.controls, [{ type: 'end', reason: 'lost', message: 'the mount is gone' }]);
+    const row = await rowOf(lost, (r) => r.state !== 'RUNNING', 'its end');
+    assert.deepEqual([row.state, row.mount_end_reason], ['LOST', 'the mount is gone'], 'the row ends with the refusal');
+    assert.equal((await listed(box)).agent.mount.state, 'LOST');
+
+    // Neither is in the way of the next mount.
+    pod.setup = null;
+    const next = await mounted(B, box, mountQ(mountId()), s1);
+    next.ws.close(1000);
   });
 });
