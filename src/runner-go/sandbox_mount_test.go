@@ -356,7 +356,13 @@ func TestMountRelayReattach(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := f.next(t)
-	if len(r.Notes) == 0 || p.open.LocalKey != mountfs.LocalKey("runner-1", wt.Path) {
+	// The server keys by the root's final path: resolved, and on Windows in long names, where a
+	// hosted runner's temp directory is under an 8.3 alias (C:\Users\RUNNER~1).
+	root, err := filepath.EvalSymlinks(wt.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Notes) == 0 || p.open.LocalKey != mountfs.LocalKey("runner-1", root) {
 		t.Fatal("missing clock note or wrong worktree key", r)
 	}
 	req := &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpWrite, ID: 2, Floor: 2, Body: &mountfs.RequestBody{Path: mountfs.Path{"work.txt"}, Append: true, Data: []byte("one\n")}}
