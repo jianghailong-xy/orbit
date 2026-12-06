@@ -149,8 +149,10 @@ final class WikiChatModel {
     private(set) var driveUpdated = false
     /// The signed-in account: ✕ and the seen marks are kept per account on this device.
     var account: String?
-    /// The mark keys the owner opened (`DriveChatLogic.remember`), read from this device.
+    /// The mark keys the owner has seen (`DriveChatLogic.remember`), read from this device.
     private(set) var seenMarks: [String] = []
+    /// Mark keys shown in each open folder during the current visit, persisted to storage without hiding them until left.
+    @ObservationIgnored private var shownMarks: [String: [String]] = [:]
     /// The window's width where the panel is a Mac's column: at 1760 or wider a file's details stand beside the chat,
     /// narrower they overlay the list (board drive-chat 02 ③).
     var windowWidth: CGFloat = 0
@@ -784,27 +786,60 @@ extension WikiChatModel {
 
     // MARK: the marks (board ② ⑤)
 
-    /// The mark a row carries until it is opened: what the open chats' made groups did to it.
+    /// The mark a row carries, shown once (and cleared right away if opened): what the open chats' made groups did to it.
     func mark(_ entryID: String) -> DriveChatLogic.Mark? {
-        guard let found = marks[PublicID.storageKey(entryID)], !seenMarks.contains(found.key) else { return nil }
+        guard account != nil, let found = marks[PublicID.storageKey(entryID)], !seenMarks.contains(found.key) else { return nil }
         return found.mark
+    }
+
+    /// Unseen mark keys among `entryIDs`, in order: changes whenever a new or updated mark appears in the folder.
+    func markedKeys(for entryIDs: [String]) -> [String] {
+        guard account != nil else { return [] }
+        let current = marks
+        return entryIDs.compactMap { id in
+            guard let found = current[PublicID.storageKey(id)], !seenMarks.contains(found.key) else { return nil }
+            return found.key
+        }
     }
 
     private var marks: [String: (mark: DriveChatLogic.Mark, key: String)] {
         DriveChatLogic.marks(driveGroups.values.flatMap { $0 })
     }
 
-    /// A marked row was opened: its mark is seen, on this device, for this account.
+    /// Rows a folder showed: persist their marks once so a return or relaunch does not show them again, while leaving
+    /// them visible for this visit.
+    func shown(in scope: String, keys: [String]) {
+        guard let account else { return }
+        let existing = shownMarks[scope] ?? []
+        let added = keys.filter { !seenMarks.contains($0) && !existing.contains($0) }
+        guard !added.isEmpty else { return }
+        shownMarks[scope] = DriveChatLogic.remember(added, in: existing)
+        let stored = UserDefaults.standard.stringArray(forKey: DriveChatLogic.seenKey(account: account)) ?? seenMarks
+        UserDefaults.standard.set(DriveChatLogic.remember(added, in: stored), forKey: DriveChatLogic.seenKey(account: account))
+    }
+
+    /// The owner left `scope`: the marks shown there are now seen in memory too.
+    func commitShown(in scope: String) {
+        guard let keys = shownMarks.removeValue(forKey: scope), !keys.isEmpty else { return }
+        seenMarks = DriveChatLogic.remember(keys, in: seenMarks)
+    }
+
+    /// A marked row was opened: its mark clears right away, on this device, for this account.
     func opened(_ entryID: String) {
         guard let found = marks[PublicID.storageKey(entryID)], !seenMarks.contains(found.key) else { return }
+        for scope in shownMarks.keys { shownMarks[scope]?.removeAll { $0 == found.key } }
         seenMarks = DriveChatLogic.remember(found.key, in: seenMarks)
-        if let account { UserDefaults.standard.set(seenMarks, forKey: DriveChatLogic.seenKey(account: account)) }
+        if let account {
+            let stored = UserDefaults.standard.stringArray(forKey: DriveChatLogic.seenKey(account: account)) ?? seenMarks
+            UserDefaults.standard.set(DriveChatLogic.remember(found.key, in: stored), forKey: DriveChatLogic.seenKey(account: account))
+        }
     }
 
     /// The account signed in: its ✕ and its seen marks.
     func signedIn(_ account: String?) {
         guard origin == .drive, account != self.account else { return }
         self.account = account
+        shownMarks = [:]
         seenMarks = account.flatMap { UserDefaults.standard.stringArray(forKey: DriveChatLogic.seenKey(account: $0)) } ?? []
     }
 }

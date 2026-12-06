@@ -155,6 +155,7 @@ function TreeFolder({
   onDropFiles,
   onDropRows,
   markOf,
+  onShown,
 }: {
   folder: { id: string; name: string; root?: boolean };
   depth: number;
@@ -165,10 +166,14 @@ function TreeFolder({
   onDropFiles: (event: DragEvent, folder: { id: string; name: string }) => void;
   /** A row dragged onto this folder: put it here. */
   onDropRows: (event: DragEvent, folder: { id: string; name: string }) => void;
-  /** The mark a Drive chat left on a folder, until it is opened. */
+  /** The mark a Drive chat left on a folder, shown once. */
   markOf: (entryId: string) => DriveMark | null;
+  onShown: (entryIds: readonly string[]) => void;
 }) {
   const mark = folder.root ? null : markOf(folder.id);
+  useEffect(() => {
+    if (mark) onShown([folder.id]);
+  }, [mark, folder.id, onShown]);
   const isOpen = open.has(folder.id);
   const listing = useQuery({ ...driveFolderQuery(folder.root ? null : folder.id), enabled: isOpen });
   const [over, setOver] = useState(false);
@@ -241,6 +246,7 @@ function TreeFolder({
               onDropFiles={onDropFiles}
               onDropRows={onDropRows}
               markOf={markOf}
+              onShown={onShown}
             />
           ))}
     </>
@@ -974,6 +980,21 @@ function DriveBrowser() {
   const searching = search.trim() !== '';
   const settled = useSettled(search.trim());
   const found = useQuery({ ...driveSearchQuery(settled), enabled: settled !== '' });
+  // Marks are shown once: leaving a folder clears what was shown there, and showing a folder persists its marks for
+  // later visits without hiding them during this one.
+  const prevFolderIdRef = useRef(folderId);
+  useEffect(() => {
+    if (prevFolderIdRef.current !== folderId) {
+      prevFolderIdRef.current = folderId;
+      changes.commitShown();
+    }
+  }, [folderId, changes.commitShown]);
+  useEffect(() => {
+    if (searching || !listing.data) return;
+    const matchesFolder = folderId ? listing.data.folder.id === folderId : listing.data.folder.parentId === null;
+    if (!matchesFolder) return;
+    changes.shown(listing.data.entries.map((entry) => entry.id));
+  }, [searching, folderId, listing.data, changes.shown]);
   const selected = entries.find((entry) => entry.id === selectedId) ?? null;
   // The files the viewer pages through: this folder's with a preview, in the list's order.
   const viewables = useMemo(() => (listing.data?.entries ?? []).filter(isViewable), [listing.data]);
@@ -1273,6 +1294,7 @@ function DriveBrowser() {
                   onDropFiles={(event, target) => dropInto(event, target)}
                   onDropRows={(event, target) => dropRows(event, target)}
                   markOf={changes.markOf}
+                  onShown={changes.shown}
                 />
               )}
             </nav>

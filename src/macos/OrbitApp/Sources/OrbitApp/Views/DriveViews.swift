@@ -101,6 +101,13 @@ private struct DriveListColumn: View {
             // A row's details open: its mark is seen.
             if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }
         }
+        .onChange(of: visibleMarkKeys, initial: true) { _, keys in
+            app.driveChat?.shown(in: markScope, keys: keys)
+        }
+        .onChange(of: model.folderID) { old, _ in
+            app.driveChat?.commitShown(in: old ?? "root")
+        }
+        .onDisappear { app.driveChat?.commitShown(in: markScope) }
         .overlay {
             if let error = model.loadError, model.listing == nil {
                 ContentUnavailableView("Couldn't read this folder", systemImage: "exclamationmark.triangle",
@@ -138,7 +145,13 @@ private struct DriveListColumn: View {
 
     private var selectedEntries: [DriveEntry] { model.rows.filter { model.selection.contains($0.id) } }
 
-    /// A row a Drive chat left a mark on: light green across the row, until it is opened (board drive-chat 02 ②).
+    private var markScope: String { model.folderID ?? "root" }
+
+    private var visibleMarkKeys: [String] {
+        model.searching ? [] : (app.driveChat?.markedKeys(for: model.rows.map(\.id)) ?? [])
+    }
+
+    /// A row a Drive chat left a mark on: light green across the row, shown once (board drive-chat 02 ②).
     private func marked(_ entry: DriveEntry) -> Bool {
         app.driveChat?.mark(entry.id) != nil && !model.selection.contains(entry.id)
     }

@@ -77,6 +77,8 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
     private var seenRevision by mutableIntStateOf(0)
     private val preferences = app.getSharedPreferences("orbit.driveChat", Context.MODE_PRIVATE)
     private val seenKey = "seen.${handle.account.server}.${handle.account.userId}"
+    private val seenInMemory = preferences.getStringSet(seenKey, emptySet()).orEmpty().toMutableSet()
+    private val shownByScope = mutableMapOf<String, MutableSet<String>>()
 
     val working get() = list?.fab?.working == true
     val needsYou get() = (list?.fab?.needsYou ?: 0) + DriveChatLogic.needYou(groups.values.flatten(), questions.values.flatten())
@@ -112,23 +114,53 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
     /** The line under the composer: `In all of Drive`, `In Scans · 1 file selected`; null before Drive has said where the owner is. */
     fun scope(): String? = here?.let { DriveChatCopy.scope(it.folderName, topLevel = it.folderId == null, selected = listOfNotNull(it.fileId).size) }
 
-    /** The mark a row carries, until it is opened. */
+    /** The mark a row carries, shown once (and cleared right away if opened). */
     fun markOf(entryId: String): DriveMark? {
         seenRevision
         val marks = DriveChatLogic.marks(groups.values.flatten())
         val (mark, key) = marks[entryId] ?: marks.entries.firstOrNull { ObjectId.same(it.key, entryId) }?.value ?: return null
-        return mark.takeUnless { key in seen() }
+        return mark.takeUnless { key in seenInMemory }
+    }
+
+    /** Unseen mark keys among [entryIds], in order. */
+    fun markedKeys(entryIds: List<String>): List<String> {
+        seenRevision
+        val marks = DriveChatLogic.marks(groups.values.flatten())
+        return entryIds.mapNotNull { entryId ->
+            val key = (marks[entryId] ?: marks.entries.firstOrNull { ObjectId.same(it.key, entryId) }?.value)?.second
+            key?.takeUnless { it in seenInMemory }
+        }
+    }
+
+    /** Rows a folder showed: persist their marks once so a return or relaunch does not show them again, while leaving them visible for this visit. */
+    fun shown(scopeKey: String, keys: List<String>) {
+        val bucket = shownByScope.getOrPut(scopeKey) { mutableSetOf() }
+        val added = keys.filter { it !in seenInMemory && it !in bucket }
+        if (added.isEmpty()) return
+        bucket.addAll(added)
+        persistSeen(added)
+    }
+
+    /** The owner left [scopeKey]: the marks shown there are now seen in memory too. */
+    fun commitShown(scopeKey: String) {
+        val keys = shownByScope.remove(scopeKey) ?: return
+        if (seenInMemory.addAll(keys)) seenRevision++
     }
 
     fun opened(entryId: String) {
         val marks = DriveChatLogic.marks(groups.values.flatten())
         val key = (marks[entryId] ?: marks.entries.firstOrNull { ObjectId.same(it.key, entryId) }?.value)?.second ?: return
-        if (key in seen()) return
-        preferences.edit { putStringSet(seenKey, (seen() + key).toList().takeLast(500).toSet()) }
+        if (key in seenInMemory) return
+        shownByScope.values.forEach { it.remove(key) }
+        seenInMemory.add(key)
+        persistSeen(listOf(key))
         seenRevision++
     }
 
-    private fun seen(): Set<String> = preferences.getStringSet(seenKey, emptySet()).orEmpty()
+    private fun persistSeen(keys: List<String>) {
+        val stored = preferences.getStringSet(seenKey, emptySet()).orEmpty()
+        preferences.edit { putStringSet(seenKey, (stored + keys).toList().takeLast(500).toSet()) }
+    }
 
     /** Undo, Apply, Keep both and Replace: pressed once while out; the chat's changes and the folder read again after. */
     fun press(id: String, act: suspend () -> Unit) {
