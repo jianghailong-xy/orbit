@@ -627,7 +627,8 @@ daemon keeps a cache that a change stream from the runner keeps fresh (§6.3.7, 
      NULL)`; check `/proc/self/mountinfo` as in step 7. A failure detaches what this call mounted, ends the daemon and
      fails the call.
   10. Answer `{"mounted": …}` on the control kind when the daemon reports the tree loaded, or after 30 s, whichever
-      comes first (§6.3.7).
+      comes first (§6.3.7). The answer can be lost with its relay; `ctl mount-attach` sends none, so the runner's
+      wait for it also ends when a reattach completes its handshake (§6.5).
 - **The daemon outlives `ctl`** (B1b.8: yes). When the exec stream ends (an apiserver deploy ends every `pods/exec`
   stream it holds), `ctl` exits and the daemon, in a session of its own, becomes an orphan, which PID 1 reaps
   (`serve.go:216-233`) and never counts (§6.6.1). B1b's daemon survived its `kubectl exec`, was adopted by PID 1 and

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -431,4 +432,41 @@ func TestMountDaemonProcessAndStatus(t *testing.T) {
 	if _, err = os.Stat(filepath.Join(dir.Name(), testMountID+".json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("stale mount record remained", err)
 	}
+}
+
+func TestMountDaemonExitBeforeReady(t *testing.T) {
+	// The launcher refuses an invalid id and exits before the daemon's first byte, as a
+	// daemon that fails at start does. ctl must see that at once, not at its 30 s deadline.
+	exe, _ := os.Executable()
+	start := func(name string, args ...string) (func(), error) {
+		ready, notify, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ready.Close(); notify.Close() })
+		cmd := exec.Command(name, args...)
+		cmd.ExtraFiles = []*os.File{notify}
+		type result struct {
+			kill func()
+			err  error
+		}
+		done := make(chan result, 1)
+		go func() { kill, err := startMountDaemon(cmd, ready, notify, 30*time.Second); done <- result{kill, err} }()
+		select {
+		case r := <-done:
+			return r.kill, r.err
+		case <-time.After(5 * time.Second):
+			t.Fatal("ctl still waits on a daemon that exited before it was ready")
+		}
+		return nil, nil
+	}
+	if _, err := start(exe, "__mount-launch", "bad"); err == nil || !strings.Contains(err.Error(), "did not start") {
+		t.Fatal("a daemon that exited counted as started:", err)
+	}
+	// A process that writes its byte, as the daemon does, has started; kill ends it.
+	kill, err := start("/bin/sh", "-c", `printf '\000' >&3; exec sleep 60`)
+	if err != nil {
+		t.Fatal("a daemon that wrote its byte did not start:", err)
+	}
+	kill()
 }
