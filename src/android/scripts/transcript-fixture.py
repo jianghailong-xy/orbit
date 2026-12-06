@@ -70,28 +70,25 @@ A06C = a06c_events()
 def scheduled_run_events():
     rows = []
     def add(kind, payload): rows.append({'seq': len(rows) + 1, 'type': kind, 'payload': payload, 'ts': '2026-12-05T10:00:00.000Z'})
-    card = {'scheduleId': 'sch-euttp', 'runNumber': 17, 'title': 'EU-TTP readiness check, 18:00 daily', 'trigger': 'SCHEDULED',
+    card = {'scheduleId': '019a0000-0000-7000-8000-000000000010', 'runNumber': 17, 'title': 'EU-TTP readiness check, 18:00 daily', 'trigger': 'SCHEDULED',
             'plannedLocal': '18:00 Asia/Singapore', 'intent': 'Create scheduled tasks separately for US_TTP, EU_TTP, and SG with app_id = 55',
             'lastRun': {'state': 'NO_CHANGE', 'date': '2026-09-27'},
-            'reported': [{'key': 'olap-ready:euttp:app55:20260918', 'firstReported': '2026-09-18'},
+            'reported': [{'key': 'olap-ready:euttp:app55:20260910', 'firstReported': None},
+                         {'key': 'olap-ready:euttp:app55:20260913', 'firstReported': '2026-09-13'},
                          {'key': 'olap-ready:euttp:app55:20260914', 'firstReported': '2026-09-14'},
-                         {'key': 'olap-ready:euttp:app55:20260913', 'firstReported': None},
-                         {'key': 'olap-ready:euttp:app55:20260910', 'firstReported': '2026-09-10'}],
+                         {'key': 'olap-ready:euttp:app55:20260918', 'firstReported': '2026-09-18'}],
             'reportedMore': 1,
-            'note': 'Readings taken at 18:01-18:03 SGT from the source, date -u cross-checked.',
+            'note': 'Readings taken at 18:01–18:03 SGT from the source.\nThe target day was unchanged.\nAll four keys were checked.\nThe baseline still applies.',
             'accessLevel': 'OPEN_PR', 'firing': None,
-            'prompt': 'Check EU-TTP (euttp) app_id=55 rows and confirm the readiness day advanced to D; if not, find the cause.'}
+            'prompt': 'Check EU-TTP (euttp) app_id=55 rows.\nConfirm the readiness day advanced to D.\nIf it did not, find the cause.\nReport only new findings.'}
+    keys = ''.join(f"    {row['key']}  " +
+                   (f"first reported {row['firstReported']}" if row['firstReported'] else 'baseline') + '\n'
+                   for row in card['reported'])
     text = ('<scheduled-run>\n  Run 17 of "EU-TTP readiness check, 18:00 daily", planned 18:00 (Asia/Singapore), started 18:00.\n'
             '  The person asked: "Create scheduled tasks separately for US_TTP, EU_TTP, and SG with app_id = 55"\n'
             '  Last run: NO_CHANGE on 2026-09-27.\n  Already reported (do not report again; link these instead of opening new ones):\n'
-            '    olap-ready:euttp:app55:20260918  first reported 2026-09-18\n'
-            '    olap-ready:euttp:app55:20260914  first reported 2026-09-14\n'
-            '    olap-ready:euttp:app55:20260913  baseline\n'
-            '    olap-ready:euttp:app55:20260910  first reported 2026-09-10\n'
-            '    \u2026and 1 more (schedule_get lists them all).\n'
-            '  Note from the last run: Readings taken at 18:01-18:03 SGT from the source, date -u cross-checked.\n'
-            '  Access: OPEN_PR.\n</scheduled-run>\n'
-            'Check EU-TTP (euttp) app_id=55 rows and confirm the readiness day advanced to D; if not, find the cause.')
+            f"{keys}    …and 1 more (schedule_get lists them all).\n"
+            f"  Note from the last run: {card['note']}\n  Access: OPEN_PR.\n</scheduled-run>\n{card['prompt']}")
     add('user', {'text': text, 'scheduledRun': card})
     add('assistant', {'text': "I'll work out the target business day first, then read app 55's markers on EU-TTP."})
     return rows
