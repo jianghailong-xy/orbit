@@ -52,6 +52,7 @@ class SendingBubbleShellTest : ComposerShellTest() {
         // Taken (the fixture answers PENDING, and no queue listing yet): the ordinary bubble at full strength, nothing in its foot.
         await { has(sent and inList) }
         assertFalse(has(notSent))
+        assertFalse("no Message queued. line above the box", shows("Message queued.") || shows("Message accepted."))
         assertEquals(1, copies())
         // The echo lands: it replaces the local row, never stands beside it.
         ComposerShell.push("""{"type":"user","seq":3,"turnId":"turn-1","payload":{"text":"$words"}}""")

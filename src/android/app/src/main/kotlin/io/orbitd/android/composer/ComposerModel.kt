@@ -404,20 +404,18 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             }
             throw e
         }
-        val note = when {
-            accepted.text("routedToSessionId") != null -> "Sent to session ${accepted.text("routedToSessionId")}."
-            accepted.text("kind") == "steer" -> "Sent to the current turn."
-            accepted.text("status") == "PENDING" || accepted.text("placement") == "queued" -> "Message queued."
-            else -> "Message accepted."
-        }
+        // An accepted send never prints a "Message queued." / "Message accepted." line above the box (iOS `ConsoleModel` / `ConsoleView`):
+        // the bubble in the transcript, the pending tray, or the opened session already shows where it went. Only a turn routed to another
+        // session leaves a line here.
+        val note = accepted.text("routedToSessionId")?.let { "Sent to session $it." }
         // Persist acknowledgement before removing the retry. If disk fails, replay is still safe.
         val previous = state.value.draft
         val created = if (isCreate(pending.endpoint))
             accepted.text("id") ?: accepted.text("sessionId") ?: error("Creation response has no session id.") else null
-        // Taken: the bubble is the ordinary one until the queue or the echo draws the message — not a steer, which the tray draws on
-        // its way into the turn, nor a message routed to another session, nor a `!` command, which has no echo.
+        // Taken: the bubble is the ordinary one until the queue or the echo draws the message — not a steer or a queued follow-up,
+        // which the tray draws, nor a message routed to another session, nor a `!` command, which has no echo.
         val sent = accepted.text("turnId")?.takeIf { bubble && accepted.text("routedToSessionId") == null && accepted.text("kind") != "steer" &&
-            pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
+            accepted.text("placement") != "queued" && pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
         mutable.update { it.copy(draft = it.draft.copy(pending = null, resumeConfig = JsonObject(emptyMap()), createdSessionId = created),
             acknowledgementPending = created != null, sending = false, notSentReason = null, sent = sent ?: it.sent) }
         try { persist() } catch (e: Exception) {
@@ -680,7 +678,7 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         return EngineCopy.switchNote(catalog.providerName(engine, from), catalog.providerName(engine, to),
             liveRun = !terminal(detail) && !ClaudeRegion.held(detail))
     }
-    fun consumeCreated() { mutable.update { it.copy(draft = it.draft.copy(createdSessionId = null)) }; launch { persist() } }
+    fun consumeCreated() { mutable.update { it.copy(draft = it.draft.copy(createdSessionId = null), notice = null) }; launch { persist() } }
 
     /** A pick made for this draft from elsewhere — a Cursor CLI quota card's "start a new session on Team" (the board's iOS 5 ⑧) — held as
      * if picked here, once the draft's saved copy is read: its engine, provider and account, the model left to the draft's own seed. */

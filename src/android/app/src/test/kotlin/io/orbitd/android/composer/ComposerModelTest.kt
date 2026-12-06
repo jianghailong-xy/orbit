@@ -33,6 +33,9 @@ class ComposerModelTest {
         var rejectionStatus = 409
         /** Holds each POST of a turn, after the server took it, until completed: an answer on its way, or (never completed) none. */
         var turnHeld: CompletableDeferred<Unit>? = null
+        /** Optional custom JSON returned for a turn POST or session create POST. */
+        var turnAnswer: ((String) -> String)? = null
+        var createAnswer: String = """{"id":"created-session","status":"PENDING"}"""
         /** How many held POSTs were ended by the device before an answer came. */
         var turnsEnded = 0
         var failCreateAckSave = false
@@ -51,7 +54,7 @@ class ComposerModelTest {
                     if (createLost) throw NetworkException()
                     createHeld?.let { held -> try { held.await() } catch (ended: CancellationException) { createsEnded++; throw ended } }
                     if (failCreateAckSave) failSave = true
-                    """{"id":"created-session"}"""
+                    createAnswer
                 }
                 call.path.first() == "attachments" -> {
                     uploadStarts.send(Unit)
@@ -69,7 +72,7 @@ class ComposerModelTest {
                     if (prior != null) assertEquals(prior, raw)
                     if (failPosts-- > 0) throw NetworkException() // Accepted, then response lost.
                     turnHeld?.let { held -> try { held.await() } catch (ended: CancellationException) { turnsEnded++; throw ended } }
-                    """{"turnId":"turn-$id","kind":"message","status":"PENDING"}"""
+                    turnAnswer?.invoke(id) ?: """{"turnId":"turn-$id","kind":"message","status":"PENDING"}"""
                 }
                 call.path == listOf("runners") -> if (failRunners-- > 0) throw NetworkException() else runners
                 call.path == listOf("providers") -> providers
@@ -994,5 +997,44 @@ class ComposerModelTest {
         assertNull(model.state.value.draft.pending)
         assertTrue(turnPosts(rig).all { clientTurnId(it) == pending.clientTurnId })
         assertEquals(setOf(pending.clientTurnId), rig.sends.keys)
+    }
+
+    /** Accepted sends never leave a "Message queued." / "Message accepted." / "Sent to the current turn." line above the box
+     * (iOS `ConsoleModel` / `ConsoleView`): the transcript bubble, the pending tray, or the opened session says where it went. */
+    @Test fun acceptedSendsLeaveNoQueuedNoticeAboveTheComposer() = runTest {
+        val rig = Rig(this); val model = rig.start()
+        // Regular accepted turn (status PENDING): bubble in transcript, no notice.
+        model.edit("first", 0, 0); model.send(); runCurrent()
+        assertNull(model.state.value.notice)
+        assertNotNull(model.state.value.sent)
+        model.settle(emptyList(), listOf(buildJsonObject { put("turnId", model.state.value.sent!!.turnId) }))
+
+        // Queued for next turn (placement queued): drawn by the pending tray, no notice and no transcript bubble.
+        rig.turnAnswer = { id -> """{"turnId":"turn-$id","kind":"message","placement":"queued","status":"PENDING"}""" }
+        model.edit("queued follow-up", 0, 0); model.send(queueForNextTurn = true); runCurrent()
+        assertNull(model.state.value.notice)
+        assertNull("queued follow-up belongs in the tray, not as an accepted transcript bubble", model.state.value.sent)
+
+        // Steer into current turn: drawn by the pending tray, no notice.
+        rig.turnAnswer = { id -> """{"turnId":"turn-$id","kind":"steer","placement":"steer","status":"PENDING"}""" }
+        model.edit("steer", 0, 0); model.send(); runCurrent()
+        assertNull(model.state.value.notice)
+        assertNull(model.state.value.sent)
+
+        // Routed to another session: still says where it went.
+        rig.turnAnswer = { id -> """{"turnId":"turn-$id","kind":"message","routedToSessionId":"other-run"}""" }
+        model.edit("routed", 0, 0); model.send(); runCurrent()
+        assertEquals("Sent to session other-run.", model.state.value.notice)
+        assertNull(model.state.value.sent)
+
+        // New session create (server returns status PENDING): no "Message queued." left behind when returning to the draft.
+        val target = DraftTarget("w")
+        val draft = ComposerModel(rig.session, rig.handle, target.key, backgroundScope, target); runCurrent()
+        draft.edit("open a new session", 0, 0); draft.send(); runCurrent()
+        assertEquals("created-session", draft.state.value.draft.createdSessionId)
+        assertNull(draft.state.value.notice)
+        draft.consumeCreated(); runCurrent()
+        assertNull(draft.state.value.draft.createdSessionId)
+        assertNull(draft.state.value.notice)
     }
 }
