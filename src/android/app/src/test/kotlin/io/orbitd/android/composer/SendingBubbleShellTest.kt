@@ -101,5 +101,72 @@ class SendingBubbleShellTest : ComposerShellTest() {
         await { model.state.value.draft.pending == null }
     }
 
+    /** A newly created session opens with its opening message and model immediately, before its first snapshot read returns — never
+     * flashing "No messages yet", "Saved messages · Reconnecting…", "Reconnect to send. Your draft is saved." or "Model" — and
+     * settles seamlessly into a held translation opening turn (`placement: "queued", opening: true`) without duplicating or showing
+     * "No messages yet". */
+    @Test fun aNewSessionOpensWithItsFirstMessageAndNoReconnectOrEmptyFlash() {
+        val created = "34A07cCreatedSession01"
+        val openingId = "0195c0de-0000-7000-8000-0000000000b2"
+        val createdDetail = """{"id":"$created","title":"$words","status":"PENDING","runState":"PENDING","lifecycleState":"OPEN",
+            "provider":"claude","model":"claude-opus-5-5","assignedRunnerId":"${ComposerShell.RUNNER}",
+            "agent":{"id":"${ComposerShell.WORKSPACE}","name":"Alpha"},"agentId":"${ComposerShell.WORKSPACE}",
+            "capabilities":{"canSend":true,"canResume":false,"canComplete":true}}"""
+        val heldSnapshot = CompletableDeferred<Unit>()
+        ComposerShell.answers["POST sessions"] = { ApiResponse(200, createdDetail.encodeToByteArray()) }
+        ComposerShell.gates["GET sessions/$created"] = heldSnapshot
+        ComposerShell.answers["GET sessions/$created"] = { ApiResponse(200, createdDetail.encodeToByteArray()) }
+        ComposerShell.answers["GET sessions/$created/events/page"] = { ApiResponse(200, """{"events":[],"hasMore":false}""".encodeToByteArray()) }
+        ComposerShell.answers["GET sessions/$created/turns"] = {
+            ApiResponse(200, """[{"turnId":"$openingId","kind":"message","placement":"queued","opening":true,"content":"$words",
+                "attachments":[],"createdAt":"2026-12-06T04:40:00.000Z","translation":{"state":"TRANSLATING","from":"zh-Hans","original":"$words"}}]""".encodeToByteArray())
+        }
+        signIn(); openDraft()
+        compose.onNodeWithTag("composer-input").performTextInput(words)
+        await { input() == words && has(hasTestTag("composer-send") and isEnabled()) }
+        compose.onNodeWithTag("composer-send").performClick()
+
+        // Navigated to SessionReader while the initial snapshot read is still held and events/page already returned empty.
+        await { app().realtime.state.value.session?.id == created && app().realtime.state.value.session?.transcript?.seeded == true }
+        await { has(sent and inList) }
+        compose.waitForIdle()
+        assertEquals("the first message stays visible across navigation", 1, copies())
+        assertFalse("no empty state before or with the first message", shows("No messages yet"))
+        assertFalse("no loading spinner over the first message", shows("Loading messages…"))
+        assertFalse("not reconnecting on first open", has(hasTestTag("reconnecting")))
+        assertFalse("no reconnect prompt on first open", shows("Reconnect to send. Your draft is saved."))
+        assertTrue("model chip seeded from created session", has(hasText("Opus 5.5", substring = true) and hasAnyAncestor(hasTestTag("composer-model")), unmerged = true) ||
+            has(hasText("claude-opus-5-5", substring = true) and hasAnyAncestor(hasTestTag("composer-model")), unmerged = true))
+
+        // Snapshot lands with the held translation opening turn: SentBubble settles into QueuedTurnRow once, still no empty text.
+        heldSnapshot.complete(Unit)
+        await { app().realtime.state.value.session?.fresh == true && !has(sent) }
+        compose.waitForIdle()
+        assertEquals("drawn once after settling into held opening", 1, copies())
+        assertFalse("no empty state with held opening turn", shows("No messages yet"))
+        assertFalse(has(hasTestTag("reconnecting")))
+        assertFalse(shows("Reconnect to send. Your draft is saved."))
+    }
+
+    /** After sending a message in an existing session, the background snapshot refresh must not drop `fresh` or flash
+     * "Saved messages · Reconnecting…" / "Reconnect to send. Your draft is saved.". */
+    @Test fun sendingInAnExistingSessionDoesNotFlashReconnectingWhileSnapshotRefreshes() {
+        val heldTurn = CompletableDeferred<Unit>()
+        ComposerShell.gates[turns] = heldTurn
+        sendWords()
+        await { has(sending and inList) }
+        val heldRefresh = CompletableDeferred<Unit>()
+        ComposerShell.gates["GET sessions/${ComposerShell.SESSION}"] = heldRefresh
+        heldTurn.complete(Unit)
+        await { !has(sending) && has(sent and inList) }
+        // Also nudge via a control event while the refresh is still in flight.
+        ComposerShell.pushControl("""{"type":"session.updated","sessionId":"${ComposerShell.SESSION}","data":{}}""")
+        compose.waitForIdle()
+        assertTrue("session stays fresh during post-send refresh", app().realtime.state.value.session?.fresh == true)
+        assertFalse("no reconnecting banner after send", has(hasTestTag("reconnecting")))
+        assertFalse("no reconnect-to-send line after send", shows("Reconnect to send. Your draft is saved."))
+        heldRefresh.complete(Unit)
+    }
+
     private fun signedInHandle() = (app().session.state.value as io.orbitd.android.core.auth.AuthState.SignedIn).handle
 }

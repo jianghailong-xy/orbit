@@ -52,8 +52,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             val bytes = auth.readData(handle, DataKind.DRAFT, key)
             val draft = bytes?.let { Wire.decode(it, ComposerDraft.serializer()) } ?: ComposerDraft()
             // A message the last run left in the outbox comes back as its Not sent bubble, with Retry and Put back: never sent again by
-            // itself (owner decision 2, 2026-11-27).
-            mutable.value = ComposerState(draft = draft, loaded = true)
+            // itself (owner decision 2, 2026-11-27). Update in place so a catalog or opening bubble adopted from a draft survives restore.
+            mutable.update { it.copy(draft = draft, loaded = true, busy = false, error = null) }
             // An upload the last run left unfinished goes again from its saved copy: the chip spins, then lands or goes with why.
             draft.attachments.filter { it.remoteId == null }.forEach { retryUpload(it.id) }
         } catch (cancel: CancellationException) { throw cancel }
@@ -416,8 +416,14 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         // which the tray draws, nor a message routed to another session, nor a `!` command, which has no echo.
         val sent = accepted.text("turnId")?.takeIf { bubble && accepted.text("routedToSessionId") == null && accepted.text("kind") != "steer" &&
             accepted.text("placement") != "queued" && pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
+        val createdSeed = created?.let { id ->
+            val opening = if (bubble && pending.body.flag("shell") != true && (pending.words.isNotBlank() || pending.attachments.isNotEmpty()))
+                SentMessage("", pending.words, pending.attachments, afterSeq = 0L, opening = true) else null
+            CreatedSessionSeed(id, accepted, opening, state.value.catalog)
+        }
         mutable.update { it.copy(draft = it.draft.copy(pending = null, resumeConfig = JsonObject(emptyMap()), createdSessionId = created),
-            acknowledgementPending = created != null, sending = false, notSentReason = null, sent = sent ?: it.sent) }
+            acknowledgementPending = created != null, sending = false, notSentReason = null, sent = sent ?: it.sent,
+            createdSeed = createdSeed ?: it.createdSeed) }
         try { persist() } catch (e: Exception) {
             // Once create returned an id, retry only its local ACK. Never turn known success back
             // into an ambiguous create or POST it again. Navigation waits for the durable ACK.
@@ -678,7 +684,14 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         return EngineCopy.switchNote(catalog.providerName(engine, from), catalog.providerName(engine, to),
             liveRun = !terminal(detail) && !ClaudeRegion.held(detail))
     }
-    fun consumeCreated() { mutable.update { it.copy(draft = it.draft.copy(createdSessionId = null), notice = null) }; launch { persist() } }
+    fun consumeCreated() { mutable.update { it.copy(draft = it.draft.copy(createdSessionId = null), notice = null, createdSeed = null) }; launch { persist() } }
+
+    /** Adopts the catalog and opening message handed over by the draft that just created this session (iOS `adoptCreatedSession`). */
+    fun adoptCreatedSeed(seed: CreatedSessionSeed) {
+        mutable.update { now ->
+            now.copy(catalog = now.catalog ?: seed.catalog, sent = now.sent ?: seed.opening)
+        }
+    }
 
     /** A pick made for this draft from elsewhere — a Cursor CLI quota card's "start a new session on Team" (the board's iOS 5 ⑧) — held as
      * if picked here, once the draft's saved copy is read: its engine, provider and account, the model left to the draft's own seed. */

@@ -4,6 +4,7 @@ import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerState
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.ClaudeRegionCopy
+import io.orbitd.android.core.realtime.ConnectionState
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.management.AccountCopy
 import io.orbitd.android.management.CodexLogins
@@ -39,8 +40,15 @@ data class PendingSend(val clientTurnId: String, val endpoint: String, val body:
     val text: String, val attachments: List<StagedAttachment> = emptyList(), val afterSeq: Long? = null)
 
 /** A message the server took, drawn as the ordinary bubble until what the server made of it is on screen: the queue's listing names
- * its turn, or its echo lands (web's accepted bubble after `dropPendingSend`). Not saved: after a restart the server's rows draw it. */
-data class SentMessage(val turnId: String, val words: String, val attachments: List<StagedAttachment>, val afterSeq: Long?)
+ * its turn, or its echo lands (web's accepted bubble after `dropPendingSend`). [opening] is true for a new session's first message
+ * handed over from `NewSessionComposer` (whose create response carries no `turnId` yet; settled once the server lists the opening
+ * turn or echoes the first user event). Not saved: after a restart the server's rows draw it. */
+data class SentMessage(val turnId: String, val words: String, val attachments: List<StagedAttachment>, val afterSeq: Long?,
+    val opening: Boolean = false)
+
+/** What a new session's draft hands over to the newly opened session page (iOS `adoptCreatedSession`): the created session's detail,
+ * the runner's catalog already loaded, and the opening message so it stays drawn seamlessly until `turns?view=active` or its echo lands. */
+data class CreatedSessionSeed(val id: String, val detail: JsonObject, val opening: SentMessage? = null, val catalog: ComposerCatalog? = null)
 
 @Serializable
 data class ComposerDraft(val text: String = "", val selectionStart: Int = 0, val selectionEnd: Int = 0,
@@ -85,6 +93,8 @@ data class ComposerState(val draft: ComposerDraft = ComposerDraft(), val loaded:
     val sending: Boolean = false, val notSentReason: String? = null,
     /** The message the server took last, until its own row draws it ([SentMessage]). */
     val sent: SentMessage? = null,
+    /** Transient handoff for a session this draft just created, consumed on navigation ([CreatedSessionSeed]). */
+    val createdSeed: CreatedSessionSeed? = null,
     /** What the provider picked for the session will do, and when, until the next message goes ([EngineCopy.switchNote]). */
     val switchNote: String? = null,
     /** The tray's presses, by canonical turn id (docs/mocks/steer-tray): a Withdraw — or a Put back's discard of a receipt — asked and
@@ -714,6 +724,14 @@ internal fun sendEndpoint(detail: JsonObject): String {
 }
 
 internal fun SessionState?.canCompose() = this != null && fresh && !accessDenied && snapshot != null
+
+/** Whether the session is offline, disconnected, failed, or showing stale cached/prior state while reconnecting — never true during
+ * an ordinary online first load of an uncached or freshly created session, or while [canCompose] holds. */
+internal fun SessionState?.showsReconnectNotice(): Boolean {
+    if (this == null || accessDenied || canCompose()) return false
+    return connection == ConnectionState.STOPPED || connection == ConnectionState.BACKOFF ||
+        error != null || seededFromCache || snapshotReads > 0
+}
 
 /** The decision behind a task run whose model smart selection picked, while the composer still shows that model (OrbitKit
  * `ComposerLogic.smartRoute`; the session read's `route`): it marks the model chip ✦ and opens its menu on why. A model changed here
