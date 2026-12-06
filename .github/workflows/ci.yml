@@ -36,13 +36,16 @@ jobs:
       - name: TestMountToolLifecycle -v, 500 ms reader delay after started (expected to hang in reattach)
         env: { ORBIT_PROBE_DELAY_AFTER_STARTED: 500ms }
         run: |
-          rc=0; go test -run '^TestMountToolLifecycle$' -count=1 -timeout 90s -v . > out.txt 2>&1 || rc=$?
-          echo "exit $rc"
-          echo "'unexpected op attach' lines: $(grep -c 'unexpected op attach' out.txt)"
-          grep -m3 'unexpected op attach' out.txt || true
-          grep -m1 'panic: test timed out' out.txt || true
-          grep -m2 -A1 'sandboxExecClient).reattach' out.txt || true
-          exit $rc
+          for i in 1 2 3 4 5 6 7 8; do
+            rc=0; go test -run '^TestMountToolLifecycle$' -count=1 -timeout 90s -v . > out.txt 2>&1 || rc=$?
+            echo "attempt $i: exit $rc, 'unexpected op attach' lines: $(grep -c 'unexpected op attach' out.txt)"
+            if [ $rc -ne 0 ]; then
+              grep -m3 'unexpected op attach' out.txt || true
+              grep -m1 'panic: test timed out' out.txt || true
+              grep -m2 -A1 'sandboxExecClient).reattach' out.txt || true
+              exit $rc
+            fi
+          done
 
   fixed:
     name: Fixed test, slow reader (expected to pass)
