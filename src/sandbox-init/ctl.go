@@ -14,7 +14,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ctl is what a pods/exec into the run Pod runs (§2): it asks PID 1 to act and never runs the command itself.
+// ctl is what a pods/exec into the run Pod runs (§2). Command operations ask PID 1 to act.
+// Worktree mount operations run in ctl itself and are absent from PID 1's control protocol.
 //
 // run and attach print the command's output and exit with its code (128+N for signal N). With --frames they speak
 // the frames of protocol.go on stdin and stdout instead, which is what the apiserver relays (§8); a frames client's
@@ -36,7 +37,10 @@ const ctlUsage = `usage:
   init ctl status
   init ctl tar-in PATH     (the archive on stdin)
   init ctl tar-out PATH    (the archive on stdout)
-  init ctl df`
+  init ctl df
+  init ctl mount ID [--read-only]
+  init ctl mount-attach ID
+  init ctl unmount [ID]`
 
 func ctlMain(args []string) int {
 	if len(args) == 0 {
@@ -45,6 +49,17 @@ func ctlMain(args []string) int {
 	}
 	op, args := args[0], args[1:]
 	switch {
+	case op == "mount" || op == "mount-attach" || op == "unmount":
+		// OPEN carries the attach key. Protect ctl before reading any of its input.
+		if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+			if op == "unmount" {
+				fmt.Fprintln(os.Stderr, err)
+			} else {
+				_ = mountControl(os.Stdout, map[string]string{"error": err.Error()})
+			}
+			return exitRefused
+		}
+		return ctlMountCommand(op, args, os.Stdin, os.Stdout, os.Stderr, systemMountCtl{})
 	case (op == "status" || op == "df") && len(args) == 0:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)
 	case op == "kill" && len(args) == 1:

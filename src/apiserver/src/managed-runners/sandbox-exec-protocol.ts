@@ -18,6 +18,8 @@ import { SANDBOX_INIT } from './managed-sandbox-pods';
  *                     KILLED_UNATTACHED (no client for 10 minutes) or SANDBOX_STOPPED; C is what the CLI exits with
  *                 {"type":"kill","processes":N,"left":N}       the answer to op=kill, before its exit
  *                 {"type":"error","message":M}                 refused or failed; M is English for a person
+ *   4  mount    both ways           one fragment of a worktree mount's message (contracts/sandbox-mount/v1), carried
+ *                                    as it came and never read; only on op=mount and op=mount-attach (below)
  *
  * Output offsets: a run's or attach's stdout and stderr messages are the supervisor's output records, one each, never
  * split or joined, so a client that has written every record up to some point holds offset
@@ -36,6 +38,31 @@ import { SANDBOX_INIT } from './managed-sandbox-pods';
  *   kill     `id`
  *   tar-in   `path`: the tar comes as stdin messages, ended by an empty one; at most SANDBOX_COPY_MAX_BYTES
  *   tar-out  `path`: the tar goes as stdout messages, at most SANDBOX_COPY_MAX_BYTES, then the exit
+ *
+ * A worktree mount (docs/sandbox-worktree-mount-plan.md §6.2.3, §6.3.1, §6.5, §6.6.3) rides the same socket:
+ *   mount         `id` (the mount's id: 32 lowercase hexadecimal digits, 128 random bits the runner chose), `mode`
+ *                 (`read-write`, the default, or `read-only`). Only a session, through the runner that hosts it; the
+ *                 owner's own path is refused. One live mount per sandbox: 409 SANDBOX_MOUNT_EXISTS names the session
+ *                 that holds it, with its `mountId` and `mode`.
+ *   mount-attach  `id`: the mounting session's reattach. It takes the place of the mount's own attachment and never
+ *                 adds one; the relay it replaced is closed with 1000 and {"type":"end","reason":"superseded"}.
+ *   unmount       `id`, or none for the sandbox's live mount: any session of the account, or the owner. A query, as
+ *                 kill is: answered {"type":"unmounted","id":ID} and then its exit.
+ * On mount and mount-attach the client and the sandbox exchange kind-4 messages only, one fragment each, at most
+ * MAX_FRAME bytes after the kind byte. Control messages there:
+ *        client:  {"type":"mount-report","unwatched":N}       directories the runner does not watch; kept for the list
+ *        server:  {"type":"mounted",…}                        the supervisor's word that the tree is loaded
+ *                 {"type":"end","reason":R,"message":M}       the mount is over: R is `unmounted`, `superseded`,
+ *                     SANDBOX_STOPPED, or the supervisor's own word for a mount that ended by itself
+ *                 {"type":"error","code":C,"message":M}       refused or failed; C is SANDBOX_MOUNT_UNSUPPORTED for a
+ *                     sandbox whose base image has no mounts
+ * 1000 after `end` or an `error` on op=mount means the mount is over: no reattach. 1011 and 1012 mean reattach with
+ * op=mount-attach; an `error` on op=mount-attach closes with 1011, since it says nothing of the mount itself.
+ *
+ * What the relay reads of the supervisor's control frames on `ctl mount` and `ctl mount-attach` (src/sandbox-init):
+ * {"mounted":{…}} once the tree is loaded; {"end":{"reason":R,"message":M}} when the mount is over, R `unmounted` for
+ * one that was unmounted and anything else for one that ended by itself; {"error":M} for a call that failed. An exit
+ * with status 2 and no control frame is a `ctl` without the subcommand: an older base image.
  */
 
 export const SANDBOX_EXEC_PROTOCOL = '1';
@@ -56,6 +83,8 @@ export const KIND_STDIN = 0;
 export const KIND_STDOUT = 1;
 export const KIND_STDERR = 2;
 export const KIND_CONTROL = 3;
+/** One fragment of a worktree mount's message, either way; the relay carries it and never reads it. */
+export const KIND_MOUNT = 4;
 
 /** The supervisor's frame header: kind, then a big-endian length. */
 const FRAME_HEADER = 5;
@@ -66,7 +95,11 @@ export type ExecRequest =
   | { op: 'run'; argv: string[] | null; tty: boolean; rows?: number; cols?: number; cwd?: string; term?: string }
   | { op: 'attach'; commandId: string; offset: number }
   | { op: 'kill'; commandId: string }
-  | { op: 'tar-in' | 'tar-out'; path: string };
+  | { op: 'tar-in' | 'tar-out'; path: string }
+  | { op: 'mount'; mountId: string; readOnly: boolean }
+  | { op: 'mount-attach'; mountId: string }
+  /** `mountId` null: the sandbox's live mount, whichever it is. */
+  | { op: 'unmount'; mountId: string | null };
 
 export class ExecQueryRefused extends Error {
   constructor(
@@ -89,6 +122,8 @@ export function versionRefusal(asked: string | null): ExecQueryRefused {
 
 const COMMAND_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const TERM = /^[A-Za-z0-9._+-]{1,64}$/;
+/** A mount's id: the 128 random bits the runner chose, as HELLO carries them (contracts/sandbox-mount/v1 §6.8). */
+const MOUNT_ID = /^[0-9a-f]{32}$/;
 const MAX_ARGV_BYTES = 64 << 10;
 
 function bad(message: string): ExecQueryRefused {
@@ -146,8 +181,19 @@ export function parseExecQuery(q: URLSearchParams): ExecRequest {
     case 'tar-in':
     case 'tar-out':
       return { op, path: absolute(q.get('path'), 'path') };
+    case 'mount':
+    case 'mount-attach':
+    case 'unmount': {
+      const raw = q.get('id');
+      if (op === 'unmount' && (raw === null || raw === '')) return { op, mountId: null };
+      if (raw === null || !MOUNT_ID.test(raw)) throw bad(`${op} needs the mount's id: 32 lowercase hexadecimal digits.`);
+      if (op !== 'mount') return { op, mountId: raw };
+      const mode = q.get('mode') ?? 'read-write';
+      if (mode !== 'read-write' && mode !== 'read-only') throw bad('mode is read-write or read-only.');
+      return { op, mountId: raw, readOnly: mode === 'read-only' };
+    }
     default:
-      throw bad(`Unknown op ${JSON.stringify(op).slice(0, 40)}: run, attach, kill, tar-in or tar-out.`);
+      throw bad(`Unknown op ${JSON.stringify(op).slice(0, 40)}: run, attach, kill, tar-in, tar-out, mount, mount-attach or unmount.`);
   }
 }
 
@@ -183,6 +229,13 @@ export function ctlCommand(request: ExecRequest, image: { env: string[]; working
     case 'tar-in':
     case 'tar-out':
       return [SANDBOX_INIT, 'ctl', request.op, request.path];
+    case 'mount':
+      return [SANDBOX_INIT, 'ctl', 'mount', request.mountId, ...(request.readOnly ? ['--read-only'] : [])];
+    case 'mount-attach':
+      return [SANDBOX_INIT, 'ctl', 'mount-attach', request.mountId];
+    case 'unmount':
+      // The relay names the mount before it runs anything (sandbox-exec.ts): an unmount with no id never gets here.
+      return [SANDBOX_INIT, 'ctl', 'unmount', request.mountId ?? ''];
   }
 }
 
