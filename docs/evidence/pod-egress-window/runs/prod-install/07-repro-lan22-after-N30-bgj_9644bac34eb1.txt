@@ -1,0 +1,36 @@
+== 2026-12-05T23:45:41Z gate: active
+pod 1: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 2: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 3: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 4: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 5: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 6: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 7: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 8: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 9: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 10: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 11: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 12: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 13: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 14: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 15: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 16: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 17: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 18: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 19: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 20: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 21: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 22: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 23: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 24: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 25: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 26: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 27: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 28: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 29: first attempt: 10.66.0.2/22=TIMEOUT 
+pod 30: first attempt: 10.66.0.2/22=TIMEOUT 
+== SUMMARY namespace=orbit-cloud N=30
+target 10.66.0.2/22: first connection got through in 0 of 30 Pods; Pods with any connection through: 0
+== gate DROP counter, sampled every 0.1 s: 32 packets dropped, over 61 chain versions in turn (30 of them with drops)
+probe Pods left: 0
+exit 0

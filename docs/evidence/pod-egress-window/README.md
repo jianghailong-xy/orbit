@@ -3,6 +3,9 @@
 Task 359SSI1EGjpFjntbtNgYL, 2026-12-05/06. Production was only read and probed with throwaway Pods; nothing in its
 networking was changed. The fix below is a proposal for the owner to approve.
 
+**Update 2026-12-05T23:25Z:** the owner approved it, and it is now installed on .3 (task 359fV9HazWFmLbLa1xvzy). Section 8
+has the production results: 0 of 30 in every case, and what it costs.
+
 ## 1. Summary
 
 - **Reproduced on production (.3, k3s v1.37.2+k3s1).** A throwaway Pod's first connection, made the moment its
@@ -211,15 +214,175 @@ rm /etc/systemd/system/orbit-pod-egress-gate.service /usr/local/sbin/orbit-pod-e
 Suggested follow-ups (not done here): a proof step for runner Pods like sandbox-init's, as defense in depth; the gate
 and this kit in `deploy/managed-runner/` beside the other host firewall, if the owner wants it kept in the repository.
 
-## 8. Limits of this evidence
+## 8. Production install (2026-12-05/06, task 359fV9HazWFmLbLa1xvzy)
+
+Installed on .3 (10.66.0.3, node `workstation`, k3s v1.37.2+k3s1) on **2026-12-05T23:25:04Z**, as section 7 says, after
+the owner approved it on 2026-12-05T23:16:16Z. k3s was not restarted and the node was not rebooted. Every Pod that was
+running kept running. Everything was run from ws01 over `ssh -p 1522 root@10.66.0.3` with the scripts in `prod-install/`.
+Each script's output is in `runs/prod-install/`, named with the Orbit job that ran it.
+
+### 8.1 State before (`01-pre-state.sh`, job bgj_122541730473)
+
+- `iptables-save -t mangle` and `-t filter` (15 and 498 lines) are in `prod-install/pre-state/`. mangle had no
+  `ORBIT-POD-GATE` and nothing in `PREROUTING`.
+- Units: `k3s.service` active/running, `k3s-host-firewall.service` active/exited, `orbit-runner-root.service` running.
+  No `orbit-pod-egress-gate` unit or script existed, so the install overwrote nothing. The install still made
+  `/root/orbit-pod-egress-gate-backup-20261205T232504Z/` on .3, holding the mangle and filter tables from just before.
+- Pods: `prod-install/pre-state/pods.txt`. 4 runner Pods (`orbit-cloud/mr-*`), 1 sandbox Pod, and 15 other Pod-network
+  Pods. **Every running Pod-network Pod's IP was already on kube-router's list** (19 IPs, 0 missing), so the gate
+  could not cut any running Pod's new connections. `br_netfilter` was loaded with `bridge-nf-call-iptables = 1`, and
+  `cni0` had 10.42.0.1/24.
+
+### 8.2 Install (`03-install.sh`, job bgj_a87d6776385a)
+
+The bundle's two files (sha256 `7edc69bc…` script, `3e9a1e34…` unit) were copied to .3 and checked there. Then:
+
+```bash
+install -m 0755 pod-egress-gate.sh /usr/local/sbin/orbit-pod-egress-gate.sh
+install -m 0644 orbit-pod-egress-gate.service /etc/systemd/system/orbit-pod-egress-gate.service
+systemctl daemon-reload
+systemctl enable --now orbit-pod-egress-gate.service
+```
+
+Two seconds later, a safety check confirmed every running Pod-network Pod's IP was on the gate's RETURN list: 19 of
+19 listed. Had any been missing, the script would have run the section 7 rollback at once. It did not need to.
+
+Status (`04-status.sh`, job bgj_b1dcb2c2655a right after the install; job bgj_649388d282c7 33 min later):
+
+```
+== is-enabled: enabled  is-active: active
+== ordering:
+WantedBy=multi-user.target
+Before=k3s.service multi-user.target shutdown.target
+After=network-online.target systemd-journald.socket k3s-host-firewall.service basic.target sysinit.target system.slice
+k3s.service After= contains orbit-pod-egress-gate: 1
+● orbit-pod-egress-gate.service - Hold new Pods' connections until kube-router has programmed their NetworkPolicy
+     Loaded: loaded (/etc/systemd/system/orbit-pod-egress-gate.service; enabled; preset: enabled)
+     Active: active (running) since Sun 2026-12-06 07:25:06 CST; 33min ago
+    Process: 3438313 ExecStartPre=/usr/local/sbin/orbit-pod-egress-gate.sh (code=exited, status=0/SUCCESS)
+   Main PID: 3438331 (orbit-pod-egres)
+     Memory: 624.0K
+        CPU: 1min 19.104s
+-A PREROUTING -s 10.42.0.0/16 -i cni0 -j ORBIT-POD-GATE
+== RETURN rules in ORBIT-POD-GATE: 20 (programmed Pods now: 19, expected programmed + 1)
+== journal lines since install: 285; errors (sync failed / error / not found / denied): 0
+== restarts: NRestarts=0
+```
+
+The installed unit is `orbit-pod-egress-gate.service` from this bundle, unchanged; `systemctl cat` prints it whole in
+both status outputs. In its first 33 minutes the gate logged one line per change to its Pod list (two per probe Pod),
+with no errors and no restarts. Its loop used 79 s of CPU in 33 min, about 4% of one core.
+
+### 8.3 Reproduction after the install: 0 of 30 in every case
+
+| Run (job) | Namespace (policy) | Target | First connection got through | Before (section 2) |
+| --- | --- | --- | --- | --- |
+| `prod-run.sh`, N=30 (bgj_5e0baf7499e5) | `orbit-cloud` (runner-egress) | LAN 192.168.1.12:3300 | **0 of 30** | 30 of 30 |
+| same | `orbit-cloud` | node kubelet 10.42.0.1:10250 | **0 of 30** | 29 of 30 |
+| same | sandbox-egress copy | LAN 192.168.1.12:3300 | **0 of 30** | 30 of 30 |
+| same | sandbox-egress copy | node kubelet 10.42.0.1:10250 | **0 of 30** | 28 of 30 |
+| `07-repro-lan22.sh`, N=30 (bgj_9644bac34eb1) | `orbit-cloud` | LAN SSH 10.66.0.2:22 | **0 of 30** | 1 of 1 (below) |
+
+- No Pod got any connection through to any of these targets at any point, not only on its first attempt. Each first
+  attempt was TIMEOUT. In 3 of the 120 first attempts in `prod-run.sh` (30 Pods × 2 targets × 2 namespaces) the answer was REFUSED: the SYN the gate held was
+  resent after kube-router had programmed the Pod, and kube-router's own `REJECT --reject-with icmp-port-unreachable`
+  (in every `KUBE-POD-FW-*` chain) refused it. The target never saw it.
+- **The gate did the holding.** `07-repro-lan22.sh` sampled the gate's DROP counter every 0.1 s. Each Pod's IP change
+  rewrites the chain and resets its counters, so the count is kept per chain version: **32 packets dropped over 30
+  versions, one version per Pod**. That is each Pod's first SYN to 10.66.0.2:22, plus two resends. In the killed
+  first attempt's samples, the version that took in the Pod's IP came 2-5 samples (under a second) after the drop.
+- 10.66.0.2:22 was probed only after `prod-run.sh` had shown the gate holds. Section 2 had avoided this target because
+  of fail2ban on .2. With the gate on, no SYN reached .2: the gate dropped the first ones and kube-router's policy
+  dropped the rest. Before the install, the same target was reached once: in `05-allowed-egress.sh`'s baseline
+  (bgj_057fe9898380), a fresh runner-image Pod in `orbit-cloud` connected to 10.66.0.2:22 within 0.1 s of starting.
+  That is the window itself.
+- An earlier attempt at this run (bgj_a84aba3de64f) was killed after 27 Pods when its ssh session was killed. Its
+  samples showed the same pattern: 27 dropped over 27 versions, 0 of 27 through. Every throwaway Pod, ConfigMap and
+  namespace was deleted afterwards (each script's last lines print `No resources found` or `probe Pods left: 0`).
+
+### 8.4 Startup cost, before and after (`02-startup-cost.sh`)
+
+Same script, before the install (bgj_f53a6d504d33) and after it (bgj_8ea15b7f7a44). Each throwaway Pod in
+`orbit-cloud` makes a timed DNS lookup of `kubernetes.default.svc.cluster.local.` as its very first act. Then it
+connects to RGW 10.66.0.2:7480, which runner-egress allows. N=10 per image and per run:
+
+| | Before | **After** |
+| --- | --- | --- |
+| Runner image (`orbit-cloud-runner`, glibc resolver): first DNS lookup | min 0.00 / median 0.01 / max 0.04 s | **5.00 / 5.01 / 5.06 s** |
+| Runner image: first RGW :7480 connect, from start | 0.01 / 0.02 / 0.05 s | **5.01 / 5.02 / 5.12 s** |
+| musl probe image: first DNS lookup | 0.00 / 0.01 / 0.02 s | **2.50 / 2.51 / 3.06 s** |
+| Pod created → container started | 0-1 s | 0-1 s |
+| Real runner Pods, created → Ready | 5, 9, 12, 23 s (the 4 Pods running before) | 7, 7, 11 s (3 Pods started after) |
+| Real runner Pods, created → first `runner link: connection` | 7, 12, 28, 31 s | 8, 13, 21 s |
+
+- The first DNS query is dropped while the Pod is unprogrammed. glibc resends it after its default 5 s timeout, and
+  musl after 2.5 s. This confirms section 5's estimate with a measurement. Later lookups are normal (each probe's
+  connect, right after its lookup, took 0.01-0.1 s).
+- Real runner Pods did not get slower to start or to connect. The "after" Pods are the 3 that Orbit's manager
+  recreated at 23:35:40-52Z for an image roll (runner image `0e8938e9…` → `d04f4fdb…`, generation +1). The gate did not
+  cause that roll. Their time to Ready (the runner has no readiness probe) and to the runner link stayed in the range
+  of the 4 Pods from before. A runner spends its first seconds on its volume check, which takes longer than the hold.
+  The time to Ready of a new Pod does not depend on the gate: containers start at once and only their network waits.
+
+### 8.5 Nothing regressed
+
+- **Existing runner Pods** (`05-allowed-egress.sh`, 90 s window right after the install, bgj_b1dcb2c2655a). No exec into
+  anyone's Pod: the check read the gate's per-Pod counters and the kernel's conntrack table. All 4 runner Pods kept
+  opening NEW connections, and the gate passed them on their RETURN rules (+87, +44, +82 and +27 packets). Their new
+  flows went to DNS 10.43.0.10:53 (replied), the apiserver 10.66.0.4:443 (ASSURED, i.e. answered), and public :443
+  hosts (ASSURED).
+- **New runner-image Pod** (same job, part B): DNS for `kubernetes.default` and `c1.link.orbitd.io` worked, as did the
+  apiserver 10.66.0.4:443, RGW 10.66.0.2:7480 and RGW 192.168.1.12:7480. All of them answered from 5.0-5.1 s after
+  start (the first DNS lookup's wait). 10.66.0.2:22 did not connect; before the install it did.
+- **Fresh runner Pods start and connect:** the 3 Pods from the image roll (8.4) started under the gate. They reached
+  Ready in 7-11 s and connected to Orbit over the runner link (`wss://c1.link.orbitd.io`) 8-21 s after creation. The
+  watcher `08-watch-runner-pods.sh` (bgj_db787300c60d, then as the transient unit `orbit-gate-watch` on .3) recorded
+  them.
+- **Existing sandbox Pod** (`orbit-cloud-sandboxes/sandbox-4a785aaa…-run`, created before the install, checked from
+  inside it with `bg_run` on its sandbox, bgj_624021f697aa). DNS for orbitd.io took 0.05 s. `https://orbitd.io` and
+  `https://github.com` returned HTTP 200. 10.66.0.2:22 did not connect, as sandbox-egress requires.
+- **Gate journal:** 0 error lines and 0 restarts (8.2). At 2026-12-06T00:00:14Z (bgj_4cceee6717a4) the gate was still
+  enabled and active, with NRestarts=0 and 0 error lines. The watcher unit had seen no other new runner or sandbox Pod.
+  It was then stopped and its script removed, along with the install's staging copy; the backup dir stays. No probe
+  Pod, ConfigMap or namespace was left.
+
+### 8.6 Rollback (not needed; written down so it is one command)
+
+`prod-install/06-rollback.sh` runs section 7's rollback verbatim:
+
+```bash
+systemctl disable --now orbit-pod-egress-gate.service
+iptables -t mangle -D PREROUTING -s 10.42.0.0/16 -i cni0 -j ORBIT-POD-GATE
+iptables -t mangle -F ORBIT-POD-GATE && iptables -t mangle -X ORBIT-POD-GATE
+rm /etc/systemd/system/orbit-pod-egress-gate.service /usr/local/sbin/orbit-pod-egress-gate.sh && systemctl daemon-reload
+```
+
+Stopping the service alone is not enough. The frozen chain would keep holding every Pod started afterwards, which is
+the fail-closed behaviour, so all four lines are needed. Nothing was overwritten, so there is nothing to restore. The
+mangle and filter tables from just before the install are in `/root/orbit-pod-egress-gate-backup-20261205T232504Z/` on
+.3 and in `prod-install/pre-state/`.
+
+### 8.7 What this does not show
+
+- A fresh **sandbox** (`sandbox_create` and its canary) was not started under the gate. The account's 2 sandbox slots
+  were held by other sessions (one running, one queued) throughout, and stopping their sandboxes was not this task's
+  call. The sandbox namespace's policy is covered by the sandbox-egress copy (0 of 30) and by the existing sandbox Pod's
+  egress. sandbox-init's proof waits for refusals, so a held first packet only lengthens it. Its budget is 60 s.
+- The gate was not tested across a k3s restart or a reboot on .3; the task ruled both out. The lab measured that case
+  (0 of 8, section 6).
+- Only the runner namespace was timed (8.4). Other namespaces' new Pods (CSI, pg-standby, monitoring, the hourly
+  `registry-prune` job) get the same one-off wait on their first packets.
+
+## 9. Limits of the evidence in sections 1-7
 
 - Production was probed at 192.168.1.12:3300 and 10.42.0.1:10250, not at 10.66.0.2:22 (fail2ban risk); the mechanism
   does not depend on the port.
 - The sandbox numbers come from a copy of `sandbox-egress` in a throwaway namespace, not from `orbit-cloud-sandboxes`
   itself (its webhook admits only the manager's Pods). Real sandbox commands are already held by sandbox-init's proof.
 - The fix was tested only in the lab, not on .3. Its real-runner cost (time to a runner's first allowed connection
-  with the gate on) is not measured; the lab figure is for a bare Pod.
-- glibc resolver delay (5 s) is from its defaults, not measured.
+  with the gate on) is not measured; the lab figure is for a bare Pod. *Answered by section 8: 0 of 30 on .3, and
+  runner Pods' time to Ready and to the runner link did not grow.*
+- glibc resolver delay (5 s) is from its defaults, not measured. *Measured in section 8.4: 5.00-5.06 s.*
 
 ## Files
 
@@ -232,3 +395,6 @@ and this kit in `deploy/managed-runner/` beside the other host firewall, if the 
 | `runs/lab-final-*.txt` | Final lab run driver output (per-Pod and deterministic logs in the archive) |
 | `runs/lab-v1-ab-*.txt` | v1 gate A/B (the rejected design) |
 | `runs/lab-final-smoke-*.txt` | Smoke run of `lab-final.sh` (N=2) |
+| `prod-install/01-…08-*.sh` | Section 8: state before, startup cost, install, status, allowed egress, rollback, 10.66.0.2:22 run, watcher |
+| `prod-install/pre-state/` | .3's mangle and filter tables and Pod list before the install |
+| `runs/prod-install/*-bgj_*.txt` | Section 8's driver outputs, by job (per-Pod logs of the after-install `prod-run.sh` in `prod-run-after-per-pod-logs.tar.gz`) |

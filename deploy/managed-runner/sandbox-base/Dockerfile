@@ -8,8 +8,11 @@ FROM golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/sandbox-init
 COPY src/sandbox-init/ ./
-RUN test "$(go env GOVERSION)" = go1.27.1 \
- && go build -buildvcs=false -trimpath -ldflags="-s -w" -o /out/init .
+# SUP-LAB tests the kernel's fallback with true. The release default serves ACCESS from the mode.
+ARG MOUNT_ACCESS_ENOSYS=false
+RUN case "$MOUNT_ACCESS_ENOSYS" in true|false) ;; *) exit 1 ;; esac \
+ && test "$(go env GOVERSION)" = go1.27.1 \
+ && go build -buildvcs=false -trimpath -ldflags="-s -w -X main.mountAccessEnosys=${MOUNT_ACCESS_ENOSYS}" -o /out/init .
 
 FROM scratch
 COPY --from=build /out/init /.orbit/init

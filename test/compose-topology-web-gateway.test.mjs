@@ -113,7 +113,7 @@ test('gateway/nginx.conf includes the internal TLS listener by globs, which matc
   // The listener: one port, TLS, the certificate where the deployment mounts it. No HTTP/2: the sandbox exec and the
   // viewer are HTTP/1.1 upgrades, and a Go client would negotiate HTTP/2 here alone.
   assert.deepEqual(directives(uncommented(read('gateway/internal-listener/server/listen.conf'))), [
-    'listen 443 ssl',
+    'listen 443 ssl default_server',
     'ssl_certificate /etc/nginx/internal-tls/fullchain.pem',
     'ssl_certificate_key /etc/nginx/internal-tls/privkey.pem',
     'ssl_protocols TLSv1.2 TLSv1.3',
@@ -142,6 +142,37 @@ test('gateway/nginx.conf includes the internal TLS listener by globs, which matc
   const unit = read('gateway/internal-listener/orbit-gateway-internal-firewall.service');
   assert.match(unit, /^After=docker\.service\nRequires=docker\.service$/m);
   assert.match(unit, /^ExecStart=\/usr\/local\/sbin\/orbit-gateway-internal-firewall \S+ \S+ \S+$/m);
+});
+
+// The runner link on the internal listener (gateway/internal-listener/README.md, "The runner link"): a second server on
+// 443 for the link's own host name, which passes every connection to the link gateway and nothing else. An example, as
+// it names a deployment's host: the http-level glob loads `*.conf`, which its name is not.
+test('the runner link\'s server on the internal listener proxies only to the link gateway, upgrades, and is not loaded by default', () => {
+  const example = read('gateway/internal-listener/http/link.conf.example');
+  assert.ok(!'link.conf.example'.endsWith('.conf'), 'the glob does not load the example');
+  const server = block(example, /^server\s*\{/m);
+  const d = directives(uncommented(server));
+  assert.ok(d.includes('listen 443 ssl'), 'the same port as the web server');
+  assert.ok(!d.some((directive) => directive.includes('default_server') || directive.includes('http2')));
+  assert.ok(d.includes('server_name __LINK_HOST__'));
+  assert.ok(d.includes('ssl_certificate /etc/nginx/internal-tls/fullchain.pem'), "the listener's certificate");
+  const locations = uncommented(server).match(/^\s*location [^{]+\{/gm);
+  assert.deepEqual(locations.map((l) => l.trim()), ['location / {']);
+  const location = directives(uncommented(block(server, /^\s*location \/ \{/m)));
+  assert.deepEqual(location.filter((directive) => directive.startsWith('proxy_pass ') || directive.startsWith('set ')), [
+    'set $link_gateway link-gateway:8443',
+    'proxy_pass https://$link_gateway',
+  ]);
+  for (const directive of [
+    'proxy_ssl_server_name on',
+    'proxy_ssl_name __LINK_HOST__',
+    'proxy_http_version 1.1',
+    'proxy_set_header Upgrade $http_upgrade',
+    'proxy_set_header Connection $orbit_link_connection',
+    'proxy_read_timeout 120s',
+  ]) assert.ok(location.includes(directive), directive);
+  // The web server on the listener is the port's default, so only the link's own name reaches this server.
+  assert.ok(directives(uncommented(read('gateway/internal-listener/server/listen.conf'))).includes('listen 443 ssl default_server'));
 });
 
 test('a release hands each route to the apiserver or web over by the variable it proxies to, set after its own line', () => {

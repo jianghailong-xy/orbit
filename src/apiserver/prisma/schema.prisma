@@ -986,8 +986,8 @@ model Runner {
   // One knob per machine, but evaluated against each workspace's own measured filesystem —
   // "keep this much headroom wherever you are writing" is the same policy on every mount.
   minFreeDiskMb     Int?         @default(10240) @map("min_free_disk_mb")
-  // Extra sessions on demand (migration 1465): how many turns past maxConcurrent its owner's Run now may start
-  // at once. 0 turns Run now off on this machine. Only an overflow claim reads it.
+  // Unused: Extra sessions on demand (migration 1465), withdrawn on 2026-12-05; Run now has no ceiling over
+  // maxConcurrent. It stays so an apiserver still reading it keeps working while a deploy rolls over.
   burstConcurrent   Int          @default(2) @map("burst_concurrent")
   // Unused: the background job limits these held were withdrawn on 2026-11-20. They stay because
   // migration 1260 already added them to production's database; nothing reads or writes them.
@@ -2154,8 +2154,8 @@ model Session {
   batchId              String?   @map("batch_id") @db.Uuid
   batchMaxConcurrent   Int?      @map("batch_max_concurrent")
   // Run now (migration 1465, docs/mocks/queued-run-now): the one queued turn its owner let start over the runner's
-  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, up to the runner's
-  // max_concurrent + burst_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
+  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, with no ceiling
+  // over the runner's max_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
   // session's next message queues normally. Kept through an overflow claim, so a RUNNING session with it set is
   // running over the limit. Deliberately not a relation: it names a conversation_turn row of this session, and a
   // stale id (a turn withdrawn since) names nothing PENDING, which the claim reads as no pass.
@@ -11901,7 +11901,15 @@ model SandboxDeploymentSetting {
   @@map("sandbox_deployment_setting")
 }
 
-/// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10).
+/// How a sandbox's worktree mount was asked for (docs/sandbox-worktree-mount-plan.md §6.2.3); fixed for its life.
+enum ManagedSandboxMountMode {
+  READ_WRITE
+  READ_ONLY
+
+  @@map("managed_sandbox_mount_mode")
+}
+
+/// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10), or one worktree mount (`mountMode`).
 model ManagedSandboxExec {
   id            String                  @id @default(uuid(7)) @db.Uuid
   sandboxId     String                  @map("sandbox_id") @db.Uuid
@@ -11918,6 +11926,20 @@ model ManagedSandboxExec {
   exitCode      Int?                    @map("exit_code")
   startedAt     DateTime                @default(now()) @map("started_at") @db.Timestamptz(3)
   endedAt       DateTime?               @map("ended_at") @db.Timestamptz(3)
+  /// Set: the row is a worktree mount (docs/sandbox-worktree-mount-plan.md §6.6.3), its `commandId` the mount's id and
+  /// its `sessionId` the session that mounted. `managed_sandbox_exec_live_mount_key`, a unique index on `sandbox_id`
+  /// WHERE `mount_mode` IS NOT NULL AND `state` = 'RUNNING', holds a sandbox to one live mount; it lives only in
+  /// migration 2224, since Prisma models no partial index.
+  mountMode     ManagedSandboxMountMode? @map("mount_mode")
+  /// Which attach holds a mount's row: each `op=mount-attach` raises it, and the relay it replaced sees so (§6.5).
+  mountHolder   Int                     @default(0) @map("mount_holder")
+  /// Directories the mounting runner does not watch, as it last reported (§4).
+  mountUnwatched Int?                   @map("mount_unwatched")
+  /// What the mount's daemon may take of the Pod's memory, and holds now, as `ctl status` last said (§6.6.6).
+  mountMemoryBudgetBytes BigInt?        @map("mount_memory_budget_bytes")
+  mountMemoryHeldBytes   BigInt?        @map("mount_memory_held_bytes")
+  /// For a mount that ended by itself, why, in English.
+  mountEndReason String?                @map("mount_end_reason")
 
   @@unique([sandboxId, commandId], map: "managed_sandbox_exec_command_key")
   @@index([sandboxId, state])

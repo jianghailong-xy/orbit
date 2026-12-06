@@ -11,10 +11,14 @@
 # `go run ./cmd/windows-tests run`, which runs every other test and fails when one it ran did not pass.
 
 # Not built on Windows: the file the test is in has a linux or darwin build constraint.
+TestMountMacRefusalReachesTool | not Windows | macOS-only file: asserts the macOS-specific worktree mount refusal [sandbox_mount_darwin_test.go]
 TestSelfHostedWatchdogOnlyRaisesToolOOMScores | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [self_hosted_watchdog_linux_test.go]
 TestSelfHostedWatchdogRaisesARealEngineChild | not Windows | not built on Windows: the watchdog reads the host's tool processes and their OOM scores, which Windows does not have [self_hosted_watchdog_linux_test.go]
 
 # Built on Windows, and not passing there.
+TestCodexResumeOnAProviderThatIsGoneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
+TestCodexResumeOnTheBuiltInProviderForAConfiguredOneStartsANewThread | engines | skips itself on Windows: no codex on PATH; this check needs the real engine [codex_thread_provider_gone_test.go]
+TestInstalledOpenCodeModelCatalog | engines | skips itself on Windows: OpenCode is not installed [opencode_models_test.go]
 TestCursorKeyCheckWithoutThePinnedCLIIsUnreachable | engines | fails on Windows: the API key was written to disk: [<path> [cursor_key_check_test.go]
 TestFailedTurnUnderTheReleaseProtocolIsReportedThenReleased | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]
 TestFailedTurnWithoutTheOfferIsTodays | engines | fails on Windows: turn turn-1 was never reported failed: [] [session_release_test.go]
@@ -329,6 +333,8 @@ TestMemoryWatchdogRaisesToolOOMScore | shells/process | Linux only by design: th
 TestMemoryWatchdogSeesToolsThroughTheShellLauncher | shells/process | Linux only by design: kernel OOM kills in a cgroup, read from /proc [kernel_oom_linux_test.go]
 TestMemoryWatchdogWaitsAfterKernelOOMKill | shells/process | Linux only by design: the memory watchdog reads cgroups [memory_watchdog_linux_test.go]
 TestParsePorcelainZPaths | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentDoneEndCarriesNoFailure | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRemoteSubagentFailedEndCarriesTheFailureClassification | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
 TestProjectEnsureCoordinatorChildRunsMain | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_ensure_exit_linux_test.go]
 TestProjectEnsureCoordinatorRefusalExitsNonZero | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_ensure_exit_linux_test.go]
 TestProjectSendChildRunsMain | shells/process | Linux-only file: CLI exit code as an unprivileged re-executed child [project_cli_send_exit_linux_test.go]
@@ -1144,3 +1150,11 @@ TestALinkStreamBridgesTheVNCSocketBothWays | not Windows | fails on Windows: no 
 TestWikiFolderStoreKeepsAFolderHoldingWorktrees | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestWikiFolderStoreKeepsPathsAGitRefuses | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
 TestWikiFolderStoreSaysWhyASnapshotWasNotKept | shells/process | skips itself on Windows: the test's stand-in git is a shell script [wiki_repo_folder_store_test.go]
+
+# The Windows worktree file server is gated until WIN ships. TestMountWindowsRefusal exercises that gate.
+TestMountRelayReattach | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingRestart | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingDaemonLoss | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountStandingReattachLimit | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountToolLifecycle | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)
+TestMountRefusalDoesNotMarkWorktree | files/ACL | requires a serving Windows mount for its relay and worktree checks (sandbox mount plan §6.11, WIN)

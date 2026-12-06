@@ -162,8 +162,6 @@ export class RunnersService {
         labels: true,
         status: true,
         maxConcurrent: true,
-        // Extra sessions on demand, edited beside maxConcurrent: how far past it Run now may go.
-        burstConcurrent: true,
         version: true,
         // When it was last heard from (runners/runner-presence.ts), shown as `lastHeartbeatAt`, and the
         // sessions its background jobs hold slots for, which `activeSessions` counts while it is online.
@@ -589,7 +587,6 @@ export class RunnersService {
         name: true,
         displayName: true,
         maxConcurrent: true,
-        burstConcurrent: true,
         minFreeDiskMb: true,
       },
     });

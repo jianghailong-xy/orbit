@@ -130,6 +130,23 @@ export class S3FileStore implements FileStore {
   }
 
   /**
+   * The bytes of the `incoming/` object `key`, read with the store's own key, the bucket owner's; null when there is no
+   * such object. The integrity probe reads what a direct URL wrote this way, as the door's reads do (design §4.1).
+   */
+  async readIncoming(key: string): Promise<Buffer | null> {
+    assertIncomingKey(key);
+    const response = await this.send('GET', key);
+    if (response.statusCode === 404) {
+      response.resume();
+      return null;
+    }
+    if (response.statusCode !== 200) throw await failure(response, 'GET', key);
+    const chunks: Buffer[] = [];
+    for await (const chunk of response) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks);
+  }
+
+  /**
    * Copy the `incoming/` object `key` to the name `sha256`, inside the service: no byte passes through here. Only the
    * object whose ETag is `etag` is copied, so one replaced since it was looked at is refused rather than kept.
    */
@@ -271,6 +288,9 @@ export const INCOMING_PREFIX = 'incoming/';
 /** The metadata a direct PUT to a content's name signs: the grant it was made with, which a HEAD returns. */
 export const DIRECT_GRANT_HEADER = 'x-amz-meta-orbit-grant';
 
+/** The canned ACL every direct PUT signs, so the bucket's owner can read what the signing user wrote (design §4.1). */
+export const DIRECT_ACL = 'bucket-owner-full-control';
+
 function assertIncomingKey(key: string): void {
   if (!/^incoming\/[A-Za-z0-9._-]+$/.test(key)) throw new Error(`not an incoming key: ${key}`);
 }
@@ -307,11 +327,17 @@ export class S3DirectSigner {
    * With `createAs` the PUT can only create `key`: `If-None-Match: *` is signed, so the service refuses it, 412, when an
    * object is there, and leaves that object as it is. The object it creates carries `createAs` as its metadata
    * (DIRECT_GRANT_HEADER), signed too, which is how a confirm tells whose PUT wrote it (design §3.1).
+   *
+   * Every PUT signs `x-amz-acl: bucket-owner-full-control` (DIRECT_ACL). The signing user is not the bucket's owner
+   * (design §9.5), and on Ceph RGW, which has no S3 Object Ownership, an object belongs to the user whose key wrote it:
+   * without the grant the bucket's owner, whose key makes every other request of the store (the confirm's HEAD, the
+   * door's reads, the sweep), is refused HEAD and GET on it (design §4.1).
    */
   presignPut(key: string, sizeBytes: number, sha256: string, expiresSeconds: number, createAs?: string): PresignedPut {
     const headers: Record<string, string> = {
       'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64'),
       'x-amz-sdk-checksum-algorithm': 'SHA256',
+      'x-amz-acl': DIRECT_ACL,
       ...(createAs ? { 'if-none-match': '*', [DIRECT_GRANT_HEADER]: createAs } : {}),
     };
     return { url: this.presign('PUT', key, { ...headers, 'content-length': String(sizeBytes) }, expiresSeconds), headers };

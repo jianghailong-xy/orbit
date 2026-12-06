@@ -34,7 +34,7 @@ Docker, run another OS, or be one the owner does not want an agent to install th
 | --- | --- | --- |
 | S1 | How much power inside a sandbox | **A**: root inside a container run under **gVisor** (`runsc`). No nested Docker in v1. A microVM with nested Docker is v2. A privileged container is ruled out. |
 | S2 | Lifetime | Started by a session (or by the owner, S17). **Stops** with that session, at its TTL (default 2 h, extendable to 8 h per run), or when idle (S12). A running sandbox keeps the runner awake. What happens to its storage is S13. |
-| S3 | Getting code in | `seed: checkout` at create, and `orbit sandbox cp` both ways. No shared mount. |
+| S3 | Getting code in | `seed: checkout` at create, and `orbit sandbox cp` both ways. No shared mount in v1. [S36](#s36-worktree-mount) adds an opt-in mount in v1.1. |
 | S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; 1000 kept, running and stopped; no sandbox larger than the administrator's limit, S24; within the sandboxes' share, §5, which since the owner's decision of 2026-12-02 is the namespace's ResourceQuota alone). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue, except the kept limit: since the owner's decision of 2026-12-04 (S22) a create at it is not refused, and recycles the account's oldest stopped sandbox. And except the namespace's quota having no room: since the owner's second decision of that day (S29) such a create or wake is queued, not refused (§16). The running cap, the largest size and the switches still refuse at once. |
 | S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
 | S6 | Network | Public internet and DNS only. No private address, not the node (by any of its addresses), not Ceph, no other sandbox, no runner. |
@@ -65,11 +65,11 @@ what v1 then added; §2 onwards describes it.
   - Ceph Tentacle with two HDD OSDs, pool `kubernetes` at size 2. The OSDs run on **10.66.0.2** (LAN 192.168.1.12),
     not on .3. Since 2026-12-02 there are three monitors: on 192.168.1.12, on .3 itself (192.168.1.11:3300 and :6789)
     and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
-  - no NetworkPolicy for the runners, although kube-router's policy chains are loaded (the sandboxes' own,
-    `sandbox-egress`, is the only one). From a runner Pod the probe
+  - no NetworkPolicy for the runners on 2026-12-01, although kube-router's policy chains are loaded (the sandboxes'
+    own, `sandbox-egress`, was the only one). From a runner Pod the probe
     reached the Ceph monitor, the Kubernetes API, the kubelet, the registry (then at 10.66.0.1:5000), SSH on other hosts and
-    the LAN router. Runner egress is outside this design (Q9), but it is why §4.4 must hold from a sandbox's first
-    second;
+    the LAN router. Runner egress is outside this design and has been limited since 2026-12-04 (Q9, closed), but that
+    probe is why §4.4 must hold from a sandbox's first second;
   - Ceph-CSI v3.18.2 with Orbit's XFS reflink patch, mounted with `rbd-nbd`;
   - StorageClass `runner-data-xfs`, with `reclaimPolicy: Retain`;
   - runners in namespace `orbit-cloud`, with 10 TiB usable and 1 TiB headroom budgeted for runner volumes;
@@ -1209,8 +1209,6 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 
 - **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
   S6 says all public addresses until asked otherwise.
-- **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
-  finds that their egress is not limited some other way, it is reported as its own task.
 
 Closed questions:
 - Q1, Q4 and Q6 of earlier drafts were closed by S14: storage is the PVC, Kubernetes is the backend, and the Docker
@@ -1232,6 +1230,13 @@ Closed questions:
   since S23, and the specs-only compile (the `sandbox_create` guidance). Before that, T1b found the apiserver's full test compile with 11 pg specs
   dying at 4 GiB and passing at 8 GiB (peak about 7 GiB), in gVisor and runc alike; nothing between was tried.
 - The `subPath` questions of the Kubernetes draft were closed by S16.
+- Q9, runner Pods on .3 with no NetworkPolicy: closed on 2026-12-04. Runner egress is limited by
+  [deploy/managed-runner/network](../deploy/managed-runner/network/README.md), applied to `orbit-cloud` and to the
+  Drive plugin's namespace on .3 that day ([deployment record](managed-runner-k3s-xfs-deployment.md#runner-egress-2026-12-04)).
+  Since 2026-12-05 the policy of both namespaces has one more rule, for the web gateway's internal listener (10.66.0.4,
+  TCP 443) that runner Pods and the Drive plugin reach the server through
+  ([an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)); every other port of that
+  address stays refused.
 
 ## 14. Build plan (v1)
 
@@ -1622,3 +1627,74 @@ Existing specs change with it: the no-capacity cases of `sandbox-lifecycle.pg.sp
 `managed-sandbox-capacity.pg.spec.ts` (an ending at once becomes a queue, then the same ending), and
 `managed-sandbox-admission.spec.ts` (a queued row's Pod). §12.7 holds as it reads, with queued sandboxes counted
 among the running.
+
+## S36: Worktree mount
+
+The owner confirmed this decision as S22 in the [mount plan](sandbox-worktree-mount-plan.md#11-the-text-as-the-owner-confirmed-it)
+(rulings `358cUgJGlWXqhSAHfLmWE` and `358rpNTTgA9GOMle4u9f6`). S36 is its number here.
+
+> **S36 — Getting code in, with a mount (amends S3).** As S3 (`seed: checkout` at create, `orbit sandbox cp` both
+> ways), and also a **mount**: a session can mount its own worktree into a sandbox, at `/mnt/worktree`. Commands in
+> the sandbox then read and write the worktree's files directly, on the session's runner, over the sandbox's exec
+> connection. It is not a copy and not a sync.
+>
+> - **Opt-in (a).** Off by default. A session turns it on per sandbox or per call, read-write or read-only.
+> - **What it shows (f).** Every file and directory in the worktree, ignored files included, except `.git` at any depth
+>   and any repository inside the worktree, which it does not show at all. A per-mount exclude list can hide more.
+>   Nothing outside the worktree can be reached through it.
+> - **What it cannot change (b).** Engine and agent configuration is read-only through the mount: `.claude/`,
+>   `.mcp.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `AGENTS.override.md`, `GEMINI.md`, `.agents/`,
+>   `.codex/`, `.cursor/`, `.cursorrules`, `.gemini/`, `.kimi/`, `.kimi-code/`, `.opencode/`, `opencode.json`,
+>   `opencode.jsonc`, `.dsh/`, `.antigravity/`, `.orbit/`; git hooks and git's own files (`.husky/`, `.githooks/`,
+>   the repository's hooks directory, `.gitmodules`); hook managers' files (`lefthook.yml`, `.lefthook.yml`,
+>   `lefthook-local.yml`, `.pre-commit-config.yaml`, `.overcommit.yml`); what runs when a folder is opened
+>   (`.envrc`, `.vscode/`, `.idea/`, `.devcontainer/`, `.mise.toml`, `mise.toml`); and CI (`.github/workflows/`,
+>   `.github/actions/`, `.gitlab-ci.yml`, `.circleci/`, `.buildkite/`, `azure-pipelines.yml`). These names are
+>   read-only at any depth and in any spelling the runner's file system treats as the same name. The owner cannot
+>   lift this per mount.
+> - **Plan and approval modes (c).** A session in Plan mode, or in a mode where edits are not approved automatically
+>   (Default, Don't Ask), gets only a read-only mount, for as long as it is in that mode.
+> - **Who can write (d).** Any session of the account can run commands in the sandbox (S9), and so can the owner's
+>   terminal. All of them can read and write the mounted worktree, and their writes are accepted.
+> - **No undo (e).** There is no guard against mass deletion. `rm -rf /mnt/worktree` deletes untracked and ignored
+>   files with no undo, and the next turn-end commit records the deletion of tracked files.
+> - **Disk (g).** The runner keeps a free-space floor. Below it, a write through the mount fails with "no space left".
+>   Each mount also has caps on how much it can add.
+> - **What this exposes.** Untrusted root code in the sandbox can change the worktree. What it writes may be run by the
+>   session's engine on the runner without a human step (outside the denied paths above). It may be committed by the
+>   turn-end auto-commit and land. It may run on the user's machine. Secrets in the worktree, such as `.env`, are
+>   readable by it, and since the sandbox reaches the public internet, it can send them anywhere. What it writes is
+>   also read by the session's agent, so it can carry instructions meant to steer the agent. The mount is slower than
+>   the sandbox's own disk: every created file and every MiB written waits for the runner (5,000 small files take
+>   minutes; a 500 MB write takes 25–40 s), and a first read waits for its bytes at the relay's rate. Bulk file
+>   generation and large writes belong in the sandbox's local directories, whose contents never reach the worktree.
+> - **Where.** From a Cloud session and other Linux runners. By the owner's decision, mounts from a Mac are not
+>   supported for now. A registered Windows machine refuses the mount until the Windows runner is released.
+> - **When it ends.** When the session unmounts it, when the sandbox stops, or when the session ends.
+> - **Ruled out.** A mount of any directory other than the session's own worktree; a mount with no session (the
+>   owner's own shell, S17); a mount of `.git`.
+
+### The mount as built
+
+- Linux runners, including Cloud sessions, serve the mount on this revision. A Mac refuses before serving anything
+  and reports “Mounts from a Mac are not supported yet.” Windows still refuses pending the Windows runner release.
+- `sandbox_create` and `sandbox_wake` can request a standing mount. `sandbox_mount` attaches to a running sandbox.
+  `bg_run {sandbox, mount}` can request a mount for the call, released when the last per-call holder ends.
+  The apiserver allows one mount per sandbox. Only the mounting session can reattach it.
+- The runner serves FUSE over the existing sandbox exec relay. It filters and checks paths, enforces permission
+  mode on writes, and acknowledges mutations after applying them to the runner OS. `FSYNC` requests durability.
+  The daemon can resend in-flight mutations only on a successful reattach to the same live runner mount, where
+  request IDs prevent a second application. On a runner restart or after 60 s without reattach, requests fail
+  and in-flight mutations are never replayed on a new mount.
+- On Linux the runner keeps at least 4 GiB or 5% of the worktree filesystem free, whichever is greater. Each mount
+  has a net growth cap of 10 GiB and a net creation cap of 250,000 entries. The turn-end auto-commit disables
+  Git hooks after a read-write mount was attached during that turn.
+- With a healthy relay, watched changes on Linux are visible within 2 s, subject to the
+  [freshness exceptions and pre-command barrier](sandbox-worktree-mount-plan.md#638-the-change-stream-and-the-staleness-bound).
+  When the relay stalls, operations that require fresh runner data wait. The daemon answers `GETATTR` on the
+  mount root from cached attributes even past the 750 ms freshness limit, so new sandbox processes can still start.
+- FUSE files cannot be memory-mapped under gVisor. Binaries, shared libraries, caches and build outputs belong on
+  the sandbox volume, including any worktree-relative local directories configured for the mount.
+
+See the [operator runbook](sandbox-operations.md#worktree-mounts) and the
+[agent guide](agent-tools-guide.md#worktree-mounts).

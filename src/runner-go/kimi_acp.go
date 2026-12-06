@@ -1568,13 +1568,37 @@ func kimiFailureSentence(err *kimiTurnError) string {
 	return sentence
 }
 
-// kimiFailureRules is Kimi Code's table (§5.3): matched by the error's name, which Kimi records as data, never
-// by its words. Each row's recorded sample is in kimi_failure_test.go. Not mapped, for want of a recorded turn:
-// APIProviderOverloadedError, APIConnectionError, APIProviderRateLimitError.
+// kimiFailureRules is Kimi Code's table (§5.3). A turn record's error is matched by its name, which Kimi records as
+// data, never by its words. A failed prompt Kimi answers as a JSON-RPC error instead has no name: newer Kimi CLIs
+// reject the prompt of a turn whose provider refused the account with -32000 "Authentication required: <the
+// provider's sentence>" (kimiPromptFailureOf), and that sentence is all there is to match. Each row's recorded
+// sample is in kimi_failure_test.go. Not mapped, for want of a recorded turn: APIProviderOverloadedError,
+// APIConnectionError, APIProviderRateLimitError, and any other sentence an authentication refusal carries.
 var kimiFailureRules = []failureRule{
 	{Code: kimiQuotaExhaustedError, Kind: failureUsageLimit, Text: func(said string) string {
 		return kimiFailureSentence(&kimiTurnError{Name: kimiQuotaExhaustedError, Message: said})
 	}},
+	// Signed in, but the plan has no Kimi Code: a person has to change the subscription.
+	{Prefix: kimiNoPlanAccess, Kind: failureAccountAction},
+}
+
+// kimiNoPlanAccess opens the prompt error of an account whose plan does not include Kimi Code (provider.auth_error).
+const kimiNoPlanAccess = "Authentication required: Your current subscription does not have access to Kimi Code"
+
+// kimiPromptFailureOf is what a prompt Kimi answered with a JSON-RPC error failed with: an authentication refusal
+// (-32000) to session/prompt, classified by its sentence; zero for anything else. Its Text is what the transcript
+// already shows for the error.
+func kimiPromptFailureOf(err error) engineFailure {
+	failure, ok := err.(*kimiRPCFailure)
+	if !ok || failure.method != "session/prompt" || failure.err.Code != -32000 {
+		return engineFailure{}
+	}
+	classified := matchFailure(kimiFailureRules, failure.err.Message, "")
+	if classified.Kind == "" {
+		return engineFailure{}
+	}
+	classified.Text = failure.Error()
+	return classified
 }
 
 // kimiTurnFailureOf is what a turn Kimi recorded as failed failed with, by its error's name; zero when the name is
@@ -1606,6 +1630,15 @@ func kimiFinishedFailure(errorText string, outcome kimiTurnOutcome) engineFailur
 		return engineFailure{}
 	}
 	return outcome.classified
+}
+
+// kimiTurnFailure is the classification of a finished prompt: its JSON-RPC error's, when it failed with one, else
+// its turn record's (kimiFinishedFailure).
+func kimiTurnFailure(errorText string, done kimiPromptResult) engineFailure {
+	if done.err != nil {
+		return kimiPromptFailureOf(done.err)
+	}
+	return kimiFinishedFailure(errorText, done.outcome)
 }
 
 // kimiTurnSaidNothing: whether the turn's stream carried no text, no reasoning, no tool call and no
@@ -1968,7 +2001,7 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 			BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 			BranchMerged:   branchMergedInto(job.WT),
 			WorktreeBranch: currentBranch(job.WT),
-		}.withFailure(kimiFinishedFailure(errorText, done.outcome), admission)); completeErr != nil {
+		}.withFailure(kimiTurnFailure(errorText, done), admission)); completeErr != nil {
 			logln("turn-complete failed for", job.SessionID+":", completeErr)
 		}
 		inbox.clearInflight(done.turnID)
