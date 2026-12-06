@@ -1083,14 +1083,19 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
       await s.db.project.create({ data: { id, ownerId: ids.ownerId, title: `backfill ${label}`, ...data } });
       return id;
     };
-    const startedOff = await seed('started, Automatic off', { startedAt: at, coordinatorEnabled: false });
+    const startedOff = await seed('started, Automatic off', { startedAt: at });
     const startedOn = await seed('started, Automatic on', { startedAt: at });
-    const unstartedOff = await seed('not started, Automatic off', { coordinatorEnabled: false });
-    const unstartedOn = await seed('not started, Automatic on', { coordinatorEnabled: true });
+    const unstartedOff = await seed('not started, Automatic off', {});
+    const unstartedOn = await seed('not started, Automatic on', {});
     const alreadyPaused = await seed('already paused by its owner', {
-      startedAt: at, coordinatorEnabled: false, pausedAt: at, pausedReason: 'OWNER',
+      startedAt: at, pausedAt: at, pausedReason: 'OWNER',
     });
     const ids5 = [startedOff, startedOn, unstartedOff, unstartedOn, alreadyPaused];
+    // 0334 ran over rows that had the Automatic switch and a CHECK that admitted its pause; 2225
+    // dropped the column and took the reason out of the CHECK. Both are put back for the replay
+    // alone, inside the transaction that is rolled back: the column off, then on for the two
+    // projects the fixture switches on.
+    const switchedOn = [startedOn, unstartedOn];
 
     // Replayed straight out of the migration, inside a transaction this test rolls back: the
     // statement runs over every project in the database, and the others are not this case's.
@@ -1099,6 +1104,9 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
     const backfill = MIGRATION.slice(from, MIGRATION.indexOf(';', from) + 1);
     await sql.query('BEGIN');
     try {
+      await sql.query('ALTER TABLE "project" ADD COLUMN "coordinator_enabled" BOOLEAN NOT NULL DEFAULT false');
+      await sql.query('ALTER TABLE "project" DROP CONSTRAINT "project_paused_shape"');
+      await sql.query('UPDATE "project" SET "coordinator_enabled" = true WHERE "id" = ANY($1::uuid[])', [switchedOn]);
       await sql.query(backfill);
       const { rows } = await sql.query<{ id: string; paused_at: Date | null; paused_reason: string | null }>(
         `SELECT "id", "paused_at", "paused_reason" FROM "project" WHERE "id" = ANY($1::uuid[])`, [ids5],
@@ -1124,9 +1132,10 @@ test('(6) the backfill pauses a started project whose Automatic is off, and noth
     }
 
     // What the backfilled state then means, through the doors: the project it paused starts
-    // nothing, and its twin with Automatic on does.
+    // nothing, and its twin with Automatic on does. The pause as it stands today: 2210 made the
+    // backfill's reason the owner's, same instant.
     await s.db.project.update({
-      where: { id: startedOff }, data: { pausedAt: at, pausedReason: 'LEGACY_AUTOMATIC_OFF' },
+      where: { id: startedOff }, data: { pausedAt: at, pausedReason: 'OWNER' },
     });
     await establishProjectContractForPgTest(s.db, ids.ownerId, startedOff, 'backfill started, Automatic off');
     await establishProjectContractForPgTest(s.db, ids.ownerId, startedOn, 'backfill started, Automatic on');

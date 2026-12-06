@@ -32,6 +32,7 @@ import {
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
 import { TasksService } from '../tasks/tasks.service';
 import { seedToolCalls } from '../test-support/tool-call-events';
+import { dropAutomaticSwitchColumnAgain, putBackAutomaticSwitchColumn } from './automatic-switch-column-test-helper';
 import { CompletionEvidenceProducer } from './completion-evidence.producer';
 import { completionEvidenceRecordedWakeKey } from './completion-input';
 import { CompletionInputRouter } from './completion-input-router.service';
@@ -106,9 +107,10 @@ import { WakeDispositionService } from './wake-disposition.service';
  * declined every revision of such a project), an item opened while the project could reach no
  * coordinator, and the settled-task fact refused with the code the switch wrote. Everything after
  * 2210 is the product's own code over those rows: the shipped migration.sql, then a server
- * assembled afresh, as a restart assembles it.
+ * assembled afresh, as a restart assembles it. 2225 has since dropped the switch's column, so it is
+ * put back for the Manual era, and the shipped 2225 drops it again right after 2210.
  *
- * A file of its own: 2210 runs over every project in its database.
+ * A file of its own: 2210 and 2225 run over every project in its database.
  */
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -678,9 +680,9 @@ function standing(db: PrismaClient, projectId: string) {
   });
 }
 
-/** A Manual project, as the switch left it. */
-function becomeManual(db: PrismaClient, projectId: string) {
-  return db.project.update({ where: { id: projectId }, data: { coordinatorEnabled: false } });
+/** A Manual project, as the switch left it. Needs the column `putBackAutomaticSwitchColumn` restores. */
+function becomeManual(sql: Client, projectId: string) {
+  return sql.query(`UPDATE "project" SET "coordinator_enabled" = false WHERE "id" = $1::uuid`, [projectId]);
 }
 
 /** The sweep's ledger rows for one project. */
@@ -747,7 +749,8 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
       });
 
       const worlds: World[] = [running, ended, restated, looks, derived, recorded];
-      for (const w of worlds) await becomeManual(before.db, w.projectId);
+      await putBackAutomaticSwitchColumn(sql);
+      for (const w of worlds) await becomeManual(sql, w.projectId);
       // Submitted while the project was Manual, which is a while ago by the time the server restarts:
       // the sweep judges what has had its settle time (`ORPHAN_SETTLE_MS`).
       for (const w of [running, ended, restated]) {
@@ -779,12 +782,14 @@ test('a formerly Manual project across 2210, a restart and one tick of every pas
 
       // ── 2210, then a restart ────────────────────────────────────────────────────────────────────
       await sql.query(readFileSync(MIGRATION, 'utf8'));
+      for (const w of worlds) {
+        const { rows: [row] } = await sql.query<{ on: boolean }>(
+          `SELECT "coordinator_enabled" AS "on" FROM "project" WHERE "id" = $1::uuid`, [w.projectId]);
+        assert.equal(row.on, true, `CONTROL: 2210 did not turn ${w.label} on`);
+      }
+      await dropAutomaticSwitchColumnAgain(sql);
       const after = await connect();
       restarted = after;
-      for (const w of worlds) {
-        const row = await after.db.project.findUniqueOrThrow({ where: { id: w.projectId }, select: { coordinatorEnabled: true } });
-        assert.equal(row.coordinatorEnabled, true, `CONTROL: 2210 did not turn ${w.label} on`);
-      }
       assert.deepEqual(await ledger(after.db, ended.projectId), [{
         orphanKey: coordinatorEndedKey(ended.coordinatorSessionId), kind: 'EVIDENCE', recipient: 'OWNER',
         taskId: ended.taskId, sessionId: ended.coordinatorSessionId,

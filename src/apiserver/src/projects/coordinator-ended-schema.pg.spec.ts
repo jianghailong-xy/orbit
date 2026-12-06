@@ -17,8 +17,9 @@ import { OPEN_ITEM_RESOLUTIONS } from './project-open-item';
  * `project_paused_shape` admits COORDINATOR_ENDED (docs/evidence-undecided-to-coordinator-design.md §4).
  *
  * A database beside the case's own is migrated by `prisma migrate deploy` as far as the migration
- * before 2195, given a row of every value both columns already held, and then deployed the rest of the
- * way. Both new values are refused before and admitted after, and running the shipped file twice more
+ * before 2195, given a row of every value both columns already held, and then deployed up to, not
+ * including, 2225, which narrows the pause CHECK again (`project-coordinator-enabled-drop.pg.spec.ts`).
+ * Both new values are refused before and admitted after, and running the shipped file twice more
  * changes nothing.
  *
  * Destructive: it creates and drops a database next to the one it is handed, so it needs a server of
@@ -31,6 +32,7 @@ const skip = !PG_URL;
 const API = path.resolve(__dirname, '../..');
 const MIGRATIONS = path.join(API, 'prisma', 'migrations');
 const UNIT = '2195_retired_item_and_coordinator_ended_pause';
+const NARROWED = '2225_drop_project_coordinator_enabled';
 const PRISMA = require.resolve('prisma/build/index.js');
 
 /** Spelled out rather than read from the unions, so a value the migration dropped cannot go unnoticed. */
@@ -157,7 +159,7 @@ test('2195 over rows of every earlier value: RETIRED and COORDINATOR_ENDED are a
     await refused(() => insertResolved('RETIRED'), 'project_open_item_resolution_chk');
     await refused(() => insertProject('COORDINATOR_ENDED'), 'project_paused_shape');
 
-    deploy(history.filter((dir) => dir >= UNIT));
+    deploy(history.filter((dir) => dir >= UNIT && dir < NARROWED));
 
     for (const resolution of [...OLD_RESOLUTIONS, 'RETIRED']) await insertResolved(resolution);
     for (const reason of [...OLD_PAUSE_REASONS, 'COORDINATOR_ENDED']) await insertProject(reason);
@@ -175,8 +177,8 @@ test('2195 over rows of every earlier value: RETIRED and COORDINATOR_ENDED are a
       return [...(/ARRAY\[([^\]]*)\]/.exec(def)?.[1] ?? '').matchAll(/'([^']*)'::text/g)].map((m) => m[1]).sort();
     };
     assert.deepEqual(listed('project_open_item_resolution_chk'), [...OPEN_ITEM_RESOLUTIONS].sort());
-    // 2210 took LEGACY_AUTOMATIC_OFF out of the readers' set, and the CHECK keeps admitting it until 2211:
-    // an old replica may still write it while the release rolls out.
+    // 2210 took LEGACY_AUTOMATIC_OFF out of the readers' set, and the CHECK kept admitting it until 2225:
+    // an old replica could still write it while that release rolled out.
     assert.deepEqual(listed('project_paused_shape'), [...PROJECT_PAUSE_REASONS, 'LEGACY_AUTOMATIC_OFF'].sort());
 
     const migration = readFileSync(path.join(MIGRATIONS, UNIT, 'migration.sql'), 'utf8');

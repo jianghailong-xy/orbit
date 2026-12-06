@@ -114,7 +114,6 @@ const HELD = 'the task its coordinator starts by hand';
 interface World {
   project: {
     started_at: string | null;
-    coordinator_enabled: boolean;
     max_concurrent_tasks: number;
     config_revision: string;
   };
@@ -242,7 +241,7 @@ test('the owner starts a project in one write, once', {
 
   async function world(projectId: string, sessionId: string | null): Promise<World> {
     const { rows: [project] } = await sql.query<World['project']>(
-      `SELECT "started_at"::text AS "started_at", "coordinator_enabled", "max_concurrent_tasks",
+      `SELECT "started_at"::text AS "started_at", "max_concurrent_tasks",
               "config_revision"::text AS "config_revision"
          FROM "project" WHERE "id" = $1::uuid`,
       [projectId],
@@ -538,7 +537,6 @@ test('the owner starts a project in one write, once', {
     const after = await world(started.id, started.sessionId);
     assert.ok(after.project.started_at, 'the start was not recorded');
     assert.equal(new Date(after.project.started_at!).toISOString(), sent.json.startedAt);
-    assert.equal(after.project.coordinator_enabled, true, 'Automatic');
     assert.equal(after.project.max_concurrent_tasks, 5, 'the concurrency limit');
     assert.equal(after.project.config_revision, '1',
       'one write of the authorization set is one revision, however many of its fields it carried');
@@ -656,7 +654,6 @@ test('the owner starts a project in one write, once', {
       merge_check_command: 'make check',
     }], 'the line — its ref, its source and its start — is untouched; only the merge check moved');
     assert.ok(after.project.started_at, 'and the project is started all the same');
-    assert.equal(after.project.coordinator_enabled, true, 'every start leaves the project Automatic');
     assert.equal(after.project.max_concurrent_tasks, 2);
     assert.equal(after.project.config_revision, '1');
     assert.deepEqual(after.confirmations.map((row) => row.started_with), [{
@@ -787,7 +784,6 @@ test('the owner starts a project in one write, once', {
     };
     const after = await world(byRule.id, byRule.sessionId);
     assert.ok(after.project.started_at, 'the older press started the project');
-    assert.equal(after.project.coordinator_enabled, true, 'with Automatic on');
     assert.equal(after.project.max_concurrent_tasks, 7, 'and its concurrency limit left alone');
     assert.equal(after.project.config_revision, '0', 'so nothing in the authorization set was written');
     assert.deepEqual(after.bindings.map((row) => [row.integration_ref, row.integration_ref_source]),
@@ -857,13 +853,15 @@ test('the owner starts a project in one write, once', {
 
   await t.test('(9) the backfill: the earliest of confirmation, Automatic and task work; else unstarted', async () => {
     const at = (iso: string) => new Date(iso);
-    const project = async (label: string, data: { coordinatorEnabled?: boolean; createdAt: Date }) => {
+    // 0331 ran over rows that had the Automatic switch, off by default; 2225 dropped its column. The
+    // projects a fixture switches on are listed here, and the column is put back, off, for the replay
+    // alone, inside the transaction that is rolled back.
+    const switched: string[] = [];
+    const project = async (label: string, data: { switchedOn?: boolean; createdAt: Date }) => {
       const id = randomUUID();
-      await prisma.project.create({
-        // 0331 ran over pre-2210 rows, whose column default was off: a fixture that names no
-        // switch must be off, or 2210's default makes it a switched-on project.
-        data: { id, ownerId, title: `backfill ${label}`, coordinatorEnabled: false, ...data },
-      });
+      const { switchedOn, ...rest } = data;
+      await prisma.project.create({ data: { id, ownerId, title: `backfill ${label}`, ...rest } });
+      if (switchedOn) switched.push(id);
       return id;
     };
     const taskIn = async (projectId: string) => {
@@ -917,7 +915,7 @@ test('the owner starts a project in one write, once', {
     const confirmed = await project('confirmed', { createdAt: at('2026-01-01T00:00:00.000Z') });
     await confirmation(confirmed, at('2026-01-02T03:04:05.678Z'));
     const switchedOn = await project('switched on', {
-      coordinatorEnabled: true, createdAt: at('2026-02-03T04:05:06.789Z'),
+      switchedOn: true, createdAt: at('2026-02-03T04:05:06.789Z'),
     });
     const worked = await project('worked', { createdAt: at('2026-03-01T00:00:00.000Z') });
     const workedTask = await taskIn(worked);
@@ -925,7 +923,7 @@ test('the owner starts a project in one write, once', {
     await session(workedTask, true, at('2026-03-04T05:06:07.890Z'));
     // …the earliest of several, where the creation of a switched-on project is only a fallback…
     const several = await project('several', {
-      coordinatorEnabled: true, createdAt: at('2026-04-01T00:00:00.000Z'),
+      switchedOn: true, createdAt: at('2026-04-01T00:00:00.000Z'),
     });
     await confirmation(several, at('2026-04-09T00:00:00.000Z'));
     await session(await taskIn(several), true, at('2026-04-05T06:07:08.901Z'));
@@ -946,6 +944,8 @@ test('the owner starts a project in one write, once', {
     const backfill = MIGRATION.slice(start, MIGRATION.indexOf(';', start) + 1);
     await sql.query('BEGIN');
     try {
+      await sql.query('ALTER TABLE "project" ADD COLUMN "coordinator_enabled" BOOLEAN NOT NULL DEFAULT false');
+      await sql.query('UPDATE "project" SET "coordinator_enabled" = true WHERE "id" = ANY($1::uuid[])', [switched]);
       await sql.query(backfill);
       const { rows } = await sql.query<{ id: string; started_at: Date | null }>(
         `SELECT "id", "started_at" FROM "project" WHERE "id" = ANY($1::uuid[])`, [ids],
@@ -1189,7 +1189,6 @@ test('the owner starts a project in one write, once', {
 
       const after = await world(project.id, project.sessionId);
       assert.ok(after.project.started_at, `${label}: the project did not start`);
-      assert.equal(after.project.coordinator_enabled, true, label);
       assert.equal(after.project.config_revision, before.project.config_revision,
         `${label}: Automatic is not a write, so with the concurrency limit as it was the revision stands`);
       assert.deepEqual(after.confirmations.map((row) => row.started_with), [{ settings, differsFromRequest: [] }],
@@ -1197,18 +1196,5 @@ test('the owner starts a project in one write, once', {
       assert.deepEqual((await queuedCard(project.sessionId))?.settings, settings,
         `${label}: and so does the coordinator's card`);
     }
-  });
-
-  await t.test('(12) a row an older replica left off is turned on by its start, and the read never said off', async () => {
-    // Off, as an older replica could still write it while a release rolls out.
-    const project = await coordinated('rollout-row');
-    await prisma.project.update({ where: { id: project.id }, data: { coordinatorEnabled: false } });
-    assert.equal((await projects.get(ownerId, project.id)).coordinatorEnabled, true,
-      'a project read said Automatic was off');
-
-    const started = await press(project.id, mainStart(await seal(project.id)));
-    assert.equal(started.status, 201, JSON.stringify(started.json));
-    assert.equal((await world(project.id, project.sessionId)).project.coordinator_enabled, true,
-      'the start left the row off');
   });
 });

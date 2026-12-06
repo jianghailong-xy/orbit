@@ -3857,7 +3857,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2224 adds the worktree mount to managed_sandbox_exec: the managed_sandbox_mount_mode enum, six nullable or
       // defaulted mount_* columns and a partial unique index on (sandbox_id). No task, preserved relation, ledger
       // table, trigger, function or DONE fence is named.
-      '2224_managed_sandbox_mount'],
+      '2224_managed_sandbox_mount',
+      // 2225 drops project.coordinator_enabled (docs/all-projects-automatic-design.md §3.3): 2210's backfill and legacy
+      // pause rewrite again for rows an older replica wrote; project_completion_contract_snapshot without the key
+      // coordinatorEnabled; the two 0118 event-source functions without their coordinator_enabled predicate; the
+      // completion-contract trigger rebuilt without the column; project_paused_shape without LEGACY_AUTOMATIC_OFF; the
+      // column; and every project_completion_contract row refreshed. Project rows and contracts only: no task row,
+      // none of the six preserved triggers/functions, no project_acceptance_* object and no DONE fence is named.
+      '2225_drop_project_coordinator_enabled'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
