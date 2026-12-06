@@ -569,6 +569,16 @@ first turn carries a block written by the control plane, then the prompt:
 A fresh session per run keeps each run's context small. What carries over is on the schedule: the intent, the
 findings and the note.
 
+Nobody typed this turn, so a conversation draws it as a card rather than as the owner's own message (board
+docs/mocks/scheduled-run-opening-card, owner 2026-12-05): **Scheduled run started** (**Condition run started** for a
+firing) with the run's number, the title, what the person asked, then what carries over — the firing, the last
+run, the keys already reported (the newest three, then a count) and the last run's note, folded — and the prompt,
+folded. Show details opens all of it; the sentences written for the agent are not drawn, and the turn is one
+disclosure away verbatim. The card is read off the turn's own text by `parseScheduledRunBlock` (@orbit/shared), so
+it says what the run was handed even after the note or the findings move on; the echo records it as `scheduledRun`
+with the schedule it belongs to (`readScheduledRunCard`), and a turn echoed before that is read off its text with
+no schedule to link. Web only so far; the native clients still draw the bubble.
+
 After a `LAND` turn settles and has reported `CHANGED` or `NO_CHANGE`, Orbit lands commits ahead of its base through
 SessionsService’s ordinary Merge-to-main path and the same merge check. It waits for the runner’s receipt before
 recording the landed SHA (`landedSha`) and appending it to the run summary. No commits means no merge. A FAILED run,
