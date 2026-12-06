@@ -332,6 +332,26 @@ built from 43fc95fd1e. The new plugin was ready 10 s after the old Pod's deletio
   15–45 MB/s at the same time. This is a third of step 4b's 101.9 MB/s put and 83.5 MB/s cp on a quiet cluster;
   the cause was not isolated.
 
+### nbd read-ahead (2026-12-06)
+
+ceph-csi maps runner home volumes with `rbd-nbd`, whose default queue limits (`read_ahead_kb=128`,
+`max_sectors_kb=128`) capped the cold sequential read of a Drive upload's source file at ~46–62 MB/s and starved the
+direct transfer: `orbit drive put` kept only 2 of its 4 chunk PUTs in flight, `cp` into `~/Drive` about 1. A throwaway
+volume A/B showed 90 MB/s cold reads with both at 4096, so on 2026-12-06 07:32Z (owner approval 07:24Z) `.3` got
+`/etc/udev/rules.d/99-orbit-nbd-readahead.rules`:
+
+```udev
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nbd*", ATTR{queue/read_ahead_kb}="4096", ATTR{queue/max_sectors_kb}="4096"
+```
+
+`udevadm control --reload` plus `udevadm trigger --action=change --subsystem-match=block --sysname-match='nbd*'`
+applies it to already-mapped devices; fresh maps get it on map (verified with a throwaway PVC). No k3s, ceph-csi or
+Pod restart. Re-measured 07:38–08:35Z from `orbit-ws02`'s hosted runner Pod, 5 GiB cold source, page cache dropped,
+sha256 read-backs equal: `drive put` ×3 ran 59.0/55.3/56.9 MB/s (before: 39.2/18.0/24.0) with 3.4–3.5 of 4 PUTs in
+flight; `cp` ×3 ran 65.2/67.8/65.6 MB/s (before: 40.7/29.5/27.1). Ceph stayed `HEALTH_OK`, no dmesg errors and no
+Pod or runner disrupted. **Roll back:** delete the rules file, `udevadm control --reload`, and write `128` back to
+`queue/read_ahead_kb` and `queue/max_sectors_kb` of every `/sys/block/nbd*`.
+
 ## Sandboxes
 
 The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2), and what T19 applied (below).
