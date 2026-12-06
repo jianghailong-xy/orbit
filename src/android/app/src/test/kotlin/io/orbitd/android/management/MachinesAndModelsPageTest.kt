@@ -94,7 +94,7 @@ class MachinesAndModelsPageTest {
         listOf("On your runners", "Your API keys", "Providers").forEach { compose.onAllNodesWithText(it, substring = true).assertCountEquals(0) }
     }
 
-    /** machines-list-quiet-attention, A (iOS 8cb798c471): what needs a person takes the engines' summary's place on the row's second
+    /** machines-list-quiet-attention, A (iOS 0dcc890868): what needs a person takes the engines' summary's place on the row's second
      * line — the slots, then the first item — with no ⚠ and no third line. */
     @Test fun aMachineThatNeedsAPersonSaysSoOnItsSecondLine() {
         // Claude signed out while Codex still runs: the workspace on it makes it the machine's one attention.
@@ -107,7 +107,7 @@ class MachinesAndModelsPageTest {
     }
 
     /** machines-list-quiet-attention on Orbit Cloud's row (review of b2d3926ac5): a Ready managed row has no detail line, so what needs
-     * a person still takes the engines' summary's place on its second line — iOS 8cb798c471's order is detail, then attention, then the
+     * a person still takes the engines' summary's place on its second line — iOS 0dcc890868's order is detail, then attention, then the
      * summary. */
     @Test fun aReadyManagedRowShowsWhatNeedsAPersonOnItsSecondLine() {
         fixture.capabilities = ManagementFixture.MANAGED_ON

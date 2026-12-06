@@ -410,7 +410,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         Gauge(if (max > 0) active.toFloat() / max else 0f, MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
                     } else if (RunnerPage.isOffline(runner, now)) Text(RunnerCopy.OFFLINE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
-                // iOS 8cb798c471's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
+                // iOS 0dcc890868's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
                 // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
                 val detail = managed?.detail
                 val attention = MachinesAndModels.attentionLine(runner, items)

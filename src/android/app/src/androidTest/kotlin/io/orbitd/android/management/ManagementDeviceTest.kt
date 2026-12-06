@@ -808,7 +808,7 @@ class ManagementDeviceTest {
         }
     }
 
-    /** machines-list-quiet-attention, A (iOS 8cb798c471): a machine that needs a person says so on its row's second line — the slots,
+    /** machines-list-quiet-attention, A (iOS 0dcc890868): a machine that needs a person says so on its row's second line — the slots,
      * then the first item in its tone, "+1" for the rest — with no ⚠ and no third line, and its bar stays blue with every slot taken;
      * the Settings Machines group is that list. */
     @Test fun machinesListShowsWhatNeedsAPersonOnTheSecondLine() {
