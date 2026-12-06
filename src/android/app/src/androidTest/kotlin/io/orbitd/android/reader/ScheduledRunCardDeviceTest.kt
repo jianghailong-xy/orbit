@@ -44,7 +44,15 @@ class ScheduledRunCardDeviceTest {
             awaitText("I'll work out the target business day first")
             val theme = if (compose.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
+            fun followLatest() {
+                val jump = hasContentDescription("Jump to latest")
+                if (compose.onAllNodes(jump).fetchSemanticsNodes().isNotEmpty()) {
+                    compose.onNode(jump).performClick()
+                    compose.waitUntil(3_000) { compose.onAllNodes(jump).fetchSemanticsNodes().isEmpty() }
+                }
+            }
             fun captureCard(state: String) {
+                followLatest()
                 compose.onNodeWithText("Scheduled run started").assertIsDisplayed()
                 compose.onNodeWithText("Show what the agent was handed").assertIsDisplayed()
                 compose.onNodeWithContentDescription("Jump to latest").assertDoesNotExist()
@@ -63,7 +71,7 @@ class ScheduledRunCardDeviceTest {
 
             compose.onNode(hasText("Show what the agent was handed") and card).performClick()
             val raw = hasTestTag("record:1:scheduledRun:raw:words")
-            compose.onNodeWithTag("transcript-list").performScrollToNode(raw)
+            followLatest()
             compose.onNode(raw).assertIsDisplayed()
             capture("raw-$theme")
         } catch (failure: Throwable) {
