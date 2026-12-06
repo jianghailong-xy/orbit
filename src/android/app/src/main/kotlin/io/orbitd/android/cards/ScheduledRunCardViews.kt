@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -91,13 +92,14 @@ internal fun ScheduledRunCardView(card: InteractionCard, event: RunEvent?, open:
             Text(model.prompt, Modifier.testTag("turn-scheduled-run:prompt"), style = MaterialTheme.typography.bodyMedium,
                 maxLines = if (shown) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // FlowRow: the schedule's link drops to a row of its own whole rather than breaking mid-words beside the button.
+        FlowRow {
             TextButton(onClick = { shown = !shown }, Modifier.testTag("turn-scheduled-run:details")) {
-                Text(if (shown) ScheduledRunCards.hideDetails else ScheduledRunCards.showDetails)
+                Text(if (shown) ScheduledRunCards.hideDetails else ScheduledRunCards.showDetails, softWrap = false)
             }
             model.scheduleId?.let { scheduleId ->
                 TextButton(onClick = { open("orbit://schedule:$scheduleId") }, Modifier.testTag("turn-scheduled-run:open")) {
-                    Text(ScheduledRunCards.openSchedule)
+                    Text(ScheduledRunCards.openSchedule, softWrap = false)
                 }
             }
         }
@@ -111,10 +113,14 @@ internal fun ScheduledRunCardView(card: InteractionCard, event: RunEvent?, open:
     }
 }
 
-/** One row of the facts table: its label in the muted column, its value beside it. */
+/** One row of the facts table: its label in the muted column, its value beside it — and at a phone's width the label over its
+ * value, so a reported key still fits its chip on one line (the send-back on evidence revision 1). */
 @Composable
 private fun Fact(label: String, value: @Composable () -> Unit) {
-    Row {
+    if (LocalConfiguration.current.screenWidthDp < 600) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        value()
+    } else Row {
         Text(label, Modifier.widthIn(min = 96.dp).padding(end = 12.dp),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f)) { value() }
@@ -134,9 +140,11 @@ private fun ReportedKeys(model: ScheduledRunCard, shown: Boolean) {
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         keys.forEach { key ->
-            // At a phone's width the key takes the chip; opened, its day goes under it rather than squeezed beside it.
+            // At a phone's width the key takes the chip; opened, its day goes under it rather than squeezed beside it. A key
+            // longer than the row ellipsizes rather than breaking mid-token.
             Column(Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) {
-                Text(key.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Text(key.key, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 if (shown) Text(key.firstReported?.let(ScheduledRunCards::day) ?: ScheduledRunCards.baseline,
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
