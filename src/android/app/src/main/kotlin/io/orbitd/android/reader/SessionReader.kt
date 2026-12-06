@@ -127,6 +127,7 @@ import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.cards.runnerNames
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.watch.SessionWatches
+import io.orbitd.android.watch.WatchStore
 import io.orbitd.android.watch.rememberSessionTitles
 import io.orbitd.android.wiki.PageBar
 import io.orbitd.android.chat.ReaderChat
@@ -790,11 +791,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         state.window.events.filter { it.type == "user_delivery" }
             .mapNotNull { event -> event.fields.string("turnId")?.let { turn -> event.fields.string("delivery")?.let { turn to it } } }.toMap()
     }
-    // A08-14: what a watch's wake line calls the targets that moved — the watches this conversation observes, the session list,
-    // and its own Tasks card.
+    // A08-14: what a watch's wake line calls the targets that moved — WatchStore's record of the watch first (iOS `model.watches`),
+    // then the session list, then this conversation's own Tasks card.
+    val watchStore = remember(handle) { WatchStore.of(app.session, handle, app.processScope) }
+    val watchState by watchStore.state.collectAsState()
     val sessionTitles = rememberSessionTitles(app, handle)
-    val targetNames = remember(cards.watches, cards.created, sessionTitles) {
-        { watchId: String, target: JsonObject -> watchTargetName(watchId, target, cards.watches.map { it.source }, { sessionTitles(it) }, cards.created) }
+    val targetNames = remember(watchState.watches, cards.created, sessionTitles) {
+        { watchId: String, target: JsonObject -> watchTargetName(watchId, target, watchState.watches, { sessionTitles(it) }, cards.created) }
     }
     LaunchedEffect(targetNames) { wakeNames = targetNames }
     val exchangeTree = rememberExchangeTree(app, handle, state.session?.snapshot?.detail)
