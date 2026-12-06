@@ -154,7 +154,9 @@ type mountTestRelay struct {
 	setupFailures     int
 	refusedID         string
 	replacedOnRefusal bool
-	dropBeforeMounted int // op=mount relays lost after the tree loads and before `mounted`
+	dropBeforeMounted int  // op=mount relays lost after the tree loads and before `mounted`
+	dropAttaches      bool // accept every op=mount-attach upgrade and close it at once
+	attachDrops       int
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
@@ -200,12 +202,19 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 		relayRefuse(w, status, "TEST", "temporary refusal")
 		return
 	}
+	dropAttach := op == "mount-attach" && f.dropAttaches
+	if dropAttach {
+		f.attachDrops++
+	}
 	f.mu.Unlock()
 	conn := relayAccept(t, w, r)
 	if conn == nil {
 		return
 	}
 	defer conn.CloseNow()
+	if dropAttach {
+		return
+	}
 	p := &mountTestPeer{conn: conn, id: id, replies: make(chan *mountfs.Message, 8)}
 	switch op {
 	case "unmount":
@@ -218,6 +227,10 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	case "run":
 		relayControl(conn, map[string]any{"type": "started", "id": "cmd", "offset": 0})
 		relayControl(conn, map[string]any{"type": "exit", "code": 0})
+		// Close as the relay does, 1000 after the exit. The deferred CloseNow alone resets the connection
+		// while the client's stdin end is still unread here, and Windows then drops the exit the client has
+		// not read yet: the client sees a lost command and reattaches with op=attach.
+		_ = conn.Close(websocket.StatusNormalClosure, "")
 		return
 	case "mount", "mount-attach":
 	default:

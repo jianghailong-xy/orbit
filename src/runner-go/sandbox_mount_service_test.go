@@ -259,6 +259,64 @@ func TestMountStandingReattachLimit(t *testing.T) {
 	}
 }
 
+// A relay that accepts every mount-attach upgrade and drops it before the handshake gives the runner nothing: an
+// upgrade alone does not restart L (retryMount), so the mount ends with a timeout at L, and the write that was in
+// flight when the stream went is applied at most once and never again.
+func TestMountReattachAcceptThenDropEndsAtTheLimit(t *testing.T) {
+	if err := mountfs.Supported(); err != nil {
+		t.Skip(err)
+	}
+	f := newMountTestRelay(t)
+	configureCLITestRunner(t, f.srv.URL)
+	wt := sessionWorktree(t, "sAcceptDrop")
+	s, _ := f.service(t, wt, t.TempDir())
+	m, _ := s.mountSlot(testSandbox)
+	_, live, err := m.acquire(mountOptions{Mode: mountRW}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := f.next(t)
+	f.mu.Lock()
+	f.dropAttaches = true
+	f.mu.Unlock()
+	req := &mountfs.Message{Type: mountfs.MsgTypeRequest, Op: mountfs.OpWrite, ID: 2, Floor: 2, Body: &mountfs.RequestBody{Path: mountfs.Path{"work.txt"}, Append: true, Data: []byte("one\n")}}
+	if err := p.send(req); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_ = p.conn.Close(websocket.StatusServiceRestart, "deploy") // the write's reply is never read
+	select {
+	case <-live.done:
+	case <-time.After(mountfs.ReattachLimit + 10*time.Second):
+		t.Fatal("the runner kept reattaching past the reattach limit")
+	}
+	var end *mountEnd
+	if !errors.As(live.err, &end) || end.reason != "timeout" {
+		t.Fatal("the mount did not end with the reattach limit's error", live.err)
+	}
+	if spent := time.Since(start); spent < mountfs.ReattachLimit-time.Second {
+		t.Fatalf("ended after %s, before L", spent)
+	}
+	f.mu.Lock()
+	drops := f.attachDrops
+	f.mu.Unlock()
+	if drops < 2 {
+		t.Fatalf("%d attaches accepted and dropped, want the runner to keep trying within L", drops)
+	}
+	select {
+	case p := <-f.accepted:
+		t.Fatalf("a reattach reached the handshake on %s", p.id)
+	default:
+	}
+	b, err := os.ReadFile(filepath.Join(wt.Path, "work.txt"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), "one\n"); n > 1 {
+		t.Fatalf("the in-flight write was applied %d times", n)
+	}
+}
+
 func TestMountToolLifecycle(t *testing.T) {
 	if err := mountfs.Supported(); err != nil {
 		t.Skip(err)
