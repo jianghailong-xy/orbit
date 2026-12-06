@@ -183,6 +183,7 @@ func TestOnlyEnginesWithAMidTurnMethodClaimToSteer(t *testing.T) {
 		providerClaude:      "userFrame(",     // a `user` frame on a stdin that stays open (session.go)
 		providerCodex:       "turn/steer",     // written into the turn in progress (codex_steer.go)
 		providerAntigravity: "session/prompt", // concurrent prompt handoff on `agy acp` (antigravity_acp.go)
+		providerKimi:        "/steer",         // `POST /api/v1/sessions/{id}/steer` on `kimi server` (kimi_server.go)
 	}
 	for provider, runtime := range providerRuntimes {
 		if !runtime.steersMidTurn {
@@ -195,7 +196,7 @@ func TestOnlyEnginesWithAMidTurnMethodClaimToSteer(t *testing.T) {
 			continue
 		}
 		found := false
-		for _, file := range []string{"session.go", "codex_steer.go", "antigravity_acp.go"} {
+		for _, file := range []string{"session.go", "codex_steer.go", "antigravity_acp.go", "kimi_server.go"} {
 			src, err := os.ReadFile(file)
 			if err != nil {
 				t.Fatalf("read %s: %v", file, err)

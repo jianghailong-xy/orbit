@@ -100,9 +100,13 @@ var providerRuntimes = map[string]providerRuntime{
 		},
 	},
 	providerKimi: {
-		transport: transportJSONRPC,
+		// One resident `kimi server --json` per session (kimi_server.go), supporting mid-turn
+		// steering via `POST /api/v1/sessions/{id}/steer` with continuation-turn handoff.
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionKimiSteerV1,
 		run: func(p sessionProcessArgs) (string, bool, bool) {
-			return runKimiSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+			return runKimiServerSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
 				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
 				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
 		},
