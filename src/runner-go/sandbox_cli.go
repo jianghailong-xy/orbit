@@ -722,6 +722,13 @@ type sandboxExecState struct {
 	restart  string
 	lastSeen atomic.Int64 // unix nanoseconds of the last message or ping
 	conn     atomic.Pointer[websocket.Conn]
+	// progressed is set when a connection brings more than its upgrade: output, or the apiserver's heartbeat ping
+	// (sent only while the sandbox still runs). An attach's own `started` echo and an `error` before a 1011 are not
+	// progress. Only progress lets a later loss start a new reattach window: a relay that accepts each attach and
+	// drops it at once must not keep the client reattaching for ever.
+	progressed atomic.Bool
+	lostAt     time.Time // when the connection was lost with no progress since; zero before the first loss
+	attempts   int       // reattach attempts since lostAt, for the backoff
 }
 
 // sandboxSessionEnd is how one connection ended: the command's end (done, with the status to exit with), or lost.
@@ -784,6 +791,9 @@ func runSandboxExec(c *sandboxExecClient, opts sandboxExecOptions) int {
 			// Lost before the command was named: there is nothing to reattach to.
 			return c.fail(s.lostMessage())
 		}
+		if s.progressed.Swap(false) || s.lostAt.IsZero() {
+			s.lostAt, s.attempts = c.now(), 0
+		}
 		var code int
 		if conn, code = c.reattach(ctx, s); conn == nil {
 			return code
@@ -828,19 +838,23 @@ func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason strin
 	return sandboxExecStoppedMessage
 }
 
-// reattach dials op=attach until it holds a connection, for up to the window from now. It returns nil and the
-// status to exit with when it gives up.
+// reattach dials op=attach until it holds a connection, for up to the window from s.lostAt: a connection that is
+// upgraded and lost again before it made progress does not restart the window. It returns nil and the status to exit
+// with when it gives up.
 func (c *sandboxExecClient) reattach(ctx context.Context, s *sandboxExecState) (*websocket.Conn, int) {
-	lostAt := c.now()
-	for attempt := 0; ; attempt++ {
-		left := c.window - c.now().Sub(lostAt)
+	for ; ; s.attempts++ {
+		left := c.window - c.now().Sub(s.lostAt)
 		if left <= 0 {
 			return nil, c.fail(s.lostMessage())
 		}
-		c.sleep(min(c.backoff(attempt), left))
+		c.sleep(min(c.backoff(s.attempts), left))
 		q := url.Values{"v": {sandboxExecProtocol}, "op": {"attach"}, "id": {s.commandID}, "offset": {strconv.FormatInt(s.offset, 10)}}
-		conn, err := c.dial(ctx, q, func() { s.lastSeen.Store(c.now().UnixNano()) })
+		conn, err := c.dial(ctx, q, func() {
+			s.lastSeen.Store(c.now().UnixNano())
+			s.progressed.Store(true)
+		})
 		if err == nil {
+			s.attempts++
 			s.lastSeen.Store(c.now().UnixNano())
 			return conn, 0
 		}
@@ -902,6 +916,7 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 			if data[0] == sandboxKindStderr {
 				w = c.stderr
 			}
+			s.progressed.Store(true)
 			if _, err := w.Write(payload); err != nil {
 				return sandboxSessionEnd{done: true, code: c.fail("writing the output: " + err.Error())}
 			}
