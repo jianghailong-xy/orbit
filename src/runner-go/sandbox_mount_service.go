@@ -393,7 +393,7 @@ func (m *sessionMount) recover(generation uint64, restart bool) {
 		m.record.ID = ""
 		if makeAgain && !m.record.Pending && !m.record.takeAttempt(time.Now()) {
 			makeAgain = false
-			m.record.EndReason = "The standing mount ended after three remount attempts in ten minutes."
+			m.record.EndReason = strings.TrimSpace("The standing mount ended after three remount attempts in ten minutes. " + m.record.EndReason)
 		}
 		m.record.Pending = false
 		if !makeAgain {
@@ -424,8 +424,18 @@ func (m *sessionMount) recover(generation uint64, restart bool) {
 		}
 		m.record.ID = ""
 		m.record.EndReason = err.Error()
-		m.record.Standing = mountRetryable(err)
+		// Older sandbox images detach the dead FUSE parent but return ENOTCONN
+		// for its local binds. ctl sends each errno as text on a normal close.
+		// Retry a fresh OPEN here; reattaching to the refused id cannot work.
+		var end *mountEnd
+		m.record.Standing = mountRetryable(err) || (errors.As(err, &end) && end.reason == "closed" &&
+			slices.Contains(strings.Split(end.message, "\n"), "transport endpoint is not connected"))
 		again := m.record.Standing
+		if again && row.Mount != nil && row.Mount.MountID == old && row.Mount.State == "LOST" {
+			// A refused OPEN has no row. Recheck the original loss on the next
+			// attempt so an intervening unmount or replacement cancels recovery.
+			m.record.ID = old
+		}
 		if err := m.save(); err != nil {
 			logln("saving remount attempt:", err)
 			again = false

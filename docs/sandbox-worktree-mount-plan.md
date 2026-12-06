@@ -1779,8 +1779,9 @@ the agent guide. Nothing in the build queues a change ahead of the runner's repl
     directory starts empty and stays on the sandbox's volume across mounts, stops and wakes, under its worktree's
     key (§6.2.3), so with `node_modules/` local, `npm ci` in `/mnt/worktree` installs Linux packages once, beside
     the runner's sources, without touching the runner's own `node_modules` (answer f). Unmounting detaches them
-    first. Directories kept for a worktree that is no longer mounted stay on the volume until someone removes
-    `/var/lib/orbit-mount/local/<key>` or the sandbox is deleted; the guide says so.
+    first. If the daemon has died and a bind cannot be reached through FUSE (`ENOTCONN`), lazy detach of the
+    FUSE parent takes that bind with it. Directories kept for a worktree that is no longer mounted stay on the
+    volume until someone removes `/var/lib/orbit-mount/local/<key>` or the sandbox is deleted; the guide says so.
 
   **Settled: local directories are offered** (B1c §9.6): under gVisor, a bind mount over a directory inside the FUSE
   mount was made from `pods/exec`, a binary ran and a file mapped inside it, what was written there stayed on the

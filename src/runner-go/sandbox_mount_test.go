@@ -146,13 +146,14 @@ func (p *mountTestPeer) reply(t *testing.T, req *mountfs.Message) *mountfs.Reply
 
 type mountTestRelay struct {
 	*fakeRelay
-	accepted       chan *mountTestPeer
-	mu             sync.Mutex
-	last           *mountTestPeer
-	attachRefusals []int
-	deadID         string
-	setupFailures  int
-	refusedID      string
+	accepted          chan *mountTestPeer
+	mu                sync.Mutex
+	last              *mountTestPeer
+	attachRefusals    []int
+	deadID            string
+	setupFailures     int
+	refusedID         string
+	replacedOnRefusal bool
 }
 
 func newMountTestRelay(t *testing.T) *mountTestRelay {
@@ -180,6 +181,7 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 	f.mu.Lock()
 	prev := f.last
 	dead := op == "mount-attach" && id == f.deadID
+	replaced := f.replacedOnRefusal
 	refuse := op == "mount" && f.setupFailures > 0
 	if refuse {
 		f.setupFailures--
@@ -232,6 +234,9 @@ func (f *mountTestRelay) handleMount(t *testing.T, w http.ResponseWriter, r *htt
 		return
 	}
 	if refuse {
+		if replaced {
+			f.row("other-mount", "RUNNING")
+		}
 		// A ctl setup refusal is an error frame followed by a normal close.
 		relayControl(conn, map[string]any{"type": "error", "message": "transport endpoint is not connected"})
 		_ = conn.Close(websocket.StatusNormalClosure, "mount setup failed")
