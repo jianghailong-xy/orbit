@@ -141,6 +141,10 @@ const COLUMN_ALLOWED: Readonly<Record<string, Allowed>> = {
     mentions: 1,
     why: 'migration 2195 deployed up to 2225, which narrows the pause CHECK again',
   },
+  'tasks/task-judgment-data-preserved.spec.ts': {
+    mentions: 4,
+    why: 'the migration ledger lists 2225 and accounts for what it touches',
+  },
   'projects/project-coordinator-enabled-drop.pg.spec.ts': {
     mentions: 9,
     why: 'migration 2225 over a populated database',
