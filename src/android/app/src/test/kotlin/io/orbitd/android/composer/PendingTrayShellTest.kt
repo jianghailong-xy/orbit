@@ -163,10 +163,10 @@ class PendingTrayShellTest : ComposerShellTest() {
         assertNull(ComposerShell.body(turns)!!["intent"])
     }
 
-    /** Kimi, DeepSeek Harness, OpenCode and Antigravity take no message mid-turn: nothing offers to send one into the turn, nor to queue
+    /** OpenCode and Cursor take no message mid-turn: nothing offers to send one into the turn, nor to queue
      * one instead of it. */
     @Test fun anEngineThatTakesNoMessageMidTurnOffersNeitherWay() {
-        running(engine = "kimi"); signIn(); openSession()
+        running(engine = "opencode"); signIn(); openSession()
         await { has(hasText("and update the changelog") and tray) }
         assertFalse(has(hasTestTag("pending-tray-steer")))
         compose.onNodeWithTag("composer-input").performTextInput("and tag the release")

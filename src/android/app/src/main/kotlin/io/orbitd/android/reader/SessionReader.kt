@@ -367,7 +367,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val nested = remember(route.id) { object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             // A card being brought into view scrolls the list as user input too; that is not the reader's drag.
-            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!)) { follow = false; dragging = true; latestRelease() }
+            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!)) { follow = false; dragging = true; recordHeld = null }
             return Offset.Zero
         }
     } }
@@ -391,7 +391,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             .collect { (scrolling, visible, canForward) ->
                 if (placed && !positioning) {
                     if (!scrolling && dragging) { follow = !canForward && model.state.value.window.newerAfter == null; dragging = false }
-                    val item = visible.firstOrNull { it.key.toString().startsWith("event:") }
+                    val item = visible.firstOrNull { it.key.toString().startsWith("event:") && it.offset + it.size > 0 }
                     val seq = item?.key?.toString()?.substringAfter(':')?.toLongOrNull()
                     if (seq != null) model.position(seq, -item.offset, follow)
                     // A reader resting on the cards, with no transcript row in view, still decides whether a resync may reseed under them.
@@ -414,7 +414,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             withFrameNanos { }; withFrameNanos { }
             if (lifecycle.restoredReported) return@LaunchedEffect
             lifecycle.restoredReported = true
-            val shown = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key.toString().startsWith("event:") }
+            val shown = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key.toString().startsWith("event:") && it.offset + it.size > 0 }
             OrbitPerf.emitOnFrame(view, "p06_restored", restoredFields(route.id!!, composerState.loaded, composerState.draft.text,
                 model.restored, shown?.key?.toString()?.substringAfter(':')?.toLongOrNull(), -(shown?.offset ?: 0), !list.canScrollForward))
         }
