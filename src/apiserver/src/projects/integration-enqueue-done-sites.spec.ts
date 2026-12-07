@@ -185,6 +185,11 @@ const ENDS_NO_TASK_WORK: ReadonlyMap<string, string> = new Map([
     'An imported transcript session is created with no task (SessionsService import), and a failed '
       + 'import ends it before any turn ran.',
   ],
+  [
+    'projects/landing-candidate.service.ts#teardownLandingSessionPostCommit',
+    'Tears down an ephemeral POLICY_GATE or LANDING_VERIFIER session on candidate cancellation or '
+      + 'supersession; both session kinds are created with taskId null and never carry task work.',
+  ],
 ]);
 
 /** Blank out comments without moving a line: these files describe their own writes in prose. */

@@ -1854,11 +1854,18 @@ export class RunnerApiController {
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
     /** The sandbox switch, said on every reclaim as on a claim (sandboxClaimFields); absent in hand-built specs: off. */
     @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate?: ManagedRunnerSandboxGate,
-    /** Agent-First Landing Phase 1 (§7.2): candidate state machine & POLICY_GATE / LANDING_VERIFIER end hooks. */
-    @Optional() private readonly landingCandidates?: LandingCandidateService,
   ) {
     this.files = files ?? new FilesService(prisma);
   }
+
+  /**
+   * Agent-First Landing Phase 1 (§7.2): candidate state machine & POLICY_GATE / LANDING_VERIFIER
+   * end hooks. Property-injected so `RunnerApiController.length` and the trailing `managedRuntime` /
+   * `sandboxGate` constructor indices remain stable for positional unit fixtures.
+   */
+  @Optional()
+  @Inject(LandingCandidateService)
+  private readonly landingCandidates?: LandingCandidateService;
 
   private readonly files: FilesService;
 
