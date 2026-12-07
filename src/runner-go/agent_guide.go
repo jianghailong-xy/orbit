@@ -352,10 +352,11 @@ var guideTopics = []guideTopic{
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
 			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
 			{Op: "sandbox_unmount", Optional: true, Why: "End the mount while the sandbox keeps running."},
-			{Op: "sandbox_stop", Why: "Stop it when you are done; its files are kept until the purge date."},
+			{Op: "sandbox_stop", Why: "Stop it when you are done. Linux files are kept until the purge date. Android apps and data are discarded."},
 			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
 		},
 		Rules: append([]string{
+			"For Android, build the app and test APKs on the runner or in a Linux sandbox and copy them to the runner. Create with kind android and profile api36-phone or api36-tablet. When RUNNING, start orbit sandbox adb ID with bg_run on the runner. Use the printed serial with adb -s SERIAL install -r -t APP.apk, reverse tcp:8080 tcp:8080, shell am instrument -w PACKAGE/RUNNER, or exec-out screencap -p. Capture a PNG with orbit sandbox screenshot ID --out PATH. orbit sandbox reset ID restores the clean device. Reconnect and reinstall after reset. Stopping Android discards the device.",
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
 			sandboxMemoryAdvice,

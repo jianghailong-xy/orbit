@@ -5644,7 +5644,7 @@ var catalogMetadata = map[string]operationMeta{
 	// ── Orbit Cloud sandboxes ──
 	"sandbox_create": {
 		Object:          objectSandbox,
-		Intent:          "Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres.",
+		Intent:          "Create a Linux sandbox for builds and services, or an Android emulator for APK testing with orbit sandbox adb, screenshot and reset.",
 		SuccessEvidence: "A receipt with the sandbox's id, its purpose and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
 		Returns:         "The sandbox (JSON): id, purpose, state, stopsAt, purgeAt, failure, seedFailure.",
 	},
@@ -5670,7 +5670,7 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_stop": {
 		Object:          objectSandbox,
-		Intent:          "Stop a sandbox, keeping its storage until the purge date.",
+		Intent:          "Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded.",
 		SuccessEvidence: "A receipt naming the purge date (purgeAt).",
 		Returns:         "The sandbox (JSON): id, state, purgeAt.",
 	},
