@@ -541,6 +541,14 @@ export class CompletionInputRouter {
   async routeMergedPromotion(promotionId: string): Promise<CoordinatorDeliveryOutcome | null> {
     return this.merges ? this.merges.afterMerge(promotionId) : null;
   }
+
+  /**
+   * Agent-First Landing §7.1 (rev 47): tell the project's coordinator when a
+   * `ProjectLandingCandidate` reaches `LANDED` on `upstreamRef`.
+   */
+  async routeMergedCandidate(candidateId: string): Promise<CoordinatorDeliveryOutcome | null> {
+    return this.merges ? this.merges.afterCandidateLanded(candidateId) : null;
+  }
 }
 
 /** What one exception fact's delivery answered, for a caller that has to say what happened. */

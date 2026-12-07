@@ -277,6 +277,8 @@ export class MergeReceiptService {
       ownerItemIds?: ReadonlyArray<string> | null;
       /** The promotion this commit moved to MERGED, when it did: its coordinator is told of the merge. */
       mergedPromotionId?: string | null;
+      /** The landing candidate this commit moved to LANDED, when it did: emits rev 47 PROJECT_MERGED_INTO_UPSTREAM. */
+      mergedCandidateId?: string | null;
     } = {},
   ): Promise<void> {
     // FIRST, and once per item: §7.6 V12's push of an owner item this commit opened (owner 2026-10-28).
@@ -292,6 +294,11 @@ export class MergeReceiptService {
     if (options.mergedPromotionId) {
       await this.completionInputs?.routeMergedPromotion(options.mergedPromotionId).catch((e) =>
         this.logger.warn(`merge delivery failed after a promotion merged: ${e?.message ?? e}`),
+      );
+    }
+    if (options.mergedCandidateId) {
+      await this.completionInputs?.routeMergedCandidate(options.mergedCandidateId).catch((e) =>
+        this.logger.warn(`merge delivery failed after a landing candidate landed: ${e?.message ?? e}`),
       );
     }
     const landed = [...new Set(typeof landedTaskIds === 'string' ? [landedTaskIds] : landedTaskIds ?? [])];

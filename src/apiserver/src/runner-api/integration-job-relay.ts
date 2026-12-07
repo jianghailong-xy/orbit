@@ -153,7 +153,11 @@ import { loggedRetry, withTransactionRetry, type RetryLogger } from '../common/t
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import { MAX_LANDING_CHECK_EXEMPT_REASON_CHARS } from '../tasks/task-landing-check-exempt';
 import { gitIdentityRefusal, pauseForGitIdentity } from '../owner-requests/git-identity';
-import { isCandidateJobKind } from '../projects/landing-candidate';
+import {
+  assertLandTreePreconditions,
+  isCandidateJobKind,
+} from '../projects/landing-candidate';
+import { writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
 
 /**
@@ -566,6 +570,25 @@ async function handOut(
       return null;
     }
   }
+  // Agent-First Landing §7.1: defense-in-depth re-assertion of land_tree authority & J2 invariants
+  // before handing a LAND_CANDIDATE job out to a runner (e.g., if owner edited the policy bumping
+  // policyRevision after candidate entered LANDING).
+  if (row.kind === 'LAND_CANDIDATE') {
+    const refusal = await landCandidateHandOutRefusal(prisma, row);
+    if (refusal) {
+      log.warn(`LAND_CANDIDATE job ${row.id} refused at hand-out: ${refusal}`);
+      await prisma.projectIntegrationJob.updateMany({
+        where: { id: row.id, state: 'RUNNING', claimGeneration: row.claimGeneration },
+        data: {
+          state: 'ERROR',
+          errorCode: 'LAND_TREE_AUTHORITY_REFUSED',
+          errorDetail: { message: refusal } as unknown as Prisma.InputJsonValue,
+          finishedAt: new Date(),
+        },
+      });
+      return null;
+    }
+  }
   // J12's receipt repair: the earlier landings on this serial key whose push outcome nobody could
   // read, so this job's fetch can check whether they landed after all. Not a check's business —
   // a CHECK_PROMOTION, PREPARE_CANDIDATE, or LANDING_STEP_SHELL never pushes to the target ref.
@@ -591,8 +614,8 @@ async function handOut(
   const sourceSha = taskBranchCheck && !observes ? null : row.jobSourceSha;
   const exemptReason = taskLandingCheckExemption(row);
   // docs/design/protected-branch-landing.md §3: how a landing reaches its target, decided now and fixed on the attempt.
-  const mode = landing && (row.kind === 'LAND_TASK' || row.kind === 'LAND_PROMOTION')
-    ? await landingModeAtHandOut(prisma, row, landing, log)
+  const mode = landing && (row.kind === 'LAND_TASK' || row.kind === 'LAND_PROMOTION' || row.kind === 'LAND_CANDIDATE')
+    ? await landingModeAtHandOut(prisma, row, landing, log, { requireGithubPr: candidateFields.requireGithubPr === true })
     : null;
   return {
     jobId: row.id,
@@ -628,6 +651,65 @@ async function handOut(
     ...(mode && landing ? landingCommandFields(mode, landing.runnerDeclares) : {}),
     ...candidateFields,
   };
+}
+
+/**
+ * Defense-in-depth `land_tree` authority & J2 check before handing a `LAND_CANDIDATE` job out to a
+ * runner (§7.1, §9.3). Returns a refusal reason string if any invariant is no longer satisfied.
+ */
+async function landCandidateHandOutRefusal(
+  prisma: PrismaService,
+  row: Pick<HeldClaim, 'id' | 'landingId' | 'confirmedAutomatically'>,
+): Promise<string | null> {
+  if (!row.landingId) return 'LAND_CANDIDATE job has no landingId';
+  const candidate = await prisma.projectLandingCandidate.findFirst({
+    where: { landingId: row.landingId },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      projectId: true,
+      state: true,
+      policyRevision: true,
+      candidateCommitSha: true,
+      candidateTreeSha: true,
+      gateVerdict: true,
+    },
+  });
+  if (!candidate) return 'landing candidate not found';
+  if (candidate.state !== 'LANDING') return `candidate state is ${candidate.state}, not LANDING`;
+  const [policy, plan, steps] = await Promise.all([
+    prisma.projectLandingPolicy.findUnique({
+      where: { projectId: candidate.projectId },
+      select: { confirmedAt: true, policyRevision: true, authority: true },
+    }),
+    prisma.projectLandingPlan.findUnique({
+      where: { candidateId: candidate.id },
+      select: { candidateTreeSha: true, requiresOwnerNote: true },
+    }),
+    prisma.projectLandingPlanStep.findMany({
+      where: { candidateId: candidate.id },
+      select: { id: true, name: true, status: true },
+    }),
+  ]);
+  try {
+    assertLandTreePreconditions({
+      candidate,
+      policy,
+      plan,
+      steps,
+      // Candidate already passed either AUTOMATIC or owner /approve to enter LANDING;
+      // re-assert policy confirmation, policyRevision, J2 candidateTreeSha, step receipts,
+      // and PASS verdict at hand-out.
+      mode: {
+        kind: 'OWNER_APPROVE',
+        candidateTreeSha: candidate.candidateTreeSha ?? '',
+        policyRevision: candidate.policyRevision,
+      },
+    });
+    return null;
+  } catch (error) {
+    return (error as Error)?.message ?? 'land_tree authority preconditions not satisfied';
+  }
 }
 
 /** Populate typed candidate command fields for PREPARE_CANDIDATE, LANDING_STEP_SHELL, and LAND_CANDIDATE (§7.1). */
@@ -713,6 +795,7 @@ async function landingModeAtHandOut(
   row: HeldClaim,
   landing: LandingHandOut & { again: boolean },
   log: Logger,
+  options: { requireGithubPr?: boolean } = {},
 ): Promise<LandingMode> {
   if (!landing.runnerDeclares) return { landVia: 'PUSH', rule: 'RUNNER_OUTDATED' };
   if (landing.again && row.landVia) {
@@ -736,6 +819,7 @@ async function landingModeAtHandOut(
     permissionsGranted: granted,
     landingKey: row.landingSessionId ?? null,
     openPullRequest: row.pullRequestOpen ? { headSha: row.openPullRequestHeadSha ?? null } : null,
+    requireGithubPr: options.requireGithubPr === true,
     // §3 rule 4 and §5.2: the owner's token is answered only after a v2 claim's synchronous PUSH report, so a legacy
     // claim never lands as the owner.
     pushAsMe: landing.pushAsMeDeclared === true
@@ -2192,6 +2276,8 @@ export interface IntegrationResultAftermath {
   receiptIds?: string[];
   /** The promotion this result moved to MERGED, whose coordinator is told of the merge. */
   mergedPromotionId?: string | null;
+  /** The landing candidate this result moved to LANDED, whose coordinator receives rev 47 PROJECT_MERGED_INTO_UPSTREAM. */
+  mergedCandidateId?: string | null;
   /** The pull requests this result left waiting on GitHub (docs/design/protected-branch-landing.md §4.2 J-T14), for
    *  the pull request door to open after the commit. */
   pullRequestIds?: string[];
@@ -2361,6 +2447,7 @@ export async function applyIntegrationJobResult(
         landVia: true, landingRef: true, pullRequestId: true,
         // §5.2: the claim generation the owner's token was answered for, which a Push as me landing is judged by.
         ownerTokenGeneration: true,
+        confirmedAutomatically: true,
       },
     });
     if (!job) throw new IntegrationJobRefused('NOT_FOUND');
@@ -2466,12 +2553,18 @@ export async function applyIntegrationJobResult(
       if (job.cancelRequestedAt !== null) throw new CancelInsteadOfPullRequest();
       const refusal = pullRequestResultRefusal(job, body);
       if (refusal) throw new IntegrationJobRefused('INVALID_RESULT', refusal);
-      const workspace = job.sessionId
+      const sessionWorkspace = job.sessionId
         ? (await tx.session.findFirst({
           where: { id: job.sessionId },
           select: { workspace: { select: { id: true, githubRepoId: true, githubInstallationId: true } } },
         }))?.workspace ?? null
         : null;
+      const workspace = sessionWorkspace ?? (job.kind === 'LAND_CANDIDATE'
+        ? (await tx.project.findFirst({
+            where: { id: job.projectId, ownerId: job.ownerId },
+            select: { coordinatorWorkspace: { select: { id: true, githubRepoId: true, githubInstallationId: true } } },
+          }))?.coordinatorWorkspace ?? null
+        : null);
       if (!workspace?.githubRepoId || !workspace.githubInstallationId) {
         throw new IntegrationJobRefused('INVALID_RESULT',
           'the attempt\'s workspace was not cloned from GitHub, so it has no pull request to land through');
@@ -2480,6 +2573,14 @@ export async function applyIntegrationJobResult(
       const { pullRequestId } = await recordPullRequestResult(tx, job, body, checks, {
         id: workspace.id, githubRepoId: workspace.githubRepoId, githubInstallationId: workspace.githubInstallationId,
       });
+      // Agent-First Landing §7.5: atomically transition LANDING -> PULL_REQUEST (releasing the J1
+      // partial unique index while GitHub CI/reviews wait).
+      if (job.kind === 'LAND_CANDIDATE' && job.landingId) {
+        await tx.projectLandingCandidate.updateMany({
+          where: { landingId: job.landingId, ownerId: job.ownerId, state: 'LANDING' },
+          data: { state: 'PULL_REQUEST', pullRequestId },
+        });
+      }
       await appendCheckResultEvents(tx, { job, checks: checks.filter(isRunnerCheck), finishedAt: new Date() });
       // The claim is over (§4.6 X-E5): no runner holds the job now, so an item about its silence is answered.
       await resolveLeaseExpiredItems(tx, job.id);
@@ -2488,6 +2589,27 @@ export async function applyIntegrationJobResult(
         after: {
           projectId: job.projectId, landedTaskId: null, openItemIds: [], considerPromotionProjectId: null,
           pullRequestIds: [pullRequestId],
+          ...(job.kind === 'LAND_CANDIDATE'
+            ? {
+                candidateJobResult: {
+                  jobId: job.id,
+                  ownerId: job.ownerId,
+                  projectId: job.projectId,
+                  landingId: job.landingId,
+                  kind: 'LAND_CANDIDATE' as const,
+                  state: 'PULL_REQUEST',
+                  upstreamSha: body.upstreamSha ?? null,
+                  testedSha: body.testedSha ?? null,
+                  testedTreeSha: body.testedTreeSha ?? null,
+                  landedSha: null,
+                  pullRequestId,
+                  errorCode: null,
+                  errorDetail: null,
+                  conflicts: [],
+                  checks,
+                },
+              }
+            : {}),
         },
       };
     }
@@ -2553,40 +2675,217 @@ export async function applyIntegrationJobResult(
         },
       };
     }
-    // Agent-First Landing §7.1–7.2: record terminal candidate job result and drive the candidate
-    // state machine strictly on the post-commit edge (`LandingCandidateService.onIntegrationJobSettled`).
+    // Agent-First Landing §7.1–7.2, §7.5: record terminal candidate job result, write M9 per-task
+    // SessionMergeReceipt rows atomically on LAND_CANDIDATE LANDED (direct push or J-T15 PR merge,
+    // preserving protected-branch-landing.md §4.4 post-merge J2 exception), and hand off post-commit
+    // settlement & wakes to `LandingCandidateService.onIntegrationJobSettled` and `MergeReceiptService`.
     if (isCandidateJobKind(job.kind)) {
       const checks = clipChecks(body.checks ?? []);
       const now = new Date();
-      await tx.projectIntegrationJob.update({
-        where: { id: job.id },
-        data: {
-          state,
-          ...(body.phase !== undefined ? { phase: body.phase } : {}),
-          ...(body.upstreamSha !== undefined ? { upstreamSha: body.upstreamSha } : {}),
-          ...(body.testedSha !== undefined ? { testedSha: body.testedSha } : {}),
-          ...(body.testedTreeSha !== undefined ? { testedTreeSha: body.testedTreeSha } : {}),
-          ...(body.landedSha !== undefined ? { landedSha: body.landedSha } : {}),
-          ...(body.landedTreeSha !== undefined ? { landedTreeSha: body.landedTreeSha } : {}),
-          conflicts: Array.isArray(body.conflicts) ? body.conflicts : [],
-          checks: checks as unknown as Prisma.InputJsonValue,
-          errorCode: body.errorCode ?? null,
-          errorDetail: body.errorDetail !== undefined
-            ? (redactFailureDetail(body.errorDetail) as unknown as Prisma.InputJsonValue)
-            : Prisma.JsonNull,
-          finishedAt: now,
-          updatedAt: now,
-        },
-        select: { id: true },
-      });
+      let candidateReceiptIds: string[] = [];
+      let candidateLandedTaskIds: string[] = [];
+      let mergedCandidateId: string | null = null;
+      let candidateOpenItemId: string | null = null;
+      const pushedAs = state === 'LANDED' && !pullRequestEnd ? pushedAsOwnerOf(job, body) : null;
+
+      if (job.kind === 'LAND_CANDIDATE' && job.landingId && (state === 'LANDED' || state === 'ALREADY_LANDED')) {
+        const [candidate] = await tx.$queryRaw<Array<{
+          id: string;
+          ownerId: string;
+          projectId: string;
+          codebaseId: string;
+          landingId: string;
+          upstreamRef: string;
+          sourceTaskIds: string[];
+          sourceCommits: Prisma.JsonValue;
+          baseSha: string | null;
+          candidateCommitSha: string | null;
+          candidateTreeSha: string | null;
+          candidateRef: string | null;
+          state: string;
+          createdAt: Date;
+        }>>(Prisma.sql`
+          SELECT "id", "owner_id" AS "ownerId", "project_id" AS "projectId", "codebase_id" AS "codebaseId",
+                 "landing_id" AS "landingId", "upstream_ref" AS "upstreamRef",
+                 "source_task_ids" AS "sourceTaskIds", "source_commits" AS "sourceCommits",
+                 "base_sha" AS "baseSha", "candidate_commit_sha" AS "candidateCommitSha",
+                 "candidate_tree_sha" AS "candidateTreeSha", "candidate_ref" AS "candidateRef",
+                 "state", "created_at" AS "createdAt"
+            FROM "project_landing_candidate"
+           WHERE "landing_id" = ${job.landingId}::uuid
+             AND "owner_id" = ${job.ownerId}::uuid
+           ORDER BY "created_at" DESC
+           LIMIT 1
+           FOR UPDATE`);
+
+        if (candidate && (candidate.state === 'LANDING' || candidate.state === 'PULL_REQUEST')) {
+          // J2 invariant: verified candidateTreeSha must equal landedTreeSha unless GitHub merged
+          // a PR onto a target that moved in between (protected-branch-landing.md §4.4).
+          if (
+            state === 'LANDED'
+            && !pullRequestEnd
+            && candidate.candidateTreeSha
+            && body.landedTreeSha !== candidate.candidateTreeSha
+          ) {
+            throw new IntegrationJobRefused(
+              'INVALID_RESULT',
+              `landedTreeSha (${body.landedTreeSha ?? 'null'}) does not match verified candidateTreeSha (${candidate.candidateTreeSha}) (J2)`,
+            );
+          }
+
+          const effectiveLandedSha = body.landedSha ?? candidate.candidateCommitSha;
+          if (effectiveLandedSha) {
+            const policy = await tx.projectLandingPolicy.findUnique({
+              where: { projectId: candidate.projectId },
+              select: { authority: true },
+            });
+            const written = await writeCandidateLandedReceiptsInTx(tx, {
+              candidate: { ...candidate, landingId: job.landingId },
+              jobId: job.id,
+              state,
+              landedSha: effectiveLandedSha,
+              targetShaBefore: body.targetShaBefore ?? candidate.baseSha,
+              testedTreeSha: body.testedTreeSha ?? candidate.candidateTreeSha,
+              landedTreeSha: body.landedTreeSha ?? body.testedTreeSha ?? candidate.candidateTreeSha,
+              confirmedAutomatically: policy?.authority === 'AUTOMATIC',
+              ...(pullRequestEnd ? { pullRequest: pullRequestReceipt(pullRequestEnd) } : {}),
+              ...(pushedAs ? { pushedAs } : {}),
+            });
+            candidateReceiptIds = written.receiptIds;
+            candidateLandedTaskIds = written.landedTaskIds;
+          }
+
+          await tx.projectLandingCandidate.update({
+            where: { id: candidate.id },
+            data: {
+              state: 'LANDED',
+              landedSha: effectiveLandedSha ?? null,
+              settledAt: now,
+            },
+            select: { id: true },
+          });
+          mergedCandidateId = candidate.id;
+        }
+      }
+
+      const terminalCandidateJobData = {
+        state,
+        ...(body.phase !== undefined ? { phase: body.phase } : {}),
+        ...(body.upstreamSha !== undefined ? { upstreamSha: body.upstreamSha } : {}),
+        ...(body.testedSha !== undefined ? { testedSha: body.testedSha } : {}),
+        ...(body.testedTreeSha !== undefined ? { testedTreeSha: body.testedTreeSha } : {}),
+        ...(body.landedSha !== undefined ? { landedSha: body.landedSha } : {}),
+        ...(body.landedTreeSha !== undefined ? { landedTreeSha: body.landedTreeSha } : {}),
+        conflicts: Array.isArray(body.conflicts) ? body.conflicts : [],
+        checks: checks as unknown as Prisma.InputJsonValue,
+        errorCode: body.errorCode ?? null,
+        errorDetail: body.errorDetail !== undefined
+          ? (redactFailureDetail(body.errorDetail) as unknown as Prisma.InputJsonValue)
+          : Prisma.JsonNull,
+        receiptIds: candidateReceiptIds,
+        finishedAt: now,
+        updatedAt: now,
+      };
+
+      if (pullRequestEnd) {
+        const updated = await tx.projectIntegrationJob.updateMany({
+          where: { id: job.id, state: 'PULL_REQUEST', pullRequestId: pullRequestEnd.pullRequestId },
+          data: terminalCandidateJobData,
+        });
+        if (updated.count !== 1) {
+          throw new IntegrationJobRefused('STALE_CLAIM', 'the job no longer waits on this pull request');
+        }
+        if (state === 'LANDED') {
+          await tx.githubPullRequest.update({
+            where: { id: pullRequestEnd.pullRequestId },
+            data: {
+              state: 'MERGED',
+              mergedSha: body.landedSha ?? null,
+              mergedBy: pullRequestEnd.mergedBy,
+              mergeMethod: pullRequestEnd.mergeMethod,
+              mergedAt: now,
+              observedAt: now,
+              condition: null,
+            },
+          });
+          // protected-branch-landing.md §4.4: record post-merge J2 exception ONLY on LANDED (J-T15)
+          // when GitHub's merged tree differs from the tested tree.
+          if (body.landedTreeSha && body.testedTreeSha && body.landedTreeSha !== body.testedTreeSha) {
+            const landingSessionId = job.landingId
+              ? (await tx.projectLanding.findUnique({ where: { id: job.landingId }, select: { sessionId: true } }))?.sessionId ?? null
+              : null;
+            const targetBranch = shortBranchName(job.targetRef);
+            const opened = await recordIntegrationFailure(tx, {
+              projectId: job.projectId,
+              ownerId: job.ownerId,
+              jobId: job.id,
+              taskId: null,
+              sessionId: job.sessionId,
+              promotionId: null,
+              state: 'ERROR',
+              title: `Run the project's check on ${targetBranch}: pull request #${pullRequestEnd.number} merged onto a ${targetBranch} that had moved`,
+              dedupeKey: `IE:pull-request-tree:${job.id}`,
+              heldByOwner: null,
+              payload: failurePayload('ERROR', {
+                kind: job.kind,
+                phase: 'VERIFY',
+                targetRef: job.targetRef,
+                targetSha: body.targetShaBefore ?? null,
+                conflicts: [],
+                checks,
+                checkBudgets: null,
+                errorCode: 'LANDED_TREE_MISMATCH',
+                errorDetail: {
+                  detail: `GitHub merged pull request #${pullRequestEnd.number} after ${targetBranch} moved, so the tree on `
+                    + `${targetBranch} is not the one Orbit's checks passed on. The work is on ${targetBranch}; run the `
+                    + 'project\'s check there.',
+                  pullRequest: { number: pullRequestEnd.number, url: pullRequestEnd.url },
+                  expectedTree: body.testedTreeSha ?? null,
+                  actualTree: body.landedTreeSha ?? null,
+                  landedSha: body.landedSha ?? null,
+                },
+                upstreamMovedCommits: null,
+                outdatedRunner: null,
+                candidateSourceKind: null,
+                landingSessionId,
+                round: job.round ?? null,
+                generation: job.generation,
+                retry: null,
+                skippedCheck: null,
+              }),
+            });
+            if (opened) candidateOpenItemId = opened.itemId;
+          }
+        } else if (body.errorCode === 'PULL_REQUEST_CLOSED') {
+          await tx.githubPullRequest.update({
+            where: { id: pullRequestEnd.pullRequestId },
+            data: { state: 'CLOSED', closedBy: pullRequestEnd.closedBy ?? null, closedAt: now, condition: null },
+          });
+        }
+      } else {
+        await tx.projectIntegrationJob.update({
+          where: { id: job.id },
+          data: terminalCandidateJobData,
+          select: { id: true },
+        });
+      }
+
       await resolveLeaseExpiredItems(tx, job.id);
       return {
-        answer: { accepted: true, state: state as never, receiptIds: [], openItemId: null },
+        answer: {
+          accepted: true,
+          state: state as never,
+          receiptIds: candidateReceiptIds,
+          openItemId: candidateOpenItemId,
+        },
         after: {
           projectId: job.projectId,
           landedTaskId: null,
-          openItemIds: [],
+          ...(candidateLandedTaskIds.length > 0 ? { landedTaskIds: candidateLandedTaskIds } : {}),
+          openItemIds: candidateOpenItemId ? [candidateOpenItemId] : [],
           considerPromotionProjectId: null,
+          receiptIds: candidateReceiptIds,
+          ...(mergedCandidateId ? { mergedCandidateId } : {}),
           candidateJobResult: {
             jobId: job.id,
             ownerId: job.ownerId,
@@ -2598,7 +2897,7 @@ export async function applyIntegrationJobResult(
             testedSha: body.testedSha ?? null,
             testedTreeSha: body.testedTreeSha ?? null,
             landedSha: body.landedSha ?? null,
-            pullRequestId: job.pullRequestId ?? null,
+            pullRequestId: job.pullRequestId ?? pullRequestEnd?.pullRequestId ?? null,
             errorCode: body.errorCode ?? null,
             errorDetail: body.errorDetail,
             conflicts: Array.isArray(body.conflicts) ? body.conflicts : [],

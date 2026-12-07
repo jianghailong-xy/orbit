@@ -53,6 +53,7 @@ export async function deliverIntegrationAftermath(
       // deploy-time pass's one item per project, or a check that saw the work on main (O-L6).
       ownerItemIds: after.ownerItemIds,
       mergedPromotionId: after.mergedPromotionId ?? null,
+      mergedCandidateId: after.mergedCandidateId ?? null,
     })
     .catch((error) => doors.logger.warn(`integration landing facts not delivered: ${(error as Error)?.message}`));
   // A landing into main — a task's on a MAIN line, or a project's promotion — is a fact the wiki follows (contract

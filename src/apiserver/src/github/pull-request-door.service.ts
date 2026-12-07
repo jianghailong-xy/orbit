@@ -10,6 +10,7 @@ import {
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { recordCommittedIntegrationJobEvent } from '../projects/project-integration-event';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
 import { settleTaskSegmentAfterReceipt } from '../projects/landing-session';
@@ -101,6 +102,8 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     @Optional() private readonly leader?: ControlPlaneLeader,
     /** A session's Merge whose check failed or whose target moved (§4.6): its fix turn and its merge again. */
     @Optional() private readonly sessions?: SessionsService,
+    /** Agent-First Landing Phase 1 (§7.5): transitions LAND_CANDIDATE PR settlements post-commit. */
+    @Optional() private readonly landingCandidates?: LandingCandidateService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -387,6 +390,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
         mergeReceipts: this.mergeReceipts,
         openItems: this.openItems,
         push: this.push,
+        landingCandidates: this.landingCandidates,
       }, applied.after, applied.answer.openItemId);
     } catch (error) {
       // Another read ended it first (a webhook and the re-read at once): nothing more to do.
@@ -628,6 +632,7 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       mergeReceipts: this.mergeReceipts,
       openItems: this.openItems,
       push: this.push,
+      landingCandidates: this.landingCandidates,
     }, applied.after, applied.answer.openItemId);
     this.announce(row);
   }
@@ -764,6 +769,14 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
       const promotion = await this.prisma.projectPromotion.findUnique({ where: { id: job.promotionId }, select: { sourceKind: true } });
       if (promotion?.sourceKind === 'PROJECT_BRANCH') return 'PROJECT_BRANCH';
     }
+    if (job?.kind === 'LAND_CANDIDATE' && row.landingId) {
+      const candidate = await this.prisma.projectLandingCandidate.findFirst({
+        where: { landingId: row.landingId },
+        orderBy: { createdAt: 'desc' },
+        select: { sourceTaskIds: true },
+      });
+      if ((candidate?.sourceTaskIds.length ?? 0) > 1) return 'PROJECT_BRANCH';
+    }
     return 'TASK';
   }
 
@@ -802,6 +815,27 @@ export class PullRequestDoorService implements OnApplicationBootstrap, OnModuleD
     const landing = row.landingId
       ? await this.prisma.projectLanding.findUnique({ where: { id: row.landingId }, select: { sessionId: true } })
       : null;
+    if (job?.kind === 'LAND_CANDIDATE' && row.landingId) {
+      const candidate = await this.prisma.projectLandingCandidate.findFirst({
+        where: { landingId: row.landingId },
+        orderBy: { createdAt: 'desc' },
+        select: { sourceTaskIds: true, gateSummary: true },
+      });
+      const taskCount = candidate?.sourceTaskIds.length ?? 0;
+      const title = clipTitle(
+        `Land ${taskCount > 0 ? `${taskCount} task${taskCount === 1 ? '' : 's'}` : 'candidate'} into ${base}: ${project?.title ?? 'an Orbit project'}`,
+      );
+      return {
+        title,
+        body: [
+          `Orbit opened this pull request to land ${taskCount > 0 ? `${taskCount} verified task${taskCount === 1 ? '' : 's'}` : 'a verified candidate'} on ${base}.`,
+          ...(candidate?.gateSummary ? ['', `Policy Agent verdict: ${candidate.gateSummary}`] : []),
+          ...(landing ? ['', `Landing: ${origin}/sessions/${uuidToBase62(landing.sessionId)}`] : []),
+          '',
+          'Orbit updates this branch. Make changes on the task branches instead.',
+        ].join('\n'),
+      };
+    }
     const title = clipTitle(projectBranch && job
       ? `Merge ${branchOf(job.sourceRef)} into ${base}: ${project?.title ?? 'an Orbit project'}`
       : task?.title?.trim() || `Land Orbit work on ${base}`);
