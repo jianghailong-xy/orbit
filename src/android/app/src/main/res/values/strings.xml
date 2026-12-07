@@ -86,6 +86,8 @@
     <string name="update_current">Orbit is up to date.</string>
     <string name="update_available">Orbit %1$s (%2$d) is available.</string>
     <string name="update_install">Download and install</string>
+    <string name="update_notes_show_more">Show more</string>
+    <string name="update_notes_show_less">Show less</string>
     <string name="update_now">Update</string>
     <string name="update_later">Later</string>
     <string name="update_hide">Hide</string>
