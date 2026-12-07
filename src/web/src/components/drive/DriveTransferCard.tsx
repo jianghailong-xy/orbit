@@ -1,9 +1,9 @@
 import { useDriveSaidOff } from '../../lib/driveSwitch';
 import '../../pages/DrivePage.css';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { driveEntryQuery, formatSize } from '../../lib/drive';
+import { driveEntryQuery, formatSize, type DriveEntry } from '../../lib/drive';
 import {
   durationText,
   filesText,
@@ -15,6 +15,7 @@ import {
   type DriveTransferKind,
 } from '../../lib/driveTransfer';
 import { driveIdFromHref } from './DriveFileCard';
+import { DriveViewer, isViewableDriveEntry, viewerOriginOf, type ViewerOrigin } from './DriveViewer';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
 
 /** Rows a long transfer shows before "Show all". */
@@ -29,25 +30,51 @@ const WORDS = {
 
 const baseName = (p: string) => p.split('/').pop() || p;
 
-/** A link to a file the transfer put in Drive: its folder opens with it selected. */
-function DriveEntryLink({ link, children }: { link?: string; children: ReactNode }) {
+/**
+ * A link to a file the transfer put in Drive: a previewable file opens in the viewer right over the session (so closing
+ * it stays in the session); `preview={false}` ("Show in Drive") and non-previewable files open Drive directly.
+ */
+function DriveEntryLink({ link, children, preview = true }: { link?: string; children: ReactNode; preview?: boolean }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const driveOff = useDriveSaidOff();
   const id = !driveOff ? driveIdFromHref(link) : null;
+  const [viewer, setViewer] = useState<{ file: DriveEntry; origin: ViewerOrigin } | null>(null);
   if (!id) return <>{children}</>;
-  const open = async () => {
+  const folderTarget = (entry: DriveEntry | null | undefined) =>
+    entry?.parentId ? `/drive?${new URLSearchParams({ folder: entry.parentId })}` : '/drive';
+  const open = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const origin = viewerOriginOf(event.currentTarget);
     try {
       const entry = await client.fetchQuery(driveEntryQuery(id));
+      if (preview && entry && !entry.trashedAt && isViewableDriveEntry(entry)) {
+        setViewer({ file: entry, origin });
+        return;
+      }
       navigate(`/drive?${new URLSearchParams({ ...(entry?.parentId ? { folder: entry.parentId } : {}), file: id })}`);
     } catch {
       navigate(`/drive?${new URLSearchParams({ file: id })}`);
     }
   };
   return (
-    <button type="button" className="drive-xfer-link" onClick={() => void open()}>
-      {children}
-    </button>
+    <>
+      <button type="button" className="drive-xfer-link" onClick={(event) => void open(event)}>
+        {children}
+      </button>
+      {viewer && (
+        <DriveViewer
+          files={[viewer.file]}
+          file={viewer.file}
+          origin={viewer.origin}
+          onClose={() => setViewer(null)}
+          onShowInDrive={() => {
+            const target = folderTarget(viewer.file);
+            setViewer(null);
+            navigate(target);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -243,7 +270,7 @@ export function DriveTransferCard({
         <span className="drive-xfer-folder">{summary.folder}</span>
         <span className="drive-xfer-actions">
           {summary.finished && kind === 'put' && firstLink && (
-            <DriveEntryLink link={firstLink}>Show in Drive</DriveEntryLink>
+            <DriveEntryLink link={firstLink} preview={false}>Show in Drive</DriveEntryLink>
           )}
           <button type="button" aria-expanded={showFiles} onClick={() => setShowFiles((v) => !v)}>
             {showFiles ? 'Hide files' : 'Show files'}

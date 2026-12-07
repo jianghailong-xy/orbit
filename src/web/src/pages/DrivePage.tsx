@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import remarkGfm from 'remark-gfm';
-import hljs from 'highlight.js/lib/common';
 import {
   DownloadOutlined,
   DownOutlined,
@@ -16,7 +14,6 @@ import {
   FolderOutlined,
   CloseOutlined,
   Html5Outlined,
-  InfoCircleOutlined,
   LinkOutlined,
   LoadingOutlined,
   RightOutlined,
@@ -24,7 +21,6 @@ import {
   UploadOutlined,
   VideoCameraOutlined,
 } from '@ant-design/icons';
-import Markdown from '../components/Markdown';
 import { DriveChatHost, type DriveAgents } from '../components/drive/DriveChatHost';
 import { setTitleDragImage } from '../components/SessionListRow';
 import { DriveWriterName } from '../components/drive/DriveWriterName';
@@ -34,17 +30,18 @@ import { DriveAgentsButton } from '../components/drive/DriveAgentsButton';
 import { DrivePendingActions, pendingStatus } from '../components/drive/DrivePendingActions';
 import { DriveStoragePill } from '../components/drive/DriveStorage';
 import { DriveTrash } from '../components/drive/DriveTrash';
+import {
+  DriveViewer,
+  downloadDriveEntry as download,
+  isViewableDriveEntry as isViewable,
+  type ViewerOrigin,
+} from '../components/drive/DriveViewer';
 import { Button } from '../components/ui/Button';
-import { ImagePreview } from '../components/ui/ImagePreview';
 import { Input } from '../components/ui/Input';
 import { Menu, type MenuItem } from '../components/ui/Menu';
-import { OverlayScope } from '../components/ui/Overlay';
 import { Tooltip } from '../components/ui/Tooltip';
 import {
   createDriveFolder,
-  driveBlob,
-  drivePlayUrl,
-  downloadDriveFile,
   driveEntryQuery,
   driveFolderQuery,
   driveSearchQuery,
@@ -53,8 +50,6 @@ import {
   driveVersionsQuery,
   formatSize,
   formatWhen,
-  codeLanguage,
-  hasPreview,
   isHtml,
   isMarkdown,
   isPdf,
@@ -62,13 +57,10 @@ import {
   isVideo,
   messageOf,
   moveDriveEntry,
-  PDF_PREVIEW_BYTES,
-  PICTURE_PREVIEW_BYTES,
   pictureType,
   renameDriveEntry,
   restoreDriveGroup,
   restoreDriveVersion,
-  TEXT_PREVIEW_BYTES,
   trashDriveEntry,
   type DriveEntry,
   type DriveShareLink,
@@ -78,7 +70,6 @@ import { useDriveChanges } from '../lib/useDriveChanges';
 import { addUploads, useDriveUploads, type UploadRequest } from '../lib/driveUploads';
 import { showToast } from '../lib/toastStore';
 import { useToast } from '../lib/toast';
-import { userFileUrl } from '../lib/userFile';
 import { useColumnWidth } from '../lib/wikiDirectoryWidth';
 import './DrivePage.css';
 
@@ -266,387 +257,6 @@ function EntryIcon({ entry }: { entry: Pick<DriveEntry, 'kind' | 'name'> }) {
   if (isHtml(entry.name)) return <Html5Outlined className="files-file-icon" aria-hidden="true" />;
   if (isText(entry.name)) return <FileTextOutlined className="files-file-icon" aria-hidden="true" />;
   return <FileOutlined className="files-file-icon" aria-hidden="true" />;
-}
-
-/**
- * A URL for a file's whole bytes labelled as `type` (the content route is login-only, so no `<img src>` or frame can
- * point at it): null while it loads, 'failed' when it could not be read.
- */
-function useFileUrl(file: DriveEntry, type: string): string | null | 'failed' {
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let made: string | null = null;
-    let stale = false;
-    setUrl(null);
-    setFailed(false);
-    void driveBlob('entries', file.id)
-      .then((blob) => userFileUrl(new Blob([blob], { type })))
-      .then((next) => {
-        made = next;
-        if (stale) URL.revokeObjectURL(next);
-        else setUrl(next);
-      })
-      .catch(() => !stale && setFailed(true));
-    return () => {
-      stale = true;
-      if (made?.startsWith('blob:')) URL.revokeObjectURL(made);
-    };
-  }, [file.id, type, file.currentVersionId, file.seq]);
-  return failed ? 'failed' : url;
-}
-
-/** Where a press opened the viewer from, for its opening zoom: the centre of what was pressed, or the middle. */
-type ViewerOrigin = { x: number; y: number } | null;
-
-/** Which bytes a picture is: a new version or a rewrite reads it again. */
-const pictureKey = (file: DriveEntry) => `${file.id}:${file.currentVersionId}:${file.seq}`;
-
-/**
- * A file the viewer can show: a picture, Markdown, a PDF, a web page, or text or code (board drive-file-viewer 01 ②).
- * A press on one opens it there rather than in the details pane, which is left to files with no preview.
- */
-const isViewable = (entry: DriveEntry) => entry.kind === 'FILE' && hasPreview(entry.name);
-
-/** Read as text (Markdown, web pages, text and code) rather than as whole bytes. */
-const readsAsText = (file: DriveEntry) => pictureType(file.name) == null && !isPdf(file.name) && !isVideo(file.name);
-
-/**
- * URLs for the viewer's pictures, read as each is shown and one either side ahead of it, so paging does not stop on an
- * empty frame; those that could not be read are in `failed`. All are let go when the viewer closes.
- */
-function usePictureUrls(files: readonly DriveEntry[], current: number) {
-  const [read, setRead] = useState<{ urls: ReadonlyMap<string, string>; failed: ReadonlySet<string> }>({
-    urls: new Map(),
-    failed: new Set(),
-  });
-  const asked = useRef(new Set<string>());
-  const made = useRef<string[]>([]);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-      for (const url of made.current) if (url.startsWith('blob:')) URL.revokeObjectURL(url);
-    };
-  }, []);
-  useEffect(() => {
-    for (const file of files.slice(Math.max(0, current - 1), current + 2)) {
-      const key = pictureKey(file);
-      const type = pictureType(file.name);
-      if (!type || asked.current.has(key) || file.sizeBytes > PICTURE_PREVIEW_BYTES) continue;
-      asked.current.add(key);
-      void driveBlob('entries', file.id)
-        .then((blob) => userFileUrl(new Blob([blob], { type })))
-        .then(
-          (url) => {
-            made.current.push(url);
-            if (!alive.current) {
-              if (url.startsWith('blob:')) URL.revokeObjectURL(url);
-              return;
-            }
-            setRead((was) => ({ ...was, urls: new Map(was.urls).set(key, url) }));
-          },
-          () => alive.current && setRead((was) => ({ ...was, failed: new Set(was.failed).add(key) })),
-        );
-    }
-  }, [files, current]);
-  return read;
-}
-
-/**
- * The full-window viewer (boards drive-image-preview 01 ③, drive-file-viewer 01 ②③): the transcript's picture viewer,
- * paging the folder's files that have a preview in the list's order. A picture is drawn as the transcript draws one;
- * any other file is a page in its place (DocumentPage). The caption is the file's facts; the pill holds Download,
- * Share link… and Details, which opens the file's details down the viewer's right and keeps them open while paging.
- */
-function DriveViewer({
-  files,
-  file,
-  origin,
-  onView,
-  onClose,
-  onShare,
-  details,
-}: {
-  files: readonly DriveEntry[];
-  file: DriveEntry;
-  origin: ViewerOrigin;
-  onView: (file: DriveEntry) => void;
-  onClose: () => void;
-  onShare: () => void;
-  details: (file: DriveEntry) => ReactNode;
-}) {
-  const toast = useToast();
-  const client = useQueryClient();
-  const current = files.indexOf(file);
-  const { urls, failed } = usePictureUrls(files, current);
-  const [showDetails, setShowDetails] = useState(false);
-  const picture = pictureType(file.name) != null;
-  const tooLarge = picture && file.sizeBytes > PICTURE_PREVIEW_BYTES;
-  // The text on either side is read ahead, as the pictures are.
-  useEffect(() => {
-    for (const near of [files[current - 1], files[current + 1]]) {
-      if (near && readsAsText(near)) void client.prefetchQuery(fileTextQuery(near));
-    }
-  }, [client, files, current]);
-  return (
-    <ImagePreview
-      group
-      open
-      whole
-      items={files.map((each) => ({ src: urls.get(pictureKey(each)), alt: each.name }))}
-      current={current}
-      onCurrentChange={(index) => onView(files[index]!)}
-      onClose={onClose}
-      origin={origin}
-      stage={picture ? undefined : <DocumentPage key={pictureKey(file)} file={file} />}
-      aside={showDetails ? <OverlayScope>{details(file)}</OverlayScope> : undefined}
-      caption={
-        <div className="files-viewer-caption">
-          <div className="files-viewer-name">{file.name}</div>
-          <div>
-            {formatSize(file.sizeBytes)} · <DriveWriterName writer={file.lastWriter} /> · {formatWhen(file.lastWriter.at)}
-          </div>
-          {tooLarge ? (
-            <div>Too large to preview ({formatSize(file.sizeBytes)}). Download it to open.</div>
-          ) : picture && failed.has(pictureKey(file)) ? (
-            <div>Couldn't load the picture.</div>
-          ) : null}
-        </div>
-      }
-      actions={[
-        {
-          key: 'download',
-          label: 'Download',
-          icon: <DownloadOutlined aria-hidden />,
-          onClick: () => void download(toast, file.id, file.name),
-        },
-        { key: 'share', label: 'Share link…', icon: <LinkOutlined aria-hidden />, onClick: onShare },
-        {
-          key: 'details',
-          label: 'Details',
-          icon: <InfoCircleOutlined aria-hidden />,
-          pressed: showDetails,
-          onClick: () => setShowDetails((shown) => !shown),
-        },
-      ]}
-    />
-  );
-}
-
-/**
- * A file other than a picture, in the viewer's stage: a video, rendered Markdown, the browser's PDF viewer, a web page,
- * or text.
- */
-function DocumentPage({ file }: { file: DriveEntry }) {
-  if (isVideo(file.name)) return <VideoPage file={file} />;
-  if (isMarkdown(file.name)) return <MarkdownPage file={file} />;
-  if (isPdf(file.name)) {
-    if (file.sizeBytes > PDF_PREVIEW_BYTES) {
-      return <DocumentMessage>Too large to preview ({formatSize(file.sizeBytes)}). Download it to open.</DocumentMessage>;
-    }
-    return <PdfPage file={file} />;
-  }
-  if (isHtml(file.name)) return <HtmlPage file={file} />;
-  return <TextPage file={file} />;
-}
-
-/** What stands in a page's place while it loads, or when it can't be shown. */
-function DocumentMessage({ children }: { children: ReactNode }) {
-  return <div className="files-doc files-doc-message">{children}</div>;
-}
-
-/**
- * A video in the browser's own player (board drive-video-player 01 ②), streamed from a play URL in ranges, so no
- * byte of it is read into the page and a seek fetches from where it lands. It loads only its metadata until played.
- * Space plays and pauses wherever focus is in the viewer. One the browser can't decode (an .mkv in Safari) says so,
- * with Download (③).
- */
-function VideoPage({ file }: { file: DriveEntry }) {
-  const toast = useToast();
-  // Kept out of ['drive']: a refresh of Drive after any change would mint a new URL and restart the video.
-  const url = useQuery({
-    queryKey: ['drive-play-url', file.id, file.currentVersionId, file.seq],
-    queryFn: () => drivePlayUrl(file.id),
-    staleTime: Infinity,
-  });
-  const [failure, setFailure] = useState<'unplayable' | 'failed' | null>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    // The viewer opens with focus on its close button, where Space would press it: here Space is the player's.
-    let ours = false;
-    const down = (event: KeyboardEvent) => {
-      const player = video.current;
-      if (event.key !== ' ' || !player) return;
-      const target = event.target instanceof HTMLElement ? event.target : null;
-      if (target === player || target?.closest('input, textarea, select, [contenteditable="true"], [role="menu"]')) return;
-      event.preventDefault();
-      event.stopPropagation();
-      ours = true;
-      if (event.repeat) return;
-      if (player.paused) void player.play().catch(() => {});
-      else player.pause();
-    };
-    const up = (event: KeyboardEvent) => {
-      if (event.key !== ' ' || !ours) return;
-      ours = false;
-      // A button pressed with Space acts on its keyup.
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    window.addEventListener('keydown', down, true);
-    window.addEventListener('keyup', up, true);
-    return () => {
-      window.removeEventListener('keydown', down, true);
-      window.removeEventListener('keyup', up, true);
-    };
-  }, []);
-  if (url.isError) return <DocumentMessage>Couldn't load the video.</DocumentMessage>;
-  if (!url.data) return <DocumentMessage>Loading video…</DocumentMessage>;
-  if (failure) {
-    return (
-      <div className="files-doc-video">
-        <div className="files-video-card" role="alert">
-          <h3>{failure === 'unplayable' ? "This browser can't play this video" : "Couldn't load the video"}</h3>
-          <p>
-            {failure === 'unplayable'
-              ? 'Download it to watch it in a player such as VLC or IINA.'
-              : 'Try again, or download it to watch it in a player of your own.'}
-          </p>
-          <div className="files-video-card-actions">
-            <Button variant="primary" icon={<DownloadOutlined />} onClick={() => void download(toast, file.id, file.name)}>
-              Download ({formatSize(file.sizeBytes)})
-            </Button>
-            {failure === 'failed' && <Button onClick={() => setFailure(null)}>Try again</Button>}
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="files-doc-video">
-      <video
-        ref={video}
-        className="files-video"
-        src={url.data}
-        controls
-        preload="metadata"
-        playsInline
-        aria-label={file.name}
-        onError={(event) => {
-          // MediaError: 3 is MEDIA_ERR_DECODE, 4 MEDIA_ERR_SRC_NOT_SUPPORTED; 2, the network, is worth trying again.
-          const code = event.currentTarget.error?.code;
-          setFailure(code === 3 || code === 4 ? 'unplayable' : 'failed');
-        }}
-      />
-    </div>
-  );
-}
-
-/** A PDF in the browser's own viewer, in a frame (nginx.conf's frame-src admits the blob: URL). */
-function PdfPage({ file }: { file: DriveEntry }) {
-  const url = useFileUrl(file, 'application/pdf');
-  if (url === 'failed') return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (!url) return <DocumentMessage>Loading preview…</DocumentMessage>;
-  return <iframe className="files-doc files-doc-pdf" src={url} title={file.name} />;
-}
-
-/** What a page cut at `TEXT_PREVIEW_BYTES` says at its foot. */
-function CutNote({ file }: { file: DriveEntry }) {
-  if (file.sizeBytes <= TEXT_PREVIEW_BYTES) return null;
-  return (
-    <div className="files-doc-note">
-      Showing the first {formatSize(TEXT_PREVIEW_BYTES)} of {formatSize(file.sizeBytes)}. Download it to read all of it.
-    </div>
-  );
-}
-
-/** Code longer than this is shown uncoloured: colouring a megabyte would hold the page up for seconds. */
-const COLOUR_CHARS = 200_000;
-
-/**
- * Text or code as it is written, with line numbers (board drive-file-viewer 01, Q3 B): code is coloured by its file
- * type with the highlight.js the transcript's code blocks use; plain text, logs and tables are not.
- */
-function TextPage({ file }: { file: DriveEntry }) {
-  const text = useFileText(file);
-  const language = codeLanguage(file.name);
-  const coloured = useMemo(
-    () =>
-      text.data !== undefined && language && text.data.length <= COLOUR_CHARS
-        ? hljs.highlight(text.data, { language, ignoreIllegals: true }).value
-        : null,
-    [text.data, language],
-  );
-  if (text.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (text.data === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
-  const lines = text.data.replace(/\n$/, '').split('\n').length;
-  return (
-    <div className="files-doc files-doc-text">
-      <div className="files-doc-code">
-        <pre className="files-doc-lines" aria-hidden="true">
-          {Array.from({ length: lines }, (_, i) => i + 1).join('\n')}
-        </pre>
-        {coloured != null ? (
-          // highlight.js escapes the text it is given; what it adds is its own spans.
-          <pre className="files-doc-source">
-            <code className="hljs" dangerouslySetInnerHTML={{ __html: coloured }} />
-          </pre>
-        ) : (
-          <pre className="files-doc-source">{text.data}</pre>
-        )}
-      </div>
-      <CutNote file={file} />
-    </div>
-  );
-}
-
-/**
- * A web page drawn in a frame with every sandbox permission off: it runs no script, has no origin (so it reaches
- * neither the login nor this page), submits no form and navigates nowhere.
- */
-function HtmlPage({ file }: { file: DriveEntry }) {
-  const text = useFileText(file);
-  if (text.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (text.data === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
-  return (
-    <div className="files-doc files-doc-html">
-      <iframe sandbox="" srcDoc={text.data} title={file.name} />
-      <CutNote file={file} />
-    </div>
-  );
-}
-
-/** The start of a text file: `TEXT_PREVIEW_BYTES` read with a Range. */
-const fileTextQuery = (file: DriveEntry) => ({
-  queryKey: ['drive', 'preview-text', file.id, file.currentVersionId, file.seq],
-  meta: { entities: ['drive'] },
-  queryFn: async () => (await driveBlob('entries', file.id, TEXT_PREVIEW_BYTES)).text(),
-});
-const useFileText = (file: DriveEntry) => useQuery(fileTextQuery(file));
-
-function MarkdownPage({ file }: { file: DriveEntry }) {
-  const text = useFileText(file);
-  if (text.isError) return <DocumentMessage>Couldn't load the preview.</DocumentMessage>;
-  if (text.data === undefined) return <DocumentMessage>Loading preview…</DocumentMessage>;
-  return (
-    <div className="files-doc files-doc-markdown">
-      <div className="markdown-body">
-        <Markdown remarkPlugins={[remarkGfm]}>{text.data}</Markdown>
-      </div>
-      <CutNote file={file} />
-    </div>
-  );
-}
-
-/** Download a file (or one version) through the browser's own download; a failure is said in a toast. */
-async function download(toast: ReturnType<typeof useToast>, fileId: string, name: string, versionId?: string): Promise<void> {
-  try {
-    await downloadDriveFile(fileId, versionId);
-  } catch (error) {
-    toast.error(`Couldn't download ${name}`, messageOf(error));
-  }
 }
 
 /** A file's replaced versions, each restorable as the current one or as a copy (board choice c). */
