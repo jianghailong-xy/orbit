@@ -3722,7 +3722,7 @@ export class ProjectsService {
                -- §2.5 J9, the same predicate the dispatch gate reads. Without it this tally says
                -- READY about a task every door that starts it calls BLOCKED, which is one screen
                -- telling a person to wonder why nothing is starting.
-               ${Prisma.raw(prerequisiteLandedSql('p'))} AS "landed",
+               ${Prisma.raw(prerequisiteLandedSql('p', 'd'))} AS "landed",
                -- §13.3 DEP, the same epoch the dispatch gate reads, on the same row: the tail the
                -- edge resolves to. s is the WAITING task, which is what exempts a check from
                -- waiting for the subject it checks — the same self-exemption dependenciesSatisfied

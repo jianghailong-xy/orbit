@@ -250,6 +250,15 @@ export function describeWakeFact(fact: WakeFact): string {
           : 'The account owner confirmed it.')
       );
     }
+    case 'LANDING_WORK_READY': {
+      const count = Number(detail.taskCount ?? 0);
+      const commits = Array.isArray(detail.commits) ? detail.commits.map((sha) => String(sha).slice(0, 10)) : [];
+      return (
+        `${count === 1 ? '1 staged code task has' : `${count} staged code tasks have`} settled with unlanded `
+        + `work (${commits.length > 0 ? commits.join(', ') : 'see task list'}) and no active landing candidate `
+        + 'covers them yet.'
+      );
+    }
     default:
       return `${fact.event} happened; its subject is ${fact.subjectType} ${fact.subjectId}.`;
   }
@@ -845,6 +854,20 @@ export function buildCoordinatorDeliveryMessage(
       + `work is on ${branch}. If a criterion still reads unlanded, find out why from its tasks with task_list and `
       + 'task_get — a task this merge did not carry, or work that never reached the integration line — and act '
       + 'on it; do not wait for another message, because nothing else is coming for this merge.\n\n'
+      + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
+      + `state: project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
+      + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
+      + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
+      + 'you are reading it only after that turn ended, so go by the state you have just read from the '
+      + 'database yourself.'
+    );
+  }
+  if (fact.event === 'LANDING_WORK_READY') {
+    return (
+      `From Orbit · staged code work is ready to land for project “${projectTitle}”\n\n`
+      + `${describeWakeFact(fact)}\n\n`
+      + 'Check task_list and project_get to see whether parallel sibling tasks are still in flight or whether '
+      + 'this work is ready to submit as a Landing Candidate (landing_submit_candidate).\n\n'
       + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
       + `state: project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
       + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
