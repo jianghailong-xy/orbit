@@ -124,10 +124,10 @@ public enum SteerDelivery {
     /// tray's Steer) or to queue one instead. The server still asks the runner and refuses one too
     /// old. The twin of `runtimeTakesMidTurnSteer` in shared/src/providerTransport.ts: claude always,
     /// codex on a runner that declared `turn/steer`, antigravity on a runner that declared `agy acp`
-    /// steering, kimi on a runner that declared `kimi server` steering; DeepSeek Harness, OpenCode
-    /// and Cursor never, a message sent there mid-turn queues.
+    /// steering, kimi on a runner that declared `kimi server` steering, dsh on a runner that declared
+    /// DeepSeek Harness steering; OpenCode and Cursor never, a message sent there mid-turn queues.
     public static func runtimeTakesMidTurnSteer(_ runtime: String) -> Bool {
-        runtime == "claude" || runtime == "codex" || runtime == "antigravity" || runtime == "kimi"
+        runtime == "claude" || runtime == "codex" || runtime == "antigravity" || runtime == "kimi" || runtime == "dsh"
     }
 
     /// Whether to offer taking a steer back: its runner said the engine can drop it unread

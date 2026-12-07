@@ -5,6 +5,7 @@ import {
   SESSION_ANTIGRAVITY_STEER_V1,
   SESSION_CODEX_STEER_V1,
   SESSION_CURRENT_WORK_ROUTING_V1,
+  SESSION_DSH_STEER_V1,
   SESSION_KIMI_STEER_V1,
   runtimeTakesMidTurnSteer,
   supportsMidTurnSteer,
@@ -20,7 +21,12 @@ import {
  * did. Every default below therefore falls the second way.
  */
 
-const DECLARED = [SESSION_CODEX_STEER_V1, SESSION_ANTIGRAVITY_STEER_V1, SESSION_KIMI_STEER_V1];
+const DECLARED = [
+  SESSION_CODEX_STEER_V1,
+  SESSION_ANTIGRAVITY_STEER_V1,
+  SESSION_KIMI_STEER_V1,
+  SESSION_DSH_STEER_V1,
+];
 
 describe('runtimeTakesMidTurnSteer', () => {
   it('offers Steer for the runtimes that can be written into mid-turn, whatever their runner said', () => {
@@ -29,10 +35,11 @@ describe('runtimeTakesMidTurnSteer', () => {
     expect(runtimeTakesMidTurnSteer(AgentProvider.CODEX)).toBe(true);
     expect(runtimeTakesMidTurnSteer(AgentProvider.ANTIGRAVITY)).toBe(true);
     expect(runtimeTakesMidTurnSteer(AgentProvider.KIMI)).toBe(true);
+    expect(runtimeTakesMidTurnSteer(AgentProvider.DSH)).toBe(true);
   });
 
   it('never offers it where a mid-turn message can only queue', () => {
-    for (const runtime of [AgentProvider.DSH, AgentProvider.OPENCODE, AgentProvider.CURSOR, 'gemini']) {
+    for (const runtime of [AgentProvider.OPENCODE, AgentProvider.CURSOR, 'gemini']) {
       expect(runtimeTakesMidTurnSteer(runtime), runtime).toBe(false);
     }
   });
@@ -61,13 +68,21 @@ describe('supportsMidTurnSteer', () => {
     expect(supportsMidTurnSteer(AgentProvider.CODEX)).toBe(false);
   });
 
-  it('keeps dsh, cursor, and opencode queueing however capable the runner claims to be', () => {
-    // The bug this closes was deriving the answer from the transport. Codex and dsh are both
+  it('keeps cursor and opencode queueing however capable the runner claims to be', () => {
+    // The bug this closes was deriving the answer from the transport. Codex and cursor are both
     // json-rpc; only runtimes with a mid-turn delivery call steer.
-    expect(PROVIDER_TRANSPORTS[AgentProvider.DSH]).toBe(PROVIDER_TRANSPORTS[AgentProvider.CODEX]);
-    expect(supportsMidTurnSteer(AgentProvider.DSH, DECLARED)).toBe(false);
+    expect(PROVIDER_TRANSPORTS[AgentProvider.CURSOR]).toBe(PROVIDER_TRANSPORTS[AgentProvider.CODEX]);
     expect(supportsMidTurnSteer(AgentProvider.CURSOR, DECLARED)).toBe(false);
     expect(supportsMidTurnSteer(AgentProvider.OPENCODE, DECLARED)).toBe(false);
+  });
+
+  it('lets dsh steer only on a runner that has declared session-dsh-steer-v1', () => {
+    expect(PROVIDER_TRANSPORTS[AgentProvider.DSH]).toBe('json-rpc');
+    expect(supportsMidTurnSteer(AgentProvider.DSH)).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.DSH, [])).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.DSH, [SESSION_CODEX_STEER_V1])).toBe(false);
+    expect(supportsMidTurnSteer(AgentProvider.DSH, [SESSION_DSH_STEER_V1])).toBe(true);
+    expect(supportsMidTurnSteer(AgentProvider.DSH, [` ${SESSION_DSH_STEER_V1.toUpperCase()} `])).toBe(true);
   });
 
   it('lets kimi steer only on a runner that has declared session-kimi-steer-v1', () => {
@@ -134,10 +149,23 @@ describe('supportsTargetBoundCurrentWorkSteer', () => {
     )).toBe(true);
   });
 
+  it('requires both routing-v1 and session-dsh-steer-v1 for DSH', () => {
+    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.DSH, ROUTING)).toBe(false);
+    expect(supportsTargetBoundCurrentWorkSteer(
+      AgentProvider.DSH,
+      [...ROUTING, SESSION_DSH_STEER_V1],
+    )).toBe(true);
+  });
+
   it('rejects runtimes without a target fence', () => {
-    const all = [...ROUTING, SESSION_CODEX_STEER_V1, SESSION_ANTIGRAVITY_STEER_V1, SESSION_KIMI_STEER_V1];
+    const all = [
+      ...ROUTING,
+      SESSION_CODEX_STEER_V1,
+      SESSION_ANTIGRAVITY_STEER_V1,
+      SESSION_KIMI_STEER_V1,
+      SESSION_DSH_STEER_V1,
+    ];
     expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.OPENCODE, all)).toBe(false);
-    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.DSH, all)).toBe(false);
     expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.CURSOR, all)).toBe(false);
   });
 });

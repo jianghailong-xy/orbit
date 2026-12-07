@@ -20,7 +20,8 @@ export const PROVIDER_TRANSPORTS: Record<AgentProvider, ProviderTransport> = {
   [AgentProvider.CODEX]: 'json-rpc',
   [AgentProvider.KIMI]: 'json-rpc',
   // ACP JSON-RPC over one resident process; a prompt remains outstanding until ordered updates
-  // settle. It has cancellation and configuration, but no mid-turn steer (P0 contract §4).
+  // settle. Mid-turn steering is injected via Orbit's loopback `orbit-steer` Cordis plugin
+  // calling `agent.steer()` (`SESSION_DSH_STEER_V1`).
   [AgentProvider.DSH]: 'json-rpc',
   // Cursor CLI's own ACP server (`agent acp`), one resident process per session. A second
   // `session/prompt` mid-turn cancels the running turn (docs/cursor-runtime-contract.md §3.2), so it
@@ -64,6 +65,15 @@ export const SESSION_ANTIGRAVITY_STEER_V1 = 'session-antigravity-steer-v1';
 export const SESSION_KIMI_STEER_V1 = 'session-kimi-steer-v1';
 
 /**
+ * The runner capability a DeepSeek Harness steer must be declared under (`X-Orbit-Runner-Capabilities`).
+ *
+ * DeepSeek Harness mid-turn delivery calls `agent.steer()` through Orbit's authenticated loopback
+ * `orbit-steer` Cordis plugin (`dsh --profile acp`), which arrived after the initial ACP driver
+ * that refused steers; gating on this token keeps older runners safely queueing mid-turn messages.
+ */
+export const SESSION_DSH_STEER_V1 = 'session-dsh-steer-v1';
+
+/**
  * The runner protocol that makes CURRENT_WORK receipts decidable: startup-envelope delivery,
  * target-aware steer delivery, and a durable USER flush before every turn-complete/finalize.
  * API admission and inbox dequeue both require it, so a stale heartbeat cannot authorize an old
@@ -99,7 +109,9 @@ const MID_TURN_STEER: Record<AgentProvider, string | typeof ALWAYS | typeof NEVE
   // `kimi server --json` supports mid-turn steering via `POST /api/v1/sessions/{id}/steer` on
   // runners that declare SESSION_KIMI_STEER_V1; older ACP runners keep queueing mid-turn messages.
   [AgentProvider.KIMI]: SESSION_KIMI_STEER_V1,
-  [AgentProvider.DSH]: NEVER,
+  // `dsh --profile acp` supports mid-turn steering via Orbit's `orbit-steer` Cordis plugin
+  // (`agent.steer()`) on runners that declare SESSION_DSH_STEER_V1; older runners keep queueing.
+  [AgentProvider.DSH]: SESSION_DSH_STEER_V1,
   [AgentProvider.OPENCODE]: NEVER,
   // `agy acp` supports mid-turn steering via concurrent `session/prompt` handoff on runners
   // that declare SESSION_ANTIGRAVITY_STEER_V1; older runners keep queueing mid-turn messages.
