@@ -44,6 +44,7 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import { LANDING_FIX_TURN_KEY_PREFIX } from '../sessions/landing-fix-turn-key';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
+import { coordinatorLivenessWindowSecondsOf } from './coordinator-health';
 import { runLastWords } from './run-last-words';
 
 /** Nest token for the post-commit delivery edge, kept structural to avoid a service import cycle. */
@@ -1146,7 +1147,7 @@ export async function recordTaskFailure(
     where: { id: task.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1175,6 +1176,7 @@ export async function recordTaskFailure(
       limit: TASK_FAILURE_CHAIN_LIMIT,
     },
   };
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1191,7 +1193,7 @@ export async function recordTaskFailure(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -1404,7 +1406,7 @@ export async function handBackLandingFix(
     where: { id: input.itemId },
     select: {
       state: true, assignee: true, workSessionId: true, workSessionOfferedAt: true, workSessionReturnedAt: true,
-      integrationJobId: true, payload: true, project: { select: { exceptionEscalationSeconds: true } },
+      integrationJobId: true, payload: true, project: { select: { owner: { select: { preferences: true } } } },
     },
   });
   if (!item || item.state !== 'OPEN' || !item.workSessionId || !item.workSessionOfferedAt
@@ -1417,8 +1419,9 @@ export async function handBackLandingFix(
     sessionId: item.workSessionId, integrationJobId: item.integrationJobId, candidateId,
   });
   const now = input.now ?? new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(item.project.owner?.preferences);
   const escalateAt = input.reason !== 'TASK_MOVED_ON' && item.assignee === 'COORDINATOR'
-    ? new Date(now.getTime() + item.project.exceptionEscalationSeconds * 1_000)
+    ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
     : null;
   const written = await tx.$executeRaw(Prisma.sql`
     UPDATE "project_open_item"
@@ -1513,7 +1516,7 @@ export async function recordIntegrationFailure(
     where: { id: failure.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1531,6 +1534,7 @@ export async function recordIntegrationFailure(
   const exhausted = workSessionId ? null : failure.roundsExhausted ?? null;
   const [holder, holderBecause]: [OpenItemAssignee, OpenItemAssigneeReason] =
     held ? ['OWNER', held.assigneeReason] : [assignee, assigneeReason];
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: failure.projectId,
@@ -1555,7 +1559,7 @@ export async function recordIntegrationFailure(
       escalatedAt: held?.escalatedAt ?? null,
       // W5: nobody owes an item the work session holds, so no clock runs for it.
       escalateAt: holder === 'COORDINATOR' && !workSessionId
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
       // W8: handed back the moment it opens, when the work session's rounds are used up.
       workSessionId: workSessionId ?? exhausted?.sessionId ?? null,
@@ -1769,7 +1773,7 @@ export async function recordDeliveryReview(
     where: { id: review.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1781,6 +1785,7 @@ export async function recordDeliveryReview(
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
         : ['COORDINATOR', 'DEFAULT'];
   const now = new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: review.projectId,
@@ -1803,7 +1808,7 @@ export async function recordDeliveryReview(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -1895,7 +1900,7 @@ export async function recordLandingUnobserved(
     where: { id: task.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1911,6 +1916,7 @@ export async function recordLandingUnobserved(
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
         : ['COORDINATOR', 'DEFAULT'];
   const now = new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1938,7 +1944,7 @@ export async function recordLandingUnobserved(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,

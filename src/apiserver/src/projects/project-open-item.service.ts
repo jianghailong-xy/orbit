@@ -111,6 +111,12 @@ import {
   sessionHasEnded,
 } from './project-open-item';
 import { escalatesAt } from './open-item-escalation.service';
+import {
+  coordinatorLivenessWindowSecondsOf,
+  deadMansSwitchOf,
+  type CoordinatorHealthReason,
+  type DeadMansSwitchEscalation,
+} from './coordinator-health';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { canonicalJson } from './canonical-json';
 import { mainBranchOf, taskLandingSql } from './project-criterion-landing';
@@ -416,6 +422,12 @@ export interface OpenItemRow {
    *  of "no one acted on this". False on a settled row: nothing is asked of one. Optional for
    *  rolling-version readers, which read its absence as false. */
   coordinatorUnreachable?: boolean;
+  /** Platform Dead-Man's Switch trigger metadata (§8.2, R6), when escalated by coordinator health. */
+  deadMansSwitch?: DeadMansSwitchEscalation<string> | null;
+  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
+  coordinatorHealthReason?: CoordinatorHealthReason | null;
+  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
+  coordinatorHealthDetail?: string | null;
   /** The task's own work session the failure went to first (revision 42, §12.7), whether it still holds it or
    *  handed it back; null for an item never offered to one. */
   workSession: OpenItemWorkSession<Date> | null;
@@ -1385,7 +1397,7 @@ export class ProjectOpenItemService {
       where: { id: projectId, ownerId },
       select: {
         coordinatorSessionId: true,
-        exceptionEscalationSeconds: true,
+        owner: { select: { preferences: true } },
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -1441,9 +1453,9 @@ export class ProjectOpenItemService {
           payload: question as unknown as Prisma.InputJsonValue,
           waitingSince: now,
           assignedAt: now,
-          // Nowhere to escalate to — it is already the owner's. The window becomes their one reminder.
+          // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
           escalateAt: null,
-          remindAt: new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000),
+          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner?.preferences) * 1_000),
         }],
         skipDuplicates: true,
         select: { id: true },
@@ -2166,21 +2178,22 @@ export class ProjectOpenItemService {
       });
     }
     const now = new Date();
-    // The new assignment has no deadline until its ITEM turn is taken.
+    // The new assignment waits under the G3 Platform Dead-Man's Switch without a legacy frozen deadline.
     const escalateAt = null;
-    const returned = await this.prisma.projectOpenItem.updateMany({
-      where: { id: itemId, state: 'OPEN', assignee: 'OWNER' },
-      data: {
-        assignee: 'COORDINATOR',
-        // Back where it started: nothing about it is anybody's exception now.
-        assigneeReason: 'DEFAULT',
-        assignedAt: now,
-        waitingSince: now,
-        escalateAt,
-        escalatedAt: null,
-      },
-    });
-    if (returned.count === 0) {
+    const returned = await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE "project_open_item"
+         SET "assignee" = 'COORDINATOR',
+             "assignee_reason" = 'DEFAULT',
+             "assigned_at" = ${now},
+             "waiting_since" = ${now},
+             "escalate_at" = NULL,
+             "escalated_at" = NULL,
+             "payload" = COALESCE("payload", '{}'::jsonb) - 'deadMansSwitch',
+             "updated_at" = now()
+       WHERE "id" = ${itemId}::uuid
+         AND "state" = 'OPEN'
+         AND "assignee" = 'OWNER'`);
+    if (returned === 0) {
       // The same item somebody else moved between the read and the write — the press answered a
       // state that had already changed, so it is told to read again rather than reporting a
       // hand-back it did not make.
@@ -4148,6 +4161,7 @@ export class ProjectOpenItemService {
         ? (row.payload as unknown as DoneRequest)
         : null;
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4252,11 +4266,17 @@ export class ProjectOpenItemService {
           coordinator,
         }),
         coordinatorUnreachable: unreachable,
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });
     const settledView = closed.map((row): OpenItemRow => {
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4320,6 +4340,11 @@ export class ProjectOpenItemService {
           resolution: row.resolution as OpenItemOutcome['resolution'],
           coordinator,
         }),
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });

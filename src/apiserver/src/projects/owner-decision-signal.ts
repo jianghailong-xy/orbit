@@ -16,6 +16,7 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
 import { branchName, mainBranchOf } from './project-criterion-landing';
 import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
+import { deadMansSwitchOf } from './coordinator-health';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
 import {
@@ -439,6 +440,7 @@ async function readOwnerItemSignals(
       assignee: true,
       assigneeReason: true,
       title: true,
+      payload: true,
       waitingSince: true,
       projectId: true,
       project: {
@@ -464,6 +466,7 @@ async function readOwnerItemSignals(
       kind: 'OWNER_ITEM' as const,
       items: [],
     };
+    const dms = deadMansSwitchOf(row.payload);
     signal.count += 1;
     signal.items?.push({
       itemId: row.id,
@@ -474,6 +477,10 @@ async function readOwnerItemSignals(
       // the short reason beside an escalated item in the session list.
       need: ownerItemNeed(row.kind),
       mainBranch: mainBranchOf(row.project.codebases[0]),
+      ...(dms ? {
+        coordinatorHealthReason: dms.reason,
+        coordinatorHealthDetail: dms.detail,
+      } : {}),
     });
     bySession.set(sessionId, signal);
   }

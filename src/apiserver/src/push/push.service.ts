@@ -32,6 +32,7 @@ import {
   readCoordinatorReach,
   type SessionEnding,
 } from '../projects/project-open-item';
+import { deadMansSwitchOf } from '../projects/coordinator-health';
 import { agentAlert } from './agent-alert';
 import { badgeDiff, BadgeState } from './badge-diff';
 import { ownerItemAlert } from './owner-item-alert';
@@ -1165,6 +1166,7 @@ export class PushService {
         }
       }
 
+      const dms = deadMansSwitchOf(item.payload);
       const body = JSON.stringify({
         aps: {
           alert: { title: alert.title, body: alert.body },
@@ -1188,6 +1190,10 @@ export class PushService {
         ...(item.project?.coordinatorSessionId ? { sessionID: item.project.coordinatorSessionId } : {}),
         projectID: item.projectId,
         openItemID: itemId,
+        ...(dms ? {
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
       });
 
       // Collapse on the item: an item can be pushed twice — handed to the owner and then escalated
