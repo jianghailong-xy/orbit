@@ -55,7 +55,7 @@ export const ACCOUNT_ID_PATTERN = /^(?:default|[0-9a-f]{8})$/;
 /** Which CLI to sign in. Absent from an older client, which only ever signed in claude. Cursor CLI's
  *  goes only to a runner that declares cursor-account-login/v1 (RunnersService.startLogin). */
 export class StartLoginDto {
-  @IsOptional() @IsIn(['claude', 'codex', 'kimi', 'antigravity', 'cursor']) engine?: LoginEngine;
+  @IsOptional() @IsIn(['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok']) engine?: LoginEngine;
   /** Sign in this account the runner already has, of an engine that keeps accounts. Absent: the
    *  runner's own login. */
   @IsOptional() @IsString() @Matches(ACCOUNT_ID_PATTERN) account?: string;
@@ -81,7 +81,7 @@ export class SignOutDefaultDto {
 /** Which CLI to install on the runner. Required — there is no historical default here. Cursor CLI's
  *  goes only to a runner that knows Cursor CLI (RunnersService.startInstall). */
 export class StartInstallDto {
-  @IsIn(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'cursor']) engine!: InstallEngine;
+  @IsIn(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'cursor', 'grok']) engine!: InstallEngine;
 }
 
 /** What an in-session agent asks a runner's engine relay for (POST /runner/runners/:id/engine-install):

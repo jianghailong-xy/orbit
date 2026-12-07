@@ -1,4 +1,4 @@
-import { AgentProvider, CURSOR_PERMISSION_MODES, DSH_PERMISSION_MODES, PermissionMode } from './enums';
+import { AgentProvider, CURSOR_PERMISSION_MODES, DSH_PERMISSION_MODES, GROK_PERMISSION_MODES, PermissionMode } from './enums';
 import { runnerCatalogRow } from './models';
 import { ENGINE_CLI_NAMES } from './providerEngines';
 import type { ApprovalSupport, PermissionSemantics, RunnerModelCatalog } from './dto';
@@ -225,6 +225,9 @@ export function derivePermissionSemantics(
   const approvalSupport = runtimeApprovalSupport(provider);
 
   if (provider === AgentProvider.GROK) {
+    if (!GROK_PERMISSION_MODES.includes(mode as PermissionMode)) {
+      return { mode, unapproved: 'deny', approvalSupport, honored: false, note: 'Grok Build does not support this permission mode.' };
+    }
     const unapproved = mode === PermissionMode.BYPASS || mode === PermissionMode.AUTO ? 'allow'
       : mode === PermissionMode.DONT_ASK || mode === PermissionMode.PLAN ? 'deny' : 'ask';
     return { mode, unapproved, approvalSupport, honored: true };
