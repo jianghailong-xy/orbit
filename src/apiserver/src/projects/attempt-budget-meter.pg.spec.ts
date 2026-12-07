@@ -18,7 +18,6 @@ import {
   ATTEMPT_BUDGET_LIMIT,
   AttemptBudgetDimension,
 } from './attempt-budget';
-import { COORDINATOR_DISABLED } from './attempt-budget-meter';
 import { AttemptBudgetMeterService } from './attempt-budget-meter.service';
 import { DEFAULT_ATTEMPT_BUDGET } from './convergence-contract';
 import { EMPTY_PROGRESS_VECTOR, scopeHash } from './convergence-progress';
@@ -31,6 +30,7 @@ import {
 } from './coordinator-pg-test-safety';
 import { SessionAttemptService } from './session-attempt.service';
 import { wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * Unit T5 against a real PostgreSQL, because the claims it makes are the DATABASE's.
@@ -74,7 +74,7 @@ interface Fixture {
  * `DEFAULT_ATTEMPT_BUDGET`, and a change to those defaults moves this spec with it rather than
  * leaving it asserting numbers nobody uses.
  */
-async function fixture(options: { coordinatorEnabled?: boolean } = {}): Promise<Fixture> {
+async function fixture(): Promise<Fixture> {
   assertCoordinatorPgUrlIsIsolated(URL);
   const identity = new Client({ connectionString: URL, connectionTimeoutMillis: 2_000 });
   await identity.connect();
@@ -102,7 +102,6 @@ async function fixture(options: { coordinatorEnabled?: boolean } = {}): Promise<
           contentHash: '0'.repeat(64),
         })),
       },
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       // Deliberately absent: production has never written this column.
       attemptBudget: undefined,
     },
@@ -212,13 +211,10 @@ async function spend(f: Fixture, dimension: AttemptBudgetDimension, now: Date): 
       });
       return;
     case 'TOOL_CALLS':
-      await f.db.toolCall.createMany({
-        data: Array.from({ length: BUDGET.maxToolCalls as number }, () => ({
-          id: randomUUID(),
+      await seedToolCalls(f.db, Array.from({ length: BUDGET.maxToolCalls as number }, () => ({
           sessionId: f.sessionId,
           name: 'Bash',
-        })),
-      });
+        })));
       return;
     case 'COST':
       await f.db.session.update({
@@ -436,37 +432,6 @@ test('metering an exhausted attempt again does not wake anybody twice', { skip: 
       f.projectId,
     );
     assert.equal(Number(count), 1);
-  } finally {
-    await f.db.$disconnect();
-  }
-});
-
-/**
- * A project with its coordinator switched off is refused — and the refusal does NOT burn the key.
- *
- * That is migration 0172's partial unique index doing its one job: the same attempt, metered again
- * after somebody switches the coordinator on, still wakes it. `project_action`'s plain unique key
- * is why this has to be asserted rather than assumed.
- */
-test('a project with no coordinator refuses the wake without spending the fact', { skip: skip() }, async () => {
-  const f = await fixture({ coordinatorEnabled: false });
-  try {
-    await openAttempt(f);
-    const now = new Date();
-    await spend(f, 'TURNS', now);
-
-    const refused = await f.meter.meter(f.sessionId, now);
-    assert.equal(refused?.wake?.outcome, 'REFUSED');
-    assert.equal(
-      refused.wake.outcome === 'REFUSED' ? refused.wake.refusalCode : null,
-      COORDINATOR_DISABLED,
-    );
-
-    await f.db.project.update({
-      where: { id: f.projectId },
-      data: { coordinatorEnabled: true },
-    });
-    assert.equal((await f.meter.meter(f.sessionId, now))?.wake?.outcome, 'WOKEN');
   } finally {
     await f.db.$disconnect();
   }

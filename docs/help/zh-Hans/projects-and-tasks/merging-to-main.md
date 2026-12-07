@@ -22,7 +22,7 @@ summary: 已完成任务的工作如何合入，以及什么时候合并到 main
 - **Merge to main** 立即合并。卡片随后显示 **✓ Merged into main**。
 - **Not now** 留到以后。
 
-在 **How it runs** 下打开 **Automatic** 时，协调者会在合并检查通过后合并分支，并给你一份可回退的凭证。项目直接合入 main 时，除非你在 Delivery 下选择了 **The agent pushes it**，否则合并仍会问你。
+在每个项目里，协调者都会在合并检查通过后合并分支，并给你一份可回退的凭证。项目直接合入 main 时，除非你在 Delivery 下选择了 **The agent pushes it**，否则合并仍会问你。
 
 如果合入失败，参见 [合并失败时](orbit:/help/projects-and-tasks/when-a-merge-fails)。
 

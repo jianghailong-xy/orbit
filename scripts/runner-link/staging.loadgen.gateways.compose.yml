@@ -1,0 +1,12 @@
+# The load test's settings for the second link gateway node, on top of staging.gateways.compose.yml when
+# ORBIT_LINK_STAGING_LOADGEN=1 and ORBIT_LINK_STAGING_GATEWAYS=2: what staging.loadgen.compose.yml gives the first node.
+# Behind the layer-4 balancer every runner reaches a node from the balancer's one address, so without them the
+# per-address limit (1 a second, 20 at once) admitted the second node's share one a second, and the rest went back to
+# the first node: on 2026-12-01 node B took 262 of 15,000 runners and refused 7,289 handshakes as rate_limited.
+services:
+  link-gateway-b:
+    environment:
+      LINK_FRAME_LOG: lifecycle
+      LINK_IP_RATE: "100000"
+      LINK_IP_BURST: "100000"
+    mem_limit: 4g

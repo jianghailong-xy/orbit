@@ -19,3 +19,7 @@ func combinedOutputSessionProcessTree(cmd *exec.Cmd) ([]byte, error) {
 	}
 	return out, terminateErr
 }
+
+// startSessionProcessTree starts cmd, configured by configureSessionProcessTree, so that its whole tree can be
+// ended with terminateSessionProcessTree: on Windows inside a job object of its own (startProcessTree).
+func startSessionProcessTree(cmd *exec.Cmd) error { return startProcessTree(cmd) }

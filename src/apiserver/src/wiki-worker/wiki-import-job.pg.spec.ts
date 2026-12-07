@@ -355,6 +355,8 @@ async function importer(h: Harness, mode: Mode): Promise<Importer> {
   expectStatus(made, 201, 'the owner creates a space');
   const spaceId = toUuid(made.body.id as string);
   expectStatus(await call(h, { bearer }, 'PATCH', `/wiki/spaces/${spaceId}`, { reviewMode: mode }), 200, `the space goes ${mode}`);
+  // An import reaches the space the session's workspace is bound to, and no other (contract `import.note.who`).
+  expectStatus(await call(h, { bearer }, 'POST', `/wiki/spaces/${spaceId}/workspaces`, { workspaceId }), 200, 'the owner binds the workspace');
   const session = await sessionOf(h, ownerId, workspaceId, runnerId);
   return { ownerId, bearer, runnerId, workspaceId, spaceId, session, as: { runner: token, session } };
 }
@@ -602,7 +604,7 @@ test('what needs review is proposed a batch at a time, and the rest waits for th
   for (let i = 0; i < 6; i += 1) {
     const filler = await sessionOf(h, who.ownerId, who.workspaceId, who.runnerId);
     for (let j = 0; j < 2 && (i * 10 + j * 5) < 30 - 7; j += 1) {
-      await h.service.submitChangeset({ origin: 'agent', ownerId: who.ownerId, userId: null, sessionId: filler, toolCallId: null }, who.spaceId, {
+      await h.service.submitChangeset({ origin: 'agent', ownerId: who.ownerId, userId: null, sessionId: filler }, who.spaceId, {
         rationale: 'filling the review queue',
         ops: Array.from({ length: 5 }, (_, k) => ({
           op: 'add',

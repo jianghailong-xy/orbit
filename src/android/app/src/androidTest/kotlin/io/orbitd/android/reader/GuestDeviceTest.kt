@@ -50,13 +50,13 @@ class GuestDeviceTest {
             compose.pressSignIn()
             compose.waitUntil(30_000) { app.session.state.value is AuthState.SignedIn }
 
-            // (a) The drawer: Shared with me, its count, each row's title, owner and state.
+            // (a) The drawer: Shared with me, its count, each row's title on one line, with owner and state in its name (board 15).
             openDrawer()
-            await { exists(hasText("Ana · Running")) }
+            await { exists(hasContentDescription("Ana · Running", substring = true)) }
             assertTrue(exists(hasText(GuestCopy.SHARED_WITH_ME)))
             assertTrue(exists(hasText("Fix the login redirect")))
-            assertTrue(exists(hasText("Ana · Awaiting reply")))
-            assertTrue(exists(hasText("Ana · Ended")))
+            assertTrue(exists(hasContentDescription("Ana · Awaiting reply", substring = true)))
+            assertTrue(exists(hasContentDescription("Ana · Ended", substring = true)))
             compose.onNodeWithText("Fix the login redirect").performScrollTo()
             capture("a-drawer-shared-with-me")
 

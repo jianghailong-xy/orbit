@@ -75,14 +75,14 @@ internal fun WorkspaceLandingSetting(api: ManagementApi, workspaceId: String, wo
     Box(Modifier.bringIntoViewRequester(requester)) { FormSection(Words.SECTION) {
         Text(Words.LEAD, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium, color = Ink.muted)
         Column(Modifier.selectableGroup().testTag("landing-setting")) {
-            Choice("PULL_REQUEST", Words.PULL_REQUEST, Words.DEFAULT, Words.PULL_REQUEST_BODY, mode == "PULL_REQUEST", !saving) { choose("PULL_REQUEST") }
-            HorizontalDivider()
-            Choice("PUSH_AS_ME", Words.PUSH_AS_ME, Words.FASTER, Words.PUSH_AS_ME_BODY, mode == "PUSH_AS_ME", !saving && !pushDisabled,
+            Choice("PUSH_AS_ME", Words.PUSH_AS_ME, Words.DEFAULT, Words.PUSH_AS_ME_BODY, mode == "PUSH_AS_ME", !saving && !pushDisabled,
                 extra = if (landing.obj("pushAsMe")?.text("reason") == "GITHUB_NOT_CONNECTED") ({
                     Text(Words.NOT_CONNECTED, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                     TextButton(onClick = { open(OrbitRoute(Destination.SETTINGS, "github")) }, modifier = Modifier.testTag("landing-setting:connect")) {
                         Text(Words.CONNECT, fontWeight = FontWeight.SemiBold) }
                 }) else null) { choose("PUSH_AS_ME") }
+            HorizontalDivider()
+            Choice("PULL_REQUEST", Words.PULL_REQUEST, null, Words.PULL_REQUEST_BODY, mode == "PULL_REQUEST", !saving) { choose("PULL_REQUEST") }
         }
         pending?.let {
             Notice("permissions-pending", Words.permissionsText(it.text("account").orEmpty()), null, Words.REVIEW, { it.text("reviewUrl")?.let(uri::openUri) })
@@ -95,7 +95,7 @@ internal fun WorkspaceLandingSetting(api: ManagementApi, workspaceId: String, wo
 }
 
 @Composable
-private fun Choice(value: String, name: String, badge: String, body: String, selected: Boolean, enabled: Boolean,
+private fun Choice(value: String, name: String, badge: String?, body: String, selected: Boolean, enabled: Boolean,
     extra: (@Composable ColumnScope.() -> Unit)? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().selectable(selected, enabled, Role.RadioButton, onClick = onClick).padding(vertical = 10.dp).testTag("landing-setting:$value"),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,7 +103,7 @@ private fun Choice(value: String, name: String, badge: String, body: String, sel
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(name, fontWeight = FontWeight.SemiBold)
-                Text(badge, Modifier.testTag("landing-setting:$value:badge"), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                if (badge != null) Text(badge, Modifier.testTag("landing-setting:$value:badge"), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             }
             Text(body, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             extra?.invoke(this)

@@ -230,9 +230,9 @@ test('a red on a task’s branch: a fix is its own candidate, and only the accou
     ), told);
     assert.ok(told.includes(`rerun this candidate’s check once with integration_retry (projectId: ${PROJECT_SHOWN}, promotionId: ${CANDIDATE_SHOWN}, `
       + 'reason: why this time will be different). Once the check passes, the merge is still confirmed by the account owner on the card, '
-      + 'whatever the Automatic setting says: this door only brings the candidate back to a state where it can be merged, and merges nothing '
+      + 'as every merge into main from a MAIN line is: this door only brings the candidate back to a state where it can be merged, and merges nothing '
       + 'for anybody.\n'), told);
-    assert.doesNotMatch(told, /done automatically by the Automatic/, failureClass);
+    assert.doesNotMatch(told, /done by the platform itself/, failureClass);
     assert.ok(told.includes('When this candidate is merged or declined, or a merge of this task’s branch onto the project’s main branch is '
       + 'recorded, the platform closes this item itself. '), told);
   }
@@ -316,7 +316,7 @@ const FIX_TASK_FIRST = `First work out whose red it is. If it is a code problem 
   + 'once it lands, the platform opens a new candidate.\n';
 
 const RERUN_DOOR = `rerun this candidate’s check once with integration_retry (projectId: ${PROJECT_SHOWN}, promotionId: ${CANDIDATE_SHOWN}, reason: why this time will be different). `
-  + 'Once the check passes, the merge is still confirmed by the account owner on the card, or done automatically by the Automatic setting under its usual rule: '
+  + 'Once the check passes, the merge is still confirmed by the account owner on the card, or done by the platform itself under its usual rule: '
   + 'this door only brings the candidate back to a state where it can be merged, and merges nothing for anybody.\n';
 
 const AFTER_RERUN = ASK_OWNER_FIRST

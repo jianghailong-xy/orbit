@@ -64,7 +64,9 @@ function reaperFor(plan: Plan) {
     session: {
       findMany: async () => [{
         id: SESSION_ID,
-        taskId: null,
+        // Task-bound: a plain conversation is kept through its runner's silence instead (unreachable-conversation.ts,
+        // reap-then-reconnect.pg.spec.ts); a task that does not auto-run is reaped and armed as a conversation was.
+        taskId: '55555555-5555-4555-8555-555555555555',
         assignedRunnerId: RUNNER_ID,
         turnState: 'IN_FLIGHT', status: RunStatus.RUNNING,
         provider: 'deepseek',
@@ -75,7 +77,7 @@ function reaperFor(plan: Plan) {
         cancelRequestedAt: null,
         endReason: null,
         startsTaskWork: true,
-        task: null,
+        task: { status: 'IN_PROGRESS', autoRunWhenReady: false },
         assignedRunner: { status: 'ONLINE', lastHeartbeatAt: new Date(Date.now() - SLEPT_MS) },
       }],
     },

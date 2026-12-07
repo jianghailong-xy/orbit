@@ -606,7 +606,7 @@ func TestWikiRetryKnowsATransientFailureFromAnAnswer(t *testing.T) {
 			t.Errorf("%s (%v): transient = %v, want %v", c.name, c.err, got, c.want)
 		}
 	}
-	if !errors.Is(refused, syscall.ECONNREFUSED) || !errors.Is(timedOut, context.DeadlineExceeded) {
+	if !(errors.Is(refused, syscall.ECONNREFUSED) || connDropped(refused)) || !errors.Is(timedOut, context.DeadlineExceeded) {
 		t.Errorf("refused = %v, timed out = %v: not the failures they stand for", refused, timedOut)
 	}
 }

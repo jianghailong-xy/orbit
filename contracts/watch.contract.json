@@ -332,6 +332,7 @@
       "OBSERVER_SESSION_ENDED": { "retryable": false, "needsAttention": true, "when": "The observer's run was over, or it ended while the wake was still queued (section 3)." },
       "OBSERVER_SESSION_UNAVAILABLE": { "retryable": true, "needsAttention": true, "when": "The queue entry point refused the observer session for any other reason." },
       "OBSERVER_TURN_INTERRUPTED": { "retryable": false, "needsAttention": true, "when": "An interrupt deleted the queued wake (section 3)." },
+      "OBSERVER_RUNNER_UNREACHABLE": { "retryable": false, "needsAttention": true, "when": "The observer session's runner was unreachable for the five minutes a queued turn waits, and the wake bounced before any runner took it. The observer lives on; the turn that carried the wake does not." },
       "WAKE_WITHDRAWN": { "retryable": false, "needsAttention": false, "when": "The owner withdrew the queued wake, or a caller that already had its answer inline released it (section 3, agentSurface.release)." },
       "WAKE_KEY_TAKEN": { "retryable": false, "needsAttention": true, "when": "Another turn on the observer session already holds the wake's clientTurnId with a different payload, so no wake was queued and a retry would find the key held again (section 6, clientTurnId.heldByAnotherTurn)." },
       "WAKE_STORM_SUPPRESSED": { "retryable": true, "needsAttention": true, "when": "deliveryGuards.storm." },

@@ -459,7 +459,7 @@ test('a settled project with nothing left over is no fact, and the version moves
   );
 });
 
-// Pointed at the newest migration — 0467 since `TASK_RUN_STOPPED` joined the set. This
+// Pointed at the newest migration — 2083 since `PROJECT_MERGED_INTO_UPSTREAM` joined the set. This
 // assertion went red on purpose the moment the constant grew: the CHECK before
 // it did not list the new live event, and a wake the database refuses is a delivery that throws —
 // and it is repointed rather than loosened, because each migration restates the whole list, so the
@@ -468,12 +468,12 @@ test('the events this unit knows about are exactly those the latest migration ac
   const sql = readFileSync(
     path.resolve(
       __dirname,
-      '../../prisma/migrations/0467_task_run_stopped_wake/migration.sql',
+      '../../prisma/migrations/2083_project_merged_into_upstream_wake/migration.sql',
     ),
     'utf8',
   );
   const check = /"event" IN \(([\s\S]*?)\)\)/.exec(sql);
-  assert.ok(check, 'migration 0467 no longer constrains the event column');
+  assert.ok(check, 'migration 2083 no longer constrains the event column');
   const accepted = [...check[1].matchAll(/'([A-Z_]+)'/g)].map((hit) => hit[1]).sort();
   assert.deepEqual(
     accepted,

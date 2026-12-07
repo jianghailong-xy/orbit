@@ -1,0 +1,22 @@
+2026-12-05T23:24:14Z
+== existing Pods watched:
+10.42.0.125 orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a
+10.42.0.106 orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b
+10.42.0.118 orbit-cloud/mr-01a20751-3d80-7539-abd5-7fbdb46d425f
+10.42.0.108 orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86
+10.42.0.182 orbit-cloud-sandboxes/sandbox-4a785aaa-fe3f-4455-a783-e783929bc4f6-run
+== A. over 30s: NEW connections the gate passed per existing Pod, and new conntrack flows (proto dst:port state, count)
+orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a (10.42.0.125): gate RETURN pkts ? -> ? (+0); new flows: tcp 10.66.0.4:443 ASSURED x1; 
+orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b (10.42.0.106): gate RETURN pkts ? -> ? (+0); new flows: none
+orbit-cloud/mr-01a20751-3d80-7539-abd5-7fbdb46d425f (10.42.0.118): gate RETURN pkts ? -> ? (+0); new flows: udp 10.43.0.10:53 seen x40; tcp 71.18.1.161:443 ASSURED x3; tcp 71.18.1.163:443 ASSURED x2; tcp 46.250.234.74:443 ASSURED x1; tcp 20.247.166.64:443 ASSURED x1; tcp 172.67.138.157:443 ASSURED x1; tcp 172.217.117.4:443 ASSURED x1; tcp 172.217.113.4:443 ASSURED x1; tcp 172.217.112.4:443 ASSURED x1; tcp 160.79.104.10:443 ASSURED x1; 
+orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86 (10.42.0.108): gate RETURN pkts ? -> ? (+0); new flows: tcp 46.250.234.74:443 ASSURED x1; 
+orbit-cloud-sandboxes/sandbox-4a785aaa-fe3f-4455-a783-e783929bc4f6-run (10.42.0.182): gate RETURN pkts ? -> ? (+0); new flows: none
+== B. new throwaway Pod in orbit-cloud with the runner image
+dns kubernetes.default ok at 0.00s
+dns c1.link.orbitd.io ok (46.250.234.74) at 0.04s
+tcp 10.66.0.4/443 (allowed) ok at 0.04s
+tcp 10.66.0.2/7480 (allowed) ok at 0.05s
+tcp 192.168.1.12/7480 (allowed) ok at 0.06s
+tcp 10.66.0.2/22 (blocked) CONNECTED
+phase Succeeded
+probe Pods left: 0

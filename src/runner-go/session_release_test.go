@@ -32,6 +32,9 @@ type releaseControlPlane struct {
 	notFound     int
 	releases     []map[string]json.RawMessage
 	onHold       func()
+	// answerLost: the answer to a held failed turn never reaches the runner. The handler keeps it until the runner
+	// has given the request up, and then has nobody to write it to.
+	answerLost bool
 }
 
 func newReleaseControlPlane(holds bool) *releaseControlPlane {
@@ -46,7 +49,7 @@ func (c *releaseControlPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		_ = json.Unmarshal(body, &req)
 		c.mu.Lock()
 		hold := c.holds && req.ReleaseProtocol == sessionReleaseV1 && turnCompletionEndsSession(req)
-		onHold := c.onHold
+		onHold, answerLost := c.onHold, c.answerLost
 		c.mu.Unlock()
 		if hold {
 			c.runnerStopControlPlane.mu.Lock()
@@ -54,6 +57,10 @@ func (c *releaseControlPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			c.runnerStopControlPlane.mu.Unlock()
 			if onHold != nil {
 				onHold()
+			}
+			if answerLost {
+				<-r.Context().Done()
+				return
 			}
 			_ = json.NewEncoder(w).Encode(TurnCompleteResponse{OK: true, Status: stRunning})
 			return
@@ -224,16 +231,23 @@ func TestFailedTurnUnderTheReleaseProtocolIsReportedThenReleased(t *testing.T) {
 // before the answer arrives. The runner cannot know whether the hold was made, so it ends the run as a held one, by the
 // release alone, and says the cut-off failure as well (the server reads the hold first if it was made, and otherwise
 // records the failure on the turn the release cuts off). Still the permanent commit: the failure is the runner's own.
+//
+// The answer is withheld, not merely written after the cancel: a client whose request is cancelled as its answer comes
+// in may still be handed the answer, and that run is the confirmed hold of the test above.
 func TestFailedTurnWhoseReportHadNoAnswerEndsByTheReleaseAsAFailure(t *testing.T) {
 	shortDrainWait(t)
 	api := newReleaseControlPlane(true)
 	s := superviseForRelease(t, "sRelLost", true, true, api, failingTurn...)
 	api.mu.Lock()
-	api.onHold = s.sup.end // the cancel lands before the answer is written
+	api.onHold = s.sup.end // the cancel lands, and the answer is never written
+	api.answerLost = true
 	api.mu.Unlock()
 	api.queue(RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "deploy"})
 	s.sup.awaitReturn(t, 2*time.Minute)
 
+	if got := failedCompletionOf(t, api, "turn-1").ReleaseProtocol; got != sessionReleaseV1 {
+		t.Fatalf("the failed turn's report declared %q, want %q", got, sessionReleaseV1)
+	}
 	if n := api.finalizeCount(); n != 0 {
 		t.Fatalf("a session that may be held was finalized %d time(s)", n)
 	}

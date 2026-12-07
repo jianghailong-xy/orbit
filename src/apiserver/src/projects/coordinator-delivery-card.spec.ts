@@ -15,6 +15,7 @@ import {
   dependentReadyFact,
   projectAcceptanceLandedFact,
   projectBlockerRaisedFact,
+  projectMergedIntoUpstreamFact,
   projectSettledUnmergedFact,
   projectTasksSettledFact,
   taskDispatchRefusedFact,
@@ -91,6 +92,10 @@ test('each fact the coordinator is told is the card its line is drawn from', () 
       { taskId: randomUUID(), title: 'two', sha: 'a'.repeat(40) },
       { taskId: randomUUID(), title: 'three', sha: 'b'.repeat(40) },
     ])!, card({ kind: 'SETTLED_UNMERGED', count: 2 })],
+    ['a merge into main', projectMergedIntoUpstreamFact({
+      projectId: PROJECT, promotionId: randomUUID(), upstreamRef: 'refs/heads/main', mergedSha: 'c'.repeat(40),
+      taskCount: 14, automatic: true,
+    }), card({ kind: 'MERGED_INTO_MAIN', count: 14 })],
   ];
   for (const [what, fact, expected] of cases) {
     const words = buildCoordinatorDeliveryMessage(fact, 'Runner link v1');
@@ -252,6 +257,7 @@ function replyRows(intentId: string, coordinates: string | null) {
   const reads: string[] = [];
   const db = {
     projectCoordinatorWake: { findMany: async () => { reads.push('wake'); return []; } },
+    projectOrphanNotice: { findMany: async () => { reads.push('orphan notice'); return []; } },
     projectRatifiedActionIntent: { findMany: async () => { reads.push('intent'); return [{ id: intentId, projectId: PROJECT }]; } },
     project: { findUnique: async ({ where }: { where: { coordinatorSessionId: string } }) => {
       reads.push(`project coordinated by ${where.coordinatorSessionId}`);
@@ -276,7 +282,7 @@ test('a reply’s words are held to its key: copied under another key, they are 
   const { db, reads } = replyRows(intentId, PROJECT);
   const copied = { id: randomUUID(), clientTurnId: derivedUuid('some-other-name'), content: words };
   assert.deepEqual(await readCoordinatorDeliveryCards(db as never, sessionId, [copied]), new Map());
-  assert.deepEqual(reads, ['wake'], 'the words under a key not derived from their proposal are not looked up');
+  assert.deepEqual(reads, ['wake', 'orphan notice'], 'the words under a key not derived from their proposal are not looked up');
 
   const reply = { id: randomUUID(), clientTurnId: criteriaDecisionReplyTurnId(intentId), content: words };
   assert.deepEqual(
@@ -308,6 +314,39 @@ test('a reply says it went to the coordinator only where the project’s own poi
     );
     assert.ok(reads.includes(`project coordinated by ${sessionId}`), `${what}: the pointer was read for this conversation`);
   }
+});
+
+test('the orphan sweep’s notices to this conversation are read off its ledger row, by the task’s title', async () => {
+  const sessionId = randomUUID();
+  const at = new Date('2026-12-04T11:15:00.000Z');
+  const nobody = { id: randomUUID(), clientTurnId: derivedUuid(`project-orphan:v1:${PROJECT}:TASK_RUN:x`), content: '[Nobody has this: …]' };
+  const reminder = { id: randomUUID(), clientTurnId: derivedUuid(`project-orphan:v1:${PROJECT}:EVIDENCE_REMIND:e:0`), content: '[Reminder 1: …]' };
+  const untitled = { id: randomUUID(), clientTurnId: derivedUuid(`project-orphan:v1:${PROJECT}:gone`), content: '[Nobody has this: …]' };
+  const gone = randomUUID();
+  let asked: unknown;
+  const db = {
+    projectCoordinatorWake: { findMany: async () => [] },
+    projectOrphanNotice: { findMany: async ({ where }: { where: unknown }) => {
+      asked = where;
+      return [
+        { taskId: TASK, orphanKey: 'TASK_RUN:x', clientTurnId: nobody.clientTurnId, createdAt: at },
+        { taskId: TASK, orphanKey: 'EVIDENCE_REMIND:e:0', clientTurnId: reminder.clientTurnId, createdAt: at },
+        { taskId: gone, orphanKey: 'gone', clientTurnId: untitled.clientTurnId, createdAt: at },
+      ];
+    } },
+    task: { findMany: async () => [{ id: TASK, title: 'Turn in place at the goal' }] },
+  };
+  const read = await readCoordinatorDeliveryCards(db as never, sessionId, [nobody, reminder, untitled]);
+  const task = { id: TASK, title: 'Turn in place at the goal' };
+  assert.deepEqual(read, new Map([
+    [nobody.id, card({ kind: 'NOBODY_HAS_THIS', task, deliveredAt: at.toISOString() })],
+    [reminder.id, card({ kind: 'EVIDENCE_UNDECIDED', task, deliveredAt: at.toISOString() })],
+  ]), 'a notice whose task no longer reads has no card, and stays the words');
+  assert.deepEqual(asked, {
+    sessionId,
+    recipient: 'COORDINATOR',
+    clientTurnId: { in: [nobody.clientTurnId, reminder.clientTurnId, untitled.clientTurnId] },
+  }, 'only notices told to this conversation, under these turns’ keys');
 });
 
 test('every fact a coordinator is told says it was sent to the coordinator', () => {

@@ -45,6 +45,7 @@ import {
   readCriterionSatisfaction,
 } from './project-criterion-satisfaction';
 import { ProjectsService } from './projects.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -566,15 +567,13 @@ test('T3: a criterion is satisfied by three clauses, and says which one is missi
         prompt: 'read the ledger and decide',
       },
     });
-    await prisma.toolCall.create({
-      data: {
+    await seedToolCalls(prisma, {
         sessionId: workerSessionId,
         name: 'Bash',
         toolUseId: 'toolu_criterion_satisfaction',
         input: { command: 'true', description: 'the work this evidence cites' },
         isError: false,
-      },
-    });
+      });
     const evidence = new TaskCompletionEvidenceService(prisma as unknown as PrismaService);
     const actor = { type: CreatorType.USER, id: ownerId } as const;
 
@@ -908,15 +907,13 @@ test('a check that did not pass, or work that was reopened, does not settle a cr
       },
     });
     const toolUseId = `toolu_${randomUUID()}`;
-    await prisma.toolCall.create({
-      data: {
+    await seedToolCalls(prisma, {
         sessionId: workerSessionId,
         name: 'Bash',
         toolUseId,
         input: { command: 'true', description: 'the work this evidence cites' },
         isError: false,
-      },
-    });
+      });
     const actor = { type: CreatorType.USER, id: ownerId } as const;
     await evidence.submit(ownerId, task.id, actor, {
       sourceSessionId: workerSessionId,

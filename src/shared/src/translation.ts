@@ -259,7 +259,8 @@ export interface TurnTranslation {
  *  - HTTP: the translator answered an error; `httpStatus` says which (429 and 5xx after the retries).
  *  - EMPTY: it answered with no text.
  *  - TRUNCATED: the message is too long: the answer was cut off at its token limit.
- *  - MANGLED: the answer lost, invented or repeated code or links the message carried.
+ *  - MANGLED: the answer lost, invented or repeated code or links the message carried, or took text that was
+ *    already in the language it was to be in out of that language.
  *  - NO_KEY: this server has no translator key.
  *  - UNAVAILABLE: the translator was skipped because it has been failing (circuit breaker).
  * A client meets a value it does not know as no reason: the generic failure line.

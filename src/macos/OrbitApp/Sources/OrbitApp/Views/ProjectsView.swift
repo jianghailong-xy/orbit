@@ -83,9 +83,16 @@ struct ProjectGlyphMark: View {
 private struct ProjectTriangle: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
+        #if os(iOS)
         path.move(to: CGPoint(x: rect.midX, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        #else
+        // The web's Ready mark points along: a play triangle.
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        #endif
         path.closeSubpath()
         return path
     }
@@ -129,6 +136,20 @@ struct ProjectsListView: View {
     @State private var showsCompleted = false
 
     var body: some View {
+        #if os(macOS)
+        // The web's `/projects` page, over the whole panel: an open project takes the panel instead (`MacPagePanel`).
+        if let store = model.projects {
+            MacProjectsPage(store: store)
+        } else {
+            ProgressView()
+        }
+        #else
+        index
+        #endif
+    }
+
+    #if os(iOS)
+    @ViewBuilder private var index: some View {
         @Bindable var model = model
         if let store = model.projects {
             // Waits and "no activity" are relative to now: redraw between fetches.
@@ -142,29 +163,22 @@ struct ProjectsListView: View {
                     }
                 }
                 .orbitRevealSurface()
-                #if os(iOS)
+                .orbitListSelectionByRows()
                 // Plain, like the sessions list: light section headers over full-width rows, not
                 // boxed inset-grouped cards.
                 .listStyle(.plain)
                 .softTopEdgeEffect()
-                #endif
             }
-            #if os(iOS)
             // The sessions list's arrangement too: the field held under an inline title, where the
             // system lays it out, rather than floating at the bottom of the phone.
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Search projects")
-            #else
-            .searchable(text: $query, prompt: "Search projects")
-            #endif
             .overlay {
                 ProjectsPlaceholder(store: store,
                                     noMatch: !query.isEmpty && filtered(store.projects).isEmpty)
             }
             .navigationTitle("Projects")
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .task { await store.load() }
         } else {
             ProgressView()
@@ -179,6 +193,7 @@ struct ProjectsListView: View {
                 || ($0.goal ?? "").localizedCaseInsensitiveContains(needle)
         }
     }
+    #endif
 }
 
 /// One lane of the projects index: its header and, unless crowded shut, its projects. A child view
@@ -422,8 +437,6 @@ struct ProjectDetailView: View {
     @State private var shareRead: ShareLinkRead?
     /// The page's open items, the owner's own start card, or the merge check's editor.
     @State private var pageSheet: ProjectPageSheet?
-    /// Delivers' press while its question is up: the mark it would write (board 01 ③).
-    @State private var confirmingDelivers: Bool?
     /// A criterion's Confirm sheet, opened from its row.
     @State private var confirmingCriterion: ConfirmCriterionSubject?
     /// Stale rows whose What changed is open.
@@ -482,17 +495,17 @@ struct ProjectDetailView: View {
         .navigationTitle(headerOnScreen && store.document != nil
                          ? "" : (store.document?.title ?? model.projects?.project(projectID)?.title ?? "Project"))
         #endif
+        #if os(iOS)
         .toolbar {
-            #if os(iOS)
             if !headerOnScreen, let document = store.document {
                 ToolbarItem(placement: .principal) { ProjectNavTitle(document: document) }
             }
-            #endif
             if let document = store.document {
                 ToolbarItem(placement: .primaryAction) { openItemsEntry(store, document) }
                 ToolbarItem(placement: .primaryAction) { menu(store, document) }
             }
         }
+        #endif
         .task {
             store.isVisible = true
             await store.load()
@@ -519,33 +532,7 @@ struct ProjectDetailView: View {
 
     private func page(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
         ScrollViewReader { proxy in
-            List {
-                ForEach(ProjectPageListLogic.rows) { row in
-                    switch row {
-                    case .header:
-                        Section {
-                            projectReopenRows(document)
-                            header(store, document, now: now)
-                                .onAppear { headerOnScreen = true }
-                                .onDisappear { headerOnScreen = false }
-                        }
-                        .listRowBackground(Color.clear)
-                    case .openItems:      openItemsPageSection(store, document, now: now)
-                    case .overview:       overviewSection(store, document)
-                    case .coordinator:    coordinatorSection(store, document, now: now)
-                    case .runSettings:    runSettingsSection(store, document, now: now)
-                    case .goal:           goalSection(document)
-                    case .graph:          graphSection(store)
-                    case .blockers:       blockersSection(store, document, now: now)
-                    case .runQueue:       runQueueSection(store)
-                    case .criteria:       criteriaSection(store, document)
-                    case .instructions:   instructionsSection(document)
-                    case .tasks:          tasksSection(store, document)
-                    case .crossings:      crossingsSection(store)
-                    }
-                }
-            }
-            .projectPageListStyle()
+            pageScroll(store, document, now: now)
             .sheet(item: $pageSheet) { sheet in
                 switch sheet {
                 case .openItems:
@@ -563,11 +550,6 @@ struct ProjectDetailView: View {
                     ProjectDoneSheet(store: store, openTask: { taskID in
                         pageSheet = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openTask(taskID) }
-                    }, openDelivers: {
-                        pageSheet = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            withAnimation { proxy.scrollTo(ProjectDone.nonCodeAnchor, anchor: .center) }
-                        }
                     })
                 case .coordinatorChanges:
                     CoordinatorChangesPage(
@@ -581,13 +563,11 @@ struct ProjectDetailView: View {
                         })
                 case .landingCheck:
                     if let view = store.integration {
-                        MergeCheckEditor(store: store, view: view,
-                                         automatic: store.document?.coordinatorEnabled ?? false, landing: true)
+                        MergeCheckEditor(store: store, view: view, landing: true)
                     }
                 case .mergeCheck:
                     if let view = store.integration {
-                        MergeCheckEditor(store: store, view: view,
-                                         automatic: store.document?.coordinatorEnabled ?? false)
+                        MergeCheckEditor(store: store, view: view)
                     }
                 case .mainBranch:
                     // Written the moment it is picked, as Tasks land on is: How it runs has no Save.
@@ -633,20 +613,6 @@ struct ProjectDetailView: View {
                                       try await store.uploadConfirmationShot(data, filename: name, mimeType: mime)
                                   })
         }
-        // Delivers asks before it writes (board 01 ③): iOS has no Save to say it above.
-        .alert(confirmingDelivers == true ? ProjectDone.runMarkNotCodeTitle : ProjectDone.runMarkCodeTitle,
-               isPresented: Binding(get: { confirmingDelivers != nil }, set: { if !$0 { confirmingDelivers = nil } }),
-               presenting: confirmingDelivers) { nonCode in
-            Button(ProjectDone.confirmSheetCancel, role: .cancel) { confirmingDelivers = nil }
-            Button(nonCode ? ProjectDone.runMarkNotCodeAction : ProjectDone.runMarkCodeAction) {
-                Task { notice = await store.setNonCode(nonCode) }
-            }
-        } message: { nonCode in
-            Text(nonCode
-                 ? ProjectDone.runToNotCode.replacingOccurrences(of: "{branch}", with: RunSettings.shortBranch(
-                    store.integration?.projectBranchName(projectID: document.id) ?? "project/\(document.id)"))
-                 : ProjectDone.runToCode)
-        }
         // Held on the list rather than beside the page's own alert: one view, one alert.
         .alert(blockerToResolve.map(ProjectPage.resolveBlockerTitle) ?? "",
                isPresented: Binding(get: { blockerToResolve != nil },
@@ -686,6 +652,258 @@ struct ProjectDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private func pageBlock(_ row: ProjectPageListRow, _ store: ProjectDetailModel, _ document: ProjectDocument,
+                           now: Date) -> some View {
+        switch row {
+        case .header:
+            #if os(iOS)
+            Section {
+                projectReopenRows(document)
+                header(store, document, now: now)
+                    .onAppear { headerOnScreen = true }
+                    .onDisappear { headerOnScreen = false }
+            }
+            .listRowBackground(Color.clear)
+            #else
+            projectReopenRows(document)
+            macHeader(store, document, now: now)
+            #endif
+        case .openItems:      openItemsPageSection(store, document, now: now)
+        case .overview:       overviewSection(store, document)
+        case .coordinator:    coordinatorSection(store, document, now: now)
+        case .runSettings:    runSettingsSection(store, document, now: now)
+        case .goal:           goalSection(document)
+        case .graph:          graphSection(store)
+        case .blockers:       blockersSection(store, document, now: now)
+        case .runQueue:       runQueueSection(store)
+        case .criteria:       criteriaSection(store, document)
+        case .instructions:   instructionsSection(document)
+        case .tasks:          tasksSection(store, document)
+        case .crossings:      crossingsSection(store)
+        }
+    }
+
+    /// The page's blocks in `ProjectPageListLogic`'s order: the phone's inset list, and on the Mac the web page's
+    /// column of cards.
+    @ViewBuilder
+    private func pageScroll(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+        #if os(iOS)
+        List {
+            ForEach(ProjectPageListLogic.rows) { row in
+                pageBlock(row, store, document, now: now)
+            }
+        }
+        .projectPageListStyle()
+        #else
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(ProjectPageListLogic.rows) { row in
+                    switch row {
+                    case .overview:
+                        // The web's command centre: changing work state beside the way to act on it.
+                        HStack(alignment: .top, spacing: 14) {
+                            overviewSection(store, document)
+                                .frame(maxWidth: .infinity)
+                            if store.coordinator != nil {
+                                coordinatorSection(store, document, now: now)
+                                    .frame(width: 352)
+                            }
+                        }
+                    case .coordinator:
+                        EmptyView()
+                    default:
+                        pageBlock(row, store, document, now: now)
+                    }
+                }
+            }
+            // `.buttonStyle` here, not on the scroll view, so the page's sheets keep the system's buttons.
+            .buttonStyle(.plain)
+            .labeledContentStyle(MacTrailingValueStyle())
+            .frame(maxWidth: 1040, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, OrbitTokens.Space.pageSide)
+            // The window's toolbar band already holds the web's 24pt above the page.
+            .padding(.bottom, 24)
+        }
+        #endif
+    }
+
+    /// One block of the page: a list section on the phone, a card on the Mac.
+    @ViewBuilder
+    private func pageSection<Content: View, Header: View>(@ViewBuilder content: () -> Content,
+                                                          @ViewBuilder header: () -> Header) -> some View {
+        #if os(iOS)
+        Section(content: content, header: header)
+        #else
+        MacCard {
+            header()
+                .font(.orbitProjectCardTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            content()
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private func pageSection<Content: View, Header: View, Footer: View>(@ViewBuilder content: () -> Content,
+                                                                        @ViewBuilder header: () -> Header,
+                                                                        @ViewBuilder footer: () -> Footer) -> some View {
+        #if os(iOS)
+        Section(content: content, header: header, footer: footer)
+        #else
+        MacCard {
+            header()
+                .font(.orbitProjectCardTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            content()
+            footer()
+                .font(.orbitLabel)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    /// The web's page head (`.project-detail-identity`): `← Back`, the title at 33, then the status, the task count
+    /// and the page's presses on one row, Delete project at its far end, and where the work lands.
+    @ViewBuilder
+    private func macHeader(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { model.selectedProjectID = nil } label: {
+                Label("Back", systemImage: "arrow.left")
+                    .labelStyle(.titleAndIcon)
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+                    .contentShape(Rectangle())
+            }
+            .padding(.bottom, 14)
+            Text(document.title)
+                .font(.orbitProjectTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .padding(.bottom, 8)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 9) {
+                    macFacts(store, document)
+                    macPresses(store, document)
+                    Spacer(minLength: 9)
+                    macDelete(document)
+                }
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(spacing: 9) {
+                        macFacts(store, document)
+                        macPresses(store, document)
+                        Spacer(minLength: 0)
+                    }
+                    macDelete(document)
+                }
+            }
+            if hasHeaderLines(store, document) {
+                VStack(alignment: .leading, spacing: 4) {
+                    headerLines(store, document, now: now)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+                .padding(.top, 10)
+            }
+        }
+    }
+
+    private func hasHeaderLines(_ store: ProjectDetailModel, _ document: ProjectDocument) -> Bool {
+        document.status == .done || store.integration != nil
+    }
+
+    @ViewBuilder
+    private func macFacts(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
+        statusBadges(store, document)
+        Text("\(document.taskCount) task\(document.taskCount == 1 ? "" : "s")")
+            .font(.orbitSubtext)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .fixedSize()
+    }
+
+    @ViewBuilder
+    private func macPresses(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
+        if document.status == .open {
+            Button("Record as done") {
+                if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }
+            }
+            .buttonStyle(MacWebButtonStyle(kind: .text))
+            Button("Record as cancelled") { confirmingStatus = .cancelled }
+                .buttonStyle(MacWebButtonStyle(kind: .text))
+        } else {
+            Button("Reopen project") { confirmingStatus = .open }
+                .buttonStyle(MacWebButtonStyle(kind: .text))
+        }
+        Button { sharing = true } label: { Label("Share", systemImage: "globe") }
+            .buttonStyle(MacWebButtonStyle(small: true))
+        if let url = model.projectWebURL(document.id) {
+            Button {
+                PlatformPasteboard.copyString(url.absoluteString)
+                model.showToast(SharePanelCopy.linkCopied)
+            } label: {
+                Label("Copy link", systemImage: "link")
+            }
+            .buttonStyle(MacWebButtonStyle(small: true))
+        }
+        menu(store, document)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+    }
+
+    private func macDelete(_ document: ProjectDocument) -> some View {
+        Button { confirmingDelete = true } label: { Label("Delete project", systemImage: "trash") }
+            .buttonStyle(MacWebButtonStyle(kind: .danger))
+            .disabled(document.taskCount > 0)
+            .help(document.taskCount > 0 ? "Only a project with no tasks can be deleted." : "Delete project")
+    }
+
+    /// The web's never-opened coordinator card: what the conversation is for, and where it would open.
+    @ViewBuilder
+    private func macNeverOpened(_ status: ProjectCoordinatorStatus) -> some View {
+        Text("This conversation is where you and it **decide what runs next** — and where every judgment this project needs is answered.")
+            .font(.orbitSubtext)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .fixedSize(horizontal: false, vertical: true)
+        if let name = status.openability.landing?.workspaceName ?? status.coordination.workspaceName {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text("Opens in").foregroundStyle(OrbitTokens.Palette.text2)
+                    Text(name).fontWeight(.semibold).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Button("Change") { pageSheet = .coordinatorChange }
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                }
+                Text("You can move it to another workspace later.")
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+            }
+            .font(.orbitNote)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+        }
+    }
+    #endif
+
+    /// Whether the coordinator card says its run facts (workspace, wake-ups, today's budget). The Mac's, like the
+    /// web's, says none for a project whose coordinator has never been opened.
+    private func showsRunFacts(_ status: ProjectCoordinatorStatus) -> Bool {
+        #if os(macOS)
+        return status.state != .neverOpened
+        #else
+        return true
+        #endif
+    }
+
     /// Above the DONE header: one row for each agent request to reopen this project, with Reopen and Chat about this
     /// (docs/project-reopen-request-design.md §6.2). The same card the conversation draws; it is not drawn twice here.
     @ViewBuilder
@@ -704,77 +922,74 @@ struct ProjectDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             HStack(spacing: 8) {
-                // An open project nobody has started says so, in grey, rather than reading like one
-                // that runs.
-                let running = document.status == .open && document.started != false
-                Text(projectStatusLabel(document))
-                    .font(.orbitLabel.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .foregroundStyle(running ? Color.accentColor : Color.secondary)
-                    .background((running ? Color.accentColor : Color.secondary).opacity(0.13),
-                                in: RoundedRectangle(cornerRadius: 6))
-                // The coordinator asked to record it done: the same words its session row says.
-                if ProjectDone.readyToClose(status: document.status, openItems: store.openItems) {
-                    Text(ProjectDone.readyToClose)
-                        .font(.orbitLabel.weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .foregroundStyle(ProjectPalette.warningInk)
-                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-                }
-                // The explicit non-code mark (board 01 G).
-                if document.nonCode {
-                    Text(ProjectDone.nonCodeBadge)
-                        .font(.orbitLabel.weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .foregroundStyle(Color.secondary)
-                        .background(Color.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 6))
-                }
+                statusBadges(store, document)
                 Text("\(document.taskCount) task\(document.taskCount == 1 ? "" : "s")")
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             }
-            // Who recorded it done — the owner, with the gaps they accepted, or Orbit.
-            if document.status == .done {
-                Text(ProjectDone.provenance(doneBy: document.doneBy,
-                                            acceptedGaps: document.acceptedGaps.count))
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
-            }
-            if document.nonCode {
-                // A non-code project reads no landing: the mark, where the branch would be.
-                Label(ProjectDone.nonCodeProjectLine, systemImage: "doc.text")
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if let view = store.integration, let facts = ProjectPage.integrationFacts(view, now: now) {
-                Label {
-                    Text(facts.joined(separator: " · "))
-                } icon: {
-                    Image(systemName: view.line == .projectBranch ? "arrow.triangle.branch" : "arrow.down.to.line")
-                }
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            } else if let view = store.integration, view.line == nil, document.started == false {
-                // A project nobody has started: the start decides where its tasks land — and, once
-                // its coordinator has asked, which line the coordinator suggests.
-                let suggestion = store.openItems?.startRequest?.startRequest?.settings
-                Label {
-                    Text(RunSettings.undecidedLine(
-                        suggested: suggestion?.line,
-                        main: StartProject.mainBranch(suggested: suggestion?.upstreamRef, standing: view)))
-                } icon: {
-                    Image(systemName: "arrow.triangle.branch")
-                }
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
+            headerLines(store, document, now: now)
         }
         .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+    }
+
+    /// The project's status, and the marks beside it.
+    @ViewBuilder
+    private func statusBadges(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
+        // An open project nobody has started says so, in grey, rather than reading like one
+        // that runs.
+        let running = document.status == .open && document.started != false
+        Text(projectStatusLabel(document))
+            .font(.orbitLabel.weight(.semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .foregroundStyle(running ? Color.accentColor : Color.secondary)
+            .background((running ? Color.accentColor : Color.secondary).opacity(0.13),
+                        in: RoundedRectangle(cornerRadius: 6))
+        // The coordinator asked to record it done: the same words its session row says.
+        if ProjectDone.readyToClose(status: document.status, openItems: store.openItems) {
+            Text(ProjectDone.readyToClose)
+                .font(.orbitLabel.weight(.semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .foregroundStyle(ProjectPalette.warningInk)
+                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    /// Who recorded it done, and where its tasks land.
+    @ViewBuilder
+    private func headerLines(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+        // Who recorded it done — the owner, with the gaps they accepted, or Orbit.
+        if document.status == .done {
+            Text(ProjectDone.provenance(doneBy: document.doneBy,
+                                        acceptedGaps: document.acceptedGaps.count))
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+        }
+        if let view = store.integration, let facts = ProjectPage.integrationFacts(view, now: now) {
+            Label {
+                Text(facts.joined(separator: " · "))
+            } icon: {
+                Image(systemName: view.line == .projectBranch ? "arrow.triangle.branch" : "arrow.down.to.line")
+            }
+            .font(.orbitLabel)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        } else if let view = store.integration, view.line == nil, document.started == false {
+            // A project nobody has started: the start decides where its tasks land — and, once
+            // its coordinator has asked, which line the coordinator suggests.
+            let suggestion = store.openItems?.startRequest?.startRequest?.settings
+            Label {
+                Text(RunSettings.undecidedLine(
+                    suggested: suggestion?.line,
+                    main: StartProject.mainBranch(suggested: suggestion?.upstreamRef, standing: view)))
+            } icon: {
+                Image(systemName: "arrow.triangle.branch")
+            }
+            .font(.orbitLabel)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     // MARK: open items
@@ -811,7 +1026,7 @@ struct ProjectDetailView: View {
                                       now: Date) -> some View {
         if let section = ProjectPage.openItemsSection(status: document.status, started: document.started,
                                                       derivedDone: document.derivedDone, items: store.openItems) {
-            Section {
+            pageSection {
                 if section.drawsNeedsYou {
                     groupLabel(ProjectPage.needsYouGroup)
                     if let start = section.start { startItem(start, store: store, now: now) }
@@ -1249,8 +1464,9 @@ struct ProjectDetailView: View {
                                                   paused: document.pausedAt != nil,
                                                   manualReadyCount: manual?.count ?? 0,
                                                   main: RunSettings.mainBranchName(store.integration?.upstreamRef))
-            Section {
+            pageSection {
                 landingRow(store)
+                #if os(iOS)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
                                          count: compact ? 2 : 3),
                           alignment: .leading, spacing: 16) {
@@ -1259,6 +1475,19 @@ struct ProjectDetailView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                #else
+                // The web's bordered tiles: four across on the wide card, two on the default window's.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 0, alignment: .topLeading)],
+                          alignment: .leading, spacing: 0) {
+                    ForEach(cells) { cell in
+                        overviewCell(cell)
+                            .padding(14)
+                            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
+                            .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                    }
+                }
+                .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
+                #endif
                 ProjectMeter(segments: cells.map { (value: $0.value, color: overviewColor($0)) },
                              height: 8)
                     .padding(.vertical, 4)
@@ -1315,7 +1544,11 @@ struct ProjectDetailView: View {
             .font(.orbitLabel)
             .foregroundStyle(Color.primary)
             Text(cell.value.formatted())
+                #if os(iOS)
                 .font(.title2.weight(.bold))
+                #else
+                .font(.orbitFigure)
+                #endif
                 .monospacedDigit()
             Text(cell.footnote)
                 .font(.orbitMeta)
@@ -1349,7 +1582,7 @@ struct ProjectDetailView: View {
             let pill = ProjectPage.coordinatorPill(status)
             let coordination = status.coordination
             let finished = ProjectPage.coordinatorFinished(status)
-            Section {
+            pageSection {
                 if let session = coordination.session {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.title ?? "Coordinator").font(.orbitSubtext.weight(.semibold))
@@ -1366,13 +1599,16 @@ struct ProjectDetailView: View {
                         }
                     }
                 }
-                if let workspace = coordination.workspaceName {
+                #if os(macOS)
+                if status.state == .neverOpened { macNeverOpened(status) }
+                #endif
+                if showsRunFacts(status), let workspace = coordination.workspaceName {
                     LabeledContent("Workspace", value: workspace)
                 }
-                if let wakeups = coordination.wakeups {
+                if showsRunFacts(status), let wakeups = coordination.wakeups {
                     LabeledContent("Wake-ups", value: ProjectPage.wakeupsLine(wakeups, now: now))
                 }
-                if let fuse = coordination.fuse {
+                if showsRunFacts(status), let fuse = coordination.fuse {
                     VStack(alignment: .leading, spacing: 6) {
                         LabeledContent("Self-started today", value: ProjectPage.selfStartedLine(fuse))
                         if let fraction = ProjectPage.selfStartedFraction(fuse) {
@@ -1446,6 +1682,9 @@ struct ProjectDetailView: View {
             } header: {
                 HStack(spacing: 8) {
                     Text("Coordinator")
+                    #if os(macOS)
+                    Spacer(minLength: 8)
+                    #endif
                     Text(pill.label)
                         .font(.orbitLabel.weight(.semibold))
                         .padding(.horizontal, 7)
@@ -1470,59 +1709,51 @@ struct ProjectDetailView: View {
     // MARK: how it runs
 
     /// How it runs (mock board3 ③): every setting the start card set, in one block, once the project
-    /// is started — where its tasks land (until the first landing locks it), Automatic, how many run
-    /// at once, the merge check, how long an exception waits on the coordinator, and Pause project.
-    /// A question the start card answered is changed here afterwards, and nowhere else: Automatic
-    /// left the coordinator card for it.
+    /// is started — where its tasks land (until the first landing locks it), what the coordinator
+    /// does, how many run at once, the merge check, how long an exception waits on the coordinator,
+    /// and Pause project. A question the start card answered is changed here afterwards, and nowhere
+    /// else.
     ///
     /// Each control writes as it is changed, the way a settings row does — the line, the merge check
-    /// and the escalation window at the integration door, Automatic and the limit at the project's
-    /// own (fenced on the revision read) — and a write the door refuses says so over its own words,
+    /// and the escalation window at the integration door, the limit at the project's own (fenced on
+    /// the revision read) — and a write the door refuses says so over its own words,
     /// with the page read again to show where things stand.
     @ViewBuilder
     private func runSettingsSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
                                     now: Date) -> some View {
         if RunSettings.shown(started: document.started) {
-            Section {
+            pageSection {
                 if let view = store.integration {
                     runSettingsSummary(store, view, document: document)
-                    // First, because it decides whether the landing settings under it mean anything.
-                    deliversSetting(store, view, document: document)
-                    if document.nonCode {
-                        landingOffSetting
-                    } else {
-                        lineSetting(store, view, document: document, now: now)
-                        // Directly under the line it depends on (owner decision 2026-11-10).
-                        deliverySetting(store, view)
-                        mainBranchSetting(store, view, now: now)
-                    }
-                    automaticSetting(store, view, document: document)
+                    lineSetting(store, view, document: document, now: now)
+                    // Directly under the line it depends on (owner decision 2026-11-10).
+                    deliverySetting(store, view)
+                    mainBranchSetting(store, view, now: now)
+                    coordinatorSetting(view)
                     atMostSetting(store, document: document)
-                    if !document.nonCode {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if view.line == .main {
-                                Text(LandingCheckCopy.label)
-                                Text(LandingCheckCopy.main).font(.orbitLabel).foregroundStyle(.secondary)
-                            } else {
-                                // Board 03 b, c (D3, D4, D9): the three values, the command, who
-                                // set it and when.
-                                LandingCheckSettingRow(
-                                    view: view, busy: store.busy,
-                                    onEditCommand: { pageSheet = .landingCheck },
-                                    onChoose: { mode in
-                                        Task { notice = await store.updateIntegration(LandingCheckSetting.write(mode)) }
-                                    })
-                            }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if view.line == .main {
+                            Text(LandingCheckCopy.label)
+                            Text(LandingCheckCopy.main).font(.orbitLabel).foregroundStyle(.secondary)
+                        } else {
+                            // Board 03 b, c (D3, D4, D9): the three values, the command, who
+                            // set it and when.
+                            LandingCheckSettingRow(
+                                view: view, busy: store.busy,
+                                onEditCommand: { pageSheet = .landingCheck },
+                                onChoose: { mode in
+                                    Task { notice = await store.updateIntegration(LandingCheckSetting.write(mode)) }
+                                })
                         }
-                        // Board 03 b (D6): the coordinator's changes, one row into their page —
-                        // from a server that keeps them.
-                        if view.line == .projectBranch, let changes = document.settingChanges {
-                            CoordinatorChangesEntryRow(count: CoordinatorChanges.count(changes)) {
-                                pageSheet = .coordinatorChanges
-                            }
-                        }
-                        mergeCheckSetting(store, view, document: document)
                     }
+                    // Board 03 b (D6): the coordinator's changes, one row into their page —
+                    // from a server that keeps them.
+                    if view.line == .projectBranch, let changes = document.settingChanges {
+                        CoordinatorChangesEntryRow(count: CoordinatorChanges.count(changes)) {
+                            pageSheet = .coordinatorChanges
+                        }
+                    }
+                    mergeCheckSetting(store, view, document: document)
                     if let seconds = view.escalationSeconds {
                         escalationSetting(store, view, seconds: seconds)
                     }
@@ -1539,14 +1770,13 @@ struct ProjectDetailView: View {
         }
     }
 
-    /// How it runs opens with web's one-line summary (`project-run-settings-summary`): "Automatic On"
-    /// over the line, its branch and how many tasks run at once.
+    /// How it runs opens with web's one-line summary (`project-run-settings-summary`): where the work
+    /// lands — the line and its branch — over how many tasks run at once
+    /// (docs/mocks/all-projects-automatic ②).
     private func runSettingsSummary(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
                                     document: ProjectDocument) -> some View {
         let summary = RunSettings.summary(view, projectID: document.id,
-                                          automatic: document.coordinatorEnabled ?? false,
-                                          maxConcurrentTasks: store.pendingConcurrency ?? document.maxConcurrentTasks,
-                                          nonCode: document.nonCode)
+                                          maxConcurrentTasks: store.pendingConcurrency ?? document.maxConcurrentTasks)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Circle().fill(Color.accentColor).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
@@ -1562,75 +1792,6 @@ struct ProjectDetailView: View {
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("project-run-settings-summary")
-    }
-
-    /// Delivers (board 01 A–C): Code or Not code, each with what choosing it means, and — on a marked
-    /// project — who marked it, when, and why. A press asks first, then writes the owner's mark.
-    private func deliversSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
-                                 document: ProjectDocument) -> some View {
-        let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
-        let mark = document.followUps.nonCodeMark
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(ProjectDone.runDelivers)
-            deliversOption(nonCode: false, chosen: !document.nonCode, title: ProjectDone.runDeliversCode,
-                           hint: ProjectDone.runDeliversCodeHint.replacingOccurrences(of: "{main}", with: main),
-                           busy: store.busy)
-            deliversOption(nonCode: true, chosen: document.nonCode, title: ProjectDone.runDeliversNotCode,
-                           hint: ProjectDone.runDeliversNotCodeHint, busy: store.busy)
-            if let provenance = ProjectDone.nonCodeProvenance(mark, withTime: true) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(provenance)
-                    if let reason = ProjectDone.nonCodeReasonLine(mark) {
-                        Text(reason).foregroundStyle(.secondary)
-                    }
-                }
-                .font(.orbitLabel)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("non-code-provenance")
-            }
-        }
-        .id(ProjectDone.nonCodeAnchor)
-    }
-
-    private func deliversOption(nonCode: Bool, chosen: Bool, title: String, hint: String, busy: Bool) -> some View {
-        Button {
-            if !chosen { confirmingDelivers = nonCode }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(chosen ? Color.accentColor : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).fontWeight(.semibold)
-                    Text(hint)
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .accessibilityIdentifier(nonCode ? "delivers-not-code" : "delivers-code")
-    }
-
-    /// Landing, Off (board 01 C): what a non-code project folds the landing settings into.
-    private var landingOffSetting: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(ProjectDone.runLanding)
-                Spacer(minLength: 8)
-                Text(RunSettings.switchOff).foregroundStyle(.secondary)
-            }
-            Text(ProjectDone.runLandingOffHint)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     /// Tasks land on: while nothing has landed, the two lines to choose from, each with what choosing
@@ -1816,23 +1977,13 @@ struct ProjectDetailView: View {
         .disabled(store.busy || !choice.offered)
     }
 
-    /// Automatic, moved here from the coordinator card, with the start card's sentence for the line
-    /// the project is on — or a project branch while none is — and for who delivers the work. It
-    /// writes `automatic` and nothing else: switching it off no longer stops the project (Pause
-    /// project does).
-    private func automaticSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
-                                  document: ProjectDocument) -> some View {
+    /// What the coordinator does, with the start card's sentence for the line the project is on — or
+    /// a project branch while none is — and for who delivers the work. Every project is Automatic, so
+    /// the row has no switch: it is the one place the page says what the coordinator does
+    /// (docs/mocks/all-projects-automatic ①).
+    private func coordinatorSetting(_ view: ProjectIntegrationView) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(RunSettings.automatic)
-                Spacer(minLength: 8)
-                Toggle(RunSettings.automatic, isOn: Binding(
-                    get: { document.coordinatorEnabled ?? false },
-                    set: { next in Task { notice = await store.updateAuthorization(automatic: next) } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(store.busy || document.configRevision == nil || document.coordinatorEnabled == nil)
-            }
+            Text(RunSettings.coordinator)
             Text(RunSettings.automaticHint(view,
                                            main: RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch))
                 .font(.orbitLabel)
@@ -1861,13 +2012,11 @@ struct ProjectDetailView: View {
     }
 
     /// The merge check: the command, or that there is none — amber, with the ready check's own
-    /// warning, while Automatic would merge the branch into main with nothing run. Edited on a sheet,
-    /// where a command has room.
+    /// warning, while the branch would merge into main with nothing run. Edited on a sheet, where a
+    /// command has room.
     private func mergeCheckSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
                                    document: ProjectDocument) -> some View {
-        let missing = RunSettings.mergeCheckMissing(onLine: view.line,
-                                                    automatic: document.coordinatorEnabled ?? false,
-                                                    mergeCheckCommand: view.mergeCheckCommand)
+        let missing = RunSettings.mergeCheckMissing(onLine: view.line, mergeCheckCommand: view.mergeCheckCommand)
         let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
         return Button { pageSheet = .mergeCheck } label: {
             VStack(alignment: .leading, spacing: 4) {
@@ -1946,7 +2095,7 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func goalSection(_ document: ProjectDocument) -> some View {
         if let goal = document.goal?.trimmingCharacters(in: .whitespacesAndNewlines), !goal.isEmpty {
-            Section {
+            pageSection {
                 folded(goal, expanded: $goalExpanded, height: 132)
             } header: {
                 sectionHeader("Goal", detail: nil)
@@ -1973,7 +2122,7 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func graphSection(_ store: ProjectDetailModel) -> some View {
         if let graph = store.graph, !graph.marks.isEmpty {
-            Section {
+            pageSection {
                 ProjectGraphCard(graph: graph, expanded: $expandedFolds, onOpenTask: openTask)
             } header: {
                 sectionHeader("Task graph", detail: "Prerequisite → dependent")
@@ -1987,7 +2136,7 @@ struct ProjectDetailView: View {
     private func blockersSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
                                  now: Date) -> some View {
         if let blockers = document.blockers, !blockers.open.isEmpty {
-            Section {
+            pageSection {
                 ForEach(blockers.open) { blocker in blockerRow(blocker, store: store, now: now) }
                 if let summary = ProjectPage.blockersResolvedSummary(blockers) {
                     DisclosureGroup {
@@ -2069,7 +2218,7 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func runQueueSection(_ store: ProjectDetailModel) -> some View {
         if let queue = store.readyQueue {
-            Section {
+            pageSection {
                 if let truncated = queue.impactTruncated {
                     let notice = ProjectPage.queueImpactTruncated(maxTasks: truncated.maxTasks)
                     Label {
@@ -2208,7 +2357,7 @@ struct ProjectDetailView: View {
         let shown = criteriaExpanded ? criteria : Array(criteria.prefix(criteriaLimit))
         let confirmed = criteria.filter { $0.satisfiedBy == .confirmation }.count
         let owner = OwnerCardTranslations.ownerLanguage(model.user)
-        return Section {
+        return pageSection {
             if criteria.isEmpty {
                 Text(ProjectPage.noCriteria).font(.orbitLabel).foregroundStyle(.secondary)
             } else {
@@ -2483,7 +2632,7 @@ struct ProjectDetailView: View {
     // MARK: instructions
 
     private func instructionsSection(_ document: ProjectDocument) -> some View {
-        Section {
+        pageSection {
             if let text = document.instructions?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                 folded(text, expanded: $instructionsExpanded, height: 180)
             } else {
@@ -2499,7 +2648,7 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func tasksSection(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         let groups = ProjectPage.taskGroups(store.tasks)
-        Section {
+        pageSection {
             if groups.isEmpty {
                 Text("No tasks yet.").font(.orbitLabel).foregroundStyle(.secondary)
                     .id(Self.tasksAnchor([]))
@@ -2595,7 +2744,7 @@ struct ProjectDetailView: View {
     @ViewBuilder
     private func crossingsSection(_ store: ProjectDetailModel) -> some View {
         if let rows = store.crossings.map(ProjectCrossings.shownOnProjectPage), !rows.isEmpty {
-            Section {
+            pageSection {
                 ForEach(ProjectCrossings.ordered(rows)) { row in
                     let asking = crossingAsk?.id == row.id
                     ProjectCrossingRow(
@@ -2619,7 +2768,7 @@ struct ProjectDetailView: View {
                               detail: ProjectCrossings.waiting(ProjectCrossings.waitingCount(rows)))
             }
         } else if store.crossingsUnread {
-            Section {
+            pageSection {
                 Label(ProjectCrossings.unreadable, systemImage: "exclamationmark.triangle")
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
@@ -2785,6 +2934,10 @@ struct ProjectDetailView: View {
     private func sectionHeader(_ title: String, detail: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
+            #if os(macOS)
+            // The web's card heads set their count at the far end.
+            Spacer(minLength: 8)
+            #endif
             if let detail {
                 Text(detail).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -2869,22 +3022,28 @@ struct OwnerStartProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                card
-                    .padding()
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-            }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            // The one review surface the conversation's card opens (docs/design/start-card-system.md,
+            // 1.2): the card draws its own heading, pinned header and footer; until it can be drawn,
+            // the sheet's own bar closes it.
+            card
+                .environment(\.inApprovalReview, true)
+                .environment(\.dismissApprovalReview, { dismiss() })
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                // A desktop sheet's one header holds the Close once the card is drawn (Esc closes
+                // it), so the sheet's own bar is only for the wait before (section 6, One header).
+                .toolbar { if !cardDrawn { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadStartCard() }
+        .startReviewSheetSizing()
+    }
+
+    /// Whether the three reads the card is set from have answered, so the card is on screen.
+    private var cardDrawn: Bool {
+        store.document != nil && store.confirmation != nil && store.integration != nil
     }
 
     /// Drawn once the three reads it is set from have answered — the document, the seal, and the
@@ -2892,7 +3051,7 @@ struct OwnerStartProjectSheet: View {
     /// was read would suggest one over it.
     @ViewBuilder
     private var card: some View {
-        if let document = store.document, let standing = store.confirmation, store.integration != nil {
+        if cardDrawn, let document = store.document, let standing = store.confirmation {
             let settings = StartProject.defaultSettings(view: store.integration,
                                                         maxConcurrentTasks: document.maxConcurrentTasks,
                                                         graph: store.graph)
@@ -2909,8 +3068,8 @@ struct OwnerStartProjectSheet: View {
                                                  satisfied: $0.satisfied)
                 },
                 plan: StartProject.planView(graph: store.graph, fallbackCount: document.taskCount),
-                // A project nobody coordinates yet gets its first coordinator from a start with
-                // Automatic on, and the card says so.
+                // A project nobody coordinates yet gets its first coordinator from its start, and
+                // the card says so.
                 hasCoordinator: document.coordinatorSessionId != nil,
                 escalationSeconds: document.integration?.escalationSeconds
                     ?? StartProject.defaultEscalationSeconds,
@@ -2929,9 +3088,9 @@ struct OwnerStartProjectSheet: View {
             Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -2953,10 +3112,8 @@ struct OwnerStartProjectSheet: View {
 /// `ProjectDoneDialog`.
 private struct ProjectDoneSheet: View {
     let store: ProjectDetailModel
-    /// Open, on a task holding an unmet criterion; Change, on the non-code banner. Both put the
-    /// sheet down first.
+    /// Open, on a task holding an unmet criterion. It puts the sheet down first.
     var openTask: ((String) -> Void)? = nil
-    var openDelivers: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var record: ProjectDoneRecord?
@@ -3009,7 +3166,6 @@ private struct ProjectDoneSheet: View {
                 onReopen: { await reopen() },
                 followUps: ProjectDoneFollowUpActions(
                     openTask: openTask,
-                    openDelivers: openDelivers,
                     move: { key, body in await store.moveCriterion(key, body) },
                     openProjects: { model.projects?.projects ?? [] },
                     confirm: { id, body in await store.confirmCriterion(id, body) },
@@ -3067,31 +3223,28 @@ private struct ProjectDoneSheet: View {
 }
 
 /// The merge check, where a command has room: what is typed, what it runs on, and the warning while
-/// Automatic would merge the branch into main with nothing run. Saved at the integration door; blank
+/// the branch would merge into main with nothing run. Saved at the integration door; blank
 /// is none. A save the door refuses keeps the sheet up, the command as typed, with the door's words
 /// under it — an alert raised on the page while this sheet went down would be lost with it.
 private struct MergeCheckEditor: View {
     let store: ProjectDetailModel
     let view: ProjectIntegrationView
-    let automatic: Bool
     let landing: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var command: String
     @State private var timeout: String
     @State private var refused: String?
 
-    init(store: ProjectDetailModel, view: ProjectIntegrationView, automatic: Bool, landing: Bool = false) {
+    init(store: ProjectDetailModel, view: ProjectIntegrationView, landing: Bool = false) {
         self.store = store
         self.view = view
-        self.automatic = automatic
         self.landing = landing
         _timeout = State(initialValue: view.landingCheckTimeoutSeconds.map(String.init) ?? "")
         _command = State(initialValue: (landing ? view.landingCheckCommand : view.mergeCheckCommand) ?? "")
     }
 
     var body: some View {
-        let missing = RunSettings.mergeCheckMissing(onLine: view.line, automatic: automatic,
-                                                    mergeCheckCommand: command)
+        let missing = RunSettings.mergeCheckMissing(onLine: view.line, mergeCheckCommand: command)
         let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
         NavigationStack {
             Form {

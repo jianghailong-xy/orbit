@@ -5,8 +5,8 @@ import { RunnerStatus, type LoginCommand, type RunnerLoginState } from '@orbit/s
 import type { AuthUser } from '../common/current-user.decorator';
 import {
   ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1,
-  ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM,
   ANTIGRAVITY_GOOGLE_LOGIN_V1,
+  ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1,
 } from '../common/antigravity-readiness';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { MemoryNats } from '../test-support/memory-nats';
@@ -186,14 +186,18 @@ test('the Google sign-in is started only on a runner process that relays it, on 
   assert.match(state.message ?? '', /too old to sign Antigravity in with Google — update it/);
   assert.equal(await downgraded.beat(null), undefined, 'a failed start is not handed over later');
 
-  // Nor one that names an operating system the sign-in does not run on.
-  const windows = harness();
+  // A Windows process is handed it only when it relays the Windows sign-in too; one from before that is
+  // too old, whatever other platform's relay it declares.
+  const oldWindows = harness();
+  await oldWindows.post({ engine: 'antigravity' });
+  assert.equal(await oldWindows.beat(`${CAPABLE},${ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1}`, 'windows'), undefined);
+  assert.equal((await oldWindows.state()).status, 'failed');
+  assert.match((await oldWindows.state()).message ?? '', /too old to sign Antigravity in with Google — update it/);
+  const windows = harness([ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1, 'os:windows']);
   await windows.post({ engine: 'antigravity' });
-  assert.equal(await windows.beat(`${CAPABLE},${ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1}`, 'windows'), undefined);
-  assert.deepEqual(
-    [(await windows.state()).status, (await windows.state()).message],
-    ['failed', ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM],
-  );
+  assert.deepEqual(await windows.beat(`${CAPABLE},${ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1}`, 'windows'), {
+    action: 'start', engine: 'antigravity', attempt: attemptOf(windows.row),
+  });
 
   // A Mac process is handed it only when it relays the macOS sign-in too; one from before that is too old.
   const oldMac = harness();
@@ -207,7 +211,7 @@ test('the Google sign-in is started only on a runner process that relays it, on 
     action: 'start', engine: 'antigravity', attempt: attemptOf(mac.row),
   });
 
-  // A process that relays it but names no OS is let through: it refuses a platform it cannot do itself.
+  // A process that relays it but names no OS is let through, as a Linux one is.
   const unnamed = harness([ANTIGRAVITY_GOOGLE_LOGIN_V1]);
   await unnamed.post({ engine: 'antigravity' });
   assert.deepEqual(await unnamed.beat(CAPABLE, null), { action: 'start', engine: 'antigravity', attempt: attemptOf(unnamed.row) });
@@ -354,16 +358,17 @@ test('dismissing any other engine sign-in clears the relay as it always has', as
   assert.equal(await h.beat(), undefined, 'no cancel is handed to a claude relay');
 });
 
-test('a runner that names no OS but cannot sign in on its platform refuses it, and the card shows why', async () => {
-  // What src/runner-go/login.go reports for a start on anything but Linux (macOS keeps agy's login
-  // in the system keychain), before any process starts. The relay carries it as the outcome.
+test('a start the runner cannot carry out is refused on the machine, and the card shows why', async () => {
+  // What src/runner-go/login.go reports for a start on a machine without agy, before any process
+  // starts. The relay carries it as the outcome.
+  const refusal = 'this runner has no agy executable — install Antigravity first';
   const h = harness([ANTIGRAVITY_GOOGLE_LOGIN_V1]);
   await h.post({ engine: 'antigravity' });
   const attempt = attemptOf(h.row);
   assert.deepEqual(await h.beat(CAPABLE, null), { action: 'start', engine: 'antigravity', attempt });
-  assert.deepEqual(await h.report({ status: 'failed', message: ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM, attempt }), { ok: true, applied: true });
+  assert.deepEqual(await h.report({ status: 'failed', message: refusal, attempt }), { ok: true, applied: true });
   assert.deepEqual(await h.state(), {
-    status: 'failed', engine: 'antigravity', userCode: null, url: null, message: ANTIGRAVITY_GOOGLE_LOGIN_UNSUPPORTED_PLATFORM, account: null,
+    status: 'failed', engine: 'antigravity', userCode: null, url: null, message: refusal, account: null,
   });
   assert.equal(await h.beat(CAPABLE, null), undefined, 'a refused start is not handed over again');
 });

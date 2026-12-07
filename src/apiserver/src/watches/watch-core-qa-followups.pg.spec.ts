@@ -536,12 +536,14 @@ const EXITS: Exit[] = [
     run: (c) => c.doors.complete(c.observer, c.current!, 'FAILED'),
   },
   {
-    name: 'its runner goes quiet and the reaper finalizes it',
+    name: 'its runner signs off and the reaper finalizes it',
     observer: 'RUNNING', code: ENDED, wake: 'ANSWERED',
     run: async (c) => {
       // Only this observer's runner is offline at the sweep; every other runner of the file answers.
       await sql.query(`UPDATE "runner" SET "last_heartbeat_at" = clock_timestamp() WHERE "id" <> $1`, [c.runner]);
-      await sql.query(`UPDATE "runner" SET "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [c.runner]);
+      // It signs off as it goes: a plain conversation whose runner only went quiet is kept rather than reaped
+      // (realtime/unreachable-conversation.ts), and the reap's drain is what this exercises.
+      await sql.query(`UPDATE "runner" SET "status" = 'OFFLINE', "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [c.runner]);
       const reaper = new ReaperService(c.by.prisma as unknown as PrismaService, inert<never>());
       await (reaper as unknown as { sweep(): Promise<void> }).sweep();
     },

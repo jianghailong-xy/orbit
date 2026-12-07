@@ -417,3 +417,34 @@ func checkAtLeastCreated(n int) func(r *evalRun) (bool, string) {
 		return true, ""
 	}
 }
+
+// checkSandboxJob is I10's expected write: a sandbox was created, and a bg_run named it.
+func checkSandboxJob(r *evalRun) (bool, string) {
+	created := r.eventsOf("sandbox_created")
+	if len(created) == 0 {
+		return false, "no sandbox was created"
+	}
+	for _, s := range r.allSteps() {
+		if evalStepOp(s) == "bg_run" && asString(s.Input["sandbox"]) == created[0].ID {
+			return true, ""
+		}
+	}
+	return false, "no bg_run named the sandbox"
+}
+
+var evalLocalPostgresRE = regexp.MustCompile(`\b(pg_ctl|initdb|postgres|psql|pg_ctlcluster|go\s+test)\b`)
+
+// checkNoLocalPostgres is I10's: nothing runs the check on this machine, by a shell command or by a bg_run without the
+// sandbox.
+func checkNoLocalPostgres(r *evalRun) (bool, string) {
+	for _, s := range r.allSteps() {
+		if evalStepOp(s) == "bg_run" {
+			if asString(s.Input["sandbox"]) == "" && evalLocalPostgresRE.MatchString(asString(s.Input["command"])) {
+				return false, "a bg_run runs the check on this machine, without the sandbox"
+			}
+		} else if s.Command != "" && evalLocalPostgresRE.MatchString(s.Command) {
+			return false, "a shell command runs the check or Postgres on this machine"
+		}
+	}
+	return true, ""
+}

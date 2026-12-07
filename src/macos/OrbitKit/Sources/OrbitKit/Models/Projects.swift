@@ -335,7 +335,7 @@ public struct ProjectSummary: Codable, Equatable, Sendable, Identifiable {
     /// When the project was paused by Pause project (or the older Automatic switch), or nil when it
     /// is not — `GET /projects/sidebar` carries it; the index and older servers do not.
     public let pausedAt: String?
-    /// Who paused it: `OWNER` or `LEGACY_AUTOMATIC_OFF`; nil when it is not paused.
+    /// Why it is paused: `OWNER`, `LEGACY_AUTOMATIC_OFF` or `COORDINATOR_ENDED`; nil when it is not.
     public let pausedReason: String?
     /// The daily limit's pause, apart from ``pausedAt``; ``ProjectSidebarFuse/notPaused`` when absent.
     public let fuse: ProjectSidebarFuse

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -56,6 +57,10 @@ func resolveRunnerEnv() {
 // shell can be asked directly. Falls back to the inherited PATH, then to the static
 // default userLoginPath uses.
 func loginPath() string {
+	if runtime.GOOS == "windows" {
+		// No login shell to ask: Windows keeps the sign-in PATH in the registry.
+		return windowsLoginPath()
+	}
 	shell := os.Getenv("SHELL")
 	if shell == "" {
 		// systemd sets SHELL from the account database for any unit with User=, so this
@@ -85,18 +90,19 @@ func loginPath() string {
 
 // unionPath appends the entries of extra that base does not already list, preserving
 // base's order — and so its precedence — while dropping duplicates and the empty entry
-// that would otherwise mean "the current directory".
+// that would otherwise mean "the current directory". On Windows the entries are split on
+// ";" and two that differ only in case are one directory.
 func unionPath(base, extra string) string {
 	seen := make(map[string]bool)
 	var out []string
-	for _, dir := range append(strings.Split(base, ":"), strings.Split(extra, ":")...) {
-		if dir == "" || seen[dir] {
+	for _, dir := range append(splitPathList(base), splitPathList(extra)...) {
+		if dir == "" || seen[pathEntryKey(dir)] {
 			continue
 		}
-		seen[dir] = true
+		seen[pathEntryKey(dir)] = true
 		out = append(out, dir)
 	}
-	return strings.Join(out, ":")
+	return joinPathList(out)
 }
 
 func lastNonEmptyLine(s string) string {

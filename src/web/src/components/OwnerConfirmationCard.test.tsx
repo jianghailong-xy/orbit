@@ -33,6 +33,7 @@ import {
   OWNER_SENT_BACK_HEADING,
   OWNER_SHOW_WHAT_SETTLED_IT,
   REPORT_CLAMP,
+  linkBareOrbitIds,
   WAITING_FOR_CONFIRMATION,
   WHAT_SETTLES_IT,
   WHAT_THE_RUN_REPORTED,
@@ -271,8 +272,8 @@ describe('the confirmation card', () => {
     expect(html).toContain('>1 item<');
     expect(html).not.toContain(escaped(CRITERIA));
     expect(html).toContain(escaped(whatTheRunReported(waiting().report)));
-    // The report is the run's words with the Markdown marks taken off.
-    expect(html).toContain(escaped('Done. 38 invoices are renamed and filed under finance/2026-09/'));
+    // The report is the run's words, drawn as the Markdown they were written in.
+    expect(html).toContain('<p>Done. 38 invoices are renamed and filed under <code>');
     expect(html).toContain(`data-owner-confirmation="${REQUEST_ID}"`);
   });
 
@@ -302,25 +303,62 @@ describe('the confirmation card', () => {
     expect(bare).toContain(OWNER_CONFIRMATION_NO_REPORT);
   });
 
-  it('keeps the paragraphs and list items of both boxes on lines of their own', async () => {
-    // Flattened, a report written as a lead and a list read as one run-on line — on the phone with
-    // the list's dashes still in it.
+  it('draws both boxes as the Markdown they were written in', async () => {
+    // Flattened to plain lines, a report lost its links and its files: an agent's
+    // `[board](orbit-drive:…)` read as the word "board" and nothing to open.
     const v = view({ acceptanceCriteria: '## Done when\n\n- all filed\n- totals match' });
     const w = waiting({ report: { text: 'Done.\n\n- **renamed**: 38\n- **moved**: 2', reportedAt: '2026-09-13T10:39:00.000Z' } });
-    expect(card({ view: v, waiting: w })).toContain('>Done.\n\n• renamed: 38\n• moved: 2<');
-    // What counts as done is behind its fold; opened, it keeps its lines too.
+    const html = card({ view: v, waiting: w });
+    expect(html).toContain('<p>Done.</p>');
+    expect(html).toContain('<li><strong>renamed</strong>: 38</li>');
     const scope = await mount(<OwnerConfirmationCard view={v} waiting={w} onDecide={() => {}} onSendBack={() => {}} />);
     await press(scope.querySelector<HTMLElement>('.owner-confirmation-fold')!);
-    expect(scope.querySelector('.owner-confirmation-value')?.textContent).toBe('Done when\n\n• all filed\n• totals match');
+    const criteria = scope.querySelector('.owner-confirmation-value.is-markdown')!;
+    expect(criteria.querySelector('h2')?.textContent).toBe('Done when');
+    expect([...criteria.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['all filed', 'totals match']);
   });
 
   it('leaves the marks inside code alone in both boxes', async () => {
     const v = view({ acceptanceCriteria: 'Both `tea_*_cnch` and `foo_*_bar` pass' });
     const w = waiting({ report: { text: 'Ran `a*b*c` on `_x_` and **all** passed', reportedAt: '2026-09-13T10:39:00.000Z' } });
-    expect(card({ view: v, waiting: w })).toContain('>Ran a*b*c on _x_ and all passed<');
     const scope = await mount(<OwnerConfirmationCard view={v} waiting={w} onDecide={() => {}} onSendBack={() => {}} />);
+    const report = scope.querySelectorAll('.owner-confirmation-value.is-markdown')[0]!;
+    expect(report.textContent).toBe('Ran a*b*c on _x_ and all passed');
+    expect([...report.querySelectorAll('code')].map((code) => code.textContent)).toEqual(['a*b*c', '_x_']);
     await press(scope.querySelector<HTMLElement>('.owner-confirmation-fold')!);
-    expect(scope.querySelector('.owner-confirmation-value')?.textContent).toBe('Both tea_*_cnch and foo_*_bar pass');
+    expect(scope.querySelectorAll('.owner-confirmation-value.is-markdown')[0]?.textContent).toBe('Both tea_*_cnch and foo_*_bar pass');
+  });
+
+  it('draws the Drive files and uploads a report names, linked or by bare id', async () => {
+    const DRIVE_ID = '357bc1RLcQH1Uzh8X2CuZ';
+    const UPLOAD_ID = '36dkhW7pQ57QC683xgZlfM';
+    apiMock.mockImplementation(async () => new Promise(() => {}));
+    const text = `Images in Drive (orbit-drive:${DRIVE_ID}), and one bundle (orbit-attachment:${UPLOAD_ID}).`;
+    const scope = await mount(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <OwnerConfirmationCard
+            view={view()}
+            waiting={waiting({ report: { text, reportedAt: '2026-09-13T10:39:00.000Z' } })}
+            onDecide={() => {}}
+            onSendBack={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const report = scope.querySelector('.owner-confirmation-value.is-markdown')!;
+    expect(report.querySelector('.drive-file-card')).not.toBeNull();
+    expect(report.querySelector('.chat-file')).not.toBeNull();
+    expect(report.textContent).not.toContain('orbit-drive:');
+    expect(report.textContent).not.toContain('orbit-attachment:');
+  });
+
+  it('links a bare id only where it is not already a link or code', () => {
+    expect(linkBareOrbitIds('see (orbit-drive:abc) now')).toBe('see ([](orbit-drive:abc)) now');
+    expect(linkBareOrbitIds('bundle orbit-attachment:x-1.')).toBe('bundle [](orbit-attachment:x-1).');
+    for (const kept of ['[board](orbit-drive:abc)', '![a](orbit-attachment:x)', '<orbit-drive:abc>', '`orbit-drive:abc`']) {
+      expect(linkBareOrbitIds(kept)).toBe(kept);
+    }
   });
 
   it('folds what counts as done into one row that says how much is behind it, and opens it in place', async () => {
@@ -334,7 +372,8 @@ describe('the confirmation card', () => {
     await press(fold);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     // In place: the criteria open inside the same box, right under the row.
-    expect(fold.nextElementSibling?.textContent).toBe('1. One\n2. Two\n3. Three\n4. Four\n5. Five\n6. Six');
+    expect([...(fold.nextElementSibling?.querySelectorAll('ol > li') ?? [])].map((li) => li.textContent))
+      .toEqual(['One', 'Two', 'Three', 'Four', 'Five', 'Six']);
 
     await press(fold);
     expect(scope.textContent).not.toContain('1. One');

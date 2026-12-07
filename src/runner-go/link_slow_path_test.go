@@ -40,6 +40,8 @@ type linkValve struct {
 	// holdMinBytes, when non-zero, lets a write shorter than it through a hold: a ping or a pong is a few bytes, a
 	// piece of a frame is KiB, so a test can stall its frame without catching a ping that was already on its way.
 	holdMinBytes atomic.Int64
+	// waiting counts the writes and reads stopped at a hold right now: what a test waits for to know that one is.
+	waiting atomic.Int32
 	// closed is closed with the socket: a held write or read then returns, as one blocked in the kernel does.
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -55,6 +57,8 @@ func (v *linkValve) wait(hold *chan struct{}) error {
 	if hold == nil {
 		return nil
 	}
+	v.waiting.Add(1)
+	defer v.waiting.Add(-1)
 	select {
 	case <-*hold:
 		return nil
@@ -595,37 +599,46 @@ func TestAHeartbeatMidwayThroughABatchIsWrittenWithinTwoPieces(t *testing.T) {
 }
 
 // A live frame (trySend) never goes between an EventBatch's pieces: it does not go at all while the batch is mid-frame,
-// and goes once the batch is through.
+// and goes once the batch is through. The batch is stopped between its pieces while the tries are made, since nothing
+// the test can see says when it lets go of the connection: send has not returned yet when it does. No ping is sent: one
+// waits behind the batch's pieces, and on a starved machine its 2 s pass and end the connection.
 func TestTrySendFailsWhileABatchIsMidFrame(t *testing.T) {
 	r := newSlowPathRig(t, time.Minute)
+	r.m.work.pingEvery = time.Hour
 	wire := recordWire(r.linkWorkRig)
 	r.useLink(t)
 	conn := r.m.work.current()
-	r.valve().rate.Store(512 << 10)
+	v := r.valve()
+	v.rate.Store(64 << 10) // a 16 KiB piece every ~250 ms: the batch is 16 s from through when its first piece lands
 	live := &linkpb.Frame{Body: &linkpb.Frame_LiveBatch{LiveBatch: &linkpb.LiveBatch{SessionId: "s"}}}
 	batchDone := make(chan error, 1)
 	go func() { _, err := conn.send(linkTestBatch("s", 1<<20)); batchDone <- err }()
-	linkWaitFor(t, 10*time.Second, "the batch under way", func() bool { return len(wire()) > 3 })
-	tries := 0
-	for done := false; !done; {
-		select {
-		case err := <-batchDone:
-			if err != nil {
-				t.Fatal(err)
+	linkWaitFor(t, 10*time.Second, "a piece of the batch at the gateway", func() bool {
+		for _, m := range wire() {
+			if m.chunkOf != 0 {
+				return true
 			}
-			done = true
-		default:
-			tries++
-			if sent, err := conn.trySend(proto.Clone(live).(*linkpb.Frame)); sent || err != nil {
-				t.Fatalf("trySend went (%v, %v) while the batch was mid-frame", sent, err)
-			}
-			time.Sleep(time.Millisecond)
 		}
+		return false
+	})
+	// Only a piece's writes are held, and a live frame is far smaller than one: it would go through if trySend let it.
+	v.holdMinBytes.Store(1 << 10)
+	release := linkHold(&v.holdWrites)
+	linkWaitFor(t, 10*time.Second, "the batch's next piece to be held", func() bool { return v.waiting.Load() > 0 })
+	for range 200 {
+		if sent, err := conn.trySend(proto.Clone(live).(*linkpb.Frame)); sent || err != nil {
+			t.Fatalf("trySend went (%v, %v) while the batch was mid-frame", sent, err)
+		}
+	}
+	// The rest goes faster, but no faster than the gateway reads it: the live frame is not left behind a backlog.
+	v.rate.Store(2 << 20)
+	release()
+	if err := <-batchDone; err != nil {
+		t.Fatal(err)
 	}
 	if sent, err := conn.trySend(live); !sent || err != nil {
 		t.Fatalf("trySend after the batch: %v, %v", sent, err)
 	}
-	t.Logf("%d tries during the batch", tries)
 	linkWaitFor(t, 5*time.Second, "the live frame at the gateway", func() bool {
 		msgs := wire()
 		return len(msgs) > 0 && msgs[len(msgs)-1].kind == "*linkpb.Frame_LiveBatch"

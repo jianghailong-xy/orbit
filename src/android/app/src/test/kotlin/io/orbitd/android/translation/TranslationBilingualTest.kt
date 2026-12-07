@@ -2,7 +2,10 @@ package io.orbitd.android.translation
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.LinkAnnotation
 import io.orbitd.android.composer.ComposerShell
 import io.orbitd.android.composer.ComposerShellTest
 import io.orbitd.android.core.net.ApiResponse
@@ -79,6 +82,14 @@ class TranslationBilingualTest : ComposerShellTest() {
     private fun text(t: String, substring: Boolean = true) = hasText(t, substring = substring)
     private fun english(seq: Int) = hasAnyAncestor(hasTestTag("translation-english")) and row(seq)
     private fun original(seq: Int) = hasTestTag("translation-original") and row(seq)
+    /** A reply's tail action, a link in its text (docs/mocks/translation-bilingual-hover): present only while the tail is shown. */
+    private fun tailLink(action: String) = SemanticsMatcher("has the link $action") { node ->
+        node.config.getOrNull(SemanticsProperties.Text)?.any { text ->
+            text.getLinkAnnotations(0, text.length).any { (it.item as? LinkAnnotation.Clickable)?.tag == "translation-action:$action" }
+        } == true
+    }
+    private fun pressTail(seq: Int, action: String) = compose.onNode(tailLink(action) and row(seq), useUnmergedTree = true)
+        .performFirstLinkClick({ (it.item as? LinkAnnotation.Clickable)?.tag == "translation-action:$action" })
     /** Brings a row into the list: with the long reply drawn block by block, the list opens on its last rows and an earlier one is
      *  not composed until it is scrolled to. */
     private fun scrollTo(seq: Int) {
@@ -103,7 +114,10 @@ class TranslationBilingualTest : ComposerShellTest() {
         // Its inline code is drawn as code: the backticks go.
         assertTrue(has(text("Let me look at how the login page calls signInWithPopup.") and original(2), unmerged = true))
         assertFalse(has(text("`signInWithPopup`") and original(2), unmerged = true))
-        assertTrue(has(text(TranslationCopy.TRANSLATED, substring = false) and row(2), unmerged = true))
+        // "Translated · Hide original" ends the original's last line, clear and not yet a link (docs/mocks/translation-bilingual-hover).
+        assertTrue(has(text("signInWithPopup.  ${TranslationCopy.TRANSLATED} · ${TranslationCopy.HIDE_ORIGINAL}") and original(2), unmerged = true))
+        assertFalse(has(tailLink(TranslationCopy.HIDE_ORIGINAL) and row(2), unmerged = true))
+        assertFalse(has(hasTestTag("translation-foot") and row(2), unmerged = true))
         // A long reply that pairs: each item with its original under it, never collapsed; its code block is drawn once, translated.
         scrollTo(3)
         assertTrue(has(text("The script preloads on page load in a useEffect;") and original(3), unmerged = true))
@@ -118,11 +132,13 @@ class TranslationBilingualTest : ComposerShellTest() {
         val more = hasTestTag("translation-action:${TranslationCopy.showEnglishLabel(10)}") and row(4)
         assertTrue(has(more, unmerged = true))
         assertFalse(has(text("loadGoogleScript(); }") and english(4), unmerged = true))
+        // Its last line out of sight, the tail follows the press.
+        assertTrue(has(text("${TranslationCopy.TRANSLATED} · ${TranslationCopy.HIDE_ORIGINAL}") and english(4), unmerged = true))
         shot("9-bilingual-on-unpaired-collapsed")
         compose.onNode(more, useUnmergedTree = true).performClick()
         await { has(hasTestTag("translation-english-text") and row(4), unmerged = true) }
         assertFalse(has(more, unmerged = true))
-        assertTrue(has(text("Want me to open a pull request?") and english(4), unmerged = true))
+        assertTrue(has(text("Want me to open a pull request?  ${TranslationCopy.TRANSLATED} · ${TranslationCopy.HIDE_ORIGINAL}") and english(4), unmerged = true))
         shot("9-bilingual-on-unpaired-expanded")
     }
 
@@ -140,14 +156,26 @@ class TranslationBilingualTest : ComposerShellTest() {
         assertTrue(has(both1, unmerged = true))
         compose.onNode(both1, useUnmergedTree = true).performClick()
         await { has(text("does nothing in Safari") and english(1), unmerged = true) }
-        // A reply drawn block by block: hidden, it is its translation alone; the others keep both.
+        // A reply drawn block by block: a tap on it shows its tail (docs/mocks/translation-bilingual-hover), a second hides it again.
         scrollTo(2)
-        compose.onNode(hasTestTag("translation-action:${TranslationCopy.HIDE_ORIGINAL}") and row(2), useUnmergedTree = true).performClick()
+        compose.onNode(original(2), useUnmergedTree = true).performClick()
+        await { has(tailLink(TranslationCopy.HIDE_ORIGINAL) and row(2), unmerged = true) }
+        compose.onNode(original(2), useUnmergedTree = true).performClick()
+        await { !has(tailLink(TranslationCopy.HIDE_ORIGINAL) and row(2), unmerged = true) }
+        compose.onNode(original(2), useUnmergedTree = true).performClick()
+        await { has(tailLink(TranslationCopy.HIDE_ORIGINAL) and row(2), unmerged = true) }
+        // Hidden, it is its translation alone, "Show both" kept at the end of its last line; the others keep both.
+        pressTail(2, TranslationCopy.HIDE_ORIGINAL)
         await { !has(original(2), unmerged = true) }
         assertTrue(has(text("我先看一下") and row(2), unmerged = true))
-        assertTrue(has(hasTestTag("translation-action:${TranslationCopy.SHOW_BOTH}") and row(2), unmerged = true))
+        assertTrue(has(tailLink(TranslationCopy.SHOW_BOTH) and text("我先看一下") and row(2), unmerged = true))
         scrollTo(3)
         assertTrue(has(original(3), unmerged = true))
+        assertFalse(has(tailLink(TranslationCopy.HIDE_ORIGINAL) and row(3), unmerged = true))
+        // "Show both" brings the original back.
+        scrollTo(2)
+        pressTail(2, TranslationCopy.SHOW_BOTH)
+        await { has(original(2), unmerged = true) }
     }
 
     @Test fun theBlockNamesTheLanguageAgentsWorkIn() {

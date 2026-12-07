@@ -181,7 +181,7 @@ var workspaceIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 // githubWorkspaceOf is the workspace the checkout dir belongs to was cloned for, from the marker in its git
 // directory (shared by its worktrees); "" for a checkout Orbit did not clone.
 func githubWorkspaceOf(dir string) string {
-	common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := gitPathOut(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	if err != nil || common == "" {
 		return ""
 	}

@@ -72,7 +72,7 @@ func mainCheckoutRoot(ctx context.Context, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	root := strings.TrimRight(string(out), "\r\n")
+	root, _ := gitPathOut(strings.TrimRight(string(out), "\r\n"), nil)
 	if root == "" {
 		return "", errors.New("not a git repository")
 	}

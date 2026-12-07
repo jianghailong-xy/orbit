@@ -409,6 +409,32 @@ describe('TasksSidePanel workspace rows', () => {
     expect(source).toContain('diskHeld={workspaceDiskHeld.has(a.id)}');
   });
 
+  it('puts a grey clock in the corner while a full runner holds its sessions and nothing runs (board queue-on-folder-and-workspace)', () => {
+    const row = (props: { waiting: number; running?: boolean; offline?: boolean; diskHeld?: boolean }) =>
+      renderToStaticMarkup(
+        <WorkspaceRow
+          workspace={workspace}
+          runnerLabel="orbit-ws01"
+          active={false}
+          offline={props.offline ?? false}
+          running={props.running ?? false}
+          diskHeld={props.diskHeld ?? false}
+          waiting={props.waiting}
+          needsYou={0}
+          onOpen={() => undefined}
+        />,
+      );
+    expect(row({ waiting: 2 })).toContain('tp-workspace-icon-waiting');
+    expect(row({ waiting: 2 })).toContain('aria-label="2 sessions waiting for a free slot · orbit-ws01 is full"');
+    expect(row({ waiting: 0 })).not.toContain('tp-workspace-icon-waiting');
+    // Last in line: a running workspace is not stuck, and the disk badge and an offline runner say more.
+    expect(row({ waiting: 2, running: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(row({ waiting: 2, running: true })).toContain('tp-workspace-icon-running');
+    expect(row({ waiting: 2, diskHeld: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(row({ waiting: 2, offline: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(source).toContain('waiting={workspaceCapacityHeld.get(a.id) ?? 0}');
+  });
+
   it('gives the drawer the folder dot rather than a trailing spinner of its own', () => {
     // The expanded list's trailing slot is the count's alone at every width, so the drawer's
     // running rows line up with its idle ones instead of pushing a spinner in front of a count.

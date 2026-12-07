@@ -134,8 +134,13 @@ final class ComposerHandoffWiringTests: XCTestCase {
 
         XCTAssertTrue(composer.contains("Text(reply.banner)"),
                       "the reply bar prints the banner its card built")
-        XCTAssertTrue(composer.contains("console.replyContext?.placeholder ?? \"Message…\""),
-                      "an armed composer asks for what that reply needs; an idle one says Message…")
+        XCTAssertTrue(composer.contains("console.replyContext?.placeholder ?? Self.idlePlaceholder"),
+                      "an armed composer asks for what that reply needs; an idle one says its idle words")
+        // The idle words: the web's "Reply…" on the Mac (docs/mocks/macos-web-alignment, session row "Composer"),
+        // the iPhone's own "Message…".
+        XCTAssertTrue(composer.contains("#if os(macOS)\n    static let idlePlaceholder = \"Reply…\"\n    #else\n"
+                                        + "    static let idlePlaceholder = \"Message…\"\n    #endif"),
+                      "an idle composer says Reply… on the Mac and Message… on the iPhone")
     }
 
     // MARK: 3 — declining a proposal is a conversation; denying a tool call is not

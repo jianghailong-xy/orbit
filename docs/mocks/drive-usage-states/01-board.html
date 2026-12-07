@@ -1,0 +1,174 @@
+<!-- DESIGN MOCK (2026-12-02). Drive usage states: docs/drive-usage-snapshot-change-plan.md §A.5 (failed read) and Stage B3
+     ("Updating…", "as of"). The gear's storage meter (DriveSettingsMenu.tsx Meter) and Files → Storage (StoragePage.tsx),
+     light and dark, at web, Mac and iPhone widths. Sizes and times are demo data. Copy is English.
+     Render: node docs/mocks/drive/render.mjs "$PWD/01-board.html" "$PWD/01-board.png" -->
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Drive usage states</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329;-webkit-font-smoothing:antialiased}
+.board{width:2200px;padding:48px;background:#eef0f3}
+h1{font-size:34px;margin:0 0 6px} h2.sec{font-size:22px;margin:44px 0 6px;padding-top:22px;border-top:1px solid #d3d6db}
+.sub{color:#646a73;font-size:16px;line-height:1.55;max-width:1700px;margin-bottom:18px}
+code{font:12.5px 'JetBrains Mono',monospace;background:rgba(0,0,0,.06);padding:1px 5px;border-radius:4px}
+.grid{display:grid;gap:26px 26px;align-items:start}
+.g4{grid-template-columns:repeat(4,1fr)}
+.fr{background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:16px 18px 18px;min-width:0}
+.fr.dk{background:#0e0f12;color:#e6e8ec}
+.ft{font-size:14.5px;font-weight:600;color:#3370ff;margin-bottom:10px;display:flex;gap:8px;align-items:center}
+.fr.dk .ft{color:#7da2ff}
+.ft .n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#3370ff;color:#fff;font-size:12.5px;align-items:center;justify-content:center;flex:none}
+.cap{font-size:13px;color:#646a73;margin-top:10px;line-height:1.5} .fr.dk .cap{color:#9aa0a8}
+.new{outline:2px dashed #3370ff;outline-offset:3px;border-radius:5px}
+.stage{padding:14px;border-radius:10px;background:#f4f5f7} .dk .stage{background:#08090b}
+
+/* ---- tokens (web console; light / dark) ---- */
+.th-l{--bg:#fff;--raised:#fff;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--bd:#e5e6eb;--bds:#eceef1;--fill:#f1f1f4;--brand:#3e69f6;--warn:#c2710c;--err:#cf3b35;--seg-t:#a6abb4;--btn:#fff;--btnbd:#d0d3d9}
+.th-d{--bg:#17181c;--raised:#1d1f24;--t1:#e6e8ec;--t2:#a2a8b2;--t3:#7b818b;--bd:#2c2f36;--bds:#272a30;--fill:#2a2d34;--brand:#6c8cff;--warn:#e0933a;--err:#f06b63;--seg-t:#6b717b;--btn:#23262c;--btnbd:#3a3e46}
+.th-l,.th-d{color:var(--t1)}
+
+/* ---- web gear popover (DrivePage.css .drive-meter*) ---- */
+.pop{width:300px;background:var(--raised);border:1px solid var(--bd);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);font-size:13px;padding:4px 0}
+.m{display:flex;flex-direction:column;gap:6px;padding:10px 12px}
+.m .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.m .hd b{font-weight:600}
+.m .bar{display:flex;gap:2px;height:6px;border-radius:3px;overflow:hidden;background:var(--fill)}
+.m .bar i{display:block;height:100%} .s1{background:#3b6df2}.s2{background:var(--seg-t)}.s3{background:#1fa38a}
+.m .lg{display:flex;gap:10px;font-size:12px;color:var(--t3)}
+.m .lg span:before{content:'';display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:2px;background:#3b6df2}
+.m .lg span:nth-child(2):before{background:var(--seg-t)}.m .lg span:nth-child(3):before{background:#1fa38a}
+.m .nt{font-size:12.5px;color:var(--t3)}
+.rule{height:1px;background:var(--bd);margin:2px 0}
+.mi{display:flex;justify-content:space-between;padding:8px 12px;font-size:13px}
+/* the two notes + failure */
+.fresh{font-size:12px;font-weight:400;color:var(--t3);white-space:nowrap}
+.fresh .sp{display:inline-block;width:10px;height:10px;border:1.6px solid var(--t3);border-top-color:transparent;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.fail{display:flex;flex-direction:column;gap:8px;padding:12px;align-items:flex-start}
+.fail .w{font-size:13px;color:var(--t1);display:flex;gap:7px;align-items:center}
+.fail .w:before{content:'!';display:inline-flex;width:15px;height:15px;border-radius:50%;background:var(--err);color:#fff;font-size:10.5px;font-weight:700;align-items:center;justify-content:center}
+.fail .d{font-size:12.5px;color:var(--t3);margin-top:-4px}
+.rb{font:inherit;font-size:12.5px;font-weight:500;padding:3px 12px;border-radius:7px;border:1px solid var(--btnbd);background:var(--btn);color:var(--t1)}
+
+/* ---- web Storage page ---- */
+.pgw{background:var(--bg);padding:16px 18px;border-radius:8px;font-size:14px;min-height:300px}
+.pgw .back{font-size:13px;color:var(--t2);margin-bottom:6px} .pgw h3{font-size:20px;margin:0 0 12px}
+.card{background:var(--raised);border:1px solid var(--bd);border-radius:12px;padding:0 14px;margin-bottom:10px}
+.r{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:11px 0}
+.r+.r,.dbk+.r{border-top:1px solid var(--bds)}
+.r .t{font-weight:400}.r .dd{color:var(--t3);font-size:12px;margin-top:2px;line-height:1.4}
+.r .v{color:var(--t2);font-size:13px;white-space:nowrap}
+.dbk{padding:11px 0}
+.dbk .top{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+.dbk .top .v{color:var(--t2);font-size:13px;white-space:nowrap}
+.dbk .top .v b{color:var(--t1);font-weight:500}
+.dbk .pb{height:6px;margin:8px 0 6px;border-radius:3px;background:var(--fill);overflow:hidden}.dbk .pb i{display:block;height:100%;width:19%;background:var(--brand)}
+.dbk .sp2{font-size:12.5px;color:var(--t2)}
+.dbk .fail{padding:8px 0 2px}
+
+/* ---- Mac window column ---- */
+.mac{border-radius:10px;overflow:hidden;border:1px solid var(--bd);background:var(--bg);font-size:13px}
+.mac .tb{height:30px;background:var(--fill);display:flex;align-items:center;gap:7px;padding:0 11px;border-bottom:1px solid var(--bd)}
+.mac .tb i{width:11px;height:11px;border-radius:50%;display:block;background:#ff5f57}.mac .tb i:nth-child(2){background:#febc2e}.mac .tb i:nth-child(3){background:#28c840}
+.mac .tb span{flex:1;text-align:center;font-size:12px;color:var(--t2);margin-right:40px}
+.mac .bd{padding:16px 18px 18px;min-height:330px}
+.mac .tot{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.mac .tot .big{font-size:26px;font-weight:700} .mac .tot .lab{font-size:12.5px;color:var(--t2)}
+.mac .card{margin-bottom:12px}
+.mac .qp{padding:12px 2px}
+
+/* ---- iPhone (393 pt) ---- */
+.ph{width:393px;margin:0 auto;border-radius:26px;overflow:hidden;background:var(--g);border:1px solid var(--bd);font-size:15px;padding-bottom:18px}
+.th-l .ph{--g:#f2f2f7;--rw:#fff}.th-d .ph{--g:#000;--rw:#1c1c1e}
+.ph .nav{display:flex;align-items:center;padding:12px 14px 4px;min-height:44px}.ph .nav .bk{color:var(--brand);font-size:16px;flex:1}.ph .nav .tt{font-weight:600;font-size:16px}.ph .nav .sp3{flex:1}
+.ph .big{font-size:30px;font-weight:700;padding:2px 18px 8px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.ph .big small{font-size:13.5px;font-weight:400;color:var(--t3)}
+.ph .grp{background:var(--rw);border-radius:12px;margin:0 16px 12px;padding:0 14px}
+.ph .gh{font-size:12.5px;color:var(--t3);text-transform:uppercase;padding:8px 32px 6px}
+.ph .row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0;min-height:44px}
+.ph .row+.row,.ph .row+.dbk,.ph .dbk+.row{border-top:1px solid var(--bds)}
+.ph .row .v{color:var(--t2);font-size:14px;white-space:nowrap}
+.ph .dd{color:var(--t3);font-size:12px;margin-top:2px}
+.ph .fail{padding:10px 0}
+.ph .rb{font-size:14.5px;font-weight:600;color:var(--brand);background:transparent;border:0;padding:6px 0}
+
+/* ---- rules ---- */
+table.rules{border-collapse:collapse;width:100%;font-size:14px}
+table.rules td,table.rules th{border-bottom:1px solid #e5e6eb;padding:9px 11px;text-align:left;vertical-align:top}
+table.rules th{color:#646a73;font-weight:500;background:#f7f8fa}
+.box{background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:20px 24px;font-size:14.5px;line-height:1.6}
+.box h3{margin:0 0 10px;font-size:18px}
+.dec{border-left:4px solid #ff8800;background:#fffaf2;border-radius:6px;padding:12px 16px;margin-bottom:12px}.dec b.k{color:#d46b08}
+.rec{color:#00a870;font-weight:600}
+.bef img{display:block;width:100%;border:1px solid #e5e6eb;border-radius:8px}
+</style>
+<body><div class="board">
+<h1>Drive usage states — design board</h1>
+<div class="sub">Four states of the account's storage figure, drawn once on the Drive gear's meter (web) and on Files → Storage (web, Mac, iPhone), light and dark:
+<b>① the figure as today</b> · <b>② "Updating…" beside the figure</b> while the server's number is being refreshed · <b>③ "as of 14:02"</b> when the figure is more than 10 minutes old · <b>④ "Couldn't read storage" + Retry</b> when the read fails
+(today the meter says "Reading storage…" for ever and the Storage page simply has no Drive card; on Mac and iPhone the page spins for ever).
+Waiting for your OK before any client code. Plan: <code>docs/drive-usage-snapshot-change-plan.md</code> §A.5 and Stage B3. Dashed blue = what is new.</div>
+
+<div class="grid g4" id="root"></div>
+</div>
+<script>
+const FIG = '14.2 GB';
+const note = { ok:'', upd:'<span class="fresh new"><span class="sp"></span>Updating…</span>', asof:'<span class="fresh new">as of 14:02</span>', fail:'' };
+const title = { ok:'① As today', upd:'② Updating… (stale)', asof:'③ as of 14:02 (older than 10 min)', fail:'④ Couldn’t read storage' };
+const caps = {
+ meter:{ ok:'Nothing added: the figure, bar, legend and quota line.', upd:'The note sits beside the figure, in the head; the figure, bar and legend stay. It clears on its own when the new number arrives.', asof:'Quiet text, no colour: the reader’s local time. A figure from another day reads “as of Dec 1, 14:02”.', fail:'The bar and legend go (there is nothing to draw). One sentence, a Retry button, and the row no longer opens Storage.' },
+ page:{ ok:'The Drive block as built 12-02.', upd:'Beside the Drive figure, in the head line. “Everything else” and “Total” keep their figures.', asof:'The same slot. When both apply: “as of 14:02 · Updating…”.', fail:'The Drive card stays, with the sentence and Retry in place of the block. “Stored files” keeps its own “Could not read this”.' }
+};
+const spin = '<span class="sp"></span>';
+function fresh(s){ return s==='upd' ? `<span class="fresh new">${spin}Updating…</span>` : s==='asof' ? `<span class="fresh new">as of 14:02</span>` : ''; }
+function failBlock(cls){ return `<div class="fail new"><span class="w">Couldn’t read storage</span><button class="rb">Retry</button></div>`; }
+function meter(s){
+  if (s==='fail') return `<div class="pop"><div class="m">${failBlock()}</div><div class="rule"></div><div class="mi"><span>Trash</span><span></span></div></div>`;
+  return `<div class="pop"><div class="m"><span class="hd"><span>Storage <b>${FIG}</b></span>${fresh(s)}</span>
+  <span class="bar"><i class="s1" style="width:50%"></i><i class="s2" style="width:8%"></i><i class="s3" style="width:34%"></i></span>
+  <span class="lg"><span>Drive 8.3 GB</span><span>Trash 1.1 GB</span><span>Other 4.8 GB</span></span>
+  <span class="nt">Drive 8.8 GiB of 50 GiB</span><span class="nt">Open Storage ›</span></div><div class="rule"></div><div class="mi"><span>Trash</span><span>1.1 GB</span></div></div>`;
+}
+function dbk(s,w){ // the Drive block
+  if (s==='fail') return `<div class="dbk"><div class="top"><span class="t">Drive</span></div><div class="fail"><span class="w">Couldn’t read storage</span><button class="rb">Retry</button></div></div>`;
+  return `<div class="dbk"><div class="top"><span class="t">Drive</span><span class="v">${s==='upd'||s==='asof'?fresh(s)+' &nbsp;':''}<b>8.8 GiB</b> of 50 GiB</span></div>
+  <div class="pb"><i></i></div><div class="sp2">Files 7.7 GiB · Trash 1 GiB, older versions included</div></div>`;
+}
+const rest = s => s==='fail' ? '' : `<div class="r"><div><div class="t">Everything else</div><div class="dd">Conversation pictures, attachments, evidence files and earlier file uploads · not limited</div></div><div class="v">4.5 GiB</div></div><div class="r"><div class="t">Total</div><div class="v">13.2 GiB</div></div>`;
+const stored = `<div class="card"><div class="r"><div><div class="t">Stored files</div><div class="dd">Each file counts once, however many sessions use it.</div></div><div class="v">3,120 files</div></div></div>`;
+function webPage(s){ return `<div class="pgw"><div class="back">‹ Drive</div><h3>Storage</h3>${stored}<div class="card">${dbk(s)}${rest(s)}</div></div>`; }
+function mac(s){
+  const tot = s==='fail' ? '' : `<div class="tot"><span class="big">13.2 GiB</span><span class="lab">stored in total</span>${s==='upd'?`<span class="fresh new" style="margin-left:auto">${spin}Updating…</span>`:s==='asof'?`<span class="fresh new" style="margin-left:auto">as of 14:02</span>`:''}</div>`;
+  const q = s==='fail' ? `<div class="card"><div class="qp"><div class="fail new" style="padding:4px 0"><span class="w">Couldn’t read storage</span><button class="rb">Retry</button></div></div></div>` : `<div class="card"><div class="qp"><div class="top" style="display:flex;justify-content:space-between"><span>Drive</span><span class="v" style="color:var(--t2)"><b style="color:var(--t1);font-weight:500">8.8 GiB</b> of 50 GiB</span></div><div class="pb" style="height:6px;margin:8px 0 6px;border-radius:3px;background:var(--fill);overflow:hidden"><i style="display:block;height:100%;width:19%;background:var(--brand)"></i></div><div class="sp2" style="font-size:12px;color:var(--t2)">Files 7.7 GiB · Trash 1 GiB, older versions included</div></div></div>`;
+  const el = s==='fail' ? '' : `<div class="card"><div class="r"><div class="t">Everything else</div><div class="v">4.5 GiB</div></div></div>`;
+  return `<div class="mac"><div class="tb"><i></i><i></i><i></i><span>Storage</span></div><div class="bd">${tot}${q}${el}<div class="card"><div class="r"><div class="t">Stored files</div><div class="v">3,120 files</div></div></div></div></div>`;
+}
+function phone(s){
+  const big = s==='fail' ? '' : `<div class="big">13.2 GiB<small>${s==='upd'?`<span class="fresh new" style="font-size:13.5px">${spin}Updating…</span>`:s==='asof'?`<span class="fresh new" style="font-size:13.5px">as of 14:02</span>`:'stored in total'}</small></div>`;
+  const drive = s==='fail' ? `<div class="grp"><div class="fail new"><span class="w">Couldn’t read storage</span><button class="rb">Retry</button></div></div>` :
+   `<div class="grp"><div class="dbk"><div class="top"><span>Drive</span><span class="v"><b>8.8 GiB</b> of 50 GiB</span></div><div class="pb"><i></i></div><div class="sp2">Files 7.7 GiB · Trash 1 GiB</div></div><div class="row"><div><div>Everything else</div><div class="dd">Pictures, attachments, evidence · not limited</div></div><div class="v">4.5 GiB</div></div></div>`;
+  return `<div class="ph"><div class="nav"><span class="bk">‹ Drive</span><span class="tt">Storage</span><span class="sp3"></span></div>${big}${drive}<div class="grp"><div class="row"><span>Stored files</span><span class="v">3,120 files</span></div></div></div>`;
+}
+const S = ['ok','upd','asof','fail'];
+let h = '';
+function section(name, sub, fn, key, wrapCls){
+  h += `<div style="grid-column:1/-1"><h2 class="sec">${name}</h2><div class="sub" style="margin-bottom:0">${sub}</div></div>`;
+  for (const th of ['l','d']) for (const s of S) {
+    h += `<div class="fr ${th==='d'?'dk':''}"><div class="ft"><span class="n">${S.indexOf(s)+1}</span>${title[s].slice(2)} · ${th==='l'?'light':'dark'}</div><div class="th-${th}"><div class="stage">${fn(s)}</div></div><div class="cap">${th==='l'?caps[key][s]:''}</div></div>`;
+  }
+}
+section('Web · the Drive gear’s storage meter (300 px popover)', 'Opens from the gear in the Drive header. Same four states; the failed state is the only one that changes the row’s height.', meter, 'meter');
+section('Web · Files → Storage (card at the console’s width)', 'The note goes in the Drive row’s head, beside the figure. The failed read shows a card with the sentence instead of leaving the page without one.', webPage, 'page');
+section('Mac · Files → Storage column', 'Same sentence and Retry; “Retry” calls <code>loadStorage</code>. The freshness note sits on the total’s line.', mac, 'page');
+section('iPhone · Files → Storage (393 pt)', 'The note sits under the total; the failed read is a grouped section with Retry as a plain button row.', phone, 'page');
+h += `<div style="grid-column:1/-1"><h2 class="sec">Before — today’s surfaces</h2><div class="sub">Screenshots of the built app before any change, kept with the task (web gear and Storage, ok and failed read).</div></div>`;
+h += `<div class="fr" style="grid-column:1/-1"><div class="bef" style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px">${['gear-ok-light','gear-failed-light','storage-ok-light','storage-failed-light','gear-ok-dark','gear-failed-dark','storage-ok-dark','storage-failed-dark'].map(n=>`<div><img src="before/web-${n}.png"><div class="cap">${n.replace(/-/g,' · ')}</div></div>`).join('')}</div><div class="cap">Real components from the built web app with the usage read answered or refused; “gear failed” is the meter reading “Reading storage…” for ever, and “storage failed” is the page with no Drive card at all. Mac and iPhone “before” are the spinner described in the plan (DriveViews.swift :1149-1156, DrivePhoneViews.swift :1496-1500); no Mac is reachable from this session, so they are not captured here.</div></div>`;
+h += `<div style="grid-column:1/-1"><h2 class="sec">Rules</h2></div><div class="box" style="grid-column:1/3"><table class="rules">
+<tr><th style="width:24%">What</th><th>Behaviour</th></tr>
+<tr><td>Figure</td><td>Always shown when there is one, in every state except ④.</td></tr>
+<tr><td>② Updating…</td><td>While the answer is <code>stale</code>: beside the figure with a small spinner, never in place of it. The page reloads every 15 s until it clears.</td></tr>
+<tr><td>③ as of 14:02</td><td>When <code>asOf</code> is older than 10 minutes: the reader’s local time; the day is added when it is not today (“as of Dec 1, 14:02”). No colour, no icon.</td></tr>
+<tr><td>② + ③ together</td><td>“as of 14:02 · Updating…”, one line.</td></tr>
+<tr><td>④ Couldn’t read storage</td><td>When the read fails and there is no figure to keep: that sentence and a <b>Retry</b> button. “Reading storage…” shows only while the first read is pending. If a figure is already on screen when a refresh fails, it stays, with ③.</td></tr>
+<tr><td>Android</td><td>Already shows an error block with retry on a failed read; it gets ② and ③ in Stage B3.</td></tr></table></div>
+<div class="box" style="grid-column:3/-1"><h3>Waiting for you</h3><div class="dec"><b class="k">Q1 · A figure on screen when a refresh fails.</b><br><b>A.</b> Keep the figure and show ③ (“as of 14:02”).<br><b>B.</b> Replace it with ④.<br><span class="rec">Recommended: A</span> — an old number is more use than none; ④ is for when there is nothing to show.</div></div>`;
+document.getElementById('root').innerHTML = h;
+</script></body></html>

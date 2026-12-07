@@ -1,0 +1,419 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActiveSessionTurn } from '../api';
+import type { Runner } from './TasksSidePanel';
+import type { RunEvent } from './Transcript';
+
+/**
+ * The free-model trial on the new-session page (board docs/mocks/free-model-trial/01-one-tap-card): an owner with no
+ * model connected sends a first message, which is held ('Not sent yet') under a card offering an OpenCode free model.
+ * One press of 'Use the free model' sends one create carrying freeTrial and freeTrialConsent and the message as typed;
+ * 'Connect your own' turns the card into the connect options and keeps the message held. An owner who accepted once
+ * goes straight onto the trial, and one who is not offered it never sees the card.
+ */
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api')>();
+  return {
+    ...actual,
+    api: vi.fn(),
+    getSessionEventPage: vi.fn(),
+    listQueuedTurns: vi.fn(),
+    cancelQueuedTurn: vi.fn(),
+    steerQueuedTurn: vi.fn(),
+    sendTurn: vi.fn(),
+    createInteractiveSession: vi.fn(),
+  };
+});
+// jsdom has no IndexedDB, and a cached transcript would seed the window instead of the stub.
+vi.mock('../lib/transcriptStore', () => ({
+  loadTranscript: async () => null,
+  saveTranscript: async () => {},
+}));
+
+const { api, cancelQueuedTurn, getSessionEventPage, listQueuedTurns, sendTurn, steerQueuedTurn } = await import('../api');
+const apiMock = vi.mocked(api);
+const cancelMock = vi.mocked(cancelQueuedTurn);
+const steerMock = vi.mocked(steerQueuedTurn);
+const sendMock = vi.mocked(sendTurn);
+const { createInteractiveSession } = await import('../api');
+const createMock = vi.mocked(createInteractiveSession);
+const { WorkspaceView } = await import('./WorkspaceView');
+const { ToastViewport } = await import('./ToastViewport');
+const { clearToasts } = await import('../lib/toastStore');
+const { encodeId } = await import('../lib/idCodec');
+
+const RUNNER_ID = '0195c0de-0000-7000-8000-000000000041';
+const WORKSPACE_PUBLIC = encodeId('0195c0de-0000-7000-8000-000000000042');
+const SESSION_PUBLIC = encodeId('0195c0de-0000-7000-8000-000000000043');
+const WORDS = 'Add a dark mode toggle to the settings page';
+const FREE = 'opencode/deepseek-v4.1-flash-free';
+
+const RUNNER = {
+  id: RUNNER_ID,
+  name: 'hpc',
+  online: true,
+  maxConcurrent: 2,
+  activeSessions: 1,
+  // A new user's machine: Claude Code and Codex installed and not signed in, OpenCode installed.
+  engines: [
+    { engine: 'claude', installed: true, auth: 'no' },
+    { engine: 'codex', installed: true, auth: 'no' },
+    { engine: 'opencode', installed: true },
+  ],
+} satisfies Runner;
+
+type Eligibility = { eligible: boolean; reason: string | null; consented: boolean };
+const ELIGIBLE: Eligibility = { eligible: true, reason: null, consented: false };
+let eligibility: Eligibility = ELIGIBLE;
+let eligibilityReads: string[] = [];
+let session: Record<string, unknown> = {};
+
+const SESSION_BASE = {
+  id: SESSION_PUBLIC,
+  workspaceId: WORKSPACE_PUBLIC,
+  runnerId: RUNNER_ID,
+  title: 'Fix the export script',
+  status: 'AWAITING_INPUT',
+  provider: 'claude',
+  createdAt: '2026-10-15T09:00:00Z',
+  updatedAt: '2026-10-15T09:40:00Z',
+};
+
+/** A finished exchange: the session waits for the next message. */
+const IDLE: RunEvent[] = [
+  { seq: 1, type: 'user', turnId: 'turn-1', ts: '2026-10-15T09:40:00Z', payload: { text: 'export last night' } },
+  { seq: 2, type: 'assistant', turnId: 'turn-1', ts: '2026-10-15T09:41:00Z', payload: { text: 'Done, the export finished.' } },
+  { seq: 3, type: 'turn_end', turnId: 'turn-1', ts: '2026-10-15T09:41:01Z', payload: {} },
+];
+
+class FakeEventSource {
+  static open: FakeEventSource[] = [];
+  onmessage: ((e: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  constructor(readonly url: string) {
+    FakeEventSource.open.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
+let events: RunEvent[] = IDLE;
+let queue: ActiveSessionTurn[] = [];
+let container: HTMLDivElement | null = null;
+let root: Root | null = null;
+let client: QueryClient | null = null;
+
+const mounted = (): HTMLDivElement => {
+  if (!container) throw new Error('WorkspaceView is not mounted');
+  return container;
+};
+const composer = (): HTMLTextAreaElement | null => mounted().querySelector<HTMLTextAreaElement>('.composer-field textarea');
+const bubble = (): HTMLElement | undefined =>
+  [...mounted().querySelectorAll<HTMLElement>('.chat-user-wrap')].find((w) => w.textContent?.includes(WORDS));
+const buttonIn = (scope: Element | undefined, label: string): HTMLElement | undefined =>
+  [...(scope?.querySelectorAll<HTMLElement>('button') ?? [])].find((b) => b.textContent === label);
+
+const waitForUi = async (assertion: () => void): Promise<void> => {
+  const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previous = env.IS_REACT_ACT_ENVIRONMENT;
+  env.IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    await vi.waitFor(assertion, { timeout: 20_000, interval: 20 });
+  } finally {
+    env.IS_REACT_ACT_ENVIRONMENT = previous;
+  }
+  await act(async () => {});
+};
+
+const click = async (el: Element): Promise<void> => {
+  await act(async () => {
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+};
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  vi.stubGlobal('EventSource', FakeEventSource);
+  events = IDLE;
+  eligibility = ELIGIBLE;
+  eligibilityReads = [];
+  session = SESSION_BASE;
+  FakeEventSource.open = [];
+  queue = [];
+  apiMock.mockReset();
+  cancelMock.mockReset();
+  steerMock.mockReset();
+  sendMock.mockReset();
+  createMock.mockReset();
+  where = '';
+  vi.mocked(listQueuedTurns).mockImplementation(async () => queue);
+  vi.mocked(getSessionEventPage).mockImplementation(async () => ({ events, hasMore: false }) as never);
+  apiMock.mockImplementation((path: string) => {
+    const reply = (value: unknown) => Promise.resolve(value) as Promise<never>;
+    if (path.startsWith('/free-model-trial')) {
+      eligibilityReads.push(path);
+      return reply({
+        ...eligibility,
+        models: [{ id: FREE, label: 'DeepSeek V4.1 Flash', dataPolicy: 'NONE', isDefault: true }],
+        defaultModel: FREE,
+      });
+    }
+    if (path === '/users/me') {
+      return reply({ id: 'user-1', email: 'reader@example.com', name: 'Reader', createdAt: '2026-01-01T00:00:00Z', preferences: {} });
+    }
+    if (path === '/workspaces') {
+      return reply([{ id: WORKSPACE_PUBLIC, name: 'dp', runnerId: RUNNER_ID, createdAt: '2026-01-01T00:00:00Z', lastProvider: 'claude' }]);
+    }
+    if (path.startsWith(`/sessions/${SESSION_PUBLIC}`)) {
+      if (path.includes('/events/page')) return reply({ events, hasMore: false });
+      if (path.includes('/diff')) return reply({ files: [] });
+      if (path.includes('/turns') || path.includes('/approvals') || path.includes('/background')) return reply([]);
+      if (path.includes('/created-tasks')) return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
+      return reply(session);
+    }
+    // The session a first message opens: its own detail, an empty conversation, nothing else yet.
+    const other = /^\/sessions\/([^/?]+)(\/[^?]*)?/.exec(path);
+    if (other && other[1] !== SESSION_PUBLIC && !['listing', 'counts'].includes(other[1])) {
+      if (!other[2]) return reply({ ...SESSION_BASE, id: other[1], status: 'PENDING' });
+      if (other[2] === '/events/page') return reply({ events: [], hasMore: false });
+      if (other[2] === '/created-tasks') return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
+      return reply([]);
+    }
+    if (path.startsWith('/sessions')) return reply([session]);
+    if (path.startsWith('/tasks/evidence-decisions/pending')) {
+      return reply({ decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] });
+    }
+    if (path.startsWith('/tasks/page')) return reply({ items: [], nextCursor: null });
+    if (path.startsWith('/tasks')) return reply({ items: [], total: 0, counts: {} });
+    return reply([]);
+  });
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: false, media: query, onchange: null,
+    addListener: () => {}, removeListener: () => {},
+    addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
+  }));
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: () => {} });
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: () => {} });
+});
+
+afterEach(async () => {
+  const mountedRoot = root;
+  const mountedClient = client;
+  const node = container;
+  root = null;
+  client = null;
+  container = null;
+  try {
+    await act(async () => clearToasts());
+    if (mountedRoot) await act(async () => mountedRoot.unmount());
+  } finally {
+    if (mountedClient) {
+      await mountedClient.cancelQueries();
+      mountedClient.clear();
+    }
+    node?.remove();
+    document.body.innerHTML = '';
+    delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    vi.unstubAllGlobals();
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+  }
+});
+
+let where = '';
+function Where() {
+  where = useLocation().pathname;
+  return null;
+}
+
+async function mountSession(ready: () => void, entry = `/sessions/${SESSION_PUBLIC}`): Promise<void> {
+  const nextClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } } });
+  const nextContainer = document.createElement('div');
+  const nextRoot = createRoot(nextContainer);
+  client = nextClient;
+  container = nextContainer;
+  root = nextRoot;
+  document.body.appendChild(nextContainer);
+  await act(async () => {
+    nextRoot.render(
+      <QueryClientProvider client={nextClient}>
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route path="*" element={<WorkspaceView runner={RUNNER} />} />
+          </Routes>
+          <Where />
+          <ToastViewport />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+  await waitForUi(ready);
+}
+
+
+/** Types into the composer, as the reader does. */
+async function type(words: string): Promise<HTMLTextAreaElement> {
+  const box = composer()!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, words);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  box.focus();
+  return box;
+}
+async function pressEnter(box: HTMLTextAreaElement): Promise<void> {
+  await act(async () => {
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+}
+
+const NEW_PAGE = `/workspaces/${WORKSPACE_PUBLIC}/new`;
+const NEW_SESSION = encodeId('0195c0de-0000-7000-8000-000000000044');
+const card = (): HTMLElement | null => mounted().querySelector<HTMLElement>('.fmc');
+const buttonNamed = (label: string): HTMLElement | undefined => buttonIn(mounted(), label);
+
+async function sendFirstMessage(): Promise<void> {
+  await mountSession(() => expect(composer()).not.toBeNull(), NEW_PAGE);
+  // The read has come back before the reader sends, as it has long before anyone has typed a sentence.
+  await waitForUi(() => expect(eligibilityReads.length).toBeGreaterThan(0));
+  await pressEnter(await type(WORDS));
+}
+
+describe('the free-model card on a first message', { timeout: 60_000 }, () => {
+  it('asks about this runner and workspace', async () => {
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+    await sendFirstMessage();
+    expect(eligibilityReads[0]).toBe(`/free-model-trial?runnerId=${RUNNER_ID}&workspaceId=${WORKSPACE_PUBLIC}`);
+  });
+
+  it('holds the message, Not sent yet, under the card naming the model and its policy, and sends nothing', async () => {
+    await sendFirstMessage();
+
+    await waitForUi(() => expect(card()).not.toBeNull());
+    expect(bubble()?.textContent).toContain('Not sent yet');
+    expect(composer()!.value).toBe('');
+    const text = card()!.textContent ?? '';
+    expect(text).toContain('No model is connected yet');
+    expect(text).toContain('Try it now with a free model: DeepSeek V4.1 Flash, through OpenCode.');
+    expect(text).toContain(
+      "Your messages and code go to OpenCode and DeepSeek. They keep nothing and don't train on it. Free models can be slower and less capable.",
+    );
+    expect(buttonIn(card()!, 'Use the free model')).toBeTruthy();
+    expect(buttonIn(card()!, 'Connect your own')).toBeTruthy();
+    expect(createMock).not.toHaveBeenCalled();
+    // One first message at a time: a second waits for the card's answer.
+    await type('something else');
+    expect(mounted().querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(true);
+  });
+
+  it("sends one create on 'Use the free model', with freeTrial, freeTrialConsent and the message unchanged", async () => {
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+
+    await click(buttonNamed('Use the free model')!);
+    await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
+    expect(createMock).toHaveBeenCalledTimes(1);
+    const body = createMock.mock.calls[0][0];
+    expect(body).toMatchObject({
+      prompt: WORDS,
+      engine: 'opencode',
+      provider: 'opencode',
+      model: FREE,
+      freeTrial: true,
+      freeTrialConsent: true,
+      assignedRunnerId: RUNNER_ID,
+      workspaceId: WORKSPACE_PUBLIC,
+    });
+    expect(body.clientRequestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(card()).toBeNull();
+  });
+
+  it('goes straight onto the trial with no card once the account has accepted it', async () => {
+    eligibility = { ...ELIGIBLE, consented: true };
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+    await sendFirstMessage();
+
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(card()).toBeNull();
+    const body = createMock.mock.calls[0][0];
+    expect(body).toMatchObject({ prompt: WORDS, engine: 'opencode', provider: 'opencode', model: FREE, freeTrial: true });
+    expect(body.freeTrialConsent).toBeUndefined();
+    await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
+  });
+
+  it('never shows the card to an owner who is not offered the trial, and sends as today', async () => {
+    eligibility = { eligible: false, reason: 'ENGINE_SIGNED_IN', consented: false };
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+    await sendFirstMessage();
+
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    expect(card()).toBeNull();
+    const body = createMock.mock.calls[0][0];
+    expect(body.prompt).toBe(WORDS);
+    expect(body.freeTrial).toBeUndefined();
+    expect(body.freeTrialConsent).toBeUndefined();
+  });
+
+  it("turns the card into the connect options on 'Connect your own', with the message still held", async () => {
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+
+    await click(buttonNamed('Connect your own')!);
+    await waitForUi(() => expect(card()?.textContent).toContain('Connect a model'));
+    const options = [...card()!.querySelectorAll('.fmc-option')].map((option) => option.textContent);
+    expect(options).toEqual(['Sign in Claude Codesubscription', 'Sign in Codexsubscription', 'Add an API keyany vendor']);
+    expect(card()!.querySelector<HTMLAnchorElement>('a.fmc-option')?.target).toBe('_blank');
+    expect(bubble()?.textContent).toContain('Not sent yet');
+    expect(createMock).not.toHaveBeenCalled();
+
+    await click(buttonNamed('Back to the free model')!);
+    await waitForUi(() => expect(card()?.textContent).toContain('No model is connected yet'));
+    expect(bubble()?.textContent).toContain('Not sent yet');
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('runs the held message as any first message once a model is connected while it waits', async () => {
+    createMock.mockResolvedValue({ id: NEW_SESSION });
+    await sendFirstMessage();
+    await waitForUi(() => expect(card()).not.toBeNull());
+    await click(buttonNamed('Connect your own')!);
+    await waitForUi(() => expect(card()?.textContent).toContain('Connect a model'));
+
+    // A key added in another tab: the next read says the owner has a model.
+    eligibility = { eligible: false, reason: 'MODEL_KEY', consented: false };
+    await waitForUi(() => expect(createMock).toHaveBeenCalledTimes(1));
+    const body = createMock.mock.calls[0][0];
+    expect(body.prompt).toBe(WORDS);
+    expect(body.freeTrial).toBeUndefined();
+    await waitForUi(() => expect(where).toBe(`/sessions/${NEW_SESSION}`));
+  });
+});
+
+describe('a free-trial session', { timeout: 60_000 }, () => {
+  it("names its model '<label> · Free trial' in the model pill", async () => {
+    session = { ...SESSION_BASE, provider: 'opencode', engine: 'opencode', model: FREE, freeTrial: true };
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() =>
+      expect(mounted().querySelector('.composer-model-chip')?.textContent).toBe('DeepSeek V4.1 Flash · Free trial'),
+    );
+    expect(mounted().querySelector('.composer-model-chip')?.classList.contains('is-free-trial')).toBe(true);
+  });
+
+  it('leaves the pill of any other session alone', async () => {
+    session = { ...SESSION_BASE, provider: 'opencode', engine: 'opencode', model: FREE };
+    await mountSession(() => expect(composer()).not.toBeNull());
+    await waitForUi(() => expect(mounted().querySelector('.composer-model-chip')).not.toBeNull());
+    expect(mounted().querySelector('.composer-model-chip')?.textContent).not.toContain('Free trial');
+    expect(mounted().querySelector('.composer-model-chip.is-free-trial')).toBeNull();
+  });
+});

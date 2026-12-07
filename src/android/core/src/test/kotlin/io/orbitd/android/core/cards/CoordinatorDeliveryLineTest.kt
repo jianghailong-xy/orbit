@@ -44,8 +44,11 @@ class CoordinatorDeliveryLineTest {
             "ACCEPTANCE_LANDED_DONE" to "All 3 criteria landed, recorded Done",
             "LOOKS_FINISHED" to "Looks finished, not recorded Done",
             "SETTLED_UNMERGED" to "Settled with work not on main: 3 commits",
+            "MERGED_INTO_MAIN" to "Merged into main: 3 tasks",
             "CRITERIA_APPROVED" to "Criteria proposal approved",
             "CRITERIA_REJECTED" to "Criteria proposal rejected",
+            "NOBODY_HAS_THIS" to "Nobody has this: $title",
+            "EVIDENCE_UNDECIDED" to "Evidence still undecided: $title",
         )
         assertEquals("every kind has a sentence, in the shared order", CoordinatorDeliveryLine.kinds, expected.keys.toList())
         expected.forEach { (kind, sentence) ->
@@ -62,6 +65,7 @@ class CoordinatorDeliveryLineTest {
         assertEquals("The only criterion landed, recorded Done",
             CoordinatorDeliveryLine.sentence(card(payload("ACCEPTANCE_LANDED_DONE", count = 1))))
         assertEquals("Settled with work not on main: 1 commit", CoordinatorDeliveryLine.sentence(card(payload("SETTLED_UNMERGED", count = 1))))
+        assertEquals("Merged into main: 1 task", CoordinatorDeliveryLine.sentence(card(payload("MERGED_INTO_MAIN", count = 1))))
         assertEquals("Work not on main yet: 12 tasks", CoordinatorDeliveryLine.sentence(card(payload("CRITERION_UNLANDED", count = 12))))
     }
 

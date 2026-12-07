@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -283,7 +282,7 @@ func TestHostdListenAdoptsTheSocketSystemdPassedIn(t *testing.T) {
 	}
 	defer f.Close()
 	// Hand hostd a descriptor of its own, the way an exec would.
-	fd, err := syscall.Dup(int(f.Fd()))
+	fd, err := testDup(int(f.Fd()))
 	if err != nil {
 		t.Fatal(err)
 	}

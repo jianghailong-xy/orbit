@@ -209,10 +209,61 @@ extension AppModel {
     /// Everything outside a conversation — a URL, a notification — leaves both false and routes.
     @discardableResult
     func openOrbitLink(_ url: URL, overConsole: Bool = false, overPage: Bool = false) -> Bool {
-        guard let ref = orbitRef(for: url) else { return false }
+        if openEnrollLink(url) { return true }
+        guard let ref = orbitRef(for: url) else {
+            guard let baseURL, let page = OrbitPageLink.page(forPageURL: url.absoluteString, host: baseURL.absoluteString),
+                  open(page) else { return false }
+            return true
+        }
         openOrbitLink(ref, overConsole: overConsole, overPage: overPage)
         followRecord(in: url)
         return true
+    }
+
+    /// A page of this deployment that is not an object — Machines & models, a machine, a Settings page, a
+    /// section — on its screen here, and whether there was one: Drive answers false on a server without it.
+    private func open(_ page: OrbitPage) -> Bool {
+        switch page {
+        case .home:                      route(to: .active)
+        case .task(let id):              open(.task(id: id))
+        case .project(let id):           open(.project(id: id))
+        case .wikiEntry(let id):         openWikiEntry(id)
+        case .machine(let id):           route(to: .runner(id))
+        case .newSessionOnMachine(let id):
+            settingsPresented = false
+            openMachineDraft(id)
+        case .watch(let id):             route(to: .watch(id))
+        case .schedule(let id):          openSchedule(id)
+        case .settings(.modelRouting?):  openModelRouting()
+        case .settings(.providers?):     openProviders()
+        case .settings(let settingsPage):
+            #if os(iOS)
+            if let settingsPage { nav.openSettings(at: settingsPage) } else { nav.openSettings() }
+            #else
+            selectedSection = .settings
+            #endif
+        case .section(let section):
+            if section == .drive && drive == nil { return false }
+            settingsPresented = false
+            selectedSection = section
+            nav.path = []
+        }
+        return true
+    }
+
+    /// An `/enroll?code=…` page URL of this deployment — the link `orbit register` prints — raises the
+    /// approve sheet on its code, and answers whether it was one.
+    @discardableResult
+    func openEnrollLink(_ url: URL) -> Bool {
+        guard let code = enrollLinkCode(in: url) else { return false }
+        enrollCode = code
+        return true
+    }
+
+    /// The code an `/enroll?code=…` page URL of this deployment carries, or nil for any other link.
+    func enrollLinkCode(in url: URL) -> String? {
+        guard let baseURL else { return nil }
+        return OrbitLinkParser.enrollCode(forPageURL: url.absoluteString, host: baseURL.absoluteString)
     }
 
     /// A link that names one record of a session (`SessionRecordLink`: `orbit://session/<id>?at=…`, or

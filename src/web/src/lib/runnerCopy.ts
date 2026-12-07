@@ -52,7 +52,7 @@ export function runnerSlots(active: number, max: number): string {
   return `${active}/${max}`;
 }
 
-export const RUNNER_ADD = 'Add Runner';
+export const RUNNER_ADD = 'Add a machine';
 export const RUNNER_ADD_FOOTER =
   'Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours.';
 
@@ -166,6 +166,16 @@ export const RUNNER_REFRESH_MODEL_LISTS = 'Refresh Model Lists';
 export const RUNNER_ENGINES_FOOTER =
   'Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends ' +
   'that subscription, nothing to paste.';
+/** The foot of a machine's Engines card (EngineKeysFooter, docs/mocks/engine-api-key board 10): with no
+ *  key on the account, the other way to run the engines above. */
+export const ENGINE_KEYS_OR = 'Or';
+export const ENGINE_KEYS_LEAD = 'Run any engine above on an API key';
+export const ENGINE_KEYS_REST =
+  'instead of a sign-in: keys are on your account, work on every machine, and are billed per token.';
+export const ENGINE_KEYS_CONNECT = 'Connect a provider';
+/** With keys on the account: how many, whose, and which engines installed here they run. */
+export const ENGINE_KEYS_TAG = 'Keys';
+export const ENGINE_KEYS_MANAGE = 'Manage';
 /** A hosted runner's: its CLIs are fixed in Orbit's image, which moves with each Orbit release, not every 30 min. */
 export const RUNNER_ENGINES_MANAGED_FOOTER =
   'Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends ' +
@@ -332,6 +342,13 @@ export const RUNNER_REMOVE_FOOTER =
 
 // MARK: the Add Runner sheet
 
+// The agent already on that machine does the setup (docs/mocks/add-runner-with-agent): the sheet's first section, and
+// the web's Add a machine page. Its prompt and Copy prompt are welcomeCopy.ts's.
+export const RUNNER_ASK_AGENT = 'Ask the agent on that machine';
+export const RUNNER_ASK_AGENT_HELP =
+  'Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the ' +
+  'background, and opens your browser to confirm the machine belongs to you.';
+export const RUNNER_RUN_YOURSELF = 'Or run the command yourself';
 export const RUNNER_ADD_LEAD =
   'Run this on the machine you want to add. It installs Orbit, then asks you to confirm the ' +
   'machine is yours.';
@@ -379,6 +396,21 @@ export const RUNNER_DEVICE_NAME_TAKEN_DETAIL =
   'Approving gives it a new credential and the old one stops working; its workspaces and history ' +
   'stay. A different computer with the same name? Deny, then run orbit register --name <new-name> on it.';
 
+// The request a register link opened, drawn as the /enroll page draws it: its title, the lines under
+// it, and the page a link past its ten minutes opens on.
+
+export const RUNNER_ENROLL_TITLE = 'Approve this machine?';
+export const RUNNER_ENROLL_REREGISTER_TITLE = 'Re-register this machine?';
+export const RUNNER_ENROLL_LEAD =
+  'A terminal ran orbit register and is waiting. Approve only if that was you, just now.';
+export const RUNNER_ENROLL_CODE_HINT = 'It should match the code in your terminal.';
+export const RUNNER_ENROLL_NOTE =
+  'Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any ' +
+  'time in Settings → Machines & models.';
+export const RUNNER_ENROLL_EXPIRED = 'This link has expired';
+export const RUNNER_ENROLL_EXPIRED_DETAIL =
+  'A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one.';
+
 /** macOS and Linux: the same command as the web's RunnerRegisterGuide. */
 export function runnerInstallCommandUnix(origin: string): string {
   return `curl -fsSL ${origin}/install.sh | bash`;
@@ -387,6 +419,9 @@ export function runnerInstallCommandUnix(origin: string): string {
 export function runnerInstallCommandWindows(origin: string): string {
   return `irm ${origin}/install.ps1 | iex`;
 }
+
+/** Under the Windows tab, outside the command box: where to run it, and the Git for Windows requirement. */
+export const RUNNER_WINDOWS_NOTE = 'Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.';
 
 // MARK: Needs Attention — words shared by several items
 

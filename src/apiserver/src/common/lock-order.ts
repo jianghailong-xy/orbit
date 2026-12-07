@@ -170,7 +170,7 @@ export const LOCK_ORDER = [
   },
   {
     rank: 60,
-    relation: 'task_dependency, task_comment, task_progress, task_completion_evidence, task_completion_evidence_idempotency, task_evidence_decision, task_acceptance_round, conversation_turn, background_job_wake, session_wakeup_loop, session_scheduled_wakeup, session_request, session_message_charge, run_event, tool_call, attachment, project_event, project_handoff_approval, project_coordinator_wake, project_blocker, project_convergence_decision, project_standard_set_confirmation, project_open_item, project_open_item_delivery, project_integration_job, project_integration_job_log, project_integration_job_event, project_landing, project_promotion, project_promotion_request, project_task_status_count, project_rollup_candidate, project_fuse_episode, project_fuse_held_action, github_pull_request',
+    relation: 'task_dependency, task_comment, task_progress, task_completion_evidence, task_completion_evidence_idempotency, task_evidence_decision, task_acceptance_round, conversation_turn, background_job_wake, session_wakeup_loop, session_scheduled_wakeup, session_request, session_message_charge, run_event, attachment, project_event, project_handoff_approval, project_coordinator_wake, project_blocker, project_convergence_decision, project_standard_set_confirmation, project_open_item, project_open_item_delivery, project_integration_job, project_integration_job_log, project_integration_job_event, project_landing, project_promotion, project_promotion_request, project_task_status_count, project_rollup_candidate, project_fuse_episode, project_fuse_held_action, github_pull_request',
     modes: 'INSERT/UPDATE/DELETE · on `project_integration_job` also FOR UPDATE SKIP LOCKED (the claim, one job), FOR NO KEY UPDATE (the progress, release and output gates) and FOR SHARE SKIP LOCKED (the X-E5 insert) · on `project_promotion` also FOR KEY SHARE SKIP LOCKED (the X-E5 tick\'s hold)',
     why:
       'Child rows whose FK parents are already held by this point, so they add no wait edge of their '
@@ -380,7 +380,7 @@ export const LOCK_ORDER_COMPATIBLE = [
       'Workspace FK check takes, so an FK check never waits on a heartbeat.',
   },
   {
-    relation: 'run_event, tool_call, conversation_turn, task_comment, task_completion_evidence, task_completion_evidence_idempotency, attachment',
+    relation: 'run_event, conversation_turn, task_comment, task_completion_evidence, task_completion_evidence_idempotency, attachment',
     why:
       'Child rows only. They are inserted or updated by the transaction that already holds their ' +
       'Session row, so they introduce no lock their parent has not already given.',
@@ -404,7 +404,9 @@ export const LOCK_ORDER_COMPATIBLE = [
       'skipped bump only removes the one lock above, never adds one. Since 1464 the per-session and ' +
       'per-workspace sources bump a key naming the workspace (`<source>@w:<ws>`, `<source>@c:<ws>`), found by ' +
       'lock-free reads of the transition tables and the session rows they name; `open_list_bump` is unchanged, ' +
-      'so each of those keys is taken the same way, a statement in k workspaces takes k such rows, and none waits.',
+      'so each of those keys is taken the same way, a statement in k workspaces takes k such rows, and none waits. ' +
+      'Since 2000 a session UPDATE takes its keys through `open_list_bump_keys`, one statement that takes each ' +
+      'as `open_list_bump` does: the first shard row no one holds, SKIP LOCKED, or a new one keyed from the sequence.',
   },
 ] as const;
 

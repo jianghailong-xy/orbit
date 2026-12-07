@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, type JSX, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ComponentProps, type JSX, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircleFilled,
@@ -21,6 +21,7 @@ import type {
 import { CardActionButton, CardActions } from './CardAction';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { ReviewCard } from './ReviewCard';
+import { AttachmentFile } from './Transcript';
 import { Alert } from './ui/Alert';
 import { Image } from './ui/Image';
 import { Textarea } from './ui/Textarea';
@@ -195,6 +196,67 @@ export function questionAttachments(asked: string, shown: string = asked): {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return { text, images };
+}
+
+/** A file the question links: `[name](orbit-attachment:<id> "title")`. */
+const ATTACHMENT_LINK = /\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)/g;
+/** An id written as bare prose — not a link's target, not inside code. */
+const BARE_ATTACHMENT = /(^|[^(<`\w:/-])orbit-attachment:([0-9a-zA-Z-]+)/g;
+const ATTACHED_FILE = 'Attached file';
+
+/**
+ * The files a question links rather than draws (a report, a log), each as a link the card draws as
+ * the transcript's file chip. A coordinator often writes the id bare, and a translation may flatten
+ * `[the report](orbit-attachment:…)` into prose; either way an id is nothing a person can open. The
+ * file's name is read from the question as asked, as the pictures are.
+ */
+export function linkQuestionFiles(asked: string, shown: string = asked): string {
+  const names = new Map<string, string>();
+  for (const match of asked.matchAll(ATTACHMENT_LINK)) {
+    const name = (match[3] ?? match[4] ?? match[1] ?? '').trim();
+    if (name && !names.has(match[2]!)) names.set(match[2]!, name);
+  }
+  return shown.replace(BARE_ATTACHMENT, (_match, lead: string, id: string) => {
+    const name = (names.get(id) ?? ATTACHED_FILE).replace(/[[\]\\]/g, '\\$&');
+    return `${lead}[${name}](orbit-attachment:${id})`;
+  });
+}
+
+/**
+ * The folded card's one line of the question (ReviewCard's `summary`): plain text, so no chip can
+ * stand there — but a raw id must not either. Each attachment link, written or made by
+ * `linkQuestionFiles`, reads as the name the chip would carry: its title, else its text, else
+ * "Attached file".
+ */
+export function questionFilesLead(asked: string, shown: string = asked): string {
+  return linkQuestionFiles(asked, shown).replace(
+    ATTACHMENT_LINK,
+    (_match, text: string, _id: string, double?: string, single?: string) =>
+      (double ?? single ?? '').trim() || text.replace(/\\([[\]\\])/g, '$1'),
+  );
+}
+
+/** Lets an attachment link through to `QuestionLink`; every other URL goes the usual way. */
+function questionUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  return trimmed.startsWith('orbit-attachment:') ? trimmed : referenceUrlTransform(url);
+}
+
+function plainText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(plainText).join('');
+  return '';
+}
+
+/** A link in a question: an attached file as its download chip, anything else as a reference. */
+function QuestionLink(props: ComponentProps<typeof ReferenceLink>): JSX.Element {
+  const href = typeof props.href === 'string' ? props.href.trim() : '';
+  if (href.startsWith('orbit-attachment:')) {
+    const id = href.slice('orbit-attachment:'.length);
+    const name = (typeof props.title === 'string' && props.title.trim()) || plainText(props.children).trim();
+    return <AttachmentFile id={id} name={name || ATTACHED_FILE} />;
+  }
+  return <ReferenceLink {...props} />;
 }
 
 /** One picture, fetched by its attachment id; the tile opens the viewer on tap. */
@@ -395,7 +457,7 @@ export function CoordinatorQuestionCard({
   };
 
   return (
-    <ReviewCard title={COORDINATOR_QUESTION_HEADING} summary={questionText}
+    <ReviewCard title={COORDINATOR_QUESTION_HEADING} summary={questionFilesLead((original ?? question).question, questionText)}
       meta={`${question.options.length} options · asked ${ago(row.waitingSince, now)}`}
       id={`question-${row.itemId}`} open={reviewOpen} onOpenChange={setReviewOpen}>
     <div className="approval-card coordinator-question">
@@ -414,10 +476,10 @@ export function CoordinatorQuestionCard({
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeCodeWords]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={questionUrlTransform}
+            components={{ a: QuestionLink }}
           >
-            {questionText}
+            {linkQuestionFiles((original ?? question).question, questionText)}
           </Markdown>
         </div>
         <QuestionImages images={questionImages} />
@@ -790,10 +852,10 @@ export function AnsweredQuestionCard({
             <Markdown
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeCodeWords]}
-              urlTransform={referenceUrlTransform}
-              components={{ a: ReferenceLink }}
+              urlTransform={questionUrlTransform}
+              components={{ a: QuestionLink }}
             >
-              {question.question}
+              {linkQuestionFiles(question.question)}
             </Markdown>
           </div>
           {question.options.map((offered, index) => (

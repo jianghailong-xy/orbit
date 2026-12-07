@@ -19,9 +19,10 @@ import { Prisma, type DeviceToken } from '@prisma/client';
 import { accountSubjectNames } from '../providers/account-health-subject';
 import { accountNeedsActionBody } from '../providers/account-health-copy';
 import type { AccountNeedsAction } from '../providers/account-health.service';
-import { AgentProvider, ENGINE_CLI_NAMES, RUN_NOTICE_MESSAGE_MAX, TRANSLATION_TIMEOUT_MS, uuidToBase62, type LoginEngine } from '@orbit/shared';
+import { AgentProvider, ENGINE_CLI_NAMES, RUN_NOTICE_MESSAGE_MAX, SCHEDULE_COPY, TRANSLATION_TIMEOUT_MS, uuidToBase62, type LoginEngine } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { returnedToolCalls, toolCallKey } from '../common/run-event-tool-calls';
 import { readOwnerItemSessionIds, readOwnerRequestSessionIds } from '../projects/owner-decision-signal';
 import {
   SESSION_ENDING_SELECT,
@@ -93,6 +94,7 @@ const ENGINE_LABELS: Record<LoginEngine, string> = {
   codex: 'Codex',
   kimi: 'Kimi Code',
   antigravity: 'Antigravity',
+  grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
 };
 
@@ -273,10 +275,10 @@ export class PushService {
     return this.devicePushEnabled || Boolean(this.feishu);
   }
 
-  /** The account's registered devices, and its Feishu app when alerts reach its owner there. */
+  /** The account's registered devices, and its Feishu app when alerts reach its owner there ("Send alerts to Feishu" on). */
   private async channels(ownerId: string): Promise<{ tokens: DeviceToken[]; feishu: FeishuTarget | null }> {
     const [tokens, feishu] = await Promise.all([this.targets(ownerId), this.feishu ? this.feishu.target(ownerId) : null]);
-    return { tokens, feishu };
+    return { tokens, feishu: feishu?.alertsInFeishu ? feishu : null };
   }
 
   /** The card of an alert in §6.1's last row: its kind in words, the push's title, and its body (FULL only). */
@@ -722,7 +724,7 @@ export class PushService {
           runSource: true,
           parentSessionId: true,
           coordinatorForProject: { select: { id: true } },
-          task: { select: { project: { select: { coordinatorEnabled: true } } } },
+          task: { select: { projectId: true } },
         },
       });
       if (!session) return;
@@ -874,7 +876,7 @@ export class PushService {
         });
         if (!session) return { delivered: false, reason: 'session not found' };
         const project = session.task?.project;
-        if (!alreadyClaimed && project?.coordinatorEnabled && project.coordinatorSessionId !== input.sessionId) {
+        if (!alreadyClaimed && project && project.coordinatorSessionId !== input.sessionId) {
           const now = new Date();
           const wait = agentNotifyWait(session.agentNotifiedAt ?? null, now);
           if (wait !== null) return { delivered: false, reason: `rate limited — try again in ${wait}s` };
@@ -886,7 +888,7 @@ export class PushService {
           const dueAt = new Date(now.getTime() + project.exceptionEscalationSeconds * 1000);
           const fused = await openFuseEpisodeId(this.prisma, project.id);
           const hold = runItemHold({
-            kind: 'NOTIFY', project: { automatic: true, coordinatorEnabled: true },
+            kind: 'NOTIFY',
             coordinatorSessionId: project.coordinatorSessionId, coordinatorSession: coordinator,
             answered: false, delivery: fused ? 'REFUSED' : 'PENDING', deliveryRefusal: fused ? 'COORDINATOR_PAUSED' : null,
             deliveredTurn: null, stoppedWithoutAnswer: false, dueAt,
@@ -1506,12 +1508,50 @@ export class PushService {
   }
 
   /**
+   * A schedule card a conversation just raised (`schedule_create`, or a `schedule_update` outside the envelope): it
+   * writes nothing until the owner presses Create or Allow, so the owner is told at once, as for an asked question.
+   * Sent once, after the commit (`SchedulesService`), as a decision card (`cardKind` SCHEDULE_CARD) whose tap opens the
+   * conversation that draws it; the session's own notification switches decide it as they decide any card's. A
+   * scheduled run's own request is not pushed here: its SCHEDULE_WIDEN item already was (`notifySchedule`).
+   */
+  async notifyScheduleCard(requestId: string): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const request = await this.prisma.scheduleChangeRequest.findUnique({
+        where: { id: requestId },
+        select: {
+          ownerId: true, kind: true, state: true, askedBy: true, askedBySessionId: true, proposed: true,
+          schedule: { select: { title: true } },
+        },
+      });
+      if (!request || request.state !== 'PENDING' || request.askedBy === 'RUN' || !request.askedBySessionId) return;
+      const proposedTitle = (request.proposed as { title?: unknown } | null)?.title;
+      const title = request.schedule?.title ?? (typeof proposedTitle === 'string' ? proposedTitle : 'Scheduled task');
+      await this.sendDecisionCard(request.ownerId, {
+        key: `schedule-card:${requestId}`,
+        kind: 'SCHEDULE_CARD',
+        sessionId: request.askedBySessionId,
+        projectId: null,
+        taskId: null,
+        subjectId: requestId,
+        title,
+        body: request.kind === 'CREATE' ? SCHEDULE_COPY.createCard.title : 'A change to this scheduled task is waiting for you',
+        open: true,
+      });
+    } catch (err) {
+      this.log.warn(`schedule card notify failed: ${(err as Error).message}`);
+    }
+  }
+
+  /**
    * The orphan sweep found a pending item of a project with no coordinator to tell: nobody can move it,
    * or the one who can was never told (docs/evidence-always-has-an-addressee-design.md §4). Called once
    * per orphan, after the sweep's ledger row committed (`ProjectOrphanSweepService`), so a push that
    * fails is not tried again: the item stays on `GET /projects/:id/pending-addressees`.
    * It names the task the item is about and, for a quiet run, that run's session, so a tap opens what the
    * alert is about (the session, else the task) rather than a project page that does not show it.
+   * The sweep's other push to the owner goes out here too: the project it paused over an ended
+   * coordinator, naming that conversation, where writing to it is what brings the coordinator back.
    */
   async notifyProjectOrphan(input: {
     ownerId: string; projectId: string; noticeId: string; title: string; body: string;
@@ -1978,13 +2018,10 @@ export class PushService {
     const turnCalls = (outsideTurn ?? []).flatMap((r) => outsideTurnCards(r)
       .filter((card) => card.backgroundJobId == null && card.toolUseId)
       .map((card) => ({ sessionId: r.id, toolUseId: card.toolUseId as string })));
-    const returned = turnCalls.length === 0 ? new Set<string>() : new Set((await this.prisma.toolCall.findMany({
-      where: { OR: turnCalls.map((c) => ({ sessionId: c.sessionId, toolUseId: c.toolUseId })), finishedAt: { not: null } },
-      select: { sessionId: true, toolUseId: true },
-    })).map((call) => `${call.sessionId}:${call.toolUseId}`));
+    const returned = await returnedToolCalls(this.prisma, turnCalls);
     const outsideTurnIds: string[] = [];
     for (const r of outsideTurn ?? []) {
-      const cards = outsideTurnCards(r).filter((card) => !card.toolUseId || !returned.has(`${r.id}:${card.toolUseId}`));
+      const cards = outsideTurnCards(r).filter((card) => !card.toolUseId || !returned.has(toolCallKey(r.id, card.toolUseId)));
       if (cards.length > 0 && (!r.taskId || (await visibleQuestions(this.prisma, cards)).length > 0)) outsideTurnIds.push(r.id);
     }
     return [...new Set([
@@ -2107,6 +2144,10 @@ export class PushService {
           await this.prisma.deviceToken.deleteMany({ where });
         } else if (res.status >= 400) {
           this.log.warn(`APNs ${res.status} ${res.reason ?? ''} for ${environment} (${host})`);
+        } else if (res.status === 0) {
+          // send() folds a connection error and its 10 s timeout into status 0: without this line a
+          // push that never reached Apple left no trace, indistinguishable from one Apple accepted.
+          this.log.warn(`APNs no response (connection error or timeout) for ${environment} (${host})`);
         }
         return res.status >= 200 && res.status < 300;
       } catch {

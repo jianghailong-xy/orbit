@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import OrbitKit
 
 /// The iOS app shell. It mirrors the macOS `OrbitApp` entry's lifecycle — bootstrap the model,
@@ -42,6 +43,12 @@ struct OrbitiOSApp: App {
                     if let entryID = ShareHandoffLink.entryID(in: url) { model.requestShareClaim(entryID: entryID); return }
                     // `orbit://owner-request/<id>`: the conversation that asked, on that request's card.
                     if let request = OwnerRequestLink.parse(url) { model.openOwnerRequest(request); return }
+                    // An orbitd.io page link (a universal link, Orbit.entitlements): its page here, or Safari for one this app
+                    // has no page for — another server's, say. iOS never hands an app its own universal link back.
+                    if ["https", "http"].contains(url.scheme?.lowercased()) {
+                        if !model.openOrbitLink(url) { model.openExternal(url) }
+                        return
+                    }
                     if let route = DeepLink.parse(url) { model.route(to: route) }
                     // `orbit://session/<id>?at=<record>`: the session, at that record.
                     model.followRecord(in: url)
@@ -68,6 +75,9 @@ struct OrbitiOSApp: App {
                         // (an async write could be cut off mid-flight) before we lose the CPU —
                         // the open transcripts, and the lists a cold launch draws its first frame from.
                         didBackground = true
+                        // Stop re-rendering transcripts nobody can see: a busy one kept the main
+                        // thread past a background scene update's 10 s (ConsoleModel.holdsPublishes).
+                        model.consoleRegistry?.setInBackground(true)
                         model.consoleRegistry?.persistAll()
                         model.persistLaunchSnapshot()
                     case .active:
@@ -81,6 +91,7 @@ struct OrbitiOSApp: App {
                         // read timeout. Coming back from a banner has nothing to repair.
                         guard didBackground else { break }
                         didBackground = false
+                        model.consoleRegistry?.setInBackground(false)
                         // What started waiting while away is the lists' to show, not a burst of
                         // notices on the way back in (docs/mocks/needs-you-capsule/12-once).
                         model.retakeNeedsYouStock()
@@ -100,9 +111,9 @@ struct OrbitiOSApp: App {
 }
 
 /// Sign-in gate. Defined here (not shared) because the macOS `RootView` lives in the excluded
-/// `OrbitApp.swift`. Once signed in, the shell adapts to width: iPhone (compact) gets a left-drawer
-/// shell (`CompactShell`), iPad (regular) keeps `MainView`'s three-column split, whose first column
-/// is that same drawer.
+/// `OrbitApp.swift`. Once signed in, an iPhone gets a left-drawer shell (`CompactShell`) in either
+/// orientation; an iPad adapts to width, compact taking that shell and regular keeping `MainView`'s
+/// three-column split, whose first column is that same drawer.
 private struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var hSize
@@ -113,7 +124,12 @@ private struct RootView: View {
                 // Either shell drives the same navigation state: one section's `NavigationStack`
                 // bound to its stack here, or a three-column split whose column selection is a
                 // projection of that same stack. Neither has to tell the model which one it is.
-                if hSize == .compact { CompactShell() } else { MainView() }
+                // An iPhone always keeps the phone shell: a Plus or Pro Max turned to landscape reports a regular
+                // width, and swapping to the split there seated an open page (a video, a picture) in its narrow
+                // middle column. Its pages read the width as compact too, as a smaller iPhone's do in landscape.
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    CompactShell().environment(\.horizontalSizeClass, .compact)
+                } else if hSize == .compact { CompactShell() } else { MainView() }
             }
             // Register for "needs your reply" pushes once signed in (idempotent).
             .task { model.enablePush() }
@@ -121,7 +137,10 @@ private struct RootView: View {
             // Settings is a sheet over whichever shell is showing — raised by the drawer's gear, which
             // the iPad's sidebar carries too.
             .settingsSheet(model)
+            // An `/enroll?code=…` link's approve sheet.
+            .enrollSheet(model)
             .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
+            .sessionRowModals(model)
         } else {
             LoginView()
         }

@@ -42,6 +42,52 @@ test('a scheduled run on Claude Code is claimed in Auto whatever it asked for, a
   });
 });
 
+test('a run its schedule\'s condition started is claimed in Default on Claude Code, Codex, Antigravity and DeepSeek Harness whatever it asked for, and says why', () => {
+  for (const level of ['CHECK_ONLY', 'OPEN_PR', 'LAND'] as const) {
+    for (const runsAsRoot of [true, false, null]) {
+      for (const asked of Object.values(PermissionMode)) {
+        assert.deepEqual(claimPermissionMode(AgentProvider.CLAUDE, asked, level, runsAsRoot, 'CONDITION'), {
+          mode: PermissionMode.DEFAULT,
+          substitution: asked === PermissionMode.DEFAULT ? null : { requestedMode: asked, reason: 'CONDITION_RUN' },
+        }, `${level}, asked ${asked}, runsAsRoot=${String(runsAsRoot)}`);
+      }
+    }
+    // A timed or MANUAL run of the same level is in Auto, as before.
+    for (const trigger of ['SCHEDULED', 'CATCH_UP', 'MANUAL', null, undefined]) {
+      assert.deepEqual(claimPermissionMode(AgentProvider.CLAUDE, PermissionMode.DEFAULT, level, false, trigger), {
+        mode: PermissionMode.AUTO,
+        substitution: { requestedMode: PermissionMode.DEFAULT, reason: 'SCHEDULED_RUN' },
+      }, `${level}, ${String(trigger)}`);
+    }
+  }
+  // A session that serves no run keeps its mode, whatever is handed as a trigger's absence.
+  assert.deepEqual(claimPermissionMode(AgentProvider.CLAUDE, PermissionMode.AUTO, null, false, null), {
+    mode: PermissionMode.AUTO, substitution: null,
+  });
+  // Codex, Antigravity and DeepSeek Harness too (condition guards G6); Kimi and OpenCode keep the session's mode.
+  for (const [provider, asked] of [
+    [AgentProvider.CODEX, PermissionMode.ACCEPT_EDITS],
+    [AgentProvider.ANTIGRAVITY, PermissionMode.PLAN],
+    [AgentProvider.DSH, PermissionMode.DONT_ASK],
+  ] as const) {
+    assert.deepEqual(claimPermissionMode(provider, asked, 'OPEN_PR', false, 'CONDITION'), {
+      mode: PermissionMode.DEFAULT, substitution: { requestedMode: asked, reason: 'CONDITION_RUN' },
+    }, provider);
+  }
+  for (const provider of [AgentProvider.KIMI, AgentProvider.OPENCODE]) {
+    assert.deepEqual(claimPermissionMode(provider, PermissionMode.ACCEPT_EDITS, 'OPEN_PR', false, 'CONDITION'), {
+      mode: PermissionMode.ACCEPT_EDITS, substitution: null,
+    }, provider);
+  }
+  assert.equal(
+    claimPermissionModeLogLine({
+      sessionId: '0d3a1c2e-7b4f-4a65-9c8d-1e2f3a4b5c6d', provider: 'claude', model: 'claude-opus-5-5',
+      mode: PermissionMode.DEFAULT, substitution: { requestedMode: PermissionMode.AUTO, reason: 'CONDITION_RUN' },
+    }),
+    'claim-permission-mode {"sessionId":"0d3a1c2e-7b4f-4a65-9c8d-1e2f3a4b5c6d","provider":"claude","model":"claude-opus-5-5","from":"auto","to":"default","reason":"CONDITION_RUN"}',
+  );
+});
+
 test('Bypass on a root runner is claimed in Auto, and says why; anywhere else it is Bypass', () => {
   for (const provider of [AgentProvider.CLAUDE, AgentProvider.CODEX, AgentProvider.KIMI, AgentProvider.OPENCODE]) {
     assert.deepEqual(claimPermissionMode(provider, PermissionMode.BYPASS, null, true), {

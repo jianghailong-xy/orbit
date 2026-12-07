@@ -65,9 +65,10 @@ test('model-routing schema against PostgreSQL', { skip: !PG_URL, concurrency: 1,
       ...[
         ['id', 'uuid', 'NO'], ['owner_id', 'uuid', 'NO'], ['task_id', 'uuid', 'NO'],
         ['request_token', 'text', 'NO'], ['session_id', 'uuid', 'YES'], ['applied', 'bool', 'NO'],
-        ['policy_version', 'int4', 'NO'], ['level', 'text', 'YES'], ['provider', 'text', 'NO'],
+        ['policy_version', 'int4', 'NO'], ['level', 'text', 'YES'], ['pick_level', 'text', 'YES'], ['provider', 'text', 'NO'],
         ['model', 'text', 'YES'], ['effort', 'text', 'YES'], ['baseline', 'jsonb', 'NO'],
         ['features', 'jsonb', 'NO'], ['reasons', '_text', 'NO'], ['created_at', 'timestamptz', 'NO'],
+        ['trial_arm', 'text', 'YES'], ['trial_row_id', 'uuid', 'YES'],
       ].map((r) => ['task_route_decision', ...r]),
     ].sort());
     const defaults = Object.fromEntries(columns.rows.map((r) => [`${r.table_name}.${r.column_name}`, r.column_default]));
@@ -87,6 +88,14 @@ test('model-routing schema against PostgreSQL', { skip: !PG_URL, concurrency: 1,
     const definitions = Object.fromEntries(indexes.rows.map((r) => [r.indexname, r.indexdef]));
     assert.match(definitions.task_route_decision_owner_id_created_at_idx, /\(owner_id, created_at\)$/);
     assert.match(definitions.task_route_decision_session_id_idx, /\(session_id\)$/);
+    // 2196's index holds only the decisions that name a model tier table row, which no foreign key ties to it.
+    assert.match(definitions.task_route_decision_trial_row_id_created_at_idx,
+      /\(trial_row_id, created_at\) WHERE \(trial_row_id IS NOT NULL\)$/);
+    const rowKeys = await sql.query(
+      `SELECT conname FROM pg_constraint WHERE conrelid = 'task_route_decision'::regclass
+        AND contype = 'f' AND pg_get_constraintdef(oid) LIKE '%trial_row_id%'`,
+    );
+    assert.equal(rowKeys.rowCount, 0);
     const sessionKeys = await sql.query(
       `SELECT conname FROM pg_constraint WHERE conrelid = 'task_route_decision'::regclass
         AND contype = 'f' AND pg_get_constraintdef(oid) LIKE '%session_id%'`,
@@ -115,8 +124,8 @@ test('model-routing schema against PostgreSQL', { skip: !PG_URL, concurrency: 1,
     assert.equal(decision.id[14], '7');
     assert.ok(decision.createdAt.getTime() >= before && decision.createdAt.getTime() <= Date.now());
     assert.deepEqual(
-      { level: decision.level, sessionId: decision.sessionId, model: decision.model, effort: decision.effort, applied: decision.applied },
-      { level: null, sessionId: null, model: null, effort: null, applied: false },
+      { level: decision.level, pickLevel: decision.pickLevel, sessionId: decision.sessionId, model: decision.model, effort: decision.effort, applied: decision.applied },
+      { level: null, pickLevel: null, sessionId: null, model: null, effort: null, applied: false },
     );
     assert.deepEqual({ baseline: decision.baseline, features: decision.features, reasons: decision.reasons }, { baseline, features, reasons });
     // The planned session does not exist yet, and may never be created.
@@ -129,16 +138,34 @@ test('model-routing schema against PostgreSQL', { skip: !PG_URL, concurrency: 1,
       [{ model_hint: 'M', model_hint_reason: 'one migration and its spec' }]);
   });
 
-  await t.test('both tier CHECKs accept S/M/L/XL and NULL and reject values outside that set', async () => {
+  await t.test('the tier CHECKs accept S/M/L/XL and NULL and reject values outside that set', async () => {
     for (const level of ['S', 'M', 'L', 'XL', null]) {
       await sql.query('UPDATE task SET model_hint = $2 WHERE id = $1', [task.id, level]);
       await sql.query('UPDATE task_route_decision SET level = $2 WHERE id = $1', [decisionId!, level]);
+      await sql.query('UPDATE task_route_decision SET pick_level = $2 WHERE id = $1', [decisionId!, level]);
     }
     for (const level of ['XS', 'm', '', 'XXL', 'M ']) {
       await assert.rejects(sql.query('UPDATE task SET model_hint = $2 WHERE id = $1', [task.id, level]),
         pgError('23514', 'task_model_hint_check'));
       await assert.rejects(sql.query('UPDATE task_route_decision SET level = $2 WHERE id = $1', [decisionId!, level]),
         pgError('23514', 'task_route_decision_level_check'));
+      await assert.rejects(sql.query('UPDATE task_route_decision SET pick_level = $2 WHERE id = $1', [decisionId!, level]),
+        pgError('23514', 'task_route_decision_pick_level_check'));
+    }
+    // 2194 and 2196 add their CHECKs NOT VALID and validate them in the same file: none is left unvalidated.
+    const pending = await sql.query(
+      `SELECT conname FROM pg_constraint WHERE conrelid = 'task_route_decision'::regclass AND contype = 'c' AND NOT convalidated`,
+    );
+    assert.deepEqual(pending.rows, []);
+  });
+
+  await t.test('the arm CHECK accepts trial, control, explore and NULL and rejects any other word', async () => {
+    for (const arm of ['trial', 'control', 'explore', null]) {
+      await sql.query('UPDATE task_route_decision SET trial_arm = $2 WHERE id = $1', [decisionId!, arm]);
+    }
+    for (const arm of ['Trial', 'drawn', '', 'explore ']) {
+      await assert.rejects(sql.query('UPDATE task_route_decision SET trial_arm = $2 WHERE id = $1', [decisionId!, arm]),
+        pgError('23514', 'task_route_decision_trial_arm_check'));
     }
   });
 

@@ -58,6 +58,7 @@ import { RunnerOrchestrationAuthorizer } from '../runner-api/runner-orchestratio
 import { RunnerSessionsController } from '../runner-api/runner-sessions.controller';
 import { RunnerTaskOwnerConfirmationController } from '../runner-api/runner-task-owner-confirmation.controller';
 import { OwnerConfirmationReviewService } from '../tasks/owner-confirmation-review.service';
+import { scheduledRunTurn } from '../schedules/schedule-run-block';
 import { buildTaskExecutionPrompt } from '../tasks/task-execution-prompt';
 import { TaskOwnerConfirmationController } from '../tasks/task-owner-confirmation.controller';
 import { TaskOwnerConfirmationService } from '../tasks/task-owner-confirmation.service';
@@ -68,6 +69,7 @@ import { SessionRequestService } from './session-request.service';
 import { SessionsService } from './sessions.service';
 import type { TurnCards } from './turn-cards';
 import { evidenceReviewTurnId, evidenceSendBackMessage, evidenceSendBackTurnId } from '../tasks/evidence-review';
+import { runFailureTurnId, taskFailureMessage } from '../tasks/task-failure-to-creator';
 import {
   CONFIRMATION_RETURN_TURN_KEY_PREFIX,
   OWNER_CONFIRMATION_ANSWERS_TURN_KEY_PREFIX,
@@ -95,7 +97,9 @@ const CARD_FIELDS: Record<keyof TurnCards, true> = {
   runNotice: true,
   evidenceReview: true,
   evidenceSendBack: true,
+  taskFailure: true,
   sessionOpening: true,
+  scheduledRun: true,
   sessionMessage: true,
   sessionReplies: true,
   externalSender: true,
@@ -179,7 +183,7 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     const projectId = randomUUID();
     await prisma.project.create({
       data: {
-        id: projectId, ownerId, title, coordinatorEnabled: true,
+        id: projectId, ownerId, title,
         coordinatorSessionId: coordinator, coordinatorWorkspaceId: workspaceId,
       },
     });
@@ -428,8 +432,13 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     // One task nothing starts but the coordinator: the card names it.
     await task('held for the coordinator', { projectId, autoRunWhenReady: false });
     const ahead = await ownerSays(coordinator, 'the owner goes first');
+    // The owner's confirmation of the standard set is what starts a project, and its row is what the
+    // card is read from.
+    const confirmation = await db.projectStandardSetConfirmation.create({
+      data: { projectId, ownerId, criteriaDigest: '0'.repeat(64), criteriaMaterial: [], confirmedById: ownerId },
+    });
     const told = await tellCoordinatorProjectStarted(db, sessions, {
-      ownerId, projectId, start: { by: 'SWITCH', configRevision: '2', at: new Date() },
+      ownerId, projectId, start: { by: 'CONFIRMATION', confirmationId: confirmation.id, criteriaCount: 0, at: new Date() },
     });
     assert.ok(told, 'the coordinator was not told');
     const started = await turnKeyed(coordinator, PROJECT_STARTED_TURN_PREFIX);
@@ -582,6 +591,48 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     await assertSameCards('evidenceSendBack', work.run, told.turnId, { ahead, listedWhileHanded: true });
   });
 
+  // ── taskFailure ───────────────────────────────────────────────────────────────────────────────
+
+  await t.test('a standalone task failure handed to the session that created it (taskFailure)', async () => {
+    const creator = await session('creates: the failing standalone task');
+    const taskId = await task('the failing standalone task', { creatorSessionId: creator });
+    const run = await session('Failed run', { taskId, startsTaskWork: true });
+    const ahead = await ownerSays(creator, 'the owner goes first');
+    const told = await sessions.createTurn(ownerId, creator, {
+      clientTurnId: runFailureTurnId(run),
+      content: taskFailureMessage({
+        kind: 'RUN_FAILED',
+        taskId,
+        taskTitle: 'the failing standalone task',
+        taskStatus: 'OPEN',
+        runSessionId: run,
+        engine: 'opencode',
+        provider: 'opencode',
+        model: 'opencode/deepseek-v4.1-flash-free',
+        numTurns: 0,
+        changedFiles: 0,
+        branch: null,
+        error: 'opencode runtime not initialized',
+      }),
+      intent: 'NEXT_TURN',
+    });
+    const queued = (await sessions.listQueuedTurns(ownerId, creator)).find((row) => row.turnId === told.turnId);
+    assert.deepEqual(queued?.taskFailure, {
+      kind: 'RUN_FAILED',
+      taskId,
+      title: 'the failing standalone task',
+      taskStatus: 'OPEN',
+      runSessionId: run,
+      state: 'OPEN',
+      runtime: 'opencode / deepseek-v4.1-flash-free',
+      numTurns: 0,
+      changedFiles: 0,
+      branch: null,
+      detail: 'opencode runtime not initialized',
+    });
+    await assertSameCards('taskFailure', creator, told.turnId, { ahead, listedWhileHanded: true });
+  });
+
   // ── runNotice ─────────────────────────────────────────────────────────────────────────────────
 
   await t.test('a run\'s notify handed to the coordinator (runNotice)', async () => {
@@ -631,6 +682,52 @@ test('a waiting turn is listed with the cards its echo is stored with, in both v
     const typed = await session('the owner opened this one');
     assert.equal(await openingOf(typed), undefined, 'a person\'s opening is theirs');
     covered.add('sessionOpening');
+  });
+
+  // ── scheduledRun ──────────────────────────────────────────────────────────────────────────────
+
+  await t.test('the turn that opens a scheduled run (scheduledRun), on its echo', async () => {
+    // Like a session's opening, the run's first turn is the session's prompt, seeded at claim: only
+    // its echo carries the card, read off the block the run was handed, with the run's schedule.
+    const schedule = await prisma.schedule.create({
+      data: {
+        ownerId, workspaceId, intent: 'check app 55 every evening', title: 'App 55 readiness', prompt: 'Check app 55.',
+        rule: { kind: 'DAILY', time: '18:00' }, timezone: 'Asia/Singapore', startAt: new Date('2026-12-01T00:00:00Z'),
+        accessLevel: 'OPEN_PR', envelopeWorkspaceId: workspaceId, envelopeAccessLevel: 'OPEN_PR', envelopeRunsPerWeek: 7,
+      },
+      select: { id: true },
+    });
+    const scheduleRun = await prisma.scheduleRun.create({
+      data: { scheduleId: schedule.id, scheduleRevision: 1, plannedAt: new Date('2026-12-04T10:00:00Z'), trigger: 'SCHEDULED' },
+      select: { id: true },
+    });
+    const text = scheduledRunTurn({
+      runNumber: 17, title: 'App 55 readiness', intent: 'check app 55 every evening', prompt: 'Check app 55.',
+      timezone: 'Asia/Singapore', plannedAt: new Date('2026-12-04T10:00:00Z'), startedAt: new Date('2026-12-04T10:00:02Z'),
+      lastRun: { state: 'NO_CHANGE', endedAt: new Date('2026-12-03T10:04:00Z') },
+      findings: [{ key: 'olap-ready:20261125', firstSeenAt: new Date('2026-11-26T02:00:00Z') }],
+      note: 'Read at 10:03Z.', accessLevel: 'OPEN_PR',
+    });
+    const run = await session('App 55 readiness', { runSource: SessionRunSource.SCHEDULE, scheduleRunId: scheduleRun.id });
+    const turn = await prisma.conversationTurn.create({
+      data: { sessionId: run, seq: 1, clientTurnId: `initial-${run}`, content: text, kind: 'message', status: 'IN_FLIGHT' },
+      select: { id: true },
+    });
+    assert.deepEqual((await say(run, turn.id, RunEventType.USER, { text })).scheduledRun, {
+      scheduleId: schedule.id, runNumber: 17, title: 'App 55 readiness', trigger: 'SCHEDULED',
+      plannedLocal: '18:00 Asia/Singapore', intent: 'check app 55 every evening',
+      lastRun: { state: 'NO_CHANGE', date: '2026-12-03' },
+      reported: [{ key: 'olap-ready:20261125', firstReported: '2026-11-26' }], reportedMore: 0,
+      note: 'Read at 10:03Z.', accessLevel: 'OPEN_PR', firing: null, prompt: 'Check app 55.',
+    });
+    // The same block in any other session is not a run's opening.
+    const typed = await session('the owner pasted a block');
+    const pasted = await prisma.conversationTurn.create({
+      data: { sessionId: typed, seq: 1, clientTurnId: `initial-${typed}`, content: text, kind: 'message', status: 'IN_FLIGHT' },
+      select: { id: true },
+    });
+    assert.equal((await say(typed, pasted.id, RunEventType.USER, { text })).scheduledRun, undefined);
+    covered.add('scheduledRun');
   });
 
   await t.test('a run question handed to the coordinator (runQuestion)', async () => {

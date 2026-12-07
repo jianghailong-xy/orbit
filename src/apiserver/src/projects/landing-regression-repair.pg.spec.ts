@@ -185,7 +185,7 @@ async function settledProject(db: PrismaClient, label: string, runs: Verificatio
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'install.sh is verified',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });

@@ -20,6 +20,15 @@ var antigravityGoogleURLRe = regexp.MustCompile(`\x1b\]8;[^;\x07\x1b]*;(https://
 // Observed with a deliberately malformed code on official agy 1.2.16, Linux.
 const antigravityGoogleInvalidCodeMarker = `oauth2: "invalid_grant" "Malformed auth code."`
 
+// agy 1.5.23 leaves the code prompt once Google refuses a code, malformed or not: it draws
+// "Got an error: token exchange failed: oauth2: "invalid_grant" …" over "Press any key to go back.", and
+// the link it draws after that key is a new one, which no code from the old link answers (contract
+// §16.13). The attempt is over there; 1.2.16 stayed at the prompt and took another code.
+const (
+	antigravityGoogleRefusedCodeMarker = `oauth2: "invalid_grant"`
+	antigravityGoogleErrorPageMarker   = "Press any key to go back."
+)
+
 // agy's TUI asks the terminal who it is (secondary Device Attributes, CSI > c) before it draws, and
 // on macOS (agy 1.5.16) draws nothing until a terminal answers: no login menu, no link, an agy that
 // waits out the relay's timeout. The relay answers it once, as a VT220-class terminal would
@@ -78,6 +87,8 @@ type antigravityGoogleLoginOutput struct {
 	url       string
 	submitted bool
 	rejected  bool
+	refused   bool // Google refused the code (antigravityGoogleRefusedCodeMarker)
+	left      bool // agy left the code prompt for its error page (antigravityGoogleErrorPageMarker)
 	ready     bool
 	answered  bool // the terminal identity query (antigravityGoogleDA2Query)
 	actions   []string
@@ -101,6 +112,12 @@ func (o *antigravityGoogleLoginOutput) Write(p []byte) (int, error) {
 	text := stripANSI(o.tail)
 	if o.protected && strings.Contains(text, "? for shortcuts") {
 		o.ready = true
+	}
+	if o.protected && strings.Contains(text, antigravityGoogleRefusedCodeMarker) {
+		o.refused = true
+	}
+	if o.protected && strings.Contains(text, antigravityGoogleErrorPageMarker) {
+		o.left = true
 	}
 	if o.protected && strings.Contains(text, antigravityGoogleInvalidCodeMarker) {
 		o.rejected = true
@@ -184,6 +201,7 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 		actions := o.actions
 		o.actions = nil
 		rejected, submitted, ready, url := o.rejected, o.submitted, o.ready, o.url
+		refused, left := o.refused, o.left
 		o.rejected = false
 		o.mu.Unlock()
 		for _, keys := range actions {
@@ -196,6 +214,14 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 				o.mu.Unlock()
 				report(*progress)
 			}
+		}
+		if left {
+			message := "Google sign-in did not complete — start it again"
+			if refused {
+				message = "That code wasn't accepted — start the sign-in again."
+			}
+			report(LoginResultRequest{Status: loginFailed, Message: message})
+			return
 		}
 		if rejected {
 			report(LoginResultRequest{Status: loginAwaitingCode, URL: url,

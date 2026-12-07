@@ -1113,10 +1113,10 @@ function NewWorkspacePage() {
             <SettingsCard>
               <SettingsRow
                 title="No machines yet"
-                description="Register a machine, then add its folders as workspaces."
+                description="Add a machine, then add its folders as workspaces."
                 control={
                   <Button variant="primary" onClick={() => navigate('/runners/register')}>
-                    Register a machine
+                    Add a machine
                   </Button>
                 }
               />

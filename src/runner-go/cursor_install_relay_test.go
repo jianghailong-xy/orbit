@@ -212,7 +212,11 @@ func TestCursorInstallRelayInstallsThePinnedBuild(t *testing.T) {
 	if !declaresCursor(declared) {
 		t.Fatalf("the heartbeat right after declared %q, without cursor", declared)
 	}
-	want := "/2026.10.14-941492e/linux/x64/agent-cli-package.tar.gz"
+	artifact, err := cursorArtifactFor(cursorOS, cursorArch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/2026.10.14-941492e/" + artifact.path + "/agent-cli-package.tar.gz"
 	if paths := r.requestPaths(); len(paths) != 1 || paths[0] != want {
 		t.Fatalf("downloads = %q, want just %s", paths, want)
 	}

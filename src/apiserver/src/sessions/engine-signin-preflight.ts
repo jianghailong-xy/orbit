@@ -23,6 +23,7 @@ export const ENGINE_LABELS: Record<LoginEngine, string> = {
   codex: 'Codex',
   kimi: 'Kimi Code',
   antigravity: 'Antigravity',
+  grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
 };
 
@@ -34,6 +35,7 @@ const LOGIN_COMMANDS: Record<Exclude<LoginEngine, 'antigravity' | 'cursor'>, str
   claude: 'claude auth login',
   codex: 'codex login --device-auth',
   kimi: 'kimi login',
+  grok: 'grok login --device-auth',
 };
 
 /**
@@ -52,6 +54,7 @@ const CREDENTIAL_ENV_KEYS: Record<LoginEngine, { any: string[] } | { all: string
   kimi: { all: ['KIMI_MODEL_NAME', 'KIMI_MODEL_API_KEY'] },
   antigravity: { any: ['GEMINI_API_KEY'] },
   // Either starts a session without any stored login (docs/cursor-runtime-contract.md §2.3).
+  grok: { any: ['XAI_API_KEY', 'GROK_CODE_XAI_API_KEY'] },
   cursor: { any: ['CURSOR_API_KEY', 'CURSOR_AUTH_TOKEN'] },
 };
 
@@ -319,14 +322,9 @@ function antigravityRefusal(health: RunnerEngineHealth, runner: EnginePreflightR
     health.authSource === 'google'
       ? `Antigravity's Google account is signed out on runner "${machine}" — every session started there fails immediately.`
       : `Antigravity has no Google sign-in or Gemini API key on runner "${machine}".`;
-  switch (antigravityGoogleLogin(runner)) {
-    case 'available':
-      return `${head} Sign in with Google from the Machines & models page, or ${GEMINI_KEY_WAY_OUT}.`;
-    case 'unsupported_platform':
-      return `${head} Signing in with Google works on Linux and macOS runners only for now, so ${GEMINI_KEY_WAY_OUT}.`;
-    default:
-      return `${head} Signing in with Google needs a newer Orbit runner there; until it updates, ${GEMINI_KEY_WAY_OUT}.`;
-  }
+  return antigravityGoogleLogin(runner) === 'available'
+    ? `${head} Sign in with Google from the Machines & models page, or ${GEMINI_KEY_WAY_OUT}.`
+    : `${head} Signing in with Google needs a newer Orbit runner there; until it updates, ${GEMINI_KEY_WAY_OUT}.`;
 }
 
 /**

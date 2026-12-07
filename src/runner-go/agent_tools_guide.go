@@ -473,6 +473,7 @@ var agentToolsFamilyDefs = []struct {
 	{"owner", "Questions for you", []string{"owner", "account"}},
 	{"wiki", "Wiki", []string{"wiki"}},
 	{"browser", "Orbit Cloud browser", []string{"browser"}},
+	{"sandboxes", "Orbit Cloud sandboxes", []string{"sandbox"}},
 	{"providers", "Providers", []string{"provider"}},
 	{"merge-receipts", "Merge receipts", []string{"merge_receipt"}},
 	{"guide", "Guide", []string{"catalog"}},
@@ -943,6 +944,12 @@ func renderAgentToolsWorkflows() string {
 			fmt.Fprintf(&b, "| %d%s | %s | %s | %s | %s |\n", i+1, optional, mcp, cli, op.Approval, escapeTable(step.Why))
 		}
 		fmt.Fprintf(&b, "\n**Done when:** %s\n\n", topic.Done)
+		if topic.ID == "sandbox" {
+			b.WriteString("#### Worktree mounts\n\n")
+			for _, paragraph := range worktreeMountGuide {
+				fmt.Fprintf(&b, "%s\n\n", paragraph)
+			}
+		}
 	}
 	return b.String()
 }

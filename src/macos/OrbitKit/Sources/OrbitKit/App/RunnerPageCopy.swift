@@ -17,7 +17,7 @@ public enum RunnerPageCopy {
     public static func runnerRunningOf(active: Int, max: Int) -> String { "\(active) of \(max) running" }
     public static func runnerSlots(active: Int, max: Int) -> String { "\(active)/\(max)" }
 
-    public static let RUNNER_ADD = "Add Runner"
+    public static let RUNNER_ADD = "Add a machine"
     public static let RUNNER_ADD_FOOTER =
         "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
 
@@ -310,6 +310,12 @@ public enum RunnerPageCopy {
     public static let RUNNER_REMOVE_FOOTER =
         "Removes it and its workspaces from your account. Register the machine again to add it back."
 
+    /// The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and
+    /// Copy prompt are `WelcomeCopy`'s.
+    public static let RUNNER_ASK_AGENT = "Ask the agent on that machine"
+    public static let RUNNER_ASK_AGENT_HELP =
+        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
+    public static let RUNNER_RUN_YOURSELF = "Or run the command yourself"
     public static let RUNNER_ADD_LEAD =
         "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the "
         + "machine is yours."
@@ -347,12 +353,28 @@ public enum RunnerPageCopy {
         "Approving gives it a new credential and the old one stops working; its workspaces and history "
         + "stay. A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
 
+    // The request a register link opened, drawn as the web /enroll page draws it: its title, the
+    // lines under it, and the page a link past its ten minutes opens on.
+    public static let RUNNER_ENROLL_TITLE = "Approve this machine?"
+    public static let RUNNER_ENROLL_REREGISTER_TITLE = "Re-register this machine?"
+    public static let RUNNER_ENROLL_LEAD =
+        "A terminal ran orbit register and is waiting. Approve only if that was you, just now."
+    public static let RUNNER_ENROLL_CODE_HINT = "It should match the code in your terminal."
+    public static let RUNNER_ENROLL_NOTE =
+        "Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any "
+        + "time in Settings → Machines & models."
+    public static let RUNNER_ENROLL_EXPIRED = "This link has expired"
+    public static let RUNNER_ENROLL_EXPIRED_DETAIL =
+        "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
+
     public static func runnerInstallCommandUnix(origin: String) -> String {
         "curl -fsSL \(origin)/install.sh | bash"
     }
     public static func runnerInstallCommandWindows(origin: String) -> String {
         "irm \(origin)/install.ps1 | iex"
     }
+    /// Under the Windows tab, outside the command box: where to run it, and the Git for Windows requirement.
+    public static let RUNNER_WINDOWS_NOTE = "Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing."
 
     public static let RUNNER_LOGIN_CLAUDE = "Claude"
     public static let RUNNER_LOGIN_CODEX = "Codex"

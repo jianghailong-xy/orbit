@@ -44,6 +44,7 @@ import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { json } from 'express';
 import { type PrismaClient, SessionDispatchOrigin } from '@prisma/client';
+import { taskBoundSession } from '../test-support/task-bound-session';
 import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -241,6 +242,8 @@ test('lockstep link-token renewals are no mass disconnection; a real simultaneou
     const sessionId = randomUUID();
     await db.session.create({
       data: {
+        // On a task: a plain conversation is kept through its runner's silence, and the reap is what this exercises.
+        ...(await taskBoundSession(db, ownerId)),
         id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: id, title: `run on renewal-${i}`, prompt: 'work',
         provider: 'claude', providerBuiltin: true, turnState: 'IN_FLIGHT', runtimeSessionId: randomUUID(),
         startedAt: new Date(started - 30 * MINUTE), runClaimedAt: new Date(started - 30 * MINUTE), dispatchOrigin: SessionDispatchOrigin.USER,

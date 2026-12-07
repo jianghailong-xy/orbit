@@ -78,18 +78,31 @@ func TestTheRunLoopAppliesAQuietAnswerAsNoChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := string(src)
+	// A Windows checkout has CRLF line endings.
+	body := strings.ReplaceAll(string(src), "\r\n", "\n")
 	body = body[strings.Index(body, "func runLoop("):]
 	body = body[:strings.Index(body, "\n}\n")]
 	for _, want := range []struct{ code, why string }{
 		{"if resp.AgentDirs != nil {\n\t\t\t\tagentDirs.trigger(resp.AgentDirs)", "directories are scanned again only when an answer names them"},
 		{"pool.applyConcurrency(resp.MaxConcurrent, resp.BurstConcurrent)", "both concurrency settings go through the pool"},
 		{"if resp.MinFreeDiskMb != nil {\n\t\t\t\tfloorMb = int64(*resp.MinFreeDiskMb)\n\t\t\t}\n\t\t\tdiskFloorMb.Store(floorMb)", "the floor is the one the answer states"},
-		{"for _, id := range resp.LeaseLostSessionIDs {", "leases are detached only for the ids an answer names"},
+		{"applyLeaseLoss(pool, supervisors, resp)", "leases are detached by applyLeaseLoss, below"},
 		{"for _, id := range resp.CancelSessionIDs {", "sessions are cancelled only for the ids an answer names"},
 	} {
 		if !strings.Contains(body, want.code) {
 			t.Errorf("runLoop no longer reads: %s\n(%s)", want.code, want.why)
+		}
+	}
+	// applyLeaseLoss detaches only for the ids an answer names: a released one for release, every other for a takeover.
+	lease := string(src)
+	lease = lease[strings.Index(lease, "func applyLeaseLoss("):]
+	lease = lease[:strings.Index(lease, "\n}\n")]
+	for _, want := range []struct{ code, why string }{
+		{"for _, id := range resp.ReleasedSessionIDs {", "a release is applied only for the ids an answer names"},
+		{"for _, id := range resp.LeaseLostSessionIDs {", "leases are detached only for the ids an answer names"},
+	} {
+		if !strings.Contains(lease, want.code) {
+			t.Errorf("applyLeaseLoss no longer reads: %s\n(%s)", want.code, want.why)
 		}
 	}
 	// And a scan nobody asked for again keeps its last answer: the heartbeat reports the same directories.

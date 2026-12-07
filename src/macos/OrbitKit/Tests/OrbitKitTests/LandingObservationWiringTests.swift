@@ -164,11 +164,11 @@ final class LandingObservationWiringTests: XCTestCase {
     func testHowItRunsDrawsTheDelivery() throws {
         let view = try source(Self.projects)
         let block = try section(view, from: "private func runSettingsSection(", to: "private func lineSetting(")
-        let order = ["lineSetting(", "deliverySetting(", "mainBranchSetting(", "automaticSetting("]
+        let order = ["lineSetting(", "deliverySetting(", "mainBranchSetting(", "coordinatorSetting("]
             .map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(order.contains(nil))
         XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted())
-        let delivery = try section(view, from: "private func deliverySetting(", to: "/// Automatic, moved here")
+        let delivery = try section(view, from: "private func deliverySetting(", to: "/// What the coordinator does, with")
         XCTAssertTrue(delivery.contains("if RunSettings.deliveryShown(view) {"))
         XCTAssertTrue(delivery.contains("ForEach(RunSettings.deliveryChoices(line: view.line, main: main))"))
         XCTAssertTrue(delivery.contains("chosen: choice.mode == current)"))
@@ -189,17 +189,17 @@ final class LandingObservationWiringTests: XCTestCase {
         let line = try section(view, from: "private func lineSetting(", to: "private func lineOption(")
         XCTAssertTrue(line.contains("hint: RunSettings.lineMainHint(view, main: main))"),
                       "Directly into main's hint follows the delivery")
-        let automatic = try section(view, from: "private func automaticSetting(", to: "private func atMostSetting(")
-        XCTAssertTrue(automatic.contains("Text(RunSettings.automaticHint(view,"), "and so does Automatic's")
+        let coordinator = try section(view, from: "private func coordinatorSetting(", to: "private func atMostSetting(")
+        XCTAssertTrue(coordinator.contains("Text(RunSettings.automaticHint(view,"), "and so does the Coordinator row's")
     }
 
-    /// The asking merge card on the project's sessions page says why it asks while Automatic is on,
-    /// off the facts the page already reads, and its press opens the project's How it runs.
+    /// The asking merge card on the project's sessions page says why it asks on a main line, off the
+    /// facts the page already reads, and its press opens the project's How it runs.
     func testTheAskingMergeCardSaysWhyAndOpensHowItRuns() throws {
         let page = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift")
         XCTAssertTrue(page.contains("askReason: PromotionCards.askReason("))
         XCTAssertTrue(page.contains("merge.current, line: app.projectSessionsIntegration?.line,"))
-        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode, automatic: merge.automatic),"))
+        XCTAssertTrue(page.contains("deliveryMode: app.projectSessionsIntegration?.deliveryMode),"))
         XCTAssertTrue(page.contains("onLetAgentPush: { openProject() },"))
         let asking = try section(page, from: "@ViewBuilder private func asking(", to: "@ViewBuilder private func merging(")
         let reason = try XCTUnwrap(asking.range(of: "if let askReason {")?.lowerBound)
@@ -207,8 +207,7 @@ final class LandingObservationWiringTests: XCTestCase {
         XCTAssertLessThan(reason, buttons, "the line sits above the buttons")
         XCTAssertTrue(asking.contains("Button(PromotionCards.letAgentPushInstead, action: onLetAgentPush)"))
         let model = try source("src/macos/OrbitApp/Sources/OrbitApp/ProjectMergeModel.swift")
-        XCTAssertTrue(model.contains("automatic = document.coordinatorEnabled"),
-                      "Automatic comes off the criteria read the asking card already makes")
+        XCTAssertFalse(model.contains("coordinatorEnabled"), "every project is Automatic: no switch is read")
     }
 
     /// The project page's Open items row says what is handling it, as the web's row does.

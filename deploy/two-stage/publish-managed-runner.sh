@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the hosted runners' (Orbit Cloud's) image of a release tag: builds deploy/managed-runner/image/Dockerfile from
 # the tag's commit, with its runner reporting the release version (the tag without its "v", 0.1.261-beta.83), and pushes
-# it to ORBIT_REGISTRY as orbit-cloud-runner:<version>. /release runs it on the build host (workspace orbit-ws04) right
+# it to ORBIT_REGISTRY as orbit-cloud-runner:<version>. /release runs it on the build host (workspace orbit-ws03) right
 # after it pushes the tag (.claude/skills/release/SKILL.md, "Orbit Cloud runner image"), since the registry is reached
 # only over WireGuard; a two-stage deploy then takes the image of the newest tag at or behind the commit it deploys
 # (deploy/two-stage/release.sh) and builds none.
@@ -34,7 +34,7 @@ REGISTRY="${ORBIT_REGISTRY:-}"
 . "$REPO_ROOT/deploy/two-stage/registry.sh"
 
 if ! [[ "$REGISTRY" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
-  echo "error: ORBIT_REGISTRY must be the registry's host[:port], such as 10.66.0.1:5000 (it is \"$REGISTRY\")" >&2
+  echo "error: ORBIT_REGISTRY must be the registry's host[:port], such as 10.66.0.3:30500 (it is \"$REGISTRY\")" >&2
   exit 2
 fi
 if ! [[ "$TAG" =~ $RELEASE_TAG_PATTERN ]]; then

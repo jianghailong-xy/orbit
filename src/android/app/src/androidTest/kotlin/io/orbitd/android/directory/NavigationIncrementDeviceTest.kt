@@ -268,7 +268,11 @@ class NavigationIncrementDeviceTest {
     private fun menuItems() = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).fetchSemanticsNodes()
         .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
     private fun openDrawer() {
-        compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
+        if (exists(hasContentDescription("Open navigation"))) {
+            compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
+        } else {
+            compose.onRoot().performTouchInput { swipeRight() }
+        }
         settle()
     }
     private fun settle() {

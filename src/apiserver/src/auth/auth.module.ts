@@ -11,6 +11,9 @@ import { DisabledAccounts } from './disabled-accounts';
 import { GoogleAuthController } from './google-auth.controller';
 import { GoogleLoginService } from './google-login.service';
 import { GoogleOAuthClient } from './google-oauth.client';
+import { AppleAuthController } from './apple-auth.controller';
+import { AppleLoginService } from './apple-login.service';
+import { AppleSignInClient } from './apple-sign-in';
 import { createImpersonationJwt, IMPERSONATION_JWT, Impersonation } from './impersonation';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PatDeviceLoginController } from './pat-device-login.controller';
@@ -48,6 +51,7 @@ import { TerminalCredentials } from './terminal-credentials';
     PatSelfController,
     PatDeviceLoginController,
     GoogleAuthController,
+    AppleAuthController,
     AdminSignInController,
   ],
   providers: [
@@ -67,6 +71,9 @@ import { TerminalCredentials } from './terminal-credentials';
     GoogleLoginService,
     // Google's endpoints over the global fetch; the specs hand GoogleLoginService a fake in its place.
     { provide: GoogleOAuthClient, useFactory: () => new GoogleOAuthClient() },
+    // Sign in with Apple: Apple's keys and endpoints over the global fetch, and the sign-in itself.
+    { provide: AppleSignInClient, useFactory: () => new AppleSignInClient() },
+    AppleLoginService,
     // For AdminSignInController's @UseGuards; it depends only on the global PrismaService, and
     // UsersModule does not export it (ProvidersModule provides its own the same way).
     AdminRoleGuard,
@@ -78,7 +85,8 @@ import { TerminalCredentials } from './terminal-credentials';
   // instantiated in every module that uses it, PatService also because admin/* lists and revokes a user's tokens,
   // GoogleLoginService because admin/* unlinks a user's Google account, DisabledAccounts also because admin/*
   // disables one and the pool gateways read it, and Impersonation also because admin/* issues the token for
-  // viewing one. TerminalCredentials because JwtAuthGuard verifies a terminal's credential with it.
-  exports: [JwtAuthGuard, JwtModule, PatService, PatRequestAudit, GoogleLoginService, DisabledAccounts, Impersonation, TerminalCredentials],
+  // viewing one. TerminalCredentials because JwtAuthGuard verifies a terminal's credential with it. AppleSignInClient
+  // because deleting an account (users/account-closure.ts) revokes its Apple token.
+  exports: [JwtAuthGuard, JwtModule, PatService, PatRequestAudit, GoogleLoginService, DisabledAccounts, Impersonation, TerminalCredentials, AppleSignInClient],
 })
 export class AuthModule {}

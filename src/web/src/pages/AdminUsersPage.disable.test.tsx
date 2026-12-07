@@ -164,7 +164,7 @@ afterEach(async () => {
 describe('Admin → Users · disabling accounts', { timeout: 60_000 }, () => {
   it('Status says which accounts are disabled; Disable is offered on every other account but your own, Enable on a disabled one', async () => {
     await open();
-    expect(headers()).toEqual(['User', 'Sign-in', 'Status', 'Last active', 'Created', '']);
+    expect(headers()).toEqual(['User', 'Sign-in', 'Status', 'Drive', 'Last active', 'Created', '']);
     expect(status('admin@example.test')).toBe('Active');
     expect(status('dev@example.test')).toBe('Active');
     expect(status('gina@gmail.com')).toBe('Disabled');

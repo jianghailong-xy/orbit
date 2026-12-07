@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { RunnerStatus, SessionDispatchOrigin, SessionRunSource, type PrismaClient } from '@prisma/client';
+import { taskBoundSession } from '../test-support/task-bound-session';
 import { RunStatus } from '@orbit/shared';
 import { RUNNER_UPDATE_RESUME_NOTE, RunEventType, SELF_UPDATE_NOW_V1 } from '@orbit/shared';
 import { Client } from 'pg';
@@ -92,6 +93,8 @@ test('Update Now and a runner that never comes back: runner offline after the bo
     } });
     await prisma.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: `ws-${label}`, enabled: true } });
     await prisma.session.create({ data: {
+      // On a task: a plain conversation is kept through its runner's silence, and the reap is what this exercises.
+      ...(await taskBoundSession(prisma, ownerId)),
       id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
       title: `Backfill missing shard rows (${label})`, prompt: 'Backfill missing shard rows', provider: 'claude',
       turnState: null, numTurns: 1, startedAt: new Date(), runtimeSessionId: `runtime-${sessionId}`,

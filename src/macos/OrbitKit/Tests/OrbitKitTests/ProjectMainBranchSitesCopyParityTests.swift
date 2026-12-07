@@ -346,6 +346,6 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
                    in: Self.console)
         let settings = ProjectStartSettings(line: .main, automatic: false, maxConcurrentTasks: 1)
         XCTAssertEqual(SessionProjectCopy.startSuggestion(settings, main: Self.branch),
-                       "\(RunSettings.lineMain(Self.branch)) · Automatic off · 1 at a time")
+                       "\(RunSettings.lineMain(Self.branch)) · 1 at a time")
     }
 }

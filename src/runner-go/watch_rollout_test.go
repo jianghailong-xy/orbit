@@ -173,7 +173,7 @@ func TestWatchCommandsAreNeitherOfferedNorRunWithWatchesOff(t *testing.T) {
 	t.Setenv(envMCPOrchestration, "true")
 	offered := func() map[string]bool {
 		ids := map[string]bool{}
-		for _, capability := range buildCLICapabilities("/usr/local/bin/orbit").Capabilities {
+		for _, capability := range buildCLICapabilities(testOrbitExe).Capabilities {
 			ids[capability.ID] = true
 		}
 		return ids
@@ -211,7 +211,7 @@ func TestWatchCommandsAreNeitherOfferedNorRunWithWatchesOff(t *testing.T) {
 }
 
 func TestInstructionsLeaveTheWaitParagraphOutWithWatchesOff(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := testOrbitExe
 	on := orbitCLIInstructions(exe, true, true, true, true)
 	off := orbitCLIInstructions(exe, true, false, true, true)
 	if !strings.Contains(on, orbitWaitInstructions) {
@@ -344,7 +344,7 @@ func TestBgGuardLetsPollsThroughWithWatchesOff(t *testing.T) {
 }
 
 func TestClaudeSettingsSendMonitorAndBgRunThroughTheGuard(t *testing.T) {
-	path, err := writeClaudeSettings(t.TempDir(), "/usr/local/bin/orbit", false)
+	path, err := writeClaudeSettings(t.TempDir(), testOrbitExe, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestClaudeSettingsSendMonitorAndBgRunThroughTheGuard(t *testing.T) {
 		reached := false
 		for _, entry := range settings.Hooks.PreToolUse {
 			if regexp.MustCompile("^(?:"+entry.Matcher+")$").MatchString(tool) && len(entry.Hooks) == 1 &&
-				entry.Hooks[0].Command == "/usr/local/bin/orbit hook bg-guard" {
+				entry.Hooks[0].Command == orbitHookCommandWord(testOrbitExe)+" hook bg-guard" {
 				reached = true
 			}
 		}

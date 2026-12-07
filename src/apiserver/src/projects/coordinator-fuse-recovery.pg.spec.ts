@@ -280,7 +280,6 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       ownerId,
       title: `${label} 的保险丝`,
       goal: 'finish the work, and tell the owner when the coordinator has spent what it may spend',
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
       acceptanceCriterionDefinitions: {

@@ -198,7 +198,7 @@ struct SettingsChangeDoneLine: View {
 /// An `orbit-settings:<key>` link on a line of its own, drawn as the Open in Settings row (board 2 frame ③): the
 /// setting's title, where it is, and a button that opens Settings at that row.
 struct SettingsLinkCardView: View {
-    @Environment(AppModel.self) private var appModel
+    @Environment(AppModel.self) private var appModel: AppModel?
     let place: SettingPlace
 
     var body: some View {
@@ -208,7 +208,7 @@ struct SettingsLinkCardView: View {
                 Text(SettingsFromConversation.pathLabel(place)).font(.orbitLabel).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button(SettingsChangeCopy.openInSettings) { appModel.openSettings(at: place) }
+            Button(SettingsChangeCopy.openInSettings) { appModel?.openSettings(at: place) }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("settings-link-open")
         }

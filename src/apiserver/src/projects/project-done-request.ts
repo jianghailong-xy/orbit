@@ -157,9 +157,8 @@ export async function readDoneState(
     (await readCriterionSatisfaction(tx, ownerId, projectId)).map((row) => [row.definitionId, row]),
   );
   const branches = await readLandingBranches(tx, projectId);
-  // The non-code mark (0535) is not read (§12.15 P-M3): a project none of whose tasks delivered a
-  // commit reads every criterion LANDED from that fact alone, and one whose tasks did is read like any
-  // other, marked or not.
+  // A project none of whose tasks delivered a commit reads every criterion LANDED from that fact
+  // alone (§12.15 P-M3).
   const landing = new Map(
     criterionLanding(served, branches).map((row) => [row.definitionId, row.landing]),
   );
@@ -267,8 +266,6 @@ export async function readDoneState(
     ...(deferredLandings.length > 0 ? { deferredLandings } : {}),
     criteriaDigest: standardSetVersion(stated).digest,
     stateDigest: doneStateDigest(criteria, tasks, jobs, deferredLandings),
-    // Kept for the clients that read it; the mark no longer changes what the check finds.
-    nonCode: false,
   };
 }
 

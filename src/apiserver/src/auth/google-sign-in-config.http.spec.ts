@@ -37,7 +37,7 @@ const MEMBER_ID = randomUUID();
 const SECRET = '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c';
 const CLIENT_ID = '1234-abc.apps.googleusercontent.com';
 const REDIRECT_URI = 'https://orbit.example.test/api/auth/google/callback';
-const OFF = { password: true, google: false, googleSignup: false };
+const OFF = { password: true, google: false, googleSignup: false, apple: false, appleSignup: false };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
@@ -233,9 +233,9 @@ test('on: /auth/methods offers Google, and sign-up only under OPEN; /start no lo
   const { call } = await boot(t);
 
   stored = row();
-  assert.deepEqual((await call('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: false });
+  assert.deepEqual((await call('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: false, apple: false, appleSignup: false });
   stored = row({ signupPolicy: 'OPEN' });
-  assert.deepEqual((await call('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: true });
+  assert.deepEqual((await call('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: true, apple: false, appleSignup: false });
 
   // On, /start goes on to the flow (google-sign-in-flow.http.spec.ts): one without a challenge is
   // sent back for the challenge, GOOGLE_BAD_REQUEST, not GOOGLE_NOT_CONFIGURED.
@@ -295,7 +295,7 @@ test('admin: GET and PUT /admin/sign-in/google save and read back the setting, k
   assert.deepEqual(on.json, { ...savedView, enabled: true, signupPolicy: 'EXISTING_ACCOUNTS' });
   assert.equal(storedRow().clientSecretEnc, ciphertext);
   assert.ok(!('clientSecretEnc' in upserts.at(-1)!.update), 'a save without a secret does not write the column');
-  assert.deepEqual((await call('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: false });
+  assert.deepEqual((await call('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: false, apple: false, appleSignup: false });
 
   // A new secret replaces it.
   const rotated = await call('PUT', '/api/admin/sign-in/google', {
@@ -336,7 +336,7 @@ test('admin: a secret the PROVIDER_SECRET_KEY in force cannot decrypt is reporte
   // answer — no fifth field, nothing about the secret.
   const methods = await call('GET', '/api/auth/methods');
   assert.equal(methods.status, 200, methods.text);
-  assert.deepEqual(methods.json, { password: true, google: true, googleSignup: false });
+  assert.deepEqual(methods.json, { password: true, google: true, googleSignup: false, apple: false, appleSignup: false });
 
   // A rotation is not a leak: no answer carries the secret, the ciphertext, or a name for either.
   for (const answer of answers) {

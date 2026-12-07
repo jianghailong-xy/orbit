@@ -143,11 +143,21 @@ func wikiTransient(err error, method, path string, now time.Time) (why string, w
 		return "", 0, false
 	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.ECONNABORTED),
 		errors.Is(err, syscall.EPIPE), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF),
-		wikiHTTP2GaveUp(why),
+		wikiHTTP2GaveUp(why), connDropped(err),
 		errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
 		return why, 0, true
 	}
 	return "", 0, false
+}
+
+// connDropped is whether err is one of this platform's own refused, reset or aborted connection errors.
+func connDropped(err error) bool {
+	for _, target := range platformConnDropErrors {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }
 
 // wikiHTTP2GaveUp reports net/http's own HTTP/2 client saying the peer gave up a stream or its connection: a

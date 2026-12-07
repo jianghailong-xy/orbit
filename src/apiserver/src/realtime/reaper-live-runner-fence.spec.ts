@@ -90,7 +90,9 @@ function reaperUnderStorm() {
       findMany: async () =>
         plan.sessions.map((id) => ({
           id,
-          taskId: null,
+          // Task-bound: a plain conversation is kept through its runner's silence instead (unreachable-conversation.ts,
+        // reap-then-reconnect.pg.spec.ts); a task that does not auto-run is reaped and armed as a conversation was.
+        taskId: '55555555-5555-4555-8555-555555555555',
           assignedRunnerId: RUNNER_ID,
           turnState: 'IN_FLIGHT', status: RunStatus.RUNNING,
           provider: 'claude',
@@ -100,7 +102,7 @@ function reaperUnderStorm() {
           cancelRequestedAt: null,
           endReason: null,
           startsTaskWork: true,
-          task: null,
+          task: { status: 'IN_PROGRESS', autoRunWhenReady: false },
           // What the ONE snapshot at the top of the sweep saw: well past the reap line.
           assignedRunner: {
             status: 'ONLINE',

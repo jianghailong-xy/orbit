@@ -20,7 +20,6 @@ import type { WriteToast } from './TaskScheduleEditor';
 import {
   PROJECT_CANCELLED_NOTE,
   TaskDetailPanel,
-  costLabel,
   elapsedLabel,
   evidenceCheckText,
   evidenceMeta,
@@ -1145,8 +1144,8 @@ describe('the task page led by the run', () => {
     const badge = /<div class="tdp-meta"><span class="tdp-badge tone-([a-z]+)">([^<]+)</.exec(html);
     expect(badge?.[1]).toBe('blue');
     expect(badge?.[2]).toMatch(/^Running/);
-    // The run's cost, in the status line.
-    expect(html).toContain('· $0.84');
+    // The panel shows no money.
+    expect(html).not.toContain('$0.84');
   });
 
   it('says what the agent is doing now, with the position it last reported', () => {
@@ -1159,7 +1158,7 @@ describe('the task page led by the run', () => {
     expect(html).toContain('One manager per host');
     expect(html).toContain('Editing manager.service.ts');
     expect(html).toContain('aria-valuenow="60"');
-    expect(html).toContain('$0.84 so far');
+    expect(html).not.toContain('so far');
   });
 
   const nowTitle = (html: string) => /class="tdp-now-title">([^<]+)</.exec(html)?.[1];
@@ -1318,9 +1317,6 @@ describe('the task page’s words', () => {
     expect(elapsedLabel('2026-11-12T09:42:00.000Z', now)).toBe('1h 12m');
     expect(elapsedLabel('2026-11-12T08:54:00.000Z', now)).toBe('2h');
     expect(elapsedLabel(null, now)).toBeNull();
-    expect(costLabel(0)).toBeNull();
-    expect(costLabel(0.004)).toBe('<$0.01');
-    expect(costLabel(3.125)).toBe('$3.13');
   });
 
   it('says the plan: whether anything blocks it, and what waits on it', () => {

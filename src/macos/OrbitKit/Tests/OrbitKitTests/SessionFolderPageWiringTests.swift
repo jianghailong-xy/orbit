@@ -144,11 +144,13 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the confirmation is given the folder alone — its body names no count")
         XCTAssertTrue(agents.contains(".sessionFolderManagement(renaming: $renamingFolder, deleting: $deletingFolder)"))
 
-        // The page's ⋯ is the same two, and the same modifier presents them (`SessionFolderPage`).
+        // The page's ⋯ ends in the same two, and the same modifier presents them (`SessionFolderPage`).
         let page = code(try appSource("Views/SessionFolderPage.swift"))
         let pageMenu = try slice(page, from: "private var folderMenu: some View {", to: "\n    }")
-        XCTAssertTrue(pageMenu.contains("SessionFolderCopy.rename"))
-        XCTAssertTrue(pageMenu.contains("SessionFolderCopy.delete"))
+        XCTAssertTrue(pageMenu.contains("folderActions"))
+        let pageActions = try slice(page, from: "private var folderActions: some View {", to: "\n    }")
+        XCTAssertTrue(pageActions.contains("SessionFolderCopy.rename"))
+        XCTAssertTrue(pageActions.contains("SessionFolderCopy.delete"))
         XCTAssertTrue(pageMenu.contains("app.leaveFolder") == false)
         XCTAssertTrue(page.contains(".sessionFolderManagement(renaming: $renamingFolder, deleting: $deletingFolder)"))
 
@@ -214,8 +216,68 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the ✎ composes for the folder's own workspace")
 
         // The page's list is the list outside: Pinned then the recency sections, the same rows.
-        XCTAssertTrue(page.contains("SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open)"))
-        XCTAssertTrue(page.contains("SessionFolderGrouping.sessions(inputs.sessions, inFolder: inputs.folderID ?? \"\","))
+        XCTAssertTrue(page.contains("SessionTimeGrouping.sections(sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,"))
+        XCTAssertTrue(page.contains("SessionFolderGrouping.sessions(inputs.shownSessions, inFolder: inputs.folderID ?? \"\","))
+    }
+
+    /// The folder page's ⋯ is the workspace list's ≡ menu (docs/mocks/ios-folder-page-scope, option A,
+    /// owner 2026-12-03): the view first, then the tag filter and grouping, then the folder's own two.
+    /// Trash leaves for the workspace's Trash, and a page outside Open says so under its title.
+    func testThePageCarriesTheListsMenu() throws {
+        let page = code(try appSource("Views/SessionFolderPage.swift"))
+        let menu = try slice(page, from: "private var folderMenu: some View {", to: "\n    }")
+        let order = try [
+            XCTUnwrap(menu.range(of: "ForEach(SessionView.pickerCases) { v in\n                    Button { pick(v) }")?.lowerBound),
+            XCTUnwrap(menu.range(of: "tagMenu")?.lowerBound),
+            XCTUnwrap(menu.range(of: "folderActions")?.lowerBound),
+        ]
+        XCTAssertEqual(order, order.sorted(), "view, then tags, then Rename… / Delete Folder…")
+        XCTAssertTrue(menu.contains("Picker(\"View\", selection: Binding(get: { view }, set: { pick($0) }))"),
+                      "the Mac: an inline picker, as its list head's view menu")
+        XCTAssertTrue(menu.contains("\"line.3.horizontal.decrease.circle.fill\" : \"line.3.horizontal.decrease\""),
+                      "the list's ≡ glyph, not ⋯")
+        XCTAssertFalse(menu.contains("ellipsis.circle"))
+        XCTAssertTrue(menu.contains("Text(SessionFolderCopy.trashLeaves)"))
+        let pick = try slice(page, from: "private func pick(_ next: SessionView) {", to: "\n    }")
+        XCTAssertTrue(pick.contains("app.setSessionListView(next, for: address.agentID)"))
+        XCTAssertTrue(pick.contains("if next == .trash { app.leaveFolder(address.folderID) }"))
+        let tags = try slice(page, from: "private var tagMenu: some View {", to: "\n    }")
+        XCTAssertTrue(tags.contains("Label(\"Filter by Tag\", systemImage: \"tag\")"))
+        XCTAssertTrue(tags.contains("Text(\"Group by Tag\")"))
+        XCTAssertTrue(page.contains("ForEach(SessionTagGrouping.sections(sessions)) { section in"))
+        XCTAssertLessThan(try XCTUnwrap(page.range(of: "ToolbarItem(placement: actionPlacement) { folderMenu }")?.lowerBound),
+                          try XCTUnwrap(page.range(of: "if !address.isScheduledRuns {\n                ToolbarItem")?.lowerBound),
+                          "Scheduled runs gets the menu too, for its view")
+        let title = try slice(page, from: "private var title: some View {", to: "\n    }")
+        XCTAssertTrue(title.contains("if view != .open {\n                        Text(\"· \\(view.title)\")"))
+        XCTAssertEqual(SessionFolderCopy.trashLeaves, "Opens the workspace’s Trash")
+    }
+
+    /// Open / Completed is one choice for a workspace's list and its folders' pages (board Q2, web's
+    /// rule), held by the app because a wide shell takes the list down while a folder has its column.
+    /// The tag filter stays the page's own, dropped on Back.
+    func testTheViewIsSharedWithTheList() throws {
+        let page = code(try appSource("Views/SessionFolderPage.swift"))
+        let agents = code(try appSource("Views/AgentsView.swift"))
+        let app = code(try appSource("AppModel.swift"))
+        XCTAssertTrue(app.contains("private(set) var sessionListScope: (workspaceID: String, view: SessionView)?"))
+        XCTAssertTrue(app.contains("func sessionListView(for workspaceID: String) -> SessionView {"))
+        XCTAssertTrue(app.contains("func setSessionListView(_ view: SessionView, for workspaceID: String) {"))
+        XCTAssertTrue(agents.contains("get { app.sessionListView(for: agent.id) }\n        nonmutating set { app.setSessionListView(newValue, for: agent.id) }"))
+        XCTAssertFalse(agents.contains("@State private var view: SessionView"))
+        XCTAssertTrue(page.contains("private var view: SessionView { seededView ? app.sessionListView(for: address.agentID) : address.view }"))
+        XCTAssertTrue(page.contains("app.setSessionListView(address.view, for: address.agentID)"),
+                      "the view the page was opened in becomes the list's")
+        XCTAssertTrue(page.contains("@State private var tagFilter: String?"))
+        XCTAssertTrue(page.contains("tagFilter: tagFilter, folderID: address.folderID,"))
+        XCTAssertTrue(page.contains(".task(id: shown) {"), "a new view reloads")
+        XCTAssertTrue(page.contains("await app.agents?.loadSessions(agentID: address.agentID, view: view)"))
+        XCTAssertFalse(page.contains("address.view ==") || page.contains("view: address.view"),
+                       "nothing reads the opening view but `view` and the seed")
+        // The phone's list names a view other than Open under the workspace's name (board Q3).
+        XCTAssertTrue(agents.contains("scope: view,"))
+        let identity = code(try appSource("Views/AgentIdentity.swift"))
+        XCTAssertTrue(identity.contains("} else if scope != .open {\n                Text(scope.title)"))
     }
 
     /// The page's rows are the workspace list's rows: the one entry builder draws both, and the
@@ -232,7 +294,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
             XCTAssertTrue(agents.contains(part), "the list's rows carry `\(part)`")
         }
         for part in ["SessionListEntryRow(",
-                     "view: address.view, agentID: address.agentID",
+                     "view: view, agentID: address.agentID",
                      "onTag: { taggingSession = $0 }",
                      "onShare: { sharingSession = $0 }",
                      "onMove: { movingSession = $0 }"] {
@@ -244,7 +306,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
                      "SessionListRow(",
                      "onOpen: onOpen",
                      "leading: leadingActions, trailing: trailingActions",
-                     "menu: { menu }"] {
+                     "SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) { menu }"] {
             XCTAssertTrue(session.contains(part), "the shared session row draws `\(part)`")
         }
         let shell = code(try appSource("Views/SessionListRow.swift"))
@@ -302,9 +364,12 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the phone's folder page is a frame of the Agents stack")
 
         let agents = code(try appSource("Views/AgentsView.swift"))
-        let column = try slice(agents, from: "if let address = app.folderColumn {", to: "} else {")
+        // Only the wide column (`.selection`) swaps: the phone's folder frame is at the bottom of
+        // its stack too, and a root that swapped its list for a hidden copy of the pushed page
+        // came back from Back rebuilt, scrolled to the top.
+        let column = try slice(agents, from: "if let address = app.folderColumn, rowNavigation == .selection {", to: "} else {")
         XCTAssertTrue(column.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)"))
-        XCTAssertEqual(try branches(of: "if let address = app.folderColumn {", in: agents), ["os(iOS)"])
+        XCTAssertEqual(try branches(of: "if let address = app.folderColumn, rowNavigation == .selection {", in: agents), ["os(iOS)"])
         // The Mac's column draws the page too, with no search field over it (⌘K searches there).
         let mac = try slice(agents, from: "} else if let address = app.folderColumn {", to: "} else {")
         XCTAssertTrue(mac.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation)"))
@@ -361,10 +426,13 @@ final class SessionFolderPageWiringTests: XCTestCase {
                      "@State private var namingFolder = false", "private func createFolderFromMenu() {"] {
             XCTAssertEqual(try branches(of: part, in: agents), [], "`\(part)` is every platform's")
         }
-        // The Mac's New Folder… is a toolbar button, beside the workspace's settings.
-        let macToolbar = try slice(agents, from: "ToolbarItem(placement: .navigation) {\n                Button {\n                    app.startComposingSession()", to: "#endif")
-        XCTAssertTrue(macToolbar.contains("Button { namingFolder = true } label: {"))
-        XCTAssertTrue(macToolbar.contains(".disabled(view == .trash)"), "no folder row is drawn in Trash")
+        // The Mac's New Folder… is an item of the list head's view menu ("Open ⌄"), beside the workspace's settings,
+        // where the web has it (docs/mocks/macos-web-alignment, shell row "Session column header").
+        XCTAssertEqual(try branches(of: "private var scopeMenu: some View {", in: agents), ["os(macOS)"])
+        let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
+        XCTAssertTrue(macMenu.contains("if view != .trash {\n                Button { namingFolder = true } label: {"),
+                      "no folder row is drawn in Trash, so no New Folder… there")
+        XCTAssertTrue(macMenu.contains("Button { showSettings = true }"))
         XCTAssertFalse(agents.contains("ForEach(agents.agentSessions) { s in"),
                        "the Mac's flat list is gone: it draws the folder rows and sections")
 

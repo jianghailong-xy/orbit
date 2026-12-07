@@ -32,7 +32,6 @@ import { CriterionReadyProducer } from '../projects/criterion-ready.producer';
 import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.producer';
 import { ProjectTasksSettledProducer } from '../projects/project-tasks-settled.producer';
 import {
-  DISPATCH_REFUSED_WAKE_COORDINATOR_DISABLED,
   TaskDispatchRefusalProducer,
 } from '../projects/task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from '../projects/task-exception-input.producer';
@@ -244,7 +243,7 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean; lineCreated?: boolean } = {},
+  options: { lineCreated?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -291,7 +290,6 @@ async function fixture(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} 项目`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -731,36 +729,6 @@ test('(d) a start whose prerequisite has not landed is still refused the dispatc
       );
       assert.equal(await refusalOf(stack.db, dependent), null);
       assert.deepEqual(await refusalWakes(stack.db, f.projectId), []);
-    } finally {
-      release(f);
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a refused resolution under a switched-off coordinator is recorded on the task and wakes nobody',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    const f = await fixture(stack, 'switched-off', { coordinatorEnabled: false, lineCreated: false });
-    try {
-      const p = await prerequisite(stack, f, 'line-that-never-was', { onto: 'line', receiptOnly: true });
-      const dependent = await dependentOf(stack, f, 'refused-off', p.taskId);
-      const sessionId = await start(stack, f, dependent);
-      const resolution = await runnerResolvesSource(stack, f, sessionId);
-      assert.equal(resolution.response.refusalCode, 'BASE_REF_NOT_FOUND');
-
-      // The switch governs who is woken, not whether the task says it could not start.
-      const refusal = await refusalOf(stack.db, dependent);
-      assert.equal(refusal?.code, 'BASE_REF_NOT_FOUND');
-      assert.equal(refusal?.sessionId, sessionId);
-
-      const [wake, ...more] = await refusalWakes(stack.db, f.projectId);
-      assert.deepEqual(more, [], 'one refused start, one wake row');
-      assert.ok(wake, 'the refusal never reached the ledger: a switched-off control over a producer nobody calls');
-      assert.equal(wake.status, 'REFUSED');
-      assert.equal(wake.refusalCode, DISPATCH_REFUSED_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wake.sessionId, null);
-      assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-      assert.deepEqual(await coordinatorMessages(stack.db, f), [], 'a switched-off coordinator was told');
     } finally {
       release(f);
       await stack.db.$disconnect();

@@ -571,6 +571,7 @@ describe('runnerCopy', () => {
       'curl -fsSL https://orbitd.io/install.sh | bash',
     );
     expect(copy.runnerInstallCommandWindows('https://orbitd.io')).toBe('irm https://orbitd.io/install.ps1 | iex');
+    expect(copy.RUNNER_WINDOWS_NOTE).toBe('Run this in PowerShell. It needs Git for Windows, and offers to install it if it is missing.');
     expect(copy.runnerNamesTwo('orbit', 'site')).toBe('orbit and site');
     expect(copy.runnerNamesMore('orbit', 2)).toBe('orbit and 2 more');
     expect(copy.attentionOfflineFor(14, copy.RUNNER_UNIT_DAYS)).toBe('Offline for 14 days');
@@ -644,7 +645,7 @@ describe('runnerCopy', () => {
       'Refresh Model Lists',
       'Rotate Token…',
       'Remove Runner',
-      'Add Runner',
+      'Add a machine',
     ]);
     // docs/mocks/first-workspace-in-conversation, 02: the card a machine with no CLI signed in shows.
     expect(copy.ATTENTION_NO_CLI_SIGNED_IN).toBe('No coding CLI is signed in');

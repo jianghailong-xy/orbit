@@ -19,8 +19,10 @@ package main
 // the control plane as CODEX_HOME is; the runner reads it and no Cursor CLI ever sees it.
 //
 // Accounts beside Default are kept on Linux and macOS, D4's approach A (§8.4, §18.7): that is where the CLI
-// was measured running on a HOME of its own while its commands get the real one back. A runner on any other
-// platform keeps Default alone (D4's approach D) and declares neither capability. Every Cursor CLI process
+// was measured running on a HOME of its own while its commands get the real one back. On Windows a login is
+// as much a directory's, once `agent login` gets the account's own USERPROFILE and APPDATA (cursorLoginEnv),
+// so accounts are kept there too. A runner on any other platform keeps Default alone (D4's approach D) and
+// declares neither capability. Every Cursor CLI process
 // names its credential store, a file for `agent login` and memory for everything else: macOS's default store
 // is the Keychain, shared by every account and stuck behind a dialog under an account's HOME (§18.4).
 
@@ -57,8 +59,12 @@ var cursorAccountKind = accountSlotKind{
 func init() { accountSlotKinds = append(accountSlotKinds, cursorAccountKind) }
 
 // cursorAccountsSupported is whether this runner keeps Cursor CLI accounts beside Default: on Linux and
-// macOS, where approach A of D4 was measured (§8.4, §18.7).
-func cursorAccountsSupported() bool { return cursorOS == "linux" || cursorOS == "darwin" }
+// macOS, where approach A of D4 was measured (§8.4, §18.7), and on Windows, where a login saved under the
+// account's own APPDATA is the account's alone (cursorLoginEnv). It is also whether the runner declares
+// cursor-account-login/v1, without which the control plane hands it no Cursor CLI sign-in, Default's included.
+func cursorAccountsSupported() bool {
+	return cursorOS == "linux" || cursorOS == "darwin" || cursorOS == "windows"
+}
 
 // cursorAccountCapabilities is what this runner declares of Cursor CLI accounts: signing them in and
 // removing them, where it keeps them, and nothing elsewhere.
@@ -71,7 +77,7 @@ func cursorAccountCapabilities() []string {
 
 // cursorAccountsUnsupportedMessage is how a runner that keeps Default alone refuses another account.
 func cursorAccountsUnsupportedMessage() string {
-	return "this runner keeps only its Default Cursor CLI account: more accounts work on Linux and macOS runners for now"
+	return "this runner keeps only its Default Cursor CLI account: more accounts work on Linux, macOS and Windows runners for now"
 }
 
 // cursorSlotLoginStatus asks whether the account at dir is signed in: a login saved there, its token not
@@ -267,16 +273,25 @@ func prepareCursorLoginDir(dir string) error {
 // XDG_CONFIG_HOME, and the login saved to a file there — the one thing a session borrows from it, found
 // where the platform puts it (cursorStoredLoginPath). The store is named on every platform: left to its
 // default, macOS's would be the Keychain (§18.4, §18.5). No browser: the relay hands the link over instead.
+// On Windows the CLI saves the login under APPDATA, and Node's home is USERPROFILE, so both are the account's
+// too: left to the runner user's, the login would land in their own AppData, where no account reads it.
 func cursorLoginEnv(dir string) []string {
-	return cursorOverlay(cursorBaseEnv(), map[string]string{
-		"HOME":                           filepath.Join(dir, "home"),
+	home := filepath.Join(dir, "home")
+	vars := map[string]string{
+		"HOME":                           home,
 		"CURSOR_CONFIG_DIR":              filepath.Join(dir, "config"),
 		"XDG_CONFIG_HOME":                filepath.Join(dir, "xdg-config"),
 		"AGENT_CLI_CREDENTIAL_STORE":     "file",
 		"NO_OPEN_BROWSER":                "1",
 		"DIRENV_DISABLE":                 "1",
 		"CURSOR_AGENT_DISABLE_DEBUG_LOG": "1",
-	})
+	}
+	if cursorOS == "windows" {
+		vars["USERPROFILE"] = home
+		vars["APPDATA"] = filepath.Join(home, "AppData", "Roaming")
+		vars["LOCALAPPDATA"] = filepath.Join(home, "AppData", "Local")
+	}
+	return cursorOverlay(cursorBaseEnv(), vars)
 }
 
 // cursorLoginHintFor is how to sign the account at dir in by hand: the pinned build's own `login`, saving

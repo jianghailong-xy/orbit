@@ -405,7 +405,7 @@ func TestTheRunLoopKeepsTheStorageBudgetBesideTheFloor(t *testing.T) {
 	body := string(src)
 	floor := strings.Index(body, "diskFloorMb.Store(floorMb)\n")
 	store := strings.Index(body, "storage.budget.Store(resp.StorageBudget)\n")
-	leases := strings.Index(body, "for _, id := range resp.LeaseLostSessionIDs {")
+	leases := strings.Index(body, "applyLeaseLoss(pool, supervisors, resp)\n")
 	if floor < 0 || store < floor || leases < store {
 		t.Error("each answer's budget must be stored where its floor is, before anything else is done with the answer")
 	}

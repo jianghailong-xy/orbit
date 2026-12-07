@@ -1,0 +1,30 @@
+# v1's run Pod shape (managed-sandbox-pods.ts buildSandboxRunPod): gVisor, read-only root, CAP_SYS_ADMIN its only
+# added capability, the PVC whole at /.orbit/vol, PID 1 orbit-sandbox-init serve. MEMORY is substituted.
+apiVersion: v1
+kind: Pod
+metadata: {name: sbx, namespace: b1b-spike}
+spec:
+  runtimeClassName: gvisor
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: None
+  dnsConfig: {nameservers: [1.1.1.1, 8.8.8.8]}
+  terminationGracePeriodSeconds: 30
+  containers:
+  - name: sandbox
+    image: docker.io/library/b1b-base:1
+    imagePullPolicy: Never
+    command: [/.orbit/init, serve]
+    env: [{name: ORBIT_SANDBOX_PROBE_TARGETS, value: "10.77.0.1:6443,10.0.2.2:22"}]
+    securityContext:
+      runAsUser: 0
+      runAsGroup: 0
+      privileged: false
+      allowPrivilegeEscalation: true
+      readOnlyRootFilesystem: true
+      capabilities: {add: [SYS_ADMIN]}
+    volumeMounts: [{name: data, mountPath: /.orbit/vol}]
+    resources: {requests: {cpu: "2", memory: MEMORY}, limits: {cpu: "4", memory: MEMORY}}
+  volumes:
+  - {name: data, persistentVolumeClaim: {claimName: sbx-data}}

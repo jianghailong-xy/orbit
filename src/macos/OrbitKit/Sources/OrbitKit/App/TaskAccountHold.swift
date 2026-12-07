@@ -1,7 +1,8 @@
 import Foundation
 
 /// A task whose next automatic start stands down because no account that could run it can run now
-/// (docs/account-health-owner-surface-contract.md §3; web `TaskAccountHold.tsx`). Served on the task read,
+/// (docs/account-health-owner-surface-contract.md §3; web `TaskAccountHold.tsx`), or because no model in its
+/// tier or one below can (`MODEL_TIER_UNAVAILABLE`, docs/model-routing-design.md §3.6). Served on the task read,
 /// on `GET /tasks` items and on a project's task rows; nil unless a hold stands.
 public struct TaskAccountHold: Codable, Equatable, Sendable {
     public struct Account: Codable, Equatable, Sendable {
@@ -24,15 +25,18 @@ public struct TaskAccountHold: Codable, Equatable, Sendable {
         }
     }
 
-    /// `ACCOUNT_NEEDS_ACTION`.
+    /// `ACCOUNT_NEEDS_ACTION` or `MODEL_TIER_UNAVAILABLE`.
     public let kind: String
-    /// The sentence to show: the provider's words and the next try.
+    /// The sentence to show: the provider's words and the next try, or the tiers the task waits for.
     public let reason: String
     /// When the first account is tried again (ISO).
     public let until: String?
     public let accounts: [Account]
     /// A pinned task held with relaxation off: `orbit-settings:relaxBlockedPins`.
     public let setting: String?
+
+    /// A tier wait is answered by a model coming within reach, not on an account's page: it offers no Open account.
+    public var offersAccount: Bool { kind != "MODEL_TIER_UNAVAILABLE" }
 
     public init(kind: String = "ACCOUNT_NEEDS_ACTION", reason: String, until: String? = nil,
                 accounts: [Account] = [], setting: String? = nil) {
@@ -79,9 +83,10 @@ public enum TaskAccountHoldCopy {
         return text
     }
 
-    /// The whole sentence, the line's accessible name: `… · Open account`.
+    /// The whole sentence, the line's accessible name: `… · Open account` when the line offers it.
     public static func accessibilityLine(_ hold: TaskAccountHold, now: Date = Date(), timeZone: TimeZone = .current) -> String {
-        "\(line(hold, now: now, timeZone: timeZone)) · \(openAccount)"
+        let text = line(hold, now: now, timeZone: timeZone)
+        return hold.offersAccount ? "\(text) · \(openAccount)" : text
     }
 
     /// A row draws the line only while nothing else says why it isn't running: not while it runs or is queued,

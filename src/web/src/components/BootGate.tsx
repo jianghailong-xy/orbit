@@ -1,9 +1,12 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useMatch } from 'react-router-dom';
 import { getToken } from '../api';
 import { routeId } from '../lib/idCodec';
 import {
+  avatarQuery,
+  wikiSpacesQuery,
+  workspaceSessionCountsQuery,
   workspacesQuery,
   meQuery,
   openProjectsQuery,
@@ -16,7 +19,9 @@ import {
   sessionsQuery,
   setupStatusQuery,
 } from '../lib/queries';
-import { SCHEDULED_RUNS_FOLDER } from '../lib/sessionFolders';
+import { SCHEDULED_RUNS_FOLDER, filedListPage, placedByOwnFiling } from '../lib/sessionFolders';
+import { recordAtOf } from '../lib/transcriptDeepLink';
+import { prefetchSessionSeed } from '../lib/useSessionStream';
 import { workspaceRunnerId, firstOpenableWorkspace } from '../lib/workspaceOrder';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Button } from './ui/Button';
@@ -52,6 +57,55 @@ const finishBoot = () => {
 // session data — not the global lists the home view waits on.
 type DeepLink = { kind: 'session' | 'agent'; id: string };
 
+// The chat of a /sessions/<id> reload reports here once its messages are on screen: the last thing
+// the splash waits on there. Anywhere else nothing listens, so reporting is free.
+const ChatOnScreenContext = createContext<(() => void) | null>(null);
+
+/** The open session's chat says its first messages (or its empty state) are on screen. BootGate
+ *  holds the splash over a /sessions/<id> reload until it does, so the chat never paints behind a
+ *  lifted splash as a skeleton. */
+export function useReportChatOnScreen(onScreen: boolean) {
+  const report = useContext(ChatOnScreenContext);
+  useEffect(() => {
+    if (onScreen) report?.();
+  }, [onScreen, report]);
+}
+
+// How long the page has to stay without a first read in flight before the splash lifts: a read that only starts
+// once another lands (a page that reads a list, then its rows) starts within this, so the splash does not lift
+// in the gap between the two.
+const FIRST_READS_QUIET_MS = 150;
+
+/** A query the page draws from that has nothing to draw yet: read for the first time, with someone watching it.
+ *  A refresh of a read already on screen does not count, nor does a prefetch no component watches. */
+const drawsNothingYet = (client: QueryClient) =>
+  client.getQueryCache().getAll().some((query) =>
+    query.state.status === 'pending' && query.state.fetchStatus === 'fetching' && query.getObserversCount() > 0);
+
+/** Whether the mounted page's first reads have all landed: true once FIRST_READS_QUIET_MS pass with no query
+ *  the page watches still waiting for its first data. Latched — later reads (a page the person opens, a refresh) never
+ *  take it back. Watching from `active` on, so the warm-up's own reads before the app mounts are not the page's. */
+function useFirstReadsLanded(active: boolean): boolean {
+  const client = useQueryClient();
+  const [landed, setLanded] = useState(false);
+  useEffect(() => {
+    if (!active || landed) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!drawsNothingYet(client)) timer = setTimeout(() => !drawsNothingYet(client) && setLanded(true), FIRST_READS_QUIET_MS);
+    };
+    const unsubscribe = client.getQueryCache().subscribe(check);
+    check();
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [active, landed, client]);
+  return landed;
+}
+
 /** What is left when the app itself has thrown. The splash goes too: it covers the page, and a throw
  *  behind it would otherwise read as a bar that stopped moving. */
 function AppFailed() {
@@ -83,6 +137,16 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * either way, resolve the runner (session detail, or the workspaces list), then warm the runner-scoped
  * Open-session list WorkspaceView reads on load — otherwise the splash dismisses too early and the
  * console flashes a spinner / "Starting…" while that lands.
+ *
+ * Then every page — whatever the address opens — mounts behind the splash, and the splash lifts once the
+ * reads it draws from have landed (useFirstReadsLanded), so Drive, the Wiki or Scheduled appear whole.
+ *
+ * A /sessions/<id> reload waits for one thing more: the chat's own messages. The chat fetches them
+ * itself, so the app mounts behind the splash once the reads above settle, and the splash lifts when
+ * the chat reports them on screen (useReportChatOnScreen). Their read starts with the warm-up
+ * (prefetchSessionSeed) and the chat takes it when it mounts. The app does not mount any earlier: before
+ * the session folders and projects are known, the console could read its list in the wrong shape and
+ * then read it again.
  *
  * Only the authenticated app pre-warms. A signed-out visitor on a real route instead
  * waits on a single check — setup-status — so a fresh, zero-user deployment can be routed
@@ -116,7 +180,24 @@ export function BootGate({ children }: { children: React.ReactNode }) {
     if (aid) return { kind: 'agent', id: aid };
     return null;
   });
+  // `booted` mounts the app (behind the splash, once the warm-up settled); `revealed` lifts the splash.
+  // They differ on a /sessions/<id> reload, where the splash also waits for the chat to report its
+  // messages on screen — fetched by the mounted app itself, so it can only start after `booted`.
   const [booted, setBooted] = useState(() => !gated);
+  const [chatOnScreen, setChatOnScreen] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  const reportChat = useRef(() => setChatOnScreen(true)).current;
+
+  // The chat's first read — its newest messages — starts now, beside the warm-up, instead of once the
+  // console mounts after it; the chat takes it when it opens. Not for a link to one record (`?at=`),
+  // which opens on the page around that record instead.
+  useEffect(() => {
+    if (gated && hasToken && deep?.kind === 'session' && !recordAtOf(new URLSearchParams(loc.search))) {
+      prefetchSessionSeed(deep.id);
+    }
+    // On mount only: the deep link is latched, and so is this read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Signed-out: the only thing the splash waits on is whether this is a zero-user system.
   const setupStatus = useQuery({ ...setupStatusQuery(), enabled: needsSetupCheck });
@@ -133,7 +214,9 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const runners = useQuery({ ...runnersQuery(), enabled: warm });
   // Warm the signed-in user so the nav footer's name paints with the first frame.
   // Not a readiness milestone — it must never hold the splash open.
-  useQuery({ ...meQuery(), enabled: warm });
+  const me = useQuery({ ...meQuery(), enabled: warm });
+  // And their picture, started as soon as `me` names one. Not a milestone either, for the same reason.
+  useQuery({ ...avatarQuery(me.data?.avatarUpdatedAt), enabled: warm && !!me.data?.avatarUpdatedAt });
   // Warm the configured-provider catalog so the composer's model pill has a custom workspace's
   // model list on first paint. Non-blocking, like `me` — never a readiness milestone.
   useQuery({ ...providersQuery(), enabled: warm });
@@ -144,8 +227,15 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   });
   // The workspaces list resolves the runner behind the first screen: for an /workspaces/<id> deep link,
   // that workspace; for the home route (which redirects to the first workspace's console), the first
-  // openable workspace. A /sessions/<id> deep link resolves its runner above, so it skips this.
-  const workspaces = useQuery({ ...workspacesQuery(), enabled: warm && deep?.kind !== 'session' });
+  // openable workspace. It is also the left drawer's Workspaces group, so a /sessions/<id> deep link, whose
+  // runner its session detail resolves, warms it too.
+  const workspaces = useQuery({ ...workspacesQuery(), enabled: warm });
+  // The rest of what the left drawer draws on every page: its Wiki group, and each workspace row's counts.
+  // The drawer reads them as it mounts, behind the splash; left unwarmed, they landed after it lifted and the
+  // drawer filled in group by group.
+  const wikiSpaces = useQuery({ ...wikiSpacesQuery(), enabled: warm });
+  const workspaceCounts = useQuery({ ...workspaceSessionCountsQuery(), enabled: warm });
+  const drawerRead = workspaces.isFetched && wikiSpaces.isFetched && workspaceCounts.isFetched;
   const homeFirst = deep || !runners.isFetched
     ? undefined
     : firstOpenableWorkspace(workspaces.data ?? []);
@@ -172,15 +262,23 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   // (docs/list-freshness-design.md W5).
   const folders = useQuery({ ...sessionFoldersQuery(), enabled: warm });
   const projects = useQuery({ ...openProjectsQuery(), enabled: warm });
-  const [folderPage] = useState(() => {
-    const folder = new URLSearchParams(loc.search).get('folder');
-    return folder && folder !== SCHEDULED_RUNS_FOLDER ? (routeId(folder) ?? null) : null;
-  });
-  const listing = !!workspaceId && (folderPage !== null ||
+  // The page the list opens on: a list's address names it (`?folder=`); a conversation's does not, so the console
+  // puts the list where the session is filed (filedListPage) — its folder's page, or Scheduled runs — and that is
+  // the page to warm. Warming the workspace's own list instead left the folder's rows to load after the splash.
+  const [urlPage] = useState(() => new URLSearchParams(loc.search).get('folder'));
+  const filed = sessionDetail.data;
+  const page = urlPage ??
+    (deep?.kind === 'session' && filed && placedByOwnFiling(filed) ? filedListPage(filed) : null);
+  const scheduledRuns = page === SCHEDULED_RUNS_FOLDER;
+  const folderPage = page && !scheduledRuns ? (routeId(page) ?? null) : null;
+  const listing = !!workspaceId && !scheduledRuns && (folderPage !== null ||
     (folders.data ?? []).some((folder) => folder.workspaceId === workspaceId) || (projects.data?.length ?? 0) > 0);
   const listDecided = warm && !!runnerId && folders.isFetched && projects.isFetched;
+  // Scheduled runs is a flat read of its own, whole (the console's `limit: null` there).
   const scopedPage = useQuery({
-    ...sessionsQuery({ runnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
+    ...sessionsQuery(scheduledRuns
+      ? { runnerId, workspaceId, view: 'open', limit: null, scheduled: true }
+      : { runnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
     enabled: listDecided && !listing,
   });
   const scopedListing = useInfiniteQuery({
@@ -192,44 +290,64 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   // Per-route readiness milestones (besides the mounted app). The signed-out setup check
   // waits on a single query. For a deep link the third milestone waits on the scoped list
   // once the runner resolves, or — if there is no runner to wait on — on the resolver
-  // itself, so it can never trap the splash.
+  // itself, so it can never trap the splash. The signed-in app also waits on the left drawer's reads.
   let checks: boolean[];
+  // Whether the splash also waits for the chat: only a signed-in /sessions/<id> reload whose session
+  // resolved has one to wait for. Latched when the app mounts — the page reads the same session key
+  // afterwards, so its later states are not the boot's.
+  const [waitsForChat, setWaitsForChat] = useState(false);
   if (needsSetupCheck) {
     checks = [setupStatus.isFetched];
   } else if (deep?.kind === 'session') {
     const resolved = sessionDetail.isFetched;
-    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved];
+    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved, drawerRead];
   } else {
     // Workspace deep link OR home: the workspaces list resolves the (first) workspace, then its scoped
     // Open-session list. With no openable workspace to wait on, the workspaces fetch itself is the
     // final milestone, so the splash can never hang.
     const resolved = workspaces.isFetched;
-    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved];
+    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved, drawerRead];
   }
   const settled = checks.filter(Boolean).length;
   const ready = settled === checks.length;
+  // Whatever page the address opens, it mounts behind the splash and reads what it draws; the splash lifts once
+  // those reads have landed, so the page appears whole instead of filling in after it lifted.
+  // A signed-out visitor's page (the sign-in page) has nothing of the account's to read.
+  const pageReads = gated && hasToken;
+  const firstReadsLanded = useFirstReadsLanded(booted && pageReads);
+  const revealed = timedOut || (booted && (firstReadsLanded || !pageReads) && (!waitsForChat || chatOnScreen));
+  // The page's reads, and on a session reload the chat, are milestones too, so the bar doesn't sit full while they load.
+  const pageMilestones = (pageReads ? 1 : 0) + (pageReads && deep?.kind === 'session' ? 1 : 0);
+  const reached = settled + (pageReads && firstReadsLanded ? 1 : 0) +
+    (pageReads && deep?.kind === 'session' && booted && (chatOnScreen || !waitsForChat) ? 1 : 0);
 
   // Push real progress to the splash as each milestone completes.
   useEffect(() => {
-    if (booted || !gated) return;
-    setBootProgress(Math.round(((1 + settled) / (1 + checks.length)) * 100));
-  }, [settled, checks.length, booted, gated]);
+    if (revealed || !gated) return;
+    setBootProgress(Math.round(((1 + reached) / (1 + checks.length + pageMilestones)) * 100));
+  }, [reached, checks.length, pageMilestones, revealed, gated]);
 
-  // Reveal once every critical query settles (success OR error — never trap the user
-  // behind the splash), with a hard timeout as a final backstop.
+  // Mount the app once every critical query settles (success OR error — never trap the user
+  // behind the splash).
   useEffect(() => {
-    if (booted) return;
-    if (ready) {
+    if (booted || !ready) return;
+    setWaitsForChat(deep?.kind === 'session' && hasToken && !!sessionDetail.data);
+    setBooted(true);
+  }, [ready, booted, deep, hasToken, sessionDetail.data]);
+
+  // A hard timeout from the first paint as the final backstop, over the warm-up and the chat alike.
+  useEffect(() => {
+    if (!gated) return;
+    const t = setTimeout(() => {
+      setTimedOut(true);
       setBooted(true);
-      return;
-    }
-    const t = setTimeout(() => setBooted(true), 8000);
+    }, 8000);
     return () => clearTimeout(t);
-  }, [ready, booted]);
+  }, [gated]);
 
   useEffect(() => {
-    if (booted) finishBoot();
-  }, [booted]);
+    if (revealed) finishBoot();
+  }, [revealed]);
 
   if (!booted) return null;
   // Fresh, zero-user deployment → send the signed-out visitor into first-run setup. Guard
@@ -237,5 +355,5 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   if (needsSetupCheck && setupStatus.data?.needsSetup && loc.pathname !== '/setup') {
     return <Navigate to="/setup" replace />;
   }
-  return <>{children}</>;
+  return <ChatOnScreenContext.Provider value={reportChat}>{children}</ChatOnScreenContext.Provider>;
 }

@@ -28,7 +28,6 @@ import { criterionSubjectId } from '../projects/coordinator-wake';
 import { CoordinatorWakeService } from '../projects/coordinator-wake.service';
 import {
   CRITERION_READY_CONSUMER,
-  CRITERION_READY_WAKE_COORDINATOR_DISABLED,
   CriterionReadyProducer,
 } from '../projects/criterion-ready.producer';
 import { CriterionUnlandedProducer } from '../projects/criterion-unlanded.producer';
@@ -161,7 +160,6 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -195,7 +193,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label} 唤醒项目`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
     },
   });
@@ -475,42 +472,6 @@ test('a ready criterion is recorded by convergence, not waved through by a defau
         [{ event: 'CRITERION_READY', outcome: 'PROCEED' }],
       );
       assert.deepEqual(await judgmentSessions(stack.db, f.ownerId), []);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('a ready criterion under a switched-off coordinator produces nothing and wakes nobody',
-  { skip, timeout: 240_000 }, async () => {
-    const stack = await connect();
-    try {
-      const f = await fixture(stack, 'switched-off', { coordinatorEnabled: false });
-      const [criterion] = await state(stack, f, ['这个项目的自动化开关是关的']);
-      const only = await serve(stack, f, criterion!.key, '服务这条标准的唯一一件活');
-      await settleByAcceptance(stack, f, only, 'switched-off');
-
-      // Not "zero rows": the ledger claims before it authorizes, so a fact that travelled the
-      // whole way and was refused leaves EXACTLY ONE row saying so. Asserting an empty table here
-      // would be green over a producer nobody calls — which is the state this wiring replaced —
-      // and green over a caller that decided for itself whether the switch was on.
-      const wakes = await readyWakes(stack.db, f.projectId);
-      assert.equal(wakes.length, 1, 'the ready criterion never reached the wake ledger');
-      assert.equal(wakes[0]!.status, 'REFUSED');
-      assert.equal(wakes[0]!.refusalCode, CRITERION_READY_WAKE_COORDINATOR_DISABLED);
-      assert.equal(wakes[0]!.sessionId, null);
-      assert.equal(wakes[0]!.consumerType, null);
-      assert.notEqual(wakes[0]!.status, 'SESSION_OPENED');
-      assert.deepEqual(
-        await judgmentSessions(stack.db, f.ownerId), [],
-        'a switched-off coordinator was woken',
-      );
-
-      // The switch is not read by the door that delivers: the work settled exactly as it would
-      // have with the switch on, and only the wake was refused.
-      assert.equal(
-        (await stack.db.task.findUniqueOrThrow({ where: { id: only } })).status,
-        TaskStatus.DONE,
-      );
     } finally {
       await stack.db.$disconnect();
     }

@@ -116,8 +116,6 @@ import { useMediaQuery } from '../lib/useMediaQuery';
 import {
   updateProjectStatus,
   doneProvenance,
-  NON_CODE_BADGE,
-  NON_CODE_PROJECT_LINE,
   PROJECT_DONE_COPY,
   type ProjectDerivedDone,
   type CriterionMovedOut,
@@ -191,11 +189,9 @@ interface ProjectCriterionStanding extends AcceptanceCriterionItem {
 interface ProjectDetail extends Omit<Project, 'integration'> {
   instructions?: string | null;
   tasksByStatus?: Record<string, number>;
-  /** Automatic: whether the coordinator runs the project for its owner. Already in the payload — the
-   *  endpoint reads the project with `include`, so every scalar column comes back — and read by the
-   *  How it runs block. */
-  coordinatorEnabled: boolean;
-  /** How many of its tasks may be in flight at once, beside Automatic in How it runs. */
+  /** How many of its tasks may be in flight at once, in How it runs. Already in the payload — the
+   *  endpoint reads the project with `include`, so every scalar column comes back. A read may still
+   *  carry `coordinatorEnabled` for installed clients; nothing here reads it. */
   maxConcurrentTasks: number;
   /** The revision every write of the authorization set is fenced against. A `bigint` column, and a
    *  decimal STRING on the wire (main.ts gives BigInt a `toJSON`), which is also how the DTO wants
@@ -224,13 +220,6 @@ interface ProjectDetail extends Omit<Project, 'integration'> {
    *  the other endpoint's payload. */
   integration?: ProjectIntegrationSettings;
   derivedDone?: ProjectDerivedDone;
-  /** The explicit non-code mark (migration 0535) and who set it, when: a marked project reads no
-   *  landing, so the page names the mark where it would name the branch. */
-  nonCode?: boolean;
-  nonCodeSetBy?: 'OWNER' | 'COORDINATOR' | null;
-  nonCodeSetAt?: string | null;
-  /** The short reason given with the mark (0555). */
-  nonCodeReason?: string | null;
   /** The criteria this project moved out to a follow-up (board 02 G). */
   criteriaMovedOut?: readonly CriterionMovedOut[];
   /** The coordinator's and the owner's landing-check history, newest first (§12.15 P-R1). */
@@ -1179,7 +1168,6 @@ export function ProjectDetailPage() {
               ) : (
                 <Badge tone={tagTone(STATUS_COLOR[p.status])}>{STATUS_LABEL[p.status]}</Badge>
               )}
-              {p.nonCode ? <Badge className="project-non-code-badge">{NON_CODE_BADGE}</Badge> : null}
               {p.status === 'OPEN' && doneRequest ? (
                 <Badge tone="gold">{PROJECT_DONE_COPY.readyToClose}</Badge>
               ) : null}
@@ -1231,16 +1219,7 @@ export function ProjectDetailPage() {
               it runs', below. A project nobody has started says the start decides the line; a
               started one with no line draws nothing here at all. */}
           <ProjectPageBlock name="integration-line">
-            {/* A non-code project reads no landing (board 01 G): the mark, where the branch would be. */}
-            {p.nonCode ? (
-              <div className="project-integration project-integration-non-code">
-                <div className="project-integration-row">
-                  <span className="project-integration-facts">{NON_CODE_PROJECT_LINE}</span>
-                </div>
-              </div>
-            ) : (
-              <ProjectIntegrationLine projectId={id!} started={started} />
-            )}
+            <ProjectIntegrationLine projectId={id!} started={started} />
           </ProjectPageBlock>
 
           {/* A refused delete, in the server's own words. 409 here is a downstream reference — the

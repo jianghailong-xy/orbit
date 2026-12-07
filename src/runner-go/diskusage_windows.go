@@ -2,11 +2,18 @@
 
 package main
 
-// diskUsage has no stdlib answer on Windows (it needs GetDiskFreeSpaceExW through the syscall
-// package, and this module carries no external dependencies). Reporting nothing is the correct
-// degradation: the control plane reads an absent figure as "unknown" and leaves the disk gate
-// off for this runner, exactly as it does for a runner too old to report at all. Guessing a
-// number here would be worse than silence — it would gate real work on a fiction.
-func diskUsage(string) (free uint64, total uint64, ok bool) {
-	return 0, 0, false
+import "golang.org/x/sys/windows"
+
+// diskUsage reports the free and total bytes of the volume holding `path`. Free is what GetDiskFreeSpaceEx gives
+// this account, which honours a disk quota: like Bavail on Unix, it is what an agent process can actually write.
+func diskUsage(path string) (free uint64, total uint64, ok bool) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, 0, false
+	}
+	var available, totalBytes, totalFree uint64
+	if err := windows.GetDiskFreeSpaceEx(p, &available, &totalBytes, &totalFree); err != nil || totalBytes == 0 {
+		return 0, 0, false
+	}
+	return available, totalBytes, true
 }

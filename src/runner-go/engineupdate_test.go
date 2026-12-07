@@ -117,7 +117,7 @@ func TestServicePathReversesInstallerDirsSoLocalBinLeads(t *testing.T) {
 		reversed = append(reversed, dirs[i])
 	}
 	// Orbit's own ripgrep directory goes at the other end (managed_rg.go).
-	want := pathWithManagedRgLast(strings.Join(reversed, ":") + ":/usr/bin")
+	want := pathWithManagedRgLast(joinPathList(append(reversed, "/usr/bin")))
 	if got := runnerEnginePath(home, "/usr/bin"); got != want {
 		t.Errorf("service PATH = %q, want %q", got, want)
 	}
@@ -844,6 +844,27 @@ func TestLatestEngineVersion(t *testing.T) {
 	dead.Close()
 	if got := latestEngineVersion(context.Background(), engineSpec{latestURL: dead.URL}); got != "" {
 		t.Fatalf("an unreachable feed = %q, want no answer", got)
+	}
+}
+
+// An OpenCode 2 install against npm's 1.x `latest` is ahead, not behind.
+func TestCurrentVersionCountsAnInstallAheadOfTheFeed(t *testing.T) {
+	for _, c := range []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"opencode v2.4.4", "1.19.6", true},
+		{"1.19.6", "1.19.6", true},
+		{"1.19.5", "1.19.6", false},
+		{"", "1.19.6", false},
+		{"opencode v2.4.4", "", false},
+	} {
+		if got := currentVersion(c.installed, c.latest); got != c.want {
+			t.Errorf("currentVersion(%q, %q) = %v, want %v", c.installed, c.latest, got, c.want)
+		}
+	}
+	if since := driftSince("2026-12-01T00:00:00Z", "opencode v2.4.4", "1.19.6", "2026-12-04T00:00:00Z"); since != "" {
+		t.Fatalf("driftSince kept a 2.4.4 install behind 1.19.6: %q", since)
 	}
 }
 

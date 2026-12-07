@@ -294,6 +294,17 @@
   color: var(--text-3);
   font-size: 12px;
 }
+.owner-request-send-now {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+.owner-request-send-now:hover {
+  text-decoration: underline;
+}
 .owner-request-snoozed {
   display: flex;
   align-items: center;
@@ -379,6 +390,23 @@
 .session-project-landing-mark.terminal-needs-you-mark {
   background: var(--warning-bg);
   color: var(--warning-solid);
+}
+
+/* GIT_IDENTITY: the name and email git commits with in the paused repository. */
+.owner-request-git-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.owner-request-git-identity-field {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
 }
 
 /* CHANGE: the setting block (docs/mocks/owner-request-change, board 1). */

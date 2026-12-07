@@ -52,6 +52,10 @@ export class ChangeFeishuAppDto implements FeishuAppChange {
   @IsOptional()
   @IsBoolean()
   showOrbit?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  alertsInFeishu?: boolean;
   /** Where the owner's new direct messages open a session (§7.3); null clears it. */
   @IsOptional()
   @ValidateIf((_, value) => value !== null)

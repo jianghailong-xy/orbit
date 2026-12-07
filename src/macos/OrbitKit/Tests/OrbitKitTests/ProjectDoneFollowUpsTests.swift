@@ -14,7 +14,7 @@ final class ProjectDoneFollowUpsTests: XCTestCase {
     }
 
     /// Four criteria, three met, the fourth held by one open task, nothing landed.
-    private func cbai(nonCode: Bool = false) -> ProjectDoneSubject {
+    private func cbai() -> ProjectDoneSubject {
         let texts = ["Criterion 1 (placeholder text)", "Criterion 2 (91 tasks)", "Criterion 3 (2 tasks)",
                      "External prerequisites settled"]
         let items = texts.enumerated().map {
@@ -23,16 +23,15 @@ final class ProjectDoneFollowUpsTests: XCTestCase {
         }
         let criteria = items.enumerated().map {
             ProjectDoneCriterion(definitionId: $0.element.id, satisfied: $0.offset < 3, landing: "UNKNOWN",
-                                 landingReason: nonCode ? nil : .codeless)
+                                 landingReason: .codeless)
         }
         let counts = ProjectDoneCounts(criteria: 4, met: 3, landed: 0, onMain: 0,
-                                       byReason: nonCode ? [:] : [.codeless: 4])
+                                       byReason: [.codeless: 4])
         return ProjectDoneSubject(
             title: "CBAI Phase 0", status: "OPEN", criteria: items,
             derivedDone: ProjectDerivedDone(withheld: ["CRITERION_UNSATISFIED"], criteria: criteria,
-                                            counts: counts, nonCode: nonCode),
-            projectID: "P1",
-            nonCodeMark: nonCode ? NonCodeMark(setBy: "COORDINATOR", setAt: "2026-11-11T10:20:00.000Z") : nil)
+                                            counts: counts),
+            projectID: "P1")
     }
 
     private var unmet4: ProjectDoneFinding {
@@ -77,30 +76,8 @@ final class ProjectDoneFollowUpsTests: XCTestCase {
         XCTAssertEqual(ProjectDone.criteriaPhrase([2, 3, 4]), "criteria 2, 3 and 4")
     }
 
-    func testANonCodeProjectReadsNoLanding() throws {
-        let subject = cbai(nonCode: true)
-        XCTAssertTrue(subject.nonCode)
-        XCTAssertEqual(ProjectDone.nonCodeProvenance(subject.nonCodeMark, timeZone: utc),
-                       "Marked by the coordinator · Nov 11")
-        XCTAssertEqual(ProjectDone.nonCodeProvenance(subject.nonCodeMark, withTime: true, timeZone: utc),
-                       "Marked by the coordinator · Nov 11, 10:20")
-        XCTAssertEqual(ProjectDone.nonCodeProvenance(NonCodeMark(setBy: "OWNER"), timeZone: utc), "Marked by you")
-        XCTAssertNil(ProjectDone.nonCodeProvenance(nil))
-        XCTAssertEqual(ProjectDone.nonCodeReasonLine(NonCodeMark(reason: " All work is documents. ")),
-                       "“All work is documents.”")
-        XCTAssertNil(ProjectDone.nonCodeReasonLine(NonCodeMark(reason: "  ")))
-        XCTAssertEqual(ProjectDone.cardTally(subject), "3 of 4 met")
-        XCTAssertEqual(ProjectDone.whyNotDoneTally(subject.derivedDone), "4 criteria · 3 met · 1 not met")
-        let met = ProjectDoneCriterion(definitionId: "x", satisfied: true, landingReason: .noBranch)
-        XCTAssertEqual(ProjectDone.criterionRowState(met, nonCode: true).text, "met")
-        XCTAssertEqual(ProjectDone.receiptTally(subject.counts, acceptedGaps: 0, nonCode: true),
-                       "4 criteria met · 0 gaps accepted")
-        for line in [ProjectDone.cardTally(subject), ProjectDone.whyNotDoneTally(subject.derivedDone)] {
-            XCTAssertNil(line.range(of: "landed|nothing to land|No code to land|Landed on", options: .regularExpression))
-        }
-    }
-
-    func testTheMarkIsReadOffTheProjectDocument() throws {
+    /// The payload is an older server's, which still sent the non-code mark: it decodes, and is ignored.
+    func testTheFollowUpsAreReadOffTheProjectDocument() throws {
         let json = #"""
         {"id":"P1","title":"CBAI","status":"OPEN","nonCode":true,"nonCodeSetBy":"COORDINATOR",
          "nonCodeSetAt":"2026-11-11T10:20:00.000Z","nonCodeReason":"All documents",
@@ -114,10 +91,6 @@ final class ProjectDoneFollowUpsTests: XCTestCase {
            "counts":{"criteria":1,"met":0,"landed":0,"onMain":0,"byReason":{}},"nonCode":true}}
         """#
         let document = try JSONDecoder().decode(ProjectDocument.self, from: Data(json.utf8))
-        XCTAssertTrue(document.nonCode)
-        XCTAssertEqual(document.followUps.nonCodeMark, NonCodeMark(setBy: "COORDINATOR",
-                                                                   setAt: "2026-11-11T10:20:00.000Z",
-                                                                   reason: "All documents"))
         let subject = document.doneSubject
         XCTAssertEqual(subject.projectID, "P1")
         XCTAssertEqual(subject.criteria.first?.revision, 3)
@@ -129,12 +102,11 @@ final class ProjectDoneFollowUpsTests: XCTestCase {
         XCTAssertEqual(item.satisfiedBy, .confirmation)
         XCTAssertEqual(item.movedFrom?.fromProjectTitle, "Origin")
         XCTAssertEqual(item.confirmation?.state, "UNCONFIRMED")
-        // A round trip keeps the mark.
+        // A round trip keeps the criteria moved out.
         let again = try JSONDecoder().decode(ProjectDocument.self, from: JSONEncoder().encode(document))
         XCTAssertEqual(again.followUps, document.followUps)
-        // An older document says nothing, and is not marked.
+        // An older document says nothing.
         let old = try JSONDecoder().decode(ProjectDocument.self, from: Data(#"{"id":"P","title":"T"}"#.utf8))
-        XCTAssertFalse(old.nonCode)
         XCTAssertEqual(old.acceptanceCriteriaItems.count, 0)
     }
 
@@ -217,8 +189,6 @@ final class ProjectDoneFollowUpsTests: XCTestCase {
         let counts = ProjectDoneCounts(criteria: 6, met: 3, landed: 6, onMain: 6)
         XCTAssertEqual(ProjectDone.cardTally(counts, waitingConfirmation: 2),
                        "3 met · 6 landed on main · 1 not met · 2 wait for confirmation")
-        XCTAssertEqual(ProjectDone.cardTally(counts, nonCode: true, waitingConfirmation: 2),
-                       "3 of 6 met · 2 wait for confirmation")
         XCTAssertEqual(ProjectDone.confirmLabel(criteria[3].confirmation), "Confirm again…")
         XCTAssertEqual(ProjectDone.confirmLabel(criteria[2].confirmation), "Confirm…")
         XCTAssertEqual(ProjectDone.confirmSheetTitle(6), "Confirm criterion 6")

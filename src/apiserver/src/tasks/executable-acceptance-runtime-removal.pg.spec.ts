@@ -759,7 +759,11 @@ suite('(q) the core tables keep every trigger that predates this project', async
   // `session` 28 since 1611 added `session_aa_turn_state_from_status` and `session_zz_phase`, which set the row's own
   // `turn_state` and `phase` from its stored word and write no other relation.
   // `session` 27 since 1711 dropped the trigger that kept the stored word, with the column.
-  assert.deepEqual(counts, { run_event: 1, session: 27, task: 37 });
+  // `session` 28 since 2227 added `session_grok_runner_acquisition_guard`, which does for Grok Build what 0426's does
+  // for Cursor CLI and writes no other relation either.
+  // `session` 29 since 2246 added `session_schedule_chat_guard`, which refuses an UPDATE that would make a session the
+  // Scheduled page chat or not, and writes nothing.
+  assert.deepEqual(counts, { run_event: 1, session: 29, task: 37 });
 
   // And every one that went is named, so a reader can tell a removal from an accident.
   for (const trigger of [

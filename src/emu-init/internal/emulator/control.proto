@@ -1,0 +1,19 @@
+syntax = "proto3";
+package android.emulation.control;
+option go_package = "orbit/emu-init/internal/emulator";
+
+// Wire-compatible subset of emulator_controller.proto and snapshot_service.proto
+// in the pinned emulator distribution. Display 0 and PNG are the proto3 defaults.
+message ImageFormat {}
+message Image { bytes image = 4; }
+message SnapshotPackage {
+  string snapshot_id = 1;
+  bool success = 3;
+}
+message SnapshotFilter {}
+message SnapshotDetails {
+  string snapshot_id = 1;
+  enum LoadStatus { Compatible = 0; Incompatible = 1; Loaded = 2; }
+  LoadStatus status = 3;
+}
+message SnapshotList { repeated SnapshotDetails snapshots = 1; }

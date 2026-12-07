@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { lastProviderByWorkspace, withProviderSeed } from './workspace-provider';
+import { VISIBLE_WORKSPACE } from './visible-workspace';
 import { lastActiveByWorkspace, workspaceSessionCount } from './workspace-usage';
 import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readiness';
 import { usedRunnerEngines } from '../common/runner-engines';
@@ -244,7 +245,8 @@ export class WorkspacesService {
    */
   async list(ownerId: string, only?: readonly string[], onRunner?: string) {
     const workspaces = await this.prisma.workspace.findMany({
-      where: { ownerId, deletedAt: null, ...(only ? { id: { in: [...only] } } : {}), ...(onRunner ? { runnerId: onRunner } : {}) },
+      // Never the owner's Drive-chat workspace (visible-workspace.ts): it is no workspace a person picks.
+      where: { ownerId, ...VISIBLE_WORKSPACE, ...(only ? { id: { in: [...only] } } : {}), ...(onRunner ? { runnerId: onRunner } : {}) },
       // Custom drag order first; never-reordered workspaces (position NULL) sort last by
       // creation time, so newly added workspaces append below the arranged ones.
       orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
@@ -269,7 +271,8 @@ export class WorkspacesService {
    */
   async reorder(ownerId: string, ids: string[]) {
     const owned = await this.prisma.workspace.findMany({
-      where: { id: { in: ids }, ownerId, deletedAt: null },
+      // The Drive-chat workspace is dropped as an id the caller does not own is: it takes no position.
+      where: { id: { in: ids }, ownerId, ...VISIBLE_WORKSPACE },
       select: { id: true },
     });
     const ownedIds = new Set(owned.map((a) => a.id));
@@ -312,9 +315,14 @@ export class WorkspacesService {
     return this.list(ownerId);
   }
 
-  async get(ownerId: string, id: string) {
+  /**
+   * One workspace by id. Read (`GET /workspaces/:id`) it finds the owner's Drive-chat workspace too, the workspace a
+   * Drive chat's session page names; every door that changes a workspace reads it with VISIBLE_WORKSPACE
+   * (`editable`), which answers that one as it answers a workspace that is not there.
+   */
+  async get(ownerId: string, id: string, scope: Prisma.WorkspaceWhereInput = { deletedAt: null }) {
     const workspace = await this.prisma.workspace.findFirst({
-      where: { id, ownerId, deletedAt: null },
+      where: { id, ownerId, ...scope },
       include: WorkspacesService.RUNNER_INCLUDE,
     });
     if (!workspace) throw new NotFoundException('workspace not found');
@@ -389,7 +397,7 @@ export class WorkspacesService {
    * repair — the first is already redelivered until the runner answers.
    */
   async requestRepoCleanup(ownerId: string, id: string) {
-    const workspace = await this.get(ownerId, id);
+    const workspace = await this.editable(ownerId, id);
     const health = workspace.repoHealth;
     if (!health) throw new BadRequestException('this workspace has no reported checkout');
     if (!isBlockingRepoState(health.state)) {
@@ -420,8 +428,13 @@ export class WorkspacesService {
     return this.get(ownerId, id);
   }
 
+  /** `get` for a door that changes the workspace: the owner's Drive-chat workspace is not found (visible-workspace.ts). */
+  editable(ownerId: string, id: string) {
+    return this.get(ownerId, id, VISIBLE_WORKSPACE);
+  }
+
   async update(ownerId: string, id: string, dto: UpdateWorkspaceDto) {
-    const current = await this.get(ownerId, id);
+    const current = await this.editable(ownerId, id);
     const needsGit = worktreeNeedsGit(current, dto);
     if (needsGit) throw needsGit;
     await this.assertOwnedRunner(ownerId, dto.targetRunnerId);
@@ -504,7 +517,7 @@ export class WorkspacesService {
    * that one (project first, then agent).
    */
   async remove(ownerId: string, id: string) {
-    const removed = await this.get(ownerId, id);
+    const removed = await this.editable(ownerId, id);
     // Soft delete: stamp `deletedAt` rather than dropping the row. The workspace's sessions and
     // tasks stay linked (no FK SET NULL orphaning) and it stays restorable; every user-facing
     // listing filters on `deletedAt: null`, while runtime lookups by a live session's workspaceId
@@ -581,7 +594,7 @@ export class WorkspacesService {
    * user can never take back.
    */
   async listPermissionRules(ownerId: string, id: string): Promise<WorkspacePermissionRuleInfo[]> {
-    await this.get(ownerId, id);
+    await this.editable(ownerId, id);
     const rules = await this.prisma.workspacePermissionRule.findMany({
       where: { workspaceId: id },
       orderBy: { createdAt: 'asc' },
@@ -594,7 +607,7 @@ export class WorkspacesService {
    *  next dispatch on — a session already running keeps whatever its runtime was started with,
    *  since the allowlist is a process argument. */
   async removePermissionRule(ownerId: string, id: string, ruleId: string) {
-    await this.get(ownerId, id);
+    await this.editable(ownerId, id);
     const res = await this.prisma.workspacePermissionRule.deleteMany({
       where: { id: ruleId, workspaceId: id },
     });

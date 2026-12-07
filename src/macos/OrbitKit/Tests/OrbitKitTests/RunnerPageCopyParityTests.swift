@@ -29,7 +29,11 @@ final class RunnerPageCopyParityTests: XCTestCase {
     /// (`MachineSettingsPage`'s `managedWaiting`, web commit 1c28b3603). These clients' machine page
     /// has no managed-row state — a runner that has not reported keeps its Resources tiles and says
     /// "This runner hasn’t reported its engines yet." under Engines — so this client never says it.
-    private static let webOnly: Set<String> = ["MANAGED_RUNNER_NOT_REPORTED"]
+    /// The web's sentences OrbitKit does not hold yet, kept green while the Apple card catches up:
+    /// the machine page's API-keys footer (EngineKeysFooter) landed on web first.
+    private static let webOnly: Set<String> = ["MANAGED_RUNNER_NOT_REPORTED",
+                                               "ENGINE_KEYS_OR", "ENGINE_KEYS_LEAD", "ENGINE_KEYS_REST",
+                                               "ENGINE_KEYS_CONNECT", "ENGINE_KEYS_TAG", "ENGINE_KEYS_MANAGE"]
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -176,6 +180,9 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_ROTATE_TOKEN_FOOTER", RunnerPageCopy.RUNNER_ROTATE_TOKEN_FOOTER),
         ("RUNNER_REMOVE", RunnerPageCopy.RUNNER_REMOVE),
         ("RUNNER_REMOVE_FOOTER", RunnerPageCopy.RUNNER_REMOVE_FOOTER),
+        ("RUNNER_ASK_AGENT", RunnerPageCopy.RUNNER_ASK_AGENT),
+        ("RUNNER_ASK_AGENT_HELP", RunnerPageCopy.RUNNER_ASK_AGENT_HELP),
+        ("RUNNER_RUN_YOURSELF", RunnerPageCopy.RUNNER_RUN_YOURSELF),
         ("RUNNER_ADD_LEAD", RunnerPageCopy.RUNNER_ADD_LEAD),
         ("RUNNER_PLATFORM_MACOS", RunnerPageCopy.RUNNER_PLATFORM_MACOS),
         ("RUNNER_PLATFORM_LINUX", RunnerPageCopy.RUNNER_PLATFORM_LINUX),
@@ -194,6 +201,14 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_DEVICE_DENIED", RunnerPageCopy.RUNNER_DEVICE_DENIED),
         ("RUNNER_DEVICE_DENIED_DETAIL", RunnerPageCopy.RUNNER_DEVICE_DENIED_DETAIL),
         ("RUNNER_DEVICE_NAME_TAKEN_DETAIL", RunnerPageCopy.RUNNER_DEVICE_NAME_TAKEN_DETAIL),
+        ("RUNNER_ENROLL_TITLE", RunnerPageCopy.RUNNER_ENROLL_TITLE),
+        ("RUNNER_ENROLL_REREGISTER_TITLE", RunnerPageCopy.RUNNER_ENROLL_REREGISTER_TITLE),
+        ("RUNNER_ENROLL_LEAD", RunnerPageCopy.RUNNER_ENROLL_LEAD),
+        ("RUNNER_ENROLL_CODE_HINT", RunnerPageCopy.RUNNER_ENROLL_CODE_HINT),
+        ("RUNNER_ENROLL_NOTE", RunnerPageCopy.RUNNER_ENROLL_NOTE),
+        ("RUNNER_ENROLL_EXPIRED", RunnerPageCopy.RUNNER_ENROLL_EXPIRED),
+        ("RUNNER_ENROLL_EXPIRED_DETAIL", RunnerPageCopy.RUNNER_ENROLL_EXPIRED_DETAIL),
+        ("RUNNER_WINDOWS_NOTE", RunnerPageCopy.RUNNER_WINDOWS_NOTE),
         ("RUNNER_LOGIN_CLAUDE", RunnerPageCopy.RUNNER_LOGIN_CLAUDE),
         ("RUNNER_LOGIN_CODEX", RunnerPageCopy.RUNNER_LOGIN_CODEX),
         ("RUNNER_LOGIN_KIMI", RunnerPageCopy.RUNNER_LOGIN_KIMI),

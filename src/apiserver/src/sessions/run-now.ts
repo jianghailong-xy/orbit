@@ -8,9 +8,8 @@ import { queuedGateLateral, runNowGateRefusal, runNowOf, type QueuedGateRow } fr
  * held by a full runner, run or batch straight away, over the limit.
  *
  * The pass is `session.over_capacity_turn_id`, naming the session's oldest queued message (decision B: this one turn).
- * The claim (QueueService.trySessionClaim) takes a session holding one past all three slot gates while the runner's
- * turns plus the slots its background jobs hold stay under max_concurrent + burst_concurrent (C, D), and only for a
- * runner that declares OVER_CAPACITY_V1. It lifts nothing else: an offline or updating runner, a disk below its floor,
+ * The claim (QueueService.trySessionClaim) takes a session holding one past all three slot gates, with no ceiling over
+ * the runner's limit (D), and only for a runner that declares OVER_CAPACITY_V1. It lifts nothing else: an offline or updating runner, a disk below its floor,
  * a clone not ready or a merge in flight on the checkout are refused here with the sentence that says so (D). The
  * overflow turn counts as active like any other, so a message already waiting still starts only below the limit (F).
  * When the turn ends the slot is returned (RunnerApiController.turnComplete): the session's next message queues.
@@ -62,7 +61,7 @@ export async function grantRunNow(
     SELECT ${sessionTurnStateSql('s')} AS "turnState", s.assigned_runner_id AS "runnerId",
            COALESCE(NULLIF(btrim(r.display_name), ''), r.name) AS "runnerLabel",
            s.over_capacity_turn_id AS "passTurnId",
-           q.reason, q."runnerActive", q."runnerHeld", q."runnerLimit", q."runnerBurst", q."runnerOverflow", q."passPending"
+           q.reason, q."runnerOverflow", q."passPending"
       FROM session s
       LEFT JOIN runner r ON r.id = s.assigned_runner_id
       LEFT JOIN LATERAL (${queuedGateLateral()}) q ON true

@@ -820,7 +820,7 @@ test('an update writes only the fields it was sent, and null clears one', async 
   const writes: any[] = [];
   const prisma: any = {
     project: {
-      findFirst: async () => ({ id: PROJECT_ID, coordinatorEnabled: false }),
+      findFirst: async () => ({ id: PROJECT_ID }),
       update: async (args: any) => {
         writes.push(args.data);
         return {
@@ -883,7 +883,7 @@ test('a structured update preserves ids and revisions across reorder, and increm
   ];
   const prisma: any = {
     project: {
-      findFirst: async () => ({ id: PROJECT_ID, coordinatorEnabled: false }),
+      findFirst: async () => ({ id: PROJECT_ID }),
       update: async (args: any) => {
         projectWrites.push(args.data);
         if (args.include) {
@@ -920,7 +920,6 @@ test('a structured update preserves ids and revisions across reorder, and increm
       createMany: async (args: any) => { authorshipWrites.push(args); },
     },
     $queryRaw: async () => [{
-      coordinator_enabled: false,
       config_revision: 0n,
       status: 'OPEN',
     }],
@@ -1003,7 +1002,7 @@ test('a structured update refuses an id from another project before moving any d
   let mutated = false;
   const prisma: any = {
     project: {
-      findFirst: async () => ({ id: PROJECT_ID, coordinatorEnabled: false }),
+      findFirst: async () => ({ id: PROJECT_ID }),
     },
     projectAcceptanceCriterionDefinition: {
       findMany: async () => [{
@@ -1015,7 +1014,6 @@ test('a structured update refuses an id from another project before moving any d
       create: async () => { mutated = true; },
     },
     $queryRaw: async () => [{
-      coordinator_enabled: false,
       config_revision: 0n,
       status: 'OPEN',
     }],

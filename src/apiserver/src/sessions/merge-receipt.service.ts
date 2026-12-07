@@ -275,6 +275,8 @@ export class MergeReceiptService {
       /** The owner items this commit opened — `LANDED_WITHOUT_CONFIRMATION`, by any of the doors that
        *  open it (`recordLandedWithoutConfirmation`) — to be pushed once (§7.6 V12). */
       ownerItemIds?: ReadonlyArray<string> | null;
+      /** The promotion this commit moved to MERGED, when it did: its coordinator is told of the merge. */
+      mergedPromotionId?: string | null;
     } = {},
   ): Promise<void> {
     // FIRST, and once per item: §7.6 V12's push of an owner item this commit opened (owner 2026-10-28).
@@ -284,6 +286,14 @@ export class MergeReceiptService {
     const notifier = (options.ownerItemIds?.length ?? 0) > 0 ? this.ownerItemNotifier() : undefined;
     for (const itemId of new Set(options.ownerItemIds ?? [])) void notifier?.notifyOwnerItem(itemId);
     if (!projectId) return;
+    // The merge itself, before the facts its receipts move: the coordinator hears that the branch is
+    // on the upstream first, and then what that did to the project (`PROJECT_ACCEPTANCE_LANDED` when
+    // it finished it). Logged and never raised, like every other knock on this edge.
+    if (options.mergedPromotionId) {
+      await this.completionInputs?.routeMergedPromotion(options.mergedPromotionId).catch((e) =>
+        this.logger.warn(`merge delivery failed after a promotion merged: ${e?.message ?? e}`),
+      );
+    }
     const landed = [...new Set(typeof landedTaskIds === 'string' ? [landedTaskIds] : landedTaskIds ?? [])];
     await this.deliverCompletionInputs(projectId);
     // LAST, and outside the router's own guard: this one is not a delivery to a coordinator, it is

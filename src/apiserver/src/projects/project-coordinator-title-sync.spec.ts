@@ -14,7 +14,6 @@ function fixture(managed = true) {
     id: PROJECT,
     ownerId: OWNER,
     title: 'Initial project',
-    coordinatorEnabled: true,
     coordinatorSessionId: SESSION as string | null,
   };
   const session = {
@@ -31,7 +30,6 @@ function fixture(managed = true) {
         where.id === project.id && where.ownerId === project.ownerId
           ? {
               id: project.id,
-              coordinatorEnabled: project.coordinatorEnabled,
               coordinatorSessionId: project.coordinatorSessionId,
             }
           : null,
@@ -71,7 +69,6 @@ function fixture(managed = true) {
       if (sql.includes('FROM "session"')) return [{ id: session.id }];
       if (sql.includes('FROM "project"')) {
         return [{
-          coordinator_enabled: project.coordinatorEnabled,
           config_revision: 0n,
           status: 'OPEN',
           coordinator_session_id: project.coordinatorSessionId,

@@ -134,6 +134,11 @@ export const COORDINATOR_WAKE_EVENTS = [
    * waiting for a decision. Nothing else moves that task (`task-run-stopped.producer.ts`).
    */
   'TASK_RUN_STOPPED',
+  /**
+   * A promotion of this project's work reached MERGED: its branch is on the upstream. Every merge is
+   * told, whether or not it finished the project (`project-merged.producer.ts`).
+   */
+  'PROJECT_MERGED_INTO_UPSTREAM',
 ] as const;
 
 export type CoordinatorWakeEvent = (typeof COORDINATOR_WAKE_EVENTS)[number];
@@ -515,6 +520,36 @@ export function lineBlockedFact(
         held: line.held.map((task) => ({ taskId: task.taskId, title: task.title })),
         escalationSeconds: line.escalationSeconds,
       },
+    },
+  };
+}
+
+/**
+ * `PROJECT_MERGED_INTO_UPSTREAM` — one promotion of this project reached MERGED.
+ *
+ * Keyed on the promotion: a promotion merges once, and the next merge is the next promotion. What the
+ * message says rides in `detail`; the project's state after the merge is the coordinator's to read.
+ */
+export function projectMergedIntoUpstreamFact(merged: {
+  projectId: string;
+  promotionId: string;
+  upstreamRef: string;
+  mergedSha: string;
+  taskCount: number;
+  automatic: boolean;
+}): WakeFact {
+  return {
+    event: 'PROJECT_MERGED_INTO_UPSTREAM',
+    projectId: merged.projectId,
+    subjectType: 'PROJECT',
+    subjectId: merged.projectId,
+    subjectVersion: merged.promotionId,
+    detail: {
+      promotionId: merged.promotionId,
+      upstreamRef: merged.upstreamRef,
+      mergedSha: merged.mergedSha,
+      taskCount: merged.taskCount,
+      automatic: merged.automatic,
     },
   };
 }

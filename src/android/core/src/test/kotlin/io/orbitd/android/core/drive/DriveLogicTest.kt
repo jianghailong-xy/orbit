@@ -7,6 +7,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** The Drive reading rules (board 04-android; OrbitKit DriveLogicTests for the shared ones). */
+private const val GIB = 1024L * 1024 * 1024
+
 class DriveLogicTest {
     private val utc = ZoneId.of("UTC")
     private val now = Instant.parse("2026-11-24T15:00:00Z")
@@ -30,8 +32,13 @@ class DriveLogicTest {
         assertEquals("3 KB", DriveLogic.formatSize(3_000))
         assertEquals("9.6 GB", DriveLogic.formatSize(9_600_000_000))
         assertEquals("10 KB", DriveLogic.formatSize(9_960))
-        assertEquals("10.9 GB", DriveLogic.storageSize(11_703_768_678))
-        assertEquals("640.0 MB", DriveLogic.storageSize(671_088_640))
+        // Storage's sizes are binary (docs/mocks/drive-account-quota/02-storage, D1 A).
+        assertEquals("10.9 GiB", DriveLogic.storageSize(11_703_768_678))
+        assertEquals("640 MiB", DriveLogic.storageSize(671_088_640))
+        assertEquals("50 GiB", DriveLogic.storageSize(50L * GIB))
+        assertEquals("52.1 GiB", DriveLogic.storageSize((52.1 * GIB).toLong()))
+        assertEquals("3.2 TiB", DriveLogic.storageSize((3.2 * GIB * 1024).toLong()))
+        assertEquals("10 B", DriveLogic.storageSize(10))
     }
 
     @Test fun rowsReadAsTheBoardWritesThem() {
@@ -67,6 +74,10 @@ class DriveLogicTest {
         assertEquals(DriveLogic.Preview.MARKDOWN, DriveLogic.preview("notes.md", 10))
         assertEquals(DriveLogic.Preview.TEXT, DriveLogic.preview("route-inventory.csv", 10))
         assertEquals(DriveLogic.Preview.NONE, DriveLogic.preview("eval.zip", 10))
+        // A video plays however large it is: it streams (board drive-video-player 02).
+        assertEquals(DriveLogic.Preview.VIDEO, DriveLogic.preview("Episode 01.MKV", 900L * 1024 * 1024))
+        assertEquals(DriveLogic.Preview.VIDEO, DriveLogic.preview("clip.webm", 10))
+        assertEquals(DriveLogic.Preview.NONE, DriveLogic.preview("old.avi", 10))
         assertEquals(DriveLogic.TEXT_PREVIEW_BYTES, DriveLogic.previewBytes(DriveLogic.Preview.MARKDOWN, 5L * 1024 * 1024))
         assertNull(DriveLogic.previewBytes(DriveLogic.Preview.PICTURE, 5L * 1024 * 1024))
         assertEquals("PNG · 1.2 MB · 1179 × 2556 · Orbit UI migration",
@@ -106,9 +117,35 @@ class DriveLogicTest {
         assertEquals(0.59, bar.drive, 1e-9)
         assertEquals(0.07, bar.trash, 1e-9)
         assertEquals(0.34, bar.other, 1e-9)
-        assertEquals(listOf("Drive 590 B", "Trash 70 B", "Other 340 B"), DriveLogic.storageLegend(usage))
+        assertEquals(listOf("Files 590 B", "Trash 70 B", "Other 340 B"), DriveLogic.storageLegend(usage))
         assertEquals("Week of Nov 16", DriveLogic.weekLabel("2026-11-16"))
-        assertEquals("1.8 GB · 1,204 files", DriveLogic.storedValue(StorageUsage(totalBytes = 1_932_735_283, fileCount = 1204)))
+        // Attachments are never limited: an attachment quota from an older server is not shown.
+        assertEquals("1.8 GiB · 1,204 files", DriveLogic.storedValue(StorageUsage(totalBytes = 1_932_735_283, fileCount = 1204, quotaBytes = 2L * GIB)))
+    }
+
+    @Test fun theDriveAgainstItsQuota() {
+        val none = DriveUsage(totalBytes = 20 * GIB, driveBytes = 12 * GIB, trashBytes = GIB, otherBytes = 8 * GIB)
+        assertNull(DriveLogic.driveQuota(none))
+        assertEquals(DriveLogic.EVERYTHING_ELSE_NOTE, DriveLogic.everythingElseNote(none))
+
+        val under = DriveLogic.driveQuota(none.copy(quotaBytes = 50 * GIB))!!
+        assertEquals(DriveLogic.DriveQuotaState.Level.UNDER, under.level)
+        assertEquals("12 GiB of 50 GiB", under.value)
+        assertNull(under.tag); assertNull(under.note)
+        assertEquals(0.24, under.fraction, 1e-9)
+        assertEquals("${DriveLogic.EVERYTHING_ELSE_NOTE} · not limited", DriveLogic.everythingElseNote(none.copy(quotaBytes = 50 * GIB)))
+
+        val near = DriveLogic.driveQuota(DriveUsage(totalBytes = 54 * GIB, driveBytes = 46 * GIB, trashBytes = 3 * GIB, otherBytes = 8 * GIB, quotaBytes = 50 * GIB))!!
+        assertEquals(DriveLogic.DriveQuotaState.Level.NEAR, near.level)
+        assertEquals("92%", near.tag)
+        assertEquals("Uploads stop at 50 GiB. Emptying Trash makes 3 GiB of room.", near.note)
+
+        val full = DriveLogic.driveQuota(DriveUsage(totalBytes = 60 * GIB, driveBytes = (52.1 * GIB).toLong(), trashBytes = 4 * GIB, otherBytes = 8 * GIB, quotaBytes = 50 * GIB))!!
+        assertEquals(DriveLogic.DriveQuotaState.Level.FULL, full.level)
+        assertEquals(1.0, full.fraction, 1e-9)
+        assertEquals("52.1 GiB of 50 GiB", full.value)
+        assertEquals("Full", full.tag)
+        assertEquals("New uploads are refused until the Drive is under 50 GiB. Empty Trash or delete files to make room, or ask your administrator for a larger quota.", full.note)
     }
 
     private fun upload(name: String, state: DriveUploadState, size: Long, sent: Long = 0, parent: String = "Datasets", rate: Double? = null,
@@ -153,6 +190,32 @@ class DriveLogicTest {
         assertEquals("holiday.mov → Videos", DriveLogic.uploadTitle(upload("holiday.mov", DriveUploadState.QUEUED, 1, parent = "Videos")))
         assertEquals("310 MB of 800 MB · 12 MB/s · under a minute left",
             DriveLogic.uploadStatus(upload("h", DriveUploadState.UPLOADING, 800_000_000, 310_000_000, rate = 12_000_000.0)))
+    }
+
+    /** docs/mocks/drive-usage-states: the same cases for web, OrbitKit and Android. now is 2026-11-24 15:00 UTC. */
+    @Test fun storageFreshnessSaysUpdatingAndHowOldTheFigureIs() {
+        data class Case(val name: String, val asOf: String?, val stale: Boolean?, val says: String?, val refreshFailed: Boolean = false)
+        listOf(
+            Case("stale", "2026-11-24T14:59:00.000Z", true, "Updating…"),
+            Case("stale, never computed", null, true, "Updating…"),
+            Case("11 minutes old", "2026-11-24T14:49:00.000Z", false, "as of 14:49"),
+            Case("exactly 10 minutes old", "2026-11-24T14:50:00.000Z", false, null),
+            Case("9 minutes old", "2026-11-24T14:51:00.000Z", false, null),
+            Case("neither field", null, null, null),
+            Case("stale and 11 minutes old", "2026-11-24T14:49:00.000Z", true, "as of 14:49 · Updating…"),
+            Case("another day", "2026-11-23T14:02:00.000Z", false, "as of Nov 23, 14:02"),
+            Case("a refresh failed over a young figure", "2026-11-24T14:59:00.000Z", false, "as of 14:59", refreshFailed = true),
+            Case("a refresh failed, no asOf", null, null, null, refreshFailed = true),
+        ).forEach { case ->
+            assertEquals(case.name, case.says,
+                DriveLogic.storageFreshness(DriveUsage(asOf = case.asOf, stale = case.stale), now, utc, case.refreshFailed))
+        }
+        assertEquals("the reader's own time", "as of 22:49",
+            DriveLogic.storageFreshness(DriveUsage(asOf = "2026-11-24T14:49:00Z"), now, ZoneId.of("Asia/Singapore")))
+        val read = Wire.decode("""{"totalBytes":1,"asOf":"2026-11-24T14:49:00.000Z","stale":true}""".encodeToByteArray(), DriveUsage.serializer())
+        assertEquals("2026-11-24T14:49:00.000Z" to true, read.asOf to read.stale)
+        val old = Wire.decode("""{"totalBytes":1}""".encodeToByteArray(), DriveUsage.serializer())
+        assertEquals("a server before the stored figure", null to null, old.asOf to old.stale)
     }
 
     @Test fun answersDecodeAsTheServerWritesThem() {

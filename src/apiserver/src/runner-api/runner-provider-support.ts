@@ -11,6 +11,8 @@ export const ANTIGRAVITY_RUNNER_UPGRADE_ERROR =
 export const DSH_RUNNER_UPGRADE_ERROR =
   'DeepSeek Harness requires a newer Orbit runner with dsh support; update this runner first';
 
+export const GROK_RUNNER_UPGRADE_ERROR = 'Grok Build requires a newer Orbit runner with Grok support';
+
 /** Names no version, as Antigravity's does: which release first declares Cursor CLI is not known here
  *  until it ships. The engine by its CLI's name, which ENGINE_CLI_NAMES alone spells. */
 export const CURSOR_RUNNER_UPGRADE_ERROR =
@@ -24,13 +26,13 @@ export const CURSOR_RUNNER_UPGRADE_ERROR =
  * neither predates Cursor CLI and has no install for it. The web asks the same before it offers Install
  * or Reinstall (runnerKnowsCursor, src/web/src/lib/cursorRuntime.ts).
  */
-export function runnerKnowsCursor(runner: {
+export function runnerKnowsEngine(runner: {
   capabilities?: readonly string[] | null;
   capabilitiesReportedAt?: Date | null;
   engines?: unknown;
-}): boolean {
-  if (runner.capabilitiesReportedAt && runner.capabilities?.includes(`provider:${AgentProvider.CURSOR}`)) return true;
-  return !!sanitizeRunnerEngines(runner.engines)?.some((engine) => engine.engine === 'cursor');
+}, engine: 'cursor' | 'grok'): boolean {
+  if (runner.capabilitiesReportedAt && runner.capabilities?.includes(`provider:${engine}`)) return true;
+  return !!sanitizeRunnerEngines(runner.engines)?.some((entry) => entry.engine === engine);
 }
 
 /** Cursor CLI on a runner whose release knows it but that does not declare it: the pinned build is not
@@ -69,7 +71,7 @@ export const DSH_NOT_INSTALLED_ERROR =
   'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner, or the runner has not reported it yet; ' +
   'install it from the Machines & models page, then try again';
 export const DSH_PLATFORM_UNSUPPORTED_ERROR =
-  'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only; ' +
+  'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only; ' +
   'use a runner that can run it';
 export const DSH_VERSION_INCOMPATIBLE_ERROR =
   'DSH_VERSION_INCOMPATIBLE: this runner has a DeepSeek Harness version Orbit does not support; ' +
@@ -104,6 +106,7 @@ export const ADVERTISED_RUNTIMES: ReadonlyArray<{
   { provider: AgentProvider.OPENCODE, upgradeError: OPENCODE_RUNNER_UPGRADE_ERROR },
   { provider: AgentProvider.ANTIGRAVITY, upgradeError: ANTIGRAVITY_RUNNER_UPGRADE_ERROR },
   { provider: AgentProvider.DSH, upgradeError: DSH_RUNNER_UPGRADE_ERROR },
+  { provider: AgentProvider.GROK, upgradeError: GROK_RUNNER_UPGRADE_ERROR },
   { provider: AgentProvider.CURSOR, upgradeError: CURSOR_RUNNER_UPGRADE_ERROR },
 ];
 

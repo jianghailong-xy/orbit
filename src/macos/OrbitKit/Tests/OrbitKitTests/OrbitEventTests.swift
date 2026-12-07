@@ -109,4 +109,118 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertFalse(OrbitEvent.draws(b))
         XCTAssertFalse(OrbitEvent.draws(text: "", note: nil))
     }
+
+    // MARK: 4. a turn Orbit wrote in words of its own (owner 2026-12-05)
+
+    private static let sandbox = "Sandbox a0c354d6-fe4a-4421-a843-d7f60b9054d5 is running, registry/orbit-sandbox@sha256:afc5 "
+        + "(sha256:afc5), until 2026-12-05T16:14:09.507Z. Its checkout is in /work."
+    private static let orphan = "[Nobody has this: a pending item of task “Fix the claim”]\n\nNobody can move it now."
+
+    private func echo(_ text: String, authoredByOrbit: Bool) throws -> RunEvent {
+        let mark = authoredByOrbit ? ", \"authoredByOrbit\": true" : ""
+        let quoted = String(decoding: try JSONEncoder().encode(text), as: UTF8.self)
+        let json = """
+            {"seq": 9, "type": "user", "turnId": "turn-sandbox", "ts": "2026-12-05T15:16:33.486Z",
+             "payload": {"text": \(quoted)\(mark)}}
+            """
+        return try JSONDecoder().decode(RunEvent.self, from: Data(json.utf8))
+    }
+
+    private func onlyUser(_ reducer: TranscriptReducer) throws -> UserBubble {
+        let users = reducer.state.items.compactMap { item -> UserBubble? in
+            guard case .user(let b) = item else { return nil }
+            return b
+        }
+        XCTAssertEqual(users.count, 1)
+        return try XCTUnwrap(users.first)
+    }
+
+    func testAnEchoOrbitWroteIsTheFromOrbitLine() throws {
+        var reducer = TranscriptReducer()
+        reducer.apply(try echo(Self.sandbox, authoredByOrbit: true))
+        let b = try onlyUser(reducer)
+        XCTAssertTrue(b.authoredByOrbit)
+        XCTAssertTrue(OrbitEvent.drawsWritten(b))
+        XCTAssertEqual(OrbitEvent.writtenName(b.text), Self.sandbox)
+    }
+
+    func testTheSameWordsWithoutTheMarkStayTheReadersBubble() throws {
+        var reducer = TranscriptReducer()
+        reducer.apply(try echo(Self.sandbox, authoredByOrbit: false))
+        let b = try onlyUser(reducer)
+        XCTAssertFalse(b.authoredByOrbit)
+        XCTAssertFalse(OrbitEvent.drawsWritten(b))
+    }
+
+    func testAnOrbitWrittenTurnWithAnAttachmentIsNotTheLine() {
+        let b = UserBubble(id: "u4", text: Self.sandbox,
+                           attachments: [TurnAttachment(id: "a1", mime: "image/png", name: "x.png")],
+                           pending: false, authoredByOrbit: true)
+        XCTAssertFalse(OrbitEvent.drawsWritten(b))
+    }
+
+    func testTheWrittenLineIsNamedByItsFirstLineLessOrbitsFrame() {
+        XCTAssertEqual(OrbitEvent.writtenName(Self.orphan), "Nobody has this: a pending item of task “Fix the claim”")
+        XCTAssertEqual(OrbitEvent.writtenName("From Orbit · handoff note\n\nThe owner is handing this project over."), "handoff note")
+        XCTAssertEqual(OrbitEvent.writtenName("[Orbit] The runner update interrupted this turn; continue."),
+                       "The runner update interrupted this turn; continue.")
+        XCTAssertEqual(OrbitEvent.writtenName("[Orbit: your last reply linked a file the user cannot open.]"),
+                       "your last reply linked a file the user cannot open.")
+    }
+
+    func testWrittenNoticeParsesSandboxLifecycleAndReplyFileWakes() {
+        XCTAssertEqual(OrbitEvent.shortSandboxImage("10.66.0.3:30500/orbit-sandbox@sha256:afc5 (sha256:afc5)"), "orbit-sandbox")
+        XCTAssertEqual(OrbitEvent.shortSandboxImage("postgres:17 (sha256:deadbeef)"), "postgres:17")
+
+        let running = OrbitEvent.parseWrittenNotice(Self.sandbox)
+        XCTAssertEqual(running?.title, "Sandbox running")
+        XCTAssertEqual(running?.tone, .ok)
+        XCTAssertEqual(running?.kind, .sandbox)
+        XCTAssertTrue(running?.summary.hasPrefix("orbit-sandbox · until ") == true)
+        XCTAssertFalse(running?.summary.contains("2026-12-05T") == true)
+
+        let queued = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 is queued: Orbit Cloud has no room for it right now. Position 2. It starts when room frees.")
+        XCTAssertEqual(queued?.title, "Sandbox queued")
+        XCTAssertEqual(queued?.summary, "Position 2 · waiting for room")
+        XCTAssertEqual(queued?.tone, .neutral)
+
+        let ttl = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 stops at 2026-12-05T17:00:00.000Z, in 10 min, when its TTL runs out. Its files are kept.")
+        XCTAssertEqual(ttl?.title, "Sandbox stopping soon")
+        XCTAssertEqual(ttl?.summary, "in 10 min · files kept")
+        XCTAssertEqual(ttl?.tone, .warn)
+
+        let oom = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 ran out of memory at 4 GiB and stopped; its files are kept.")
+        XCTAssertEqual(oom?.title, "Sandbox out of memory")
+        XCTAssertEqual(oom?.summary, "stopped at 4 GiB · files kept")
+        XCTAssertEqual(oom?.tone, .error)
+
+        let failed = OrbitEvent.parseWrittenNotice("Sandbox 34sbx123 failed: image pull timed out.")
+        XCTAssertEqual(failed?.title, "Sandbox failed")
+        XCTAssertEqual(failed?.summary, "image pull timed out")
+        XCTAssertEqual(failed?.tone, .error)
+
+        let replyMissing = OrbitEvent.parseWrittenNotice("[Orbit: your last reply linked a file the user cannot open: `../DESIGN.md` does not exist. Only a file inside `/work` is attached.]")
+        XCTAssertEqual(replyMissing?.title, "Reply link couldn’t be attached")
+        XCTAssertEqual(replyMissing?.summary, "../DESIGN.md · file not found")
+        XCTAssertEqual(replyMissing?.tone, .warn)
+        XCTAssertEqual(replyMissing?.kind, .replyFile)
+
+        XCTAssertEqual(OrbitEvent.writtenTone("Nobody has this: Fix the claim"), .warn)
+        XCTAssertEqual(OrbitEvent.writtenTone("handoff note"), .neutral)
+    }
+
+    func testTheRowAsksTheWrittenLineAfterTheGenericOneAndBeforeTheBubble() throws {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var code: String?
+        for _ in 0..<12 {
+            let url = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/UserTurnRow.swift")
+            if FileManager.default.fileExists(atPath: url.path) { code = try String(contentsOf: url, encoding: .utf8); break }
+            dir = dir.deletingLastPathComponent()
+        }
+        let row = try XCTUnwrap(code, "UserTurnRow.swift was not found above this test file")
+        func at(_ s: String) throws -> String.Index { try XCTUnwrap(row.range(of: s), s).lowerBound }
+        let written = try at("} else if queued == nil, OrbitEvent.drawsWritten(b) {")
+        XCTAssertLessThan(try at("} else if queued == nil, OrbitEvent.draws(b) {"), written)
+        XCTAssertLessThan(written, try at("} else if let sender = b.externalSender {"))
+    }
 }

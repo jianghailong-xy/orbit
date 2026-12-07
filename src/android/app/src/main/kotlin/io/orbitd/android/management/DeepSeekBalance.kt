@@ -61,8 +61,8 @@ internal object DeepSeekBalance {
     /** iOS says "in Safari"; on Android the page opens in the device's browser (the coordinator's decision on A13-16). */
     const val OPENS_IN_BROWSER = "Opens platform.deepseek.com/top_up in your browser."
     const val NO_AMOUNT_YET = "No amount is shown until DeepSeek answers."
-    /** What to do about a rejected key from a phone, which can't change one. */
-    const val CHANGE_KEY_ON_WEB = "Change the key on the web, then retry."
+    /** What to do about a rejected key: change it with the page's Edit key. */
+    const val EDIT_KEY_THEN_RETRY = "Edit the key, then retry."
     /** A key's page lists the engines it works with, a row each; a Claude subscription token's line says it is one (iOS T6). */
     const val WORKS_WITH = "Works with"
     const val SUBSCRIPTION_TOKEN = "subscription token"
@@ -124,7 +124,7 @@ internal object DeepSeekBalance {
     }
 
     /** What a failure says: the server's sentence, then — for a rejected key — what to do about it from here. */
-    fun detail(failure: Failure, message: String) = if (failure == Failure.KEY_REJECTED) "$message $CHANGE_KEY_ON_WEB" else message
+    fun detail(failure: Failure, message: String) = if (failure == Failure.KEY_REJECTED) "$message $EDIT_KEY_THEN_RETRY" else message
 
     /** What a DeepSeek key's row says at its end: the total — every currency, red once the account can't pay — or Unavailable,
      * orange, when there is no balance to show. Nothing while it loads. */
@@ -205,10 +205,10 @@ internal fun providerKeyTitle(id: String): String? = keyNames[ObjectId.canonical
 /** A key page's title once it has read the key: a DeepSeek key's, and a Cursor key's (CursorKeyPage). */
 internal fun rememberProviderKeyTitle(id: String, label: String) { keyNames[ObjectId.canonical(id) ?: id] = label }
 
-/** A DeepSeek key's page, read-only: the whole DeepSeek account's balance first, then where the key runs. Changing the key happens on
- * the web. */
+/** A DeepSeek key's page: the whole DeepSeek account's balance first, then where the key runs, then the key itself with Edit key and
+ * Delete key. */
 @Composable
-internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: String) {
+internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: String, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val now = rememberNow(60_000)
@@ -217,14 +217,20 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
     var failure by remember(providerId) { mutableStateOf<String?>(null) }
     var reading by remember(providerId) { mutableStateOf<DeepSeekBalance.Reading?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(providerId, revision, rememberResumed()) {
+    var editing by remember { mutableStateOf(false) }
+    var confirmingDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var deleteFailure by remember { mutableStateOf<String?>(null) }
+    /** Read the key again; with [balance], its balance too — asked of DeepSeek again when [refresh]. */
+    suspend fun load(balance: Boolean, refresh: Boolean = false) {
         try {
             val found = providerObjects(api.get("providers/mine")).firstOrNull { ObjectId.same(it.text("id"), providerId) && DeepSeekBalance.applies(it) }
             key = found; gone = found == null; failure = null
             found?.let { rememberProviderKeyTitle(providerId, it.str("label") ?: it.text("slug")) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = personalFailure(e); return@LaunchedEffect }
-        if (key != null) reading = readDeepSeekBalance(api, providerId, refresh = false)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { failure = personalFailure(e); return }
+        if (key != null && balance) reading = readDeepSeekBalance(api, providerId, refresh = refresh)
     }
+    LaunchedEffect(providerId, revision, rememberResumed()) { load(balance = true) }
     fun refresh() {
         if (refreshing) return
         refreshing = true
@@ -276,12 +282,42 @@ internal fun DeepSeekKeyPage(api: ManagementApi, revision: Long, providerId: Str
                 Text(name, Modifier.padding(vertical = 10.dp))
             }
         }
-        FormSection(KeyEngines.KEY, footer = KeyEngines.footer(engines)) {
+        val turnOffNote = KeyEngines.turnOffNote(engines)
+        FormSection(KeyEngines.KEY, footer = turnOffNote) {
             BalanceValueRow(KeyEngines.PROTOCOL, KeyEngines.protocol(provider.str("runtime")))
             providerKeyLine(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.DEFAULT_MODEL, it) }
             DeepSeekBalance.endpointHost(provider)?.let { HorizontalDivider(); BalanceValueRow(DeepSeekBalance.ENDPOINT, it) }
+            HorizontalDivider()
+            TextButton(onClick = { editing = true }) { Text(KeyEdit.EDIT) }
+        }
+        FormSection(footer = deleteFailure) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { confirmingDelete = true }, enabled = !deleting,
+                    colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.DELETE) }
+                if (deleting) { Spacer(Modifier.weight(1f)); CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
+            }
         }
         Spacer(Modifier.height(48.dp))
+        if (editing) KeyEditDialog(provider, turnOffNote, save = { body ->
+            try {
+                api.patch("providers/mine/$providerId", body)
+                // A new key or endpoint may be another DeepSeek account's: its balance is asked for again.
+                load(balance = "apiKey" in body || "baseUrl" in body, refresh = true)
+                null
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { personalFailure(e) }
+        }, onDismiss = { editing = false })
+        if (confirmingDelete) AlertDialog(onDismissRequest = { confirmingDelete = false },
+            title = { Text(KeyEdit.deleteTitle(provider.str("label") ?: provider.text("slug"))) }, text = { Text(KeyEdit.DELETE_DETAIL) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingDelete = false; deleting = true; deleteFailure = null
+                    scope.launch {
+                        try { api.delete("providers/mine/$providerId"); back() }
+                        catch (e: CancellationException) { throw e } catch (e: Exception) { deleteFailure = personalFailure(e) }
+                        deleting = false
+                    }
+                }, colors = ButtonDefaults.textButtonColors(contentColor = Ink.red)) { Text(KeyEdit.DELETE) }
+            }, dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text(KeyEdit.CANCEL) } })
     }
 }
 

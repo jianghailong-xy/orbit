@@ -158,7 +158,7 @@ func serve(args []string) int {
 		}
 		sizes[i] = n
 	}
-	client := door.New(door.Config{BaseURL: f.server, Token: token, Generation: f.generation, PodUID: f.podUID})
+	client := door.New(door.Config{BaseURL: f.server, Token: token, Generation: f.generation, PodUID: f.podUID, Logf: logger.Printf})
 	ropts := drivefs.ReporterOptions{Dir: f.stateDir, ShownDir: f.shownStateDir, UnsentLimit: sizes[2], Echo: os.Stderr}
 	if f.errorsFD >= 0 {
 		ropts.ErrorsFile = os.NewFile(uintptr(f.errorsFD), "errors.log")

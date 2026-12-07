@@ -19,6 +19,7 @@ import {
   type WikiErrorCluster,
   type WikiRefusalCode,
 } from '@orbit/shared';
+import { listToolCalls } from '../common/run-event-tool-calls';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -143,19 +144,35 @@ export interface SpaceScope {
  * The case the rule is for — a project whose tasks are assigned to, and ran in, another workspace — is
  * left out all the same.
  */
-export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId: string): Promise<SpaceScope> {
-  const space = await prisma.wikiSpace.findFirst({
-    where: { id: spaceId, ownerId, deletedAt: null },
-    select: { id: true, repoUrlNorm: true, settings: true },
-  });
-  if (!space) throw new NotFoundException('no such wiki space');
-  const workspaceIds = [...((await wikiWorkspacesOfSpaces(prisma, ownerId, [space])).get(spaceId) ?? [])].sort();
-  // A project is the space's when its work runs here — a task session in one of the space's
-  // workspaces — or when its codebase is the space's repository (contract `space.binding.projects`),
-  // compared through the one normalizer repository identity has.
+/** What `spaceProjectIds` needs from Prisma: either `PrismaService` or an open transaction. */
+export type SpaceProjectsReader = Pick<
+  Prisma.TransactionClient,
+  'wikiSpace' | 'wikiSpaceWorkspace' | 'workspace' | 'projectCodebase' | '$queryRaw'
+>;
+
+/**
+ * The projects that belong to a space (contract `space.binding.projects`, D1a): a project belongs to a
+ * space when one of its codebases' normalized URL is the space's repository (`repo_url_norm`), or one
+ * of its tasks' sessions ran in a workspace bound to the space.
+ *
+ * Used by the plan's materials (`wikiPlanMaterials`), the plan's gate (`WikiPlans.resolve`), and
+ * document section material search (`searchRecords`).
+ *
+ * Why this differs from `spaceScope().projectIds`: `spaceScope()` also counts a project that has a task
+ * merely assigned to a bound workspace (`task.assignee_id`), so maintenance does not treat a project's
+ * coordinator session as foreign before its first task has run. Plan drafting, gating, and material
+ * search enforce D1a alone: a task that has never run in the space's workspaces does not pull that
+ * project into the space's plan or documents.
+ */
+async function spaceProjectIdsFrom(
+  db: SpaceProjectsReader,
+  ownerId: string,
+  space: { id: string; repoUrlNorm: string | null },
+  workspaceIds: readonly string[],
+): Promise<Set<string>> {
   const projectIds = new Set<string>();
   if (space.repoUrlNorm) {
-    const codebases = await prisma.projectCodebase.findMany({
+    const codebases = await db.projectCodebase.findMany({
       where: { ownerId },
       select: { projectId: true, canonicalRepoUrl: true },
     });
@@ -163,24 +180,60 @@ export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId
       if (normalizeRepoUrl(codebase.canonicalRepoUrl) === space.repoUrlNorm) projectIds.add(codebase.projectId);
     }
   }
+  if (workspaceIds.length > 0) {
+    const ran = await db.$queryRaw<Array<{ projectId: string }>>`
+      SELECT DISTINCT t."project_id"::text AS "projectId"
+        FROM "session" s JOIN "task" t ON t."id" = s."task_id"
+       WHERE s."owner_id" = ${ownerId}::uuid AND t."owner_id" = ${ownerId}::uuid
+         AND s."workspace_id" = ANY(${[...workspaceIds]}::uuid[]) AND s."deleted_at" IS NULL
+         AND t."project_id" IS NOT NULL`;
+    for (const row of ran) projectIds.add(row.projectId);
+  }
+  return projectIds;
+}
+
+/**
+ * The ids of the projects that belong to a space under D1a (contract `space.binding.projects`), sorted.
+ * Returns `[]` if the space does not exist or is in Trash.
+ */
+export async function spaceProjectIds(
+  db: SpaceProjectsReader,
+  ownerId: string,
+  spaceId: string,
+): Promise<string[]> {
+  const space = await db.wikiSpace.findFirst({
+    where: { id: spaceId, ownerId, deletedAt: null },
+    select: { id: true, repoUrlNorm: true },
+  });
+  if (!space) return [];
+  const workspaceIds = [...((await wikiWorkspacesOfSpaces(db, ownerId, [space])).get(spaceId) ?? [])].sort();
+  return [...(await spaceProjectIdsFrom(db, ownerId, space, workspaceIds))].sort();
+}
+
+export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId: string): Promise<SpaceScope> {
+  const space = await prisma.wikiSpace.findFirst({
+    where: { id: spaceId, ownerId, deletedAt: null },
+    select: { id: true, repoUrlNorm: true, settings: true },
+  });
+  if (!space) throw new NotFoundException('no such wiki space');
+  const workspaceIds = [...((await wikiWorkspacesOfSpaces(prisma, ownerId, [space])).get(spaceId) ?? [])].sort();
+  // Start from the D1a space projects (codebase URL matches repo_url_norm, or a task session ran in a
+  // bound workspace), then add projects with a task assigned to a bound workspace so maintenance keeps
+  // coordinator sessions whose first task has not run yet (see `spaceProjectIds` above).
+  const projectIds = await spaceProjectIdsFrom(prisma, ownerId, space, workspaceIds);
   let foreignSessionIds: string[] = [];
   if (workspaceIds.length > 0) {
-    const working = await prisma.$queryRaw<Array<{ projectId: string }>>`
-      SELECT t."project_id"::text AS "projectId"
-        FROM "session" s JOIN "task" t ON t."id" = s."task_id"
-       WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[]) AND s."deleted_at" IS NULL
-         AND t."project_id" IS NOT NULL
-      UNION
-      -- Asked per project rather than read off every task: a project's tasks can number 100k (production,
-      -- 2026-11-19: one pipeline's 109k OPEN tasks, all assigned here), and the answer is which projects,
-      -- so the first assigned task of each settles it (task_project_assignee_idx). 114 ms → 31 ms there.
-      SELECT p."id"::text
+    // Asked per project rather than read off every task: a project's tasks can number 100k (production,
+    // 2026-11-19: one pipeline's 109k OPEN tasks, all assigned here), and the answer is which projects,
+    // so the first assigned task of each settles it (task_project_assignee_idx). 114 ms → 31 ms there.
+    const assigned = await prisma.$queryRaw<Array<{ projectId: string }>>`
+      SELECT p."id"::text AS "projectId"
         FROM "project" p
        WHERE EXISTS (
          SELECT 1 FROM "task" t
           WHERE t."project_id" = p."id" AND t."owner_id" = ${ownerId}::uuid
             AND t."assignee_id" = ANY(${workspaceIds}::uuid[]))`;
-    for (const row of working) projectIds.add(row.projectId);
+    for (const row of assigned) projectIds.add(row.projectId);
     const worksHere = new Set(projectIds);
     // Every session of the space's workspaces that speaks for a project, with the projects it speaks for.
     const speaking = await prisma.$queryRaw<Array<{ sessionId: string; projectId: string }>>`
@@ -265,15 +318,19 @@ export function factsSql(scope: SpaceScope, from: FactPosition | null): Prisma.S
     UNION ALL
     SELECT 'task_terminal'::text, t."id"::text, l."id"::text, t."updated_at"
       FROM "task" t
-      -- The task's newest session in the space's workspaces, if it has one: one join over those
-      -- sessions, since the session table has no index of its own on the task a session runs.
-      LEFT JOIN (
-        SELECT DISTINCT ON (s2."task_id") s2."task_id", s2."id"
+      -- The task's newest session in the space's workspaces, if it has one: probed per task through
+      -- project_event_session_task_provider_idx (task_id). As one DISTINCT ON over all those sessions,
+      -- joined by task, the planner re-read the whole list for every task (production, 2026-12-03:
+      -- 1,052 tasks x 3,534 sessions, 1.1 s of a 1.2 s count, against 71 ms).
+      LEFT JOIN LATERAL (
+        SELECT s2."task_id", s2."id"
           FROM "session" s2
-         WHERE s2."owner_id" = ${owner}::uuid AND s2."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
-           AND s2."deleted_at" IS NULL AND s2."task_id" IS NOT NULL
-         ORDER BY s2."task_id", s2."created_at" DESC, s2."id" DESC
-      ) l ON l."task_id" = t."id"
+         WHERE s2."task_id" = t."id"
+           AND s2."owner_id" = ${owner}::uuid AND s2."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
+           AND s2."deleted_at" IS NULL
+         ORDER BY s2."created_at" DESC, s2."id" DESC
+         LIMIT 1
+      ) l ON true
      WHERE t."owner_id" = ${owner}::uuid AND t."status"::text IN ('DONE', 'CANCELLED', 'FAILED')
        AND (t."assignee_id" = ANY(${scope.workspaceIds}::uuid[]) OR l."task_id" IS NOT NULL)
        AND ${notMaintenance(Prisma.sql`t."list_id"`)} ${onOrAfter(Prisma.sql`t."updated_at"`)}
@@ -387,13 +444,15 @@ export async function countBacklog(reader: DossierReader, scope: SpaceScope, fro
   if (scope.workspaceIds.length === 0 && scope.projectIds.length === 0) {
     return { backlog: 0, byKind, pendingSessions: 0, oldestPendingAt: null };
   }
-  const rows = await reader.$queryRaw<Array<{ kind: WikiCursorFactKind; facts: number; sessions: number; oldest: Date | null }>>`
+  // One pass over the facts: the empty grouping set adds a row with kind NULL (no fact's kind is NULL) whose
+  // `sessions` is the distinct sessions across every kind, which the per-kind rows cannot be summed into.
+  const grouped = await reader.$queryRaw<Array<{ kind: WikiCursorFactKind | null; facts: number; sessions: number; oldest: Date | null }>>`
     SELECT f."kind", count(*)::int AS "facts", count(DISTINCT f."sessionId")::int AS "sessions", min(f."at") AS "oldest"
       FROM (${factsSql(scope, from)}) f
      WHERE ${afterSql(from)}
-     GROUP BY f."kind"`;
-  const [distinct] = await reader.$queryRaw<Array<{ sessions: number }>>`
-    SELECT count(DISTINCT f."sessionId")::int AS "sessions" FROM (${factsSql(scope, from)}) f WHERE ${afterSql(from)}`;
+     GROUP BY GROUPING SETS ((f."kind"), ())`;
+  const distinct = grouped.find((row) => row.kind === null);
+  const rows = grouped.filter((row): row is typeof row & { kind: WikiCursorFactKind } => row.kind !== null);
   let backlog = 0;
   let oldest: Date | null = null;
   for (const row of rows) {
@@ -480,6 +539,43 @@ export const PAGE_FACT_SCAN = 5_000;
 /** A task title's template: its digits read as `#` (contract `maintenance.dossier.batchProjects`). */
 export function titleTemplate(title: string): string {
   return title.replace(/[0-9]+/g, '#');
+}
+
+/** The first `max` characters (code points, as SQL's left() counts them) of a text. */
+function leftChars(text: string, max: number): string {
+  return Array.from(text).slice(0, max).join('');
+}
+
+/**
+ * A jsonb value as PostgreSQL prints it (`::text`): `{"key": value, "next": 1}`, `[1, 2]`, keys in the order the
+ * value carries them, which is jsonb's own when it was read from a jsonb column.
+ */
+function jsonbText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(jsonbText).join(', ')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>).map(([key, item]) => `${JSON.stringify(key)}: ${jsonbText(item)}`).join(', ')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * The head of an error's output that its signature and first line are read from: the first 400 characters of a
+ * string, of the text of its blocks (each block's `text`, one a line), or of anything else as its JSON — as the SQL
+ * that read `tool_call.output` cut it before the output came from run_event. Null with no output to read.
+ */
+export function errorOutputHead(output: unknown): string | null {
+  if (output === null || output === undefined) return null;
+  if (typeof output === 'string') return leftChars(output, 400);
+  if (Array.isArray(output)) {
+    if (output.length === 0) return null;
+    const texts = output.map((block) => {
+      const text = block !== null && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>).text : undefined;
+      if (text === undefined || text === null) return '';
+      return typeof text === 'string' ? text : jsonbText(text);
+    });
+    return leftChars(texts.join('\n'), 400);
+  }
+  return leftChars(jsonbText(output), 400);
 }
 
 /**
@@ -840,19 +936,12 @@ export class WikiMaintenance {
       const total = statuses.reduce((sum, row) => sum + row.tasks, 0);
       if (total < WIKI_MAINTENANCE_RULES.batchTemplateMinTasks) continue;
       for (const sessionId of group.sessions) batchOf.set(sessionId, key);
-      const errors = await this.prisma.$queryRaw<Array<{ tool: string; output: string | null }>>`
-        SELECT c."name" AS "tool", CASE jsonb_typeof(c."output")
-                 WHEN 'string' THEN left(c."output" #>> '{}', 400)
-                 WHEN 'array' THEN left((SELECT string_agg(coalesce(x->>'text', ''), E'\\n') FROM jsonb_array_elements(c."output") x), 400)
-                 ELSE left(c."output"::text, 400) END AS "output"
-          FROM "tool_call" c
-         WHERE c."session_id" = ANY(${group.sessions}::uuid[]) AND c."is_error"
-         ORDER BY c."id"`;
+      const errors = await listToolCalls(this.prisma, group.sessions, { isError: true, output: true });
       const counted = new Map<string, { tool: string; signature: string; count: number }>();
       for (const error of errors) {
-        const signature = errorSignature(error.output ?? '');
-        const id = `${error.tool}\u0000${signature}`;
-        const entry = counted.get(id) ?? { tool: error.tool, signature, count: 0 };
+        const signature = errorSignature(errorOutputHead(error.output) ?? '');
+        const id = `${error.name}\u0000${signature}`;
+        const entry = counted.get(id) ?? { tool: error.name, signature, count: 0 };
         entry.count += 1;
         counted.set(id, entry);
       }
@@ -879,31 +968,30 @@ export class WikiMaintenance {
   private async errorClusters(scope: SpaceScope, sessionIds: readonly string[], now: Date, literals: readonly string[]): Promise<WikiErrorCluster[]> {
     if (sessionIds.length === 0 || scope.workspaceIds.length === 0) return [];
     const since = new Date(now.getTime() - WIKI_MAINTENANCE_RULES.errorClusterLookbackDays * 86_400_000);
-    const rows = await this.prisma.$queryRaw<Array<{ id: string; sessionId: string; tool: string; output: string | null }>>`
-      SELECT c."id"::text AS "id", c."session_id"::text AS "sessionId", c."name" AS "tool", CASE jsonb_typeof(c."output")
-                 WHEN 'string' THEN left(c."output" #>> '{}', 400)
-                 WHEN 'array' THEN left((SELECT string_agg(coalesce(x->>'text', ''), E'\\n') FROM jsonb_array_elements(c."output") x), 400)
-                 ELSE left(c."output"::text, 400) END AS "output"
-        FROM "tool_call" c
-        JOIN "session" s ON s."id" = c."session_id"
+    const recent = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s."id"::text AS "id"
+        FROM "session" s
         LEFT JOIN "task" t ON t."id" = s."task_id"
        WHERE s."owner_id" = ${scope.ownerId}::uuid AND s."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
          AND s."deleted_at" IS NULL AND s."last_turn_at" >= ${since.toISOString()}::timestamp
          AND s."id" <> ALL(${scope.foreignSessionIds}::uuid[])
-         AND (${scope.maintenanceListId}::uuid IS NULL OR t."list_id" IS NULL OR t."list_id" <> ${scope.maintenanceListId}::uuid)
-         AND c."is_error"
-       ORDER BY c."id"`;
+         AND (${scope.maintenanceListId}::uuid IS NULL OR t."list_id" IS NULL OR t."list_id" <> ${scope.maintenanceListId}::uuid)`;
+    // In the order the calls were stored, across sessions: run_event ids are uuid(7), written at ingest with the calls.
+    const rows = (await listToolCalls(this.prisma, recent.map((session) => session.id), { isError: true, output: true }))
+      .sort((a, b) => (a.useEventId < b.useEventId ? -1 : a.useEventId > b.useEventId ? 1 : 0));
     const onPage = new Set(sessionIds);
     const clusters = new Map<string, { tool: string; signature: string; sessions: Set<string>; occurrences: number; examples: WikiErrorCluster['examples'] }>();
     for (const row of rows) {
-      const text = redactSecrets(row.output ?? '', { literals }).text;
+      const text = redactSecrets(errorOutputHead(row.output) ?? '', { literals }).text;
       const signature = errorSignature(text);
       if (!signature) continue;
-      const key = `${row.tool}\u0000${signature}`;
-      const cluster = clusters.get(key) ?? { tool: row.tool, signature, sessions: new Set<string>(), occurrences: 0, examples: [] };
+      const key = `${row.name}\u0000${signature}`;
+      const cluster = clusters.get(key) ?? { tool: row.name, signature, sessions: new Set<string>(), occurrences: 0, examples: [] };
       cluster.occurrences += 1;
-      if (!cluster.sessions.has(row.sessionId) && cluster.examples.length < 3) {
-        cluster.examples.push({ toolCallId: row.id, sessionId: row.sessionId, firstLine: text.trim().split('\n', 1)[0]!.slice(0, 240) });
+      // An example names its call by tool_use id, the ref a `tool_call` source cites it by (an error is a result, so the
+      // call always has one).
+      if (!cluster.sessions.has(row.sessionId) && cluster.examples.length < 3 && row.toolUseId !== null) {
+        cluster.examples.push({ toolCallId: row.toolUseId, sessionId: row.sessionId, firstLine: text.trim().split('\n', 1)[0]!.slice(0, 240) });
       }
       cluster.sessions.add(row.sessionId);
       clusters.set(key, cluster);

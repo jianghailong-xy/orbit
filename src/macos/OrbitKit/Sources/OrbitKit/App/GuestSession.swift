@@ -161,6 +161,15 @@ public enum GuestFollow {
     }
 }
 
+/// The queue's line under a message the guest sent (web `QueuedTurnMeta`, Android `GuestCopy`).
+public enum GuestQueuedCopy {
+    public static let queued = "Queued for next turn"
+    public static let cancel = "Cancel"
+    /// A message on its way into the running turn, which cannot be taken back (web `steerDeliveryState`).
+    public static let sending = "Sending\u{2026}"
+    public static let couldNotCancel = "Couldn\u{2019}t cancel your message."
+}
+
 /// The messages a guest view sent, drawn the moment Send is pressed until the runner's own `user`
 /// event for each turn is read (web `GuestConversation`'s `sent`, Android `GuestConversation`). The
 /// runner writes that echo a moment after the send is accepted (production 11-16: ~0.7 s), so the read
@@ -180,6 +189,14 @@ public struct GuestSentTurns: Equatable, Sendable {
         let text: String
         let ts: String
         var askUntil: Date?
+        var placement: String?
+    }
+
+    /// The queue's line under a drawn message (web `QueuedTurnMeta`): queued behind the running turn,
+    /// which can take minutes and can be cancelled, or on its way into it (`steer`).
+    public struct Queued: Equatable, Sendable {
+        public let turnId: String
+        public let steer: Bool
     }
 
     private(set) var turns: [Turn] = []
@@ -197,15 +214,31 @@ public struct GuestSentTurns: Equatable, Sendable {
     }
 
     /// The door took it: its echo will carry `turnId`, asked for often until `echoWindow` has passed.
-    public mutating func accepted(_ key: Int, turnId: String?, at now: Date = Date()) {
+    /// `placement` is where the door put it: `queued`, `steer` or `accepted`.
+    public mutating func accepted(_ key: Int, turnId: String?, placement: String? = nil, at now: Date = Date()) {
         guard let i = turns.firstIndex(where: { $0.key == key }) else { return }
         turns[i].turnId = turnId
+        turns[i].placement = placement
         turns[i].askUntil = turnId == nil ? nil : now.addingTimeInterval(Self.echoWindow)
     }
 
     /// The door refused it: it is no longer drawn.
     public mutating func refused(_ key: Int) {
         turns.removeAll { $0.key == key }
+    }
+
+    /// The queue's line for the drawn message of `turnId`: none before the door answers, nor for one
+    /// that started a turn of its own.
+    public func queued(turnId: String?) -> Queued? {
+        guard let turnId, let turn = turns.first(where: { $0.turnId == turnId }),
+              turn.placement == "queued" || turn.placement == "steer" else { return nil }
+        return Queued(turnId: turnId, steer: turn.placement == "steer")
+    }
+
+    /// The guest took a queued message back: it is no longer drawn, and its words are returned.
+    public mutating func cancelled(turnId: String) -> String? {
+        guard let i = turns.firstIndex(where: { $0.turnId == turnId }) else { return nil }
+        return turns.remove(at: i).text
     }
 
     /// Events read from the door: a `user` event for a turn drawn here replaces the drawing.
@@ -249,6 +282,56 @@ public enum GuestTranscript {
     }
 }
 
+/// The guest's own messages the door lists as not delivered yet (`GET :id/turns`), as the guest view
+/// draws them. A message held for its translation (TRANSLATING / FAILED) stays in the conversation
+/// under the words the guest wrote, wearing the owner's own chip or failure line — Retry, Send as
+/// written and Cancel included (board docs/mocks/guest-held-message, frames 1–2). A queued-to-run
+/// message is left to the send drawing that already shows it with its queue line.
+public enum GuestHeldTurns {
+    /// The held ones (TRANSLATING or FAILED), oldest first as the door lists them.
+    public static func held(_ turns: [GuestQueuedTurn]) -> [GuestQueuedTurn] {
+        turns.filter(\.held)
+    }
+
+    /// A held turn drawn as the `user` event its bubble is read from: the guest's own words, headed
+    /// as the reader's, carrying the turn's translation so the bubble draws its state and its foot.
+    /// The seq is the sentinel, so it never moves a cursor.
+    public static func event(_ turn: GuestQueuedTurn) -> RunEvent {
+        var payload: [String: JSONValue] = [
+            "text": .string(turn.content),
+            "externalSender": .object(["source": .string(ExternalSender.readerSource)]),
+        ]
+        if let translation = raw(turn.turnTranslation) { payload["translation"] = translation }
+        if !turn.attachments.isEmpty {
+            payload["attachments"] = .array(turn.attachments.map {
+                .object(["id": .string($0.id), "mime": .string($0.mimeType)])
+            })
+        }
+        return RunEvent(seq: RunEvent.sentinelSeq, type: .user,
+                        ts: turn.createdAt.isEmpty ? nil : turn.createdAt,
+                        turnId: turn.turnId, payload: .object(payload))
+    }
+
+    /// The line under a held bubble, from the same reader the owner's console uses
+    /// (`SessionTranslation.userFoot`): the "Translating…" chip, or the failure sentence with its
+    /// Retry · Send as written · Cancel. Empty for a turn that is not held.
+    public static func foot(_ turn: GuestQueuedTurn) -> [SessionTranslation.FootPart] {
+        guard turn.held else { return [] }
+        return SessionTranslation.userFoot(turn.turnTranslation, flipped: false, cancellable: true)
+    }
+
+    /// The words Cancel takes back into the composer: what the guest wrote, never a translation.
+    public static func cancelWords(_ turn: GuestQueuedTurn) -> String {
+        let original = turn.turnTranslation?.original ?? ""
+        return original.isEmpty ? turn.content : original
+    }
+
+    private static func raw(_ translation: TurnTranslation?) -> JSONValue? {
+        guard let translation, let data = try? JSONEncoder().encode(translation) else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: data)
+    }
+}
+
 /// Shared with me: the rows, and whether the group is drawn at all.
 public enum SharedWithMe {
     /// How often the list is read again: a session can be shared with you, or stop being, at any time.
@@ -257,9 +340,33 @@ public enum SharedWithMe {
     /// No group while there is none.
     public static func showsGroup(_ sessions: [GuestSessionSummary]) -> Bool { !sessions.isEmpty }
 
-    /// The row's second line: who shared it and how it stands, `Ana · Running`.
-    public static func subtitle(_ session: GuestSessionSummary) -> String {
-        "\(session.ownerName) \u{00B7} \(session.state.line)"
+    /// Who shared it and how it stands, `Ana · Idle`: the session's own state and marks (web
+    /// `sharedWithMeStateText`), never its owner's filing — Completed is the owner's state, not the
+    /// guest's (board docs/mocks/share-links/15-shared-with-me-tidy). The row is one line, so this is its
+    /// tooltip, the head of its menu and part of its accessible name.
+    public static func about(_ session: GuestSessionSummary) -> String {
+        let state = session.state
+        let unfiled = GuestSessionState(runState: state.runState, runStatus: state.runStatus,
+                                        sessionState: state.sessionState, lifecycleState: nil,
+                                        waitingOnOwner: state.waitingOnOwner, phase: state.phase,
+                                        released: state.released, lastTurnOutcome: state.lastTurnOutcome,
+                                        waitingOn: state.waitingOn, endReason: state.endReason,
+                                        workFinished: state.workFinished, activity: state.activity,
+                                        pendingApprovals: state.pendingApprovals, runningBgCount: state.runningBgCount)
+        return "\(session.ownerName) \u{00B7} \(unfiled.line)"
+    }
+
+    /// The words of a row's menu and its Leave confirm, the web's (SharedWithMe.tsx).
+    public static let open = "Open"
+    public static let copyLink = "Copy link"
+    public static let leave = "Leave\u{2026}"
+    public static let leaveConfirm = "Leave"
+    public static func leaveTitle(_ session: GuestSessionSummary) -> String {
+        "Leave \u{201C}\(title(session))\u{201D}?"
+    }
+    public static func leaveMessage(_ session: GuestSessionSummary) -> String {
+        "It leaves Shared with me, and you can no longer open it or reply in it. Your messages still "
+            + "waiting to be sent are withdrawn. \(session.ownerName) can invite you again."
     }
 
     /// The row's title: the first non-blank line of the session's title (web `titleFirstLine`).

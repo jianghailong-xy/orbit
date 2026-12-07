@@ -186,7 +186,7 @@ describe('feature off: no entry, and GET /managed-runner is never read', () => {
     expect(machineRows().map((a) => a.textContent)).toEqual(['workstation', 'laptop']);
     expect(entryRow()).toBeNull();
     expect(container.textContent).not.toContain(MANAGED_RUNNER_COPY.entry.register);
-    // The Set up address itself has nothing to set up: Register a machine.
+    // The Set up address itself has nothing to set up: Add a machine.
     await visit('/settings/machines/managed');
     expect(window.location.pathname).toBe('/settings/machines/new');
     expect(askedStatus()).toBe(false);
@@ -215,7 +215,7 @@ describe('no mapping, and the server offers one', () => {
     expect(rows.slice(1).map((a) => a.textContent)).toEqual(['workstation', 'laptop']);
   });
 
-  it('Register a machine links to the Set up page', async () => {
+  it('Add a machine links to the Set up page', async () => {
     await visit('/settings/machines/new');
     const link = [...container.querySelectorAll('a')].find((a) => a.textContent === MANAGED_RUNNER_COPY.entry.register);
     expect(link?.getAttribute('href')).toBe('/settings/machines/managed');

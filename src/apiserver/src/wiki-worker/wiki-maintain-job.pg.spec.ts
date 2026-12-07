@@ -158,6 +158,7 @@ import { WikiHealth } from '../wiki/wiki-health';
 import { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from '../wiki/wiki.service';
 import { WikiRepoOps, type WikiRepoOpWake } from './wiki-repo-ops';
+import { ORBIT_SPACE_TOPICS } from '../test-support/wiki-orbit-space-topics';
 import { toUuid, WIKI_ANCHOR_RULES, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
 import { WikiJobExecutor, WikiJobInfraError, WIKI_JOB_RUNNERS, type WikiJobRunner } from './wiki-job-executor';
 import { claimWikiJobs, reclaimExpiredWikiJobs, WIKI_JOB_HANDED_BACK } from './wiki-jobs';
@@ -169,6 +170,7 @@ import { wikiStoredText } from './wiki-stored-text';
 import { wikiVerifyRetrySuffix } from './wiki-verify';
 import { wikiVerifyPrincipal } from './wiki-verify-job';
 import { appendWikiContext } from '../wiki/wiki-push';
+import { recordToolCall } from '../wiki/wiki-tool-call-fixture';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const skip = !URL_;
@@ -369,6 +371,8 @@ async function fixture(
     workspace?: boolean;
     /** The space's review mode: automatic unless a case names another. */
     reviewMode?: 'manual' | 'tiered' | 'automatic';
+    /** The space is marked: Orbit-platform rules are off-topic in it (`maintenance.platformKnowledge`). */
+    platformKnowledge?: 'off_topic';
   } = {},
 ): Promise<Fixture> {
   const runnerId = randomUUID();
@@ -391,7 +395,8 @@ async function fixture(
       rootCommitSha: over.repoUrl === false ? null : 'b'.repeat(40),
       settings: {
         reviewMode: over.reviewMode ?? 'automatic',
-        maintenance: { enabled: true, workspaceId: over.workspace === false ? null : workspaceId, provider: 'local-vllm' },
+        maintenance: { enabled: true, workspaceId: over.workspace === false ? null : workspaceId, provider: 'local-vllm',
+          ...(over.platformKnowledge ? { platformKnowledge: over.platformKnowledge } : {}) },
       },
     },
   });
@@ -402,10 +407,8 @@ async function fixture(
       dispatchOrigin: 'USER', turnState: null, finishedAt: new Date(), lastTurnAt: new Date(), workspaceId,
     },
   });
-  const callId = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,'Bash',$3)`, [
-    callId, sessionId, JSON.stringify('$ go test ./... → ERR: connect ECONNREFUSED 127.0.0.1:9000'),
-  ]);
+  // The failing test's call, as ingest records it; a dossier line and a source name it by its tool_use id.
+  const callId = (await recordToolCall(h.sql, { sessionId, name: 'Bash', output: '$ go test ./... → ERR: connect ECONNREFUSED 127.0.0.1:9000' })).toolUseId!;
   // The snapshot the run reads: the index the runner would have uploaded, and the sha the op names.
   const extra = Object.entries(over.snapshot?.files ?? {});
   const index = JSON.stringify({
@@ -976,6 +979,91 @@ test('a server run reads, checks, proposes, advances, verifies and re-checks the
   const articles = jobs.filter((job) => job.kind === 'articles');
   assert.equal(articles.length, 1);
   assert.equal(articles[0]!.state, 'queued');
+});
+
+test('a topic-less space on a non-Orbit repository gets none of the default topics: the prompt lists none, and the entry keeps the slug the model names', { skip }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { title: 'Release Garden' });
+  const named = 'Release Notes!';
+  let extraction = '';
+  h.model.answer = (hit) => {
+    if (hit.prompt.includes('==== CASE FILE ====')) {
+      if (hit.prompt.includes('狼人杀')) return '{"offTopic": true}';
+      extraction = hit.prompt;
+      return JSON.stringify([{ ...pitfall(fx, 'A release is cut from a clean branch'), topic: named }]);
+    }
+    return '{"verdict":"supported","reason":"the cited turn says exactly this"}';
+  };
+  const page = pageOf(fx);
+  h.maintenance.dossierPage = (async () => page) as unknown as WikiMaintenance['dossierPage'];
+
+  await pass(h, worker(h), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state));
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+
+  // The extraction prompt lists no topic at all, and asks the model to name its own.
+  assert.ok(extraction.includes('This space has no topics yet: name each entry\'s own topic'), extraction);
+  for (const topic of ORBIT_SPACE_TOPICS) {
+    assert.ok(!extraction.includes(`- ${topic.slug}: `), `the prompt lists no default topic ${topic.slug}`);
+  }
+
+  // The entry carries the model's slug, normalized, and none of the defaults it did not name.
+  const stored = await h.prisma.wikiEntry.findMany({ where: { ownerId: h.ownerId, spaceId: fx.spaceId, status: 'active' } });
+  assert.equal(stored.length, 1);
+  assert.deepEqual(stored[0]!.topics, ['release-notes']);
+  for (const topic of ORBIT_SPACE_TOPICS) {
+    assert.ok(!stored[0]!.topics.includes(topic.slug), `the entry is not filed under the default topic ${topic.slug}`);
+  }
+});
+
+test('two spaces, one marked off_topic: the marked run drops and counts the platform rule, the unmarked keeps it, and no existing entry changes', { skip }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const marked = await fixture(h, { platformKnowledge: 'off_topic' });
+  const plain = await fixture(h);
+  const platformTitle = 'Bash run_in_background is blocked by Orbit hook';
+  const old: Record<string, Awaited<ReturnType<typeof h.prisma.wikiEntry.create>>> = {};
+  for (const [name, fx] of [['marked', marked], ['plain', plain]] as const) {
+    old[name] = await h.prisma.wikiEntry.create({
+      data: {
+        ownerId: h.ownerId, spaceId: fx.spaceId, kind: 'concept', title: `${platformTitle} (older)`, summary: 'an Orbit hook rule already kept', status: 'active',
+        trust: 'auto', currentRevision: 1, fields: { definition: 'x', boundaries: 'y' }, topics: [], anchors: [],
+      },
+    });
+  }
+  h.model.answer = (hit) => {
+    if (hit.prompt.includes('==== CASE FILE ====')) {
+      if (hit.prompt.includes('狼人杀')) return '{"offTopic": true}';
+      return JSON.stringify([pitfall(marked, platformTitle), pitfall(marked, 'PORT is read at import')]);
+    }
+    return '{"verdict":"supported","reason":"the cited turn says exactly this"}';
+  };
+  const pages = new Map([[marked.spaceId, pageOf(marked)], [plain.spaceId, pageOf(plain)]]);
+  h.maintenance.dossierPage = (async (_owner: string, spaceId: string) => pages.get(spaceId)) as unknown as WikiMaintenance['dossierPage'];
+  const before = await h.prisma.wikiEntry.findMany({ where: { id: { in: [old.marked!.id, old.plain!.id] } }, orderBy: { id: 'asc' } });
+
+  await pass(h, worker(h), async () => {
+    const jobs = await Promise.all([marked, plain].map((fx) => jobOf(h, fx.jobId)));
+    return jobs.every((job) => ['succeeded', 'failed'].includes(job.state));
+  });
+  for (const fx of [marked, plain]) assert.equal((await jobOf(h, fx.jobId)).state, 'succeeded', (await jobOf(h, fx.jobId)).error ?? '');
+
+  const reportOf = async (fx: Fixture) => (await runRow(h, fx.runId)).report as { entries: Record<string, number> };
+  assert.equal((await reportOf(marked)).entries.platform, 1, 'the one on-topic dossier made one');
+  assert.equal((await reportOf(plain)).entries.platform, undefined, 'an unmarked space reports no such count');
+  const titles = async (fx: Fixture) => (await h.prisma.wikiChangesetOp.findMany({ where: { ownerId: h.ownerId, changeset: { spaceId: fx.spaceId } } }))
+    .map((op) => JSON.stringify(op.payload));
+  assert.ok(!(await titles(marked)).some((text) => text.includes(platformTitle)), 'the marked space proposes no platform entry');
+  assert.ok((await titles(plain)).some((text) => text.includes(platformTitle)), 'the unmarked space keeps it');
+
+  // Entries that were there are as they were: no status, no field, no revision moved by the rule.
+  const after = await h.prisma.wikiEntry.findMany({ where: { id: { in: [old.marked!.id, old.plain!.id] } }, orderBy: { id: 'asc' } });
+  assert.deepEqual(after, before);
+  assert.ok(after.every((row) => row.status === 'active'));
+  const asked = h.model.hits.filter((hit) => hit.prompt.includes('==== CASE FILE ===='));
+  assert.ok(asked.some((hit) => hit.prompt.includes('do NOT extract rules of the Orbit platform itself')));
+  assert.ok(asked.some((hit) => !hit.prompt.includes('Orbit platform itself')));
 });
 
 // ── A run that cannot read the repository (docs/wiki-repo-tiers-design.md §2–§3, §10 P1) ─────────────────
@@ -1716,6 +1804,14 @@ test('the documents step reads the confirmed plan through its read, and a sectio
   );
   const projectId = randomUUID();
   await h.sql.query(`INSERT INTO "project"("id","title","owner_id","coordinator_session_id","updated_at") VALUES ($1,'Fixture 端口',$2,$3,now())`, [projectId, h.ownerId, coordinator]);
+  const spaceRow = await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: fx.spaceId }, select: { repoUrlNorm: true } });
+  if (spaceRow.repoUrlNorm) {
+    await h.sql.query(
+      `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+       VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+      [randomUUID(), projectId, h.ownerId, `https://${spaceRow.repoUrlNorm}`],
+    );
+  }
   const WORDS = '以后 fixture 里不要写死端口，一律从 fixture 的返回值里取，别的测试也照这样做。';
   await h.sql.query(
     `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","content","status","kind","send_intent","created_at")
@@ -3252,7 +3348,7 @@ function sessionOn(heldOut: boolean): string {
   }
 }
 
-/** The tool call the runner would record: its two events and its row. Answers the tool_use event, what a note's op names. */
+/** The tool call the runner would record: its two events. Answers the tool_use event, what a note's op names. */
 async function recordCall(h: Harness, sessionId: string, name: string, input: Record<string, unknown>, output: string, isError = false): Promise<string> {
   const toolUseId = `toolu_${randomUUID().replace(/-/gu, '')}`;
   const use = randomUUID();
@@ -3260,9 +3356,6 @@ async function recordCall(h: Harness, sessionId: string, name: string, input: Re
     VALUES ($1,$2,(SELECT COALESCE(MAX("seq"), 0) + 1 FROM "run_event" WHERE "session_id" = $2),$3,$4)`;
   await h.sql.query(insert, [use, sessionId, 'tool_use', JSON.stringify({ id: toolUseId, name, input })]);
   await h.sql.query(insert, [randomUUID(), sessionId, 'tool_result', JSON.stringify({ toolUseId, isError, content: output })]);
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output") VALUES ($1,$2,$3,$4,$5,$6)`, [
-    randomUUID(), sessionId, name, toolUseId, JSON.stringify(input), JSON.stringify(output),
-  ]);
   return use;
 }
 
@@ -3728,7 +3821,7 @@ test('an old entry of a note a backfill names gets what its op cites after a dup
   assert.deepEqual([entry.status, entry.trust, entry.currentRevision], ['active', 'auto', 1], 'its content and its trust are as they were');
   assert.equal(await h.prisma.wikiEntryRevision.count({ where: { entryId: named } }), 1, 'and no revision was written');
   const sources = await h.prisma.wikiSource.findMany({ where: { revision: { entryId: named, revision: 1 }, state: 'live' }, select: { kind: true } });
-  assert.deepEqual(sources.map((source) => source.kind).sort(), ['note', 'tool_call'], 'the note, and what the op cited');
+  assert.deepEqual(sources.map((source) => source.kind).sort(), ['event', 'note'], 'the note, and what the op cited: its call, stored as its result');
   assert.deepEqual((await h.prisma.wikiSource.findMany({ where: { revision: { entryId: other } }, select: { kind: true } })).map((source) => source.kind), ['note'], 'the other is untouched');
   assert.equal(await h.prisma.wikiEntry.count({ where: { ownerId: h.ownerId, spaceId: fx.spaceId, status: 'active' } }), 2, 'no live copy');
 
@@ -4373,6 +4466,14 @@ async function handBackPlan(h: Harness, fx: Fixture): Promise<void> {
   );
   const projectId = randomUUID();
   await h.sql.query(`INSERT INTO "project"("id","title","owner_id","coordinator_session_id","updated_at") VALUES ($1,'Fixture 端口',$2,$3,now())`, [projectId, h.ownerId, coordinator]);
+  const spaceRow = await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: fx.spaceId }, select: { repoUrlNorm: true } });
+  if (spaceRow.repoUrlNorm) {
+    await h.sql.query(
+      `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+       VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+      [randomUUID(), projectId, h.ownerId, `https://${spaceRow.repoUrlNorm}`],
+    );
+  }
   await h.sql.query(
     `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","content","status","kind","send_intent","created_at")
      VALUES ($1,$2,1,$3,$4,'ANSWERED','message','NEXT_TURN',now())`,
@@ -4762,7 +4863,7 @@ async function jobInState(h: Harness, jobId: string, state: 'queued' | 'running'
 
 /** The fixture's session, which has ended (SUCCEEDED), as the principal of an agent's proposal in its space. */
 function sessionOf(h: Harness, fx: Fixture): WikiPrincipal {
-  return { origin: 'agent', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId, toolCallId: null };
+  return { origin: 'agent', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId };
 }
 
 /** Concepts of these titles proposed into the fixture's space by `principal`, each citing the fixture's tool call: their op ids. */
@@ -4939,7 +5040,7 @@ test('an adopted verdict for an ended run\'s op is recorded for the space\'s mai
   const runOf = (jobId: string): WikiPrincipal => wikiVerifyPrincipal(h.ownerId, null, jobId);
 
   // A session — what the runner door's maintenance run reports as — finds no job's op at all.
-  await refused({ origin: 'maintenance', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId, toolCallId: null }, 'a session');
+  await refused({ origin: 'maintenance', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId }, 'a session');
   // The run that proposed it: its ops are its own to verify, never its to adopt.
   await refused(runOf(proposer), 'the run that proposed it');
   // Another space's maintenance run, and a job of the space that is not its maintenance run.

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import {
   MAIN_CHECKOUT_NOTICE_KINDS,
   type MainCheckoutActionKind,
+  type MainCheckoutActionRequest,
   type MainCheckoutActionResult,
   type MainCheckoutChangedNotice,
   type MainCheckoutRepoHealth,
@@ -41,6 +42,14 @@ export interface MainCheckoutHost {
   rescue: (input: { root: string; fingerprint: string }) => void;
   push: () => void;
   cancel: (requestId: string) => void;
+  /** The form under a GIT_IDENTITY_MISSING line: saves git's name and email to the checkout's .git/config (set_identity),
+   *  then, once that is done, sends `retry` again under a new requestId. Resolves with set_identity's own result, null
+   *  when it got none. */
+  setIdentity?: (input: {
+    name: string;
+    email: string;
+    retry: Omit<MainCheckoutActionRequest, 'requestId'>;
+  }) => Promise<MainCheckoutActionResult | null>;
   /** Puts a prompt in the composer; nothing is sent. Absent where there is no composer. */
   askAgent?: (text: string) => void;
   /** Opens this workspace's new-session draft with a prompt in it; nothing is sent (the rescue line's link). */

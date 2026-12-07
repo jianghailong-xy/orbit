@@ -126,6 +126,13 @@ func scanAgentDirs(ctx context.Context, targets []AgentDirTarget) []AgentDirProb
 			continue
 		}
 		dir := expandTilde(t.WorkDir)
+		// The drive (drive_chat_cwd.go, S7d): no git and no statfs over the mount — its top-level .git is no repository
+		// of the workspace's, its quota no free disk, and a hung mount would hold this single-flight scan. Whether it is
+		// there is what mountinfo says, which touches nothing under it.
+		if onDrive(dir) {
+			out = append(out, AgentDirProbe{AgentID: t.AgentID, WorkDir: t.WorkDir, Exists: driveMounted()})
+			continue
+		}
 		look := lookAtDir(ctx, dir)
 		if look.info == nil || !look.info.IsDir() {
 			out = append(out, AgentDirProbe{AgentID: t.AgentID, WorkDir: t.WorkDir, Exists: false})

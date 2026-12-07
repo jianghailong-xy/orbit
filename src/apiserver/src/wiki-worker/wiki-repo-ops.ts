@@ -159,6 +159,7 @@ export interface WikiRepoOpRead {
 
 /** The space's snapshot, header and payload: the index the pipelines query, reassembled. */
 export interface WikiRepoSnapshotRead {
+  defaultBranch: string;
   /** The commit — or, on a folder, the tree hash — the index was read at. */
   sha: string;
   /** What the index was read from (migration 0521): git, or a working directory that is not a git checkout. */
@@ -789,11 +790,11 @@ async function settleSnapshot(
   if (result?.skipped === true) {
     // "The server already has this sha": the answer is only honest while that is true, so it is read here
     // rather than taken on the runner's word.
-    const held = await tx.wikiRepoSnapshot.findUnique({
-      where: { spaceId: row.spaceId },
-      select: { sha: true },
+    const held = await tx.wikiRepoSnapshot.updateMany({
+      where: { spaceId: row.spaceId, sha },
+      data: { defaultBranch: typeof result.defaultBranch === 'string' && result.defaultBranch || 'main' },
     });
-    if (held?.sha !== sha) {
+    if (!held.count) {
       throw new WikiRepoOpRefused('INVALID_RESULT', `no snapshot of ${sha} is held for this space`);
     }
     return { sha, skipped: true };
@@ -867,6 +868,7 @@ async function settleSnapshot(
       spaceId: row.spaceId,
       ownerId: row.ownerId,
       sha,
+      defaultBranch: typeof index?.defaultBranch === 'string' && index.defaultBranch || 'main',
       source,
       digest,
       sizeBytes: BigInt(bytes),
@@ -928,6 +930,7 @@ async function folderOverlapRefusal(
 
 /** What a snapshot's index is read for here: what it was read from, and its paths. */
 interface SnapshotIndexShape {
+  defaultBranch?: unknown;
   source?: unknown;
   files?: Array<{ path?: unknown }>;
 }
@@ -1132,7 +1135,7 @@ export async function readWikiRepoSnapshot(
 ): Promise<WikiRepoSnapshotRead | null> {
   const header = await prisma.wikiRepoSnapshot.findFirst({
     where: { spaceId: input.spaceId, ownerId: input.ownerId },
-    select: { sha: true, source: true, digest: true, sizeBytes: true, fragmentCount: true },
+    select: { sha: true, defaultBranch: true, source: true, digest: true, sizeBytes: true, fragmentCount: true },
   });
   if (!header) return null;
   const fragments = await prisma.wikiRepoSnapshotFragment.findMany({
@@ -1142,6 +1145,7 @@ export async function readWikiRepoSnapshot(
   });
   return {
     sha: header.sha,
+    defaultBranch: header.defaultBranch,
     source: header.source === 'folder' ? 'folder' : 'git',
     bytes: Number(header.sizeBytes),
     digest: header.digest,
@@ -1268,10 +1272,13 @@ export async function readWikiRepoFiles(
       signal: request.signal,
     });
     if (settled.state !== 'succeeded') {
-      throw new WikiRepoReadFailed(
-        wikiRepoFailureReason(settled.result?.reason, settled.error),
-        `a read of ${one.length === 1 ? one[0] : `${one.length} files`} ${settled.state}: ${settled.error ?? 'no reason given'}`,
-      );
+      const reason = wikiRepoFailureReason(settled.result?.reason, settled.error);
+      const what = `a read of ${one.length === 1 ? one[0] : `${one.length} files`} ${settled.state}: ${settled.error ?? 'no reason given'}`;
+      // A runner that could not keep the snapshot in its folder's store says why beside folder_moved (`storeError`,
+      // contract repoOps.folder.read); an older one does not, and an older server keeps the field and reads none of it.
+      const storeError = typeof settled.result?.storeError === 'string' && settled.result.storeError.trim() !== ''
+        ? settled.result.storeError.trim() : null;
+      throw reason === 'folder_moved' ? new WikiRepoFolderMoved(request.sha, what, storeError) : new WikiRepoReadFailed(reason, what);
     }
   }
 
@@ -1294,6 +1301,19 @@ export class WikiRepoReadFailed extends WikiRepoOpRefused {
   constructor(readonly reason: WikiRepoTierReason, message: string) {
     super('INVALID_RESULT', message);
     this.name = 'WikiRepoReadFailed';
+  }
+}
+
+/**
+ * A read at a folder's tree hash the folder is no longer at, which the runner's store does not hold either: that tree
+ * cannot be read again, by this run or any later one, so the read is never asked again at that sha. What a caller does
+ * instead is take a new snapshot and read there — or say it could not. storeError is why the runner's store did not
+ * keep that snapshot, when the runner knows: then the folder changing is not the cause the person should be told.
+ */
+export class WikiRepoFolderMoved extends WikiRepoReadFailed {
+  constructor(readonly sha: string, message: string, readonly storeError: string | null = null) {
+    super('folder_moved', message);
+    this.name = 'WikiRepoFolderMoved';
   }
 }
 

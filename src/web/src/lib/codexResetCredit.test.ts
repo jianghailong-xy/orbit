@@ -12,7 +12,6 @@ import {
   CODEX_RESET_REFUSAL_REASON,
   CODEX_RESET_UNREFRESHED_SPEND_REASON,
   clearCodexResetIntent,
-  codexResetAccountSlots,
   codexResetCard,
   codexResetCountLabel,
   codexResetCreateFailure,
@@ -444,17 +443,8 @@ describe('what a failed create proves', () => {
   });
 });
 
-describe('the accounts a popover draws a card for', () => {
+describe('a reset card per account', () => {
   const at = new Date('2026-09-11T12:00:00.000Z');
-
-  it("lists the session's own first, then the runner's order, and one ChatGPT account once", () => {
-    const runner = resetAccountsRunner(at);
-    expect(codexResetAccountSlots(runner, 'default')).toEqual(['default', WORK_SLOT, SIDE_SLOT]);
-    expect(codexResetAccountSlots(runner, SIDE_SLOT)).toEqual([SIDE_SLOT, 'default', WORK_SLOT]);
-    const twice = resetAccountsRunner(at, { side: { accountFingerprint: WORK_FINGERPRINT } });
-    expect(codexResetAccountSlots(twice, SIDE_SLOT)).toEqual([SIDE_SLOT, 'default']);
-    expect(codexResetAccountSlots(resetRunner(at), 'default')).toEqual(['default']);
-  });
 
   it("judges each account's card on its own block, and an added one needs reset v2", () => {
     const runner = resetAccountsRunner(at);

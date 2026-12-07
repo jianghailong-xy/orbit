@@ -113,6 +113,15 @@ export function scheduledChatDefaultWorkspace<T extends OrderableWorkspace>(
   return firstOpenableWorkspace(workspaces) ?? null;
 }
 
+/** A workspace offered in Runs in, named with its machine and whether that machine is online. */
+export function scheduledChatWorkspace(
+  workspace: { id: string; name: string; runnerId?: string | null },
+  runners: ReadonlyArray<{ id: string; name: string; displayName?: string | null; online?: boolean }>,
+): WikiChatWorkspace {
+  const runner = runners.find((row) => row.id === workspace.runnerId);
+  return { id: workspace.id, name: workspace.name, runner: runner ? runner.displayName || runner.name : null, online: runner?.online ?? false };
+}
+
 // ── The chats ───────────────────────────────────────────────────────────────────────────────────
 
 /** A session list row opened by the Scheduled page's chat door (`chatOrigin`, the From Scheduled tag). */

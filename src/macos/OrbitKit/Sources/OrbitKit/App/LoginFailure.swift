@@ -24,6 +24,9 @@ public enum LoginFailure {
     /// The per-address budget: the exchange's 429, which has no code, and /start's GOOGLE_RATE_LIMITED.
     public static let googleTooMany = "Too many Google sign-ins from your network. Wait a minute, then continue with Google again."
 
+    /// A Sign in with Apple that failed for a reason with no sentence of its own.
+    public static let appleFailed = "Couldn't sign in with Apple. Try again, or sign in with your password."
+
     /// The refusals the server names by `code` (docs/google-sign-in-design.md §4.1–4.3, §5.2, §5.5),
     /// each in words that say what to do next. Read before the status, so that none of them reads as
     /// a wrong password.
@@ -42,6 +45,13 @@ public enum LoginFailure {
         "GOOGLE_EMAIL_AMBIGUOUS": "More than one Orbit account uses this email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.",
         "GOOGLE_ACCOUNT_MISMATCH": "The Orbit account with this email address is connected to a different Google account. Continue with that Google account, or sign in with your password.",
         "GOOGLE_EMAIL_NOT_AUTHORITATIVE": "Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page in Orbit on the web.",
+        "APPLE_NOT_CONFIGURED": "Sign in with Apple is turned off on this server. Sign in with your email and password.",
+        "APPLE_SIGN_IN_FAILED": "Orbit couldn't confirm your sign-in with Apple. Try again.",
+        "APPLE_EMAIL_MISSING": "Apple didn't share an email address for this Apple ID. Sign in with your password or Google instead.",
+        "APPLE_EMAIL_AMBIGUOUS": "More than one Orbit account uses your Apple ID's email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.",
+        "APPLE_ACCOUNT_MISMATCH": "The Orbit account with this email address is connected to a different Apple ID. Sign in with that Apple ID, or with your password.",
+        "APPLE_EMAIL_NOT_AUTHORITATIVE": "Apple can't confirm that this email address is still yours. Sign in with your password or Google instead.",
+        "APPLE_ACCOUNT_NOT_FOUND": "No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way.",
         "GOOGLE_ACCOUNT_NOT_FOUND": "No Orbit account uses this Google account yet. Ask an administrator to create one for your email address, then continue with Google again.",
     ]
 
@@ -82,6 +92,21 @@ public enum LoginFailure {
             return googleFailed
         case .unauthorized?:
             return googleFailed
+        default:
+            return message(for: error)
+        }
+    }
+
+    /// What the page says when Sign in with Apple fails. Never that the password is wrong.
+    public static func appleMessage(for error: Error) -> String {
+        if let refusal = refusal(error) { return refusal }
+        switch error as? APIError {
+        case .http(429, _)?:
+            return "Too many Apple sign-ins from your network. Wait a minute, then try again."
+        case .http(let status, _)? where status < 500:
+            return appleFailed
+        case .unauthorized?:
+            return appleFailed
         default:
             return message(for: error)
         }

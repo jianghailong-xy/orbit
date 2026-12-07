@@ -23,14 +23,14 @@ import (
 // engineNames are the engines a session or a task can name (docs/provider-engine-contract.md §0):
 // the CLI on the runner that runs it, beside the provider its credential comes from. One list, so the
 // CLI flags, the MCP schemas and the help all name the same seven.
-var engineNames = []string{providerClaude, providerCodex, providerKimi, providerAntigravity, providerOpenCode, providerDsh, providerCursor}
+var engineNames = []string{providerClaude, providerCodex, providerKimi, providerAntigravity, providerOpenCode, providerDsh, providerCursor, providerGrok}
 
 // engineArgument is how capabilities spell an --engine value: claude|codex|kimi|antigravity|opencode|dsh|cursor.
 func engineArgument() string { return "--engine <" + strings.Join(engineNames, "|") + ">" }
 
 // providerProtocols are the protocols a provider's `runtime` names (the field keeps its old name), which
 // decide the engines its key runs on: what `--runtime` and the MCP schemas accept.
-var providerProtocols = []string{providerClaude, providerCodex, providerKimi, providerAntigravity, providerCursor}
+var providerProtocols = []string{providerClaude, providerCodex, providerKimi, providerAntigravity, providerCursor, providerGrok}
 
 // cursorKeyPreset and cursorAPIBaseURL are @orbit/shared's Cursor preset (providerPresets.ts): a Cursor User
 // API Key, which Cursor CLI alone runs on, and the API that CLI trades it for a token at.

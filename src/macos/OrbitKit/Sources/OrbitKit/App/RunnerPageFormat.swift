@@ -102,11 +102,14 @@ public enum RunnerPageFormat {
         return Slots(active: runner.activeSessions ?? 0, max: max)
     }
 
-    /// The list line's colour: the most severe item's — red for a signed-out engine or a stuck
-    /// checkout, amber otherwise. Nil when the list shows no attention line.
+    /// The list line's colour: red only for a machine nothing can run on (no coding CLI signed in),
+    /// amber for everything else — a signed-out engine beside one that still runs is not red here
+    /// (docs/mocks/machines-list-quiet-attention). The machine's own page keeps each item's tone. Nil when
+    /// the list shows no attention line.
     public static func listTone(_ items: [RunnerAttentionItem]) -> RunnerAttentionTone? {
-        guard RunnerAttention.listAttentionLine(items) != nil else { return nil }
-        return items.first?.tone
+        guard RunnerAttention.listAttentionLine(items) != nil, let first = items.first else { return nil }
+        if items.contains(where: { $0.kind == .noCliSignedIn }) { return .bad }
+        return first.tone == .bad ? .warn : first.tone
     }
 
     // MARK: the page head
@@ -217,7 +220,7 @@ public enum RunnerPageFormat {
     /// after DeepSeek Harness (board iOS 2 ②), once a runner of the account knows it
     /// (`ProviderEngines.appleShowsEngine`, `fleet` — this runner alone without one). A runner predating
     /// Antigravity, or Cursor CLI, keeps its row too, so the page can explain that it needs an update.
-    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh"]
+    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "grok"]
 
     public static func engines(_ runner: Runner, fleet: [Runner]? = nil) -> [RunnerEngineHealth] {
         var reported = runner.engines ?? []
@@ -369,10 +372,8 @@ public enum RunnerPageFormat {
             return Status(text: label, tone: .warn)
         }
         if health.engine == "antigravity", let runner, health.installed != false, health.auth != "yes" {
-            switch runner.antigravity?.googleLogin {
-            case .unsupportedPlatform: return Status(text: "Not supported yet", tone: .muted)
-            case .available: break
-            default: return Status(text: "Update runner", tone: .muted)
+            if runner.antigravity?.googleLogin != .available {
+                return Status(text: "Update runner", tone: .muted)
             }
         }
         guard health.installed == true else {

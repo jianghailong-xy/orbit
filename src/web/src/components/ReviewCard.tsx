@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Dialog } from './ui/Dialog';
 import { refreshCardKeys } from './CardHotkey';
 import { useIsMobile } from '../lib/useMediaQuery';
@@ -8,7 +8,7 @@ import './ReviewCard.css';
  *  A card given its own `preview` is drawn as that preview on every width — the coordinator
  *  conversation's one line for a merge into main (owner decision 2026-10-06) — and its full form
  *  is the review that preview opens. */
-export function ReviewCard({ title, summary, meta, open, onOpenChange, children, enabled = true, id, preview, dialogClassName, dialogWidth = 720 }: {
+export function ReviewCard({ title, summary, meta, open, onOpenChange, children, enabled = true, id, preview }: {
   title: string;
   summary: string;
   meta?: string;
@@ -18,9 +18,6 @@ export function ReviewCard({ title, summary, meta, open, onOpenChange, children,
   enabled?: boolean;
   id?: string;
   preview?: { className: string; content: ReactNode };
-  /** A class on the review dialog, for a card whose review lays itself out differently. */
-  dialogClassName?: string;
-  dialogWidth?: CSSProperties['width'];
 }) {
   const narrow = useIsMobile();
   const compact = narrow || preview != null;
@@ -46,8 +43,7 @@ export function ReviewCard({ title, summary, meta, open, onOpenChange, children,
         )}
       </button>
       <Dialog open={open} onClose={() => onOpenChange(false)} title={title}
-        className={dialogClassName ? `review-card-dialog ${dialogClassName}` : 'review-card-dialog'} width={dialogWidth}
-        keepMounted returnFocus={trigger}>
+        className="review-card-dialog" width={720} keepMounted returnFocus={trigger}>
         <div className="review-card-content" data-review-open={open}>{children}</div>
       </Dialog>
     </div>

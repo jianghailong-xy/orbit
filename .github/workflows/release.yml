@@ -11,7 +11,8 @@
 #                       an artifact that disagrees with the version, its checksum, the SBOM or the provenance
 #                       stops the release here.
 #   • publish         → creates the GitHub Release (body = release-notes/<version>.md) with the DMG, Sparkle
-#                       payload, runner reference binaries, checksums, SBOM, provenance and manifest, and
+#                       payload, runner reference binaries (linux, darwin and windows, with the Windows
+#                       orbit-launcher), checksums, SBOM, provenance and manifest, and
 #                       merges the release's appcast entry into the Sparkle feed on gh-pages as the feed
 #                       stands then (scripts/sparkle-appcast.mjs). The only job that creates a Release.
 #   • android-publish → attaches the APK, its .sha256 and android-update.json (what installed apps
@@ -266,6 +267,19 @@ jobs:
               echo "::error::Profile '$name' does not carry the App Group group.io.orbitd.app; regenerate it after enabling the group on its App ID."
               exit 1
             fi
+            # The app (not the share extension) signs in with Apple: its profile must carry the capability.
+            if [ "$2" = PROVISION_PROFILE_NAME ] \
+              && ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin' "$RUNNER_TEMP/$2.plist" >/dev/null 2>&1; then
+              echo "::error::Profile '$name' does not carry Sign in with Apple; enable it on the io.orbitd.app App ID, then regenerate the profile."
+              exit 1
+            fi
+            # Universal links (applinks:orbitd.io): until the App ID has Associated Domains and the profile is regenerated,
+            # the build ships without them rather than failing — links then open the site, as before.
+            if [ "$2" = PROVISION_PROFILE_NAME ] \
+              && ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.associated-domains' "$RUNNER_TEMP/$2.plist" >/dev/null 2>&1; then
+              echo "::warning::Profile '$name' does not carry Associated Domains: this build ships without universal links. Enable it on the io.orbitd.app App ID, then regenerate the profile."
+              /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.associated-domains' "$GITHUB_WORKSPACE/src/ios/Support/Orbit.entitlements"
+            fi
             cp "$file" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
             echo "$2=$name" >> "$GITHUB_ENV"
             echo "Installed profile '$name' ($uuid)"
@@ -387,6 +401,20 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'cmdline-tools;22.0'
           "$ANDROID_HOME/cmdline-tools/22.0/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+      # Tag runs can read main's unit-debug cache, which CI warms with core and app
+      # unit tests. Fall back to the same shard's previous dependencies if the hash
+      # differs. Reuse Robolectric jars and Gradle downloads so Maven Central rate
+      # limits do not break verification. verify.sh still starts with fresh build outputs.
+      - name: Restore downloaded dependencies
+        if: steps.version.outputs.skip == 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            ~/.m2/repository/org/robolectric
+          key: android-deps-unit-debug-${{ hashFiles('src/android/gradle/libs.versions.toml', 'src/android/**/*.gradle.kts', 'src/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: android-deps-unit-debug-
       - name: Verify Android
         if: steps.version.outputs.skip == 'false'
         run: bash src/android/scripts/verify.sh "$RUNNER_TEMP/android-verification"
@@ -491,6 +519,10 @@ jobs:
         env:
           ORBIT_SOURCE_SHA: ${{ github.sha }}
         run: bash scripts/build-binaries.sh "$RUNNER_TEMP/supply-chain/artifacts"
+      # Every platform the runner ships for: linux and darwin, windows (unsigned for now) and the
+      # orbit-launcher.exe install.ps1 places beside orbit.exe. A release that lost one stops here.
+      - name: Check every runner platform was built
+        run: node scripts/check-runner-assets.mjs "$RUNNER_TEMP/supply-chain/artifacts" --require-all
       # Build both service images from this tag and record what was built. A deployment rebuilds them
       # from the same source; the recorded config and layer digests are this build's, not a promise
       # that Docker builds are bit-reproducible.

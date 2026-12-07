@@ -912,9 +912,14 @@ test('§7.4/§12.1 a run\'s session is in no list but its Scheduled runs folder,
   assert.equal(await workspaceSessionCount(db as never, w.workspaceId), await db.session.count({
     where: { workspaceId: w.workspaceId, parentSessionId: null, deletedAt: null, runSource: { not: 'SCHEDULE' } },
   }), 'the workspace page\'s "N sessions" leaves the run out');
-  await db.session.update({ where: { id: sessionId }, data: { lastTurnAt: new Date('2026-12-01T00:00:00Z') } });
+  // The run is the workspace's newest session, and its last turn is later than the person's own: the
+  // read must still say the person's conversation was the last use. Compared with that row rather than
+  // a fixed date, which went stale the day after it was written.
+  await db.session.update({ where: { id: sessionId }, data: { lastTurnAt: new Date(Date.now() + 86_400_000) } });
   const lastActive = (await lastActiveByWorkspace(db as never, [w.workspaceId])).get(w.workspaceId);
-  assert.ok(!lastActive || lastActive < new Date('2026-12-01T00:00:00Z'), 'a run does not make the workspace "last used"');
+  const person = await db.session.findUniqueOrThrow({ where: { id: manual }, select: { createdAt: true, lastTurnAt: true } });
+  const personAt = new Date(Math.max(person.createdAt.getTime(), person.lastTurnAt?.getTime() ?? 0));
+  assert.equal(lastActive?.getTime(), personAt.getTime(), 'a run does not make the workspace "last used"');
   // v1 feeds no run to the wiki: no session_settled fact, and a backfill does not read it.
   await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
   const scope = { ownerId: w.ownerId, spaceId: randomUUID(), workspaceIds: [w.workspaceId], projectIds: [], foreignSessionIds: [], maintenanceListId: null };

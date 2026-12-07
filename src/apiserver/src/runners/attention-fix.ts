@@ -17,6 +17,7 @@ import { runnerOs } from '../common/runner-platform';
 import { signedOutEngineRefusal, type EnginePreflightRunner } from '../sessions/engine-signin-preflight';
 import { lastProviderByWorkspace, DEFAULT_AGENT_PROVIDER } from '../workspaces/workspace-provider';
 import { RUNNER_PRESENCE, runnerIsOnline } from './runner-presence';
+import { visibleWorkspaceSql } from '../workspaces/visible-workspace';
 import { heldFilter, isReleased } from '../common/session-release';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 
@@ -167,7 +168,7 @@ export async function mostRecentWorkspaces(
       ) last ON true
      WHERE w.runner_id = ANY(${runnerIds}::uuid[])
        AND w.owner_id = ${ownerId}::uuid
-       AND w.deleted_at IS NULL
+       AND ${visibleWorkspaceSql('w')}
        AND w.enabled
      ORDER BY w.runner_id, last.created_at DESC NULLS LAST, w.created_at DESC, w.id`);
   if (rows.length === 0) return out;

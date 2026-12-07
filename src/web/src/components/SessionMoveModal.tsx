@@ -69,6 +69,8 @@ export function useSessionFolderFiling() {
     session: MoveDialogSession,
     folder: { id: string; name: string } | null,
     origin: { name: string } | null,
+    /** Several filed at once (rows picked and dragged together): the caller says it once for them all. */
+    quiet = false,
   ): Promise<boolean> => {
     const destination = folder?.id ?? null;
     const previous = qc.getQueriesData<any[]>({ queryKey: ['sessions'] });
@@ -80,7 +82,7 @@ export function useSessionFolderFiling() {
     fileInListings(qc, { id: session.id, from: session.folderId ?? null, to: destination });
     try {
       await moveSession(session.id, { folderId: destination });
-      message.success(movedToFolderToast(folder, origin));
+      if (!quiet) message.success(movedToFolderToast(folder, origin));
       return true;
     } catch (error) {
       previous.forEach(([key, value]) => qc.setQueryData(key, value));

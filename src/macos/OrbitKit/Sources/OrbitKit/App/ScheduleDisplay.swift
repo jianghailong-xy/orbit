@@ -157,7 +157,7 @@ public enum ScheduleDisplay {
         let short = form == .short
         let daily = short ? C.Rules.shortDaily : C.Rules.longDaily
         switch rule {
-        case .when(_, _, let condition):
+        case .when(_, _, let condition, _):
             // "Raw used above 90%" (short), "When raw used above 90%" (long): shared SCHEDULE_CONDITION_COPY.rules.
             return short
                 ? fill(ScheduleConditionCopy.rulesShort, ["condition": condition.text])
@@ -415,18 +415,19 @@ public enum ScheduleDisplay {
         }
     }
 
-    /// A run's circle. A CHANGED run is `new` when its finding was new, else a grey tick tagged Known.
+    /// A run's circle. A run that passed or changed is a green tick (docs/mocks/schedule-last-run D7); a CHANGED one
+    /// is tagged New when its finding was new, else Known.
     public static func runCircle(state: String, newFinding: Bool = false) -> CircleView {
         let label = C.runStates[state] ?? state
         switch state {
         case "QUEUED": return CircleView(.open, .clock)
         case "RUNNING": return CircleView(.running)
         case "AWAITING_APPROVAL": return CircleView(.held, .alert, Tag(tone: .held, text: label))
-        case "NO_CHANGE": return CircleView(.done, .check, Tag(tone: .mute, text: label))
+        case "NO_CHANGE": return CircleView(.new, .check, Tag(tone: .new, text: label))
         case "CHANGED":
             return newFinding
                 ? CircleView(.new, .check, Tag(tone: .new, text: C.Tags.new))
-                : CircleView(.done, .check, Tag(tone: .mute, text: C.Tags.known))
+                : CircleView(.new, .check, Tag(tone: .mute, text: C.Tags.known))
         case "FAILED": return CircleView(.failed, .alert, Tag(tone: .fail, text: C.Tags.failed))
         case "HELD": return CircleView(.held, .alert, Tag(tone: .held, text: C.Tags.held))
         default: return CircleView(.muted, .check, Tag(tone: .mute, text: label))
@@ -570,6 +571,50 @@ public enum ScheduleDisplay {
         return parts.joined(separator: C.separator)
     }
 
+    /// A schedule row's last-run line (docs/mocks/schedule-last-run ②), the shared `ScheduleLastRunLine`.
+    public struct LastRunLine: Equatable, Sendable {
+        public let tone: TagTone
+        /// "Last run yesterday 10:00"; on a phone "Yesterday 10:00".
+        public let when: String
+        /// The result, set in the tone: "Passed", "Changed", "Failed", "Missed".
+        public let state: String
+        /// Why or what: the failure's clause, else the run's summary.
+        public let detail: String?
+        public var text: String { ([when, state] + (detail.map { [$0] } ?? [])).joined(separator: C.separator) }
+    }
+
+    static let lastRunTones: [String: TagTone] = [
+        "QUEUED": .mute, "RUNNING": .mute, "AWAITING_APPROVAL": .held, "NO_CHANGE": .new, "CHANGED": .new,
+        "FAILED": .fail, "MISSED": .held, "HELD": .held, "SKIPPED": .mute, "CANCELLED": .mute,
+    ]
+
+    /// How a schedule's last ended run went, for its row (the shared `scheduleLastRunLine`): nil when it never ran
+    /// (D3), or when that run was planned today, since Today lists it as a row of its own (D6). A run of the last week
+    /// is named by its weekday ("Monday 09:00"), an older one by its date ("Nov 30 09:00").
+    public static func lastRunLine(_ schedule: ScheduleView, now: Date, timezone: String,
+                                   phone: Bool = false) -> LastRunLine? {
+        guard let run = schedule.lastRun, let planned = parse(run.plannedAt) else { return nil }
+        let at = localParts(planned, timezone: timezone)
+        let back = localParts(now, timezone: timezone).dayNumber - at.dayNumber
+        if back <= 0 { return nil }
+        let day = back == 1 ? (phone ? C.Dates.yesterday : C.Dates.yesterdayLower)
+            : back < 7 ? (C.weekdays[at.weekday] ?? at.weekday)
+            : fill(C.Dates.day, ["month": C.months[at.month - 1], "day": String(at.day)])
+        let dayAt = fill(C.Dates.at, ["day": day, "time": at.time])
+        let when = phone ? dayAt : fill(C.Row.lastRun, ["when": dayAt])
+        let failed = run.state == "FAILED" || run.state == "MISSED" || run.state == "HELD"
+        let detail: String?
+        if failed {
+            detail = (reportedFailureClause(failureReason: run.failureReason, reasonText: run.reasonText, summary: run.summary)
+                ?? failureClause(failureReason: run.failureReason, reasonText: run.reasonText)).map(capitalize)
+        } else {
+            let flat = (run.summary ?? "").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            detail = flat.isEmpty ? nil : flat
+        }
+        return LastRunLine(tone: lastRunTones[run.state] ?? .mute, when: when, state: C.runStates[run.state] ?? run.state,
+                           detail: detail)
+    }
+
     // MARK: - The timeline
 
     public enum GroupKey: String, Sendable { case condition = "CONDITION", today = "TODAY",
@@ -611,18 +656,49 @@ public enum ScheduleDisplay {
     }
 
     static let inProgress: Set<String> = ["QUEUED", "RUNNING", "AWAITING_APPROVAL"]
+    /// A run that gave its place to another one or was called off: it did no work, so it has no row of its own.
+    static let noRow: Set<String> = ["SKIPPED", "CANCELLED"]
+
+    /// The runs the timeline shows (schedule.ts timelineRuns): one per schedule (owner 2026-12-04), its most recent.
+    /// That is the one under way when there is one (a started run before a queued one behind it), else the latest of
+    /// today's ended runs; when that one is MISSED, the streak of MISSED runs it ends, which `collapseMissedItems`
+    /// draws as one row. Skipped and cancelled runs are never shown.
+    static func timelineRuns(_ runs: [ScheduleRunView], isToday: (ScheduleRunView) -> Bool) -> [ScheduleRunView] {
+        var order: [String] = []
+        var bySchedule: [String: [ScheduleRunView]] = [:]
+        for run in runs where !noRow.contains(run.state) && (inProgress.contains(run.state) || isToday(run)) {
+            if bySchedule[run.scheduleId] == nil { order.append(run.scheduleId) }
+            bySchedule[run.scheduleId, default: []].append(run)
+        }
+        var out: [ScheduleRunView] = []
+        for id in order {
+            let list = bySchedule[id]!.sorted {
+                (parse($0.plannedAt) ?? .distantPast) > (parse($1.plannedAt) ?? .distantPast)
+            }
+            if let live = list.first(where: { $0.state != "QUEUED" && inProgress.contains($0.state) })
+                ?? list.first(where: { $0.state == "QUEUED" }) {
+                out.append(live)
+                continue
+            }
+            guard let latest = list.first else { continue }
+            if latest.state != "MISSED" { out.append(latest); continue }
+            for r in list { if r.state != "MISSED" { break }; out.append(r) }
+        }
+        return out
+    }
 
     /// The Scheduled page's groups (§9.2), in the viewer's zone: Waiting for a condition (the ACTIVE WHEN schedules and
     /// the tasks waiting on their startWhen, the ones whose condition cannot be read first: a condition has no day, so
     /// it is a group of its own above Today, condition-triggers §9), Today, Tomorrow, each day of the coming week by
     /// its name, Later, Paused (held before paused: a held one has no next run to be placed on). A schedule appears on
     /// the day of its next run, a draft on the day of its first; a run under way on its planned day, an ended one on
-    /// today's only with `showPastRuns`. There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
+    /// today's when it was planned today (docs/mocks/schedule-last-run D4; earlier ones are its schedule's
+    /// `lastRunLine`); a schedule shows one run, its most recent, never a skipped or cancelled one (`timelineRuns`). There is no group of errors (owner 2026-11-19, replacing Needs you): a failing
     /// schedule is tagged on its own row (`scheduleCircle(_:runs:)`). Ended schedules appear nowhere; empty groups are
     /// left out; a day is in time order.
     public static func timeline(schedules: [ScheduleView], runs: [ScheduleRunView] = [], drafts: [ScheduleCard] = [],
                                 waitingTasks: [ScheduleWaitingTask] = [],
-                                showPastRuns: Bool = false, now: Date, timezone: String) -> [TimelineGroup] {
+                                now: Date, timezone: String) -> [TimelineGroup] {
         let today = localParts(now, timezone: timezone).dayNumber
         var byID: [String: ScheduleView] = [:]
         for s in schedules { byID[s.id] = s }
@@ -663,14 +739,12 @@ public enum ScheduleDisplay {
         for card in drafts {
             if let first = card.when?.firstRunAt { place(.draft(card, at: first), first) }
         }
-        for run in runs {
+        let isToday: (ScheduleRunView) -> Bool = { run in
+            parse(run.plannedAt).map { localParts($0, timezone: timezone).dayNumber == today } ?? false
+        }
+        for run in timelineRuns(runs, isToday: isToday) {
             guard let schedule = byID[run.scheduleId] else { continue }
-            if inProgress.contains(run.state) {
-                place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
-            } else if showPastRuns, let planned = parse(run.plannedAt),
-                      localParts(planned, timezone: timezone).dayNumber == today {
-                place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
-            }
+            place(.run(schedule, run, at: run.plannedAt), run.plannedAt)
         }
 
         func byTime(_ a: (Int, TimelineItem), _ b: (Int, TimelineItem)) -> Bool {
@@ -719,6 +793,8 @@ public enum ScheduleDisplay {
         if (accessOrder[after.accessLevel] ?? 0) > (accessOrder[before.accessLevel] ?? 0) { parts.append("ACCESS_LEVEL") }
         if after.runsPerWeek > before.runsPerWeek { parts.append("RUNS_PER_WEEK") }
         if let hash = after.commandHash, hash != before.commandHash { parts.append("PROBE_COMMAND") }
+        let approved = before.diagnosticCommands ?? []
+        if (after.diagnosticCommands ?? []).contains(where: { !approved.contains($0) }) { parts.append("DIAGNOSTIC_COMMANDS") }
         return parts
     }
 
@@ -731,7 +807,7 @@ public enum ScheduleDisplay {
 
     /// The part a card is about: access first, then where it runs, how often.
     static func headPart(_ widens: [String]) -> String? {
-        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK"].first(where: widens.contains)
+        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "DIAGNOSTIC_COMMANDS", "RUNS_PER_WEEK"].first(where: widens.contains)
     }
 
     /// An envelope card's Now and Asked lines (board 2/2 ② ③).
@@ -750,6 +826,14 @@ public enum ScheduleDisplay {
                 let command = rule?.condition?.command ?? ""
                 return EnvelopeSide(lead: command, detail: "", text: command)
             }
+            if part == "DIAGNOSTIC_COMMANDS" {
+                // The commands verbatim on both sides: what was approved, and what Allow would approve.
+                // Now reads the schedule's own rule (its list is the approved one), Asked the proposed rule.
+                var commands = e.diagnosticCommands ?? []
+                if case .when(_, _, _, let ruled)? = rule { commands = ruled }
+                let text = commands.isEmpty ? ScheduleConditionCopy.diagnosticsNone : commands.joined(separator: "; ")
+                return EnvelopeSide(lead: text, detail: "", text: text)
+            }
             let costs = fill(C.Costs.runsOnly, ["runs": runsPerWeekText(e.runsPerWeek)])
             let lead = part == "WORKSPACE"
                 ? (workspaceNames[e.workspaceId] ?? e.workspaceId)
@@ -763,6 +847,7 @@ public enum ScheduleDisplay {
     /// "Let Codex stable check open PRs?"
     public static func envelopeTitle(_ title: String, widens: [String], workspaceName: String? = nil, accessLevel: String? = nil) -> String {
         let part = headPart(widens) ?? "RUNS_PER_WEEK"
+        if part == "DIAGNOSTIC_COMMANDS" { return fill(ScheduleConditionCopy.diagnosticsTitle, ["title": title]) }
         var values = ["title": title]
         if let workspaceName { values["workspace"] = workspaceName }
         return fill(part == "ACCESS_LEVEL" && accessLevel == "LAND" ? C.EnvelopeCard.landTitle : C.EnvelopeCard.titles[part] ?? "", values)
@@ -775,12 +860,14 @@ public enum ScheduleDisplay {
         if part == "RUNS_PER_WEEK", now?.runsPerWeek == 1 { return C.keep["RUNS_PER_WEEK"]! }
         if part == "WORKSPACE", let workspaceName { return fill(C.keep["WORKSPACE"]!, ["workspace": workspaceName]) }
         if part == "PROBE_COMMAND" { return ScheduleConditionCopy.keep }
+        if part == "DIAGNOSTIC_COMMANDS" { return ScheduleConditionCopy.diagnosticsKeep }
         return C.keep["other"]!
     }
 
     /// The note under an envelope card.
     public static func envelopeNote(widens: [String]) -> String {
         if widens.contains("PROBE_COMMAND") { return ScheduleConditionCopy.commandNote }
+        if widens.contains("DIAGNOSTIC_COMMANDS") { return ScheduleConditionCopy.diagnosticsNote }
         return widens.contains("ACCESS_LEVEL")
             ? "\(C.EnvelopeCard.appliesFromNextRun) \(C.EnvelopeCard.checkedEachRun)"
             : C.EnvelopeCard.appliesFromNextRun

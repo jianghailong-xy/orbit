@@ -14,6 +14,10 @@ import io.orbitd.android.ui.OrbitTheme
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import android.graphics.Rect
+import android.view.View
+import android.view.ViewGroup
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,6 +46,25 @@ class DrawerGestureTest {
         compose.waitForIdle()
         compose.runOnIdle { assertFalse(drawer.isOpen) }
         compose.onNodeWithText("Navigation").assertIsNotDisplayed()
+    }
+
+    @Test fun closedDrawerTakesTheLeftEdgeFromTheSystemBackGesture() {
+        val drawer = shell()
+        val closed = exclusionRects()
+        assertEquals("One strip on the left edge, within Android's 200 dp per-edge cap", 1, closed.size)
+        val density = compose.activity.resources.displayMetrics.density
+        assertEquals(0, closed[0].left)
+        assertTrue(closed[0].width() >= (24 * density).toInt() - 1)
+        assertTrue(closed[0].height() <= (200 * density).toInt() + 1)
+        compose.runOnIdle { scope.launch { drawer.open() } }
+        compose.waitForIdle()
+        assertTrue("Open, the edge goes Back again", exclusionRects().isEmpty())
+    }
+
+    private fun exclusionRects(): List<Rect> {
+        fun collect(view: View): List<Rect> = view.systemGestureExclusionRects +
+            ((view as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { collect(group.getChildAt(it)) } } ?: emptyList())
+        return compose.runOnIdle { collect(compose.activity.window.decorView) }
     }
 
     private lateinit var scope: CoroutineScope

@@ -416,7 +416,7 @@ test('a project’s delivery mode is the owner’s to choose, unlocked by the li
     assert.ok((await bindingOf(f))?.integration_started_at instanceof Date, 'the line has started');
   }
 
-  const START = { automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null };
+  const START = { maxConcurrentTasks: 1, mergeCheckCommand: null };
   const owner = await account('owner');
 
   // ═══ (1) the owner's doors ═══════════════════════════════════════════════════════════════════

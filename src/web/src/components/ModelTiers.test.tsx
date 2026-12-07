@@ -48,7 +48,7 @@ const TIERS: SubagentTiersResponse = {
       models: [
         { model: 'claude-opus-5-6', levels: ['L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, quality: RATED },
         { model: 'grok-4.7', levels: ['L'], source: 'owner', editable: true, outputPricePerMTok: null, quality: SPARSE },
-        { model: 'claude-opus-5', levels: [], source: null, editable: true, outputPricePerMTok: null, supersededBy: 'claude-opus-5-6', quality: NONE },
+        { model: 'claude-opus-5-7', levels: ['L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, inheritedFrom: 'Claude Opus 5.6', quality: NONE },
         { model: 'kimi-k3', levels: [], source: null, editable: true, outputPricePerMTok: null, quality: NONE },
       ],
     },
@@ -148,13 +148,16 @@ describe('ModelTierCell and QualityCell', () => {
     expect(rowOf('deepseek-v4-pro').querySelector('button')).toBeNull();
   });
 
-  it('reads an older family model as Older · uses the newest, still a tier button with the S-XL menu', async () => {
+  it('reads a later version as its row\'s tiers, Inherits the row and Unmeasured, still a tier button with the S-XL menu', async () => {
     await mount();
-    const button = rowOf('claude-opus-5').querySelector<HTMLButtonElement>('button.model-tiers-set')!;
-    expect(button.textContent).toBe('Older · uses claude-opus-5-6');
-    expect(button.classList.contains('model-tiers-older')).toBe(true);
+    const button = rowOf('claude-opus-5-7').querySelector<HTMLButtonElement>('button.model-tiers-set')!;
+    expect(button.textContent).toBe('L · XL · Inherits Claude Opus 5.6 · Unmeasured');
+    expect(button.classList.contains('model-tiers-inherited')).toBe(true);
     expect(button.classList.contains('model-tiers-unset')).toBe(false);
-    expect(await openMenu('claude-opus-5')).toEqual(['S', 'M', 'L', 'XL']);
+    // A model tiered on its own reads its tiers alone.
+    expect(rowOf('claude-opus-5-6').querySelector('button')?.textContent).toBe('L · XL');
+    expect(document.body.textContent).not.toContain('Older · uses');
+    expect(await openMenu('claude-opus-5-7')).toEqual(['S', 'M', 'L', 'XL']);
   });
 
   it('sets a built-in model\'s tier through the builtin door', async () => {

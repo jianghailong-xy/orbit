@@ -1,5 +1,8 @@
 package io.orbitd.android.schedule
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -43,6 +46,7 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.navigation.Origin
 import io.orbitd.android.reader.SessionReader
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.OrbitDropdownMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,13 +61,11 @@ import kotlinx.serialization.json.JsonObject
 // line's Open folds the chat away and opens that schedule's own sheet with ‹ Chat at its head. An answer's Run now link is drawn as a
 // card whose press goes through the owner's door. Every word is ScheduledChatCopy's, every rule ScheduledChatLogic's (core).
 
-/** The words a Scheduled chat's sheet draws, from the opening Orbit's server wrote for the account (web `SCHEDULED_CHAT_*`). */
+/** The words a Scheduled chat's sheet draws; a new chat's examples are the opening Orbit's server wrote for the account. */
 internal fun scheduledChatOrigin(opening: SchedulePageChatOpening?) = ChatOrigin(
     newChat = DriveChatCopy.NEW_CHAT, history = ScheduledChatCopy.HISTORY, noHistory = ScheduledChatCopy.NO_HISTORY,
-    emptyHint = listOfNotNull(opening?.summary?.takeIf { it.isNotEmpty() }, opening?.nextText).joinToString("\n"),
-    emptyNote = listOfNotNull(opening?.examplesLead?.takeIf { it.isNotEmpty() }).joinToString("\n").ifEmpty { opening?.closing.orEmpty() },
-    placeholder = ScheduledChatCopy.PLACEHOLDER, examples = opening?.examples.orEmpty(), runsIn = DriveChatCopy.RUNS_IN,
-    openSession = DriveChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
+    placeholder = ScheduledChatCopy.PLACEHOLDER, examples = opening?.examples.orEmpty(),
+    openSession = ScheduledChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
 
 /**
  * The Scheduled chat of one signed-in account, kept for the process: Orbit's opening and the open chat (`GET /schedules/chat`), whether
@@ -280,11 +282,20 @@ private fun ScheduledNewChat(chats: ScheduledChats, app: OrbitApplication, data:
     val runner = workspace.runnerId?.let { id -> data.runners.firstOrNull { ObjectId.same(it.id, id) } }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            ChatEmptyState(origin, runsIn = {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ScheduledRunsIn(workspace.name, choices.map { it.id to it.name }, workspaceId) { chats.pickedWorkspace = it }
                 if (runner?.online == false) Text(DriveChatCopy.offline(runner.displayName ?: runner.name ?: workspace.name),
                     color = LocalOrbitColors.current.needsYou, fontSize = 13.sp, modifier = Modifier.testTag("scheduled-chat-offline"))
-            }, showExamples = state.draft.text.isEmpty(), useExample = { model.edit(it, it.length, it.length) })
+                Spacer(Modifier.height(4.dp))
+                ScheduledOpening(chats.read?.opening)
+                if (state.draft.text.isEmpty()) origin.examples.forEach { example ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(example, Modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                            .clickable { model.edit(example, example.length, example.length) }.padding(horizontal = 14.dp, vertical = 8.dp)
+                            .testTag("chat-example"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+                    }
+                }
+            }
         }
         val fresh = detail?.let { it["enabled"]?.toString() != "false" } == true
         val session = detail?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh) }
@@ -294,18 +305,27 @@ private fun ScheduledNewChat(chats: ScheduledChats, app: OrbitApplication, data:
     }
 }
 
+/** Orbit's opening for a new chat, as its server wrote it: the counts and the next run, then the lead to the examples. */
+@Composable
+private fun ScheduledOpening(opening: SchedulePageChatOpening?) {
+    val hint = listOfNotNull(opening?.summary?.takeIf { it.isNotEmpty() }, opening?.nextText).joinToString("\n")
+    val note = opening?.examplesLead?.ifEmpty { opening.closing }.orEmpty()
+    Text("$hint\n$note", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 15.sp, lineHeight = 21.sp)
+}
+
 /** `Runs in  dev-box ▾`: the workspace a new chat runs in, the owner's others in its menu. */
 @Composable
 private fun ScheduledRunsIn(name: String, choices: List<Pair<String, String>>, selected: String, pick: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(DriveChatCopy.RUNS_IN, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+        Text(ScheduledChatCopy.RUNS_IN, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
         Box {
             TextButton(onClick = { menu = true }, Modifier.testTag("scheduled-chat-runs-in"), contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.padding(start = 4.dp).size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 choices.forEach { (id, label) ->
                     DropdownMenuItem(text = { Text(label, fontWeight = if (ObjectId.same(id, selected)) FontWeight.SemiBold else null) },
                         onClick = { menu = false; pick(id) })

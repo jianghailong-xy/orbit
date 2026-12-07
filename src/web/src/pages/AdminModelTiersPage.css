@@ -1,0 +1,551 @@
+/* Admin → Model tiers (docs/mocks/model-tier-table/admin.html, parts 1-2, and docs/mocks/model-tier-adaptive): the
+   board's 1160px column, as ten columns do not fit Settings' 880px. */
+.settings-column:has(> .settings-page.model-tiers-page) {
+  max-width: 1160px;
+}
+.model-tiers-table td,
+.model-tiers-table th {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  vertical-align: middle;
+}
+.model-tiers-table[aria-label='Models'] td,
+.model-tiers-table[aria-label='Models'] th {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+/* Each model is a <tbody> of its own: only the table's last line gives its border to the frame. */
+.model-tiers-table tbody:not(:last-of-type) tr:last-child > td {
+  border-bottom: 1px solid var(--border-subtle);
+}
+.model-tiers-table tr.model-tiers-main > td {
+  vertical-align: top;
+  padding-top: 9px;
+}
+.model-tiers-table tbody tr.model-tiers-main--sub > td {
+  border-bottom-color: transparent;
+  padding-bottom: 3px;
+}
+.model-tiers-table tbody tr.model-tiers-sub > td {
+  padding-top: 2px;
+  padding-bottom: 9px;
+}
+.model-tiers-table tbody tr.model-tiers-sub:has(+ tr.model-tiers-sub) > td {
+  border-bottom-color: transparent;
+  padding-bottom: 3px;
+}
+.model-tiers-table tbody.model-tiers-row--new > tr > td {
+  background: var(--brand-tint);
+}
+.model-tiers-table tbody tr.model-tiers-row--inherits > td {
+  background: var(--warning-bg);
+}
+.model-tiers-table tbody.model-tiers-row--dragging {
+  position: relative;
+  z-index: 1;
+  box-shadow: 0 4px 14px rgba(20, 30, 50, 0.12);
+}
+.model-tiers-table tbody.model-tiers-row--dragging > tr > td {
+  background: var(--bg-raised);
+}
+.model-tiers-table .model-tiers-handle-cell {
+  width: 18px;
+  padding-left: 12px;
+  padding-right: 0;
+}
+.model-tiers-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-4);
+  cursor: grab;
+  touch-action: none;
+}
+.model-tiers-handle:hover,
+.model-tiers-handle:focus-visible {
+  color: var(--text-2);
+  background: var(--fill-inset);
+}
+.model-tiers-name {
+  min-width: 120px;
+}
+.model-tiers-name-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.model-tiers-name-text {
+  font-weight: 500;
+}
+.model-tiers-fold {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-4);
+  font-size: 10px;
+  cursor: pointer;
+}
+.model-tiers-fold:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.model-tiers-fold:not(:disabled):hover,
+.model-tiers-fold:focus-visible {
+  color: var(--text-2);
+  background: var(--fill-inset);
+}
+.model-tiers-table td[data-size],
+.model-tiers-measured-cell {
+  white-space: nowrap;
+}
+.model-tiers-table td[data-size] {
+  min-width: 88px;
+}
+.model-tiers-effort {
+  display: inline-block;
+  min-width: 44px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 19px;
+  text-align: center;
+}
+.model-tiers-effort--small {
+  background: #e8f3ff;
+  color: #1f5fae;
+}
+.model-tiers-effort--large {
+  background: #f3ecff;
+  color: #6a3fc0;
+}
+:root[data-theme='dark'] .model-tiers-effort--small {
+  background: rgba(64, 150, 255, 0.18);
+  color: #8dc2ff;
+}
+:root[data-theme='dark'] .model-tiers-effort--large {
+  background: rgba(146, 84, 222, 0.22);
+  color: #c9a9ff;
+}
+.model-tiers-effort--off {
+  color: var(--text-4);
+  font-weight: 400;
+}
+.model-tiers-effort--added {
+  box-shadow: 0 0 0 1.5px var(--brand);
+}
+.model-tiers-effort--removed {
+  border: 1px dashed var(--text-4);
+  color: var(--text-3);
+  font-weight: 500;
+  line-height: 17px;
+  text-decoration: line-through;
+}
+.model-tiers-effort--trial {
+  border: 1px dashed var(--model-tiers-trial);
+  color: var(--model-tiers-trial);
+  line-height: 17px;
+}
+.model-tiers-row--benched .model-tiers-effort:not(.model-tiers-effort--off) {
+  background: var(--fill-inset);
+  color: var(--text-3);
+}
+.model-tiers-row--benched .model-tiers-name-text {
+  color: var(--text-3);
+}
+
+/* A cell's standing, under its effort. */
+.model-tiers-standing {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-3);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+}
+.model-tiers-standing .anticon {
+  margin-right: 3px;
+  font-size: 10px;
+}
+.model-tiers-standing--share {
+  color: var(--success);
+}
+.model-tiers-standing--worse {
+  color: var(--error);
+  font-weight: 600;
+}
+.model-tiers-standing--unreached {
+  color: var(--warning);
+}
+.model-tiers-standing--trial {
+  color: var(--model-tiers-trial);
+}
+
+/* A row's lines: what it has to say, and its cells' standings in words. */
+.model-tiers-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.model-tiers-note {
+  color: var(--text-3);
+}
+.model-tiers-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 11.5px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+.model-tiers-badge--added {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.model-tiers-badge--removed {
+  border-style: dashed;
+  color: var(--text-2);
+}
+.model-tiers-badge--removed s {
+  color: var(--text-3);
+}
+.model-tiers-badge--trial {
+  border-color: color-mix(in srgb, var(--model-tiers-trial) 35%, transparent);
+  background: color-mix(in srgb, var(--model-tiers-trial) 9%, transparent);
+  color: var(--model-tiers-trial);
+}
+.model-tiers-badge--locked {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.model-tiers-badge--bad {
+  border-color: color-mix(in srgb, var(--error) 35%, transparent);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  color: var(--error);
+}
+.model-tiers-standings {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 6px 10px;
+  margin: 2px 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--fill-inset);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.model-tiers-standings dt {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.model-tiers-standings dt span {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.model-tiers-standings dd {
+  margin: 0;
+}
+.model-tiers-standings dd small {
+  display: block;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.model-tiers-table .model-tiers-more .orbit-button.model-tiers-lock-on {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+/* The Adaptive tiers section: the switches, then a line for each tier. */
+.model-tiers-page,
+.model-tiers-history {
+  --model-tiers-trial: #6a3fc0;
+}
+:root[data-theme='dark'] .model-tiers-page,
+:root[data-theme='dark'] .model-tiers-history {
+  --model-tiers-trial: #c9a9ff;
+}
+.model-tiers-checked {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.model-tiers-lines {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.model-tiers-line {
+  padding: 8px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.model-tiers-line b {
+  display: block;
+  font-weight: 600;
+}
+.model-tiers-line span {
+  display: block;
+  color: var(--text-3);
+}
+.model-tiers-line--out {
+  background: var(--fill-inset);
+}
+.model-tiers-notice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 10px;
+  background: var(--warning-bg);
+  font-size: 12.5px;
+}
+.model-tiers-notice .anticon {
+  color: var(--warning);
+}
+@media (max-width: 760px) {
+  .model-tiers-lines {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The History drawer. */
+.model-tiers-entry {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.model-tiers-entry:first-child {
+  padding-top: 0;
+}
+.model-tiers-entry:last-child {
+  border-bottom: 0;
+}
+.model-tiers-entry-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.model-tiers-entry-head time {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.model-tiers-entry p {
+  margin: 0;
+}
+.model-tiers-entry-tiers {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.model-tiers-entry-action {
+  margin-top: 6px;
+}
+.model-tiers-entry-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 11.5px;
+}
+.model-tiers-entry-foot > * {
+  margin-top: 4px;
+}
+.model-tiers-numbers-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+.model-tiers-numbers {
+  margin-top: 8px;
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 11.5px;
+}
+.model-tiers-numbers table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.model-tiers-numbers th,
+.model-tiers-numbers td {
+  padding: 4px 9px;
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+}
+.model-tiers-numbers th {
+  background: var(--fill-inset);
+  color: var(--text-3);
+  font-weight: 600;
+}
+.model-tiers-numbers dl {
+  margin: 0;
+  padding: 7px 9px;
+}
+.model-tiers-numbers dl > div {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 10px;
+  margin-top: 2px;
+}
+.model-tiers-numbers dt {
+  color: var(--text-3);
+}
+.model-tiers-numbers dd {
+  margin: 0;
+}
+.model-tiers-ids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.model-tiers-ids .model-tiers-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.model-tiers-chip {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  font-size: 11.5px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+.model-tiers-chip--mono {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+}
+.model-tiers-chip--inherits {
+  background: var(--warning-bg);
+  color: var(--warning);
+  border-color: var(--warning-border);
+}
+.model-tiers-chip--own {
+  background: var(--success-bg);
+  color: var(--success);
+  border-color: var(--success-border);
+}
+.model-tiers-chip--off {
+  background: var(--fill-inset);
+  color: var(--text-3);
+  border-color: transparent;
+}
+.model-tiers-muted {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.model-tiers-source {
+  white-space: nowrap;
+}
+.model-tiers-ids {
+  max-width: 190px;
+}
+.model-tiers-source small {
+  display: block;
+  color: var(--text-3);
+  font-size: 11px;
+}
+.model-tiers-source small a {
+  color: inherit;
+}
+.model-tiers-more,
+.model-tiers-add {
+  text-align: right;
+  width: 1%;
+  white-space: nowrap;
+}
+
+/* The Add model / Edit model dialog. */
+.model-tiers-field {
+  margin-bottom: 14px;
+}
+.model-tiers-field > label,
+.model-tiers-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.model-tiers-hint {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.model-tiers-ids-input {
+  width: 100%;
+}
+.model-tiers-ids-input .orbit-multi-chip-label {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+}
+.model-tiers-sizes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.model-tiers-size {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.model-tiers-size--on {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+}
+.model-tiers-size .orbit-select {
+  width: 100%;
+  font-weight: 400;
+}
+.model-tiers-measured {
+  display: flex;
+  gap: 8px;
+}
+.model-tiers-measured > .orbit-select {
+  flex: 1;
+}
+@media (max-width: 560px) {
+  .model-tiers-sizes {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

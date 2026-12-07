@@ -212,11 +212,12 @@ async function resize(width: number): Promise<void> {
 }
 
 describe('the Chat button (board 1 ①, design §2.1)', () => {
-  it('sits at the far right of the tools row, after Show past runs', async () => {
+  it('sits at the far right of the tools row, after the workspace filter', async () => {
     await open('/scheduled');
     const tools = document.querySelector('.sched-tools')!;
     expect(tools.lastElementChild).toBe(chatButton());
-    expect(chatButton().previousElementSibling?.classList.contains('sched-past-toggle')).toBe(true);
+    // Show past runs is gone (docs/mocks/schedule-last-run D4): the filter is the one tool before it.
+    expect(chatButton().previousElementSibling?.hasAttribute('data-schedule-filter')).toBe(true);
     expect(chatButton().textContent).toBe('Chat');
   });
 

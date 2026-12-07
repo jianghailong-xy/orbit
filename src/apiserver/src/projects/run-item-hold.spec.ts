@@ -6,7 +6,7 @@ import { runItemFallbackCopy, runItemHold, type RunItemFacts } from './run-item-
 const dueAt = new Date('2026-11-10T02:00:00Z');
 const readAt = new Date(dueAt.getTime() - 1);
 const facts: RunItemFacts = {
-  kind: 'CONFIRMATION', project: { automatic: true, coordinatorEnabled: true },
+  kind: 'CONFIRMATION',
   coordinatorSessionId: 'coordinator', coordinatorSession: {
     turnState: null, finishedAt: null, lastTurnOutcome: 'ANSWERED', endReason: null, completedAt: null, archivedAt: null,
     deletedAt: null, cancelRequestedAt: null, retryAt: null,
@@ -18,7 +18,6 @@ const facts: RunItemFacts = {
 // F2 in contract order. Each earlier row is exercised with a later fallback also true.
 for (const [row, change, expected] of [
   [1, { answered: true }, { place: 'ANSWERED' }],
-  [2, { project: { automatic: true, coordinatorEnabled: false }, coordinatorSessionId: null }, { place: 'FALLBACK', reason: 'AUTOMATIC_OFF' }],
   [3, { coordinatorSessionId: null, coordinatorSession: null }, { place: 'FALLBACK', reason: 'NO_COORDINATOR' }],
   [4, { coordinatorSession: null, delivery: 'REFUSED', deliveryRefusal: 'COORDINATOR_PAUSED' }, { place: 'FALLBACK', reason: 'REVIEWER_ENDED' }],
   [5, { delivery: 'REFUSED', deliveryRefusal: 'COORDINATOR_PAUSED', stoppedWithoutAnswer: true }, { place: 'FALLBACK', reason: 'COORDINATOR_PAUSED' }],
@@ -32,13 +31,13 @@ for (const [row, change, expected] of [
   });
 }
 
-test('F2 precedence: answered items never fall back; switched-off routing precedes missing coordinator', () => {
-  const off = { ...facts, project: { automatic: true, coordinatorEnabled: false }, coordinatorSessionId: null };
-  assert.deepEqual(runItemHold({ ...off, answered: true }, dueAt), { place: 'ANSWERED' });
-  assert.deepEqual(runItemHold(off, readAt), { place: 'FALLBACK', reason: 'AUTOMATIC_OFF' });
-  assert.deepEqual(runItemHold({ ...off, kind: 'NOTIFY', coordinatorSessionId: 'coordinator' }, readAt), {
-    place: 'HELD', coordinatorSessionId: 'coordinator', dueAt,
-  });
+test('F2 precedence: answered items never fall back; every kind goes to the coordinator while there is one', () => {
+  const none = { ...facts, coordinatorSessionId: null };
+  assert.deepEqual(runItemHold({ ...none, answered: true }, dueAt), { place: 'ANSWERED' });
+  assert.deepEqual(runItemHold(none, readAt), { place: 'FALLBACK', reason: 'NO_COORDINATOR' });
+  for (const kind of ['CONFIRMATION', 'QUESTION', 'NOTIFY'] as const) {
+    assert.deepEqual(runItemHold({ ...facts, kind }, readAt), { place: 'HELD', coordinatorSessionId: 'coordinator', dueAt });
+  }
 });
 
 test('F2 delivery refusal mapping, deleted session, stopped and unread delivery', () => {

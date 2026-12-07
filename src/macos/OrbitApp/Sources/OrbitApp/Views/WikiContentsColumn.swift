@@ -11,6 +11,10 @@ import OrbitKit
 /// The directory column, over the model's reads.
 struct WikiContentsColumn: View {
     @Environment(AppModel.self) private var model
+    #if os(macOS)
+    /// The foot's Share opens the space's link panel, as the web column's Share button does.
+    @State private var sharing = false
+    #endif
 
     var body: some View {
         if let wiki = model.wiki {
@@ -25,12 +29,23 @@ struct WikiContentsColumn: View {
                         WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
                                          at: model.nav.wikiContentsAt, docGroups: docGroups,
                                          planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
+                                         macColumn: isMac, activityWaiting: wiki.waiting, openActivity: { open(.wikiActivity) },
                                          pick: select)
                     }
                 }
             }
             .listStyle(.plain)
             .softTopEdgeEffect()
+            #if os(macOS)
+            // The web's column: no system row separators or striping, a foot of Settings and Share under it.
+            .scrollContentBackground(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) { macFoot }
+            .sheet(isPresented: $sharing) {
+                if let baseURL = model.baseURL, let space = wiki.currentSpace {
+                    ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) { _ in }
+                }
+            }
+            #endif
             .navigationTitle("")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -57,6 +72,16 @@ struct WikiContentsColumn: View {
     /// among several (design §12.3.4, board docs/mocks/wiki-rail-name B). Another space starts at its home.
     private func head(_ space: WikiSpace, _ wiki: WikiModel) -> some View {
         HStack(spacing: 10) {
+            #if os(macOS)
+            // The web column's page title.
+            WikiSpacePicker(space: space, spaces: wiki.spaces, title: .orbitPageTitle,
+                            pick: { slug in
+                                model.nav.popToRoot()
+                                wiki.selectedSlug = slug
+                            },
+                            manage: { open(.wikiSettings) },
+                            create: { wiki.creating = true })
+            #else
             WikiSpacePicker(space: space, spaces: wiki.spaces, title: .title3.weight(.semibold),
                             pick: { slug in
                                 model.nav.popToRoot()
@@ -64,11 +89,52 @@ struct WikiContentsColumn: View {
                             },
                             manage: { open(.wikiSettings) },
                             create: { wiki.creating = true })
+            #endif
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
         .listRowSeparator(.hidden)
     }
+
+    private var isMac: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    #if os(macOS)
+    /// `.wk-contents` foot: Settings and Share as bordered buttons under a hairline.
+    private var macFoot: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(OrbitTokens.Palette.borderSubtle)
+            HStack(spacing: 8) {
+                footButton(WikiModeCopy.settings, glyph: "gearshape") { open(.wikiSettings) }
+                footButton(SharePanelCopy.share, glyph: "globe") { sharing = true }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+        }
+        .background(OrbitTokens.Palette.bgBase)
+    }
+
+    private func footButton(_ title: String, glyph: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: glyph).font(.orbitSubtext)
+                Text(title).font(.orbitSidebarLabel)
+            }
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
 
     /// A row's page into the detail pane, in place of whatever was there, the pages opened over it included: the
     /// home is the stack's root, every other page the one frame above it.

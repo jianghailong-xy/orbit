@@ -6,7 +6,6 @@ import type { SchedulePageChatResponse } from '@orbit/shared';
 import { useChatHost } from './ChatHost';
 import type { ChatOrigin } from './WikiChatPanel';
 import { meQuery, runnersQuery, sessionsQuery, workspacesQuery } from '../lib/queries';
-import { driveChatWorkspace } from '../lib/driveChat';
 import { WIKI_CHAT_NO_ATTACHMENTS, sendChatTurn, wikiChatAttach, wikiChatFab, type WikiChatSchedule } from '../lib/wikiChat';
 import type { ScheduleChatHost } from '../lib/scheduleChatHost';
 import {
@@ -26,6 +25,7 @@ import {
   scheduledChatHostList,
   scheduledChatQuery,
   scheduledChatToOpen,
+  scheduledChatWorkspace,
 } from '../lib/scheduledChat';
 
 type WorkspaceRow = { id: string; name: string; createdAt: string; position?: number | null; runnerId?: string | null };
@@ -66,7 +66,7 @@ export function useScheduledChatPanel({
   const choices = useMemo(
     () =>
       workspaces.data
-        ? (workspaces.data as WorkspaceRow[]).filter((row) => row.runnerId).map((row) => driveChatWorkspace(row, runners.data ?? []))
+        ? (workspaces.data as WorkspaceRow[]).filter((row) => row.runnerId).map((row) => scheduledChatWorkspace(row, runners.data ?? []))
         : undefined,
     [workspaces.data, runners.data],
   );

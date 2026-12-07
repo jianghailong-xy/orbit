@@ -25,7 +25,10 @@ class WelcomeCopyParityTest {
         "WELCOME_LEAD" to WelcomeCopy.WELCOME_LEAD,
         "WELCOME_COMPUTER" to WelcomeCopy.WELCOME_COMPUTER,
         "WELCOME_COMPUTER_OWN" to WelcomeCopy.WELCOME_COMPUTER_OWN,
+        "WELCOME_COPY_PROMPT" to WelcomeCopy.WELCOME_COPY_PROMPT,
+        "WELCOME_RUN_YOURSELF" to WelcomeCopy.WELCOME_RUN_YOURSELF,
         "WELCOME_WAITING_CONNECT" to WelcomeCopy.WELCOME_WAITING_CONNECT,
+        "WELCOME_NO_BROWSER" to WelcomeCopy.WELCOME_NO_BROWSER,
         "WELCOME_HAVING_TROUBLE" to WelcomeCopy.WELCOME_HAVING_TROUBLE,
         "WELCOME_MODEL" to WelcomeCopy.WELCOME_MODEL,
         "WELCOME_MODEL_HELP" to WelcomeCopy.WELCOME_MODEL_HELP,
@@ -53,6 +56,15 @@ class WelcomeCopyParityTest {
         assertEquals("Welcome to Orbit, Mia", WelcomeCopy.welcomeTitle("  Mia  "))
         assertEquals("Welcome to Orbit", WelcomeCopy.welcomeTitle(""))
         assertEquals("Welcome to Orbit", WelcomeCopy.welcomeTitle(null))
+    }
+
+    @Test fun theAgentPromptIsTheWebsTemplate() {
+        assertTrue("welcomeAgentPrompt changed in welcomeCopy.ts",
+            webSource.contains("`Add this machine to my Orbit at \${origin}. Follow \${origin}/runner-setup.md and tell me when it needs my approval.`"))
+        assertEquals(
+            "Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.",
+            WelcomeCopy.welcomeAgentPrompt("https://orbit.example.com"),
+        )
     }
 
     @Test fun bothFilesDeclareTheSameNames() {

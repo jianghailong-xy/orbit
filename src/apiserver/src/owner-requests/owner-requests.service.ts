@@ -56,9 +56,10 @@ import {
 import { runnerSettingsData } from '../runners/runner-settings';
 import { endUndeliveredGrants, enqueueResolutions } from './owner-request-endings';
 import { OwnerSecretsService, type OwnerSecretGrantView } from './owner-secrets.service';
-import { settingOwnerOnlyBody, settingsChangeTitle } from '@orbit/shared';
+import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@orbit/shared';
 import { normalizeDefaultModels } from '../providers/engine-provider';
 import { applySettingsChanges } from './settings-apply';
+import { SandboxControl } from '../managed-runners/sandbox-control';
 import {
   SettingsProposalInvalid,
   sameSettingsChanges,
@@ -226,6 +227,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly wiki?: WikiService,
     /** What tells a project's coordinator that the owner reopened it from a PROJECT_REOPEN card (`reopenProject`). */
     @Optional() private readonly sessions?: SessionsService,
+    /** Stops the account's running sandboxes when a settings card turns its sandbox switch off (`applySettings`). */
+    @Optional() private readonly sandboxes?: SandboxControl,
   ) {}
 
   onModuleInit(): void {
@@ -1076,6 +1079,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     if (request.kind === 'CHANGE') {
       throw new BadRequestException('a CHANGE request is done when the owner applies it, which writes the setting: POST /owner-requests/:id/apply');
     }
+    if (request.kind === GIT_IDENTITY_KIND) {
+      throw new BadRequestException('a GIT_IDENTITY request is done when the owner gives a git name and email, which are saved to the repository: POST /owner-requests/:id/git-identity');
+    }
     this.refuseAnsweredElsewhere(request.kind);
     const text = given.text?.trim();
     const option = given.option ?? undefined;
@@ -1209,8 +1215,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
     }
     const { changes } = request.payload as unknown as SettingsChangePayload;
-    return this.settle(ownerId, id, 'DONE', { resolvedByUserId: ownerId, resolvedClient: client }, (tx, now) =>
+    const settled = await this.settle(ownerId, id, 'DONE', { resolvedByUserId: ownerId, resolvedClient: client }, (tx, now) =>
       applySettingsChanges(tx, { ownerId, requestId: id, askedBySessionId: request.askedBySessionId, changes }, now, client));
+    // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
+    if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
+    return settled;
   }
 
   /**
@@ -1407,7 +1416,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         // session: nobody is waiting to hear. A BROWSER_SIGN_IN's asker is waiting in the call that filed it
         // (browser_request_sign_in reads the answer and returns it), so a turn saying the same would be a second answer.
         const kind = await tx.ownerRequest.findUnique({ where: { id }, select: { kind: true } });
-        if (!kind || !(isScheduleItemKind(kind.kind) || isConditionItemKind(kind.kind) || kind.kind === BROWSER_SIGN_IN_KIND)) {
+        // A GIT_IDENTITY was filed by the server from a runner's result, not asked by its session's agent: its ending is
+        // the paused writes running again (or staying paused), never a turn of that session's.
+        if (!kind || !(isScheduleItemKind(kind.kind) || isConditionItemKind(kind.kind) || kind.kind === BROWSER_SIGN_IN_KIND
+          || kind.kind === GIT_IDENTITY_KIND)) {
           await enqueueResolutions(tx, [id]);
         }
         await endUndeliveredGrants(tx, [id], to === 'WITHDRAWN' ? 'WITHDRAWN' : 'REVOKED');

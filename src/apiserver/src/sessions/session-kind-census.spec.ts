@@ -47,7 +47,9 @@ const SCANS: readonly KindFilteredScan[] = [
   {
     file: 'src/realtime/reaper.service.ts',
     name: 'the reaper sweep (a landing is never a dropped run)',
-    anchor: 'const sessions = await this.prisma.session.findMany({',
+    // dfcab47f11 reads the held sessions in pages: both findMany calls of heldSessions() spread this one `where`, which
+    // carries the kind (`{ ...heldFilter(), sessionKind: 'CONVERSATION' }`), so the filter is pinned where it is built.
+    anchor: "const where = { ...heldFilter(), sessionKind: 'CONVERSATION' };",
     filter: "sessionKind: 'CONVERSATION'",
   },
   // Since 2b41655592 the sweep's filter is the one it shares with the managed runner's DUE_RETRY work: the sweep

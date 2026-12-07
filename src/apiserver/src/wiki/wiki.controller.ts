@@ -336,7 +336,6 @@ export class WikiController {
       ownerId: user.userId,
       userId: user.userId,
       sessionId: null,
-      toolCallId: null,
     };
     return answerFor(await this.wiki.submitChangeset(principal, id, dto));
   }
@@ -397,7 +396,7 @@ export class WikiController {
     @Param('id', PublicIdPipe) id: string,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    const principal: WikiPrincipal = { origin: 'owner', ownerId: user.userId, userId: user.userId, sessionId: null, toolCallId: null };
+    const principal: WikiPrincipal = { origin: 'owner', ownerId: user.userId, userId: user.userId, sessionId: null };
     return this.wiki.reopenVerifications(principal, id, actingSession(request.headers));
   }
 }

@@ -23,9 +23,11 @@ import io.orbitd.android.composer.ComposerModel
 import io.orbitd.android.composer.DraftTarget
 import io.orbitd.android.attachments.clearAttachmentHandoffs
 import io.orbitd.android.attachments.clearAttachmentImports
+import io.orbitd.android.directory.SessionListViews
 import io.orbitd.android.directory.TrashingSessions
 import io.orbitd.android.reader.LandingJobSnapshots
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.text.ReaderImageCache
 import io.orbitd.android.toast.OrbitToasts
 
 /** One process-wide session owns all HTTP requests and token rotations, across activity recreation. */
@@ -42,6 +44,8 @@ open class OrbitApplication : Application() {
         private set
     /** The sessions on their way to Trash from this device, kept out of every list until their move has settled (A05-9). */
     internal val trashing = TrashingSessions()
+    /** Open / Completed / Trash for each workspace's list, which its folders' pages share (iOS `AppModel.sessionListView`). */
+    internal val sessionListViews = SessionListViews()
     /** Each landing job as the last integration read described it: a landing opened while the server cannot be read draws it as a
      *  card in its project's Landings window, frozen (A11-20 e, iOS `landingInFlightCache`). */
     internal val landingJobs = LandingJobSnapshots()
@@ -52,11 +56,31 @@ open class OrbitApplication : Application() {
     val updates: io.orbitd.android.update.AppUpdater by lazy { createUpdates() }
     private var composerHandle: SessionHandle? = null
     private val composers = mutableMapOf<String, ComposerModel>()
+    private var imageCacheHandle: SessionHandle? = null
+    private var imageCacheInstance: ReaderImageCache? = null
+
+    @Synchronized
+    fun imageCache(handle: SessionHandle): ReaderImageCache {
+        if ((session.state.value as? AuthState.SignedIn)?.handle !== handle) return ReaderImageCache()
+        if (imageCacheHandle !== handle) {
+            imageCacheInstance?.clear()
+            imageCacheInstance = ReaderImageCache()
+            imageCacheHandle = handle
+        }
+        return imageCacheInstance!!
+    }
+
     fun composer(handle: SessionHandle, sessionId: String, target: DraftTarget? = null): ComposerModel {
         check((session.state.value as? AuthState.SignedIn)?.handle === handle)
         if (composerHandle !== handle) { composers.values.forEach { it.close() }; composers.clear(); composerHandle = handle }
         val key = ObjectId.canonical(sessionId) ?: sessionId
-        return composers.getOrPut(key) { ComposerModel(session, handle, key, processScope, target) { realtime.refreshSession(); realtime.refreshDirectory() } }
+        val cache = imageCache(handle)
+        return composers.getOrPut(key) {
+            ComposerModel(
+                session, handle, key, processScope, target,
+                seedImage = { remoteId, loadBytes -> cache.seedAttachmentIfMissing(remoteId, loadBytes) },
+            ) { realtime.refreshSession(); realtime.refreshDirectory() }
+        }
     }
     override fun onCreate() {
         super.onCreate()
@@ -85,6 +109,13 @@ open class OrbitApplication : Application() {
             if ((state as? AuthState.SignedIn)?.handle !== composerHandle) {
                 composers.values.forEach { it.close() }; composers.clear(); composerHandle = null
                 clearAttachmentHandoffs(this@OrbitApplication)
+            }
+            synchronized(this@OrbitApplication) {
+                if ((state as? AuthState.SignedIn)?.handle !== imageCacheHandle) {
+                    imageCacheInstance?.clear()
+                    imageCacheInstance = null
+                    imageCacheHandle = null
+                }
             }
         } }
     }

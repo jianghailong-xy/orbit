@@ -14,7 +14,7 @@ A workspace is a folder on one machine: the directory an agent works in. It is u
 ## Create one
 
 1. Open **Settings**. Under **Workspaces**, press **New workspace** (the **+** button).
-2. Pick the machine. Only a machine that is **Online** can get a new workspace. With no machine yet you see **No machines yet** and a **Register a machine** button instead.
+2. Pick the machine. Only a machine that is **Online** can get a new workspace. With no machine yet you see **No machines yet** and a **Add a machine** button instead.
 3. Fill in **Location**:
    - **Name**: a short label for lists, such as `tea-cli builder`.
    - **Working directory**: an absolute path on that machine, such as `/home/mia/code/site`. It must exist, and the runner's user account must be able to write to it.

@@ -296,7 +296,7 @@ export const REFUSAL_RECOVERY: readonly RefusalRecoveryEntry[] = [
     code: 'PROJECT_PAUSED',
     status: 409,
     endpoints: ['POST /runner/tasks/:id/execute'],
-    when: 'The task\'s project is paused by its owner.',
+    when: 'The task\'s project is paused: by its owner, or by Orbit because its coordinator conversation ended while evidence waits for it.',
     recovery: { ...NONE, retryPolicy: 'AFTER_STATE_CHANGE', actionCode: null, actor: 'USER', disposition: 'HUMAN' },
     resources: [['TASK', 'taskId'], ['PROJECT', 'projectId']],
   },

@@ -236,7 +236,7 @@ async function world(stack: Stack, label: string, line: Line = 'PROJECT_BRANCH')
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'a landing failure goes to the work that caused it',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });
   await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
@@ -532,9 +532,9 @@ test('§12.7 open items: an item in its task\'s own work session\'s hands carrie
     assert.equal(held.chat.sessionId, w.coordinatorSessionId, 'CONTROL: Chat about this still reaches the coordinator');
     assert.equal((await attention(stack, w))?.coordinatorBlockers ?? 0, 0, 'the held item is counted in attention');
 
-    // The coordinator switched off: nothing can take the item's turn, so `openItemVisible` lets it through every
-    // owner-facing read. It is still nobody's to act on.
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+    // The coordinator conversation is over: nothing can take the item's turn, so `openItemVisible` lets it through
+    // every owner-facing read. It is still nobody's to act on.
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { completedAt: new Date() } });
     const down = await attention(stack, w);
     assert.equal(down?.coordinatorBlockers ?? 0, 0,
       'with the coordinator unable to take it, the held item is counted in the coordinator\'s attention');
@@ -634,8 +634,8 @@ test('§12.7 handed back: the row\'s workSession carries returnedAt, the reason 
     assert.equal(back.workSessionReturnReason, 'NO_NEW_COMMIT', 'CONTROL: the item was handed back (W-T5)');
 
     // The coordinator's own undelivered items stay off the owner's read while its conversation can take them
-    // (`openItemVisible`); with it switched off the handed-back item is on the read, as the coordinator's.
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+    // (`openItemVisible`); with that conversation over the handed-back item is on the read, as the coordinator's.
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { completedAt: new Date() } });
     const read = await openItems(stack, w);
     assert.equal(read.withWorkSession.some((row) => row.itemId === item.id), false, 'a handed-back item is still held');
     const row = read.withCoordinator.find((candidate) => candidate.itemId === item.id);
@@ -675,7 +675,7 @@ test('§12.7 handed back with no last words: the hand-back line and the row carr
     const fix = await runFixTurn(stack, w, t, first.jobId, { branchSha: DELIVERED, words: '' });
     await finalize(stack, w, t, fix, DELIVERED);
     assert.equal((await itemOf(stack, first.jobId)).workSessionReturnReason, 'NO_NEW_COMMIT', 'CONTROL: handed back');
-    await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+    await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { completedAt: new Date() } });
     const row = (await openItems(stack, w)).withCoordinator.find((candidate) => candidate.itemId === item.id);
     assert.equal(row?.workSession?.lastMessage, null);
     const section = sectionOf(await landingOf(stack, w, landingSessionId), first.jobId);

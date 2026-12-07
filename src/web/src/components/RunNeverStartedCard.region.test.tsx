@@ -19,10 +19,10 @@ import {
 
 const REFUSAL = claudeRegionRefusedError('HPC', 'mainland China');
 /** Where HPC's Claude connection came out, checked two minutes before noon — local wall clock, so the
- *  card's "Checked 11:58" holds in any zone. */
+ *  card's "Checked 11:58 AM" holds in any zone. */
 const NOW = new Date(2026, 9, 31, 12, 0, 0);
 const CHECKED = new Date(2026, 9, 31, 11, 58, 0);
-const HHMM = '11:58';
+const HHMM = '11:58 AM';
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);

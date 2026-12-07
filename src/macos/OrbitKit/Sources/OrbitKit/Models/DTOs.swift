@@ -25,6 +25,8 @@ public struct User: Codable, Equatable, Sendable, Identifiable {
     /// Settings › Prompt optimizer: the server holds a DeepSeek key and so can optimize a draft.
     /// False: the switch is drawn disabled with the board frame 1b notice. Nil in login's user payload.
     public let promptOptimizerAvailable: Bool?
+    /// Settings › Sandboxes: the server offers Orbit Cloud sandboxes. Nil in login's user payload and on older servers.
+    public var sandboxesAvailable: Bool? = nil
     /// Settings last changed from a conversation, by preference key (`GET /users/me`, design §5.3). Nil from an older
     /// server and in login's user payload.
     public var changedBy: [String: SettingChangedBy]? = nil
@@ -69,14 +71,20 @@ public struct SignInMethods: Codable, Equatable, Sendable {
     public let password: Bool
     public let google: Bool
     public let googleSignup: Bool
+    /// Sign in with Apple is on (the server's APPLE_SIGN_IN_CLIENT_IDS): the iOS app offers it.
+    public let apple: Bool
+    /// …and opens an account for an Apple ID that has none.
+    public let appleSignup: Bool
 
     /// Every server from before Google sign-in, and any server that has it switched off.
     public static let passwordOnly = SignInMethods(password: true, google: false, googleSignup: false)
 
-    public init(password: Bool, google: Bool, googleSignup: Bool) {
+    public init(password: Bool, google: Bool, googleSignup: Bool, apple: Bool = false, appleSignup: Bool = false) {
         self.password = password
         self.google = google
         self.googleSignup = googleSignup
+        self.apple = apple
+        self.appleSignup = appleSignup
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,7 +92,30 @@ public struct SignInMethods: Codable, Equatable, Sendable {
         password = try c.decodeIfPresent(Bool.self, forKey: .password) ?? true
         google = try c.decodeIfPresent(Bool.self, forKey: .google) ?? false
         googleSignup = try c.decodeIfPresent(Bool.self, forKey: .googleSignup) ?? false
+        apple = try c.decodeIfPresent(Bool.self, forKey: .apple) ?? false
+        appleSignup = try c.decodeIfPresent(Bool.self, forKey: .appleSignup) ?? false
     }
+}
+
+/// `POST /auth/apple`: what Apple gave the app — the identity token, the raw nonce whose sha256 the
+/// request carried, the one-time authorization code, and the name Apple shares only the first time.
+public struct AppleSignInRequest: Codable, Equatable, Sendable {
+    public let identityToken: String
+    public let nonce: String
+    public let authorizationCode: String?
+    public let name: String?
+    public init(identityToken: String, nonce: String, authorizationCode: String?, name: String?) {
+        self.identityToken = identityToken
+        self.nonce = nonce
+        self.authorizationCode = authorizationCode
+        self.name = name
+    }
+}
+
+/// `DELETE /users/me`: the account is closed, and its content erased by `purgeBy`.
+public struct AccountClosed: Codable, Equatable, Sendable {
+    public let closed: Bool
+    public let purgeBy: String
 }
 
 /// `POST /auth/google/exchange` (§4.3): the ticket the callback brought back, and the PKCE verifier
@@ -533,299 +564,415 @@ public struct SessionCapabilities: Codable, Equatable, Sendable {
 
 /// A session row (list + detail share this; detail carries the extra worktree/stat fields).
 public struct Session: Codable, Equatable, Sendable, Identifiable {
-    public let id: String
-    public let title: String?
-    public let status: RunStatus
+    /// Copy-on-Write storage for `Session`'s ~107 fields. Keeping `Session` an 8-byte reference
+    /// handle avoids ~70 ARC retains/releases on every `ForEach` / array subscript copy and gives
+    /// unchanged rows O(1) `===` equality across list diffs, caches and SwiftUI view comparisons.
+    private final class Storage: @unchecked Sendable {
+        var fields: Fields
+        init(_ fields: Fields) { self.fields = fields }
+    }
+
+    private var storage: Storage
+
+    private mutating func ensureUnique() {
+        if !isKnownUniquelyReferenced(&storage) {
+            storage = Storage(storage.fields)
+        }
+    }
+
+    public static func == (lhs: Session, rhs: Session) -> Bool {
+        lhs.storage === rhs.storage || lhs.storage.fields == rhs.storage.fields
+    }
+
+    public init(from decoder: Decoder) throws {
+        storage = Storage(try Fields(from: decoder))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try storage.fields.encode(to: encoder)
+    }
+
+    public var id: String { storage.fields.id }
+    public var title: String? { storage.fields.title }
+    public var status: RunStatus { storage.fields.status }
     /// Explicit low-level runner state from newer servers. `status` remains on the wire for
     /// compatibility; consumers should read `effectiveRunStatus`.
-    public let runStatus: RunStatus?
-    @LenientSessionField public internal(set) var phase: SessionPhase?
-    @LenientSessionField public internal(set) var released: Bool?
-    @LenientSessionField public internal(set) var workFinished: Bool?
-    @LenientSessionField public internal(set) var lastTurnOutcome: SessionTurnOutcome?
-    @LenientSessionField public internal(set) var waitingOn: SessionWaitingOn?
+    public var runStatus: RunStatus? { storage.fields.runStatus }
+    public internal(set) var phase: SessionPhase? {
+        get { storage.fields.phase }
+        set { ensureUnique(); storage.fields.phase = newValue }
+    }
+    public internal(set) var released: Bool? {
+        get { storage.fields.released }
+        set { ensureUnique(); storage.fields.released = newValue }
+    }
+    public internal(set) var workFinished: Bool? {
+        get { storage.fields.workFinished }
+        set { ensureUnique(); storage.fields.workFinished = newValue }
+    }
+    public internal(set) var lastTurnOutcome: SessionTurnOutcome? {
+        get { storage.fields.lastTurnOutcome }
+        set { ensureUnique(); storage.fields.lastTurnOutcome = newValue }
+    }
+    public internal(set) var waitingOn: SessionWaitingOn? {
+        get { storage.fields.waitingOn }
+        set { ensureUnique(); storage.fields.waitingOn = newValue }
+    }
     /// Server-normalized, user-facing lifecycle. Optional for compatibility with older servers;
     /// presentation falls back to `status` / `endReason` when absent.
-    public let sessionState: SessionState?
+    public var sessionState: SessionState? { storage.fields.sessionState }
     /// Execution outcome/state, independent from where the session is filed. Optional while
     /// rolling out against older control planes; use `effectiveRunState` for presentation.
-    public let runState: SessionRunState?
+    public var runState: SessionRunState? { storage.fields.runState }
     /// OPEN / COMPLETED / TRASH, independent from execution state.
-    public let lifecycleState: SessionLifecycleState?
+    public var lifecycleState: SessionLifecycleState? { storage.fields.lifecycleState }
     /// When this session moved to Completed. Older control planes use a legacy wire key; decoding
     /// normalizes both spellings into this canonical property without reusing the mixed
     /// `sessionState=COMPLETED` value (which can also mean a succeeded run still in Open).
-    public let completedAt: String?
-    public let deletedAt: String?
+    public var completedAt: String? { storage.fields.completedAt }
+    public var deletedAt: String? { storage.fields.deletedAt }
     /// Authoritative action availability from newer servers. nil retains legacy local inference.
-    public let capabilities: SessionCapabilities?
+    public var capabilities: SessionCapabilities? { storage.fields.capabilities }
     /// The project's integration line, exposed for the existing worktree-bar display.
-    public let projectIntegrationRef: String?
-    public let agentId: String?
-    public let assignedRunnerId: String?
+    public var projectIntegrationRef: String? { storage.fields.projectIntegrationRef }
+    public var agentId: String? { storage.fields.agentId }
+    public var assignedRunnerId: String? { storage.fields.assignedRunnerId }
     /// The engine the session runs on for good — the CLI on the runner that produced its runtime
     /// session (`claude`, `codex`, `kimi`, `antigravity`, `opencode`, `dsh` or `cursor`). Nil from an older
     /// server, and for a session whose engine nobody can tell; read it with
     /// `ProviderEngines.sessionEngine`, which places such a row by its provider.
-    public let engine: String?
+    public var engine: String? { storage.fields.engine }
     /// Where the session's credential comes from: an engine's own sign-in (the engine's name), OpenCode's
     /// own configuration (`opencode`), an account pool or a key — never which CLI runs it.
-    public let provider: String?
+    public var provider: String? { storage.fields.provider }
     /// On an account pool: the member its last claim dispatched on (nil before the first). Carried
     /// by the detail payload only — the list leaves it out — so read it off `GET /sessions/:id`.
-    public let poolMemberProviderId: String?
+    public var poolMemberProviderId: String? { storage.fields.poolMemberProviderId }
     /// On a shared pool: the key its last claim chose (nil before the first, or when none could
     /// run) — the same read as above, in the shared pool's own field.
-    public let poolKeyId: String?
+    public var poolKeyId: String? { storage.fields.poolKeyId }
     /// On a Codex pool of one's own ChatGPT accounts: the account this session runs on, as the
     /// masked view every response names one by (email + `…AB12`, never its id). Nil until a claim
     /// records one, on a session of any other kind, and from an older control plane.
-    public let poolCodexLogin: CodexLogin?
+    public var poolCodexLogin: CodexLogin? { storage.fields.poolCodexLogin }
     /// Which of the runner's Codex accounts this session runs on (`default` or a slot id): picked on
     /// New Session, or the one Automatic chose when it was created. Nil follows its workspace's
     /// (`Agent.codexAccount`). Carried by the detail payload, like the two above.
-    public let codexAccount: String?
+    public var codexAccount: String? { storage.fields.codexAccount }
     /// That account was picked by hand, and the session stays on it: its usage limit waits for the
     /// reset. False or nil is Automatic — Orbit moves it to an account with room when it hits one.
-    public let codexAccountPinned: Bool?
+    public var codexAccountPinned: Bool? { storage.fields.codexAccountPinned }
     /// The same pair for a session on the built-in Claude engine: one of the runner's Claude accounts.
-    public let claudeAccount: String?
-    public let claudeAccountPinned: Bool?
+    public var claudeAccount: String? { storage.fields.claudeAccount }
+    public var claudeAccountPinned: Bool? { storage.fields.claudeAccountPinned }
     /// The same pair for a session on the built-in Antigravity engine: one of the runner's Google
     /// accounts.
-    public let antigravityAccount: String?
-    public let antigravityAccountPinned: Bool?
+    public var antigravityAccount: String? { storage.fields.antigravityAccount }
+    public var antigravityAccountPinned: Bool? { storage.fields.antigravityAccountPinned }
     /// The same pair for a session on the built-in Kimi Code engine: one of the runner's Kimi accounts.
-    public let kimiAccount: String?
-    public let kimiAccountPinned: Bool?
+    public var kimiAccount: String? { storage.fields.kimiAccount }
+    public var kimiAccountPinned: Bool? { storage.fields.kimiAccountPinned }
     /// The same pair for a session on Cursor CLI's own sign-in: one of the runner's Cursor CLI accounts.
-    public var cursorAccount: String? = nil
-    public var cursorAccountPinned: Bool? = nil
+    public var cursorAccount: String? {
+        get { storage.fields.cursorAccount }
+        set { ensureUnique(); storage.fields.cursorAccount = newValue }
+    }
+    public var cursorAccountPinned: Bool? {
+        get { storage.fields.cursorAccountPinned }
+        set { ensureUnique(); storage.fields.cursorAccountPinned = newValue }
+    }
     /// How many turns of it have settled, and the conversation id its engine reported (the detail
     /// payload carries both): with a turn running, what says whether a Cursor CLI session has talked
     /// (`CursorRuntime.conversationStarted`, the server's own test).
-    public var numTurns: Int? = nil
-    public var runtimeSessionId: String? = nil
+    public var numTurns: Int? {
+        get { storage.fields.numTurns }
+        set { ensureUnique(); storage.fields.numTurns = newValue }
+    }
+    public var runtimeSessionId: String? {
+        get { storage.fields.runtimeSessionId }
+        set { ensureUnique(); storage.fields.runtimeSessionId = newValue }
+    }
     /// This session made its workspace (docs/first-workspace-contract.md §3.3), so the conversation
     /// opens by saying so. Only `GET /sessions/:id` and the create answer carry it: a list row's nil
     /// says nothing.
-    public var createdWorkspace: Bool? = nil
+    public var createdWorkspace: Bool? {
+        get { storage.fields.createdWorkspace }
+        set { ensureUnique(); storage.fields.createdWorkspace = newValue }
+    }
     /// Which gate the server found holding a queued session, with the numbers it judged on (web
     /// `QueuedGate`). Only a list row carries them, and only `runner_updating` is read so far
     /// (`RunnerUpdating`); nil from an older control plane.
-    public var queuedReason: String? = nil
-    public var queuedActive: Int? = nil
-    public var queuedLimit: Int? = nil
+    public var queuedReason: String? {
+        get { storage.fields.queuedReason }
+        set { ensureUnique(); storage.fields.queuedReason = newValue }
+    }
+    public var queuedActive: Int? {
+        get { storage.fields.queuedActive }
+        set { ensureUnique(); storage.fields.queuedActive = newValue }
+    }
+    public var queuedLimit: Int? {
+        get { storage.fields.queuedLimit }
+        set { ensureUnique(); storage.fields.queuedLimit = newValue }
+    }
     /// Of `queuedActive`, the slots background jobs hold; beside `runner_at_capacity` only (`QueuedCapacity`).
-    public var queuedHeldByJobs: Int? = nil
+    public var queuedHeldByJobs: Int? {
+        get { storage.fields.queuedHeldByJobs }
+        set { ensureUnique(); storage.fields.queuedHeldByJobs = newValue }
+    }
     /// Beside `queuedReason` `runner_updating` only: what the update is and what it waits for.
-    public var queuedRunnerUpdate: QueuedRunnerUpdate? = nil
+    public var queuedRunnerUpdate: QueuedRunnerUpdate? {
+        get { storage.fields.queuedRunnerUpdate }
+        set { ensureUnique(); storage.fields.queuedRunnerUpdate = newValue }
+    }
+    /// A turn its owner started over its runner's limit (Run now, docs/mocks/queued-run-now), while it
+    /// runs: `Running  over limit · 17/16` under its message. Only a list row carries it.
+    public var runningOverLimit: RunningOverLimit? {
+        get { storage.fields.runningOverLimit }
+        set { ensureUnique(); storage.fields.runningOverLimit = newValue }
+    }
+    /// Beside a capacity gate: whether Run now can start this queued turn over the limit, and the
+    /// server's sentence where it cannot (docs/mocks/queued-run-now). Only a list row carries them.
+    public var runNowAvailable: Bool? {
+        get { storage.fields.runNowAvailable }
+        set { ensureUnique(); storage.fields.runNowAvailable = newValue }
+    }
+    public var runNowRefusal: String? {
+        get { storage.fields.runNowRefusal }
+        set { ensureUnique(); storage.fields.runNowRefusal = newValue }
+    }
     /// What the engine is doing before it says anything, as the runner names it — so far only
     /// `compacting`; nil when none (the server clears it on any engine output). Kept as the word: a
     /// runner can name a phase this build has never heard of.
-    public var enginePhase: String? = nil
+    public var enginePhase: String? {
+        get { storage.fields.enginePhase }
+        set { ensureUnique(); storage.fields.enginePhase = newValue }
+    }
     /// The handoff this coordinator is handing over through (docs/coordinator-handoff.md), as the
     /// detail read and `session.updated` carry it: nil when there is none, or it was cancelled.
-    public var coordinatorHandoff: SessionCoordinatorHandoff? = nil
+    public var coordinatorHandoff: SessionCoordinatorHandoff? {
+        get { storage.fields.coordinatorHandoff }
+        set { ensureUnique(); storage.fields.coordinatorHandoff = newValue }
+    }
     /// On a successor coordinator: the handoff it opened with — the note card and the moved waits.
-    public var coordinatorHandoffReceived: SessionCoordinatorHandoffReceived? = nil
-    public let pendingApprovals: Int?
+    public var coordinatorHandoffReceived: SessionCoordinatorHandoffReceived? {
+        get { storage.fields.coordinatorHandoffReceived }
+        set { ensureUnique(); storage.fields.coordinatorHandoffReceived = newValue }
+    }
+    public var pendingApprovals: Int? { storage.fields.pendingApprovals }
     /// What `pendingApprovals` is counting, when one word says it better than "approval":
     /// `OWNER_CONFIRMATION` when everything counted is an OWNER_CONFIRMED task's run waiting for its
     /// owner. Absent from an older control plane, and unknown values read as none. The session's row
     /// and its console header say the confirmation card's words when it is set (`SessionLine`,
     /// `SessionHeader`) — the words only: neither carries a button, because the one place to answer
     /// is the card in this session.
-    public let waitingKind: SessionWaitingKind?
+    public var waitingKind: SessionWaitingKind? { storage.fields.waitingKind }
     /// The four owner items waiting on THIS conversation, oldest first — the merge to confirm, the
     /// coordinator's question, the exception that became yours, the pause to lift (§7.6 V13). They
     /// are already inside `pendingApprovals`; this says which they are, so the bar can name one and
     /// open its card. Empty (or nil, from an older control plane) when none.
-    public let ownerItems: [SessionOwnerItem]?
+    public var ownerItems: [SessionOwnerItem]? { storage.fields.ownerItems }
     /// The open owner requests this session asked (`request_owner_action`), oldest first — already
     /// inside `pendingApprovals`, and what the row's `OWNER_REQUEST` word names. Empty (or nil,
     /// from an older control plane) when none.
-    public let ownerRequests: [SessionOwnerRequest]?
+    public var ownerRequests: [SessionOwnerRequest]? { storage.fields.ownerRequests }
     /// The PENDING task-move groups waiting on this session — as the asker, or as the target
     /// project's coordinator — oldest first. Already inside `pendingApprovals`, and what the row's
     /// `MOVE_REQUEST` word counts. Empty (or nil, from an older control plane) when none.
-    public let taskMoves: [SessionTaskMoveGroup]?
+    public var taskMoves: [SessionTaskMoveGroup]? { storage.fields.taskMoves }
     /// The OWNER_CONFIRMED request on this run's session that is still with its reviewer
     /// (docs/owner-confirmation-review-contract.md §5 N3): the row and the header say "Under review"
     /// where they would say "Waiting for your confirmation", and it is not in `pendingApprovals`. Nil
     /// when there is none, from an older control plane, and for a value this build cannot read.
-    public let confirmationUnderReview: ConfirmationUnderReview?
+    public var confirmationUnderReview: ConfirmationUnderReview? { storage.fields.confirmationUnderReview }
     /// Who this conversation is waiting on for a reply, and who is waiting on it (session requests).
     /// Nil from an older control plane; empty when none is open.
-    public let awaitingReplyFrom: [SessionRequestPeer]?
-    public let owesReplyTo: [SessionRequestPeer]?
+    public var awaitingReplyFrom: [SessionRequestPeer]? { storage.fields.awaitingReplyFrom }
+    public var owesReplyTo: [SessionRequestPeer]? { storage.fields.owesReplyTo }
     /// The task whose run this is; nil for an ordinary conversation. It is how the console finds the
     /// question it may have to draw a card for (`OwnerConfirmation.swift`) — a card is drawn in the
     /// run's own session, and only there.
-    public let taskId: String?
-    public let branch: String?
-    public let updatedAt: String?
+    public var taskId: String? { storage.fields.taskId }
+    public var branch: String? { storage.fields.branch }
+    public var updatedAt: String? { storage.fields.updatedAt }
     /// When the session was created / last had a turn (ISO-8601 strings). These drive the Agent
     /// console's ordering — most-recent activity first, falling back to `createdAt` for a
     /// never-run (queued) session — mirroring web's client-side sort. See `SessionFilter`.
-    public let createdAt: String?
-    public let lastTurnAt: String?
+    public var createdAt: String? { storage.fields.createdAt }
+    public var lastTurnAt: String? { storage.fields.lastTurnAt }
     /// The list's order key: moves only when the session changes for its owner (created, a message
     /// sent, a turn ended on the owner, ended or completed), never on streamed activity. nil from an
     /// older control plane, which reads as `createdAt`. `lastTurnAt` is the liveness clock instead.
-    public let listedAt: String?
+    public var listedAt: String? { storage.fields.listedAt }
+    /// When the account owner last sent this session a message of their own (ISO-8601): their words at any of
+    /// their clients, or the opening of a conversation they started. Agents', coordinators', SubAgents' and
+    /// Orbit's own messages never move it. nil when they never have, and from an older control plane. The
+    /// share sheet orders by it (`SharePicker.rows`).
+    public var ownerLastSentAt: String? { storage.fields.ownerLastSentAt }
     /// When the turn now in flight was handed to the runner (ISO-8601), or nil when the session is
     /// not mid-turn. Distinct from `lastTurnAt`, which the server rewrites on every state move and
     /// so reads as a few seconds old on *every* running session — a list of them all says "just
     /// now" and cannot tell a session that started eight seconds ago from one wedged for forty
     /// minutes. nil from an older control plane, in which case the row shows no elapsed time.
-    public let currentTurnStartedAt: String?
+    public var currentTurnStartedAt: String? { storage.fields.currentTurnStartedAt }
     /// When this session was pinned to the top of its list (ISO-8601 string), or nil if unpinned.
     /// The list payload already sorts pinned sessions first, under a "Pinned" section; as on web,
     /// the row itself draws no pin mark at rest.
-    public let pinnedAt: String?
+    public var pinnedAt: String? { storage.fields.pinnedAt }
     /// The session's stored config. A LIVE session's composer shows these (the server's
     /// choice); before the session exists the pills reflect local picks instead.
-    public let model: String?
-    public let permissionMode: String?
-    public let actualPermissionMode: String?
-    public let actualPermissionModeAt: String?
+    public var model: String? { storage.fields.model }
+    public var permissionMode: String? { storage.fields.permissionMode }
+    public var actualPermissionMode: String? { storage.fields.actualPermissionMode }
+    public var actualPermissionModeAt: String? { storage.fields.actualPermissionModeAt }
     /// The detail carries history (its newest changes); the list omits it.
-    public let permissionModeChanges: [SessionPermissionModeChange]?
+    public var permissionModeChanges: [SessionPermissionModeChange]? { storage.fields.permissionModeChanges }
     /// The detail's word that older changes than those are recorded (`APIClient.permissionModeChanges`); nil from an
     /// older server and on a list row.
-    public let permissionModeChangesHasMore: Bool?
+    public var permissionModeChangesHasMore: Bool? { storage.fields.permissionModeChangesHasMore }
     /// The detail's newest correction to Auto that Claude refused, while it still answers the newest change; nil once a
     /// later change supersedes it, on a list row, and from an older server. Its event may have paged out of the loaded
     /// transcript.
-    public let permissionModeCorrectionRefusal: SessionPermissionModeCorrectionRefusal?
-    public let effort: String?
+    public var permissionModeCorrectionRefusal: SessionPermissionModeCorrectionRefusal? { storage.fields.permissionModeCorrectionRefusal }
+    public var effort: String? { storage.fields.effort }
     /// Whether the session runs in the runtime's fast lane — Claude Code's `/fast`, Codex's
     /// "priority" service tier. Offered only where `AgentDefaults.fastModeAvailable` says the lane
     /// exists for this runtime and model; the server clamps it at dispatch either way. Absent
     /// (nil) on older servers and on sessions that never set it.
-    public let fastMode: Bool?
+    public var fastMode: Bool? { storage.fields.fastMode }
     /// Legacy internal provenance. Current clients keep every unfiled session in Open and no longer
     /// expose a separate System list; the optional field remains for older-server compatibility.
-    public let source: String?
+    public var source: String? { storage.fields.source }
     /// What opened the session; SCHEDULE marks a scheduled run's, which only the workspace's Scheduled runs folder lists.
-    public let runSource: String?
+    public var runSource: String? { storage.fields.runSource }
     /// The scheduled task's run this session is (docs/scheduled-tasks-design.md §6.3), from the session's own
     /// read; nil for every other session. What puts the run's header over its conversation.
-    public var scheduleRunId: String? = nil
+    public var scheduleRunId: String? {
+        get { storage.fields.scheduleRunId }
+        set { ensureUnique(); storage.fields.scheduleRunId = newValue }
+    }
     /// The chat door that opened this session (`chatOrigin`: `WIKI_CHAT`, `DRIVE_CHAT`, `SCHEDULE_CHAT`), nil for every
     /// other session and from an older server. A Scheduled page chat's row is tagged From Scheduled.
-    public var chatOrigin: String? = nil
+    public var chatOrigin: String? {
+        get { storage.fields.chatOrigin }
+        set { ensureUnique(); storage.fields.chatOrigin = newValue }
+    }
     /// The Project this Session coordinates, projected from the Project-owned pointer. Both are
     /// nil for ordinary Sessions and when talking to an older server.
-    public let projectId: String?
-    public let projectTitle: String?
+    public var projectId: String? { storage.fields.projectId }
+    public var projectTitle: String? { storage.fields.projectTitle }
     /// The project this session belongs to in any role; nil for an ordinary conversation and
     /// from a server that predates project grouping.
-    public let projectMembership: SessionProjectMembership?
+    public var projectMembership: SessionProjectMembership? { storage.fields.projectMembership }
     /// The list row's second-line preview, built by `SessionLine`: the (server-truncated) last
     /// assistant reply, the tool currently in flight, and the live background-shell count.
-    public let lastAssistantText: String?
-    public let lastToolUse: String?
+    public var lastAssistantText: String? { storage.fields.lastAssistantText }
+    public var lastToolUse: String? { storage.fields.lastToolUse }
     /// The message you just sent, surfaced while a turn is running but the agent hasn't replied
     /// yet — the server sets it while the user turn is the frontier and clears it once a reply or
     /// tool lands, so the row shows your pending message instead of the now-stale previous reply.
-    public let lastUserText: String?
+    public var lastUserText: String? { storage.fields.lastUserText }
     /// Who sent `lastUserText`, when another Orbit session did: the row names that session instead of
     /// saying "You" (`SessionLine.sender`). Nil for the owner's own words — and from an older control
     /// plane, which does not send it, so every pending message reads as yours, as it always did. The
     /// server writes and clears it with `lastUserText`, and an event folds neither into a row
     /// (`SessionUpsert`), so a row always holds the pair one read gave it.
-    public let lastUserFrom: SessionMessageFrom?
+    public var lastUserFrom: SessionMessageFrom? { storage.fields.lastUserFrom }
     /// That `lastUserText` is Orbit's own message (a coordinator's notification, a watch's wake, the
     /// owner's answer handed on…), with the notification card its line is written from: the row says
     /// `Orbit: …` (`SessionLine.orbitLine`). Nil for anybody else's words, and from an older control
     /// plane, which does not send it. Written and cleared with `lastUserText`, and kept beside it as
     /// `lastUserFrom` is (`SessionUpsert`).
-    public let lastUserFromOrbit: OrbitMessageFrom?
+    public var lastUserFromOrbit: OrbitMessageFrom? { storage.fields.lastUserFromOrbit }
     /// Who sent `lastUserText` when somebody outside Orbit did — a connected Feishu group's member
     /// (docs/feishu-bot-design.md §8.2): the row says `From Feishu · <name>` instead of "You"
     /// (`SessionLine.sender`). Nil for anybody else, and from an older control plane. Written and
     /// cleared with `lastUserText`, as `lastUserFrom` is.
-    public let lastUserFromExternal: ExternalMessageFrom?
+    public var lastUserFromExternal: ExternalMessageFrom? { storage.fields.lastUserFromExternal }
     /// The rolling recap the server wrote about this session (0418) and when it wrote it — the
     /// sentence the list prefers to `lastAssistantText`. Both nil on a session no pass has recapped
     /// yet, and on a server writing no recaps (ORBIT_RECAP_ENABLED=0): exactly what the row falls
     /// back from to the raw last reply. The account's Session recaps switch can also hold it back
     /// (`UserPreferences.recapsEnabled`).
-    public let recapText: String?
-    public let recapAt: String?
-    public let runningBgCount: Int?
-    public let createdTasksActive: SessionCreatedTasksActive?
+    public var recapText: String? { storage.fields.recapText }
+    public var recapAt: String? { storage.fields.recapAt }
+    public var runningBgCount: Int? { storage.fields.runningBgCount }
+    /// The server's `runnerUnreachable`: a conversation whose turn is running but whose runner is not
+    /// answering, so nothing will arrive until it is back (web `SessionMarkSource.runnerUnreachable`).
+    /// Nil from an older server.
+    public var runnerUnreachable: Bool? { storage.fields.runnerUnreachable }
+    public var createdTasksActive: SessionCreatedTasksActive? { storage.fields.createdTasksActive }
     /// Of `runningBgCount`, the ones that are jobs with an end (a `bg_run` of kind `job`/`watch`,
     /// never a `service`): the background work a session can be doing with nobody generating in it.
     /// Drives the breathing terminal glyph — see `SessionStatusGlyph.pulse`. Absent from older
     /// servers, which keeps the glyph still.
-    public let runningBgJobCount: Int?
+    public var runningBgJobCount: Int? { storage.fields.runningBgJobCount }
     /// How many sub-agents and workflows the runtime started are still at work (the server's
     /// Session.runningSubagents, counted): the parked-but-working state web calls "Running Agent".
     /// Read off the session list; absent from older servers, which reads as none.
-    public let runningSubagentCount: Int?
+    public var runningSubagentCount: Int? { storage.fields.runningSubagentCount }
     /// What the newest of those is doing, as its launch call described it ("Deploy dacad7403 to
     /// production"): the row says "Agent: <this>…". Nil when none is running, when the call said
     /// nothing, and from older servers — the row then keeps "Running Agent…".
-    public let runningSubagentTitle: String?
+    public var runningSubagentTitle: String? { storage.fields.runningSubagentTitle }
     /// Whether the engine is generating on a turn nobody dispatched. A runtime restarts the model
     /// on its own when a background task reports in or a scheduled wake-up fires; those turns
     /// never reach the control plane's turn bookkeeping, so the session stays at AWAITING_INPUT
     /// while tools and replies stream for minutes. Absent from older servers, which simply keeps
     /// the old parked reading. See `isGenerating`.
-    public let engineTurnActive: Bool?
+    public var engineTurnActive: Bool? { storage.fields.engineTurnActive }
     /// What the session is doing beyond its status, as the server decides it (`SessionActivity`:
     /// `TURN`, `BACKGROUND_JOB` or `WAITING`; nil when none, and from an older server). See
     /// `resumesOnItsOwn`.
-    public let activity: String?
+    public var activity: String? { storage.fields.activity }
     /// Terminal-state detail the status glyph needs (mirrors web `StatusIcon`): `error` tells a
     /// runner-offline disconnect apart from a real crash; `endReason` tells a benign recycle
     /// (idle / task-done / user-ended — shown as dormant) apart from a hard cancel/orphan.
-    public let error: String?
-    public internal(set) var endReason: String?
+    public var error: String? { storage.fields.error }
+    public internal(set) var endReason: String? {
+        get { storage.fields.endReason }
+        set { ensureUnique(); storage.fields.endReason = newValue }
+    }
     /// The SOURCE chain's state for this session — `UNBOUND`, `SELECTED`, `PINNED` or `REFUSED`
     /// (§6.1). Only `REFUSED` is terminal, and it is the one value this client acts on: such a
     /// session never re-resolves, and its recovery is a new run (SR34). Absent from older servers,
     /// which reads as "nothing to say", never as a refusal.
-    public let sourceState: String?
+    public var sourceState: String? { storage.fields.sourceState }
     /// §10.1's code. Present exactly when `sourceState` is `REFUSED`, which is the DB's own rule
     /// (`session_source_refusal_chk`).
-    public let sourceRefusalCode: String?
+    public var sourceRefusalCode: String? { storage.fields.sourceRefusalCode }
     /// §10.1's fifth column with `fixAction` folded in — what the refusal was about, in the ref's
     /// and the runner's own words.
-    public let sourceRefusalDetail: SourceRefusalDetail?
+    public var sourceRefusalDetail: SourceRefusalDetail? { storage.fields.sourceRefusalDetail }
     /// SR18's sentence for a session of a task forked from another session
     /// (docs/task-fork-from-session-design.md §2.3), finished by the server — "Forked from session
     /// «title» at abc1234 (includes uncommitted changes)" — and drawn as it is. The detail read's
     /// only: nil on a list row, on a task that was not forked, and from an older server.
-    public let forkSource: String?
+    public var forkSource: String? { storage.fields.forkSource }
     /// When the server will re-send the message a self-healing failure killed — a spent quota, a
     /// 529, a runner that vanished mid-turn — or nil when nothing is armed. What makes a FAILED
     /// row not yet an outcome: the run continues on its own when this fires, so `isSettled` (and
     /// therefore whether the failure is worth a notification) reads it. Absent from older servers,
     /// where every failure stays immediately final. See `AutoRetryService`.
-    public let retryAt: String?
+    public var retryAt: String? { storage.fields.retryAt }
     /// The owning agent, nested by the list/detail payloads (the flat `agentId` is NOT sent
     /// there, so per-agent grouping reads `agent.id`).
-    public let agent: SessionAgentRef?
+    public var agent: SessionAgentRef? { storage.fields.agent }
     /// The personal colored tags applied to this session, server-ordered (system tags first, then
     /// by position). Empty/absent when untagged or from an older server. Drives the row's tag dots
     /// and the list's tag filter/grouping — see `SessionFilter` / `SessionTimeGrouping`.
-    public let tags: [SessionTag]?
+    public var tags: [SessionTag]? { storage.fields.tags }
     /// The folder this session is filed in (`SessionFolder`), or nil when it is in none — and
     /// from an older server, which doesn't send the key. The list groups by it
     /// (`SessionFolderGrouping`).
-    public let folderId: String?
+    public var folderId: String? { storage.fields.folderId }
     /// What drives this session (contract §2.9 LS6): `LANDING` is platform work with no engine,
     /// drawn as its own page rather than as a conversation. Absent from an older server, and nil
     /// on every row that predates the column.
-    public let sessionKind: String?
+    public var sessionKind: String? { storage.fields.sessionKind }
     /// What a LANDING row says about its subject, as `GET /sessions?projectId=&includeLanding=1`
     /// carries it (`subject`, `state`, `settledAs`, `settledAt`). The same key carries the whole
     /// landing view on `GET /sessions/:id`; the tolerant decode reads both. Nil everywhere else.
-    public let landing: SessionLandingView?
+    public var landing: SessionLandingView? { storage.fields.landing }
 
     /// Whether this row is a landing session (platform work), not a conversation.
     public var isLanding: Bool { sessionKind == "LANDING" }
@@ -903,129 +1050,6 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         return .open
     }
 
-    private enum LegacyCodingKeys: String, CodingKey { case filingState, archivedAt }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
-        id = try values.decode(String.self, forKey: .id)
-        title = try values.decodeIfPresent(String.self, forKey: .title)
-        status = try values.decode(RunStatus.self, forKey: .status)
-        runStatus = try values.decodeIfPresent(RunStatus.self, forKey: .runStatus)
-        phase = try? values.decodeIfPresent(SessionPhase.self, forKey: .phase)
-        released = try? values.decodeIfPresent(Bool.self, forKey: .released)
-        workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
-        lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
-        waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
-        sessionState = try values.decodeIfPresent(SessionState.self, forKey: .sessionState)
-        runState = try values.decodeIfPresent(SessionRunState.self, forKey: .runState)
-        lifecycleState = try values.decodeIfPresent(SessionLifecycleState.self, forKey: .lifecycleState)
-            ?? legacy.decodeIfPresent(SessionLifecycleState.self, forKey: .filingState)
-        completedAt = try values.decodeIfPresent(String.self, forKey: .completedAt)
-            ?? legacy.decodeIfPresent(String.self, forKey: .archivedAt)
-        deletedAt = try values.decodeIfPresent(String.self, forKey: .deletedAt)
-        capabilities = try values.decodeIfPresent(SessionCapabilities.self, forKey: .capabilities)
-        projectIntegrationRef = try values.decodeIfPresent(String.self, forKey: .projectIntegrationRef)
-        agentId = try values.decodeIfPresent(String.self, forKey: .agentId)
-        assignedRunnerId = try values.decodeIfPresent(String.self, forKey: .assignedRunnerId)
-        engine = try values.decodeIfPresent(String.self, forKey: .engine)
-        provider = try values.decodeIfPresent(String.self, forKey: .provider)
-        poolMemberProviderId = try values.decodeIfPresent(String.self, forKey: .poolMemberProviderId)
-        poolKeyId = try values.decodeIfPresent(String.self, forKey: .poolKeyId)
-        poolCodexLogin = try values.decodeIfPresent(CodexLogin.self, forKey: .poolCodexLogin)
-        codexAccount = try values.decodeIfPresent(String.self, forKey: .codexAccount)
-        codexAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .codexAccountPinned)
-        claudeAccount = try values.decodeIfPresent(String.self, forKey: .claudeAccount)
-        claudeAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .claudeAccountPinned)
-        antigravityAccount = try values.decodeIfPresent(String.self, forKey: .antigravityAccount)
-        antigravityAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .antigravityAccountPinned)
-        kimiAccount = try values.decodeIfPresent(String.self, forKey: .kimiAccount)
-        kimiAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .kimiAccountPinned)
-        cursorAccount = try values.decodeIfPresent(String.self, forKey: .cursorAccount)
-        cursorAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .cursorAccountPinned)
-        numTurns = try? values.decodeIfPresent(Int.self, forKey: .numTurns)
-        runtimeSessionId = try? values.decodeIfPresent(String.self, forKey: .runtimeSessionId)
-        createdWorkspace = try? values.decodeIfPresent(Bool.self, forKey: .createdWorkspace)
-        queuedReason = try? values.decodeIfPresent(String.self, forKey: .queuedReason)
-        queuedActive = try? values.decodeIfPresent(Int.self, forKey: .queuedActive)
-        queuedLimit = try? values.decodeIfPresent(Int.self, forKey: .queuedLimit)
-        queuedHeldByJobs = try? values.decodeIfPresent(Int.self, forKey: .queuedHeldByJobs)
-        queuedRunnerUpdate = try? values.decodeIfPresent(QueuedRunnerUpdate.self, forKey: .queuedRunnerUpdate)
-        enginePhase = try? values.decodeIfPresent(String.self, forKey: .enginePhase)
-        // A shape this build cannot read is no handoff, rather than a session that fails to decode.
-        coordinatorHandoff = try? values.decodeIfPresent(SessionCoordinatorHandoff.self, forKey: .coordinatorHandoff)
-        coordinatorHandoffReceived = try? values.decodeIfPresent(SessionCoordinatorHandoffReceived.self,
-                                                                 forKey: .coordinatorHandoffReceived)
-        pendingApprovals = try values.decodeIfPresent(Int.self, forKey: .pendingApprovals)
-        waitingKind = try values.decodeIfPresent(SessionWaitingKind.self, forKey: .waitingKind)
-        ownerItems = try values.decodeIfPresent([SessionOwnerItem].self, forKey: .ownerItems)
-        ownerRequests = try? values.decodeIfPresent([SessionOwnerRequest].self, forKey: .ownerRequests)
-        taskMoves = try? values.decodeIfPresent([SessionTaskMoveGroup].self, forKey: .taskMoves)
-        confirmationUnderReview = try? values.decodeIfPresent(ConfirmationUnderReview.self,
-                                                              forKey: .confirmationUnderReview)
-        awaitingReplyFrom = try? values.decodeIfPresent([SessionRequestPeer].self, forKey: .awaitingReplyFrom)
-        owesReplyTo = try? values.decodeIfPresent([SessionRequestPeer].self, forKey: .owesReplyTo)
-        taskId = try values.decodeIfPresent(String.self, forKey: .taskId)
-        branch = try values.decodeIfPresent(String.self, forKey: .branch)
-        updatedAt = try values.decodeIfPresent(String.self, forKey: .updatedAt)
-        createdAt = try values.decodeIfPresent(String.self, forKey: .createdAt)
-        lastTurnAt = try values.decodeIfPresent(String.self, forKey: .lastTurnAt)
-        listedAt = try values.decodeIfPresent(String.self, forKey: .listedAt)
-        currentTurnStartedAt = try values.decodeIfPresent(String.self, forKey: .currentTurnStartedAt)
-        pinnedAt = try values.decodeIfPresent(String.self, forKey: .pinnedAt)
-        model = try values.decodeIfPresent(String.self, forKey: .model)
-        permissionMode = try values.decodeIfPresent(String.self, forKey: .permissionMode)
-        actualPermissionMode = try values.decodeIfPresent(String.self, forKey: .actualPermissionMode)
-        actualPermissionModeAt = try values.decodeIfPresent(String.self, forKey: .actualPermissionModeAt)
-        permissionModeChanges = try values.decodeIfPresent([SessionPermissionModeChange].self, forKey: .permissionModeChanges)
-        permissionModeChangesHasMore = try? values.decodeIfPresent(Bool.self, forKey: .permissionModeChangesHasMore)
-        permissionModeCorrectionRefusal = try? values.decodeIfPresent(SessionPermissionModeCorrectionRefusal.self,
-                                                                      forKey: .permissionModeCorrectionRefusal)
-        effort = try values.decodeIfPresent(String.self, forKey: .effort)
-        fastMode = try values.decodeIfPresent(Bool.self, forKey: .fastMode)
-        source = try values.decodeIfPresent(String.self, forKey: .source)
-        runSource = try values.decodeIfPresent(String.self, forKey: .runSource)
-        scheduleRunId = try? values.decodeIfPresent(String.self, forKey: .scheduleRunId)
-        chatOrigin = try? values.decodeIfPresent(String.self, forKey: .chatOrigin)
-        projectId = try values.decodeIfPresent(String.self, forKey: .projectId)
-        projectTitle = try values.decodeIfPresent(String.self, forKey: .projectTitle)
-        projectMembership = try values.decodeIfPresent(SessionProjectMembership.self, forKey: .projectMembership)
-        lastAssistantText = try values.decodeIfPresent(String.self, forKey: .lastAssistantText)
-        lastToolUse = try values.decodeIfPresent(String.self, forKey: .lastToolUse)
-        lastUserText = try values.decodeIfPresent(String.self, forKey: .lastUserText)
-        // A sender this build cannot read is none: the row says "You", as it always did, rather than
-        // the whole list failing to decode.
-        lastUserFrom = try? values.decodeIfPresent(SessionMessageFrom.self, forKey: .lastUserFrom)
-        // The same for Orbit's mark: a value this build cannot read is none, and the row says "You".
-        lastUserFromOrbit = try? values.decodeIfPresent(OrbitMessageFrom.self, forKey: .lastUserFromOrbit)
-        // The same for somebody outside Orbit: a source this build does not know is no sender.
-        lastUserFromExternal = try? values.decodeIfPresent(ExternalMessageFrom.self, forKey: .lastUserFromExternal)
-        recapText = try values.decodeIfPresent(String.self, forKey: .recapText)
-        recapAt = try values.decodeIfPresent(String.self, forKey: .recapAt)
-        runningBgCount = try values.decodeIfPresent(Int.self, forKey: .runningBgCount)
-        createdTasksActive = try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive)
-        runningBgJobCount = try values.decodeIfPresent(Int.self, forKey: .runningBgJobCount)
-        runningSubagentCount = try values.decodeIfPresent(Int.self, forKey: .runningSubagentCount)
-        runningSubagentTitle = try values.decodeIfPresent(String.self, forKey: .runningSubagentTitle)
-        engineTurnActive = try values.decodeIfPresent(Bool.self, forKey: .engineTurnActive)
-        activity = try values.decodeIfPresent(String.self, forKey: .activity)
-        error = try values.decodeIfPresent(String.self, forKey: .error)
-        endReason = try? values.decodeIfPresent(String.self, forKey: .endReason)
-        sourceState = try values.decodeIfPresent(String.self, forKey: .sourceState)
-        sourceRefusalCode = try values.decodeIfPresent(String.self, forKey: .sourceRefusalCode)
-        sourceRefusalDetail = try? values.decodeIfPresent(SourceRefusalDetail.self,
-                                                          forKey: .sourceRefusalDetail)
-        forkSource = try? values.decodeIfPresent(String.self, forKey: .forkSource)
-        retryAt = try values.decodeIfPresent(String.self, forKey: .retryAt)
-        agent = try values.decodeIfPresent(SessionAgentRef.self, forKey: .agent)
-        tags = try values.decodeIfPresent([SessionTag].self, forKey: .tags)
-        folderId = try values.decodeIfPresent(String.self, forKey: .folderId)
-        // The landing's two fields are optional in both directions: an older server leaves them
-        // out, and a shape this build cannot read is that same absence rather than a failed read.
-        sessionKind = try? values.decodeIfPresent(String.self, forKey: .sessionKind)
-        landing = try? values.decodeIfPresent(SessionLandingView.self, forKey: .landing)
-    }
-
     public init(id: String, title: String?, status: RunStatus, runStatus: RunStatus? = nil,
                 sessionState: SessionState? = nil,
                 runState: SessionRunState? = nil, lifecycleState: SessionLifecycleState? = nil,
@@ -1052,7 +1076,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 lastUserFromOrbit: OrbitMessageFrom? = nil,
                 lastUserFromExternal: ExternalMessageFrom? = nil,
                 recapText: String? = nil, recapAt: String? = nil,
-                runningBgCount: Int? = nil,
+                runningBgCount: Int? = nil, runnerUnreachable: Bool? = nil,
                 createdTasksActive: SessionCreatedTasksActive? = nil,
                 runningBgJobCount: Int? = nil,
                 runningSubagentCount: Int? = nil,
@@ -1064,6 +1088,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 sourceRefusalDetail: SourceRefusalDetail? = nil, forkSource: String? = nil,
                 pinnedAt: String? = nil, createdAt: String? = nil, lastTurnAt: String? = nil,
                 listedAt: String? = nil,
+                ownerLastSentAt: String? = nil,
                 currentTurnStartedAt: String? = nil,
                 tags: [SessionTag]? = nil, retryAt: String? = nil,
                 poolMemberProviderId: String? = nil, poolKeyId: String? = nil,
@@ -1080,93 +1105,339 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 projectMembership: SessionProjectMembership? = nil,
                 projectIntegrationRef: String? = nil,
                 sessionKind: String? = nil, landing: SessionLandingView? = nil) {
-        self.id = id
-        self.title = title
-        self.status = status
-        self.runStatus = runStatus
-        self.sessionState = sessionState
-        self.runState = runState
-        self.lifecycleState = lifecycleState
-        self.completedAt = completedAt
-        self.deletedAt = deletedAt
-        self.capabilities = capabilities
-        self.agentId = agentId
-        self.assignedRunnerId = assignedRunnerId
-        self.engine = engine
-        self.provider = provider
-        self.poolMemberProviderId = poolMemberProviderId
-        self.poolKeyId = poolKeyId
-        self.poolCodexLogin = poolCodexLogin
-        self.codexAccount = codexAccount
-        self.codexAccountPinned = codexAccountPinned
-        self.claudeAccount = claudeAccount
-        self.claudeAccountPinned = claudeAccountPinned
-        self.antigravityAccount = antigravityAccount
-        self.antigravityAccountPinned = antigravityAccountPinned
-        self.kimiAccount = kimiAccount
-        self.kimiAccountPinned = kimiAccountPinned
-        self.cursorAccount = cursorAccount
-        self.cursorAccountPinned = cursorAccountPinned
-        self.numTurns = numTurns
-        self.runtimeSessionId = runtimeSessionId
-        self.pendingApprovals = pendingApprovals
-        self.waitingKind = waitingKind
-        self.ownerItems = ownerItems
-        self.ownerRequests = ownerRequests
-        self.taskMoves = taskMoves
-        self.confirmationUnderReview = confirmationUnderReview
-        self.awaitingReplyFrom = awaitingReplyFrom
-        self.owesReplyTo = owesReplyTo
-        self.taskId = taskId
-        self.branch = branch
-        self.updatedAt = updatedAt
-        self.model = model
-        self.permissionMode = permissionMode
-        self.actualPermissionMode = actualPermissionMode
-        self.actualPermissionModeAt = actualPermissionModeAt
-        self.permissionModeChanges = permissionModeChanges
-        self.permissionModeChangesHasMore = permissionModeChangesHasMore
-        self.permissionModeCorrectionRefusal = permissionModeCorrectionRefusal
-        self.effort = effort
-        self.fastMode = fastMode
-        self.source = source
-        self.runSource = runSource
-        self.projectId = projectId
-        self.projectTitle = projectTitle
-        self.projectMembership = projectMembership
-        self.projectIntegrationRef = projectIntegrationRef
-        self.lastAssistantText = lastAssistantText
-        self.lastToolUse = lastToolUse
-        self.lastUserText = lastUserText
-        self.lastUserFrom = lastUserFrom
-        self.lastUserFromOrbit = lastUserFromOrbit
-        self.lastUserFromExternal = lastUserFromExternal
-        self.recapText = recapText
-        self.recapAt = recapAt
-        self.runningBgCount = runningBgCount
-        self.createdTasksActive = createdTasksActive
-        self.runningBgJobCount = runningBgJobCount
-        self.runningSubagentCount = runningSubagentCount
-        self.runningSubagentTitle = runningSubagentTitle
-        self.engineTurnActive = engineTurnActive
-        self.activity = activity
-        self.error = error
-        self.endReason = endReason
-        self.sourceState = sourceState
-        self.sourceRefusalCode = sourceRefusalCode
-        self.sourceRefusalDetail = sourceRefusalDetail
-        self.forkSource = forkSource
-        self.retryAt = retryAt
-        self.agent = agent
-        self.pinnedAt = pinnedAt
-        self.createdAt = createdAt
-        self.lastTurnAt = lastTurnAt
-        self.listedAt = listedAt
-        self.currentTurnStartedAt = currentTurnStartedAt
-        self.tags = tags
-        self.folderId = folderId
-        self.sessionKind = sessionKind
-        self.landing = landing
+        var f = Fields(id: id, status: status)
+        f.title = title
+        f.runStatus = runStatus
+        f.sessionState = sessionState
+        f.runState = runState
+        f.lifecycleState = lifecycleState
+        f.completedAt = completedAt
+        f.deletedAt = deletedAt
+        f.capabilities = capabilities
+        f.agentId = agentId
+        f.assignedRunnerId = assignedRunnerId
+        f.engine = engine
+        f.provider = provider
+        f.poolMemberProviderId = poolMemberProviderId
+        f.poolKeyId = poolKeyId
+        f.poolCodexLogin = poolCodexLogin
+        f.codexAccount = codexAccount
+        f.codexAccountPinned = codexAccountPinned
+        f.claudeAccount = claudeAccount
+        f.claudeAccountPinned = claudeAccountPinned
+        f.antigravityAccount = antigravityAccount
+        f.antigravityAccountPinned = antigravityAccountPinned
+        f.kimiAccount = kimiAccount
+        f.kimiAccountPinned = kimiAccountPinned
+        f.cursorAccount = cursorAccount
+        f.cursorAccountPinned = cursorAccountPinned
+        f.numTurns = numTurns
+        f.runtimeSessionId = runtimeSessionId
+        f.pendingApprovals = pendingApprovals
+        f.waitingKind = waitingKind
+        f.ownerItems = ownerItems
+        f.ownerRequests = ownerRequests
+        f.taskMoves = taskMoves
+        f.confirmationUnderReview = confirmationUnderReview
+        f.awaitingReplyFrom = awaitingReplyFrom
+        f.owesReplyTo = owesReplyTo
+        f.taskId = taskId
+        f.branch = branch
+        f.updatedAt = updatedAt
+        f.model = model
+        f.permissionMode = permissionMode
+        f.actualPermissionMode = actualPermissionMode
+        f.actualPermissionModeAt = actualPermissionModeAt
+        f.permissionModeChanges = permissionModeChanges
+        f.permissionModeChangesHasMore = permissionModeChangesHasMore
+        f.permissionModeCorrectionRefusal = permissionModeCorrectionRefusal
+        f.effort = effort
+        f.fastMode = fastMode
+        f.source = source
+        f.runSource = runSource
+        f.projectId = projectId
+        f.projectTitle = projectTitle
+        f.projectMembership = projectMembership
+        f.projectIntegrationRef = projectIntegrationRef
+        f.lastAssistantText = lastAssistantText
+        f.lastToolUse = lastToolUse
+        f.lastUserText = lastUserText
+        f.lastUserFrom = lastUserFrom
+        f.lastUserFromOrbit = lastUserFromOrbit
+        f.lastUserFromExternal = lastUserFromExternal
+        f.recapText = recapText
+        f.recapAt = recapAt
+        f.runningBgCount = runningBgCount
+        f.runnerUnreachable = runnerUnreachable
+        f.createdTasksActive = createdTasksActive
+        f.runningBgJobCount = runningBgJobCount
+        f.runningSubagentCount = runningSubagentCount
+        f.runningSubagentTitle = runningSubagentTitle
+        f.engineTurnActive = engineTurnActive
+        f.activity = activity
+        f.error = error
+        f.endReason = endReason
+        f.sourceState = sourceState
+        f.sourceRefusalCode = sourceRefusalCode
+        f.sourceRefusalDetail = sourceRefusalDetail
+        f.forkSource = forkSource
+        f.retryAt = retryAt
+        f.agent = agent
+        f.pinnedAt = pinnedAt
+        f.createdAt = createdAt
+        f.lastTurnAt = lastTurnAt
+        f.listedAt = listedAt
+        f.ownerLastSentAt = ownerLastSentAt
+        f.currentTurnStartedAt = currentTurnStartedAt
+        f.tags = tags
+        f.folderId = folderId
+        f.sessionKind = sessionKind
+        f.landing = landing
+        self.storage = Storage(f)
+    }
+
+    private struct Fields: Codable, Equatable, Sendable {
+        var id: String
+        var title: String? = nil
+        var status: RunStatus
+        var runStatus: RunStatus? = nil
+        @LenientSessionField var phase: SessionPhase?
+        @LenientSessionField var released: Bool?
+        @LenientSessionField var workFinished: Bool?
+        @LenientSessionField var lastTurnOutcome: SessionTurnOutcome?
+        @LenientSessionField var waitingOn: SessionWaitingOn?
+        var sessionState: SessionState? = nil
+        var runState: SessionRunState? = nil
+        var lifecycleState: SessionLifecycleState? = nil
+        var completedAt: String? = nil
+        var deletedAt: String? = nil
+        var capabilities: SessionCapabilities? = nil
+        var projectIntegrationRef: String? = nil
+        var agentId: String? = nil
+        var assignedRunnerId: String? = nil
+        var engine: String? = nil
+        var provider: String? = nil
+        var poolMemberProviderId: String? = nil
+        var poolKeyId: String? = nil
+        var poolCodexLogin: CodexLogin? = nil
+        var codexAccount: String? = nil
+        var codexAccountPinned: Bool? = nil
+        var claudeAccount: String? = nil
+        var claudeAccountPinned: Bool? = nil
+        var antigravityAccount: String? = nil
+        var antigravityAccountPinned: Bool? = nil
+        var kimiAccount: String? = nil
+        var kimiAccountPinned: Bool? = nil
+        var cursorAccount: String? = nil
+        var cursorAccountPinned: Bool? = nil
+        var numTurns: Int? = nil
+        var runtimeSessionId: String? = nil
+        var createdWorkspace: Bool? = nil
+        var queuedReason: String? = nil
+        var queuedActive: Int? = nil
+        var queuedLimit: Int? = nil
+        var queuedHeldByJobs: Int? = nil
+        var queuedRunnerUpdate: QueuedRunnerUpdate? = nil
+        var runningOverLimit: RunningOverLimit? = nil
+        var runNowAvailable: Bool? = nil
+        var runNowRefusal: String? = nil
+        var enginePhase: String? = nil
+        var coordinatorHandoff: SessionCoordinatorHandoff? = nil
+        var coordinatorHandoffReceived: SessionCoordinatorHandoffReceived? = nil
+        var pendingApprovals: Int? = nil
+        var waitingKind: SessionWaitingKind? = nil
+        var ownerItems: [SessionOwnerItem]? = nil
+        var ownerRequests: [SessionOwnerRequest]? = nil
+        var taskMoves: [SessionTaskMoveGroup]? = nil
+        var confirmationUnderReview: ConfirmationUnderReview? = nil
+        var awaitingReplyFrom: [SessionRequestPeer]? = nil
+        var owesReplyTo: [SessionRequestPeer]? = nil
+        var taskId: String? = nil
+        var branch: String? = nil
+        var updatedAt: String? = nil
+        var createdAt: String? = nil
+        var lastTurnAt: String? = nil
+        var listedAt: String? = nil
+        var ownerLastSentAt: String? = nil
+        var currentTurnStartedAt: String? = nil
+        var pinnedAt: String? = nil
+        var model: String? = nil
+        var permissionMode: String? = nil
+        var actualPermissionMode: String? = nil
+        var actualPermissionModeAt: String? = nil
+        var permissionModeChanges: [SessionPermissionModeChange]? = nil
+        var permissionModeChangesHasMore: Bool? = nil
+        var permissionModeCorrectionRefusal: SessionPermissionModeCorrectionRefusal? = nil
+        var effort: String? = nil
+        var fastMode: Bool? = nil
+        var source: String? = nil
+        var runSource: String? = nil
+        var scheduleRunId: String? = nil
+        var chatOrigin: String? = nil
+        var projectId: String? = nil
+        var projectTitle: String? = nil
+        var projectMembership: SessionProjectMembership? = nil
+        var lastAssistantText: String? = nil
+        var lastToolUse: String? = nil
+        var lastUserText: String? = nil
+        var lastUserFrom: SessionMessageFrom? = nil
+        var lastUserFromOrbit: OrbitMessageFrom? = nil
+        var lastUserFromExternal: ExternalMessageFrom? = nil
+        var recapText: String? = nil
+        var recapAt: String? = nil
+        var runningBgCount: Int? = nil
+        var runnerUnreachable: Bool? = nil
+        var createdTasksActive: SessionCreatedTasksActive? = nil
+        var runningBgJobCount: Int? = nil
+        var runningSubagentCount: Int? = nil
+        var runningSubagentTitle: String? = nil
+        var engineTurnActive: Bool? = nil
+        var activity: String? = nil
+        var error: String? = nil
+        var endReason: String? = nil
+        var sourceState: String? = nil
+        var sourceRefusalCode: String? = nil
+        var sourceRefusalDetail: SourceRefusalDetail? = nil
+        var forkSource: String? = nil
+        var retryAt: String? = nil
+        var agent: SessionAgentRef? = nil
+        var tags: [SessionTag]? = nil
+        var folderId: String? = nil
+        var sessionKind: String? = nil
+        var landing: SessionLandingView? = nil
+
+        init(id: String, status: RunStatus) {
+            self.id = id
+            self.status = status
+        }
+
+        private enum LegacyCodingKeys: String, CodingKey { case filingState, archivedAt }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+            id = try values.decode(String.self, forKey: .id)
+            title = try values.decodeIfPresent(String.self, forKey: .title)
+            status = try values.decode(RunStatus.self, forKey: .status)
+            runStatus = try values.decodeIfPresent(RunStatus.self, forKey: .runStatus)
+            phase = try? values.decodeIfPresent(SessionPhase.self, forKey: .phase)
+            released = try? values.decodeIfPresent(Bool.self, forKey: .released)
+            workFinished = try? values.decodeIfPresent(Bool.self, forKey: .workFinished)
+            lastTurnOutcome = try? values.decodeIfPresent(SessionTurnOutcome.self, forKey: .lastTurnOutcome)
+            waitingOn = try? values.decodeIfPresent(SessionWaitingOn.self, forKey: .waitingOn)
+            sessionState = try values.decodeIfPresent(SessionState.self, forKey: .sessionState)
+            runState = try values.decodeIfPresent(SessionRunState.self, forKey: .runState)
+            lifecycleState = try values.decodeIfPresent(SessionLifecycleState.self, forKey: .lifecycleState)
+                ?? legacy.decodeIfPresent(SessionLifecycleState.self, forKey: .filingState)
+            completedAt = try values.decodeIfPresent(String.self, forKey: .completedAt)
+                ?? legacy.decodeIfPresent(String.self, forKey: .archivedAt)
+            deletedAt = try values.decodeIfPresent(String.self, forKey: .deletedAt)
+            capabilities = try values.decodeIfPresent(SessionCapabilities.self, forKey: .capabilities)
+            projectIntegrationRef = try values.decodeIfPresent(String.self, forKey: .projectIntegrationRef)
+            agentId = try values.decodeIfPresent(String.self, forKey: .agentId)
+            assignedRunnerId = try values.decodeIfPresent(String.self, forKey: .assignedRunnerId)
+            engine = try values.decodeIfPresent(String.self, forKey: .engine)
+            provider = try values.decodeIfPresent(String.self, forKey: .provider)
+            poolMemberProviderId = try values.decodeIfPresent(String.self, forKey: .poolMemberProviderId)
+            poolKeyId = try values.decodeIfPresent(String.self, forKey: .poolKeyId)
+            poolCodexLogin = try values.decodeIfPresent(CodexLogin.self, forKey: .poolCodexLogin)
+            codexAccount = try values.decodeIfPresent(String.self, forKey: .codexAccount)
+            codexAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .codexAccountPinned)
+            claudeAccount = try values.decodeIfPresent(String.self, forKey: .claudeAccount)
+            claudeAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .claudeAccountPinned)
+            antigravityAccount = try values.decodeIfPresent(String.self, forKey: .antigravityAccount)
+            antigravityAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .antigravityAccountPinned)
+            kimiAccount = try values.decodeIfPresent(String.self, forKey: .kimiAccount)
+            kimiAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .kimiAccountPinned)
+            cursorAccount = try values.decodeIfPresent(String.self, forKey: .cursorAccount)
+            cursorAccountPinned = try values.decodeIfPresent(Bool.self, forKey: .cursorAccountPinned)
+            numTurns = try? values.decodeIfPresent(Int.self, forKey: .numTurns)
+            runtimeSessionId = try? values.decodeIfPresent(String.self, forKey: .runtimeSessionId)
+            createdWorkspace = try? values.decodeIfPresent(Bool.self, forKey: .createdWorkspace)
+            queuedReason = try? values.decodeIfPresent(String.self, forKey: .queuedReason)
+            queuedActive = try? values.decodeIfPresent(Int.self, forKey: .queuedActive)
+            queuedLimit = try? values.decodeIfPresent(Int.self, forKey: .queuedLimit)
+            queuedHeldByJobs = try? values.decodeIfPresent(Int.self, forKey: .queuedHeldByJobs)
+            queuedRunnerUpdate = try? values.decodeIfPresent(QueuedRunnerUpdate.self, forKey: .queuedRunnerUpdate)
+            runningOverLimit = try? values.decodeIfPresent(RunningOverLimit.self, forKey: .runningOverLimit)
+            runNowAvailable = try? values.decodeIfPresent(Bool.self, forKey: .runNowAvailable)
+            runNowRefusal = try? values.decodeIfPresent(String.self, forKey: .runNowRefusal)
+            enginePhase = try? values.decodeIfPresent(String.self, forKey: .enginePhase)
+            // A shape this build cannot read is no handoff, rather than a session that fails to decode.
+            coordinatorHandoff = try? values.decodeIfPresent(SessionCoordinatorHandoff.self, forKey: .coordinatorHandoff)
+            coordinatorHandoffReceived = try? values.decodeIfPresent(SessionCoordinatorHandoffReceived.self,
+                                                                     forKey: .coordinatorHandoffReceived)
+            pendingApprovals = try values.decodeIfPresent(Int.self, forKey: .pendingApprovals)
+            waitingKind = try values.decodeIfPresent(SessionWaitingKind.self, forKey: .waitingKind)
+            ownerItems = try values.decodeIfPresent([SessionOwnerItem].self, forKey: .ownerItems)
+            ownerRequests = try? values.decodeIfPresent([SessionOwnerRequest].self, forKey: .ownerRequests)
+            taskMoves = try? values.decodeIfPresent([SessionTaskMoveGroup].self, forKey: .taskMoves)
+            confirmationUnderReview = try? values.decodeIfPresent(ConfirmationUnderReview.self,
+                                                                  forKey: .confirmationUnderReview)
+            awaitingReplyFrom = try? values.decodeIfPresent([SessionRequestPeer].self, forKey: .awaitingReplyFrom)
+            owesReplyTo = try? values.decodeIfPresent([SessionRequestPeer].self, forKey: .owesReplyTo)
+            taskId = try values.decodeIfPresent(String.self, forKey: .taskId)
+            branch = try values.decodeIfPresent(String.self, forKey: .branch)
+            updatedAt = try values.decodeIfPresent(String.self, forKey: .updatedAt)
+            createdAt = try values.decodeIfPresent(String.self, forKey: .createdAt)
+            lastTurnAt = try values.decodeIfPresent(String.self, forKey: .lastTurnAt)
+            listedAt = try values.decodeIfPresent(String.self, forKey: .listedAt)
+            ownerLastSentAt = try values.decodeIfPresent(String.self, forKey: .ownerLastSentAt)
+            currentTurnStartedAt = try values.decodeIfPresent(String.self, forKey: .currentTurnStartedAt)
+            pinnedAt = try values.decodeIfPresent(String.self, forKey: .pinnedAt)
+            model = try values.decodeIfPresent(String.self, forKey: .model)
+            permissionMode = try values.decodeIfPresent(String.self, forKey: .permissionMode)
+            actualPermissionMode = try values.decodeIfPresent(String.self, forKey: .actualPermissionMode)
+            actualPermissionModeAt = try values.decodeIfPresent(String.self, forKey: .actualPermissionModeAt)
+            permissionModeChanges = try values.decodeIfPresent([SessionPermissionModeChange].self, forKey: .permissionModeChanges)
+            permissionModeChangesHasMore = try? values.decodeIfPresent(Bool.self, forKey: .permissionModeChangesHasMore)
+            permissionModeCorrectionRefusal = try? values.decodeIfPresent(SessionPermissionModeCorrectionRefusal.self,
+                                                                          forKey: .permissionModeCorrectionRefusal)
+            effort = try values.decodeIfPresent(String.self, forKey: .effort)
+            fastMode = try values.decodeIfPresent(Bool.self, forKey: .fastMode)
+            source = try values.decodeIfPresent(String.self, forKey: .source)
+            runSource = try values.decodeIfPresent(String.self, forKey: .runSource)
+            scheduleRunId = try? values.decodeIfPresent(String.self, forKey: .scheduleRunId)
+            chatOrigin = try? values.decodeIfPresent(String.self, forKey: .chatOrigin)
+            projectId = try values.decodeIfPresent(String.self, forKey: .projectId)
+            projectTitle = try values.decodeIfPresent(String.self, forKey: .projectTitle)
+            projectMembership = try values.decodeIfPresent(SessionProjectMembership.self, forKey: .projectMembership)
+            lastAssistantText = try values.decodeIfPresent(String.self, forKey: .lastAssistantText)
+            lastToolUse = try values.decodeIfPresent(String.self, forKey: .lastToolUse)
+            lastUserText = try values.decodeIfPresent(String.self, forKey: .lastUserText)
+            // A sender this build cannot read is none: the row says "You", as it always did, rather than
+            // the whole list failing to decode.
+            lastUserFrom = try? values.decodeIfPresent(SessionMessageFrom.self, forKey: .lastUserFrom)
+            // The same for Orbit's mark: a value this build cannot read is none, and the row says "You".
+            lastUserFromOrbit = try? values.decodeIfPresent(OrbitMessageFrom.self, forKey: .lastUserFromOrbit)
+            // The same for somebody outside Orbit: a source this build does not know is no sender.
+            lastUserFromExternal = try? values.decodeIfPresent(ExternalMessageFrom.self, forKey: .lastUserFromExternal)
+            recapText = try values.decodeIfPresent(String.self, forKey: .recapText)
+            recapAt = try values.decodeIfPresent(String.self, forKey: .recapAt)
+            runningBgCount = try values.decodeIfPresent(Int.self, forKey: .runningBgCount)
+            runnerUnreachable = try values.decodeIfPresent(Bool.self, forKey: .runnerUnreachable)
+            createdTasksActive = try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive)
+            runningBgJobCount = try values.decodeIfPresent(Int.self, forKey: .runningBgJobCount)
+            runningSubagentCount = try values.decodeIfPresent(Int.self, forKey: .runningSubagentCount)
+            runningSubagentTitle = try values.decodeIfPresent(String.self, forKey: .runningSubagentTitle)
+            engineTurnActive = try values.decodeIfPresent(Bool.self, forKey: .engineTurnActive)
+            activity = try values.decodeIfPresent(String.self, forKey: .activity)
+            error = try values.decodeIfPresent(String.self, forKey: .error)
+            endReason = try? values.decodeIfPresent(String.self, forKey: .endReason)
+            sourceState = try values.decodeIfPresent(String.self, forKey: .sourceState)
+            sourceRefusalCode = try values.decodeIfPresent(String.self, forKey: .sourceRefusalCode)
+            sourceRefusalDetail = try? values.decodeIfPresent(SourceRefusalDetail.self,
+                                                              forKey: .sourceRefusalDetail)
+            forkSource = try? values.decodeIfPresent(String.self, forKey: .forkSource)
+            retryAt = try values.decodeIfPresent(String.self, forKey: .retryAt)
+            agent = try values.decodeIfPresent(SessionAgentRef.self, forKey: .agent)
+            tags = try values.decodeIfPresent([SessionTag].self, forKey: .tags)
+            folderId = try values.decodeIfPresent(String.self, forKey: .folderId)
+            // The landing's two fields are optional in both directions: an older server leaves them
+            // out, and a shape this build cannot read is that same absence rather than a failed read.
+            sessionKind = try? values.decodeIfPresent(String.self, forKey: .sessionKind)
+            landing = try? values.decodeIfPresent(SessionLandingView.self, forKey: .landing)
+        }
     }
 }
 
@@ -1547,9 +1818,12 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public struct Attachment: Codable, Equatable, Sendable {
         public let id: String
         public let mimeType: String
-        public init(id: String, mimeType: String) {
+        /// What the file was called; nil from a server that does not list it.
+        public let name: String?
+        public init(id: String, mimeType: String, name: String? = nil) {
             self.id = id
             self.mimeType = mimeType
+            self.name = name
         }
     }
 
@@ -1647,7 +1921,12 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
     public let evidenceSendBack: JSONValue?
     public let runQuestion: JSONValue?
     public let runNotice: JSONValue?
+    public let taskFailure: JSONValue?
     public let sessionOpening: JSONValue?
+    /// The same for a scheduled run's opening turn (`scheduledRun`) — held raw for
+    /// `ScheduledRunCard.parseCard`, the reader the echo's payload is read by. Nil on every other
+    /// turn, and from a server that predates the field.
+    public let scheduledRun: JSONValue?
     /// Every card this turn is drawn as while it waits, each read as above — the one place the queue's
     /// cards are gathered, so the row reconciled in place and the row first seen in a listing carry
     /// the same ones (`TranscriptReducer.reconcileQueuedTurns`).
@@ -1661,7 +1940,9 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                   evidenceSendBack: EvidenceSendBackCard.parseCard(evidenceSendBack),
                   runQuestion: RunQuestionCard.parseCard(runQuestion),
                   runNotice: RunNoticeCard.parseCard(runNotice),
-                  sessionOpening: SessionOpeningCard.parseCard(sessionOpening))
+                  taskFailure: TaskFailureCard.parseCard(taskFailure),
+                  sessionOpening: SessionOpeningCard.parseCard(sessionOpening),
+                  scheduledRun: ScheduledRunCard.parseCard(scheduledRun))
     }
     /// The control plane wrote this turn itself — an acceptance round, a task's brief, a wake, a
     /// delivery — so nobody typed its words. Nil on every turn somebody sent, and from a server that
@@ -1684,7 +1965,8 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
                 sessionReplies: JSONValue? = nil, authoredByOrbit: Bool? = nil, confirmationReviewRequest: JSONValue? = nil,
                 confirmationReturn: JSONValue? = nil, confirmationAnswers: JSONValue? = nil,
                 evidenceReview: JSONValue? = nil, evidenceSendBack: JSONValue? = nil,
-                runQuestion: JSONValue? = nil, runNotice: JSONValue? = nil, sessionOpening: JSONValue? = nil,
+                runQuestion: JSONValue? = nil, runNotice: JSONValue? = nil, taskFailure: JSONValue? = nil, sessionOpening: JSONValue? = nil,
+                scheduledRun: JSONValue? = nil,
                 placement: String? = nil, createdAt: String? = nil,
                 targetTurnId: String? = nil, delivery: String? = nil, deliveryCode: String? = nil,
                 deliveryReason: String? = nil, translation: JSONValue? = nil, opening: Bool? = nil) {
@@ -1715,7 +1997,9 @@ public struct QueuedTurnInfo: Codable, Equatable, Sendable {
         self.evidenceSendBack = evidenceSendBack
         self.runQuestion = runQuestion
         self.runNotice = runNotice
+        self.taskFailure = taskFailure
         self.sessionOpening = sessionOpening
+        self.scheduledRun = scheduledRun
         self.opening = opening
     }
 }

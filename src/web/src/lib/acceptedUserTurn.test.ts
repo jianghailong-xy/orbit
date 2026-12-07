@@ -4,6 +4,7 @@ import {
   acceptedUserTurnLanded,
   clearAcceptedUserTurnsForSession,
   clearAcceptedUserTurnsForTurn,
+  queuedTurnEvent,
   queuedTurnsOutsideTranscript,
   reconcileAcceptedUserTurnSnapshot,
   reconcileQueuedTurnSnapshot,
@@ -108,6 +109,22 @@ describe('an accepted user turn before its transcript event arrives', () => {
         attachments: [{ id: 'attachment-a', mime: 'image/png', name: 'proof.png' }],
       },
     });
+  });
+
+  it('keeps a queued file\'s name on the event it is drawn as', () => {
+    const event = queuedTurnEvent({
+      turnId: 'turn-q',
+      content: 'debug it',
+      attachments: [
+        { id: 'attachment-log', mimeType: 'text/plain', name: 'build.log' },
+        { id: 'attachment-anon', mimeType: 'text/plain' },
+      ],
+    });
+
+    expect(event.payload.attachments).toEqual([
+      { id: 'attachment-log', mime: 'text/plain', name: 'build.log' },
+      { id: 'attachment-anon', mime: 'text/plain' },
+    ]);
   });
 
   it('renders one copy when queued REST overlaps an accepted or durable user event', () => {

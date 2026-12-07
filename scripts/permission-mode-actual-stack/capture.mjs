@@ -10,6 +10,9 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { extname, join, resolve } from 'node:path';
 import { API, WT, agentToolsReport, call, heartbeat, iso, readState, services } from './lib.mjs';
 
+// PMA_WIDTH=390 shoots the phone layout (the board draws web only at desktop width); default 1420.
+const WIDTH = Number(process.env.PMA_WIDTH ?? 1420);
+const PHONE = WIDTH < 600;
 const dist = resolve(process.argv[2] ?? 'dist');
 const out = resolve(process.argv[3] ?? 'shots');
 const board = `${WT}/docs/mocks/permission-mode-actual/frames`;
@@ -103,7 +106,7 @@ const signedIn = await login.storageState();
 await login.close();
 
 async function open(s) {
-  const context = await browser.newContext({ baseURL: WEB, storageState: signedIn, viewport: { width: 1420, height: s.height ?? 640 },
+  const context = await browser.newContext({ baseURL: WEB, storageState: signedIn, viewport: { width: WIDTH, height: PHONE ? 844 : s.height ?? 640 },
     deviceScaleFactor: 2, locale: 'en-US', timezoneId: 'UTC' });
   const page = await context.newPage();
   const answers = [];

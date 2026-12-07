@@ -53,7 +53,12 @@ final class NeedsYouToastWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("private(set) var needsYouSessions: [Session] = [] { didSet { noticeNewlyWaiting() } }"))
         let notice = try slice(model, from: "private func noticeNewlyWaiting() {", to: "\n    }\n")
         XCTAssertTrue(notice.contains("guard let seen = needsYouSeen else { return }"), "the first look only takes stock")
-        XCTAssertTrue(notice.contains("NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID)"))
+        XCTAssertTrue(notice.contains("NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID,"))
+        // Once per conversation, across launches (the owner, 2026-12-03): what is noticed is kept on
+        // the device and never noticed again.
+        XCTAssertTrue(notice.contains("announced: Set(needsYouAnnounced))"))
+        XCTAssertTrue(notice.contains("UserDefaults.standard.set(needsYouAnnounced, forKey: Self.needsYouAnnouncedKey)"))
+        XCTAssertTrue(model.contains("UserDefaults.standard.stringArray(forKey: AppModel.needsYouAnnouncedKey) ?? []"))
         // A conversation's notice goes when it stops waiting; a terminal's is the other look's to
         // clear (`noticeNewlyWaitingTerminals`, in `TerminalsTests`).
         XCTAssertTrue(notice.contains("needsYouToasts.removeAll { $0.terminal == nil && !keys.contains($0.id) }"))
@@ -66,16 +71,18 @@ final class NeedsYouToastWiringTests: XCTestCase {
     }
 
     /// Drawn by the toast host, first in its column, in the commit toast's glass; a press opens the
-    /// conversation at its card; felt once as it comes.
+    /// conversation at its card; neither ringed nor felt, so it weighs what "Committed" weighs (the
+    /// owner, 2026-12-03, docs/mocks/needs-you-capsule/14-softer, B).
     func testTheToastHostDrawsTheNotices() throws {
         let host = code(try source("Views/ToastHost.swift"))
         let column = try slice(host, from: "VStack(alignment: wide ? .trailing : .center, spacing: 8) {", to: "pinned\n")
         XCTAssertTrue(column.contains("ForEach(model.needsYouToasts) { notice in"), "first in the column")
         XCTAssertTrue(column.contains("NeedsYouToastMore(count: model.needsYouToastsMore)"))
-        XCTAssertTrue(host.contains(".sensoryFeedback(.warning, trigger: model.needsYouToasts.count) { old, new in new > old }"))
+        XCTAssertFalse(host.contains("trigger: model.needsYouToasts.count"), "not felt as it comes")
         let card = code(try source("Views/NeedsYouToast.swift"))
         XCTAssertTrue(card.contains("model.openNeedsYouToast(notice, projectInColumn: projectInColumn)"))
         XCTAssertTrue(card.contains("glassEffect(.regular, in: shape)"), "the toast's glass, nothing laid around it")
+        XCTAssertFalse(card.contains("strokeBorder(Color.orange"), "no amber ring")
         XCTAssertTrue(card.contains("model.dismissNeedsYouToast(notice.id)"), "a flick up sends it away")
     }
 

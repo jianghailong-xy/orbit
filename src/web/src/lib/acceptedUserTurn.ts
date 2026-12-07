@@ -27,12 +27,13 @@ export interface AcceptedUserTurn extends TurnCards {
   /** Typed and sent, with no answer from the server yet (`sending`) or none that took it (`notSent`):
    *  the bubble stands in the transcript from the press on, so the words leave the composer at
    *  once (docs/mocks/composer-sending-bubble). No turn id yet — the server has not given one — so
-   *  `afterSeq`, the transcript's newest seq at the press, is how its echo is recognised instead. */
-  pending?: { state: 'sending' | 'notSent'; reason?: string; afterSeq: number };
+   *  `afterSeq`, the transcript's newest seq at the press, is how its echo is recognised instead. A first
+   *  message waiting for the free-model card's answer (`held`, board free-model-trial/01) has not been sent at all. */
+  pending?: { state: 'sending' | 'notSent' | 'held'; reason?: string; afterSeq: number };
 }
 
 /** The `delivery` a pending send's bubble is drawn with (Transcript's UserBubble). */
-export const PENDING_SEND_DELIVERY = { sending: 'sending', notSent: 'not_sent' } as const;
+export const PENDING_SEND_DELIVERY = { sending: 'sending', notSent: 'not_sent', held: 'held' } as const;
 
 /** Every field of `TurnCards`, which the compiler holds this list to: a card added there cannot be
  *  left off the placeholder or the queued row, which carry what `turnCardsOf` picks. */
@@ -49,6 +50,7 @@ export const TURN_CARD_FIELDS = {
   evidenceSendBack: true,
   runQuestion: true,
   runNotice: true,
+  taskFailure: true,
   sessionMessage: true,
   sessionReplies: true,
 } satisfies Record<keyof TurnCards, true>;
@@ -189,7 +191,7 @@ interface QueuedTurnRow extends TurnCards {
   content: string;
   shell?: boolean;
   createdAt?: string;
-  attachments?: { id: string; mimeType: string }[];
+  attachments?: { id: string; mimeType: string; name?: string }[];
   authoredByOrbit?: true;
   /** Settings › Translation: carried onto the event as the runner's echo will carry it. */
   translation?: TurnTranslation;
@@ -236,11 +238,13 @@ export function queuedTurnEvent(turn: QueuedTurnRow): UserTurnEvent {
     payload: {
       text: turn.content,
       ...(turn.attachments?.length
-        ? { attachments: turn.attachments.map(({ id, mimeType }) => ({ id, mime: mimeType })) }
+        ? { attachments: turn.attachments.map(({ id, mimeType, name }) => ({ id, mime: mimeType, ...(name ? { name } : {}) })) }
         : {}),
       ...(listedWithItsBlock(turn) ? { controlPlaneNote: turn.content } : {}),
       ...(turn.shell ? { shell: true } : {}),
       ...(turn.translation ? { translation: turn.translation } : {}),
+      // That Orbit wrote it, as its echo will say (apiserver runner-api ingest `authoredByOrbit`).
+      ...(turn.authoredByOrbit ? { authoredByOrbit: true } : {}),
       ...turnCardsOf(turn),
     },
   };

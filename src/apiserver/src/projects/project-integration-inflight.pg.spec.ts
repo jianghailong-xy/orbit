@@ -791,8 +791,8 @@ test('the landing line describes running work before the queue, on real PostgreS
           const jobs = (await read(db, f)).inFlightJobs ?? [];
           assert.deepEqual(jobs.find((entry) => entry.jobId === waiting)?.blockingReason, {
             code: 'WAITING_AUTOMATIC_RUNNER',
-            summary: 'Waiting for runner plain-runner: it cannot land a merge the Automatic setting '
-              + 'approved, which needs promotion-automatic-land/v1',
+            summary: 'Waiting for runner plain-runner: it cannot land a merge the platform approved, '
+              + 'which needs promotion-automatic-land/v1',
           });
           assert.equal(jobs.find((entry) => entry.jobId === dispatch)?.blockingReason?.code,
             'WAITING_DISPATCH', 'a runner that declares it is handed the merge');

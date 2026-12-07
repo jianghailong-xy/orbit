@@ -5,7 +5,9 @@ import {
   Controller,
   Delete,
   Get,
+  Inject,
   NotFoundException,
+  Logger,
   Optional,
   Param,
   Patch,
@@ -15,6 +17,7 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PublicIdPipe } from '../common/public-id';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { DisabledAccounts } from '../auth/disabled-accounts';
 import { GoogleLoginService } from '../auth/google-login.service';
 import { Impersonation, USER_IMPERSONATED_ACTIVITY } from '../auth/impersonation';
@@ -22,22 +25,30 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { PatService } from '../auth/pat.service';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { DriveQuotaService } from '../drive/drive-quota.service';
 import { WELCOME } from '../email/email-outbox';
+import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
+import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from './admin-role.guard';
-import { CreateUserDto, ImpersonateDto, SetDisabledDto, UpdateRoleDto } from './dto';
+import { CreateUserDto, ImpersonateDto, SetDisabledDto, SetDriveQuotaDto, UpdateRoleDto } from './dto';
 import { SIGN_IN_METHODS_SELECT, signInMethodsOf } from './sign-in-methods';
 import { createOrResetUser } from './users.util';
 
 /** The Activity rows of an account disabled and enabled again (docs/google-sign-in-design.md §5.5): the administrator's. */
 export const USER_DISABLED_ACTIVITY = 'user.disabled';
 export const USER_ENABLED_ACTIVITY = 'user.enabled';
+/** The Activity row of an account's Drive quota changed by an administrator: the administrator's, with the quota before and after. */
+export const USER_DRIVE_QUOTA_ACTIVITY = 'user.drive_quota';
 
 /**
  * The administrators who can still sign in — what "the last admin" counts (§5.5): a disabled
  * administrator administers nothing.
  */
 const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } satisfies Prisma.UserWhereInput;
+
+/** Owned runners, workspaces, sessions and tasks hold foreign keys the delete does not cascade: said, not a 500. */
+const stillOwns = () => new ConflictException('user still owns runners, workspaces, or tasks — remove those first');
 
 /**
  * When an account last used Orbit, and through what: the latest of its apps' requests — `client_version`,
@@ -63,6 +74,8 @@ export function lastActiveOf(
 @PatForbidden('ADMIN')
 @Controller('admin')
 export class AdminController {
+  private readonly log = new Logger(AdminController.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly pats: PatService,
@@ -71,6 +84,10 @@ export class AdminController {
     @Optional() private readonly disabledAccounts?: DisabledAccounts,
     // AuthModule provides it everywhere. A test harness without it never views another account.
     @Optional() private readonly impersonation?: Impersonation,
+    // DriveModule provides it. A test harness without it lists no Drive quota or usage.
+    @Optional() private readonly driveQuota?: DriveQuotaService,
+    // ManagedRunnerModule provides it, null where this server has no sandbox runtime.
+    @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
   ) {}
 
   /**
@@ -90,6 +107,8 @@ export class AdminController {
         role: true,
         createdAt: true,
         disabledAt: true,
+        driveQuotaBytes: true,
+        driveQuotaUnlimited: true,
         avatar: { select: { updatedAt: true } },
         ...SIGN_IN_METHODS_SELECT,
         clientVersions: { select: { kind: true, lastSeenAt: true } },
@@ -98,8 +117,14 @@ export class AdminController {
       },
       orderBy: { createdAt: 'asc' },
     });
-    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, ...user }) => ({
+    const driveUsage = await this.driveQuota?.usageByOwner();
+    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, driveQuotaBytes, driveQuotaUnlimited, ...user }) => ({
       ...user,
+      // What the account's Drive keeps (versions and Trash too) and its quota (docs/mocks/drive-account-quota); absent
+      // where no DriveQuotaService is provided.
+      ...(this.driveQuota && driveUsage
+        ? { driveUsedBytes: driveUsage.get(user.id) ?? 0, driveQuota: this.driveQuota.quotaOf({ driveQuotaBytes, driveQuotaUnlimited }) }
+        : {}),
       avatarUpdatedAt: avatar?.updatedAt ?? null,
       signInMethods: signInMethodsOf({ passwordHash, identities }),
       lastActive: lastActiveOf(clientVersions, personalAccessTokens),
@@ -148,6 +173,11 @@ export class AdminController {
     });
   }
 
+  /**
+   * Delete an account that owns nothing but what goes with it. Its Orbit Cloud sandboxes are deleted first, their Pods
+   * and volumes with them (docs/sandbox-design.md §6, ACCOUNT_DELETED), and only once the delete is known not to be
+   * refused for anything else; 409 ACCOUNT_SANDBOXES_LEFT while one of them cannot be.
+   */
   @Delete('users/:id')
   async deleteUser(@CurrentUser() me: AuthUser, @Param('id', PublicIdPipe) id: string) {
     if (id === me.userId) throw new BadRequestException('you cannot delete your own account');
@@ -157,14 +187,37 @@ export class AdminController {
       const admins = await this.prisma.user.count({ where: ENABLED_ADMINS });
       if (admins <= 1) throw new BadRequestException('cannot delete the last admin');
     }
+    if ((await this.prisma.managedSandbox.count({ where: { accountId: id } })) > 0) {
+      if (!(await this.deletableWithoutSandboxes(id))) throw stillOwns();
+      await purgeAccountSandboxes(this.prisma, this.sandboxes, id);
+    }
     try {
-      await this.prisma.user.delete({ where: { id } });
+      await withTransactionRetry(this.prisma, async (tx) => {
+        await deleteAccountSandboxRows(tx, id);
+        await tx.user.delete({ where: { id } });
+      }, loggedRetry(this.log, 'users.adminDeleteUser'));
     } catch {
-      // Owned runners/workspaces/sessions/tasks hold FK references; Prisma throws rather
-      // than cascade-delete. Surface a clear reason instead of a 500.
-      throw new ConflictException('user still owns runners, workspaces, or tasks — remove those first');
+      throw stillOwns();
     }
     return { id, deleted: true };
+  }
+
+  /**
+   * Whether the account could be deleted once its sandbox rows were gone: asked by doing both and rolling back, so a
+   * delete that is going to be refused costs the account no sandbox.
+   */
+  private async deletableWithoutSandboxes(id: string): Promise<boolean> {
+    const rollBack = new Error('rolled back');
+    try {
+      await withTransactionRetry(this.prisma, async (tx) => {
+        await tx.managedSandbox.deleteMany({ where: { accountId: id } });
+        await tx.user.delete({ where: { id } });
+        throw rollBack;
+      }, loggedRetry(this.log, 'users.adminDeleteUserProbe'));
+    } catch (error) {
+      return error === rollBack;
+    }
+    return false;
   }
 
   /**
@@ -210,6 +263,45 @@ export class AdminController {
     });
     await this.disabledAccounts?.reload();
     return user;
+  }
+
+  /**
+   * Set an account's Drive quota (docs/mocks/drive-account-quota): the instance default (ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES),
+   * its own number of bytes, or no limit. Any account, the administrator's own included. Nothing the account keeps is
+   * deleted when the quota drops below it: its Drive writes are refused until it is under. An account already as asked is
+   * answered as it is and nothing is written; otherwise recorded in Activity as this administrator's, with the quota
+   * before and after. Takes effect on this server's next Drive write; on another server within 10 seconds' cached usage.
+   */
+  @Patch('users/:id/drive-quota')
+  async setDriveQuota(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetDriveQuotaDto) {
+    if (dto.mode === 'CUSTOM' ? dto.bytes === undefined : dto.bytes !== undefined) {
+      throw new BadRequestException('bytes is given exactly when mode is CUSTOM');
+    }
+    const quota = this.driveQuota;
+    if (!quota) throw new NotFoundException('Drive quotas are not served here');
+    const next = {
+      driveQuotaBytes: dto.mode === 'CUSTOM' ? BigInt(dto.bytes!) : null,
+      driveQuotaUnlimited: dto.mode === 'UNLIMITED',
+    };
+    const select = { email: true, driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
+    const user = await this.prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUnique({ where: { id }, select });
+      if (!before) throw new NotFoundException('user not found');
+      if (before.driveQuotaBytes === next.driveQuotaBytes && before.driveQuotaUnlimited === next.driveQuotaUnlimited) return before;
+      const after = await tx.user.update({ where: { id }, data: next, select });
+      await tx.activity.create({
+        data: {
+          actorId: admin.userId,
+          type: USER_DRIVE_QUOTA_ACTIVITY,
+          payload: { userId: id, email: before.email, before: quota.quotaOf(before), after: quota.quotaOf(after) } as unknown as Prisma.InputJsonValue,
+          credentialKind: 'LOGIN',
+        },
+      });
+      return after;
+    });
+    quota.forget(id);
+    const used = (await quota.usageByOwner(id)).get(id) ?? 0;
+    return { id, driveQuota: quota.quotaOf(user), driveUsedBytes: used };
   }
 
   /**

@@ -29,8 +29,6 @@ export const INTEGRATION_RETRY_OWNER_ONLY = 'INTEGRATION_RETRY_OWNER_ONLY';
 export const INTEGRATION_RETRY_REASON_REQUIRED = 'INTEGRATION_RETRY_REASON_REQUIRED';
 /** The task is not filed under the project the call names. 403. */
 export const INTEGRATION_RETRY_NOT_THIS_PROJECT = 'INTEGRATION_RETRY_NOT_THIS_PROJECT';
-/** The project is not Automatic and nobody handed this failure to the coordinator. 403. */
-export const INTEGRATION_RETRY_NOT_AUTOMATIC = 'INTEGRATION_RETRY_NOT_AUTOMATIC';
 /** An open item about this landing is the account owner's — escalated, or theirs from birth. 409. */
 export const INTEGRATION_RETRY_OWNER_ITEM = 'INTEGRATION_RETRY_OWNER_ITEM';
 /** The account owner has an open blocker about this task waiting on their decision. 409. */
@@ -47,8 +45,6 @@ export const MAX_INTEGRATION_RETRY_REASON = 2_000;
 export interface IntegrationRetryFacts {
   /** Which side is pressing the door; omitted means the historical coordinator decision. */
   requester?: 'COORDINATOR' | 'OWNER';
-  /** The project's Automatic switch (`coordinator_enabled`). */
-  coordinatorEnabled: boolean;
   taskStatus: string;
   /** The task's newest LAND_TASK, by generation; null when it never had one. `phase` is where it
    *  stopped: a CONFLICT at MAIN_SYNC is the line's, and its refusal says what resolves that one. */
@@ -128,13 +124,12 @@ function refuse(
  *
  * WHO DECIDES A FAILED LANDING. An open item about it names its assignee, and that is the answer:
  * the coordinator's item is the coordinator's to rerun, and an item that is the account owner's —
- * escalated because nobody acted in time, or the owner's from birth in a project that is not
- * Automatic — is theirs. With no open item (the coordinator closed it by hand, as it did for task ③
- * of 34Y7My8sqhKLWtmCQYv1l while the merge check was being repaired), the Automatic switch answers:
- * it is the owner's standing grant that the coordinator carries the project's landings. An item the
- * owner handed back to the coordinator ("Ask the coordinator again") is the coordinator's whatever
- * the switch says — the press is the owner putting that one decision in front of it, which is the
- * reading `ProjectOpenItemService.deliver` gives the same press.
+ * escalated because nobody acted in time, or the owner's from birth in a project with no coordinator
+ * conversation — is theirs. With no open item (the coordinator closed it by hand, as it did for task ③
+ * of 34Y7My8sqhKLWtmCQYv1l while the merge check was being repaired), it is the coordinator's: every
+ * project is Automatic (owner, 2026-12-04), which is the owner's standing grant that the coordinator
+ * carries the project's landings. Until then a project that was not Automatic refused it with a 403
+ * that was retired with the switch.
  */
 export function decideIntegrationRetry(facts: IntegrationRetryFacts): IntegrationRetryDecision {
   if (facts.taskStatus !== 'DONE') {
@@ -216,7 +211,6 @@ export function decideIntegrationRetry(facts: IntegrationRetryFacts): Integratio
       { blockerIds: facts.ownerBlockers.map((blocker) => blocker.id) });
   }
   const mine = facts.openItems.filter((item) => item.assignee === 'COORDINATOR');
-  if (mine.length === 0 && !facts.coordinatorEnabled) return notAutomaticRefusal('a failed landing');
   return {
     ok: true,
     retryOfJobId: newest.id,
@@ -232,8 +226,6 @@ export function decideIntegrationRetry(facts: IntegrationRetryFacts): Integratio
 export interface PromotionRetryFacts {
   /** Which side is pressing the door; omitted means the historical coordinator decision. */
   requester?: 'COORDINATOR' | 'OWNER';
-  /** The project's Automatic switch (`coordinator_enabled`). */
-  coordinatorEnabled: boolean;
   /** Where the candidate is (`project_promotion.state`). */
   promotionState: string;
   /** The candidate's newest job — its check, or its landing — or null when it never had one. */
@@ -256,7 +248,7 @@ export interface PromotionRetryFacts {
  * failure a rerun can answer, is that failure still the coordinator's, and may the coordinator decide
  * it. What it reruns is the CHECK, whichever of the candidate's jobs failed: a passing check is what
  * makes a candidate mergeable again, and the merge stays exactly as authorized as it was — the
- * owner's card, or the Automatic setting's own rule over a clean result (M-T11). So this door can
+ * owner's card, or the platform's own rule over a clean result (M-T11). So this door can
  * bring a candidate back to the question and never answers it; a candidate that already passed and
  * is waiting on the owner is refused here, because the only thing left to do with it is theirs.
  *
@@ -323,7 +315,6 @@ export function decidePromotionRetry(facts: PromotionRetryFacts): IntegrationRet
   const owned = ownerItemRefusal(facts.openItems, 'blocked merge into main');
   if (owned) return owned;
   const mine = facts.openItems.filter((item) => item.assignee === 'COORDINATOR');
-  if (mine.length === 0 && !facts.coordinatorEnabled) return notAutomaticRefusal('a blocked merge into main');
   return {
     ok: true,
     retryOfJobId: newest.id,
@@ -339,7 +330,7 @@ function candidateTimedOutNotAsking(state: string): string {
     case 'CONFIRMED':
     case 'RECHECKING':
       // A timed-out newest job here is the LAND_PROMOTION: this door re-runs the CHECK, and it does
-      // not touch a merge the owner or the Automatic setting already confirmed.
+      // not touch a merge the owner or the platform already confirmed.
       return `this candidate's merge is in flight and its newest job is a RUNNING one whose runner has `
         + 'stopped reporting past its limit — but that job is the merge itself, and this door re-runs '
         + 'the candidate\'s CHECK, never a confirmed merge. The lost landing job is taken over by '
@@ -368,7 +359,8 @@ function candidateNotBlocked(state: string): string {
 
 /**
  * An open item about this failure that is the account owner's makes running it again their decision —
- * escalated because nobody acted in time, or theirs from birth in a project that is not Automatic.
+ * escalated because nobody acted in time, or theirs from birth in a project with no coordinator
+ * conversation.
  */
 function ownerItemRefusal(
   openItems: IntegrationRetryFacts['openItems'],
@@ -382,13 +374,6 @@ function ownerItemRefusal(
     + `(${reasons.join(', ')}) — ${ownerItemWhy(reasons)} Running it again is their decision; they `
     + 'can hand the item back to you with "Ask the coordinator again", and then it is yours.',
     { itemIds: owners.map((item) => item.id), assigneeReasons: reasons });
-}
-
-/** No item about it was handed to the coordinator, and the switch that would have is off. */
-function notAutomaticRefusal(failure: string): IntegrationRetryRefusal {
-  return refuse(403, INTEGRATION_RETRY_NOT_AUTOMATIC,
-    `this project is not Automatic, so ${failure} is the account owner's to decide and nothing `
-    + 'about this one has been handed to you. Ask them (ask_owner), or let them hand you the item.');
 }
 
 /** The user door is scoped to the exception card in front of the account owner. */
@@ -440,7 +425,7 @@ function ownerItemWhy(reasons: readonly string[]): string {
     return 'it escalated to them because it waited longer than the project\'s escalation window.';
   }
   if (reasons.includes('NO_COORDINATOR')) {
-    return 'the project is not Automatic, so it was theirs from the moment it was opened.';
+    return 'the project had no coordinator conversation, so it was theirs from the moment it was opened.';
   }
   return 'it reached them because there was nobody else to hand it to.';
 }

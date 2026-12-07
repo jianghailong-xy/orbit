@@ -66,6 +66,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { criterionStandingRefusal } from './task-evidence-decision';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
 import { TasksService } from './tasks.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -241,15 +242,13 @@ suite('EVIDENCE_JUDGMENT cannot be declared on work that is in no project', asyn
         startsTaskWork: true,
       },
     });
-    await prisma.toolCall.create({
-      data: {
+    await seedToolCalls(prisma, {
         sessionId,
         name: 'Bash',
         toolUseId: `toolu_${uuidToBase62(taskId)}`,
         input: { command: 'npm run test:outcome-reconciler:fast-gate', description: 'the work' },
         isError: false,
-      },
-    });
+      });
     const submitted = await evidence.submit(
       ownerId, taskId, { type: CreatorType.AGENT, id: workspaceId },
       {

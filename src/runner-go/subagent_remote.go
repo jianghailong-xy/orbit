@@ -368,16 +368,16 @@ func runRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTa
 	if claim.RunID == "" {
 		claim.RunID = task.runID
 	}
-	status, result, cost, usage := runClaimedRemoteSubagent(ctx, t, task, claim)
-	reportRemoteSubagentEnd(t, claim.RunID, status, result, usage, cost)
+	status, result, cost, usage, failed := runClaimedRemoteSubagent(ctx, t, task, claim)
+	reportRemoteSubagentEnd(t, claim.RunID, status, result, usage, cost, failed)
 	rec, _ := readRemoteSubagentRecord(claim.RunID)
 	endRemoteSubagentRecord(remoteSubagentDir(claim.RunID), rec)
 }
 
 // runClaimedRemoteSubagent runs a claimed run in a temporary worktree and removes it, answering the run's end.
-func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask, claim remoteSubagentClaim) (string, string, float64, *TokenUsage) {
-	fail := func(why string) (string, string, float64, *TokenUsage) {
-		return subagentStatusFailed, "The SubAgent failed: " + why, 0, nil
+func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask, claim remoteSubagentClaim) (string, string, float64, *TokenUsage, *ExecResult) {
+	fail := func(why string) (string, string, float64, *TokenUsage, *ExecResult) {
+		return subagentStatusFailed, "The SubAgent failed: " + why, 0, nil, nil
 	}
 	workDir := strings.TrimSpace(expandTilde(claim.WorkDir))
 	if workDir == "" {
@@ -543,7 +543,10 @@ func runClaimedRemoteSubagent(ctx context.Context, t *Transport, task *remoteSub
 	}
 	// spawnClaude makes the parent session's uploads dir; on this machine nothing else uses it.
 	_ = os.Remove(uploadsDir(claim.SessionID))
-	return status, result, res.CostUsd, res.Usage
+	if status != subagentStatusFailed {
+		return status, result, res.CostUsd, res.Usage, nil
+	}
+	return status, result, res.CostUsd, res.Usage, &res
 }
 
 // addRemoteSubagentTree makes the temporary detached worktree of workDir at its own HEAD, leaving out what the
@@ -622,10 +625,23 @@ func discardedChangesLine(paths []string) string {
 }
 
 // reportRemoteSubagentEnd sends a remote run's end, tried again while the control plane does not answer. True once
-// the server has it (a 404 or 409 included: there is nothing more to tell it).
-func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *TokenUsage, costUsd float64) bool {
+// the server has it (a 404 or 409 included: there is nothing more to tell it). A failed run's child result, when it
+// ran, rides along: how its adapter classified the failure and its admission, which account health reads (§10.3).
+func reportRemoteSubagentEnd(t *Transport, runID, status, result string, usage *TokenUsage, costUsd float64, failed ...*ExecResult) bool {
 	body := map[string]interface{}{
 		"status": status, "resultSummary": result, "changedFiles": []string{}, "costUsd": costUsd, "wake": false,
+	}
+	if len(failed) > 0 && failed[0] != nil {
+		res := failed[0]
+		if text := strings.TrimSpace(firstNonEmpty(res.ErrorMsg, res.Result)); text != "" {
+			body["error"] = text
+		}
+		if res.Failure != nil {
+			body["failure"] = res.Failure
+		}
+		if res.Admission != nil {
+			body["admission"] = *res.Admission
+		}
 	}
 	if usage != nil {
 		body["usage"] = usage

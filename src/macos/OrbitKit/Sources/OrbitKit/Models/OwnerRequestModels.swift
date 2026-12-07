@@ -18,6 +18,8 @@ public enum OwnerRequestKind: String, Codable, Sendable, CaseIterable {
     case change = "CHANGE"
     /// An agent asking the owner to reopen a settled project (docs/project-reopen-request-design.md §6).
     case projectReopen = "PROJECT_REOPEN"
+    /// The server asking for the git name and email a paused unattended write needs in one repository on one runner.
+    case gitIdentity = "GIT_IDENTITY"
 }
 
 public enum OwnerRequestState: String, Codable, Sendable, CaseIterable {
@@ -114,15 +116,18 @@ public struct OwnerRequestAnswer: Codable, Equatable, Sendable {
     /// WIKI_CREATE once DONE: the wiki made.
     public let spaceId: String?
     public let name: String?
+    /// GIT_IDENTITY once DONE: `name` and `email`, the git identity saved to the repository.
+    public let email: String?
     /// CHANGE once DONE: the value written, and the value it replaced at that moment.
     public let applied: Int?
     public let actualBefore: Int?
     public init(option: Int? = nil, text: String? = nil, spaceId: String? = nil, name: String? = nil,
-                applied: Int? = nil, actualBefore: Int? = nil) {
+                email: String? = nil, applied: Int? = nil, actualBefore: Int? = nil) {
         self.option = option
         self.text = text
         self.spaceId = spaceId
         self.name = name
+        self.email = email
         self.applied = applied
         self.actualBefore = actualBefore
     }
@@ -315,6 +320,16 @@ public struct OwnerRequestDoneBody: Encodable, Equatable, Sendable {
         self.option = option
         self.text = text
         self.sendAsWritten = sendAsWritten ? true : nil
+    }
+}
+
+/// `POST /owner-requests/:id/git-identity`: the git name and email saved to the request's repository's .git/config.
+public struct OwnerRequestGitIdentityBody: Encodable, Equatable, Sendable {
+    public let name: String
+    public let email: String
+    public init(name: String, email: String) {
+        self.name = name
+        self.email = email
     }
 }
 

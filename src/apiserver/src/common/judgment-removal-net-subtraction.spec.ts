@@ -133,9 +133,11 @@ test('(z) no compose service or resident process is added', () => {
   // prometheus-data, pg-monitor-secret, grafana-data, loki-data and alloy-data, are the monitoring profile the account
   // owner decided on 2026-11-20 (project 350mFkGGRDovIfipePH2O), not this removal; test/compose-topology.test.mjs (t)
   // pins them.
+  // nginx-exporter and nats-exporter joined that profile on 2026-12-03 (task 3585Hs0wx8DObsWS9K0lg), pinned there too.
   assert.deepEqual(names,
     ['postgres', 'pgbackup', 'apiserver', 'wiki-worker', 'web', 'gateway', 'docker-channel', 'managed-runner-firewall',
-      'link-gateway', 'nats', 'prometheus', 'node-exporter', 'pg-monitor-role', 'postgres-exporter', 'grafana', 'loki',
+      'link-gateway', 'nats', 'prometheus', 'node-exporter', 'nginx-exporter', 'nats-exporter',
+    'pg-monitor-role', 'postgres-exporter', 'grafana', 'loki',
       'alloy'],
     `compose declares ${names.length} services: ${names.join(', ')}`);
   assert.equal(/judgment|judgement/i.test(compose), false,

@@ -43,6 +43,14 @@ class QueuedCloneTest {
         assertNull(QueuedClone.wait(null, null))
     }
 
+    @Test fun theStageOverTheBar() {
+        assertEquals("Queued", QueuedClone.stage(CloneState.PENDING, null))
+        assertEquals("Preparing on GitHub…", QueuedClone.stage(CloneState.CLONING, null))
+        assertEquals("Downloading", QueuedClone.stage(CloneState.CLONING, 0))
+        assertEquals("Downloading", QueuedClone.stage(CloneState.CLONING, 89))
+        assertEquals("Unpacking", QueuedClone.stage(CloneState.CLONING, 90))
+    }
+
     @Test fun theSentenceUnderTheTitle() {
         assertEquals("This session starts when the clone is done.", QueuedClone.STARTS)
         assertEquals("On Studio Mac. ${QueuedClone.STARTS}", "On Studio Mac. ${QueuedClone.STARTS}")

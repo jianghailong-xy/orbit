@@ -69,23 +69,13 @@ export function WorkspaceLandingSetting({
         <div ref={section} id="landing" />
         <p className="landing-setting-lead">{LANDING_WORDS.LEAD}</p>
         <div role="radiogroup" aria-label={LANDING_WORDS.SECTION} className="landing-setting-choices">
-          <label className="landing-setting-choice" data-checked={landing.mode === 'PULL_REQUEST'}>
-            <input type="radio" name="landing-mode" value="PULL_REQUEST" checked={landing.mode === 'PULL_REQUEST'}
-              disabled={saving} onChange={() => onChoose('PULL_REQUEST')} />
-            <span>
-              <span className="landing-setting-name">
-                {LANDING_WORDS.PULL_REQUEST} <Badge tone="blue">Default</Badge>
-              </span>
-              <span className="landing-setting-body">{LANDING_WORDS.PULL_REQUEST_BODY}</span>
-            </span>
-          </label>
           <label className="landing-setting-choice" data-checked={landing.mode === 'PUSH_AS_ME'}
             data-disabled={pushDisabled || undefined}>
             <input type="radio" name="landing-mode" value="PUSH_AS_ME" checked={landing.mode === 'PUSH_AS_ME'}
               disabled={saving || pushDisabled} onChange={() => onChoose('PUSH_AS_ME')} />
             <span>
               <span className="landing-setting-name">
-                {LANDING_WORDS.PUSH_AS_ME} <Badge>Faster</Badge>
+                {LANDING_WORDS.PUSH_AS_ME} <Badge tone="blue">Default</Badge>
               </span>
               <span className="landing-setting-body">{LANDING_WORDS.PUSH_AS_ME_BODY}</span>
               {landing.pushAsMe.reason === 'GITHUB_NOT_CONNECTED' ? (
@@ -93,6 +83,16 @@ export function WorkspaceLandingSetting({
                   {LANDING_WORDS.NOT_CONNECTED} <a href={connectHref}>{LANDING_WORDS.CONNECT}</a>
                 </span>
               ) : null}
+            </span>
+          </label>
+          <label className="landing-setting-choice" data-checked={landing.mode === 'PULL_REQUEST'}>
+            <input type="radio" name="landing-mode" value="PULL_REQUEST" checked={landing.mode === 'PULL_REQUEST'}
+              disabled={saving} onChange={() => onChoose('PULL_REQUEST')} />
+            <span>
+              <span className="landing-setting-name">
+                {LANDING_WORDS.PULL_REQUEST}
+              </span>
+              <span className="landing-setting-body">{LANDING_WORDS.PULL_REQUEST_BODY}</span>
             </span>
           </label>
         </div>

@@ -210,4 +210,19 @@ test('one-file share links: pinned to the version shared, warn on a planted key,
     assert.equal(moved.link.id, link.link.id);
     assert.equal(await read(await door.content(link.link.token, undefined, response().res as never)), 'as saved since\n');
   });
+
+  await t.test('(7) a shared video says so and streams under its own type, in ranges; any other file stays bytes', async () => {
+    const episode = await fileWith(owner, 'Episode 01.mkv', 'matroska bytes');
+    const link = await owners.shareDriveFile(as(owner), { kind: 'DRIVE_FILE', driveEntryId: episode });
+    const page = await door.get(link.link.token) as { root: { mimeType: string; preview: boolean; video: boolean } };
+    assert.deepEqual([page.root.mimeType, page.root.preview, page.root.video], ['video/x-matroska', false, true]);
+    const part = response();
+    const file = await door.content(link.link.token, 'bytes=2-5', part.res as never);
+    assert.equal(await read(file), 'tros');
+    assert.equal(part.res.code, 206);
+    assert.equal(file.getHeaders().type, 'video/x-matroska');
+    const notes = await owners.shareDriveFile(as(owner), { kind: 'DRIVE_FILE', driveEntryId: await fileWith(owner, 'notes.txt', 'words') });
+    const text = await door.get(notes.link.token) as { root: { mimeType: string; video: boolean } };
+    assert.deepEqual([text.root.mimeType, text.root.video], ['application/octet-stream', false]);
+  });
 });

@@ -49,6 +49,8 @@ struct SettingsSheet: View {
                         case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
                         case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
                         case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
+                        // Storage's Trash row (docs/mocks/drive-ios-files-native ⑥), pushed through `AppModel.push`.
+                        case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
                         default:                          EmptyView()
                         }
                     }
@@ -77,6 +79,9 @@ private struct SettingsPageView: View {
         switch page {
         case .general:        SessionSettingsPage()
         case .notifications:  NotificationSettingsPage()
+        // Drive's Storage, with Trash under it, as the web's Settings → Storage (docs/mocks/drive-ios-files-native ⑥).
+        case .storage:        DriveStoragePage()
+        case .sandboxes:      SandboxesSettingsPage()
         case .profile:        ProfileSettingsPage()
         case .github:         GithubSettingsPage()
         case .sharedLinks:    SharedLinksSettingsPage()
@@ -85,6 +90,7 @@ private struct SettingsPageView: View {
         // are the list's own Machines group.
         case .providers:      RunnersListView(rowNavigation: .push, part: .providers)
         case .changePassword: ChangePasswordPage()
+        case .modelRouting:   ModelRoutingPage()
         }
     }
 }
@@ -101,6 +107,10 @@ struct SettingsHomeView: View {
     /// This device's own answer to "may Orbit alert you" — nil until asked.
     @State private var alertsAllowed: Bool?
     @State private var confirmingSignOut = false
+    /// Delete Account: asked first, then the request under way, then why it failed if it did.
+    @State private var confirmingDelete = false
+    @State private var deletingAccount = false
+    @State private var deleteFailure: String?
     /// The avatar and name are the page's title while they are on screen; the bar names the page
     /// once they have scrolled under it.
     @State private var headerScrolledAway = false
@@ -116,7 +126,12 @@ struct SettingsHomeView: View {
                     SettingsMachinesSection()
                 } else {
                     Section {
-                        ForEach(SettingsHome.rows(group), id: \.self) { row in
+                        // Storage only while Drive is on; Sandboxes only while the server offers them, as on the web.
+                        ForEach(SettingsHome.rows(group).filter { row in
+                            if row == .storage { return model.drive?.shown == true }
+                            if row == .sandboxes { return model.user?.sandboxesAvailable == true }
+                            return true
+                        }, id: \.self) { row in
                             self.row(row)
                         }
                     } header: {
@@ -125,6 +140,7 @@ struct SettingsHomeView: View {
                 }
             }
             signOutSection
+            deleteAccountSection
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -138,6 +154,19 @@ struct SettingsHomeView: View {
         .orbitConfirmation(SettingsCopy.signOutTitle, isPresented: $confirmingSignOut) {
             Button(SettingsCopy.signOut, role: .destructive) { model.logout() }
             Button(SharePanelCopy.cancel, role: .cancel) {}
+        }
+        // Deleting the account (App Store Review Guideline 5.1.1(v)) says what it does before it is done.
+        .orbitConfirmation(SettingsCopy.deleteAccountTitle, isPresented: $confirmingDelete) {
+            Button(SettingsCopy.deleteAccountConfirm, role: .destructive) { deleteAccount() }
+            Button(SharePanelCopy.cancel, role: .cancel) {}
+        } message: {
+            Text(SettingsCopy.deleteAccountMessage)
+        }
+        .alert(SettingsCopy.deleteAccountFailed, isPresented: Binding(
+            get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteFailure ?? "")
         }
         .sheet(isPresented: $editingProfile) {
             ProfileEditSheet(name: model.user?.name ?? "")
@@ -157,6 +186,10 @@ struct SettingsHomeView: View {
         .task { await model.agents?.reloadPools() }
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.sharedPools?.load() }
+        .task { await model.drive?.loadUsage() }
+        .task(id: model.user?.sandboxesAvailable) {
+            if model.user?.sandboxesAvailable == true { await model.sandboxes?.load() }
+        }
         .task(id: MachinesAndModelsLists.codexPoolIDs(model)) {
             for id in MachinesAndModelsLists.codexPoolIDs(model) { await model.sharedPools?.loadAccess(id) }
         }
@@ -245,7 +278,16 @@ struct SettingsHomeView: View {
                     }
                 } label: { label }
             }
-        case .general, .notifications, .profile, .sharedLinks, .accessTokens, .github:
+        case .sandboxes:
+            NavigationLink(value: NavNode.settingsPage(.sandboxes)) {
+                LabeledContent {
+                    if let value = sandboxesValue {
+                        Text(value.text)
+                            .foregroundStyle(value.active ? RunnerInk.green : Color.secondary)
+                    }
+                } label: { label }
+            }
+        case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:
             if let page = SettingsHome.page(row) {
                 NavigationLink(value: NavNode.settingsPage(page)) {
                     LabeledContent { if let value = value(of: row) { Text(value) } } label: { label }
@@ -262,6 +304,12 @@ struct SettingsHomeView: View {
         return (text, true)
     }
 
+    /// Settings → Sandboxes row value: "Off" when disabled, active running/queued count in green, else nil.
+    private var sandboxesValue: (text: String, active: Bool)? {
+        AccountSandboxes.homeRowValue(enabled: model.user?.preferences?.sandboxesOn ?? true,
+                                      rows: model.sandboxes?.loadedSandboxes)
+    }
+
     private func value(of row: SettingsHome.Row) -> String? {
         switch row {
         case .notifications:
@@ -272,8 +320,37 @@ struct SettingsHomeView: View {
             return model.accessTokens?.activeCount.map(SettingsHome.accessTokensValue)
         case .github:
             return SettingsHome.githubValue(model.github)
+        case .storage:
+            return model.drive?.usage.map { DriveLogic.storageSize($0.totalBytes) }
         default:
             return nil
+        }
+    }
+
+    /// Delete Account, last and apart from Sign out: the account and everything in it, for good.
+    private var deleteAccountSection: some View {
+        Section {
+            Button(role: .destructive) { confirmingDelete = true } label: {
+                Label {
+                    Text(deletingAccount ? SettingsCopy.deletingAccount : SettingsCopy.deleteAccount)
+                } icon: {
+                    if deletingAccount {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "person.crop.circle.badge.xmark").foregroundStyle(Color.red)
+                    }
+                }
+            }
+            .disabled(deletingAccount)
+        }
+    }
+
+    private func deleteAccount() {
+        deletingAccount = true
+        Task {
+            let failure = await model.deleteAccount()
+            deletingAccount = false
+            deleteFailure = failure
         }
     }
 
@@ -792,10 +869,6 @@ private struct SessionSettingsPage: View {
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
     @State private var orchestration = true
-    /// The account's switch for smart model selection. Absent on the server means off.
-    @State private var modelRouting = false
-    /// The account's "Optimize For" pick. Absent on the server means Balance.
-    @State private var optimizeFor: OptimizeFor = .balance
     /// The account's switch for suggested replies. Absent on the server means on.
     @State private var promptSuggestions = true
     /// The account's switch for session recaps. Absent on the server means on.
@@ -813,13 +886,11 @@ private struct SessionSettingsPage: View {
             ForEach(SessionSettings.groups, id: \.self) { group in
                 switch group {
                 case .row(let row):
-                    if SessionSettings.shows(row, smartModelSelection: modelRouting) {
-                        Section {
-                            control(row).settingRow(Self.key(row))
-                            SettingChangedLineView(key: Self.key(row))
-                        } footer: {
-                            Text(SessionSettings.footer(row))
-                        }
+                    Section {
+                        control(row).settingRow(Self.key(row))
+                        SettingChangedLineView(key: Self.key(row))
+                    } footer: {
+                        Text(SessionSettings.footer(row))
                     }
                 case .translation:
                     translationSection
@@ -840,14 +911,6 @@ private struct SessionSettingsPage: View {
         .onChange(of: orchestration) { _, value in
             guard (model.user?.preferences?.enableOrchestration ?? true) != value else { return }
             Task { await model.savePreferences(UpdatePreferencesRequest(enableOrchestration: value)) }
-        }
-        .onChange(of: modelRouting) { _, value in
-            guard (model.user?.preferences?.smartModelSelection ?? false) != value else { return }
-            Task { await model.savePreferences(UpdatePreferencesRequest(modelRouting: value)) }
-        }
-        .onChange(of: optimizeFor) { _, value in
-            guard OptimizeFor(stored: model.user?.preferences?.optimizeFor) != value else { return }
-            Task { await model.savePreferences(UpdatePreferencesRequest(optimizeFor: value.rawValue)) }
         }
         .onChange(of: promptSuggestions) { _, value in
             guard (model.user?.preferences?.suggestedReplies ?? true) != value else { return }
@@ -880,15 +943,13 @@ private struct SessionSettingsPage: View {
         switch row {
         case .defaultPermission: return "defaultPermissionMode"
         case .orchestration:     return "enableOrchestration"
-        case .modelRouting:      return "modelRouting"
-        case .optimizeFor:       return "optimizeFor"
         case .promptSuggestions: return "promptSuggestions"
         case .recaps:            return "recaps"
         }
     }
 
-    /// A row's own control: the mode is a menu on the row, as the list's Appearance is; Optimize For is
-    /// a segmented picker; the other four are the account's switches.
+    /// A row's own control: the mode is a menu on the row, as the list's Appearance is; the other three
+    /// are the account's switches.
     @ViewBuilder private func control(_ row: SessionSettings.Row) -> some View {
         let title = SessionSettings.title(row)
         switch row {
@@ -899,12 +960,6 @@ private struct SessionSettingsPage: View {
                 }
             }
         case .orchestration:     Toggle(title, isOn: $orchestration)
-        case .modelRouting:      Toggle(title, isOn: $modelRouting)
-        case .optimizeFor:
-            Picker(title, selection: $optimizeFor) {
-                ForEach(OptimizeFor.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
         case .promptSuggestions: Toggle(title, isOn: $promptSuggestions)
         case .recaps:            Toggle(title, isOn: $recaps)
         }
@@ -984,8 +1039,6 @@ private struct SessionSettingsPage: View {
         // a mode the account isn't actually running.
         permMode = PermissionMode(rawValue: p?.defaultPermissionMode ?? "") ?? AgentDefaults.defaultPermissionMode
         orchestration = p?.enableOrchestration ?? true
-        modelRouting = p?.smartModelSelection ?? false
-        optimizeFor = OptimizeFor(stored: p?.optimizeFor)
         promptSuggestions = p?.suggestedReplies ?? true
         recaps = p?.showRecaps ?? true
         translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true
@@ -1272,11 +1325,12 @@ struct AccountPoolSettingsPage: View {
     }
 }
 
-/// A DeepSeek key's page, read-only: the key as the account's own list last read it, and the balance of
-/// its DeepSeek account — read with the list, and asked of DeepSeek again by Refresh or Retry. Pushed from
-/// Machines & models' API keys, on Settings' stack or the Machines & models section's own.
+/// A DeepSeek key's page: the key as the account's own list last read it, and the balance of its DeepSeek
+/// account — read with the list, and asked of DeepSeek again by Refresh or Retry — with Edit key and Delete
+/// key. Pushed from Machines & models' API keys, on Settings' stack or the Machines & models section's own.
 struct ProviderDetailSettingsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let providerID: String
 
     var body: some View {
@@ -1290,7 +1344,13 @@ struct ProviderDetailSettingsPage: View {
                                   checkAgain: { await agents.recheckCursorKey(providerID) })
             } else {
                 DeepSeekKeyPageView(key: provider, reading: agents.deepSeekBalances[providerID],
-                                    refresh: { await agents.refreshDeepSeekBalance(providerID) })
+                                    refresh: { await agents.refreshDeepSeekBalance(providerID) },
+                                    save: { await agents.updateKey(providerID, $0) },
+                                    delete: {
+                                        if let failure = await agents.deleteKey(providerID) { return failure }
+                                        dismiss()
+                                        return nil
+                                    })
             }
         } else {
             ContentUnavailableView(ProvidersOverview.keyGone, systemImage: "key")

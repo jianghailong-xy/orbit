@@ -157,9 +157,9 @@ class RunnerEnginePageTest {
         page("engine:antigravity")
         await("Default"); await("Google terms")
         assertEquals("an older runner would sign Default in again in its place", 0, shown("Add Account"))
-        fixture.runnerExtra = extra(googleLogin = "unsupported_platform")
+        fixture.runnerExtra = extra(googleLogin = "needs_update")
         page("engine:antigravity")
-        await("Google sign-in is not supported on this runner's operating system. Use a Gemini API key.")
+        await("Update this runner to sign in with Google.")
         assertEquals(0, shown("Add Account"))
         assertEquals("no terms where nothing signs in with Google", 0, shown("Google terms"))
     }

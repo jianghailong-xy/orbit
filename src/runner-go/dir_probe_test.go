@@ -23,7 +23,7 @@ import (
 func probeHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestUserHome(t, home)
 	for _, name := range []string{"app", "detached", "tagged", "unborn"} {
 		repo := filepath.Join(home, "code", name)
 		if err := os.MkdirAll(repo, 0o755); err != nil {

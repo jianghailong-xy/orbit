@@ -28,6 +28,7 @@ export function keyDialect(runtime?: string | null): KeyDialect | null {
     case 'claude':
     case 'dsh':
       return 'anthropic';
+    case 'grok':
     case 'codex':
       return 'openai';
     case 'kimi':

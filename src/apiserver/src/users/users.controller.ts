@@ -7,6 +7,7 @@ import {
   Headers,
   Logger,
   NotFoundException,
+  Optional,
   Patch,
   Put,
   StreamableFile,
@@ -21,6 +22,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { UploadedFile } from '../attachments/attachments.media';
+import { AccountClosure } from './account-closure';
 import { AVATAR_MAX_BYTES, readAvatar } from './avatar';
 import { UpdatePreferencesDto, UpdateProfileDto } from './dto';
 import { SIGN_IN_METHODS_SELECT, signInMethodsOf } from './sign-in-methods';
@@ -30,6 +32,7 @@ import { senderClientColumns, senderClientOfRequest } from '../sessions/turn-sen
 import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withChangedBy, type SettingChangedBy } from './preferences-merge';
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
+import { SandboxControl } from '../managed-runners/sandbox-control';
 
 /** What every answer about one's own account reads: the account, when its photo was set, and how
  *  it signs in. */
@@ -73,7 +76,15 @@ function asMe<T extends { avatar?: { updatedAt: Date } | null; passwordHash: str
 export class UsersController {
   private readonly logger = new Logger(UsersController.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Optional only so the specs' harnesses that mount this controller for other routes need not provide it;
+    // UsersModule always does.
+    @Optional() private readonly closure?: AccountClosure,
+    // The account's sandbox switch acts here: turning it off stops what runs (docs/sandbox-design.md §3). Optional
+    // for the same harnesses; the global ManagedRunnerModule provides it.
+    @Optional() private readonly sandboxes?: SandboxControl,
+  ) {}
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
@@ -97,7 +108,8 @@ export class UsersController {
     const titles = new Map(sessions.map((session) => [session.id, session.title]));
     const changedBy: Record<string, SettingChangedBy & { sessionTitle: string | null }> = {};
     for (const [key, mark] of Object.entries(marks)) changedBy[key] = { ...mark, sessionTitle: titles.get(mark.sessionId) ?? null };
-    return { ...asMe(account), changedBy };
+    // Whether this server has sandboxes at all: Settings › Sandboxes is a page only where it does.
+    return { ...asMe(account), sandboxesAvailable: this.sandboxes?.available === true, changedBy };
   }
 
   /**
@@ -135,6 +147,19 @@ export class UsersController {
       update: { mimeType, data, updatedAt },
     });
     return this.me(user);
+  }
+
+  /**
+   * Delete the current user's account (users/account-closure.ts): closed at once — signed out
+   * everywhere, every credential and linked identity removed, email, name and photo replaced — and
+   * its content erased by the purge within ACCOUNT_PURGE_DAYS. Answers `{closed, purgeBy}`. Refused
+   * ACCOUNT_LAST_ADMIN for the server's only enabled administrator. Never to an access token: the
+   * class is PatForbidden.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Delete('me')
+  closeAccount(@CurrentUser() user: AuthUser) {
+    return this.closure!.close(user.userId);
   }
 
   /** Remove the current user's profile photo, so every client draws the name's first letter again.
@@ -198,6 +223,8 @@ export class UsersController {
       await recordDefaultPermissionModeChange(tx, user.userId, current, preferences, sender);
       return updated;
     }, loggedRetry(this.logger, 'users.updatePreferences'));
+    // Committed off: every sandbox of the account that runs stops now, its storage kept.
+    if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.userId);
     return this.answer(account);
   }
 }

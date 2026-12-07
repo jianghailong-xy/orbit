@@ -167,4 +167,35 @@ class OrbitTurnCardsTest {
         assertTrue(transcriptCards(turn("sessionOpening") { put("kind", "SOMETHING") }).isEmpty())
         assertTrue(transcriptCards(turn("sessionOpening", type = "assistant") { put("kind", "COORDINATOR") }).isEmpty())
     }
+
+    @Test fun standaloneTaskFailure() {
+        val body: JsonObjectBuilder.() -> Unit = {
+            put("kind", "RUN_FAILED"); put("taskId", "t"); put("title", "Fix plan-usage sheet")
+            put("taskStatus", "OPEN"); put("runSessionId", "r"); put("state", "OPEN")
+            put("runtime", "opencode / deepseek-v4.1-flash-free"); put("numTurns", 0); put("changedFiles", 0)
+            put("detail", "opencode runtime not initialized")
+        }
+        val card = only(turn("taskFailure", body = body))
+        assertEquals(CardFamily.REVIEW, card.family)
+        assertEquals(OrbitTurnCards.taskRunFailed, OrbitTurnCards.taskFailureHead(card.source))
+        assertEquals("Task OPEN · opencode / deepseek-v4.1-flash-free · 0 turns · 0 files changed", OrbitTurnCards.taskFailureMeta(card.source))
+        assertTrue(OrbitTurnCards.taskFailureOpen(card.source))
+        assertEquals(OrbitTurnCards.StateLine(OrbitTurnCards.taskFailureHandlesIt), OrbitTurnCards.taskFailureState(card.source))
+
+        val retried = only(turn("taskFailure") { body(); put("state", "RETRIED") }).source
+        assertFalse(OrbitTurnCards.taskFailureOpen(retried))
+        assertEquals(OrbitTurnCards.StateLine(OrbitTurnCards.taskFailureRetried, OrbitTurnCards.Tone.SUCCESS), OrbitTurnCards.taskFailureState(retried))
+
+        val refused = only(turn("taskFailure") {
+            body(); put("kind", "DISPATCH_REFUSED"); put("runSessionId", JsonNull)
+            put("code", "BASE_REF_NOT_FOUND"); put("nextStep", "Fix the source ref before retrying.")
+        }).source
+        assertEquals(OrbitTurnCards.taskCouldNotStart, OrbitTurnCards.taskFailureHead(refused))
+        assertEquals("Task OPEN · Refused before engine started (BASE_REF_NOT_FOUND)", OrbitTurnCards.taskFailureMeta(refused))
+        assertEquals("Fix the source ref before retrying.", OrbitTurnCards.taskFailureState(refused).text)
+
+        assertTrue(transcriptCards(turn("taskFailure") { body(); put("kind", "UNKNOWN") }).isEmpty())
+        assertTrue(transcriptCards(turn("taskFailure") { body(); put("state", "MAYBE") }).isEmpty())
+        assertTrue(transcriptCards(turn("taskFailure", type = "assistant", body = body)).isEmpty())
+    }
 }

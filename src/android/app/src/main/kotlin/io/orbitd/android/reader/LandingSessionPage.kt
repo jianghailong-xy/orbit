@@ -57,6 +57,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlinx.serialization.json.JsonObject
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 // A landing session's pieces (contract §2.9 LS1, LS6, LS7; design §3; mockups v4 05 and 07): the status card over its newest attempt,
 // the server's timeline, the check output a line opens, and the owner doors the landing view's facts allow. Since revision 28 (owner
@@ -81,7 +83,10 @@ import kotlinx.serialization.json.JsonObject
 fun SessionDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, api: DirectoryApi, data: DirectoryData,
     open: (OrbitRoute) -> Unit, listedElsewhere: (String) -> Boolean = { false }, swap: (OrbitRoute) -> Unit = open, leave: () -> Unit = {}) {
     val id = route.id ?: return
-    val listed = remember(data.sessions, id) { data.sessions.values.any { rows -> rows.any { ObjectId.same(it.id, id) } } || listedElsewhere(id) }
+    val listed = remember(data.sessions, id) {
+        data.sessions.values.any { rows -> rows.any { ObjectId.same(it.id, id) } } ||
+            listedElsewhere(id) || app.realtime.isSeededCreatedSession(handle, id)
+    }
     var kind by remember(id) { mutableStateOf<SessionKind?>(if (listed) SessionKind.Conversation else null) }
     LaunchedEffect(id, listed) {
         if (listed) { kind = SessionKind.Conversation; return@LaunchedEffect }
@@ -222,11 +227,11 @@ internal object LandingSessionReads {
  *  saying so, until the read lands. */
 @Composable
 internal fun LandingEntryMenu(expanded: Boolean, items: List<LandingMenuItem>?, onDismiss: () -> Unit, onPress: (LandingMenuAction) -> Unit) {
-    DropdownMenu(expanded, onDismiss, Modifier.testTag("landing-menu")) {
+    OrbitDropdownMenu(expanded, onDismiss, Modifier.testTag("landing-menu")) {
         if (items == null) DropdownMenuItem(text = { Text(LandingSessionCopy.LOADING_LANDING) }, onClick = {}, enabled = false,
             modifier = Modifier.testTag("landing-menu:loading"))
         else items.forEachIndexed { index, item ->
-            if (item.danger && index > 0 && !items[index - 1].danger) HorizontalDivider()
+            if (item.danger && index > 0 && !items[index - 1].danger) OrbitMenuDivider()
             DropdownMenuItem(text = {
                 Column {
                     Text(item.label, color = if (item.danger) MaterialTheme.colorScheme.error else Color.Unspecified)

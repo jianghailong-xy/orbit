@@ -78,9 +78,12 @@ type bgJobService struct {
 	sessionID string
 	// What the gate reads (background_gate.go): the session's permission mode at this moment, the engine
 	// it runs on, and where a card is filed. A nil mode refuses every job.
-	mode   func() string
-	engine string
-	t      *Transport
+	mounts   sync.Map // sandbox id to its sessionMount
+	mountCtx context.Context
+	liveMode *sessionLiveMode
+	mode     func() string
+	engine   string
+	t        *Transport
 	// Who is asking, for the hosted job of a call that waits for the owner (startOwnerWait).
 	agentID            string
 	taskID             string
@@ -118,6 +121,11 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o755); err != nil {
 		return nil, err
 	}
+	// Windows ignores the modes below: the directory's access list is what keeps another user of this machine
+	// from connecting or reading the token.
+	if err := protectOwnerOnlyDir(filepath.Dir(socketPath)); err != nil {
+		return nil, err
+	}
 	// A previous run of this same session left its socket file behind; that run is
 	// over (its supervisor is this process's predecessor and has been drained), so
 	// the file is stale by construction rather than by guess.
@@ -136,6 +144,11 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 	}
 
 	var wg sync.WaitGroup
+	var cancelMounts context.CancelFunc
+	svc.mountCtx, cancelMounts = context.WithCancel(ctx)
+	if svc.t != nil && svc.sessionID != "" && svc.scratchDir != "" {
+		svc.restoreMounts()
+	}
 	done := make(chan struct{})
 	svc.leaseStop, svc.leaseCtx = done, ctx
 	if svc.sessionEnded == nil {
@@ -167,9 +180,11 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 	var stopOnce sync.Once
 	return func() {
 		stopOnce.Do(func() {
+			cancelMounts()
 			close(done)
 			listener.Close()
 			wg.Wait()
+			svc.stopSessionMounts()
 			_ = os.Remove(socketPath)
 			_ = os.Remove(tokenPath)
 		})
@@ -178,7 +193,7 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 
 // serveConn runs one exchange: read a request, answer it, close.
 func (s *bgJobService) serveConn(conn net.Conn) {
-	defer conn.Close()
+	defer closeBgConn(conn)
 	_ = conn.SetDeadline(time.Now().Add(bgSocketTimeout))
 	var req bgSocketRequest
 	if err := json.NewDecoder(io.LimitReader(conn, bgSocketRequestCap)).Decode(&req); err != nil {
@@ -197,6 +212,13 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 		return
 	}
 	// A lease is held on its connection for as long as the command using it runs.
+	if req.Op == mountCallOp {
+		s.serveMountCall(conn, req.Args)
+		return
+	}
+	if req.Op == "sandbox_mount" {
+		_ = conn.SetDeadline(time.Time{})
+	}
 	if req.Op == "secret_lease" {
 		s.serveSecretLease(conn, req.Args)
 		return
@@ -207,6 +229,18 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 		return
 	}
 	writeBgResponse(conn, s.handle(req))
+}
+
+// closeBgConn ends an exchange in order: this side's stream ends after the answer, and whatever the caller still
+// sent is read off before the socket closes. Windows resets a socket closed with bytes it has not read, and the
+// reset can discard the answer before the caller reads it ("An existing connection was forcibly closed").
+func closeBgConn(conn net.Conn) {
+	if unix, ok := conn.(*net.UnixConn); ok {
+		_ = unix.CloseWrite()
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		_, _ = io.Copy(io.Discard, io.LimitReader(conn, bgSocketRequestCap))
+	}
+	_ = conn.Close()
 }
 
 func writeBgResponse(conn net.Conn, resp bgSocketResponse) {
@@ -220,7 +254,19 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	}
 	switch req.Op {
 	case "run":
+		sandbox := strings.TrimSpace(getString(args, "sandbox"))
+		mount, err := mountMode(args["mount"])
+		if err != nil {
+			return bgSocketResponse{Error: err.Error()}
+		}
+		if mount != "" && sandbox == "" {
+			return bgSocketResponse{Error: "mount requires a sandbox."}
+		}
 		dir, err := s.resolveDir(getString(args, "cwd"))
+		if sandbox != "" {
+			// What runs in a sandbox runs in its /work, with nothing of this machine's environment (§7.3).
+			dir, err = s.execDir, sandboxJobRefusal(args)
+		}
 		if err != nil {
 			return bgSocketResponse{Error: err.Error()}
 		}
@@ -249,7 +295,9 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 			WakeOnOutput: wakeOnOutput,
 			WakeOnStall:  wakeOnStall,
 			// A tool the job runs opens its pages as one the engine's shell runs does (browser_opener.go).
-			BrowserOpener: job != nil && job.BrowserEnabled,
+			BrowserOpener: job != nil && job.BrowserEnabled && sandbox == "",
+			Sandbox:       sandbox,
+			Mount:         mount,
 		}
 		if err := validateBgJobSpec(spec); err != nil {
 			return bgSocketResponse{Error: err.Error()}
@@ -272,7 +320,17 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	case "owner_wait":
 		return s.startOwnerWait(args)
 
-	case "subagent_start", "subagent_wait", "subagent_detach":
+	case "sandbox_mount", "sandbox_unmount", mountConfigOp, mountCheckOp, mountNotesOp:
+		data, err := s.mountOperation(req.Op, args)
+		if err != nil {
+			return bgSocketResponse{Error: err.Error()}
+		}
+		return bgSocketResponse{OK: true, Result: data}
+	case sandboxSeedOp:
+		// sandbox_create {seed: checkout} from this session: the runner seeds it once it takes commands (sandbox_seed.go).
+		return s.startSandboxSeed(args)
+
+	case "subagent_start", "subagent_wait", "subagent_detach", "subagent_send":
 		return s.handleSubagent(req.Op, args)
 	case "workflow_start":
 		return s.handleWorkflow(req.Op, args)
@@ -334,6 +392,18 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	return bgSocketResponse{Error: "unknown background job operation: " + req.Op}
 }
 
+// sandboxJobRefusal refuses what a bg_run {sandbox} call may not carry: a cwd (its command runs in /work) and env (no
+// variable of this machine's reaches the sandbox, and the card shows the command alone).
+func sandboxJobRefusal(args map[string]interface{}) error {
+	if strings.TrimSpace(getString(args, "cwd")) != "" {
+		return errors.New("cwd is not taken with sandbox: the command runs in /work in the sandbox; put a cd in the command to run elsewhere")
+	}
+	if env, ok := args["env"].(map[string]interface{}); (ok && len(env) > 0) || (!ok && args["env"] != nil) {
+		return errors.New("env is not taken with sandbox: nothing of this machine's environment reaches the sandbox; set a variable in the command (FOO=bar make test)")
+	}
+	return nil
+}
+
 // resolveDir keeps a job inside the session's own directories. An agent asking to
 // run somewhere else is asking the runner to write outside the checkout its fence
 // protects, which is the one thing this door must not do.
@@ -343,6 +413,11 @@ func (s *bgJobService) resolveDir(cwd string) (string, error) {
 	}
 	abs := cwd
 	if !filepath.IsAbs(abs) {
+		// On Windows `/etc`, as the agent's shell writes a path, is no drive's absolute path but names the root of
+		// one, never a place inside the checkout. Unix never gets here with one.
+		if os.IsPathSeparator(abs[0]) {
+			return "", fmt.Errorf("cwd must be inside %s", s.execDir)
+		}
 		abs = filepath.Join(s.execDir, cwd)
 	}
 	abs = filepath.Clean(abs)
@@ -446,6 +521,9 @@ func bgSocketCall(socketPath, token, op string, args map[string]interface{}) (js
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(bgSocketTimeout))
+	if op == "sandbox_mount" {
+		_ = conn.SetDeadline(time.Time{})
+	}
 	req := bgSocketRequest{V: bgSocketProtocolVersion, Token: token, Op: op, Args: args}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return nil, err
@@ -467,22 +545,35 @@ func bgSocketCall(socketPath, token, op string, args map[string]interface{}) (js
 // startSessionBgJobService wires one session's job service: a fresh token per
 // run (so a socket left by a predecessor cannot be talked to with an old one)
 // and the session's own directories as the only places a job may run.
+// bgJobDirs is where a session's background jobs start when they name no cwd, and the other directories one may name:
+// the session's working directory, with its uploads directory and the drive beside it. A Drive chat's jobs start in
+// its uploads directory and stay there, never in the drive: a remount would strand a process whose cwd is in it, and
+// every file it wrote there would show in the owner's Drive at once (drive_chat_cwd.go, S7b).
+func bgJobDirs(job *ClaimedSession, execDir string) (string, []string) {
+	if isDriveChat(job) {
+		return uploadsDir(job.SessionID), nil
+	}
+	return execDir, append([]string{uploadsDir(job.SessionID)}, driveGrantRoots()...)
+}
+
 func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, job *ClaimedSession, execDir, scratchDir string) (func(), error) {
 	token, err := newBgSessionToken()
 	if err != nil {
 		return nil, err
 	}
-	liveMode := &sessionLiveMode{mode: job.Agent.PermissionMode}
+	liveMode := &sessionLiveMode{mode: job.Agent.PermissionMode, orbitMode: job.Agent.PermissionMode, orbitKnown: !job.configOnClaim}
 	job.liveMode = liveMode
+	jobDir, jobDirs := bgJobDirs(job, execDir)
 	svc := &bgJobService{
 		bg:                 bg,
 		token:              token,
-		execDir:            execDir,
+		execDir:            jobDir,
 		scratchDir:         scratchDir,
-		extraDirs:          append([]string{uploadsDir(job.SessionID)}, driveGrantRoots()...),
+		extraDirs:          jobDirs,
 		env:                job.Agent.Env,
 		sessionID:          job.SessionID,
 		mode:               liveMode.current,
+		liveMode:           liveMode,
 		engine:             runtimeProvider(job),
 		t:                  t,
 		agentID:            publicID(job.AgentID),

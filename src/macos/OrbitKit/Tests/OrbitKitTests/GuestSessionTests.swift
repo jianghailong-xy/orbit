@@ -298,6 +298,37 @@ final class GuestSessionTests: XCTestCase {
         XCTAssertEqual(sent.events.count, 1)
     }
 
+    func testAQueuedMessageSaysSoUntilItsEchoAndCancelReturnsItsWords() {
+        var sent = GuestSentTurns()
+        let key = sent.draw("Is it deployed yet?")
+        // Before the door answers there is no line to draw.
+        XCTAssertNil(sent.queued(turnId: "T"))
+        sent.accepted(key, turnId: "T", placement: "queued")
+        XCTAssertEqual(sent.queued(turnId: "T"), GuestSentTurns.Queued(turnId: "T", steer: false))
+        XCTAssertEqual(sent.cancelled(turnId: "T"), "Is it deployed yet?")
+        XCTAssertTrue(sent.isEmpty)
+
+        let steer = sent.draw("Also mention the CSV fix")
+        sent.accepted(steer, turnId: "S", placement: "steer")
+        XCTAssertEqual(sent.queued(turnId: "S")?.steer, true)
+        sent.read([RunEvent(seq: 5, type: .user, turnId: "S", payload: .object(["text": .string("Also mention the CSV fix")]))])
+        XCTAssertNil(sent.queued(turnId: "S"))
+
+        // A message that started a turn of its own has no queue line.
+        let started = sent.draw("Run the tests")
+        sent.accepted(started, turnId: "A", placement: "accepted")
+        XCTAssertNil(sent.queued(turnId: "A"))
+    }
+
+    func testTheDoorSaysWhereItPutAMessageAndAQueuedOneIsWithdrawnThroughIt() async throws {
+        let recorder = answer(#"{"turnId":"T9","revived":false,"placement":"queued"}"#, status: 201)
+        let accepted = try await client().sendGuestTurn("34A", clientTurnId: "k1", content: "Is it deployed yet?")
+        XCTAssertEqual(accepted.placement, "queued")
+        try await client().cancelGuestTurn("34A", turnId: "T9")
+        XCTAssertEqual(recorder.sent.last?.method, "DELETE")
+        XCTAssertEqual(recorder.sent.last?.path, "/api/guest-sessions/34A/turns/T9")
+    }
+
     func testASendTheDoorRefusesIsNoLongerDrawn() {
         var sent = GuestSentTurns()
         let key = sent.draw("Ship it on Friday")
@@ -313,9 +344,12 @@ final class GuestSessionTests: XCTestCase {
 
     func testARowSaysTitleOwnerAndState() {
         XCTAssertEqual(SharedWithMe.title(summary()), "Fix it")
-        XCTAssertEqual(SharedWithMe.subtitle(summary()), "Ana \u{00B7} Running")
-        XCTAssertEqual(SharedWithMe.subtitle(summary(status: "AWAITING_INPUT")), "Ana \u{00B7} Awaiting reply")
-        XCTAssertEqual(SharedWithMe.subtitle(summary(status: "SUCCEEDED", lifecycle: "COMPLETED")), "Ana \u{00B7} Completed")
+        XCTAssertEqual(SharedWithMe.about(summary()), "Ana \u{00B7} Running")
+        XCTAssertEqual(SharedWithMe.about(summary(status: "AWAITING_INPUT")), "Ana \u{00B7} Awaiting reply")
+        // Filed by its owner: the guest is told how the run stands, never Completed (board 15).
+        XCTAssertEqual(SharedWithMe.about(summary(status: "SUCCEEDED", lifecycle: "COMPLETED")),
+                       SharedWithMe.about(summary(status: "SUCCEEDED")))
+        XCTAssertFalse(SharedWithMe.about(summary(status: "SUCCEEDED", lifecycle: "COMPLETED")).contains("Completed"))
     }
 
     func testARowsTimeIsItsLastTurnElseWhenItWasShared() {

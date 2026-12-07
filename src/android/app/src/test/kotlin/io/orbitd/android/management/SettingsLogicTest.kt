@@ -19,6 +19,8 @@ class SettingsLogicTest {
         assertEquals("Sign out?", SETTINGS_SIGN_OUT_TITLE)
         assertEquals(listOf("Default", "Accept Edits", "Plan", "Auto", "Don't Ask", "Bypass"), personalPermissions.map { it.second })
         assertEquals("Share task", settingsTitle("share", "TASK:abc"))
+        // Providers → Model routing, where Route by tier and Optimize For are.
+        assertEquals("Model routing", settingsTitle("model-routing"))
     }
 
     /** UserPreferences.smartModelSelection: off only for an explicit false; absent, or anything but a boolean, is on. */
@@ -164,5 +166,8 @@ class SettingsLogicTest {
         assertEquals("Adding or changing a key happens on the web. Turning it off there stops it on Claude Code, OpenCode and DeepSeek Harness.",
             KeyEngines.footer(listOf("Claude Code", "OpenCode", "DeepSeek Harness")))
         assertEquals("Adding or changing a key happens on the web. Turning it off there stops it on Claude Code.", KeyEngines.footer(listOf("Claude Code")))
+        assertEquals("Turning it off stops it on Claude Code, OpenCode and DeepSeek Harness.",
+            KeyEngines.turnOffNote(listOf("Claude Code", "OpenCode", "DeepSeek Harness")))
+        assertNull(KeyEngines.turnOffNote(emptyList()))
     }
 }

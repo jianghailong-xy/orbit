@@ -111,7 +111,6 @@ object WorkspaceLandingWords {
     const val PUSH_AS_ME_BODY =
         "Orbit pushes to main with your GitHub account, so a landing doesn't wait for a pull request where you may push past main's rules. Needs the right to push to main. If GitHub refuses, Orbit opens a pull request instead."
     const val DEFAULT = "Default"
-    const val FASTER = "Faster"
     const val NOT_CONNECTED = "Connect GitHub to push as yourself."
     const val CONNECT = "Connect GitHub ›"
     const val NOT_GITHUB = "Landings push with this machine's Git credential."

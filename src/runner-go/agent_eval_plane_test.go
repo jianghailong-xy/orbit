@@ -479,6 +479,8 @@ func (p *evalPlane) route(w http.ResponseWriter, r *http.Request, body map[strin
 	case strings.HasPrefix(path, "/runner/wiki"):
 		writeEvalJSON(w, 200, map[string]interface{}{"entries": []interface{}{}})
 		return 200, ""
+	case strings.HasPrefix(path, "/runner/sandboxes"):
+		return p.sandboxRoute(w, r, parts)
 	case path == "/runner/providers":
 		writeEvalJSON(w, 200, []interface{}{})
 		return 200, ""

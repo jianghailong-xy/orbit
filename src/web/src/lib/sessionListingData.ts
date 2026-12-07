@@ -12,6 +12,8 @@ export interface SessionListingFolder {
   needsYou: number;
   running: boolean;
   jobs: boolean;
+  /** A session in it waits for a free slot on a full runner. Absent from a server before the field. */
+  waiting?: boolean;
 }
 
 export interface SessionListingProject {
@@ -201,7 +203,7 @@ export function fileListingEntry(
           : folder.folderId === move.to ? { ...folder, rowCount: folder.rowCount + 1 } : folder);
       // A folder the answer has no row for yet (made since it was read) gets one.
       if (move.to && !folders.some((folder) => folder.folderId === move.to)) {
-        folders.push({ folderId: move.to, rowCount: 1, needsYou: 0, running: false, jobs: false });
+        folders.push({ folderId: move.to, rowCount: 1, needsYou: 0, running: false, jobs: false, waiting: false });
       }
       return { ...page, entries, folders };
     }),

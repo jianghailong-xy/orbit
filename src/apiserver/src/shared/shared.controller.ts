@@ -30,6 +30,7 @@ import { type OpenLink, ShareLinksService } from '../share-links/share-links.ser
 import { PublicSurfaceGuard } from './public-surface.guard';
 import { shareCardHead } from './share-card';
 import { SHARED_STREAM_TARGET, SharedStreamGuard, type SharedStreamTarget } from './shared-stream.guard';
+import { videoTypeOf } from '../drive/drive-video-types';
 
 const num = (s?: string): number | undefined => {
   const n = Number(s);
@@ -331,7 +332,9 @@ export class SharedController {
   /** A drive file link's root page: its name, size and type, and the address of its bytes. */
   private async driveFile(link: OpenLink) {
     const file = await this.links.driveFilePage(link);
-    return { name: file.name, sizeBytes: file.sizeBytes, mimeType: driveFileType(file.name), preview: inlineType(driveFileType(file.name)) !== null };
+    const type = driveFileType(file.name);
+    // A video plays in the page's own player (board drive-video-player 02, Q4 A), streamed from the content route.
+    return { name: file.name, sizeBytes: file.sizeBytes, mimeType: type, preview: inlineType(type) !== null, video: videoTypeOf(file.name) !== null };
   }
 
   /** The transcript routes serve a session root only; on any other link they are not there. */
@@ -347,7 +350,7 @@ function shown<E extends { type: string; payload: unknown; truncated?: true }>(l
   return link.include.toolOutput ? events : events.map(withoutToolOutput);
 }
 
-/** The types a drive file may be shown as, by its name; every other file is bytes to download. */
+/** The types a drive file may be shown as, by its name (and a video's, which a `<video>` plays); every other file is bytes to download. */
 const FILE_TYPES: Record<string, string> = {
   pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
   avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', heif: 'image/heif',
@@ -355,5 +358,5 @@ const FILE_TYPES: Record<string, string> = {
 
 function driveFileType(name: string): string {
   const dot = name.lastIndexOf('.');
-  return (dot >= 0 && FILE_TYPES[name.slice(dot + 1).toLowerCase()]) || 'application/octet-stream';
+  return (dot >= 0 && FILE_TYPES[name.slice(dot + 1).toLowerCase()]) || videoTypeOf(name) || 'application/octet-stream';
 }

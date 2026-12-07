@@ -175,12 +175,27 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.preview(name: "Dockerfile", size: 10), .text)
         XCTAssertEqual(DriveLogic.preview(name: "spec.pdf", size: 10), .pdf)
         XCTAssertEqual(DriveLogic.preview(name: "figma-export.zip", size: 10), .none)
+        // A video streams, however large (board drive-video-player 02); AVPlayer opens MP4 and QuickTime only.
+        XCTAssertEqual(DriveLogic.preview(name: "Episode 01.MKV", size: 900_000_000), .video)
+        XCTAssertEqual(DriveLogic.systemImage(DriveEntry(id: "v", parentId: "r", kind: "FILE", name: "clip.webm", sizeBytes: 10)), "film")
+        XCTAssertTrue(DriveLogic.playsHere("Episode 02.mp4"))
+        XCTAssertFalse(DriveLogic.playsHere("Episode 01.mkv"))
+        XCTAssertEqual(DriveLogic.videoUnplayable(on: "iPhone"), "iPhone can't play this video")
+        XCTAssertEqual(DriveLogic.videoUnplayableNote("Episode 01.mkv"),
+                       "It's an .mkv file. Open it in a player app such as VLC or Infuse, or download it.")
+        XCTAssertEqual(DriveLogic.downloadSized(882_900_000), "Download (883 MB)")
         XCTAssertEqual(DriveLogic.previewBytes(.markdown, size: 5_000_000), DriveLogic.textPreviewBytes)
         XCTAssertNil(DriveLogic.previewBytes(.markdown, size: 5_000))
         XCTAssertNil(DriveLogic.previewBytes(.picture, size: 5_000_000))
         let png = DriveEntry(id: "1", parentId: "r", kind: "FILE", name: "a.png", sizeBytes: 1_200_000)
         XCTAssertEqual(DriveLogic.kindLine(png), "PNG · 1.2 MB")
         XCTAssertEqual(DriveLogic.systemImage(png), "photo")
+        XCTAssertTrue(DriveLogic.thumbnailed(png))
+        XCTAssertFalse(DriveLogic.thumbnailed(png, size: 7 * 1024 * 1024))
+        XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "3", parentId: "r", kind: "FILE", name: "b.jpg",
+                                                         sizeBytes: 6 * 1024 * 1024 + 1)))
+        XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "4", parentId: "r", kind: "FILE", name: "c.pdf", sizeBytes: 10)))
+        XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "5", parentId: "r", kind: "FOLDER", name: "d.png")))
         XCTAssertEqual(DriveLogic.systemImage(DriveEntry(id: "2", parentId: "r", kind: "FOLDER", name: "x")), "folder.fill")
         XCTAssertEqual(DriveLogic.earlierVersions(0), "None")
         XCTAssertEqual(DriveLogic.earlierVersions(2), "2 versions in Trash")
@@ -320,7 +335,7 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(bar.drive, 11.0 / 18.0, accuracy: 0.0001)
         XCTAssertEqual(bar.trash, 1.0 / 18.0, accuracy: 0.0001)
         XCTAssertEqual(bar.other, 6.0 / 18.0, accuracy: 0.0001)
-        XCTAssertEqual(DriveLogic.storageLegend(usage), ["Drive 11.0 GB", "Trash 1.0 GB", "Other 6.0 GB"])
+        XCTAssertEqual(DriveLogic.storageLegend(usage), ["Files 11 GiB", "Trash 1 GiB", "Other 6 GiB"])
         XCTAssertNil(DriveLogic.storeWarning(usage))
         let near = DriveUsage(totalBytes: 1, driveBytes: 1, trashBytes: 0, otherBytes: 0, storeUsedBytes: 85,
                                   storeQuotaBytes: 100, nearQuota: true)
@@ -331,9 +346,87 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.storeWarning(full), "The drive's storage is full. Ask the operator to raise the limit.")
         XCTAssertEqual(DriveLogic.weekLabel("2026-11-16"), "Week of Nov 16")
         XCTAssertEqual(DriveLogic.weekLabel("2026-01-05"), "Week of Jan 5")
+        // Attachments are never limited: an attachment quota from an older server is not shown.
         let stored = StorageUsage(totalBytes: 2 * gib, fileCount: 1204, quotaBytes: 2 * gib)
-        XCTAssertEqual(DriveLogic.storedValue(stored), "2.0 GB of 2.0 GB · 1,204 files")
-        XCTAssertTrue(DriveLogic.storageFull(stored))
+        XCTAssertEqual(DriveLogic.storedValue(stored), "2 GiB · 1,204 files")
+    }
+
+    /// docs/mocks/drive-usage-states: the same cases as the web's and Android's.
+    func testStorageFreshnessSaysUpdatingAndAsOf() {
+        func note(minutesOld: Double?, stale: Bool?, refreshFailed: Bool = false) -> String? {
+            let usage = DriveUsage(totalBytes: 1, driveBytes: 1, trashBytes: 0, otherBytes: 0,
+                                   asOf: minutesOld.map { now.addingTimeInterval(-$0 * 60) }, stale: stale)
+            return DriveLogic.storageFreshness(usage, now: now, refreshFailed: refreshFailed, calendar: utc)
+        }
+        XCTAssertEqual(note(minutesOld: 1, stale: true), "Updating…")
+        XCTAssertEqual(note(minutesOld: nil, stale: true), "Updating…")
+        XCTAssertEqual(note(minutesOld: 11, stale: false), "as of 14:49")
+        XCTAssertNil(note(minutesOld: 9, stale: false))
+        XCTAssertNil(note(minutesOld: nil, stale: nil))
+        XCTAssertNil(note(minutesOld: 10, stale: false))
+        XCTAssertEqual(note(minutesOld: 11, stale: true), "as of 14:49 · Updating…")
+        XCTAssertEqual(note(minutesOld: 24 * 60 + 58, stale: false), "as of Nov 23, 14:02")
+        // A refresh that failed keeps the figure and says when it is from, however new it is.
+        XCTAssertEqual(note(minutesOld: 1, stale: false, refreshFailed: true), "as of 14:59")
+        XCTAssertNil(note(minutesOld: nil, stale: nil, refreshFailed: true))
+    }
+
+    func testDriveUsageReadsAsOfAndStaleAndDoesWithoutThem() throws {
+        let figures = #""totalBytes":2,"driveBytes":1,"trashBytes":0,"otherBytes":1"#
+        let stored = try decode(DriveUsage.self, #"{\#(figures),"asOf":"2026-11-24T14:02:00.000Z","stale":true}"#)
+        XCTAssertEqual(stored.asOf, DriveLogic.date("2026-11-24T14:02:00Z"))
+        XCTAssertEqual(stored.stale, true)
+        let older = try decode(DriveUsage.self, "{\(figures)}")
+        XCTAssertNil(older.asOf)
+        XCTAssertNil(older.stale)
+    }
+
+    func testStorageSaysTheFailedReadInOneSentence() {
+        XCTAssertEqual(DriveLogic.storageReadFailed, "Couldn't read storage")
+        XCTAssertEqual(DriveLogic.retry, "Retry")
+    }
+
+    /// Sizes in binary units, as the web's Storage page writes them (docs/mocks/drive-account-quota/02-storage, D1 A).
+    func testStorageSizesAreBinaryUnits() {
+        let gib = 1024 * 1024 * 1024
+        XCTAssertEqual(DriveLogic.storageSize(10), "10 B")
+        XCTAssertEqual(DriveLogic.storageSize(300 * 1024 * 1024), "300 MiB")
+        XCTAssertEqual(DriveLogic.storageSize(50 * gib), "50 GiB")
+        XCTAssertEqual(DriveLogic.storageSize(Int(52.1 * Double(gib))), "52.1 GiB")
+        XCTAssertEqual(DriveLogic.storageSize(Int(3.2 * Double(gib) * 1024)), "3.2 TiB")
+        XCTAssertEqual(DriveLogic.storageSize(380 * gib), "380 GiB")
+    }
+
+    /// The Drive against its quota: none without one; blue below 90%, amber with the percent from 90%, red with Full at it.
+    func testDriveQuotaStates() {
+        let gib = 1024 * 1024 * 1024
+        let none = DriveUsage(totalBytes: 20 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 8 * gib)
+        XCTAssertNil(DriveLogic.driveQuota(none))
+        XCTAssertEqual(DriveLogic.everythingElseDetail(none), DriveLogic.everythingElseNote)
+
+        let under = DriveUsage(totalBytes: 20 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 8 * gib, quotaBytes: 50 * gib)
+        let u = DriveLogic.driveQuota(under)!
+        XCTAssertEqual(u.level, .under)
+        XCTAssertEqual(u.value, "12 GiB of 50 GiB")
+        XCTAssertNil(u.tag)
+        XCTAssertNil(u.note)
+        XCTAssertEqual(u.fraction, 0.24, accuracy: 0.0001)
+        XCTAssertEqual(DriveLogic.everythingElseDetail(under), "\(DriveLogic.everythingElseNote) · not limited")
+
+        let near = DriveUsage(totalBytes: 54 * gib, driveBytes: 46 * gib, trashBytes: 3 * gib, otherBytes: 8 * gib, quotaBytes: 50 * gib)
+        let n = DriveLogic.driveQuota(near)!
+        XCTAssertEqual(n.level, .near)
+        XCTAssertEqual(n.tag, "92%")
+        XCTAssertEqual(n.note, "Uploads stop at 50 GiB. Emptying Trash makes 3 GiB of room.")
+
+        let full = DriveUsage(totalBytes: 60 * gib, driveBytes: Int(52.1 * Double(gib)), trashBytes: 4 * gib, otherBytes: 8 * gib,
+                              quotaBytes: 50 * gib)
+        let f = DriveLogic.driveQuota(full)!
+        XCTAssertEqual(f.level, .full)
+        XCTAssertEqual(f.fraction, 1)
+        XCTAssertEqual(f.value, "52.1 GiB of 50 GiB")
+        XCTAssertEqual(f.tag, "Full")
+        XCTAssertEqual(f.note, "New uploads are refused until the Drive is under 50 GiB. Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
     }
 
     // MARK: the uploads popover

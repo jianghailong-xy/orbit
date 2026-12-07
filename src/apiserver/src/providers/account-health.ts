@@ -198,10 +198,11 @@ export function failureScopeModel(failure: AccountHealthFailure): string | null 
       // Always one model on the account (Q6). With no model named there is no row it could cool.
       return model;
     case 'ACCESS_DENIED':
+    case 'USAGE_LIMIT':
+      // A usage limit on one model ("You've hit your Fable limit") leaves the account's other models running.
       return failure.scope === 'model' ? model : failure.scope === 'request' ? null : '';
     case 'ACCOUNT_ACTION_REQUIRED':
     case 'CREDENTIAL_REFUSED':
-    case 'USAGE_LIMIT':
       return failure.scope === 'request' ? null : '';
     case 'TRANSPORT':
     case 'REQUEST_REFUSED':

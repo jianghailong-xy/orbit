@@ -3,9 +3,13 @@
 # each OS/arch, plus the version.json manifest the runner self-update checks.
 #
 # Output (default dist-bin/), each runner binary gzip-compressed (~2.4 MB each;
-# install.sh and the Go self-updater fetch the .gz and decompress with stdlib gzip):
+# install.sh, install.ps1 and the Go self-updater fetch the .gz and decompress it):
 #   orbit-linux-x64.gz  orbit-linux-arm64.gz  orbit-darwin-x64.gz  orbit-darwin-arm64.gz
-#   version.json  (names each .gz with the sha256 of its bytes as served: assets.<platform>)
+#   orbit-windows-x64.gz  orbit-windows-arm64.gz  (orbit.exe once install.ps1 unpacks it)
+#   orbit-launcher-windows-x64.gz  orbit-launcher-windows-arm64.gz  (orbit-launcher.exe, which the
+#     Windows logon task starts the runner through; installed beside orbit.exe)
+#   version.json  (names each .gz with the sha256 of its bytes as served: assets.<platform>, and
+#     assets.launcher-windows-<arch> for the launchers)
 # With ORBIT_MACOS_SIGNING_P12 set, the two darwin binaries are signed with that Developer ID
 # before they are compressed, so version.json vouches for the signed bytes (see below).
 #
@@ -67,6 +71,8 @@ TARGETS=(
   "linux-arm64:linux:arm64"
   "darwin-x64:darwin:amd64"
   "darwin-arm64:darwin:arm64"
+  "windows-x64:windows:amd64"
+  "windows-arm64:windows:arm64"
 )
 
 # Bake the deployment's public origin into the binary's defaultServer so a self-hosted
@@ -170,6 +176,20 @@ for t in "${TARGETS[@]}"; do
   fi
   if [ -n "$MACOS_SIGNING_P12" ] && [ "$goos" = darwin ]; then
     sign_macos "$OUT/orbit-$suffix"
+  fi
+  if [ "$goos" = windows ]; then
+    # orbit-launcher.exe, the GUI-subsystem program the logon task runs so the runner starts with no
+    # console window (cmd/orbit-launcher; src/runner-go/service_windows_task.go). `orbit register`
+    # refuses without it beside orbit.exe, so every Windows release publishes one per arch.
+    echo ">> orbit-launcher-$suffix ($goos/$goarch)"
+    (cd "$SRC" && CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+      go build -trimpath -buildvcs=false -ldflags "-s -w -H=windowsgui" -o "$OUT/orbit-launcher-$suffix" ./cmd/orbit-launcher)
+    # Windows signing slots in here, before gzip, so version.json vouches for the signed bytes as it
+    # does for the darwin binaries: sign "$OUT/orbit-$suffix" and "$OUT/orbit-launcher-$suffix".
+    # The Windows binaries ship unsigned for now (owner decision 2026-12-04); install.ps1 checks each
+    # download against the sha256 version.json names instead.
+    gzip -9 -f "$OUT/orbit-launcher-$suffix"
+    ASSETS+=("$OUT/orbit-launcher-$suffix.gz")
   fi
   # Ship the binary gzip-compressed; -f replaces orbit-$suffix with orbit-$suffix.gz.
   gzip -9 -f "$OUT/orbit-$suffix"

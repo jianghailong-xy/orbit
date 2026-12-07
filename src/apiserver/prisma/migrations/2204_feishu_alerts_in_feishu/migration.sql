@@ -1,0 +1,25 @@
+-- ══════════════════════════════════════════════════════════════════════════════════════════════
+-- Feishu bot integration: the "Send alerts to Feishu" switch.
+--
+-- WHAT CHANGES
+-- ------------
+--   feishu_app gains alerts_in_feishu: off (the default, for every app already connected too), Orbit sends the owner
+--   no alert cards in Feishu (approvals, finished and failed sessions, owner items, other alerts); on, it sends them as
+--   before. Chatting with the bot, and the cards already sent being closed once settled, are untouched.
+--
+-- WHO WRITES IT. feishu/feishu-app.service.ts#change (PATCH /integrations/feishu), and #save carries it over to a
+-- replacing app; src/apiserver/src/common/db-write-inventory.ts names each writer.
+--
+-- LOCKS
+-- -----
+-- One ADD COLUMN with a constant default: catalog-only, ACCESS EXCLUSIVE on feishu_app for that instant, no rewrite.
+-- No constraint, index, function, trigger or type; no row is written.
+--
+-- NUMBERING, RE-RUNNABILITY
+-- -------------------------
+-- 2204: the highest on main and every local worktree was 2203 when this was renumbered (2026-12-04; first written
+-- as 2198, which main had taken meanwhile).
+-- ADD COLUMN IF NOT EXISTS runs twice.
+-- ══════════════════════════════════════════════════════════════════════════════════════════════
+
+ALTER TABLE "feishu_app" ADD COLUMN IF NOT EXISTS "alerts_in_feishu" BOOLEAN NOT NULL DEFAULT false;

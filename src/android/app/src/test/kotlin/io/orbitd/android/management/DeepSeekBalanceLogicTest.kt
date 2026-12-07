@@ -42,7 +42,7 @@ class DeepSeekBalanceLogicTest {
         val rejected = DeepSeekBalance.state(answered(failure("KEY_REJECTED", "DeepSeek rejected this API key (401 Authentication Fails).")))
         assertEquals(DeepSeekBalance.State.Failed(DeepSeekBalance.Failure.KEY_REJECTED, "DeepSeek rejected this API key (401 Authentication Fails).",
             "2026-10-06T08:00:00.000Z"), rejected)
-        assertEquals("DeepSeek rejected this API key (401 Authentication Fails). Change the key on the web, then retry.",
+        assertEquals("DeepSeek rejected this API key (401 Authentication Fails). Edit the key, then retry.",
             DeepSeekBalance.detail(DeepSeekBalance.Failure.KEY_REJECTED, "DeepSeek rejected this API key (401 Authentication Fails)."))
         val network = DeepSeekBalance.state(answered(failure("NETWORK", "Couldn't reach api.deepseek.com. The key itself wasn't checked."))) as DeepSeekBalance.State.Failed
         assertEquals(DeepSeekBalance.Failure.NETWORK, network.failure)

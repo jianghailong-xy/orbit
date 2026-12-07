@@ -29,6 +29,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
 import { wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -92,15 +93,13 @@ async function fixture(db: PrismaClient) {
   });
   // Since the envelope landed, evidence has to cite a row of this task's own: the ledger's
   // properties are asserted below through submissions that pass that check, not around it.
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId,
       name: 'Bash',
       toolUseId: 'toolu_n10_green',
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
   return { ownerId, workspaceId, projectId, taskId, sessionId };
 }
 
@@ -282,15 +281,13 @@ suite('verifier evidence is recorded for its own verdict and files no second che
       },
     });
 
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: verifierSessionId,
         name: 'Bash',
         toolUseId: 'toolu_verifier_check',
         input: { command: 'npm test', description: 'the verifier re-ran the subject command' },
         isError: false,
-      },
-    });
+      });
     const service = new TaskCompletionEvidenceService(db as unknown as PrismaService);
     const verifierActor = { type: CreatorType.AGENT, id: f.workspaceId };
     const verifierEvidence = {

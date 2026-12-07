@@ -594,7 +594,7 @@ test('a session asks another for a reply, and every request comes to exactly one
     assert.equal(await judged('an open ask_owner question', async (recipient) => {
       const projectId = randomUUID();
       await prisma.project.create({
-        data: { id: projectId, ownerId, title: 'asks the owner', coordinatorEnabled: true, coordinatorWorkspaceId: landingWorkspaceId },
+        data: { id: projectId, ownerId, title: 'asks the owner', coordinatorWorkspaceId: landingWorkspaceId },
       });
       await establishProjectContractForPgTest(prisma, ownerId, projectId, 'asks the owner');
       await prisma.project.update({ where: { id: projectId }, data: { coordinatorSessionId: recipient } });
@@ -2137,7 +2137,7 @@ test('a session asks another for a reply, and every request comes to exactly one
   await t.test('project_send records the coordinator it delivered to, and the request stays with it through a rotation', async () => {
     const projectId = randomUUID();
     await prisma.project.create({
-      data: { id: projectId, ownerId, title: 'rotates', coordinatorEnabled: true, coordinatorWorkspaceId: landingWorkspaceId },
+      data: { id: projectId, ownerId, title: 'rotates', coordinatorWorkspaceId: landingWorkspaceId },
     });
     await establishProjectContractForPgTest(prisma, ownerId, projectId, 'rotates');
     const coordinator = await session('coordinator: rotates', { workspaceId: landingWorkspaceId, titleManagedByProject: true });
@@ -2355,12 +2355,14 @@ test('a session asks another for a reply, and every request comes to exactly one
       },
     });
     await prisma.workspace.create({ data: { id: lostWorkspaceId, ownerId, runnerId: lostRunnerId, name: 'orbit-lost', enabled: true } });
-    const lostHeartbeat = (at = new Date()) =>
-      prisma.runner.update({ where: { id: lostRunnerId }, data: { lastHeartbeatAt: at } });
+    const lostHeartbeat = (at = new Date(), status: RunnerStatus = RunnerStatus.ONLINE) =>
+      prisma.runner.update({ where: { id: lostRunnerId }, data: { lastHeartbeatAt: at, status } });
     const reaper = new ReaperService(db, realtime as never);
     const reap = async () => {
-      // The machine stops answering; this file's own keeps beating, so only this machine's run is reaped.
-      await lostHeartbeat(new Date(Date.now() - 10 * 60_000));
+      // The machine signs off and stops answering; this file's own keeps beating, so only this machine's run is reaped.
+      // Signed off, not only quiet: a plain conversation whose runner only went quiet is kept rather than reaped
+      // (realtime/unreachable-conversation.ts, reap-then-reconnect.pg.spec.ts), and the reap is what this exercises.
+      await lostHeartbeat(new Date(Date.now() - 10 * 60_000), RunnerStatus.OFFLINE);
       await heartbeat();
       await (reaper as unknown as { sweep(): Promise<void> }).sweep();
     };

@@ -8,6 +8,8 @@ import Foundation
 public let mainCheckoutGitCapability = "main-checkout-git/v1"
 /// The runner capability for Discard, on top of the one above.
 public let mainCheckoutDiscardCapability = "main-checkout-discard/v1"
+/// The runner capability for set_identity and the GIT_IDENTITY_MISSING refusal.
+public let mainCheckoutGitIdentityCapability = "git-identity/v1"
 
 /// One changed path in the main checkout (`MainCheckoutFile`). Ignored files never appear; untracked ones do.
 public struct MainCheckoutFile: Codable, Equatable, Sendable, Identifiable {
@@ -138,6 +140,8 @@ public struct MainCheckoutRead: Codable, Equatable, Sendable {
 /// The actions (§5).
 public enum MainCheckoutActionKind: String, Codable, Equatable, Sendable, CaseIterable {
     case move, commit, push, rescue, discard
+    /// Answers GIT_IDENTITY_MISSING: writes user.name and user.email to the checkout's own .git/config.
+    case setIdentity = "set_identity"
 }
 
 /// `POST /workspaces/:id/main-checkout/actions` (`MainCheckoutActionPost`). Build it with the per-kind
@@ -149,21 +153,44 @@ public struct MainCheckoutActionPost: Encodable, Equatable, Sendable {
     public let files: [String]?
     public let message: String?
     public let targetSessionId: String?
+    /// set_identity only.
+    public let name: String?
+    public let email: String?
     public let requestId: String
     /// The session the person pressed it in: the result line is written there.
     public let initiatedFromSessionId: String?
 
     private init(kind: MainCheckoutActionKind, root: String, fingerprint: String, files: [String]? = nil,
-                 message: String? = nil, targetSessionId: String? = nil, requestId: String,
-                 initiatedFromSessionId: String?) {
+                 message: String? = nil, targetSessionId: String? = nil, name: String? = nil,
+                 email: String? = nil, requestId: String, initiatedFromSessionId: String?) {
         self.kind = kind
         self.root = root
         self.fingerprint = fingerprint
         self.files = files
         self.message = message
         self.targetSessionId = targetSessionId
+        self.name = name
+        self.email = email
         self.requestId = requestId
         self.initiatedFromSessionId = initiatedFromSessionId
+    }
+
+    /// set_identity: the name and email for `root`'s own .git/config, each trimmed. `fingerprint` is the refused
+    /// action's (`MainCheckoutRetry.fingerprint`).
+    public static func setIdentity(root: String, fingerprint: String, name: String, email: String,
+                                   requestId: String, from sessionId: String?) -> Self {
+        Self(kind: .setIdentity, root: root, fingerprint: fingerprint,
+             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+             email: email.trimmingCharacters(in: .whitespacesAndNewlines),
+             requestId: requestId, initiatedFromSessionId: sessionId)
+    }
+
+    /// The refused action again, as it was asked, under a new request id: the runner checks its fingerprint as for
+    /// any action.
+    public static func retrying(_ retry: MainCheckoutRetry, requestId: String, from sessionId: String?) -> Self {
+        Self(kind: retry.kind, root: retry.root, fingerprint: retry.fingerprint, files: retry.files,
+             message: retry.message, targetSessionId: retry.targetSessionId, requestId: requestId,
+             initiatedFromSessionId: sessionId)
     }
 
     public static func move(root: String, fingerprint: String, files: [String], targetSessionId: String,
@@ -220,6 +247,9 @@ public struct MainCheckoutActionResult: Codable, Equatable, Sendable {
     public var gitMessage: String? = nil
     public var runnerName: String? = nil
     public var minutes: Int? = nil
+    /// GIT_IDENTITY_MISSING: what git already has for `root`; the form starts with these and nothing else.
+    public var identityName: String? = nil
+    public var identityEmail: String? = nil
     public let finishedAt: String
 
     public init(requestId: String, kind: MainCheckoutActionKind, root: String, status: String,
@@ -230,6 +260,26 @@ public struct MainCheckoutActionResult: Codable, Equatable, Sendable {
         self.status = status
         self.code = code
         self.finishedAt = finishedAt
+    }
+}
+
+/// A GIT_IDENTITY_MISSING notice's `retry`: the refused request minus its requestId.
+public struct MainCheckoutRetry: Codable, Equatable, Sendable {
+    public let kind: MainCheckoutActionKind
+    public let root: String
+    public let fingerprint: String
+    public var files: [String]? = nil
+    public var message: String? = nil
+    public var targetSessionId: String? = nil
+
+    public init(kind: MainCheckoutActionKind, root: String, fingerprint: String, files: [String]? = nil,
+                message: String? = nil, targetSessionId: String? = nil) {
+        self.kind = kind
+        self.root = root
+        self.fingerprint = fingerprint
+        self.files = files
+        self.message = message
+        self.targetSessionId = targetSessionId
     }
 }
 

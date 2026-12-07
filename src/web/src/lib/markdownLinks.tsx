@@ -10,7 +10,7 @@ import { settingPlace } from './settingsChange';
  *  name a task, session, project or list to the user (runner-go agent_instructions.go), so a reply
  *  reads as titles rather than bare ids. Both spellings of the id are accepted, since what a client
  *  holds is the base62 public id and older messages may carry the raw uuid. */
-const ORBIT_REFERENCE_RE = /^orbit-(list|task|session|project):([0-9a-zA-Z-]+)$/;
+const ORBIT_REFERENCE_RE = /^orbit-(list|task|session|project|workspace|machine):([0-9a-zA-Z-]+)$/;
 /** A Settings row an agent links (docs/settings-from-conversation-design.md §6): `orbit-settings:<key or anchor>`. */
 const ORBIT_SETTINGS_RE = /^orbit-settings:([A-Za-z][A-Za-z0-9]*)$/;
 
@@ -35,6 +35,9 @@ const REFERENCE_ROUTES = {
   task: { base: '/tasks', label: 'Task' },
   session: { base: '/sessions', label: 'Session' },
   project: { base: '/projects', label: 'Project' },
+  // What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): its Settings page.
+  workspace: { base: '/settings/workspaces', label: 'Workspace' },
+  machine: { base: '/settings/machines', label: 'Machine' },
 } as const;
 
 /**

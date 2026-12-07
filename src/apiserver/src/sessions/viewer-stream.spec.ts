@@ -62,6 +62,27 @@ test('durable events: stored, past the paged reads\' predicate, and without tool
   assert.deepEqual(viewerFrame(WITHOUT, use), { seq: 5, type: RunEventType.TOOL_USE, payload: { id: 't', name: 'Bash' } });
 });
 
+test('without tool output, a run\'s receipt keeps only its id and state, and every other result its ids', () => {
+  const result = (content: unknown, isError?: boolean) =>
+    viewerFrame(WITHOUT, { seq: 5, type: RunEventType.TOOL_RESULT, payload: { toolUseId: 't', content, ...(isError ? { isError } : {}) } })?.payload;
+  // Each receipt as its engine answers it (Claude Code 2.1.282's ack and Workflow receipt, runner-go subagent.go, Orbit's workflow).
+  const ack = 'Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, '
+    + 'including the agentId below, into a user-facing reply.) agentId: a05fc3596d22b3d3e';
+  assert.deepEqual(result([{ type: 'text', text: ack }]), { toolUseId: 't', content: 'Async agent launched successfully. agentId: a05fc3596d22b3d3e' });
+  assert.deepEqual(
+    result('Workflow launched in background. Task ID: w2f3yv1s8\nSummary: 3 competing designs\nTranscript dir: /root/.claude/x'),
+    { toolUseId: 't', content: 'Workflow launched in background. Task ID: w2f3yv1s8' },
+  );
+  assert.deepEqual(result('{\n  "runId": "run2",\n  "status": "running",\n  "model": "m"\n}'), { toolUseId: 't', content: '{"runId":"run2","status":"running"}' });
+  assert.deepEqual(result('{"workflowRunId":"wf1","status":"running","note":"x"}'), { toolUseId: 't', content: '{"workflowRunId":"wf1","status":"running"}' });
+  // A foreground SubAgent's answer keeps how it ended, its result gone; only FAILED is an error.
+  assert.deepEqual(result('{"runId":"run1","status":"DONE","result":"Three callers"}'), { toolUseId: 't', content: '{"runId":"run1","status":"DONE"}' });
+  assert.deepEqual(result('{"runId":"run1","status":"FAILED","result":"No"}', true), { toolUseId: 't', isError: true, content: '{"runId":"run1","status":"FAILED"}' });
+  // Any other result, and an error that reads like a launch, keep nothing of their content.
+  assert.deepEqual(result('total 0'), { toolUseId: 't' });
+  assert.deepEqual(result(ack, true), { toolUseId: 't', isError: true });
+});
+
 test('isReplayableEvent is replayableEventSql\'s list and noise test, in JS', () => {
   for (const type of NON_REPLAYABLE_EVENT_TYPES) assert.equal(isReplayableEvent({ type, payload: { text: 'x' } }), false, type);
   assert.equal(isReplayableEvent({ type: RunEventType.SYSTEM, payload: { model: null, subtype: 'thinking_tokens', sessionId: 's' } }), false);

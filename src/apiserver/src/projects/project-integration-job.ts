@@ -141,6 +141,10 @@ export const INTEGRATION_ERROR_CODES = [
   'PULL_REQUEST_CLOSED',
   // The landing's pull request holds a head Orbit did not push: Orbit merges only what it checked (§4.2 J-T20).
   'PULL_REQUEST_HEAD_CHANGED',
+  // git on the runner has no name or email for the repository, so the job merged and replayed nothing (the runner's
+  // git_identity.go). A task's landing ending so is paused rather than failed: no item is opened, and the account
+  // owner is asked for an identity whose answer queues the next generation (owner-requests/git-identity.ts).
+  'GIT_IDENTITY_MISSING',
 ] as const;
 export type IntegrationErrorCode = (typeof INTEGRATION_ERROR_CODES)[number];
 

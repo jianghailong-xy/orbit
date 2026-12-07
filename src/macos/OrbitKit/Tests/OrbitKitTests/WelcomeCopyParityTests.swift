@@ -51,7 +51,10 @@ final class WelcomeCopyParityTests: XCTestCase {
         ("WELCOME_LEAD", WelcomeCopy.WELCOME_LEAD),
         ("WELCOME_COMPUTER", WelcomeCopy.WELCOME_COMPUTER),
         ("WELCOME_COMPUTER_OWN", WelcomeCopy.WELCOME_COMPUTER_OWN),
+        ("WELCOME_COPY_PROMPT", WelcomeCopy.WELCOME_COPY_PROMPT),
+        ("WELCOME_RUN_YOURSELF", WelcomeCopy.WELCOME_RUN_YOURSELF),
         ("WELCOME_WAITING_CONNECT", WelcomeCopy.WELCOME_WAITING_CONNECT),
+        ("WELCOME_NO_BROWSER", WelcomeCopy.WELCOME_NO_BROWSER),
         ("WELCOME_HAVING_TROUBLE", WelcomeCopy.WELCOME_HAVING_TROUBLE),
         ("WELCOME_MODEL", WelcomeCopy.WELCOME_MODEL),
         ("WELCOME_MODEL_HELP", WelcomeCopy.WELCOME_MODEL_HELP),
@@ -82,6 +85,15 @@ final class WelcomeCopyParityTests: XCTestCase {
         XCTAssertEqual(WelcomeCopy.welcomeTitle(name: nil), "Welcome to Orbit")
     }
 
+    /// The agent's prompt is a template on the web: the same sentence around the server's origin.
+    func testTheAgentPromptIsTheWebsTemplate() throws {
+        let raw = try source(Self.webCopy)
+        XCTAssertTrue(raw.contains("`Add this machine to my Orbit at ${origin}. Follow ${origin}/runner-setup.md and tell me when it needs my approval.`"),
+                      "welcomeAgentPrompt changed in welcomeCopy.ts")
+        XCTAssertEqual(WelcomeCopy.welcomeAgentPrompt(origin: "https://orbit.example.com"),
+                       "Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.")
+    }
+
     func testTheExamplesAreTheWebsInItsOrder() throws {
         let raw = try source(Self.webCopy)
         let block = try XCTUnwrap(raw.range(of: "export const WELCOME_EXAMPLES = [").map { start in
@@ -101,7 +113,7 @@ final class WelcomeCopyParityTests: XCTestCase {
         let copy = String(swift[..<(try XCTUnwrap(swift.range(of: "public enum Welcome {"))).lowerBound])
         let here = Set(try captures(copy, "static (?:let|func) (\\w+)").map { $0[0] })
         XCTAssertEqual(here.subtracting(Self.thisClientsOwn), web)
-        let listed = Set(Self.constants.map(\.name)).union(["welcomeTitle", "WELCOME_EXAMPLES"])
+        let listed = Set(Self.constants.map(\.name)).union(["welcomeTitle", "welcomeAgentPrompt", "WELCOME_EXAMPLES"])
         XCTAssertEqual(listed, web, "list every shared sentence above")
     }
 }

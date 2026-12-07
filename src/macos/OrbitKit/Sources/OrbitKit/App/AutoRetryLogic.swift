@@ -156,10 +156,15 @@ public enum AutoRetryLogic {
             ? EngineErrors.parseQuotaResetAt(notice.message, now: now)
             : EngineErrors.apiErrorRetryAt(attempts: attempts, now: now, rand: rand)
         let canArm = live && !armed && !firing && !gaveUp && rearmAt != nil
+        // The runner's own connection broke before the provider answered (Antigravity's `request
+        // failed:`): the card names the machine and its network instead of the provider's API (web parity).
+        let dropped = !quota && EngineErrors.isDroppedConnectionErrorText(notice.message)
+        let runner = runnerName.flatMap { $0.isEmpty ? nil : "“\($0)”" }
 
         let title: String
         if gaveUp { title = "Auto-retry gave up" }
         else if quota { title = window.title }
+        else if dropped { title = "Connection dropped" }
         else { title = "Provider unavailable" }
 
         // An unarmed card cannot tell WHY it is unarmed: "the user switched it off" and "no moment
@@ -176,14 +181,24 @@ public enum AutoRetryLogic {
         if gaveUp {
             body = quota
                 ? "Tried \(attempts) times — the quota still reports as spent. Over to you."
-                : "Tried \(attempts) times — the API is still failing. Over to you."
+                : dropped
+                    ? "Tried \(attempts) times — the connection to Google still drops. Check "
+                        + (runner.map { "\($0)’s" } ?? "the runner’s") + " network, then retry."
+                    : "Tried \(attempts) times — the API is still failing. Over to you."
         } else if quota {
             let on = runnerName.map { $0.isEmpty ? "" : " on “\($0)”" } ?? ""
             let whose = cursor.map { "\($0.account) (\(CursorRuntime.name))" } ?? provider
+            // A model's own limit is answered by switching model, so its switch starts off and saying so is noise.
+            let model = EngineErrors.quotaLimitModel(notice.message) != nil
             body = "\(window.what) for \(whose)\(on) is used up."
-                + (continues ? " \(nothingToSend)" : needsYou ? " Auto-retry is off." : "")
+                + (model ? " Other models still have quota." : "")
+                + (continues ? " \(nothingToSend)" : needsYou && !model ? " Auto-retry is off." : "")
         } else {
-            body = "The \(provider) API could not answer — nothing about your message caused it."
+            body = (dropped
+                ? "The connection from \(runner ?? "this runner") to Google broke before the model answered — "
+                    + "nothing about your message caused it, and nothing ran. If this keeps happening, "
+                    + "check that machine’s proxy or VPN."
+                : "The \(provider) API could not answer — nothing about your message caused it.")
                 + (continues ? " \(nothingToSend)" : needsYou ? " Auto-retry is off." : "")
         }
 
@@ -224,7 +239,8 @@ public enum AutoRetryLogic {
             retryNowNote: (live && !firing && (hasRetryText || continues) && takenOver == nil)
                 ? (armed
                     ? (quota ? "The quota hasn’t reset yet — this will likely fail again."
-                             : "The API may still be failing — this could fail again.")
+                             : dropped ? "The connection may still drop — this could fail again."
+                                       : "The API may still be failing — this could fail again.")
                     : continues ? "Sends “\(continueMessage)”" : nil)
                 : nil,
             quotesRetryText: live && !firing && hasRetryText && !notice.afterUserMsg
@@ -299,6 +315,8 @@ public enum AutoRetryLogic {
     /// Orbit session the card sits in — the one noun this product uses for something else entirely.
     /// Titled by its length instead; the runtime's own phrasing survives in the body.
     static func quotaWindow(_ message: String) -> (title: String, what: String) {
+        // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
+        if let model = EngineErrors.quotaLimitModel(message) { return ("\(model) limit reached", "The \(model) quota") }
         switch quotaWindowKind(message) {
         case .fiveHour: return ("5-hour limit reached", "The 5-hour quota")
         case .weekly:   return ("Weekly limit reached", "The weekly quota")

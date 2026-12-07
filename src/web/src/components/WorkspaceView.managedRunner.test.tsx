@@ -81,14 +81,14 @@ const ENDED = {
   capabilities: { canSend: false, canResume: false, resumeBlockedReason: 'RUNNER_OFFLINE', canComplete: true, canRestore: false },
 };
 
-const runner = (id: string, name: string, online = false, auth = 'yes') => ({
+const runner = (id: string, name: string, online = false, auth = 'yes', opencode = false) => ({
   id,
   name,
   online,
   status: online ? 'ONLINE' : 'OFFLINE',
   maxConcurrent: 2,
   activeSessions: 0,
-  engines: [{ engine: 'claude', installed: true, auth }],
+  engines: [{ engine: 'claude', installed: true, auth }, ...(opencode ? [{ engine: 'opencode', installed: true, auth: 'unknown' }] : [])],
 });
 
 interface Server {
@@ -105,6 +105,8 @@ interface Server {
   managedAuth?: 'yes' | 'no';
   /** The account's Completed list: one session unless a test says the account is new. */
   history?: unknown[];
+  /** What GET /free-model-trial answers; unanswered when absent. */
+  trial?: unknown;
 }
 let server: Server;
 let statusReads = 0;
@@ -165,7 +167,7 @@ beforeEach(() => {
     }
     if (path === '/runners') {
       return Promise.resolve([
-        runner(MANAGED_RUNNER, 'Managed runner', server.managedOnline, server.managedAuth),
+        runner(MANAGED_RUNNER, 'Managed runner', server.managedOnline, server.managedAuth, !!server.trial),
         runner(OWN_RUNNER, 'mac-01'),
       ]);
     }
@@ -176,6 +178,7 @@ beforeEach(() => {
         { id: MANAGED_WORKSPACE, name: 'Default', runnerId: MANAGED_RUNNER, createdAt: '2026-10-09T00:00:00Z', position: null, lastProvider: server.lastProvider },
       ]);
     }
+    if (path.startsWith('/free-model-trial') && server.trial) return Promise.resolve(server.trial);
     if (path === '/providers') return Promise.resolve(server.providers ?? []);
     if (['/providers/pools', '/providers/shared-pools', '/session-tags', '/session-folders'].includes(path)) return Promise.resolve([]);
     if (path === '/sessions?view=completed&limit=1') return Promise.resolve(server.history ?? [{ id: 'earlier' }]);
@@ -399,13 +402,35 @@ describe('a managed workspace in the console', () => {
       lastProvider: 'claude',
     };
     await open(MANAGED_WORKSPACE);
-    await waitForUi(() => expect(noticeTitle()).toBe('Your managed runner needs a model'));
-    const link = [...notice()!.querySelectorAll('a')].find((a) => a.textContent === 'Open Machines & models');
-    expect(link?.getAttribute('href')).toBe(`/settings/machines/${encodeId(MANAGED_RUNNER)}`);
+    await waitForUi(() => expect(noticeTitle()).toBe('Orbit Cloud needs a model'));
+    // Board free-model-trial/04 ②: Connect a model, opened here, in place of a link away.
+    expect([...notice()!.querySelectorAll('a')]).toEqual([]);
+    const connect = [...notice()!.querySelectorAll('button')].find((b) => b.textContent === 'Connect a model')!;
+    await act(async () => connect.click());
+    await waitForUi(() => expect(document.querySelector('[data-testid="connect-model"]')).toBeTruthy());
+    expect(document.querySelector('[data-testid="connect-model"] a[href="/settings/providers/new"]')).toBeTruthy();
     expect(mounted().querySelector('.np-hero')).toBeTruthy();
     expect(mounted().querySelector('.composer-model-chip')).toBeTruthy();
     await type('Hello');
     expect(sendButton().disabled).toBe(false);
+  });
+
+  it('no model and OpenCode on Orbit Cloud: offers no free model it cannot run, and the chip opens Connect a model', async () => {
+    // Board free-model-trial/04 ②: the trial is off on Orbit Cloud until OpenCode approves it, so listing its free
+    // models there ticked one that a send would be refused on.
+    server = {
+      capabilities: capability('switched on'),
+      statuses: [state('model unavailable: started without a signed-in runtime')],
+      lastProvider: 'opencode',
+      managedAuth: 'no',
+      trial: { eligible: false, reason: 'MANAGED_RUNNER', consented: false, models: [], defaultModel: 'opencode/deepseek-v4.1-flash-free' },
+    };
+    await open(MANAGED_WORKSPACE);
+    await waitForUi(() => expect(mounted().querySelector('.composer-model-chip.is-no-model')?.textContent).toBe('No model'));
+    await act(async () => (mounted().querySelector('.composer-model-chip.is-no-model') as HTMLButtonElement).click());
+    await waitForUi(() => expect(document.querySelector('[data-testid="connect-model"]')).toBeTruthy());
+    expect(document.body.textContent).toContain('for Orbit Cloud · your message stays here');
+    expect(document.body.textContent).not.toContain('DeepSeek V4.1 Flash');
   });
 
   it('failed: Retry calls the server’s retry with the revision it read, and the console follows the answer', async () => {

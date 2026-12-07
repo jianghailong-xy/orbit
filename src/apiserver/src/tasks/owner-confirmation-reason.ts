@@ -1,8 +1,8 @@
 import type { TaskCompletionCriterionValue } from './task-completion-criterion';
 
 /**
- * Outside an Automatic project, an agent that hands a task to the account owner says why only the
- * owner can settle it (the B line of project 34Z2usxH1u0wBMagUPqlM, rules of 2026-10-03).
+ * Outside a project, an agent that hands a task to the account owner says why only the owner can
+ * settle it (the B line of project 34Z2usxH1u0wBMagUPqlM, rules of 2026-10-03).
  *
  * WHY
  * ---
@@ -29,9 +29,10 @@ import type { TaskCompletionCriterionValue } from './task-completion-criterion';
  * Exactly whom `owner-confirmed-automatic-delegation.ts` binds — a write carrying an acting session
  * (`X-Orbit-Session-Id`) — and exactly when: a create or a batch item always, an update only when it
  * moves the criterion, the project or the criterion the task serves. It is asked of the task as the
- * write LEAVES it, and only where that rule is not: a task in no project, or in a project whose
- * Automatic is off. An Automatic project keeps the 09-29 rule, which asks the project's criterion
- * rather than the agent.
+ * write LEAVES it, and only where that rule is not: a task in no project. A project keeps the 09-29
+ * rule, which asks the project's criterion rather than the agent — every project since 2026-12-04,
+ * when the projects that had Automatic off lost the reason as a way to the owner
+ * (docs/all-projects-automatic-design.md §2.5 item 2).
  *
  * A write without a reason is refused whole with 409: nothing is written, and in a batch no item is.
  * The refusal names EVIDENCE_JUDGMENT as the way forward, because that is where the work this rule
@@ -106,23 +107,14 @@ export function ownerConfirmationReasonShapeError(declaration: {
 /**
  * The refusal, in the shape the task doors beside it answer with (`code`, `kind`, `requiredAction`,
  * `itemIndex`, `message`), plus what a client needs to act on it without parsing the sentence: the
- * criterion it is pointed at and the field that would let the declaration through.
- *
- * `inProject` is whether the task lands in a project — one whose Automatic is off, since an
- * Automatic project never reaches this refusal. It changes one sentence: outside a project the
- * dispatching session is handed the run's evidence to decide, inside one the project's card is
- * where the evidence waits.
+ * criterion it is pointed at and the field that would let the declaration through. Only a task in
+ * no project reaches it: in a project `owner-confirmed-automatic-delegation.ts` answers instead.
  */
-export function ownerConfirmationReasonRequiredBody(itemIndex: number | null, inProject: boolean) {
-  const settled = inProject
-    ? 'declare EVIDENCE_JUDGMENT, and its run submits evidence quoting the project criterion it '
-      + 'serves. This project’s Automatic is off, so that evidence waits on the owner’s card in the '
-      + 'project’s conversation, and the project’s coordinator can settle it first with '
-      + 'task_evidence_decide; a run of another task cannot.'
-    : 'declare EVIDENCE_JUDGMENT, state in acceptanceCriteria what would settle it, and its run '
-      + 'submits evidence quoting them. Outside a project that evidence is delivered to the session '
-      + 'that dispatched the work — this one — to decide with task_evidence_decide, and the owner is '
-      + 'asked only if it has not decided within 30 minutes or has ended.';
+export function ownerConfirmationReasonRequiredBody(itemIndex: number | null) {
+  const settled = 'declare EVIDENCE_JUDGMENT, state in acceptanceCriteria what would settle it, and '
+    + 'its run submits evidence quoting them. Outside a project that evidence is delivered to the '
+    + 'session that dispatched the work — this one — to decide with task_evidence_decide, and the '
+    + 'owner is asked only if it has not decided within 30 minutes or has ended.';
   return {
     code: OWNER_CONFIRMATION_REASON_REQUIRED_CODE,
     kind: 'REFUSAL',

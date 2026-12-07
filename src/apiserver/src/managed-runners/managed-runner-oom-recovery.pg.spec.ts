@@ -49,8 +49,11 @@ test('managed runner OOM recovery', { skip: !URL }, async (t) => {
         { issue: async () => 'oom-recovery-test-token' } as never,
         { expand: async (_ownerId: string, content?: string) => content } as never,
       );
+      // By position, as this spec has always passed them: the managed gate is parameter 19 and the
+      // runtime the heartbeat clamps with parameter 36 (RunnerApiController's constructor; the sandbox
+      // gate at 37 is the last). The heartbeat reads no ceiling without the runtime, and answers 8.
       controllerArgs[19] = { enabled: true, problem: null };
-      controllerArgs[controllerArgs.length - 1] = w.runtime;
+      controllerArgs[36] = w.runtime;
       const api = new RunnerApiController(...controllerArgs);
       const workspace = await db.workspace.create({
         data: { ownerId, runnerId, targetRunnerId: runnerId, name: 'OOM test', workDir: '/home/orbit/work' },
@@ -104,7 +107,7 @@ test('managed runner OOM recovery', { skip: !URL }, async (t) => {
         assert.equal(link.maxConcurrent, http.maxConcurrent);
         return link.maxConcurrent;
       };
-      assert.equal(await effectiveConcurrency(), 3);
+      assert.equal(await effectiveConcurrency(), 4); // 1e6bf6f49c: one session per GiB, so 4 GiB runs 4
 
       w.cluster.stopPod(pod, 137, 'OOMKilled');
       assert.equal(await w.primary.reconcile(mapping.id), 'BACKOFF');
@@ -155,7 +158,7 @@ test('managed runner OOM recovery', { skip: !URL }, async (t) => {
       w.advance(1);
       assert.equal(await w.primary.reconcile(mapping.id), 'READY');
       assert.equal((await w.mappingOf(ownerId)).concurrencyCap, null);
-      assert.equal(await effectiveConcurrency(), 3);
+      assert.equal(await effectiveConcurrency(), 4); // 1e6bf6f49c: one session per GiB, so 4 GiB runs 4
     });
   }
 });

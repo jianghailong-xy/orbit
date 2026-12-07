@@ -829,6 +829,73 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(titles()).toContain(LOOSE.title);
   });
 
+  it('comes back with the conversation when the workspace is left and opened again', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    // The sidebar's workspace row: the workspace's own address, which reopens the conversation it last had open.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    // A conversation left with no column comes back with none.
+    await click([...listColumn().querySelectorAll('.session-row:not(.session-project-row)')]
+      .find((el) => el.querySelector('.session-title')?.textContent === LOOSE.title), 'the loose session in the list');
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    expect(column()).toBeNull();
+  });
+
+  it('opens another workspace where it was left after the sidebar’s project row was pressed beside it', async () => {
+    const OTHER = row(899, 'Other workspace chat', { workspaceId: OTHER_WORKSPACE_ID, workspace: { id: OTHER_WORKSPACE_ID, name: 'other' } });
+    rows = [LOOSE, COORDINATOR, TASK, OTHER];
+    await mount();
+    await act(async () => routerNavigate(`/sessions/${OTHER.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${OTHER.id}`));
+    // The sidebar's project row beside an open conversation (TasksSidePanel openProject) goes to the coordinator.
+    await act(async () => setConversationProjectPage({ project: PROJECT_ID, completed: false }));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    // The other workspace's row opens its conversation with no column, and stays there.
+    await act(async () => routerNavigate(`/workspaces/${OTHER_WORKSPACE_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${OTHER.id}`));
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(shown()).toBe(`/sessions/${OTHER.id}`);
+    expect(column()).toBeNull();
+  });
+
+  it('stays on a conversation in no project when the page reloads with a project page kept for the tab', async () => {
+    // The tab's kept page (sessionStorage) names the project, read back by a reload of a conversation outside it.
+    setConversationProjectPage({ project: PROJECT_ID, completed: false });
+    await mount();
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(address).toBe(`/sessions/${LOOSE.id}`);
+    expect(column()).toBeNull();
+    expect(conversationProjectPage()).toBeNull();
+  });
+
+  it('keeps the column beside its project’s conversation across a reload', async () => {
+    setConversationProjectPage({ project: PROJECT_ID, completed: false });
+    await mount(undefined, `/sessions/${TASK.id}`);
+    await until(() => expect(column()).not.toBeNull());
+    for (let i = 0; i < 5; i += 1) await settle();
+    expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
+  });
+
+  it('opens the column when the workspace lands on its coordinator, even one it had open without it', async () => {
+    // The coordinator opened by its address alone: no column beside it.
+    await mount(undefined, `/sessions/${COORDINATOR.id}`);
+    await settle();
+    expect(column()).toBeNull();
+    // The sidebar's workspace row lands on it, as a click on its project row opens it.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+  });
+
   it('closes the column when a session in no project is clicked in the list', async () => {
     await mount();
     await click(projectRow(), 'the project row');
@@ -1859,7 +1926,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     const start = (): HTMLElement | null => page()!.querySelector<HTMLElement>('.session-project-start');
     await until(() => expect(start()?.textContent).toContain('Ready to start'));
     expect(start()!.textContent).toContain('asked ');
-    expect(start()!.querySelector('.session-project-start-suggestion')?.textContent).toBe('Project branch · Automatic on · 2 at a time');
+    expect(start()!.querySelector('.session-project-start-suggestion')?.textContent).toBe('Project branch · 2 at a time');
     const press = start()!.querySelector<HTMLButtonElement>('.session-project-start-press')!;
     expect(press.textContent).toBe('Review and start');
     expect(press.classList.contains('is-primary')).toBe(true);
@@ -1884,7 +1951,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     startRequest = asking({ upstreamRef: 'refs/heads/master' });
     await mount();
     await openSessions();
-    await until(() => expect(suggestion()).toBe('Directly into master · Automatic off · 1 at a time'));
+    await until(() => expect(suggestion()).toBe('Directly into master · 1 at a time'));
     await unmount();
     // The owner's last choice for the repository outranks a suggestion that names none, as on the card.
     startRequest = asking({});
@@ -1895,7 +1962,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     };
     await mount();
     await openSessions();
-    await until(() => expect(suggestion()).toBe('Directly into develop · Automatic off · 1 at a time'));
+    await until(() => expect(suggestion()).toBe('Directly into develop · 1 at a time'));
   });
 
   it('draws no start for a project already started, though it reads the open items for the Not yet note', async () => {

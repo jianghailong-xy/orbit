@@ -339,7 +339,7 @@ test('the sentences about a merge into main name the project’s main branch, an
         },
       });
       await prisma.project.update({
-        where: { id: w.projectId }, data: { coordinatorEnabled: true, coordinatorSessionId: coordinator.id },
+        where: { id: w.projectId }, data: { coordinatorSessionId: coordinator.id },
       });
       for (const [index, shape] of SHAPES.entries()) {
         const now = new Date();

@@ -47,6 +47,8 @@ data class ScheduledChatRow(val sessionId: String, val title: String, val open: 
 object ScheduledChatCopy {
     const val BUTTON = "Chat"
     const val TITLE = "Scheduled chat"
+    const val RUNS_IN = "Runs in"
+    const val OPEN_SESSION = "Open as a session"
     const val HISTORY = "Scheduled chats"
     const val NO_HISTORY = "No Scheduled chats yet"
     const val PLACEHOLDER = "Ask about your schedules, or say what to change…"

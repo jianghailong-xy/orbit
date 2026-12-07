@@ -102,7 +102,7 @@ internal fun TaskRunCardList(
                                 Text(landing.label, Modifier.background(tone.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp),
                                     style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1)
                             }
-                            TaskRunCardLogic.meta(task, state, here, ::cardDay)?.let {
+                            TaskRunCardLogic.meta(state, here, ::cardDay)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
                             }
                         }
@@ -237,14 +237,14 @@ internal fun TaskRunCardList(
                     Column(Modifier.testTag("task-card-runs"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         runs.forEachIndexed { index, run ->
                             val isHere = ObjectId.same(run.text("id"), hereId)
-                            val sub = listOfNotNull(cardDay(run.text("createdAt")), TaskDetailLogic.costLabel(TaskDetailLogic.runCost(run)))
+                            val sub = cardDay(run.text("createdAt"))
                             Row(Modifier.fillMaxWidth().let { row -> if (isHere) row else row.clickable(role = Role.Button) {
                                 run.text("id")?.let { open(OrbitRoute(Destination.SESSION, it)) } } }.padding(vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(Modifier.size(8.dp).background(runColor(run), CircleShape))
                                 Text(buildAnnotatedString {
                                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(TaskRunCardCopy.run(runs.size - index)) }
-                                    if (sub.isNotEmpty()) append(" · " + sub.joinToString(" · "))
+                                    sub?.let { append(" · $it") }
                                     if (isHere) withStyle(SpanStyle(color = muted)) { append(" · ${TaskRunCardCopy.THIS_CONVERSATION}") }
                                 }, style = MaterialTheme.typography.bodyMedium)
                             }

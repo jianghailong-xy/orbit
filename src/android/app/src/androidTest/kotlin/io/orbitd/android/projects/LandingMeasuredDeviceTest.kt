@@ -91,9 +91,9 @@ class LandingMeasuredDeviceTest {
                 assertFalse(exists(hasTestTag("project-start-request-line")))
                 assertFalse(exists(hasTestTag("project-start-request-main-branch")))
                 assertFalse(exists(hasText(io.orbitd.android.core.cards.LandingCheckCopy.label)))
-                compose.onNodeWithTag("project-start-request-at-most").performScrollTo()
+                compose.onNodeWithTag("project-start-request-at-most", useUnmergedTree = true).performScrollTo()
                 capture("01-start-card-no-line")
-                compose.onNodeWithTag("project-start-request-confirm").performScrollTo().performClick()
+                compose.onNodeWithTag("project-start-request-confirm").performClick()
                 await { writes.any { it.first == "POST /api/projects/$asked/start" } }
                 writes.last { it.first == "POST /api/projects/$asked/start" }.second.let { body ->
                     assertFalse("the start names no line", body.containsKey("line"))

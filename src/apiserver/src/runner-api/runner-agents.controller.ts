@@ -151,7 +151,7 @@ export class RunnerAgentsController {
     const sanitized = sanitizeWorkspaceWrite(body);
     if (namesWorkspaceCardField(sanitized)) {
       // Another account's workspace is not found, card or no card, before anything is said about one.
-      const current = await this.workspaces.get(runner.ownerId, id);
+      const current = await this.workspaces.editable(runner.ownerId, id);
       // Refused before the owner is asked to approve a write that would be refused anyway.
       const needsGit = worktreeNeedsGit(current, sanitized);
       if (needsGit) throw needsGit;

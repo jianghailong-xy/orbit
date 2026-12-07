@@ -28,6 +28,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, cleanUpWorkspaceRepo } from '../../api';
 import { encodeId, routeId } from '../../lib/idCodec';
 import { machineDraftPath, machineName } from '../../lib/machineSetup';
+import { formatResetTime } from '../../lib/providerPools';
 import { managedRowOf, useManagedRunner, useWakeForSignIn } from '../../lib/managedRunner';
 import { RunnerBrowserSection } from './RunnerBrowserSection';
 import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
@@ -44,6 +45,7 @@ import {
   useDismissEngineUpdateWarning,
   useOpenAccounts,
 } from '../RunnerEngines';
+import { EngineKeysFooter } from '../EngineKeysFooter';
 import { useRunnerTokenRotation } from '../RunnerTokenRotation';
 import type { Runner } from '../TasksSidePanel';
 import { Badge } from '../ui/Badge';
@@ -53,7 +55,6 @@ import { Dialog } from '../ui/Dialog';
 import { Input } from '../ui/Input';
 import { Menu, type MenuItem } from '../ui/Menu';
 import { NumberInput } from '../ui/NumberInput';
-import { EXTRA_SESSIONS_ON_DEMAND } from '../../lib/queuedCapacity';
 import { Select } from '../ui/Select';
 import { Spinner } from '../ui/Spinner';
 import { copyText } from '../../lib/clipboard';
@@ -156,15 +157,13 @@ interface MachineWorkspace {
 }
 
 /** The engines a deep link (`?engine=`, from `/infrastructure?runner=…&engine=…`) may name. */
-const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor'];
+const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 
 const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by sessions on this machine.';
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
 const DELETE_MACHINE = 'Delete machine';
 const DELETE_MACHINE_NOTE =
   'This removes the runner and its workspaces from your account. Re-register the machine to add it back.';
-// The ceiling enforced by UpdateRunnerDto for burstConcurrent.
-const MAX_EXTRA_SESSIONS = 32;
 
 const fmtTime = (d?: string | null): string =>
   d
@@ -186,16 +185,6 @@ const fmtDate = (d?: string | null): string => {
     ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
   });
 };
-
-/** When a quota window resets, in the reader's own zone — the item carries it raw for this. */
-const fmtReset = (iso: string): string =>
-  new Date(iso).toLocaleString([], {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
 
 /** Each Needs Attention card's mark, by what it is about. */
 const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
@@ -312,7 +301,7 @@ export function MachineSettingsPage() {
   // Capacity saves as it changes — Max Concurrent on its dialog's Save, dropdowns on pick. The value goes
   // into the runner list at once, so a control doesn't snap back to the old number while the save lands.
   const capacityMut = useMutation({
-    mutationFn: (patch: { maxConcurrent?: number; burstConcurrent?: number; minFreeDiskMb?: number | null }) =>
+    mutationFn: (patch: { maxConcurrent?: number; minFreeDiskMb?: number | null }) =>
       api<{ notice?: string }>(`/runners/${runnerId}`, { method: 'PATCH', body: patch }),
     // A managed runner's Max Concurrent is at most what its memory allows: the server says when it lowered the value.
     onSuccess: (saved) => {
@@ -333,9 +322,8 @@ export function MachineSettingsPage() {
       if (context?.previous) qc.setQueryData(['runners'], context.previous);
       message.error("Couldn't save the capacity", e.message);
     },
-    onSettled: (_data, _error, patch) => {
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['runners'] });
-      if (patch.burstConcurrent !== undefined) void qc.invalidateQueries({ queryKey: ['sessions'] });
     },
   });
   // Where the disk card's "Set a Reserve…" lands.
@@ -670,7 +658,7 @@ export function MachineSettingsPage() {
   // A quota card says when the window resets first, in the reader's own time zone.
   const attentionDetail = (item: AttentionItem): string => {
     const resetsAt = item.params.resetsAt;
-    return typeof resetsAt === 'string' ? `${attentionQuotaResets(fmtReset(resetsAt))} ${item.detail}` : item.detail;
+    return typeof resetsAt === 'string' ? `${attentionQuotaResets(formatResetTime(resetsAt))} ${item.detail}` : item.detail;
   };
 
   // The old page's Actions, and the escape hatches that sat in Engines' and About's heads (board-3 ①②):
@@ -995,6 +983,7 @@ export function MachineSettingsPage() {
             machinePage
             fleet={runners.data}
           />
+          {runner.engines && <EngineKeysFooter runner={runner} />}
         </div>
         {runner.engines && (
           <div className="rd-hint">{!runner.online ? RUNNER_ENGINES_OFFLINE_FOOTER : managed ? RUNNER_ENGINES_MANAGED_FOOTER : RUNNER_ENGINES_FOOTER}</div>
@@ -1029,26 +1018,6 @@ export function MachineSettingsPage() {
                 </Button>
               }
             />
-            {typeof runner.burstConcurrent === 'number' && (
-              <SettingsRow
-                title={EXTRA_SESSIONS_ON_DEMAND}
-                control={
-                  <Select
-                    aria-label={EXTRA_SESSIONS_ON_DEMAND}
-                    size="small"
-                    value={String(runner.burstConcurrent)}
-                    options={Array.from({ length: MAX_EXTRA_SESSIONS + 1 }, (_, slots) => ({
-                      value: String(slots),
-                      label: String(slots),
-                    }))}
-                    onValueChange={(value) => {
-                      if (value !== null) capacityMut.mutate({ burstConcurrent: Number(value) });
-                    }}
-                    disabled={capacityMut.isPending}
-                  />
-                }
-              />
-            )}
             <SettingsRow
               title={RUNNER_KEEP_FREE}
               control={

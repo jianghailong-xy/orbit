@@ -25,7 +25,7 @@ const retiredCheckoutPrefix = "_retired-"
 // gitCommonDir is the repository behind a checkout — the main worktree's git dir, which every linked
 // worktree of it shares — as an absolute, symlink-resolved path, or "" when git cannot say.
 func gitCommonDir(dir string) string {
-	out, err := git(dir, "rev-parse", "--git-common-dir")
+	out, err := gitPathOut(git(dir, "rev-parse", "--git-common-dir"))
 	if err != nil || out == "" {
 		return ""
 	}

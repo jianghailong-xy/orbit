@@ -154,19 +154,26 @@ func wikiOriginDefaultBranch(repo string) (string, error) {
 			}
 		}
 	}
-	if out, code, _, err := wikiAnchorGit(repo, wikiAnchorGitTimeout, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil && code == 0 {
-		if ref := strings.TrimSpace(string(out)); strings.HasPrefix(ref, "refs/remotes/origin/") {
-			if branch := strings.TrimPrefix(ref, "refs/remotes/origin/"); branch != "" {
-				return branch, nil
-			}
-		}
+	if branch := wikiLocalOriginBranch(repo); branch != "" {
+		return branch, nil
 	}
 	if remoteErr != nil {
 		// What the remote said about the branch is worth more than a guess would be, and an
 		// authentication failure stays one the caller can recognise.
 		return "", fmt.Errorf("origin's default branch could not be read: %w", remoteErr)
 	}
-	return "", errors.New("origin does not advertise a default branch and refs/remotes/origin/HEAD is not set")
+	return "main", nil
+}
+
+func wikiLocalOriginBranch(repo string) string {
+	if out, code, _, err := wikiAnchorGit(repo, wikiAnchorGitTimeout, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil && code == 0 {
+		if ref := strings.TrimSpace(string(out)); strings.HasPrefix(ref, "refs/remotes/origin/") {
+			if branch := strings.TrimPrefix(ref, "refs/remotes/origin/"); branch != "" {
+				return branch
+			}
+		}
+	}
+	return ""
 }
 
 // ── The three checks ────────────────────────────────────────────────────────────────────────────

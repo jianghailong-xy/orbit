@@ -222,16 +222,15 @@ interface ProjectAcceptanceDetail {
    *  branch, which the landings name. */
   integration?: { ref?: string | null; upstreamRef?: string | null };
   /** The unified done read, whose criteria carry `landingReason` (the items do not). */
-  derivedDone?: { criteria?: Pick<ProjectDoneCriterion, 'definitionId' | 'landingReason'>[]; nonCode?: boolean };
+  derivedDone?: { criteria?: Pick<ProjectDoneCriterion, 'definitionId' | 'landingReason'>[] };
 }
 
-/** Each criterion with its `landingReason` from the done read, matched by id. A non-code project's
- *  reasons are all null by design (it reads no landing), so it keeps the rows it always drew. */
+/** Each criterion with its `landingReason` from the done read, matched by id. */
 export function withLandingReasons(
   criteria: AcceptanceCriterionItem[],
   derivedDone: ProjectAcceptanceDetail['derivedDone'],
 ): AcceptanceCriterionItem[] {
-  const reasons = derivedDone?.nonCode ? undefined : derivedDone?.criteria;
+  const reasons = derivedDone?.criteria;
   if (!Array.isArray(reasons)) return criteria;
   const byId = new Map(reasons.map((c) => [c.definitionId, c.landingReason]));
   return criteria.map((c) => (byId.has(c.id) ? { ...c, landingReason: byId.get(c.id) ?? null } : c));

@@ -41,6 +41,7 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
             val runner = runner(target.runnerId) ?: error("Runner is unavailable.")
             MachineSetup.machineDraft(runner.text("id") ?: target.runnerId!!, RunnerPage.displayName(runner), MachineSetup.firstEngineOn(runner))
         }
+        target.detail != null -> target.detail
         else -> read(listOf("workspaces", target.workspaceId)).jsonObject
     }
     suspend fun workspaces(): List<JsonObject> = read(listOf("workspaces")).jsonArray.filterIsInstance<JsonObject>()

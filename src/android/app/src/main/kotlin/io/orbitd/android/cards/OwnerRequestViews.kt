@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.ChangeCopy
+import io.orbitd.android.core.cards.GitIdentityCopy
+import io.orbitd.android.core.cards.GitIdentityRequest
 import io.orbitd.android.core.cards.OwnerCardTranslation
 import io.orbitd.android.core.cards.OwnerRequest
 import io.orbitd.android.core.cards.OwnerRequestStep
@@ -58,6 +60,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * What a session asked the owner to do (web `OwnerRequestCard`), drawn in the conversation that asked. Pending it is the whole
@@ -91,6 +94,9 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
     var text by remember(request.id) { mutableStateOf("") }
     // CHANGE: the number the owner would apply, starting at the one asked for.
     var maxValue by remember(request.id) { mutableStateOf(request.changeSpec?.requested ?: 1) }
+    // GIT_IDENTITY: the name and email typed. The request carries none git already has, so both start empty.
+    var gitName by remember(request.id) { mutableStateOf("") }
+    var gitEmail by remember(request.id) { mutableStateOf("") }
     var declining by remember(request.id) { mutableStateOf(false) }
     var reason by remember(request.id) { mutableStateOf("") }
     var busy by remember(request.id) { mutableStateOf(false) }
@@ -107,7 +113,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
     val delivering = grant?.state == "PENDING_DELIVERY"
     val removing = grant?.state == "REMOVING"
     val failed = grant?.state == "REMOVED" && grant.endReason == "DELIVERY_FAILED"
-    val ready = OwnerRequests.ready(request, value, save, saveAs, savedId, chosen, text)
+    val ready = OwnerRequests.ready(request, value, save, saveAs, savedId, chosen, text, gitName, gitEmail)
     fun press(door: suspend io.orbitd.android.core.cards.OwnerRequestsApi.() -> OwnerRequest) {
         busy = true; failure = null; untranslated = null
         scope.launch { failure = store.act(door); busy = false }
@@ -134,6 +140,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 press { if (saved != null) provideSaved(request.id, saved) else provide(request.id, typed, name) }
             }
             OwnerRequests.CHANGE -> { val n = maxValue; press { applyChange(request.id, n) } }
+            OwnerRequests.GIT_IDENTITY -> { val name = gitName; val email = gitEmail; press { answerGitIdentity(request.id, name, email) } }
             OwnerRequests.DECISION -> { val words = text.trim().takeIf { it.isNotEmpty() }; pressWords { asWritten -> { done(request.id, chosen, words, asWritten) } } }
             else -> press { done(request.id) }
         }
@@ -192,6 +199,9 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
         if (request.kind == OwnerRequests.WIKI_CREATE) WikiCreateFacts(request, store, tag)
         if (request.kind == OwnerRequests.CHANGE) request.changeSpec?.let { spec ->
             ChangeSetting(spec, runnerName, maxValue, { maxValue = it }, !busy && !closed, tag, store)
+        }
+        if (request.kind == OwnerRequests.GIT_IDENTITY) GitIdentityRequest.of(request)?.let { facts ->
+            GitIdentityForm(facts, gitName, { gitName = it }, gitEmail, { gitEmail = it }, !busy && !closed, focus, tag)
         }
         if (request.kind == OwnerRequests.MANUAL_STEP) Steps(request.steps.orEmpty(), tag, open)
         if (request.kind == OwnerRequests.SECRET) request.secretSpec?.let { spec ->
@@ -293,7 +303,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             val choices = OwnerRequests.snoozeChoices(request, now)
             Box {
                 TextButton(onClick = { later = true }, Modifier.testTag("$tag:later"), enabled = choices.isNotEmpty()) { Text(OwnerRequests.remindLater) }
-                DropdownMenu(later, { later = false }) {
+                OrbitDropdownMenu(later, { later = false }) {
                     choices.forEach { choice ->
                         DropdownMenuItem(text = { Text(choice.label) }, onClick = {
                             later = false
@@ -309,6 +319,21 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
                 style = MaterialTheme.typography.bodySmall, color = secondary)
         }
     }
+}
+
+/** A GIT_IDENTITY card's form (web `GitIdentityForm`): name and email, where they are saved, and how many paused writes run again. */
+@Composable
+private fun GitIdentityForm(facts: GitIdentityRequest, name: String, onName: (String) -> Unit, email: String, onEmail: (String) -> Unit,
+    enabled: Boolean, focus: FocusRequester, tag: String) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    OutlinedTextField(name, onName, Modifier.fillMaxWidth().focusRequester(focus).testTag("$tag:git-name"),
+        label = { Text(GitIdentityCopy.nameLabel) }, singleLine = true, enabled = enabled,
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next))
+    OutlinedTextField(email, onEmail, Modifier.fillMaxWidth().testTag("$tag:git-email"),
+        label = { Text(GitIdentityCopy.emailLabel) }, singleLine = true, enabled = enabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false, imeAction = ImeAction.Done))
+    Text(facts.whereSaved, Modifier.testTag("$tag:git-where"), style = MaterialTheme.typography.bodySmall, color = secondary)
+    facts.pausedLine?.let { Text(it, Modifier.testTag("$tag:git-paused"), style = MaterialTheme.typography.bodySmall, color = secondary) }
 }
 
 /** The runner rows a CHANGE card reads its live value from, when a host supplies them (tests); null reads the directory. */
@@ -392,8 +417,9 @@ private fun WikiCreateActions(request: OwnerRequest, store: OwnerRequestStore, t
     }
 }
 
-/** BROWSER_SIGN_IN's two answers: Open browser, the runner's browser tab on the web (the only place it exists), which does not answer
- * the card — Signed in is pressed in that tab once the owner has; and Not now, a decline. */
+/** BROWSER_SIGN_IN's actions: Open browser, the runner's browser tab on the web (the only place it exists), which does not answer
+ * the card; I'm signed in, which answers it as the tab's banner does (a command-line login ends on a page that says to close the
+ * window, and the owner comes back here); and Not now, a decline. */
 @Composable
 private fun BrowserSignInActions(request: OwnerRequest, store: OwnerRequestStore, tag: String, enabled: Boolean, focus: FocusRequester,
     press: (suspend io.orbitd.android.core.cards.OwnerRequestsApi.() -> OwnerRequest) -> Unit) {
@@ -403,6 +429,9 @@ private fun BrowserSignInActions(request: OwnerRequest, store: OwnerRequestStore
         Button(onClick = { runnerId?.let { runCatching { uri.openUri(OwnerRequests.browserTabUrl(store.handle.account.server, it)) } } },
             Modifier.focusRequester(focus).testTag("$tag:primary"), enabled = enabled && runnerId != null) {
             Text(OwnerRequests.primary(request.kind))
+        }
+        OutlinedButton(onClick = { press { done(request.id) } }, Modifier.testTag("$tag:signed-in"), enabled = enabled) {
+            Text(OwnerRequests.imSignedIn)
         }
         OutlinedButton(onClick = { press { decline(request.id, OwnerRequests.notNow) } }, Modifier.testTag("$tag:decline"), enabled = enabled) {
             Text(OwnerRequests.notNow)
@@ -485,7 +514,21 @@ fun OwnerRequestResolved(request: OwnerRequest, store: OwnerRequestStore, runner
             failure?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(OwnerRequests.byLine(request, now), Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
+            // With the turn's progress under it, the device leaves the line (web: into the tip), so the column stays two lines.
+            val progress = LocalResolutionTurns.current[key(request.id)]
+            Text(if (progress == null) OwnerRequests.byLine(request, now) else OwnerRequests.byLine(request.copy(resolvedClient = null), now),
+                Modifier.testTag("$tag:by"), style = MaterialTheme.typography.labelSmall, color = secondary)
+            progress?.let { shown ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(shown.line { OwnerReview.receiptTime(it, now) }, Modifier.testTag("$tag:progress"),
+                        style = MaterialTheme.typography.labelSmall, color = secondary)
+                    (shown as? ResolutionProgress.Queued)?.sendNow?.let { send ->
+                        Text(" · ", style = MaterialTheme.typography.labelSmall, color = secondary)
+                        Text(OwnerRequests.progressSendNow, Modifier.testTag("$tag:send-now").clickable(role = Role.Button, onClick = send),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
             if (grant?.state == "ACTIVE") TextButton(onClick = {
                 busy = true; failure = null
                 scope.launch { failure = store.act { revokeSecret(request.id) }; busy = false }

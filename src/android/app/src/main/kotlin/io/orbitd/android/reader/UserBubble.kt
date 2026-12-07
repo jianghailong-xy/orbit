@@ -1,6 +1,7 @@
 package io.orbitd.android.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,8 +19,12 @@ import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.DriveChatCopy
 import io.orbitd.android.text.MarkdownText
@@ -60,34 +65,82 @@ internal fun UserWordsBubble(words: String, english: String?, open: (String) -> 
     }
 }
 
-/** A sent image is a fitted thumbnail a tap opens; two or more wrap as square thumbnails. Files are chips a tap opens. */
+/** Something sent with a message: where a tap opens it, what it was called (null when nobody said), and its MIME type. */
+internal data class SentFile(val source: String, val name: String?, val mime: String?)
+
+/** A sent image is a fitted thumbnail a tap opens; two or more wrap as square thumbnails. Files are cards a tap opens. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UserTurnAttachments(images: List<Pair<String, String>>, files: List<Pair<String, String>>, open: (String) -> Unit) {
-    if (images.size == 1) TranscriptImage(images[0].first, images[0].second, open, inBubble = true)
+internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit) {
+    val (pictures, files) = sent.partition { it.mime?.startsWith("image/") == true }
+    val images = pictures.map { it.source to (it.name ?: "Attachment") }
+    if (images.size == 1) TranscriptImage(images[0].first, images[0].second, inBubble = true)
     else if (images.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        images.forEach { (source, name) -> TranscriptImage(source, name, open, inBubble = true, square = true) }
+        images.forEach { (source, name) -> TranscriptImage(source, name, inBubble = true, square = true) }
     }
     if (files.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        files.forEach { (source, name) ->
-            Row(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(role = Role.Button) { open(source) }.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(painterResource(R.drawable.ic_paperclip), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        files.forEach { SentFileCard(it, open) }
+    }
+}
+
+/**
+ * A file sent with a message, as a card (docs/mocks/chat-file-attachment, option A; iOS `ChatAttachmentFile`, web
+ * `.chat-file.is-card`): a badge for its kind, the name, and the kind under it.
+ */
+@Composable
+private fun SentFileCard(file: SentFile, open: (String) -> Unit) {
+    val kind = FileKind.of(file.name, file.mime)
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.testTag("sent-file").width(260.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+        .clickable(role = Role.Button) { open(file.source) }.padding(start = 9.dp, top = 9.dp, bottom = 9.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+        FileKindIcon(kind)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(file.name ?: FileKind.UNTITLED, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(kind.kind, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** The copy glyph of the meta line, a check for a moment once pressed (iOS `doc.on.doc` → `checkmark`). */
+/** A sent file's icon: a page in its kind's colour, a folded corner, and the badge along its foot (iOS `FileKindIcon`). */
+@Composable
+private fun FileKindIcon(kind: FileKind) {
+    val color = when (kind.tone) {
+        FileKind.Tone.GREY -> Color(0xFF8E8E93)
+        FileKind.Tone.RED -> Color(0xFFE5483B)
+        FileKind.Tone.BROWN -> Color(0xFFB07A2A)
+        FileKind.Tone.GREEN -> Color(0xFF2F9E5B)
+        FileKind.Tone.BLUE -> Color(0xFF3A7BD5)
+    }
+    Box(Modifier.size(34.dp, 42.dp).clip(RoundedCornerShape(topStart = 5.dp, topEnd = 11.dp, bottomEnd = 5.dp, bottomStart = 5.dp)).background(color)) {
+        Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(RoundedCornerShape(bottomStart = 4.dp)).background(Color.White.copy(alpha = 0.45f)))
+        Text(kind.badge, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp, start = 2.dp, end = 2.dp), color = Color.White,
+            fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
+    }
+}
+
+/** Soft secondary ink for the meta row under a person's bubble (iOS `.foregroundStyle(.secondary)`). */
+@Composable
+internal fun userMetaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+
+/** The copy glyph of the meta line, a check for a moment once pressed (iOS `doc.on.doc` → `checkmark` at `.orbitMeta`
+ *  in a 28 pt trailing-aligned hit target so the extra touch area falls to its left without shifting the row). */
 @Composable
 internal fun UserTurnCopy(copy: () -> Unit) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
-    Icon(painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy), "Copy message",
-        Modifier.testTag("user-turn-copy").size(16.dp).clickable(role = Role.Button, onClickLabel = "Copy message") { copy(); copied = true },
-        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(
+        Modifier.testTag("user-turn-copy").width(28.dp).heightIn(min = 16.dp)
+            .semantics { contentDescription = "Copy message" }
+            .clickable(role = Role.Button, onClickLabel = "Copy message") { copy(); copied = true },
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Icon(painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy), null,
+            Modifier.size(12.dp), tint = userMetaColor())
+    }
 }
 
 /**
@@ -102,6 +155,7 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
         val (leadPart, dotPart, footPart) = parts
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val gap = 6.dp.roundToPx()
+        val minHeight = 16.dp.roundToPx()
         val l = leadPart.firstOrNull()?.measure(loose)
         val d = dotPart.firstOrNull()?.measure(loose)
         val f = footPart.firstOrNull()?.measure(loose)
@@ -111,7 +165,7 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
         val widths = listOf(lw, dw, fw).filter { it > 0 }
         val inline = widths.sum() + gap * (widths.size - 1).coerceAtLeast(0)
         if (inline <= constraints.maxWidth) {
-            val height = maxOf(l?.height ?: 0, d?.height ?: 0, f?.height ?: 0)
+            val height = maxOf(minHeight, l?.height ?: 0, d?.height ?: 0, f?.height ?: 0)
             layout(inline, height) {
                 var x = 0
                 listOfNotNull(l, d.takeIf { dw > 0 }, f).filter { it.width > 0 }.forEach { part ->
@@ -120,10 +174,10 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
             }
         } else {
             val width = maxOf(lw, fw)
-            val top = l?.height ?: 0
+            val top = maxOf(minHeight, l?.height ?: 0)
             val between = 2.dp.roundToPx()
             layout(width, top + between + (f?.height ?: 0)) {
-                l?.place(width - lw, 0)
+                l?.place(width - lw, (top - l.height) / 2)
                 f?.place(width - fw, top + between)
             }
         }
@@ -133,7 +187,7 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
 /** The meta line's muted words: the send time, or the state that stands in for it. */
 @Composable
 internal fun UserTurnMetaText(text: String) =
-    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    Text(text, color = userMetaColor(), style = MaterialTheme.typography.labelSmall)
 
 /** `⊕ Orbit attached: Folder · Scans` under the owner's message: what Orbit told the agent beside their words (a page chat's note). */
 @Composable

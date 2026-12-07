@@ -1,4 +1,4 @@
-import { AgentProvider, CURSOR_PERMISSION_MODES, DSH_PERMISSION_MODES, PermissionMode } from './enums';
+import { AgentProvider, CURSOR_PERMISSION_MODES, DSH_PERMISSION_MODES, GROK_PERMISSION_MODES, PermissionMode } from './enums';
 import { runnerCatalogRow } from './models';
 import { ENGINE_CLI_NAMES } from './providerEngines';
 import type { ApprovalSupport, PermissionSemantics, RunnerModelCatalog } from './dto';
@@ -55,6 +55,7 @@ export function runtimeApprovalSupport(provider: string): ApprovalSupport {
     case AgentProvider.KIMI:
     case AgentProvider.CODEX:
     case AgentProvider.DSH:
+    case AgentProvider.GROK:
     case AgentProvider.CURSOR:
       return 'partial';
     default:
@@ -77,8 +78,10 @@ const ASK_MODES: ReadonlySet<string> = new Set([
  * where one falls short its session note says so:
  *  - CLAUDE: Claude Code's Auto mode and its classifier.
  *  - CODEX: a workspace-write sandbox without network; codexAutoApproval allows routine requests,
- *    the rest go to Codex's reviewer and then to the card. On an Orbit Cloud runner whose sandbox
- *    cannot start, the sandbox is off and the session's semantics say so (codexSandboxUnavailable).
+ *    the rest go to Codex's reviewer and then to the card. On an Orbit Cloud runner Codex's sandbox
+ *    is off and the Pod is the only boundary: no file or network limit of Codex's own
+ *    (deploy/managed-runner/README.md, "Isolation model"). No note says so, by the owner's ruling,
+ *    as none does for Chromium's --no-sandbox there.
  *  - DSH: a workspace-write file sandbox; dshAutoRoutineEscalation allows routine escalations, the
  *    rest reach the card, as do commands its tool gate names (dshToolGateRules) and third-party MCP
  *    tools. Other commands that write no files, network ones included, are not reviewed.
@@ -88,10 +91,6 @@ const ASK_MODES: ReadonlySet<string> = new Set([
  *  - KIMI, OPENCODE, ANTIGRAVITY: the CLI's own allow-everything mode; nothing is reviewed.
  * A runtime that offers Auto states its line here.
  */
-/** What Codex Auto says when its sandbox could not start on the session's Orbit Cloud runner. */
-export const CODEX_CLOUD_SANDBOX_OFF_NOTE =
-  "Codex's own sandbox cannot start on Orbit Cloud, so it is off: your Cloud runner's container isolates its commands instead.";
-
 const ALLOW_MODES: ReadonlySet<string> = new Set([PermissionMode.AUTO, PermissionMode.BYPASS]);
 
 /**
@@ -214,10 +213,6 @@ export function permissionModeAvailableOnRunner(
  *
  * `modelCatalog` is that same runner's, and is what makes the Auto answer follow the CLI actually
  * installed on it rather than a table in this repo. Omit it on the same terms as `runsAsRoot`.
- *
- * `codexSandboxUnavailable` is the session's own report from its runner: Codex's sandbox could not
- * start on that Orbit Cloud runner, so Auto runs with it off (runner-go codex_cloud_sandbox.go). It
- * only changes the answer for Codex Auto.
  */
 export function derivePermissionSemantics(
   provider: string,
@@ -225,10 +220,18 @@ export function derivePermissionSemantics(
   model?: string,
   runsAsRoot?: boolean | null,
   modelCatalog?: RunnerModelCatalog | null,
-  codexSandboxUnavailable?: boolean | null,
 ): PermissionSemantics {
   const mode = (permissionMode ?? PermissionMode.DONT_ASK) as string;
   const approvalSupport = runtimeApprovalSupport(provider);
+
+  if (provider === AgentProvider.GROK) {
+    if (!GROK_PERMISSION_MODES.includes(mode as PermissionMode)) {
+      return { mode, unapproved: 'deny', approvalSupport, honored: false, note: 'Grok Build does not support this permission mode.' };
+    }
+    const unapproved = mode === PermissionMode.BYPASS || mode === PermissionMode.AUTO ? 'allow'
+      : mode === PermissionMode.DONT_ASK || mode === PermissionMode.PLAN ? 'deny' : 'ask';
+    return { mode, unapproved, approvalSupport, honored: true };
+  }
 
   // DeepSeek Harness: each mode is what its file sandbox enforces, measured in P4. A mode with no
   // enforceable equivalent is refused by API admission rather than run as something wider.
@@ -418,22 +421,6 @@ export function derivePermissionSemantics(
         'Auto is not available on this model. The session runs as Default instead, so you are ' +
         'asked before an action nobody pre-approved.',
       shortNote: 'not available on this model, runs as Default',
-    };
-  }
-
-  // Codex Auto on an Orbit Cloud runner whose sandbox probe failed: the runner starts it with
-  // danger-full-access and keeps Auto's approval policy, so there is no workspace-write sandbox to
-  // claim; the runner's container is the boundary. Same words as the runner's report
-  // (codexCloudSandboxPermissionSemantics).
-  if (provider === AgentProvider.CODEX && mode === PermissionMode.AUTO && codexSandboxUnavailable === true) {
-    return {
-      mode,
-      unapproved: 'allow',
-      approvalSupport,
-      honored: false,
-      sandbox: 'off',
-      note: CODEX_CLOUD_SANDBOX_OFF_NOTE,
-      shortNote: "Codex sandbox off, the Cloud runner's container isolates commands",
     };
   }
 

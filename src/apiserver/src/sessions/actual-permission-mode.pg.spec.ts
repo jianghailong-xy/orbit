@@ -29,6 +29,10 @@
  *       in, the mode asked for, the CLI's words and when) while it answers the newest change, Claude's report of that
  *       mode, so a client that never loaded the refusal's event still knows. A later change supersedes it; a refusal
  *       that answers no such report is not carried. The change list and its pages keep their shape.
+ *   (8) A mode picked through PATCH /sessions/:id/config is one change, the pick (OWNER_PICK naming the sender's client,
+ *       or ORBIT_CHANGE), whether Claude's status frame confirming it reaches the server before the setconfig's
+ *       acknowledgement (as it does in production: the runner flushes it first) or after; picks handed out back to back
+ *       each take their own confirmation. A mode the engine moves to by itself is still ENGINE_REPORT.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/sessions/actual-permission-mode.pg.spec.ts
  *
@@ -64,6 +68,7 @@ import { sessionLease } from '../test-support/dequeue-under-lease';
 import { TasksService } from '../tasks/tasks.service';
 import { recordActualPermissionMode } from './actual-permission-mode';
 import { SessionsService } from './sessions.service';
+import type { TurnSenderClient } from './turn-sender-client';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -690,5 +695,78 @@ test('the stored mode, the mode running, and the ceiling on PostgreSQL', { skip,
     assert.equal(corrected.actualPermissionMode, PermissionMode.AUTO);
     assert.equal(corrected.permissionModeChanges.at(-1)?.cause, 'RUNNER_CORRECTION');
     assert.equal(corrected.permissionModeCorrectionRefusal, null, 'the correction that took superseded the refusal');
+  });
+
+  await t.test('(8) a pick is one OWNER_PICK naming its client, whichever of the engine\'s confirmation and the ack comes first', async () => {
+    const w = await world('pick-order');
+    const { id } = await claimed(w, { permissionMode: PermissionMode.AUTO });
+    await say(w, id, init('claude', PermissionMode.AUTO));
+    const pick = async (permissionMode: PermissionMode, senderClient?: TurnSenderClient) => {
+      await sessions.updateConfig(w.ownerId, id, { permissionMode }, undefined,
+        senderClient ? { origin: 'OWNER', senderClient } : { origin: 'ORBIT' });
+      const turn = await fetch(w, id);
+      assert.equal(turn.kind, 'setconfig');
+      assert.equal(JSON.parse(turn.content ?? '{}').permissionMode, permissionMode, 'the engine is told the mode picked');
+      return turn.turnId;
+    };
+    const applied = (mode: PermissionMode) => `applied to the running engine: permission mode "${mode}"`;
+
+    // The engine's status frame first, then the ack: the order a real Claude Code and runner give (task 356RetMcKYO59ybsCJhwt).
+    const first = await pick(PermissionMode.DEFAULT, { client: 'web' });
+    await say(w, id, init('claude', PermissionMode.DEFAULT));
+    assert.equal((await row(id)).actualPermissionMode, PermissionMode.DEFAULT, 'the report is what runs as soon as it lands');
+    await acknowledge(w, id, first, applied(PermissionMode.DEFAULT));
+    assert.deepEqual((await changes(id)).slice(1), [
+      { fromMode: PermissionMode.AUTO, toMode: PermissionMode.DEFAULT, cause: 'OWNER_PICK', client: 'web' },
+    ], 'report first: the ack made the report its pick, and no ENGINE_REPORT is left beside it');
+
+    // The ack first, then the status frame: the pick is recorded at once, and the report restating it records nothing.
+    const second = await pick(PermissionMode.AUTO, { client: 'ios', detail: 'iphone' });
+    await acknowledge(w, id, second, applied(PermissionMode.AUTO));
+    await say(w, id, init('claude', PermissionMode.AUTO));
+    assert.deepEqual((await changes(id)).slice(2), [
+      { fromMode: PermissionMode.DEFAULT, toMode: PermissionMode.AUTO, cause: 'OWNER_PICK', client: 'ios' },
+    ], 'ack first: one OWNER_PICK');
+
+    // Two picks handed out back to back, each confirmed before either ack: each ack takes its own confirmation, even the
+    // older one behind the newer config turn.
+    const plan = await pick(PermissionMode.PLAN, { client: 'android' });
+    const back = await pick(PermissionMode.AUTO, { client: 'web' });
+    await say(w, id, init('claude', PermissionMode.PLAN));
+    await say(w, id, init('claude', PermissionMode.AUTO));
+    await acknowledge(w, id, plan, applied(PermissionMode.PLAN));
+    await acknowledge(w, id, back, applied(PermissionMode.AUTO));
+    assert.deepEqual((await changes(id)).slice(3), [
+      { fromMode: PermissionMode.AUTO, toMode: PermissionMode.PLAN, cause: 'OWNER_PICK', client: 'android' },
+      { fromMode: PermissionMode.PLAN, toMode: PermissionMode.AUTO, cause: 'OWNER_PICK', client: 'web' },
+    ], 'back to back: each pick is its own row');
+
+    // Orbit's own change, confirmed first: ORBIT_CHANGE, never the owner's.
+    const orbit = await pick(PermissionMode.DEFAULT);
+    await say(w, id, init('claude', PermissionMode.DEFAULT));
+    await acknowledge(w, id, orbit, applied(PermissionMode.DEFAULT));
+    assert.deepEqual((await changes(id)).slice(5), [
+      { fromMode: PermissionMode.AUTO, toMode: PermissionMode.DEFAULT, cause: 'ORBIT_CHANGE', client: 'orbit' },
+    ]);
+
+    // The engine moving by itself (a model entering Plan), with no pick handed out since: the engine's report.
+    await say(w, id, init('claude', PermissionMode.PLAN));
+    // And an ack that sent the engine no mode, such as a model change alone, takes no report of the mode it restates.
+    const model = await sessions.updateConfig(w.ownerId, id, { model: WITHOUT_AUTO }, undefined,
+      { origin: 'OWNER', senderClient: { client: 'web' } }).then(() => fetch(w, id));
+    await say(w, id, init('claude', PermissionMode.DEFAULT));
+    await acknowledge(w, id, model.turnId, `applied to the running engine: model "${WITHOUT_AUTO}"`);
+    assert.deepEqual((await changes(id)).slice(6), [
+      { fromMode: PermissionMode.DEFAULT, toMode: PermissionMode.PLAN, cause: 'ENGINE_REPORT', client: null },
+      { fromMode: PermissionMode.PLAN, toMode: PermissionMode.DEFAULT, cause: 'ENGINE_REPORT', client: null },
+    ], 'a change the engine made by itself stays the engine\'s');
+    assert.equal((await row(id)).actualPermissionMode, PermissionMode.DEFAULT);
+
+    const detail = (await sessions.get(w.ownerId, id)) as unknown as { permissionModeChanges: SessionPermissionModeChange[] };
+    assert.deepEqual(
+      detail.permissionModeChanges.slice(1, 3).map((c) => [c.toMode, c.cause, c.client]),
+      [[PermissionMode.DEFAULT, 'OWNER_PICK', 'web'], [PermissionMode.AUTO, 'OWNER_PICK', 'ios']],
+      'the detail the transcript draws reads the picks with their clients',
+    );
   });
 });

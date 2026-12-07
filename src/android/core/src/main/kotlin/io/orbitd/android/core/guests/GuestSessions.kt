@@ -9,6 +9,7 @@ import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.realtime.SseFrame
+import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.directory.SessionDisplay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -79,8 +80,24 @@ data class GuestSessionNow(val title: String?, val state: GuestState, val events
 /** An older page of the guest's transcript (`events?before=`). */
 data class GuestEventPage(val events: List<RunEvent>, val hasMore: Boolean)
 
-/** What a guest's message answers: its turn, and whether it restarted an ended session. */
-data class GuestTurnAccepted(val turnId: String?, val revived: Boolean)
+/** What a guest's message answers: its turn, whether it restarted an ended session, and where the server put it — `queued` behind the
+ * running turn, `steer` into it, or `accepted` to start one (null from a server that does not say). */
+data class GuestTurnAccepted(val turnId: String?, val revived: Boolean, val placement: String? = null)
+
+/** One image on a listed message of the guest's own. */
+data class GuestOwnAttachment(val id: String, val mime: String)
+
+/** One of the guest's own messages not delivered yet (`GET /guest-sessions/:id/turns`, `@orbit/shared`'s `GuestQueuedTurn`): queued, or
+ * held for its translation (TRANSLATING / FAILED). Only the caller's own are listed. A [translation] this build does not know reads
+ * as none, so it is a message with no state, never a list that fails. */
+data class GuestOwnTurn(val turnId: String, val kind: String, val content: String, val attachments: List<GuestOwnAttachment>,
+    val translation: Translation.Turn?, val createdAt: String) {
+    /** Waiting on its translation, so not delivered: the "Translating…" chip or the failure line. */
+    val held: Boolean get() = translation?.held == true
+}
+
+/** What Retry and Send as written answer: the turn, and where its translation stands now. */
+data class GuestTranslationAnswer(val turnId: String, val translation: Translation.Turn?)
 
 /** Reads the door's answers field by field, so a missing or mistyped field is a default, never a failed read. */
 object GuestWire {
@@ -124,7 +141,21 @@ object GuestWire {
     /** A `head` frame's payload: the title, when it has one, and the state as `events?after=` states it. */
     fun head(obj: JsonObject): Pair<String?, GuestState> = obj.string("title") to state(obj)
 
-    fun accepted(bytes: ByteArray): GuestTurnAccepted = root(bytes).let { GuestTurnAccepted(it.string("turnId"), it.bool("revived") ?: false) }
+    /** The caller's own not-delivered messages, oldest first; anything that is not a list reads as none. */
+    fun turns(bytes: ByteArray): List<GuestOwnTurn> = (runCatching { Wire.decode(bytes, JsonArray.serializer()) }.getOrNull()).orEmpty()
+        .filterIsInstance<JsonObject>().mapNotNull { row ->
+            val turnId = row.string("turnId") ?: return@mapNotNull null
+            GuestOwnTurn(turnId, row.string("kind") ?: "message", row.string("content").orEmpty(),
+                (row["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { a ->
+                    a.string("id")?.let { GuestOwnAttachment(it, a.string("mimeType").orEmpty()) }
+                }, Translation.turn(row["translation"]), row.string("createdAt").orEmpty())
+        }
+
+    fun translationAnswer(bytes: ByteArray): GuestTranslationAnswer = root(bytes).let {
+        GuestTranslationAnswer(it.string("turnId") ?: error("The door's answer has no turn."), Translation.turn(it["translation"]))
+    }
+
+    fun accepted(bytes: ByteArray): GuestTurnAccepted = root(bytes).let { GuestTurnAccepted(it.string("turnId"), it.bool("revived") ?: false, it.string("placement")) }
 }
 
 /** The largest payload a listed event carries before it comes back `truncated` (the reader's own `maxPayload`). */
@@ -135,6 +166,12 @@ private fun guestPath(id: String, vararg rest: String) = listOf("guest-sessions"
 /** Shared with me: every session this account was invited to reply in. Web parity: `listGuestSessions`. */
 suspend fun OrbitApi.guestSessions(handle: SessionHandle): List<GuestSessionSummary> =
     GuestWire.list(request(handle, ApiRequest(listOf("guest-sessions"))).body)
+
+/** Leave a session shared with you: it leaves Shared with me, its guest door answers 404 after, and your messages still queued are
+ * withdrawn. Web parity: `leaveGuestSession`. */
+suspend fun OrbitApi.leaveGuestSession(handle: SessionHandle, id: String) {
+    request(handle, ApiRequest(guestPath(id, "leave"), HttpMethod.POST)).requireSuccess()
+}
 
 /** The guest view's root: the head and the newest [limit] events. A 404 is "not shared with you" — removed, left, Trash and deleted
  * all read the same. Web parity: `getGuestSession`. */
@@ -178,6 +215,26 @@ suspend fun OrbitApi.sendGuestTurn(handle: SessionHandle, id: String, clientTurn
             put("clientTurnId", clientTurnId); put("content", content)
             if (attachmentIds.isNotEmpty()) putJsonArray("attachmentIds") { attachmentIds.forEach { add(it) } }
         }.toString().encodeToByteArray())).body)
+
+/** Withdraws one of the guest's own messages still waiting in the queue (only before the runner picks it up). Web parity:
+ * `cancelGuestTurn`. */
+suspend fun OrbitApi.cancelGuestTurn(handle: SessionHandle, id: String, turnId: String) {
+    request(handle, ApiRequest(guestPath(id, "turns", turnId), HttpMethod.DELETE)).requireSuccess()
+}
+
+/** The caller's own messages not delivered yet — queued, or held for their translation — oldest first. Web parity: `getGuestTurns`. */
+suspend fun OrbitApi.guestTurns(handle: SessionHandle, id: String): List<GuestOwnTurn> =
+    GuestWire.turns(request(handle, ApiRequest(guestPath(id, "turns"))).body)
+
+/** Translates one of the guest's own held messages again (FAILED or lost TRANSLATING → TRANSLATING), as the owner's Retry does. Web
+ * parity: `retryGuestTurnTranslation`. */
+suspend fun OrbitApi.retryGuestTurnTranslation(handle: SessionHandle, id: String, turnId: String): GuestTranslationAnswer =
+    GuestWire.translationAnswer(request(handle, ApiRequest(guestPath(id, "turns", turnId, "translation", "retry"), HttpMethod.POST)).body)
+
+/** Delivers one of the guest's own held messages as they wrote it, untranslated (SENT_AS_WRITTEN), as the owner's Send as written
+ * does. Web parity: `sendGuestTurnAsWritten`. */
+suspend fun OrbitApi.sendGuestTurnAsWritten(handle: SessionHandle, id: String, turnId: String): GuestTranslationAnswer =
+    GuestWire.translationAnswer(request(handle, ApiRequest(guestPath(id, "turns", turnId, "translation", "send-as-written"), HttpMethod.POST)).body)
 
 /** The guest stream (`GET /guest-sessions/:id/stream`, docs/session-viewer-stream-design.md §3): the events after [sinceSeq] — the
  * newest page when it is 0 — then live ones, deltas included, `head` frames for the state, and a `gone` frame when access ends.

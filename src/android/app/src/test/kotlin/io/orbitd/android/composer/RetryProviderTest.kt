@@ -13,13 +13,20 @@ class RetryProviderTest : ComposerShellTest() {
         ComposerShell.providers = """[{"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek",
             "models":[{"value":"deepseek-chat","label":"DeepSeek Chat"}]}]"""
         ComposerShell.session = mapOf("status" to JsonPrimitive("FAILED"), "runState" to JsonPrimitive("FAILED"), "runStatus" to JsonPrimitive("FAILED"),
+            "retryAttempts" to JsonPrimitive(3),
             "capabilities" to ComposerShell.obj("""{"canSend":false,"canResume":true,"canComplete":true}"""))
+        ComposerShell.events = listOf(
+            ComposerShell.obj("""{"type":"user","seq":1,"payload":{"text":"Run the migration"}}"""),
+            ComposerShell.obj(buildJsonObject {
+                put("type", "assistant"); put("seq", 2)
+                putJsonObject("payload") { put("text", "API Error: 529 {\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}") }
+            }.toString()),
+        )
     }
-    private fun retryFromTheMenu() {
-        compose.onNodeWithTag("composer-plus").performClick()
-        val retry = hasText("Retry last failed message") and hasClickAction() and isEnabled()
+    private fun retryFromTheCard() {
+        val retry = hasText("Retry now") and hasClickAction() and isEnabled()
         await { has(retry) }
-        compose.onNode(retry).performClick()
+        compose.onNode(retry).performScrollTo().performClick()
         await { ComposerShell.calls.any { it == "POST sessions/${ComposerShell.SESSION}/retry-message" } }
     }
 
@@ -30,7 +37,7 @@ class RetryProviderTest : ComposerShellTest() {
         // What the pick will do, and when (A07-19 (a)): the session has ended, so its next message.
         awaitText("Your next message uses DeepSeek.")
         compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
-        retryFromTheMenu()
+        retryFromTheCard()
         assertEquals(buildJsonObject { put("provider", "deepseek"); put("engine", "claude") },
             ComposerShell.body("POST sessions/${ComposerShell.SESSION}/retry-message"))
     }
@@ -38,7 +45,7 @@ class RetryProviderTest : ComposerShellTest() {
     @Test fun aRetryWithNothingPickedGoesWhereTheSessionIs() {
         failedSession()
         signIn(); openSession()
-        retryFromTheMenu()
+        retryFromTheCard()
         assertEquals(JsonObject(emptyMap()), ComposerShell.body("POST sessions/${ComposerShell.SESSION}/retry-message") ?: JsonObject(emptyMap()))
     }
 }
