@@ -1040,6 +1040,9 @@ final class AppModel {
     func logout() {
         apiGeneration &+= 1
         sessionCompletionConfirmation = nil
+        renamingSessionID = nil
+        renameSessionDraft = ""
+        purgingSessionID = nil
         #if os(iOS)
         needsYouSeen = nil
         needsYouToasts = []
@@ -3329,6 +3332,23 @@ final class AppModel {
     }
 
     var sessionCompletionConfirmation: SessionCompletionConfirmation?
+    /// The session a list row's Rename… menu item is renaming, and its alert draft. Hosted once at
+    /// the app root instead of per `SessionRow` so SwiftUI's `GraphHost.preferenceValues()` does not
+    /// eagerly materialize and re-evaluate every row in the session `List` on macOS.
+    var renamingSessionID: String?
+    var renameSessionDraft = ""
+    /// The trashed session a list row's "Delete Permanently" is asking to confirm. Hosted once at
+    /// the app root for the same reason as `renamingSessionID`.
+    var purgingSessionID: String?
+
+    func requestRenameSession(_ session: Session) {
+        renameSessionDraft = session.title ?? ""
+        renamingSessionID = session.id
+    }
+
+    func requestPurgeSession(_ sessionID: String) {
+        purgingSessionID = sessionID
+    }
 
     /// Complete immediately when the session has no open questions. Otherwise the action waits
     /// for the confirmation in the view that raised it.
