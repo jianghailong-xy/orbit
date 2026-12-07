@@ -332,8 +332,13 @@ func (s *mcpServer) handle(req *rpcRequest) (rpcResponse, bool) {
 			return s.ok(req.ID, s.callHelpAskTool(p.Name)), true
 		}
 		if refusal := landingRoleToolRefusal(s.sessionRole, p.Name); refusal != "" {
-			result := toolResult(refusal, true)
-			return s.ok(req.ID, s.withRecovery(p.Name, p.Arguments, markTransportActivity(), result)), true
+			result := s.withRecovery(p.Name, p.Arguments, markTransportActivity(), toolResult(refusal, true))
+			if op := lookupCatalogOperation(p.Name); op != nil && op.answersWithReceipt() {
+				rec := newCallRecord(op, p.Arguments)
+				rec.defaultTaskID = s.taskID
+				result = rec.structure(result)
+			}
+			return s.ok(req.ID, result), true
 		}
 		if s.onlyTools != nil && !s.onlyTools[p.Name] {
 			result := toolResult(p.Name+" is not served in this session", true)
