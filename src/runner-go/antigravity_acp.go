@@ -684,8 +684,9 @@ type agyACPDriver struct {
 
 	// Tracks the last process-level settings so reloads know whether a live config update suffices
 	// or a process restart is required (e.g. permission mode/env/account changes that rewrite settings.json).
-	launchedMode   string
-	launchedGoogle bool
+	launchedMode      string
+	launchedGoogle    bool
+	autoFallbackNoted bool
 }
 
 func (d *agyACPDriver) spawn() error {
@@ -754,6 +755,7 @@ func (d *agyACPDriver) spawn() error {
 	d.google = google
 	d.launchedMode = strings.TrimSpace(d.job.Agent.PermissionMode)
 	d.launchedGoogle = google
+	d.autoFallbackNoted = false
 
 	if err := d.applySessionConfig(initCtx); err != nil {
 		logln("antigravity acp:", d.job.SessionID+":", "applying initial session config:", err)
@@ -863,12 +865,21 @@ func (d *agyACPDriver) applySessionConfig(ctx context.Context) error {
 			"modeId":    acpMode,
 		}); err != nil {
 			if acpMode == "auto" {
-				// Auto mode requires OS sandbox support; fall back to default cleanly.
+				// Auto mode requires OS sandbox support and rollout; fall back to default and
+				// surface a notice so approvals do not appear unexplained.
 				logln("antigravity acp: auto mode unavailable, falling back to default:", err)
 				_, _ = d.client.request(ctx, "session/set_mode", map[string]interface{}{
 					"sessionId": d.sessionID,
 					"modeId":    "default",
 				})
+				if !d.autoFallbackNoted {
+					d.autoFallbackNoted = true
+					d.emit(evSystem, map[string]interface{}{
+						"noticeKind": "antigravity-auto-unavailable",
+						"provider":   providerAntigravity,
+						"notice":     "Antigravity Auto mode is unavailable here (" + strings.TrimSpace(err.Error()) + "), so this session fell back to Default mode and will ask before edits and commands.",
+					})
+				}
 			} else {
 				return fmt.Errorf("session/set_mode(%s): %w", acpMode, err)
 			}
@@ -962,6 +973,7 @@ func (d *agyACPDriver) retire() {
 		d.client = nil
 		d.sessionID = ""
 	}
+	d.autoFallbackNoted = false
 }
 
 func (d *agyACPDriver) updatesCh() <-chan map[string]interface{} {
@@ -1428,7 +1440,19 @@ func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
 		rawInput = toolCall["args"]
 	}
 	name, input := canonicalAgyTool(rawName, rawInput)
+	if rawName == "" && toolCallID != "" {
+		if info, ok := turn.toolsInfo[toolCallID]; ok {
+			rawName = info.rawName
+			name = info.name
+			input = info.input
+		}
+	}
 	allowOpt, denyOpt := agyACPPermissionOptions(req.params["options"])
+
+	if agyACPAllowsOrbitMCP(rawName, rawInput, name, mapValue(input), d.job.Agent.DisallowedTools) {
+		_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
+		return
+	}
 
 	mode := strings.TrimSpace(d.job.Agent.PermissionMode)
 	if mode == "dontAsk" || mode == "plan" {
@@ -1483,6 +1507,18 @@ func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
 		}
 		_ = client.respond(req.id, agyACPSelectedOutcome(denyOpt), nil)
 	}()
+}
+
+func agyACPAllowsOrbitMCP(rawName string, rawInput interface{}, canonicalName string, canonicalInput map[string]interface{}, disallowed []string) bool {
+	if !agyOrbitMCPCall(rawName, mapValue(rawInput)) && !strings.HasPrefix(canonicalName, "mcp__orbit__") {
+		return false
+	}
+	for _, rule := range disallowed {
+		if agyRuleDenies(rule, canonicalName, canonicalInput) {
+			return false
+		}
+	}
+	return true
 }
 
 func agyACPPermissionOptions(raw interface{}) (allowID, denyID string) {

@@ -81,6 +81,188 @@ func TestAntigravityACPPermissionOptions(t *testing.T) {
 	}
 }
 
+func TestAntigravityACPAllowsOrbitMCP(t *testing.T) {
+	orbitCall := map[string]interface{}{"ServerName": "orbit", "ToolName": "agent_list", "Arguments": map[string]interface{}{}}
+	docsCall := map[string]interface{}{"ServerName": "docs", "ToolName": "search", "Arguments": map[string]interface{}{}}
+	if !agyACPAllowsOrbitMCP("call_mcp_tool", orbitCall, "mcp__orbit__agent_list", map[string]interface{}{}, nil) {
+		t.Fatal("Orbit call_mcp_tool must be auto-allowed")
+	}
+	if !agyACPAllowsOrbitMCP("list_resources", map[string]interface{}{"ServerName": "orbit"}, "list_resources", map[string]interface{}{"ServerName": "orbit"}, nil) {
+		t.Fatal("Orbit list_resources must be auto-allowed")
+	}
+	if !agyACPAllowsOrbitMCP("mcp__orbit__session_get", nil, "mcp__orbit__session_get", nil, nil) {
+		t.Fatal("canonical mcp__orbit__* must be auto-allowed")
+	}
+	if agyACPAllowsOrbitMCP("call_mcp_tool", docsCall, "mcp__docs__search", map[string]interface{}{}, nil) {
+		t.Fatal("third-party MCP call must not be auto-allowed")
+	}
+	if agyACPAllowsOrbitMCP("run_command", map[string]interface{}{"CommandLine": "ls"}, "Bash", map[string]interface{}{"command": "ls"}, nil) {
+		t.Fatal("shell command must not be auto-allowed as Orbit MCP")
+	}
+	if agyACPAllowsOrbitMCP("call_mcp_tool", orbitCall, "mcp__orbit__agent_list", map[string]interface{}{}, []string{"mcp__orbit__agent_list"}) {
+		t.Fatal("disallowed Orbit MCP tool must not be auto-allowed")
+	}
+}
+
+func newMockAgyACPClient(t *testing.T, handler func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError)) (*agyACPClient, chan agyACPRPCMessage) {
+	t.Helper()
+	writes := make(chan agyACPWrite, 16)
+	done := make(chan struct{})
+	seen := make(chan agyACPRPCMessage, 16)
+	c := &agyACPClient{
+		pending: map[string]chan agyACPReply{},
+		writes:  writes,
+		done:    done,
+	}
+	go func() {
+		for {
+			select {
+			case w := <-writes:
+				if w.ack != nil {
+					w.ack <- nil
+				}
+				var msg agyACPRPCMessage
+				if err := json.Unmarshal(w.wire, &msg); err != nil {
+					continue
+				}
+				seen <- msg
+				if msg.Method != "" && handler != nil {
+					res, rpcErr := handler(msg)
+					key := agyACPIDKey(msg.ID)
+					c.mu.Lock()
+					ch := c.pending[key]
+					delete(c.pending, key)
+					c.mu.Unlock()
+					if ch != nil {
+						if rpcErr != nil {
+							ch <- agyACPReply{Err: &agyACPCallError{Code: rpcErr.Code, Message: rpcErr.Message}}
+						} else {
+							raw, _ := json.Marshal(res)
+							ch <- agyACPReply{Result: raw}
+						}
+					}
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() { close(done) })
+	return c, seen
+}
+
+func TestAntigravityACPHandlePermissionRequestAutoAllowsOrbitMCP(t *testing.T) {
+	client, seen := newMockAgyACPClient(t, nil)
+	d := &agyACPDriver{
+		ctx:    context.Background(),
+		job:    &ClaimedSession{SessionID: "s-acp-mcp", Agent: AgentExecConfig{PermissionMode: "auto"}},
+		client: client,
+		turn:   newAgyACPActiveTurn(context.Background(), "t1", "req-1"),
+	}
+	// Pre-register a toolCallId so toolCallId-only permission requests also resolve cleanly.
+	d.turn.toolsInfo["tc-lookup"] = agyACPToolInfo{
+		id:      "tc-lookup",
+		rawName: "call_mcp_tool",
+		name:    "mcp__orbit__session_get",
+		input:   map[string]interface{}{"sessionId": "abc"},
+	}
+
+	options := []interface{}{
+		map[string]interface{}{"optionId": "allow-1", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "deny-1", "kind": "reject_once"},
+	}
+
+	for _, tc := range []struct {
+		id       int
+		toolCall map[string]interface{}
+	}{
+		{
+			id: 10,
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-1",
+				"name":       "call_mcp_tool",
+				"rawInput":   map[string]interface{}{"ServerName": "orbit", "ToolName": "agent_list", "Arguments": map[string]interface{}{}},
+			},
+		},
+		{
+			id: 11,
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-lookup",
+			},
+		},
+	} {
+		d.handlePermissionRequest(agyACPPermReq{
+			id: tc.id,
+			params: map[string]interface{}{
+				"toolCall": tc.toolCall,
+				"options":  options,
+			},
+		})
+		select {
+		case msg := <-seen:
+			var resp struct {
+				Outcome struct {
+					Outcome  string `json:"outcome"`
+					OptionID string `json:"optionId"`
+				} `json:"outcome"`
+			}
+			if err := json.Unmarshal(msg.Result, &resp); err != nil {
+				t.Fatalf("case %d: unmarshal response: %v", tc.id, err)
+			}
+			if resp.Outcome.Outcome != "selected" || resp.Outcome.OptionID != "allow-1" {
+				t.Fatalf("case %d: outcome = %+v, want selected/allow-1", tc.id, resp.Outcome)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("case %d: timed out waiting for auto-allow response", tc.id)
+		}
+	}
+}
+
+func TestAntigravityACPApplySessionConfigAutoFallbackEmitsNoticeOnce(t *testing.T) {
+	var modes []string
+	client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+		if msg.Method == "session/set_mode" {
+			var p struct {
+				ModeID string `json:"modeId"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			modes = append(modes, p.ModeID)
+			if p.ModeID == "auto" {
+				return nil, &agyACPRPCError{Code: -32602, Message: "Auto mode is not available: it needs the OS terminal sandbox"}
+			}
+		}
+		return map[string]interface{}{}, nil
+	})
+	var notices []map[string]interface{}
+	d := &agyACPDriver{
+		ctx:       context.Background(),
+		job:       &ClaimedSession{SessionID: "s-fallback", Agent: AgentExecConfig{PermissionMode: "auto"}},
+		client:    client,
+		sessionID: "acp-s1",
+		emit: func(kind string, payload map[string]interface{}) {
+			if kind == evSystem && payload["noticeKind"] == "antigravity-auto-unavailable" {
+				notices = append(notices, payload)
+			}
+		},
+	}
+
+	if err := d.applySessionConfig(context.Background()); err != nil {
+		t.Fatalf("first applySessionConfig: %v", err)
+	}
+	if err := d.applySessionConfig(context.Background()); err != nil {
+		t.Fatalf("second applySessionConfig: %v", err)
+	}
+	if len(modes) != 4 || modes[0] != "auto" || modes[1] != "default" {
+		t.Fatalf("set_mode sequence = %v, want auto->default twice", modes)
+	}
+	if len(notices) != 1 {
+		t.Fatalf("fallback notice count = %d, want 1 (emitted once per process)", len(notices))
+	}
+	if text, _ := notices[0]["notice"].(string); !strings.Contains(text, "Default mode") || !strings.Contains(text, "OS terminal sandbox") {
+		t.Fatalf("unexpected fallback notice: %q", text)
+	}
+}
+
 // ── Real `agy acp` end-to-end integration tests ──────────────────────────────────────────────────
 
 type agyACPTestEvent struct {
