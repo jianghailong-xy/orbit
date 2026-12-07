@@ -1418,6 +1418,37 @@ export interface ProjectOpenItemRow<Instant = string> {
    *  messages") instead of "no one acted on this", because its doors already say it. Absent from a
    *  server that predates it, which reads as false. */
   coordinatorUnreachable?: boolean;
+  /** Platform Dead-Man's Switch trigger metadata (Agent-First Landing §8.2, R6): present on an
+   *  escalated item that surfaced to OWNER because the coordinator failed, ended, was deleted,
+   *  its runner was offline >15m, or it had zero turns/tool activity past the account liveness
+   *  window. */
+  deadMansSwitch?: DeadMansSwitchEscalation<Instant> | null;
+  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
+  coordinatorHealthReason?: CoordinatorHealthReason | null;
+  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
+  coordinatorHealthDetail?: string | null;
+}
+
+/**
+ * Why the G3 Platform Dead-Man's Switch escalated an open coordinator item to the account owner
+ * (Agent-First Landing §8.2, R6).
+ */
+export const COORDINATOR_HEALTH_REASONS = [
+  'NO_COORDINATOR',
+  'COORDINATOR_SESSION_DELETED',
+  'COORDINATOR_SESSION_FAILED',
+  'COORDINATOR_SESSION_ENDED',
+  'COORDINATOR_RUNNER_OFFLINE',
+  'COORDINATOR_IDLE_NO_ACTIVITY',
+] as const;
+export type CoordinatorHealthReason = (typeof COORDINATOR_HEALTH_REASONS)[number];
+
+/** Durable metadata written onto an open item when the Platform Dead-Man's Switch triggers. */
+export interface DeadMansSwitchEscalation<Instant = string> {
+  reason: CoordinatorHealthReason;
+  detail: string;
+  livenessWindowSeconds: number;
+  triggeredAt: Instant;
 }
 
 /**
@@ -2183,6 +2214,10 @@ export interface SessionOwnerItem<Instant = string> {
    * repository bound.
    */
   mainBranch?: string | null;
+  /** Coordinator health reason code when surfaced by the G3 Platform Dead-Man's Switch (§8.2). */
+  coordinatorHealthReason?: CoordinatorHealthReason;
+  /** Human-readable coordinator health reason sentence when surfaced by the Dead-Man's Switch. */
+  coordinatorHealthDetail?: string;
 }
 
 /**
