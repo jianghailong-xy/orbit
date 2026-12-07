@@ -59,6 +59,8 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -151,10 +153,11 @@ private fun GuestConversationView(model: GuestConversation) {
     val tail = rows.size + view.thinkingDrafts.size + view.textDrafts.size
     LaunchedEffect(rows.lastOrNull()?.key, tail, view.textDrafts, view.thinkingDrafts) { if (pinned && tail > 0) list.scrollToItem(tail) }
     val full = remember(model) { FullEvents { model.full(it) } }
+    val dismissKeyboard = rememberDismissKeyboard()
     Column(Modifier.fillMaxSize()) {
         GuestHead(view.state)
         CompositionLocalProvider(LocalOwnerHeading provides owner) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("guest-transcript"), state = list,
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard).testTag("guest-transcript"), state = list,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item(key = "older") {
                     if (view.hasOlder) TextButton(enabled = !view.loadingOlder, onClick = { pinned = false; model.older() }) {

@@ -160,6 +160,8 @@ import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.navigation.*
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.ui.typingFold
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -1041,11 +1043,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     if (foldsChrome) 8.dp else SESSION_HEADER_CLEARANCE
                 } else 12.dp
                 val listTopPaddingPx = with(LocalDensity.current) { listTopPadding.roundToPx() }
+                val dismissKeyboard = rememberDismissKeyboard()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().fadesIntoComposerBand().onSizeChanged {
                     listHeight = it.height
                     if (viewport.resized(it.height, placed && follow && state.window.newerAfter == null)) repin++
-                }.nestedScroll(nested).pointerInput(model) {
+                }.nestedScroll(nested).dismissKeyboardOnTap(dismissKeyboard).pointerInput(model) {
                     // Do not consume the gesture: native selection/links still receive it.
                     // A touch releases a held record/card without unpinning tail-following (iOS `TailPinning.pinned`).
                     awaitEachGesture { awaitFirstDown(requireUnconsumed = false); latestRelease() }
