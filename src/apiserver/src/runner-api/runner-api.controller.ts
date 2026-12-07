@@ -3396,6 +3396,7 @@ export class RunnerApiController {
       openItems: this.openItems,
       push: this.push,
       landingCandidates: this.landingCandidates,
+      tasks: this.tasks,
     }, after, openItemId);
     // docs/design/protected-branch-landing.md §4.1 step 5: a landing that now waits on its pull request is opened
     // on GitHub after the commit. The door logs its own failures; the re-read opens a row left OPENING (§4.7).

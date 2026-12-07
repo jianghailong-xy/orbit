@@ -1,10 +1,12 @@
 import type { Logger } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { LandingCandidateService } from '../projects/landing-candidate.service';
+import type { LandingWorkReadyProducer } from '../projects/landing-work-ready.producer';
 import type { ProjectOpenItemService } from '../projects/project-open-item.service';
 import type { ProjectPromotionService } from '../projects/project-promotion.service';
 import type { PushService } from '../push/push.service';
 import type { MergeReceiptService } from '../sessions/merge-receipt.service';
+import type { TasksService } from '../tasks/tasks.service';
 import { followWikiDocsAfterReceipts } from '../wiki/wiki-docs-follow';
 import type { IntegrationResultAftermath } from './integration-job-relay';
 
@@ -17,6 +19,8 @@ export interface IntegrationAftermathDoors {
   openItems?: Pick<ProjectOpenItemService, 'deliverForItems'>;
   push?: Pick<PushService, 'notifyOwnerItem'>;
   landingCandidates?: Pick<LandingCandidateService, 'onIntegrationJobSettled'>;
+  tasks?: Pick<TasksService, 'dispatchDependentsAfterCompletion'>;
+  landingWorkReady?: Pick<LandingWorkReadyProducer, 'afterCommit'>;
 }
 
 /**
@@ -54,8 +58,28 @@ export async function deliverIntegrationAftermath(
       ownerItemIds: after.ownerItemIds,
       mergedPromotionId: after.mergedPromotionId ?? null,
       mergedCandidateId: after.mergedCandidateId ?? null,
+      staged: Boolean(after.stagedProjectId),
     })
     .catch((error) => doors.logger.warn(`integration landing facts not delivered: ${(error as Error)?.message}`));
+  // Agent-First Landing §5.1: when STAGE_TASK targeted `refs/heads/project/<slug>`, trigger
+  // `dispatchDependentsAfterCompletion` directly so J9 unblocks dependent tasks immediately even
+  // when a caller wires `tasks` independently of `mergeReceipts`.
+  if (after.stagedBranchTaskId && doors.tasks) {
+    const task = await doors.prisma.task.findUnique({
+      where: { id: after.stagedBranchTaskId },
+      select: { ownerId: true },
+    }).catch(() => null);
+    if (task) {
+      await doors.tasks.dispatchDependentsAfterCompletion(task.ownerId, after.stagedBranchTaskId)
+        .catch((error) => doors.logger.warn(`staged task dependents not dispatched: ${(error as Error)?.message}`));
+    }
+  }
+  // When `mergeReceipts` was not supplied (e.g., direct relay callers/tests), still evaluate
+  // `LANDING_WORK_READY` directly via the producer door.
+  if (after.stagedProjectId && !doors.mergeReceipts && doors.landingWorkReady) {
+    await doors.landingWorkReady.afterCommit([after.stagedProjectId])
+      .catch((error) => doors.logger.warn(`landing-work-ready wake not delivered: ${(error as Error)?.message}`));
+  }
   // A landing into main — a task's on a MAIN line, or a project's promotion — is a fact the wiki follows (contract
   // `docs.follow.triggers.landing`): the receipts the result wrote, after the commit, logged and never raised.
   if ((after.receiptIds?.length ?? 0) > 0) await followWikiDocsAfterReceipts(doors.prisma, after.receiptIds ?? []);
