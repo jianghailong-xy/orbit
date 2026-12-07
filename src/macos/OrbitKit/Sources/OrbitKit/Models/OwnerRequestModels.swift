@@ -20,6 +20,8 @@ public enum OwnerRequestKind: String, Codable, Sendable, CaseIterable {
     case projectReopen = "PROJECT_REOPEN"
     /// The server asking for the git name and email a paused unattended write needs in one repository on one runner.
     case gitIdentity = "GIT_IDENTITY"
+    /// A project's coordinator proposing an edit to the sealed ProjectLandingPolicy (§9.3, §10.3).
+    case landingPolicyChange = "LANDING_POLICY_CHANGE"
 }
 
 public enum OwnerRequestState: String, Codable, Sendable, CaseIterable {

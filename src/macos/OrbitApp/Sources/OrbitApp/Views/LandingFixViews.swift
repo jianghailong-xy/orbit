@@ -10,10 +10,30 @@ import OrbitKit
 struct LandingFixCardView: View {
     let card: LandingFixCard
     var ts: String?
+    var attachments: [TurnAttachment] = []
     var undelivered: Bool = false
     var onCancelQueued: (() -> Void)?
 
     @Environment(\.openURL) private var openURL
+
+    private var evidenceThumbnails: [LandingEvidenceThumbnailGrid.Item] {
+        var items: [LandingEvidenceThumbnailGrid.Item] = card.evidenceFiles.map { ev in
+            LandingEvidenceThumbnailGrid.Item(
+                fileId: ev.fileId,
+                title: ev.fileName,
+                subtitle: ev.label ?? ev.stepName,
+                isFailure: true)
+        }
+        let known = Set(items.map(\.fileId))
+        for att in attachments where att.isImage && !known.contains(att.id) {
+            items.append(LandingEvidenceThumbnailGrid.Item(
+                fileId: att.id,
+                title: att.name ?? "Screenshot",
+                subtitle: "Annotated failing element attached to fix turn",
+                isFailure: true))
+        }
+        return items
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -32,6 +52,31 @@ struct LandingFixCardView: View {
                 .font(.orbitProse.weight(.bold))
                 .fixedSize(horizontal: false, vertical: true)
             lead
+            if !card.agentFindings.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(card.agentFindings, id: \.self) { finding in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(InlineLandingCopy.badgeAgent)
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.purple)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                            Text(finding)
+                                .font(.orbitSubtext)
+                                .foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityIdentifier("landing-fix-agent-findings")
+            }
+            if !evidenceThumbnails.isEmpty {
+                LandingEvidenceThumbnailGrid(items: evidenceThumbnails)
+                    .accessibilityIdentifier("landing-fix-evidence-screenshots")
+            }
             if !card.boxLines.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(card.boxLines.enumerated()), id: \.offset) { _, line in

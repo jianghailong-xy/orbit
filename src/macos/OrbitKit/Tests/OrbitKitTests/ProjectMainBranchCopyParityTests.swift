@@ -134,10 +134,14 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
             assertSays(web, part, in: Self.words)
         }
         let card = try flat(Self.card)
-        // Offered only where the request names a line and the read says the project has a
-        // repository (a request with no line has no main branch row, P-M2) …
-        assertSays(card, "upstream: settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,",
-                   in: Self.card)
+        // Offered for Agent-First landingPolicy requests (Target / `Lands into`), or for legacy
+        // requests where the request names a line and the read says the project has a repository
+        // (a legacy request with no line has no main branch row, P-M2) …
+        assertSays(card, """
+            upstream: lp
+                  ? startMainBranch(lp.upstreamRef ?? settings.upstreamRef, standing)
+                  : (settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null),
+            """, in: Self.card)
         // … sent as a full ref whenever the card offered one …
         assertSays(card, "...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),", in: Self.card)
         // … and the owner's own Start… keeps the branch the project stands on.

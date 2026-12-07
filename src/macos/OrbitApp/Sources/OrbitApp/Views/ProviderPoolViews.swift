@@ -1804,7 +1804,7 @@ struct DeepSeekKeyPageView: View {
                 ProviderKeyEditSheet(key: key, save: save)
             }
         }
-        .confirmationDialog(ProviderKeyEdit.deleteTitle(key), isPresented: $confirmingDelete, titleVisibility: .visible) {
+        .orbitConfirmation(ProviderKeyEdit.deleteTitle(key), isPresented: $confirmingDelete) {
             Button(ProviderKeyEdit.delete, role: .destructive) {
                 guard let delete else { return }
                 deleting = true
@@ -1814,6 +1814,7 @@ struct DeepSeekKeyPageView: View {
                     deleting = false
                 }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text(ProviderKeyEdit.deleteDetail)
         }

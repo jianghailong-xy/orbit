@@ -911,6 +911,7 @@ public enum TranscriptRows {
              DriveSyncCard.toolName:
             return false
         default:
+            if LandingCandidateCall.isToolName(card.name) { return false }
             // A Drive transfer is its run's card (`groupTransfers`).
             return DriveTransfer.kind(card.name) == nil
         }

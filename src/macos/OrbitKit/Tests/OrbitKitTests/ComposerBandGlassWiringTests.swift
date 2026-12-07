@@ -65,7 +65,8 @@ final class ComposerBandGlassWiringTests: XCTestCase {
     /// floating between the worktree bar and the box.
     func testComposerNoticesDockInsideTheCard() throws {
         let composer = try source(views + "ComposerView.swift")
-        guard let bodyStart = composer.range(of: "var body: some View {"),
+        guard let structStart = composer.range(of: "struct ComposerView: View {"),
+              let bodyStart = composer.range(of: "var body: some View {", range: structStart.upperBound..<composer.endIndex),
               let cardStart = composer.range(of: "VStack(alignment: .leading, spacing: 0) {", range: bodyStart.upperBound..<composer.endIndex),
               let attachments = composer.range(of: "ComposerAttachmentsView(", range: cardStart.upperBound..<composer.endIndex)
         else { return XCTFail("ComposerView card markers not found") }

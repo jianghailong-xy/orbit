@@ -570,11 +570,19 @@ struct ProjectDetailView: View {
                         MergeCheckEditor(store: store, view: view)
                     }
                 case .mainBranch:
-                    // Written the moment it is picked, as Tasks land on is: How it runs has no Save.
-                    if let view = store.integration, let main = RunSettings.storedMainBranch(view) {
-                        MainBranchPicker(current: main, branches: view.branches,
-                                         remembered: view.lastMainBranch?.branch) { name in
-                            Task { notice = await store.updateIntegration(RunSettings.mainBranchWrite(view, to: name)) }
+                    // Written the moment it is picked: updates ProjectLandingPolicy.upstreamRef (L6).
+                    let currentTarget = store.landingPolicy.map { InlineLandingCopy.shortBranch($0.upstreamRef) }
+                        ?? store.integration.flatMap(RunSettings.storedMainBranch)
+                        ?? RunSettings.defaultMainBranch
+                    MainBranchPicker(current: currentTarget, branches: store.integration?.branches,
+                                     remembered: store.integration?.lastMainBranch?.branch) { name in
+                        Task {
+                            if store.landingPolicy != nil {
+                                notice = await store.updateLandingPolicy(
+                                    UpdateProjectLandingPolicyBody(upstreamRef: RunSettings.mainBranchRef(name)))
+                            } else if let view = store.integration {
+                                notice = await store.updateIntegration(RunSettings.mainBranchWrite(view, to: name))
+                            }
                         }
                     }
                 case .landingJobs:
@@ -1723,42 +1731,31 @@ struct ProjectDetailView: View {
                                     now: Date) -> some View {
         if RunSettings.shown(started: document.started) {
             pageSection {
+                if store.landingPolicy != nil || store.integration != nil {
+                    ProjectLandingSettingsView(
+                        policy: store.landingPolicy,
+                        integration: store.integration,
+                        busy: store.busy,
+                        now: now,
+                        onPickTarget: { pageSheet = .mainBranch },
+                        onUpdatePolicy: { body in await store.updateLandingPolicy(body) },
+                        onNotice: { err in if let err { notice = err } })
+                } else if store.landingPolicyUnread && store.integrationUnread {
+                    Text(LandingSettingsCopy.policyNotLoaded).font(.orbitLabel).foregroundStyle(.red)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            } header: {
+                sectionHeader(LandingSettingsCopy.sectionTitle, detail: nil)
+            }
+
+            pageSection {
                 if let view = store.integration {
-                    runSettingsSummary(store, view, document: document)
-                    lineSetting(store, view, document: document, now: now)
-                    // Directly under the line it depends on (owner decision 2026-11-10).
-                    deliverySetting(store, view)
-                    mainBranchSetting(store, view, now: now)
-                    coordinatorSetting(view)
                     atMostSetting(store, document: document)
-                    VStack(alignment: .leading, spacing: 6) {
-                        if view.line == .main {
-                            Text(LandingCheckCopy.label)
-                            Text(LandingCheckCopy.main).font(.orbitLabel).foregroundStyle(.secondary)
-                        } else {
-                            // Board 03 b, c (D3, D4, D9): the three values, the command, who
-                            // set it and when.
-                            LandingCheckSettingRow(
-                                view: view, busy: store.busy,
-                                onEditCommand: { pageSheet = .landingCheck },
-                                onChoose: { mode in
-                                    Task { notice = await store.updateIntegration(LandingCheckSetting.write(mode)) }
-                                })
-                        }
-                    }
-                    // Board 03 b (D6): the coordinator's changes, one row into their page —
-                    // from a server that keeps them.
-                    if view.line == .projectBranch, let changes = document.settingChanges {
-                        CoordinatorChangesEntryRow(count: CoordinatorChanges.count(changes)) {
-                            pageSheet = .coordinatorChanges
-                        }
-                    }
-                    mergeCheckSetting(store, view, document: document)
-                    if let seconds = view.escalationSeconds {
-                        escalationSetting(store, view, seconds: seconds)
-                    }
                     pauseSetting(store, document: document,
-                                 main: RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch, now: now)
+                                 main: store.landingPolicy.map { InlineLandingCopy.shortBranch($0.upstreamRef) }
+                                    ?? RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch,
+                                 now: now)
                 } else if store.integrationUnread {
                     Text(RunSettings.notLoaded).font(.orbitLabel).foregroundStyle(.red)
                 } else {

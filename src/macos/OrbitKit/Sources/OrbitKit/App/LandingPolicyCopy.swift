@@ -1,0 +1,465 @@
+import Foundation
+
+// Agent-First Landing copy constants and pure presentation logic
+// (docs/design/agent-first-landing.md §11.1–11.4 and UI mockups 01–05).
+// Legacy v1 copy constants in StartProject.swift / ProjectRunSettings.swift / LandingCheck.swift
+// remain untouched here so 3-client parity tests stay green while P3a/P3c run in parallel.
+
+// MARK: - §11.1 Project Settings -> LANDING
+
+public enum LandingSettingsCopy {
+    public static let sectionTitle = "LANDING"
+    public static let target = "Target"
+    public static let targetHint = "Staging topology is fluid — the coordinator may batch tasks, use a staging branch, or land directly."
+
+    public static let transportDirectOrPr = "Direct push · PR fallback"
+    public static let transportGithubPr = "GitHub PR"
+    public static let transportPushAsMe = "Push as me"
+
+    public static func intoTarget(_ branch: String) -> String { "Into \(branch)" }
+    public static let authorityAutomatic = "Automatic"
+    public static let authorityAskMe = "Ask me"
+    public static let authorityAutomaticHint = "Merges automatically once an independent Policy Agent verifies the candidate tree against your policy below."
+    public static let authorityAskMeHint = "Waits for your approval once an independent Policy Agent verifies the candidate tree against your policy below."
+
+    public static let landingPolicy = "Landing policy"
+    public static let yourPolicyBadge = "Your policy"
+    public static let draftPolicyBadge = "Not confirmed yet"
+    public static let confirmedAtStart = "Confirmed at start"
+    public static func confirmed(ago: String?) -> String {
+        guard let ago, !ago.isEmpty else { return confirmedAtStart }
+        return "\(confirmedAtStart) · \(ago)"
+    }
+    public static let editPolicy = "Edit policy"
+    public static let savePolicy = "Save policy"
+    public static let cancelEdit = "Cancel"
+    public static let policyPlaceholder = "Describe verification rules and batching preferences for this project…"
+    public static let policyEmptyNote = "No landing policy sealed yet. Add rules to govern how the Policy Agent verifies candidates."
+    public static let policyWikiHint = "Repo testing commands & known pitfalls are read from verified Repo Wiki. The coordinator cannot edit this policy without your confirmation."
+
+    public static let hardGuardrails = "Hard guardrails"
+    public static let hardGuardrailsHint = "Optional floor (e.g. GitHub PR checks or mandatory command)"
+    public static let hardGuardrailsNone = "None"
+    public static func hardGuardrailsCount(_ count: Int) -> String {
+        count == 0 ? hardGuardrailsNone : "\(count) \(count == 1 ? "guardrail" : "guardrails")"
+    }
+    public static let requireGithubPr = "Require GitHub PR checks"
+    public static let requireGithubPrHint = "Always open a GitHub pull request and wait for required checks before merging."
+    public static let addShellGuardrail = "Add mandatory command"
+    public static let guardrailNamePlaceholder = "Check name (e.g. Full test suite)"
+    public static let guardrailCommandPlaceholder = "Shell command (e.g. npm test)"
+    public static let legacyGuardrailNote = "Inherited from legacy merge check until a landing policy is sealed."
+    public static let removeGuardrail = "Remove"
+    public static let saveGuardrails = "Save guardrails"
+    public static let policyNotSaved = "Landing policy was not saved"
+    public static let policyNotLoaded = "Landing policy could not be loaded"
+
+    /// Workspace transport chip shown beside Target in Settings -> LANDING (§11.1).
+    public static func transportChip(policy: ProjectLandingPolicy?,
+                                     deliveryMode: DeliveryMode?,
+                                     githubPrRequired: Bool = false) -> String {
+        if githubPrRequired || policy?.effectiveHardGuardrails.contains(where: { $0 == .requireGithubPr }) == true {
+            return transportGithubPr
+        }
+        if deliveryMode == .agentPush {
+            return transportPushAsMe
+        }
+        return transportDirectOrPr
+    }
+
+    public static func authorityHint(_ authority: LandingAuthority) -> String {
+        authority == .automatic ? authorityAutomaticHint : authorityAskMeHint
+    }
+}
+
+// MARK: - §11.2 Start Card Landing Policy
+
+public enum StartPolicyCopy {
+    public static let comesToYouBody = "Policy edits, coordinator stalls, and anything the Policy Agent flags as needing human judgment."
+    public static let landsInto = "Lands into"
+    public static func intoTarget(_ branch: String) -> String { "Into \(branch)" }
+    public static let automaticWhenPolicyPasses = "Automatic when policy passes"
+    public static let askMeBeforeMerging = "Ask me before merging"
+    public static let landingPolicy = "Landing policy"
+    public static let proposed = "Proposed"
+    public static let custom = "Custom"
+    public static let none = "None"
+    public static let proposedHint = "Proposed by coordinator for this project’s scope. Press Start to seal it as the immutable landing ruler."
+    public static let customHint = "Edited for this project’s scope. Press Start to seal it as the immutable landing ruler."
+    public static let policyPlaceholder = "Describe how the Policy Agent should verify changes before landing…"
+
+    public static func groundedInWiki(_ count: Int) -> String {
+        "Grounded in \(count) verified Repo Wiki \(count == 1 ? "guide" : "guides")"
+    }
+
+    public static func authorityValue(_ authority: LandingAuthority) -> String {
+        authority == .automatic ? automaticWhenPolicyPasses : askMeBeforeMerging
+    }
+
+    /// Footer caption extension confirming both criteria and landing policy (§11.2).
+    public static func barCaption(opensCoordinator: Bool, startsNow: [String], criteria: Int,
+                                  seal: String, sealsPolicy: Bool) -> String {
+        guard sealsPolicy else {
+            return StartProject.barCaption(opensCoordinator: opensCoordinator, startsNow: startsNow,
+                                           criteria: criteria, seal: seal)
+        }
+        var parts: [String] = []
+        if opensCoordinator { parts.append("opens a coordinator") }
+        if !startsNow.isEmpty { parts.append("starts \(StartProject.joinAnd(startsNow)) now") }
+        let confirm = criteria == 1
+            ? "confirms this criterion & landing policy"
+            : "confirms these \(criteria) criteria & landing policy"
+        parts.append(confirm)
+        if !opensCoordinator { parts.append("seal \(seal)") }
+        let joined = parts.joined(separator: " · ")
+        return joined.prefix(1).uppercased() + joined.dropFirst()
+    }
+}
+
+// MARK: - §11.3 & §11.4 Inline Coordinator Chat Card & Landings Receipts
+
+public enum InlineLandingCopy {
+    // 5-stage progress strip
+    public static let stagePrepare = "Prepare"
+    public static let stagePlan = "Plan"
+    public static let stageVerify = "Verify"
+    public static let stageJudge = "Judge"
+    public static let stageLand = "Land"
+    public static let stageApprove = "Approve"
+
+    // Headers & badges
+    public static let policyAgentIndependentGate = "POLICY AGENT · INDEPENDENT GATE"
+    public static let policyAgentEscalatedDepth = "POLICY AGENT · ESCALATED DEPTH"
+    public static let policyAgentTurn1Plan = "POLICY AGENT · TURN 1 PLAN"
+    public static let policyAgentTurn2SignOff = "POLICY AGENT · TURN 2 SIGN-OFF"
+    public static let wikiTrapMatched = "Wiki trap matched"
+    public static let highRiskDiff = "High-risk diff"
+    public static let awaitingYourApproval = "Awaiting your approval"
+    public static let gatePassed = "Gate Passed"
+    public static let fixingInAuthorSession = "Fixing in author session"
+
+    // Step modality badges & links
+    public static let badgeShell = "SHELL"
+    public static let badgeAgent = "AGENT"
+    public static let badgeGithub = "GITHUB"
+    public static let transcriptLink = "Transcript"
+    public static let logLink = "Log"
+    public static let watchLink = "Watch"
+    public static let reportLink = "Report"
+    public static let notesLink = "Notes"
+    public static let screenshotLink = "Screenshot"
+    public static let prLink = "PR"
+    public static let openLandings = "Open Landings"
+    public static let landings = "Landings"
+    public static let viewDiff = "View diff"
+    public static let openTaskSession = "Open task session"
+    public static let expand = "Expand"
+    public static let collapse = "Collapse"
+
+    // Actions
+    public static let cancel = "Cancel"
+    public static let cancelLanding = "Cancel landing"
+    public static let notNow = "Not now"
+    public static func mergeInto(_ branch: String) -> String { "Merge into \(branch)" }
+
+    // Sections & liveness
+    public static let intentionallySkippedHeader = "INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)"
+    public static let skippedInlinePrefix = "Skipped:"
+    public static let smartCatchUpTitle = "Smart Catch-Up"
+    public static let livenessHealthy = "liveness healthy"
+    public static let livenessHealthyReceipt = "Liveness healthy · no static timeout"
+    public static let nothingPushedPrefix = "nothing pushed to"
+    public static let autoRoutedPrefix = "Auto-routed to task session"
+    public static let autoRoutedSuffix = "Fixing on its own branch with the failing screenshot attached. Orbit will re-verify once it commits."
+    public static let readOnlyVerifierLive = "Read-only verifier · live"
+    public static let reusedFromPrior = "Reused from prior verified receipt"
+    public static let hardGuardrailBadge = "Guardrail"
+    public static let mergedIntoPrefix = "Merged into"
+    public static let sentToCoordinator = "Sent to coordinator"
+    public static let landingSubmitTitle = "landing_submit_candidate"
+
+    public static func quietLabel(seconds: Int?) -> String {
+        let mins = max(1, (seconds ?? 900) / 60)
+        return "Quiet for \(mins)m"
+    }
+
+    public static func landingIntoTitle(_ branch: String, taskCount: Int, batched: Bool = true) -> String {
+        let tasks = taskCountLabel(taskCount)
+        if batched && taskCount > 1 {
+            return "Landing into \(branch) · \(tasks) batched"
+        }
+        return taskCount > 0 ? "Landing into \(branch) · \(tasks)" : "Landing into \(branch)"
+    }
+
+    public static func landedIntoTitle(_ branch: String, sha: String? = nil, taskCount: Int) -> String {
+        var parts = ["Landed into \(branch)"]
+        if let sha, !sha.isEmpty { parts.append(shortSha(sha)) }
+        if taskCount > 0 { parts.append(taskCountLabel(taskCount)) }
+        return parts.joined(separator: " · ")
+    }
+
+    public static func readyToMergeTitle(_ branch: String, taskCount: Int) -> String {
+        taskCount > 0
+            ? "Ready to merge into \(branch) · \(taskCountLabel(taskCount))"
+            : "Ready to merge into \(branch)"
+    }
+
+    public static func readyForApprovalTitle(_ branch: String) -> String {
+        "Ready for your approval · \(branch)"
+    }
+
+    public static func blockedTitle(agentCheckFailed: Bool) -> String {
+        agentCheckFailed ? "Landing blocked · Agent check failed" : "Landing blocked"
+    }
+
+    public static func verifiedTree(_ sha: String) -> String {
+        "verified tree \(shortSha(sha))"
+    }
+
+    public static func verifiedEqualsLanded(_ sha: String) -> String {
+        let s = shortSha(sha)
+        return "verified tree \(s) == landed tree \(s)"
+    }
+
+    public static func allChecksVerified(count: Int, treeSha: String) -> String {
+        "All \(count) \(count == 1 ? "check" : "checks") verified on tree \(shortSha(treeSha))"
+    }
+
+    public static func taskCountLabel(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "task" : "tasks")"
+    }
+
+    public static func screenshotsLabel(_ count: Int) -> String {
+        "\(count) \(count == 1 ? "screenshot" : "screenshots")"
+    }
+
+    public static func smartCatchUpSummary(attempt: Int) -> String {
+        "Target branch advanced during verification (catch-up cycle \(attempt) of 3). Rebased onto new tip and ran a delta plan instead of restarting from scratch."
+    }
+
+    public static func shortSha(_ sha: String) -> String {
+        String(sha.prefix(7))
+    }
+
+    public static func shortBranch(_ ref: String) -> String {
+        ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
+    }
+
+    public static func stepDuration(_ step: ProjectLandingPlanStep, now: Date = Date()) -> String? {
+        guard let start = step.startedAt.flatMap(RelativeTime.parse) else { return nil }
+        let end = step.finishedAt.flatMap(RelativeTime.parse) ?? now
+        let secs = max(0, Int(end.timeIntervalSince(start).rounded()))
+        if secs < 60 { return "\(secs)s" }
+        let mins = secs / 60
+        let rem = secs % 60
+        return "\(mins)m \(rem)s"
+    }
+
+    public static func candidateElapsed(_ candidate: ProjectLandingCandidate, now: Date = Date()) -> String? {
+        guard let start = RelativeTime.parse(candidate.createdAt) else { return nil }
+        let end = candidate.settledAt.flatMap(RelativeTime.parse) ?? now
+        let secs = max(0, Int(end.timeIntervalSince(start).rounded()))
+        if secs < 60 { return "\(secs)s" }
+        let mins = secs / 60
+        let rem = secs % 60
+        return "\(mins)m \(rem)s"
+    }
+
+    public static func stateBadge(_ candidate: ProjectLandingCandidate, now: Date = Date()) -> String {
+        let elapsed = candidateElapsed(candidate, now: now)
+        switch candidate.state {
+        case .preparing: return elapsed.map { "Preparing · \($0)" } ?? "Preparing"
+        case .planning: return elapsed.map { "Planning · \($0)" } ?? "Planning"
+        case .verifying: return elapsed.map { "Verifying · \($0)" } ?? "Verifying"
+        case .judging: return elapsed.map { "Judging · \($0)" } ?? "Judging"
+        case .awaitingOwner: return awaitingYourApproval
+        case .landing: return elapsed.map { "Landing · \($0)" } ?? "Landing"
+        case .pullRequest: return "Pull Request"
+        case .landed: return elapsed.map { "Automatically · \($0)" } ?? gatePassed
+        case .conflict: return "Conflict"
+        case .failed: return "Failed"
+        case .declined: return "Declined"
+        case .cancelled: return "Cancelled"
+        case .superseded: return "Superseded"
+        case .unknown: return "Landing"
+        }
+    }
+
+    // MARK: 5-stage progress strip model
+
+    public enum StageState: Equatable, Sendable {
+        case done
+        case active
+        case pending
+        case failed
+        case awaitingOwner
+    }
+
+    public struct StagePill: Equatable, Sendable, Identifiable {
+        public let id: String
+        public let label: String
+        public let state: StageState
+
+        public init(id: String, label: String, state: StageState) {
+            self.id = id
+            self.label = label
+            self.state = state
+        }
+    }
+
+    /// Computes the 5-stage strip (`Prepare -> Plan -> Verify -> Judge -> Land`/`Approve`) for a candidate.
+    public static func stages(for candidate: ProjectLandingCandidate) -> [StagePill] {
+        let steps = candidate.plan?.steps ?? []
+        let passedCount = steps.filter { $0.status.isGreen }.count
+        let totalSteps = steps.count
+        let verifyLabel = totalSteps > 0 ? "\(stageVerify) \(passedCount)/\(totalSteps)" : stageVerify
+        let judgeLabel: String = {
+            if let v = candidate.gateVerdict, v != .unknown {
+                return "\(stageJudge) \(v.rawValue)"
+            }
+            return stageJudge
+        }()
+        let finalLabel = candidate.state == .awaitingOwner ? stageApprove : stageLand
+
+        func pill(_ id: String, _ label: String, _ state: StageState) -> StagePill {
+            StagePill(id: id, label: label, state: state)
+        }
+
+        switch candidate.state {
+        case .preparing:
+            return [
+                pill("prepare", stagePrepare, .active),
+                pill("plan", stagePlan, .pending),
+                pill("verify", verifyLabel, .pending),
+                pill("judge", judgeLabel, .pending),
+                pill("land", finalLabel, .pending),
+            ]
+        case .planning:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .active),
+                pill("verify", verifyLabel, .pending),
+                pill("judge", judgeLabel, .pending),
+                pill("land", finalLabel, .pending),
+            ]
+        case .verifying:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .active),
+                pill("judge", judgeLabel, .pending),
+                pill("land", finalLabel, .pending),
+            ]
+        case .judging:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .done),
+                pill("judge", judgeLabel, .active),
+                pill("land", finalLabel, .pending),
+            ]
+        case .awaitingOwner:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .done),
+                pill("judge", judgeLabel, .done),
+                pill("land", stageApprove, .awaitingOwner),
+            ]
+        case .landing, .pullRequest:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .done),
+                pill("judge", judgeLabel, .done),
+                pill("land", stageLand, .active),
+            ]
+        case .landed:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .done),
+                pill("judge", judgeLabel, .done),
+                pill("land", stageLand, .done),
+            ]
+        case .conflict:
+            return [
+                pill("prepare", stagePrepare, .failed),
+                pill("plan", stagePlan, .pending),
+                pill("verify", verifyLabel, .pending),
+                pill("judge", judgeLabel, .pending),
+                pill("land", stageLand, .pending),
+            ]
+        case .failed:
+            let hasPlan = candidate.plan != nil
+            let anyStepFailed = steps.contains { $0.status.isRed }
+            let judgeFailed = candidate.gateVerdict == .fail
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, hasPlan ? .done : .failed),
+                pill("verify", verifyLabel, !hasPlan ? .pending : (anyStepFailed ? .failed : .done)),
+                pill("judge", judgeLabel, !hasPlan || anyStepFailed ? .pending : (judgeFailed ? .failed : .done)),
+                pill("land", stageLand, !hasPlan || anyStepFailed || judgeFailed ? .pending : .failed),
+            ]
+        case .declined:
+            return [
+                pill("prepare", stagePrepare, .done),
+                pill("plan", stagePlan, .done),
+                pill("verify", verifyLabel, .done),
+                pill("judge", judgeLabel, .done),
+                pill("land", stageApprove, .failed),
+            ]
+        case .cancelled, .superseded, .unknown:
+            let hasPlan = candidate.plan != nil
+            return [
+                pill("prepare", stagePrepare, candidate.candidateTreeSha != nil ? .done : .pending),
+                pill("plan", stagePlan, hasPlan ? .done : .pending),
+                pill("verify", verifyLabel, .pending),
+                pill("judge", judgeLabel, .pending),
+                pill("land", stageLand, .pending),
+            ]
+        }
+    }
+
+    /// Compact settled summary: `2 Shell ✓ · 1 Agent ✓ (2 screenshots) · Policy Agent signed PASS`.
+    public static func settledSummaryLine(for candidate: ProjectLandingCandidate) -> String {
+        let steps = candidate.plan?.steps ?? []
+        let shellCount = steps.filter { $0.kind == .shell }.count
+        let agentCount = steps.filter { $0.kind == .agentCheck }.count
+        let screenshots = steps.flatMap(\.evidenceFileIds).count
+        var parts: [String] = []
+        if shellCount > 0 { parts.append("\(shellCount) Shell ✓") }
+        if agentCount > 0 {
+            let suffix = screenshots > 0 ? " (\(screenshotsLabel(screenshots)))" : ""
+            parts.append("\(agentCount) Agent ✓\(suffix)")
+        }
+        if let verdict = candidate.gateVerdict, verdict != .unknown {
+            parts.append("Policy Agent signed \(verdict.rawValue)")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - §9.3 LANDING_POLICY_CHANGE Owner Request Copy
+
+public enum LandingPolicyChangeCopy {
+    public static let tag = "POLICY"
+    public static let apply = "Apply policy"
+    public static let applied = "Landing policy updated"
+    public static let stale = "The landing policy changed since this proposal was filed."
+    public static let currentPolicy = "Current policy"
+    public static let proposedPolicy = "Proposed policy"
+    public static let proposedAuthority = "Into main"
+    public static let reason = "Why"
+
+    public static func outcomeLine(_ request: OwnerRequest) -> String {
+        let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch request.state {
+        case .done: return applied
+        case .declined: return note.map { $0.isEmpty ? "Declined" : "Declined: “\($0)”" } ?? "Declined"
+        case .expired: return "Expired before anyone answered"
+        case .withdrawn: return note.map { $0.isEmpty ? "Withdrawn" : "Withdrawn: “\($0)”" } ?? "Withdrawn"
+        case .pending: return ""
+        }
+    }
+}
