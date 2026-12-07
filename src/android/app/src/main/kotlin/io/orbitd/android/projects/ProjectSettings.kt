@@ -375,7 +375,17 @@ internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageStat
 private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageState, enabled: Boolean, starting: Boolean, setStarting: (Boolean) -> Unit,
     viewTasks: () -> Unit, start: suspend (JsonObject) -> String?, close: () -> Unit) {
     val graph = state.graph?.let(DependencyGraph::of)
-    val settings = StartProjectCopy.defaultSettings(state.integration, doc.number("maxConcurrentTasks"), graph)
+    val baseSettings = StartProjectCopy.defaultSettings(state.integration, doc.number("maxConcurrentTasks"), graph)
+    val settings = state.landingPolicy?.let { lp ->
+        baseSettings.copy(
+            landingPolicy = io.orbitd.android.core.landing.ProjectLandingPolicyInput(
+                upstreamRef = lp.upstreamRef,
+                authority = lp.authority,
+                policyText = lp.policyText,
+                hardGuardrails = lp.hardGuardrails,
+            ),
+        )
+    } ?: baseSettings
     val request = StartProjectCopy.ownerRequest(settings, digest, state.integration?.text("defaultProjectBranch")?.let { "refs/heads/$it" })
     // The owner's edits live and die with this sheet; until there are any, the default rule's settings as the reads resolve them —
     // the main branch among them, by the start's order (`StartProjectCopy.startMainBranch`).
