@@ -52,8 +52,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             val bytes = auth.readData(handle, DataKind.DRAFT, key)
             val draft = bytes?.let { Wire.decode(it, ComposerDraft.serializer()) } ?: ComposerDraft()
             // A message the last run left in the outbox comes back as its Not sent bubble, with Retry and Put back: never sent again by
-            // itself (owner decision 2, 2026-11-27).
-            mutable.value = ComposerState(draft = draft, loaded = true)
+            // itself (owner decision 2, 2026-11-27). Update in place so a catalog or opening bubble adopted from a draft survives restore.
+            mutable.update { it.copy(draft = draft, loaded = true, busy = false, error = null) }
             // An upload the last run left unfinished goes again from its saved copy: the chip spins, then lands or goes with why.
             draft.attachments.filter { it.remoteId == null }.forEach { retryUpload(it.id) }
         } catch (cancel: CancellationException) { throw cancel }
@@ -404,22 +404,26 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             }
             throw e
         }
-        val note = when {
-            accepted.text("routedToSessionId") != null -> "Sent to session ${accepted.text("routedToSessionId")}."
-            accepted.text("kind") == "steer" -> "Sent to the current turn."
-            accepted.text("status") == "PENDING" || accepted.text("placement") == "queued" -> "Message queued."
-            else -> "Message accepted."
-        }
+        // An accepted send never prints a "Message queued." / "Message accepted." line above the box (iOS `ConsoleModel` / `ConsoleView`):
+        // the bubble in the transcript, the pending tray, or the opened session already shows where it went. Only a turn routed to another
+        // session leaves a line here.
+        val note = accepted.text("routedToSessionId")?.let { "Sent to session $it." }
         // Persist acknowledgement before removing the retry. If disk fails, replay is still safe.
         val previous = state.value.draft
         val created = if (isCreate(pending.endpoint))
             accepted.text("id") ?: accepted.text("sessionId") ?: error("Creation response has no session id.") else null
-        // Taken: the bubble is the ordinary one until the queue or the echo draws the message — not a steer, which the tray draws on
-        // its way into the turn, nor a message routed to another session, nor a `!` command, which has no echo.
+        // Taken: the bubble is the ordinary one until the queue or the echo draws the message — not a steer or a queued follow-up,
+        // which the tray draws, nor a message routed to another session, nor a `!` command, which has no echo.
         val sent = accepted.text("turnId")?.takeIf { bubble && accepted.text("routedToSessionId") == null && accepted.text("kind") != "steer" &&
-            pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
+            accepted.text("placement") != "queued" && pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
+        val createdSeed = created?.let { id ->
+            val opening = if (bubble && pending.body.flag("shell") != true && (pending.words.isNotBlank() || pending.attachments.isNotEmpty()))
+                SentMessage("", pending.words, pending.attachments, afterSeq = 0L, opening = true) else null
+            CreatedSessionSeed(id, accepted, opening, state.value.catalog)
+        }
         mutable.update { it.copy(draft = it.draft.copy(pending = null, resumeConfig = JsonObject(emptyMap()), createdSessionId = created),
-            acknowledgementPending = created != null, sending = false, notSentReason = null, sent = sent ?: it.sent) }
+            acknowledgementPending = created != null, sending = false, notSentReason = null, sent = sent ?: it.sent,
+            createdSeed = createdSeed ?: it.createdSeed) }
         try { persist() } catch (e: Exception) {
             // Once create returned an id, retry only its local ACK. Never turn known success back
             // into an ambiguous create or POST it again. Navigation waits for the durable ACK.
@@ -438,10 +442,40 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     /** The failed message again, through the retry door: the server re-sends it under a key of its own, so a second press is the
      * turn already queued. */
     fun retryFailed() = control("retry-message", body = retryIdentity())
-    /** The composer's Stop (A07-20; iOS f4e1b0efa `ConsoleModel.interrupt`): the turn, and the background work the session left running
-     * with it — the runner's jobs, a dev server or watcher among them, and the engine's own shells, Monitors and background workflows.
-     * The session is not ended: its next turn runs in it. The one interrupt that asks for this; a bare one kills nothing. */
-    fun stop() = control("interrupt", body = buildJsonObject { put("stopBackgroundWork", true) })
+    /** The composer's Stop (A07-20; iOS f4e1b0efa `ConsoleModel.interrupt`; web `lib/stopAnswer.ts`): the turn, and the background work
+     * the session left running with it — the runner's jobs, a dev server or watcher among them, and the engine's own shells, Monitors
+     * and background workflows. The session is not ended: its next turn runs in it. The one interrupt that asks for this; a bare one
+     * kills nothing. A Stop that meets the moment the next turn is still starting is refused `SESSION_NEXT_TURN_STARTING` (409,
+     * `retryPolicy: SAFE`); retry automatically after `retryAfterSeconds` until the stop lands or the ceiling passes, rather than
+     * surfacing "the next turn is already starting" above the composer. */
+    fun stop() {
+        if (state.value.busy || state.value.waiting) return
+        mutable.update { it.copy(busy = true, error = null) }
+        launch {
+            try {
+                api.detail()
+                val body = buildJsonObject { put("stopBackgroundWork", true) }
+                withTimeout(STOP_RETRY_CEILING_MS) {
+                    while (true) {
+                        try {
+                            api.mutation("interrupt", body, HttpMethod.POST)
+                            break
+                        } catch (e: ApiError) {
+                            if (e.code != NEXT_TURN_STARTING_CODE) throw e
+                            val retryAfterSec = ((e.body as? JsonObject)?.get("retryAfterSeconds") as? JsonPrimitive)?.longOrNull
+                                ?.coerceAtLeast(1L) ?: DEFAULT_STOP_RETRY_SECONDS
+                            delay(retryAfterSec * 1_000L)
+                        }
+                    }
+                }
+                mutable.update { it.copy(notice = "Stop requested.") }
+                refresh()
+            } catch (_: TimeoutCancellationException) {
+                mutable.update { it.copy(error = "Couldn't stop the session. Try again.") }
+                refresh()
+            } finally { mutable.update { it.copy(busy = false) } }
+        }
+    }
     /** Settings › Translation's doors on one message (`turns/:id/translation/retry`, `…/send-as-written`, `events/:seq/translation/retry`):
      * a press of their own, which neither waits for the box nor holds it — a message can be sent while another one's translation is
      * retried — and goes once while it is out. What came of it arrives on the session's stream; a refusal is the box's error. */
@@ -680,7 +714,14 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         return EngineCopy.switchNote(catalog.providerName(engine, from), catalog.providerName(engine, to),
             liveRun = !terminal(detail) && !ClaudeRegion.held(detail))
     }
-    fun consumeCreated() { mutable.update { it.copy(draft = it.draft.copy(createdSessionId = null)) }; launch { persist() } }
+    fun consumeCreated() { mutable.update { it.copy(draft = it.draft.copy(createdSessionId = null), notice = null, createdSeed = null) }; launch { persist() } }
+
+    /** Adopts the catalog and opening message handed over by the draft that just created this session (iOS `adoptCreatedSession`). */
+    fun adoptCreatedSeed(seed: CreatedSessionSeed) {
+        mutable.update { now ->
+            now.copy(catalog = now.catalog ?: seed.catalog, sent = now.sent ?: seed.opening)
+        }
+    }
 
     /** A pick made for this draft from elsewhere — a Cursor CLI quota card's "start a new session on Team" (the board's iOS 5 ⑧) — held as
      * if picked here, once the draft's saved copy is read: its engine, provider and account, the model left to the draft's own seed. */
@@ -698,5 +739,12 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             mutable.update { it.copy(draft = it.draft.copy(resumeConfig = JsonObject(it.draft.resumeConfig - "account" - "model" - "effort" + values))) }
             persist()
         }
+    }
+
+    private companion object {
+        const val NEXT_TURN_STARTING_CODE = "SESSION_NEXT_TURN_STARTING"
+        const val DEFAULT_STOP_RETRY_SECONDS = 2L
+        /** Matches web `STOP_ANSWER_CEILING_MS` (`lib/stopAnswer.ts`). */
+        const val STOP_RETRY_CEILING_MS = 35_000L
     }
 }

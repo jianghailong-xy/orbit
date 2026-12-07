@@ -31,13 +31,15 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
-  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
+  orbit sandbox unmount <id>
   orbit sandbox list [--json]
   orbit sandbox extend <id> --minutes N [--json]
   orbit sandbox stop <id> [--json]
   orbit sandbox delete <id> [--json]
-  orbit sandbox exec <id> [-t] [-w DIR] [-- CMD [ARG...]]
+  orbit sandbox exec <id> [-t] [-w DIR] [--mount[=read-only]] [-- CMD [ARG...]]
   orbit sandbox cp <path> <id>:<dir>
   orbit sandbox cp <id>:<path> <dir>
 
@@ -48,49 +50,58 @@ run in your own shell, they act as you.
 Run ` + "`orbit sandbox <command> --help`" + ` for one command's help.
 `
 
+const mountControlHelp = "  --mount MODE             Mount this session's worktree read-only or read-write once the sandbox runs.\n  --mount-exclude PATTERN  Hide matching worktree paths (repeatable).\n  --mount-local DIR        Back this worktree-relative directory with sandbox storage (repeatable).\n\n"
+
 var sandboxActionHelp = map[string]string{
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
-Answers at once with the sandbox's id and state RESOLVING; ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
+Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
+Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
 
 Flags:
   --purpose TEXT       Required. What you will do in the sandbox, in one short sentence (at most 200 characters),
                        for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
                        sandbox's title.
   --image REF          The image to start from (default orbit-sandbox).
-  --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core: 2 cores have 8 GiB,
-                       which the apiserver pg specs need (specs-only compile). The largest sandbox is set by
-                       this server's administrator (16 cores unless they changed it).
-  --disk GIB           Disk in GiB.
+  --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
+                       per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
+                       compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
+                       sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work: whatever it holds, a .env included,
                        stays in the sandbox up to 30 days after it stops. none (the default) copies nothing.
   --json               Compact JSON.
 
 Refused in Plan and Don't Ask modes.
-`,
+` + mountControlHelp + mountDescription + "\n",
 	"wake": `orbit sandbox wake — wake a stopped sandbox as it was
 
 Usage:
-  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--json]
+  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
-A wake does not reseed /work, and its services are not running: start them again.
+Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
+Orbit Cloud has no room. A wake does not reseed /work, and its services are not running: start them again.
 
 Flags:
   --ttl-minutes N   Minutes before this run stops by itself.
   --cpu N           Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core (a sandbox that
-                    ran out of memory is woken with more cpu). Absent, as it was.
+                    ran out of memory is woken with more cpu). Its disk stays as it was made. Absent, as it was.
   --json            Compact JSON.
 
 Refused in Plan and Don't Ask modes.
-`,
+` + mountControlHelp + mountDescription + "\n",
+	"mount":   "orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]... [--json]\n\nMount this session's worktree at /mnt/worktree. Plan and approval modes refuse writes.\n\n" + mountDescription + "\n",
+	"unmount": "orbit sandbox unmount <id> [--json]\n\nEnd the sandbox's worktree mount. Any session of the account or its owner may unmount.\n",
 	"list": `orbit sandbox list — this account's sandboxes, running and stopped, each with its purpose
 
 Usage:
   orbit sandbox list [--json]
+
+A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and "waiting since" the time it
+joined the queue where a running sandbox shows its stop time. It waits until room frees unless it is stopped. --json prints the server's fields as they are.
 
 Flags:
   --json   Compact JSON.
@@ -125,8 +136,8 @@ Flags:
 	"exec": `orbit sandbox exec — a shell, or one command, in a sandbox
 
 Usage:
-  orbit sandbox exec <id> [-t] [-w DIR]
-  orbit sandbox exec <id> [-t] [-w DIR] -- CMD [ARG...]
+  orbit sandbox exec <id> [-t] [-w DIR] [--mount[=read-only]]
+  orbit sandbox exec <id> [-t] [-w DIR] [--mount[=read-only]] -- CMD [ARG...]
 
 With no command: an interactive login shell on a terminal, in /work when it exists. With one: the command, with
 this process's stdin forwarded, and no terminal unless -t. The exit status is the command's.
@@ -139,8 +150,9 @@ no client reattached to in that time. When it cannot say how the command ended, 
 
 Flags:
   -t       A terminal (pty) for the command.
+  --mount[=read-only]   Mount the session worktree for this command.
   -w DIR   The directory it runs in: an absolute path in the sandbox.
-`,
+` + mountDescription + "\n",
 	"cp": `orbit sandbox cp — copy files or a directory into or out of a sandbox
 
 Usage:
@@ -160,18 +172,20 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]",
-		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--disk <GiB>", "--ttl-minutes <n>",
-			"--seed checkout|none", "--json"},
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
+			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
 	},
 	{
 		Tool:      "sandbox_wake",
 		Argv:      []string{"orbit", "sandbox", "wake"},
-		Usage:     "orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--json]",
-		Arguments: []string{"[id] (required)", "--ttl-minutes <n>", "--cpu <cores>", "--json"},
+		Usage:     "orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Arguments: []string{"[id] (required)", "--ttl-minutes <n>", "--cpu <cores>", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates:   true,
 	},
+	{Tool: "sandbox_mount", Argv: []string{"orbit", "sandbox", "mount"}, Usage: "orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]... [--json]", Arguments: []string{"[id] (required)", "--read-only", "--exclude <pattern>", "--local <dir>", "--json"}, Mutates: true},
+	{Tool: "sandbox_unmount", Argv: []string{"orbit", "sandbox", "unmount"}, Usage: "orbit sandbox unmount <id> [--json]", Arguments: []string{"[id] (required)", "--json"}, Mutates: true},
 	{
 		Tool:      "sandbox_list",
 		Argv:      []string{"orbit", "sandbox", "list"},
@@ -242,6 +256,13 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		if err != nil {
 			return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
 		}
+		hold, err := holdCommandMount(opts, errW)
+		if err != nil {
+			return &cliExitError{code: sandboxExecFailed, err: err}
+		}
+		if hold != nil {
+			defer hold.Close()
+		}
 		code := runSandboxExec(newSandboxExecClient(t, opts.id, in, out, errW), opts)
 		if code == 0 {
 			return nil
@@ -270,12 +291,19 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	image := fs.String("image", "", "")
 	seed := fs.String("seed", "", "")
 	cpu := fs.Float64("cpu", 0, "")
-	disk := fs.Int("disk", 0, "")
 	ttl := fs.Int("ttl-minutes", 0, "")
 	minutes := fs.Int("minutes", 0, "")
+	mount := fs.String("mount", "", "")
+	ro := fs.Bool("read-only", false, "")
+	var excludes, locals stringList
+	fs.Var(&excludes, "exclude", "")
+	fs.Var(&locals, "local", "")
+	fs.Var(&excludes, "mount-exclude", "")
+	fs.Var(&locals, "mount-local", "")
 	allowed := map[string][]string{
-		"create": {"json", "purpose", "image", "seed", "cpu", "disk", "ttl-minutes"},
-		"wake":   {"json", "ttl-minutes", "cpu"},
+		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
+		"create": {"json", "purpose", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
+		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
 		"list":   {"json"},
 		"extend": {"json", "minutes"},
 		"stop":   {"json"},
@@ -318,6 +346,25 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	if refused != nil {
 		return refused
 	}
+	if flagWasSet(fs, "mount") {
+		toolArgs["mount"] = *mount
+	}
+	if action == "mount" {
+		toolArgs["readOnly"] = *ro
+		if excludes != nil {
+			toolArgs["exclude"] = excludes
+		}
+		if locals != nil {
+			toolArgs["local"] = locals
+		}
+	} else {
+		if excludes != nil {
+			toolArgs["mountExclude"] = excludes
+		}
+		if locals != nil {
+			toolArgs["mountLocal"] = locals
+		}
+	}
 	if action == "create" {
 		if strings.TrimSpace(*purpose) == "" {
 			return errors.New("orbit sandbox create needs --purpose: " + sandboxPurposeAdvice)
@@ -336,9 +383,6 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	if flagWasSet(fs, "cpu") {
 		toolArgs["cpu"] = *cpu
 	}
-	if flagWasSet(fs, "disk") {
-		toolArgs["diskGiB"] = *disk
-	}
 	if flagWasSet(fs, "ttl-minutes") {
 		toolArgs["ttlMinutes"] = *ttl
 	}
@@ -353,11 +397,69 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if !*jsonOut {
+		if line := sandboxQueuedLine(action, data); line != "" {
+			_, err := fmt.Fprintln(out, line)
+			return err
+		}
+		if action == "list" {
+			sandboxListQueuedForReading(data)
+		}
+	}
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// sandboxQueued reads a sandbox's place in the no-room queue from its view (docs/sandbox-design.md §16.5): whether it
+// is QUEUED, its position, and since when it has waited. Since S35 nothing says when it stops waiting: it waits until
+// room frees or it is stopped.
+func sandboxQueued(view map[string]interface{}) (position int, since string, queued bool) {
+	if state, _ := view["state"].(string); state != "QUEUED" {
+		return 0, "", false
+	}
+	n, _ := view["queuePosition"].(float64)
+	since, _ = view["queuedAt"].(string)
+	return int(n), sandboxQueueTime(since), true
+}
+
+// sandboxQueueTime is a time as the queue's sentences say it: ISO 8601 in UTC, to the second.
+func sandboxQueueTime(at string) string {
+	if parsed, err := time.Parse(time.RFC3339Nano, at); err == nil {
+		return parsed.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return at
+}
+
+// sandboxQueuedLine is what create and wake print for a receipt that says QUEUED, and "" for any other.
+func sandboxQueuedLine(action string, data interface{}) string {
+	view, _ := data.(map[string]interface{})
+	if action != "create" && action != "wake" || view == nil {
+		return ""
+	}
+	position, _, queued := sandboxQueued(view)
+	if !queued {
+		return ""
+	}
+	id, _ := view["id"].(string)
+	return fmt.Sprintf("Sandbox %s is queued (position %d): Orbit Cloud has no room for it right now. It starts when room frees; "+
+		"`orbit sandbox list` shows when it is RUNNING, and `orbit sandbox stop %s` stops waiting.", id, position, id)
+}
+
+// sandboxListQueuedForReading rewrites a list for a person: a queued sandbox's state says its position, and where a
+// running one has its stop time it says since when it has waited. `--json` prints the list as the server sent it.
+func sandboxListQueuedForReading(data interface{}) {
+	list, _ := data.(map[string]interface{})
+	rows, _ := list["sandboxes"].([]interface{})
+	for _, row := range rows {
+		view, _ := row.(map[string]interface{})
+		if position, since, queued := sandboxQueued(view); queued {
+			view["state"] = fmt.Sprintf("QUEUED (position %d)", position)
+			view["stopsAt"] = "waiting since " + since
+		}
+	}
 }
 
 // ---- exec -----------------------------------------------------------------------------------------------------------
@@ -388,10 +490,11 @@ const (
 )
 
 type sandboxExecOptions struct {
-	id   string
-	argv []string // nil: a login shell
-	tty  bool
-	cwd  string
+	mount string
+	id    string
+	argv  []string // nil: a login shell
+	tty   bool
+	cwd   string
 }
 
 // parseSandboxExecArgs reads `<id> [-t] [-w dir] [-- cmd…]`: the id and flags in any order before `--`.
@@ -405,6 +508,15 @@ func parseSandboxExecArgs(args []string) (sandboxExecOptions, error) {
 		}
 	}
 	fs := newCLIFlagSet("orbit sandbox exec")
+	var mount string
+	fs.BoolFunc("mount", "", func(value string) error {
+		if value == "true" {
+			value = mountRW
+		}
+		var err error
+		mount, err = mountMode(value)
+		return err
+	})
 	tty := fs.Bool("t", false, "")
 	dir := fs.String("w", "", "")
 	id, rest := peelLeadingID(before)
@@ -426,6 +538,7 @@ func parseSandboxExecArgs(args []string) (sandboxExecOptions, error) {
 	if flagWasSet(fs, "w") && !strings.HasPrefix(*dir, "/") {
 		return opts, fmt.Errorf("-w %q: the directory is an absolute path in the sandbox", *dir)
 	}
+	opts.mount = mount
 	opts.id, opts.cwd = id, *dir
 	opts.tty = *tty || opts.argv == nil
 	return opts, nil
@@ -609,6 +722,13 @@ type sandboxExecState struct {
 	restart  string
 	lastSeen atomic.Int64 // unix nanoseconds of the last message or ping
 	conn     atomic.Pointer[websocket.Conn]
+	// progressed is set when a connection brings more than its upgrade: output, or the apiserver's heartbeat ping
+	// (sent only while the sandbox still runs). An attach's own `started` echo and an `error` before a 1011 are not
+	// progress. Only progress lets a later loss start a new reattach window: a relay that accepts each attach and
+	// drops it at once must not keep the client reattaching for ever.
+	progressed atomic.Bool
+	lostAt     time.Time // when the connection was lost with no progress since; zero before the first loss
+	attempts   int       // reattach attempts since lostAt, for the backoff
 }
 
 // sandboxSessionEnd is how one connection ended: the command's end (done, with the status to exit with), or lost.
@@ -671,6 +791,9 @@ func runSandboxExec(c *sandboxExecClient, opts sandboxExecOptions) int {
 			// Lost before the command was named: there is nothing to reattach to.
 			return c.fail(s.lostMessage())
 		}
+		if s.progressed.Swap(false) || s.lostAt.IsZero() {
+			s.lostAt, s.attempts = c.now(), 0
+		}
 		var code int
 		if conn, code = c.reattach(ctx, s); conn == nil {
 			return code
@@ -715,19 +838,23 @@ func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason strin
 	return sandboxExecStoppedMessage
 }
 
-// reattach dials op=attach until it holds a connection, for up to the window from now. It returns nil and the
-// status to exit with when it gives up.
+// reattach dials op=attach until it holds a connection, for up to the window from s.lostAt: a connection that is
+// upgraded and lost again before it made progress does not restart the window. It returns nil and the status to exit
+// with when it gives up.
 func (c *sandboxExecClient) reattach(ctx context.Context, s *sandboxExecState) (*websocket.Conn, int) {
-	lostAt := c.now()
-	for attempt := 0; ; attempt++ {
-		left := c.window - c.now().Sub(lostAt)
+	for ; ; s.attempts++ {
+		left := c.window - c.now().Sub(s.lostAt)
 		if left <= 0 {
 			return nil, c.fail(s.lostMessage())
 		}
-		c.sleep(min(c.backoff(attempt), left))
+		c.sleep(min(c.backoff(s.attempts), left))
 		q := url.Values{"v": {sandboxExecProtocol}, "op": {"attach"}, "id": {s.commandID}, "offset": {strconv.FormatInt(s.offset, 10)}}
-		conn, err := c.dial(ctx, q, func() { s.lastSeen.Store(c.now().UnixNano()) })
+		conn, err := c.dial(ctx, q, func() {
+			s.lastSeen.Store(c.now().UnixNano())
+			s.progressed.Store(true)
+		})
 		if err == nil {
+			s.attempts++
 			s.lastSeen.Store(c.now().UnixNano())
 			return conn, 0
 		}
@@ -789,6 +916,7 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 			if data[0] == sandboxKindStderr {
 				w = c.stderr
 			}
+			s.progressed.Store(true)
 			if _, err := w.Write(payload); err != nil {
 				return sandboxSessionEnd{done: true, code: c.fail("writing the output: " + err.Error())}
 			}

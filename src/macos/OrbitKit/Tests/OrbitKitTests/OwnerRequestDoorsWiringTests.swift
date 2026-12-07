@@ -87,4 +87,27 @@ final class OwnerRequestDoorsWiringTests: XCTestCase {
         XCTAssertTrue(read.contains("try? await api.ownerRequest(id)"))
         XCTAssertTrue(read.contains("adopt(read)"))
     }
+
+    /// `OwnerRequestCard` renders inside the transcript's SwiftUI `List`: a bare `Link` inherits
+    /// the row's default button style on iOS, so tapping a manual step's `Open` (for example an
+    /// `/enroll?code=…` link) fired every blocked-task `Link` in the same row alongside it and
+    /// navigated the page behind the sheet to that task. Both controls must be styled `Button`s so
+    /// each tap fires only the control pressed, and blocked-task chips go through the conversation's
+    /// task door (`openFromConversation`).
+    func testOwnerRequestLinksAreIsolatedButtonsInsideTheTranscriptList() throws {
+        let views = try appSource("Views/OwnerRequestViews.swift")
+        let code = views.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        XCTAssertNil(code.range(of: #"\bLink\("#, options: .regularExpression),
+                     "bare Link inside a List row fires alongside sibling links on iOS")
+
+        let facts = try slice(code, from: "private var facts: some View {", to: "\n    }")
+        XCTAssertTrue(facts.contains("appModel.openFromConversation(.task(PublicID.toPublic(id)),"))
+        XCTAssertTrue(facts.contains(".buttonStyle(.plain)"))
+
+        let steps = try slice(code, from: "struct OwnerRequestSteps: View {", to: "\n    private func valueRow")
+        XCTAssertTrue(steps.contains("Button(\"Open\") { openURL(url) }"))
+        XCTAssertTrue(steps.contains(".buttonStyle(.borderless)"))
+    }
 }

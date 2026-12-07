@@ -294,6 +294,35 @@ final class TailPinningWiringTests: XCTestCase {
         XCTAssertTrue(observer.contains("scrollTo"), "and it re-pins to the tail")
     }
 
+    /// Late non-`state` inserts (decision receipts/cards, permission-mode notes, recap, handoff,
+    /// created workspace, working indicator, chat cards) bypass `console.stateRevision`. Receipts
+    /// older than the loaded tail window land in `headRecords` at index 0, which carried a freshly
+    /// opened session back up into old receipts (web fd1fbec4e4). Following `insertsKey` beside
+    /// `stateRevision` re-pins the tail — and puts a held landing row back — inside the same update.
+    func testNonStateTranscriptInsertsKeepTheTailPinned() throws {
+        let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        let key = try section(source, from: "private var insertsKey: TranscriptInsertsKey {",
+                              to: "private var canPageOlder:")
+        XCTAssertTrue(key.contains("console.decisionCards"), "decision receipts/cards must trigger tail follow")
+        XCTAssertTrue(key.contains("console.permissionModeCards"), "permission-mode cards must trigger tail follow")
+        XCTAssertTrue(key.contains("recapCard"), "recap arrival must trigger tail follow")
+        XCTAssertTrue(key.contains("console.createdWorkspaceLine"), "created-workspace header must trigger tail follow")
+        XCTAssertTrue(key.contains("console.showWorkingIndicator"), "working indicator must trigger tail follow")
+
+        let follows = try section(source, from: ".onChange(of: insertsKey) {",
+                                  to: ".onChange(of: console.stateRevision) { app.linkCards?.refreshStale() }")
+        XCTAssertTrue(follows.contains("if keepLanding(proxy)"), "a held card keeps priority over the tail")
+        XCTAssertTrue(follows.contains("atBottom && !console.detached && !reviewingCard"),
+                      "only a pinned, attached, non-reviewing transcript follows the tail")
+        XCTAssertTrue(follows.contains("proxy.scrollTo(bottomID, anchor: .bottom)"),
+                      "re-pins to the bottom inside the update")
+
+        let created = try section(source, from: "private var conversationCreatedAt: String? {",
+                                  to: "private var insertsKey:")
+        XCTAssertTrue(created.contains("console.conversationCreatedAt ?? app.session(id: console.sessionID)?.createdAt"),
+                      "prefers the console's own detail read so sessions outside app.sessions still filter prior records")
+    }
+
     func testWebDecidesItWithTheSameRule() throws {
         let web = try source("src/web/src/lib/tailPinning.ts")
         let rule = try section(web, from: "export function pinnedToTail(", to: "\n}")

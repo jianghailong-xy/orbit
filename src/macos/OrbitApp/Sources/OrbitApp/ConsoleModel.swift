@@ -5817,12 +5817,12 @@ final class ConsoleModel {
     }
 
     /// The start card's settings as the owner has left them: their edits on this request, or the
-    /// coordinator's suggestion with Automatic on, on the main branch the integration read puts first
+    /// coordinator's suggestion, on the main branch the integration read puts first
     /// (`StartSettingsDraft(_:standing:)`).
     func startDraft(for row: ProjectOpenItemRow) -> StartSettingsDraft {
         if let draft = startDrafts[row.itemId] { return draft }
         guard let request = row.startRequest else {
-            return StartSettingsDraft(line: .projectBranch, automatic: true, maxConcurrentTasks: 3)
+            return StartSettingsDraft(line: .projectBranch, maxConcurrentTasks: 3)
         }
         return StartSettingsDraft(request.settings, standing: startIntegration)
     }

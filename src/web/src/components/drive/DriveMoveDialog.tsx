@@ -24,7 +24,7 @@ function PickerFolder({
 }: {
   folder: Pick & { root?: boolean };
   depth: number;
-  moving: DriveEntry;
+  moving: readonly DriveEntry[];
   picked: string | null;
   onPick: (folder: Pick) => void;
   open: ReadonlySet<string>;
@@ -32,9 +32,9 @@ function PickerFolder({
 }) {
   const isOpen = open.has(folder.id);
   const listing = useQuery({ ...driveFolderQuery(folder.root ? null : folder.id), enabled: isOpen });
-  const here = moving.parentId === folder.id;
-  // A folder cannot go into itself.
-  const itself = moving.id === folder.id;
+  const here = moving.length > 0 && moving.every((entry) => entry.parentId === folder.id);
+  // A folder cannot go into itself (or under itself).
+  const itself = moving.some((entry) => entry.id === folder.id);
   const disabled = here || itself;
   return (
     <>
@@ -86,7 +86,17 @@ function PickerFolder({
  * Move to… (board 02-web frame 4): a folder picker over the drive's folders, the item's own folder greyed, with
  * New folder, which adds a folder under the picked one and picks it.
  */
-export function DriveMoveDialog({ entry, rootId, onClose }: { entry: DriveEntry; rootId: string; onClose: () => void }) {
+export function DriveMoveDialog({
+  entries,
+  rootId,
+  onClose,
+  onMoved,
+}: {
+  entries: readonly DriveEntry[];
+  rootId: string;
+  onClose: () => void;
+  onMoved?: () => void;
+}) {
   const client = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set([rootId]));
@@ -121,16 +131,32 @@ export function DriveMoveDialog({ entry, rootId, onClose }: { entry: DriveEntry;
     if (!picked) return;
     setBusy(true);
     setError(null);
-    try {
-      await moveDriveEntry(entry.id, picked.id);
-      await client.invalidateQueries({ queryKey: ['drive'] });
-      toast.success(`Moved to ${picked.name}`, entry.name);
-      onClose();
-    } catch (failure) {
-      setError(messageOf(failure));
-      setBusy(false);
+    const moved: DriveEntry[] = [];
+    let firstError: unknown = null;
+    for (const entry of entries) {
+      if (entry.id === picked.id || entry.parentId === picked.id) continue;
+      try {
+        await moveDriveEntry(entry.id, picked.id);
+        moved.push(entry);
+      } catch (failure) {
+        if (firstError === null) firstError = failure;
+      }
     }
+    if (moved.length > 0) {
+      await client.invalidateQueries({ queryKey: ['drive'] });
+      if (moved.length === 1) toast.success(`Moved to ${picked.name}`, moved[0]!.name);
+      else toast.success(`Moved ${moved.length} items to ${picked.name}`, moved.map((e) => e.name).join(', '));
+      onMoved?.();
+    }
+    if (firstError !== null) {
+      setError(messageOf(firstError));
+      setBusy(false);
+      return;
+    }
+    onClose();
   };
+
+  const title = entries.length === 1 ? `Move “${entries[0]!.name}”` : `Move ${entries.length} items`;
 
   return (
     <Dialog
@@ -138,7 +164,7 @@ export function DriveMoveDialog({ entry, rootId, onClose }: { entry: DriveEntry;
       onClose={onClose}
       width={460}
       className="files-move-dialog"
-      title={`Move “${entry.name}”`}
+      title={title}
       busy={busy}
       footer={
         <>
@@ -180,7 +206,7 @@ export function DriveMoveDialog({ entry, rootId, onClose }: { entry: DriveEntry;
         <PickerFolder
           folder={{ id: rootId, name: 'Drive', root: true }}
           depth={0}
-          moving={entry}
+          moving={entries}
           picked={picked?.id ?? null}
           onPick={setPicked}
           open={open}

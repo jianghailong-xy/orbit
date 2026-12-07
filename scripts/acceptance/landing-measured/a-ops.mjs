@@ -235,7 +235,7 @@ const promos = row(`select count(*) from project_promotion where project_id = ${
 check('no promotion candidate', promos === '0', promos);
 
 dumpProject(ev, TITLE, 'A final');
-ev.query('A — project row', `select id, title, status, started_at, non_code, coordinator_enabled, max_concurrent_tasks from project where id = ${P}`, true);
+ev.query('A — project row', `select id, title, status, started_at, max_concurrent_tasks from project where id = ${P}`, true);
 ev.query('A — the start request', `select kind, state, resolution, payload->'settings' as settings, created_at, resolved_at from project_open_item where project_id = ${P} and kind in ('START_REQUEST', 'DONE_REQUEST') order by created_at`, true);
 const fake = logSince(`${SD}/logs/fake-claude.jsonl`, fakeMark).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const ops = fake.filter((r) => r.kind === 'ops-work');

@@ -118,7 +118,10 @@ targets:
     platform: iOS
     sources:
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/SessionSandboxShotsTests.swift
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/ScheduledRunCardShotsTests.swift
       - path: ../web/src/test/sandboxPayloads.json
+        buildPhase: resources
+      - path: ../web/src/test/sandboxQueuePayloads.json
         buildPhase: resources
     dependencies:
       - target: Orbit

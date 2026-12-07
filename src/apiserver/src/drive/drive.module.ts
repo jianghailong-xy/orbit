@@ -3,6 +3,7 @@ import { DriveActivity } from './drive-activity';
 import { DriveChunksService } from './drive-chunks.service';
 import { DriveChatChanges } from './drive-chat-changes';
 import { DriveChatChangesController } from './drive-chat-changes.controller';
+import { DriveDirectService } from './drive-direct.service';
 import { DriveContentService } from './drive-content.service';
 import { DriveQuotaService } from './drive-quota.service';
 import { DriveDownloadLinks } from './drive-download-links';
@@ -19,7 +20,7 @@ import { DriveUsageStore, DriveUsageWorker } from './drive-usage.service';
 // PrismaService, FilesService and RealtimeService come from their global modules.
 @Module({
   controllers: [DriveController, DriveDownloadController, RunnerDriveController, RunnerDriveSyncsController, DriveChatChangesController],
-  providers: [DriveService, DriveActivity, DriveChatChanges, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService, DriveUsageStore, DriveUsageWorker],
+  providers: [DriveService, DriveActivity, DriveChatChanges, DriveChunksService, DriveDirectService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService, DriveUsageStore, DriveUsageWorker],
   exports: [DriveService, DriveChunksService, DriveContentService, DriveQuotaService, DriveUsageWorker],
 })
 export class DriveModule {}

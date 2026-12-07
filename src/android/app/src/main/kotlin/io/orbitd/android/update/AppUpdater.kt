@@ -64,9 +64,10 @@ data class UpdateConfig(
     val sdk: Int,
     val userAgent: String,
     val interval: Long = 6 * 60 * 60 * 1000L,
+    val defaultIncludeBeta: Boolean = false,
 ) {
     companion object {
-        /** Debug builds (.debug) never look for release updates. */
+        /** Debug builds (.debug) never look for release updates; installed beta builds opt into beta updates until turned off. */
         fun forBuild() = UpdateConfig(
             enabled = !BuildConfig.DEBUG,
             releasesUrl = "${BuildConfig.UPDATE_API}/repos/${BuildConfig.UPDATE_REPOSITORY}/releases?per_page=${UpdateCatalog.PAGE_SIZE}",
@@ -74,6 +75,7 @@ data class UpdateConfig(
             versionCode = BuildConfig.VERSION_CODE.toLong(),
             sdk = Build.VERSION.SDK_INT,
             userAgent = "Orbit-Android/${BuildConfig.VERSION_NAME}",
+            defaultIncludeBeta = !BuildConfig.DEBUG && UpdateCatalog.isPrereleaseTag(BuildConfig.VERSION_NAME),
         )
     }
 }
@@ -100,6 +102,12 @@ class AppUpdater(
     private val directory = File(app.noBackupFilesDir, "updates")
     private val mutableState = MutableStateFlow<UpdateState>(if (config.enabled) UpdateState.Idle else UpdateState.Disabled)
     val state = mutableState.asStateFlow()
+    private val mutableIncludeBeta = MutableStateFlow(
+        if (prefs.contains(INCLUDE_BETA)) prefs.getBoolean(INCLUDE_BETA, config.defaultIncludeBeta)
+        else config.defaultIncludeBeta,
+    )
+    /** Whether pre-release (beta) GitHub releases are eligible updates. */
+    val includeBeta = mutableIncludeBeta.asStateFlow()
     private val mutablePrompt = MutableStateFlow<AppRelease?>(null)
     /** A release found by an automatic check that the user has not set aside yet. */
     val prompt = mutablePrompt.asStateFlow()
@@ -117,7 +125,8 @@ class AppUpdater(
         // An update the user started and verified survives process death (for example while allowing
         // unknown apps in Settings): offer it again; installing reuses the file after re-checking it.
         val pending = prefs.getString(PENDING, null)?.let { runCatching { UpdateCatalog.json.decodeFromString<AppRelease>(it) }.getOrNull() }
-        if (pending != null && pending.manifest.versionCode > config.versionCode && apkFile(pending).isFile) {
+        val pendingAllowed = pending != null && (includeBeta.value || !pending.isPrerelease)
+        if (pendingAllowed && pending!!.manifest.versionCode > config.versionCode && apkFile(pending).isFile) {
             mutableState.value = UpdateState.Available(pending)
             mutablePrompt.value = pending
         } else {
@@ -135,6 +144,27 @@ class AppUpdater(
         prefs.edit { putLong(LAST_AUTOMATIC, now) }
         scope.launch { check(manual = false) }
         return true
+    }
+
+    fun setIncludeBeta(enabled: Boolean) {
+        if (!config.enabled || busy()) return
+        prefs.edit { putBoolean(INCLUDE_BETA, enabled) }
+        mutableIncludeBeta.value = enabled
+        if (!enabled) {
+            val pending = prefs.getString(PENDING, null)?.let { runCatching { UpdateCatalog.json.decodeFromString<AppRelease>(it) }.getOrNull() }
+            if (pending != null && pending.isPrerelease) prefs.edit { remove(PENDING) }
+            if (mutablePrompt.value?.isPrerelease == true) mutablePrompt.value = null
+            val currentRelease = when (val current = state.value) {
+                is UpdateState.Available -> current.release
+                is UpdateState.Failed -> current.release
+                else -> null
+            }
+            if (currentRelease != null && currentRelease.isPrerelease) {
+                mutableState.value = UpdateState.Idle
+            }
+        } else if (state.value is UpdateState.Current) {
+            mutableState.value = UpdateState.Idle
+        }
     }
 
     fun checkNow() {
@@ -229,7 +259,7 @@ class AppUpdater(
         }
         val installed = Installed(config.applicationId, config.versionCode, config.sdk, inspector.installedSigners())
         var unread: UpdateFailure? = null
-        val updates = UpdateCatalog.candidates(releases).mapNotNull { (release, asset) ->
+        val updates = UpdateCatalog.candidates(releases, includeBeta = includeBeta.value).mapNotNull { (release, asset) ->
             val manifest = try {
                 manifest(asset)
             } catch (e: IOException) {
@@ -241,7 +271,8 @@ class AppUpdater(
             } catch (e: IllegalArgumentException) {
                 null // Not a manifest this app understands; never an update.
             }
-            manifest?.takeIf { UpdateCatalog.rejection(release, it, installed) == null }?.let { AppRelease(release.tag, it) }
+            manifest?.takeIf { UpdateCatalog.rejection(release, it, installed) == null }
+                ?.let { AppRelease(release.tag, it, prerelease = UpdateCatalog.isPrerelease(release)) }
         }
         val newest = updates.maxByOrNull { it.manifest.versionCode }
         return when {
@@ -395,6 +426,7 @@ class AppUpdater(
         const val LIMITED_UNTIL = "rateLimitedUntil"
         const val DISMISSED = "dismissedVersionCode"
         const val PENDING = "pendingRelease"
+        const val INCLUDE_BETA = "includeBetaUpdates"
         const val LIST_LIMIT = 8L * 1024 * 1024
         const val MANIFEST_LIMIT = 64L * 1024
         const val PROGRESS_STEP = 256L * 1024

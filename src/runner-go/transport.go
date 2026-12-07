@@ -62,6 +62,15 @@ const (
 	// it is telling the control plane to file codex steers for this machine, and one whose
 	// loop still refuses them would make every mid-turn message fail instead of queue.
 	sessionCodexSteerV1 = "session-codex-steer-v1"
+	// Mid-turn delivery for the Antigravity runtime (`agy acp` concurrent `session/prompt`).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionAntigravitySteerV1 = "session-antigravity-steer-v1"
+	// Mid-turn delivery for the Kimi runtime (`kimi server` `POST /api/v1/sessions/{id}/steer`).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionKimiSteerV1 = "session-kimi-steer-v1"
+	// Mid-turn delivery for DeepSeek Harness (`orbit-steer` Cordis plugin calling `agent.steer()`).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionDshSteerV1 = "session-dsh-steer-v1"
 	// A cold session's supervisor takes its config from its claim: the job service's env and job, and the Claude
 	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
 	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
@@ -291,6 +300,8 @@ type Transport struct {
 	token      string
 	client     *http.Client
 	leaseOwner string
+	// direct is Drive's direct chunk transfer of this process (drive_direct.go).
+	direct driveDirect
 	// wiki is the client the wiki door's calls go out on (wiki_conn.go): made by the first of them, and
 	// made again when one fails on its way.
 	wikiMu sync.Mutex

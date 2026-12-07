@@ -1,9 +1,11 @@
 package io.orbitd.android.text
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,10 +19,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.cards.ExpiredAttachmentFace
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.EvidenceFiles
 import io.orbitd.android.core.net.ApiRequest
+import io.orbitd.android.core.net.AttachmentFolder
+import io.orbitd.android.core.net.attachmentFolder
 import io.orbitd.android.navigation.*
 import kotlinx.coroutines.*
 import okhttp3.OkHttpClient
@@ -34,6 +40,30 @@ import java.util.concurrent.TimeUnit
 class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sessionId: String? = null,
     val available: () -> Boolean = { true }, val metadata: (String) -> Pair<String, String>? = { null },
     val images: () -> List<String> = { emptyList() }, val guestSessionId: String? = null) {
+    /** Reads of the folder route in flight or answered, by attachment id. A bundle's files never
+     * change once it is made, so an answered read is kept for the page's life; a failed one is
+     * forgotten, so the next link to it asks again (web's `readFolderOnce`). */
+    private val folderReads = java.util.concurrent.ConcurrentHashMap<String, Deferred<FolderAnswer?>>()
+    private val folderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private class FolderAnswer(val folder: AttachmentFolder?)
+
+    /** The folder bundle a link to [source] (`orbit-attachment:<id>`) opens, or null when it is one
+     * file or the read failed — the link keeps its chip either way. Never asked on a guest page:
+     * the route is the owner's alone, and a guest's links stay chips, as on web. */
+    suspend fun folder(source: String): AttachmentFolder? {
+        if (guestSessionId != null || !available()) return null
+        val id = ObjectId.canonical(source.substringAfter(':')) ?: return null
+        if ((auth.state.value as? AuthState.SignedIn)?.handle !== handle) throw SessionChanged()
+        val read = folderReads.computeIfAbsent(id) {
+            folderScope.async {
+                try { FolderAnswer(auth.attachmentFolder(handle, id)) }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            }
+        }.await() ?: run { folderReads.remove(id); return null }
+        return read.folder
+    }
+
     suspend fun bytes(source: String): ByteArray {
         if ((auth.state.value as? AuthState.SignedIn)?.handle !== handle || !available()) throw SessionChanged()
         val request = resourceRequest(source, sessionId, guestSessionId)
@@ -88,6 +118,12 @@ val LocalReaderResources = staticCompositionLocalOf<ReaderResources?> { null }
 /** A read of a file told its bytes have gone (410), and when they expired, from a server that says. */
 internal data class ExpiredRead(val at: String?)
 
+/** A web page in the browser, named outright: a page of the server that the App Links filter claims (AndroidManifest.xml)
+ * would otherwise come straight back here. */
+fun openInBrowser(context: Context, url: String) = context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    .addCategory(Intent.CATEGORY_BROWSABLE)
+    .apply { selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) })
+
 @Composable
 fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> Unit): (String) -> Unit {
     val context = LocalContext.current
@@ -96,7 +132,8 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(resources.available()) { if (!resources.available()) file = null }
     val handler: (String) -> Unit = remember(resources, context) { { raw ->
-        val route = OrbitLinks.parse(raw, resources.handle.account.server)
+        val server = resources.handle.account.server
+        val route = OrbitLinks.parse(raw, server) ?: OrbitLinks.page(raw, server)
         when {
             route != null -> latestOpen(route)
             resourceRequest(raw, resources.sessionId) != null -> file = raw
@@ -119,14 +156,14 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
     return handler
 }
 
-/** [inBubble]: one of the reader's own sent images (iOS `ChatAttachmentImage`): fitted to 300 × 360 dp on the trailing edge, rounded,
- * with no caption or "Open image" — a tap opens it; [square], one of several, as a 96 dp cropped square (iOS `ChatAttachmentThumb`). */
+/** Inline transcript image, matching iOS (`MarkdownImageView` in prose: fitted up to 300 × 460 dp without upscaling,
+ * rounded with a subtle border, no caption or "Open image" — a tap opens [ImageViewer]; [inBubble]: a sent image
+ * fitted to 300 × 360 dp, iOS `ChatAttachmentImage`; [square]: a 96 dp cropped square, iOS `ChatAttachmentThumb`). */
 @Composable
-fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubble: Boolean = false, square: Boolean = false) {
+fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, square: Boolean = false) {
     val resources = LocalReaderResources.current
     var retry by remember { mutableIntStateOf(0) }
     var zoom by remember { mutableStateOf(false) }
-    var selected by remember(source) { mutableStateOf(source) }
     var failed by remember(source, resources) { mutableStateOf(false) }
     // Told its bytes have gone, there is nothing to try again: what is left of it is the placeholder.
     var expired by remember(source, resources) { mutableStateOf<ExpiredRead?>(null) }
@@ -147,41 +184,60 @@ fun TranscriptImage(source: String, alt: String, open: (String) -> Unit, inBubbl
             if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure)) else failed = true
         }
     }
-    Column {
-        // Fixed preview bounds prevent a late decode from displacing the reader's anchor. A sent image holds its cap's height
-        // while it loads, which is a portrait screenshot's: the common one keeps its place, a wider one comes in shorter.
-        val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-        val bounds = when {
-            square -> Modifier.size(96.dp)
-            inBubble && bitmap == null && expired == null && !failed -> Modifier.size(200.dp, 360.dp)
-            inBubble && bitmap == null -> Modifier
-            inBubble -> Modifier.widthIn(max = 300.dp).heightIn(max = 360.dp)
-            else -> Modifier.fillMaxWidth().height(240.dp)
+    // Fixed placeholder bounds prevent a late decode from displacing the reader's anchor: a sent image holds its cap's
+    // height while it loads, and a prose image holds iOS `MarkdownImageView.placeholder`'s 200 × 140 dp tile.
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    val loaded = bitmap
+    val gone = expired
+    val bounds = when {
+        square -> Modifier.size(96.dp)
+        loaded != null && inBubble -> Modifier.widthIn(max = 300.dp).heightIn(max = 360.dp)
+        loaded != null -> {
+            val k = minOf(300f / loaded.width, 460f / loaded.height, 1f)
+            Modifier.widthIn(max = (loaded.width * k).dp).heightIn(max = (loaded.height * k).dp)
         }
-        Box(bounds, contentAlignment = androidx.compose.ui.Alignment.Center) {
-            val loaded = bitmap
-            val gone = expired
-            when {
-                loaded != null && inBubble -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" },
-                    (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(loaded.width.toFloat() / loaded.height)).clip(shape)
-                        .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
-                        .clickable { selected = source; zoom = true }.testTag("user-turn-image"),
-                    contentScale = if (square) ContentScale.Crop else ContentScale.Fit)
-                loaded != null -> Image(loaded.asImageBitmap(), alt.ifBlank { "Image" }, Modifier.fillMaxSize().clickable { selected = source; zoom = true }, contentScale = ContentScale.Fit)
-                gone != null -> ExpiredAttachmentFace(gone.at, Modifier.size(120.dp, 90.dp).testTag("attachment-expired"))
-                failed -> TextButton(onClick = { retry++ }) { Text("Image unavailable · Retry") }
-                else -> CircularProgressIndicator()
-            }
-        }
-        if (!inBubble && alt.isNotBlank()) Text(alt, style = MaterialTheme.typography.bodySmall)
-        if (!inBubble && !source.startsWith("data:") && expired == null) TextButton(onClick = { open(source) }) { Text("Open image") }
+        gone != null || failed -> Modifier
+        inBubble -> Modifier.size(200.dp, 360.dp)
+        else -> Modifier.size(200.dp, 140.dp).clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
     }
+    Box(bounds, contentAlignment = androidx.compose.ui.Alignment.Center) {
+        when {
+            loaded != null -> Image(
+                loaded.asImageBitmap(),
+                alt.ifBlank { "Image" },
+                (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(loaded.width.toFloat() / loaded.height))
+                    .clip(shape)
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
+                    .clickable { zoom = true }
+                    .then(if (inBubble) Modifier.testTag("user-turn-image") else Modifier),
+                contentScale = if (square) ContentScale.Crop else ContentScale.Fit,
+            )
+            gone != null -> ExpiredAttachmentFace(gone.at, Modifier.size(120.dp, 90.dp).testTag("attachment-expired"))
+            failed -> TextButton(onClick = { retry++ }) { Text("Image unavailable · Retry") }
+            else -> CircularProgressIndicator()
+        }
+    }
+    val docImages = LocalMarkdownImages.current
     if (zoom && bitmap != null && resources?.available() == true) {
-        val info = resources.metadata(selected)
-        val gallery = resources.images(); val index = gallery.indexOf(selected)
-        AttachmentActions(info?.first ?: alt.ifBlank { "image.png" }, info?.second ?: "image/*",
-            { resources.bytes(selected) }, closeLabel = "Close image", contentKey = selected,
-            previous = if (index > 0) ({ selected = gallery[index - 1] }) else null,
-            next = if (index >= 0 && index < gallery.lastIndex) ({ selected = gallery[index + 1] }) else null) { zoom = false }
+        val sessionGallery = resources.images()
+        val sources = when {
+            source in sessionGallery -> sessionGallery
+            source in docImages -> docImages
+            else -> listOf(source)
+        }
+        val startIndex = sources.indexOf(source).coerceAtLeast(0)
+        ImageViewer(
+            pages = sources.map { src ->
+                val info = resources.metadata(src)
+                ImageViewerPage(
+                    key = src,
+                    name = info?.first ?: (if (src == source) alt.ifBlank { "image.png" } else "image.png"),
+                    mime = info?.second?.takeIf { it.startsWith("image/") } ?: "image/*",
+                    bytes = { resources.bytes(src) },
+                )
+            },
+            startIndex = startIndex,
+            close = { zoom = false },
+        )
     }
 }

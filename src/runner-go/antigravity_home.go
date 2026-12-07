@@ -135,16 +135,17 @@ func antigravitySettings(job *ClaimedSession, orbitExe string, google bool) map[
 }
 
 // antigravityPermissionRules translates the session's rules into agy's (contract §5.1). Deny rules
-// hold in every mode, --dangerously-skip-permissions included. Allow rules matter only in the modes
-// that refuse: there Orbit's own MCP server is always allowed — agy treats every MCP call as needing
-// approval, and without it the agent could not reach Orbit's tools at all (§10.3). Plan mode grants
-// nothing beyond that: a rule that allows a command or a write would let it out of planning.
+// hold in every mode, --dangerously-skip-permissions included. Allow rules matter in every mode
+// except Bypass (the only ACP mode that skips permissions with --dangerously-skip-permissions):
+// there Orbit's own MCP server is always allowed — agy treats every MCP call as needing approval,
+// and without it the agent would prompt on every Orbit tool call (§10.3). Plan mode grants nothing
+// beyond that: a rule that allows a command or a write would let it out of planning.
 func antigravityPermissionRules(job *ClaimedSession, orbitExe string) (allow, deny []string) {
 	for _, rule := range job.Agent.DisallowedTools {
 		deny = appendUnique(deny, antigravityRule(rule, true)...)
 	}
 	mode := strings.TrimSpace(job.Agent.PermissionMode)
-	if !antigravityGuardedMode(mode) {
+	if mode == "bypassPermissions" {
 		return nil, deny
 	}
 	allow = []string{"mcp(orbit/*)"}

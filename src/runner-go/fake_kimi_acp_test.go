@@ -18,13 +18,19 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // fakeKimiACPDirEnv starts this test binary as a scripted `kimi` CLI (TestMain).
@@ -34,8 +40,11 @@ const fakeKimiACPDirEnv = "ORBIT_FAKE_KIMI_ACP_DIR"
 const fakeKimiACPSession = "kimi-fake-acp-session"
 
 func runFakeKimiACP(dir string) int {
+	if len(os.Args) >= 2 && os.Args[1] == "server" {
+		return runFakeKimiServer(dir)
+	}
 	if len(os.Args) < 2 || os.Args[1] != "acp" {
-		// Anything but an ACP session (a version probe) answers like the CLI would.
+		// Anything but an ACP/server session (a version probe) answers like the CLI would.
 		fmt.Println("kimi 0.0.0-test")
 		return 0
 	}
@@ -47,7 +56,11 @@ func runFakeKimiACP(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "wires.json")); err == nil {
 		_ = json.Unmarshal(data, &wires)
 	}
-	var ownTurn struct{ Ms int }
+	var ownTurn struct {
+		Ms         int    `json:"ms"`
+		RejectBusy bool   `json:"rejectBusy"`
+		StreamText string `json:"streamText"`
+	}
 	if data, err := os.ReadFile(filepath.Join(dir, "ownturn.json")); err == nil {
 		_ = json.Unmarshal(data, &ownTurn)
 	}
@@ -59,8 +72,11 @@ func runFakeKimiACP(dir string) int {
 		prompts++
 		_ = os.WriteFile(filepath.Join(dir, "prompts.json"), []byte(fmt.Sprint(prompts)), 0o644)
 	}
+	var writeMu sync.Mutex
 	out := bufio.NewWriter(os.Stdout)
 	write := func(msg map[string]interface{}) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
 		line, err := json.Marshal(msg)
 		if err == nil {
 			_, _ = out.Write(line)
@@ -96,7 +112,23 @@ func runFakeKimiACP(dir string) int {
 					"origin": map[string]interface{}{"kind": "task", "status": "lost"}}})
 				mu.Unlock()
 				go func() {
-					time.Sleep(time.Duration(ownTurn.Ms) * time.Millisecond)
+					if ownTurn.StreamText != "" {
+						time.Sleep(time.Duration(ownTurn.Ms/3) * time.Millisecond)
+						write(map[string]interface{}{
+							"jsonrpc": "2.0",
+							"method":  "session/update",
+							"params": map[string]interface{}{
+								"sessionId": fakeKimiACPSession,
+								"update": map[string]interface{}{
+									"sessionUpdate": "agent_message_chunk",
+									"content":       map[string]interface{}{"type": "text", "text": ownTurn.StreamText},
+								},
+							},
+						})
+						time.Sleep(time.Duration(ownTurn.Ms-ownTurn.Ms/3) * time.Millisecond)
+					} else {
+						time.Sleep(time.Duration(ownTurn.Ms) * time.Millisecond)
+					}
 					mu.Lock()
 					defer mu.Unlock()
 					ownOpen = false
@@ -114,8 +146,21 @@ func runFakeKimiACP(dir string) int {
 		case "session/prompt":
 			mu.Lock()
 			if ownOpen {
-				queued = true
 				countPrompt()
+				if ownTurn.RejectBusy {
+					mu.Unlock()
+					write(map[string]interface{}{
+						"jsonrpc": "2.0",
+						"id":      id,
+						"error": map[string]interface{}{
+							"code":    -32600,
+							"message": "Invalid request: another turn is already in progress",
+							"data":    map[string]interface{}{"code": "turn.agent_busy"},
+						},
+					})
+					continue
+				}
+				queued = true
 				mu.Unlock()
 				result["stopReason"] = "end_turn"
 				break
@@ -222,6 +267,25 @@ func (f *fakeKimiEngine) withOwnTurn(ms int) *fakeKimiEngine {
 	return f
 }
 
+// withBusyOwnTurn simulates kimi 2.9.0's own-turn behaviour: the fake opens a turn of its own on
+// session/resume, optionally streams own-turn text over ACP, and rejects any session/prompt that
+// arrives while it runs with turn.agent_busy.
+func (f *fakeKimiEngine) withBusyOwnTurn(ms int, streamText string) *fakeKimiEngine {
+	f.t.Helper()
+	cfg, err := json.Marshal(map[string]interface{}{
+		"ms":         ms,
+		"rejectBusy": true,
+		"streamText": streamText,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.rec, "ownturn.json"), cfg, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // prompts is how many session/prompt requests the fake was sent.
 func (f *fakeKimiEngine) prompts() string {
 	data, _ := os.ReadFile(filepath.Join(f.rec, "prompts.json"))
@@ -257,4 +321,544 @@ func newFakeKimiEngine(t *testing.T, updates ...map[string]interface{}) *fakeKim
 		t.Fatal(err)
 	}
 	return &fakeKimiEngine{t: t, Dir: binDir, rec: rec}
+}
+
+// runFakeKimiServer serves the scripted fake engine over Kimi Server HTTP+WS so
+// supervisor-level tests (stream order, dropped compaction, own-turn ledger) run
+// end-to-end against `runKimiServerSessionProcess`.
+func runFakeKimiServer(dir string) int {
+	var updates []map[string]interface{}
+	if data, err := os.ReadFile(filepath.Join(dir, "script.json")); err == nil {
+		_ = json.Unmarshal(data, &updates)
+	}
+	var wires [][]map[string]interface{}
+	if data, err := os.ReadFile(filepath.Join(dir, "wires.json")); err == nil {
+		_ = json.Unmarshal(data, &wires)
+	}
+	var ownTurn struct{ Ms int }
+	if data, err := os.ReadFile(filepath.Join(dir, "ownturn.json")); err == nil {
+		_ = json.Unmarshal(data, &ownTurn)
+	}
+	home := os.Getenv("KIMI_CODE_HOME")
+
+	var mu sync.Mutex
+	var wsMu sync.Mutex
+	var wsConn *websocket.Conn
+	ownOpen, queued := false, false
+	prompts := 0
+	turnNo := 0
+	var activeCancel chan struct{}
+	var steerWake chan struct{}
+	var pendingSteers []string
+	var pendingInteractions = map[string]chan map[string]interface{}{}
+	var turnRunning bool
+	var interactionsLog []map[string]interface{}
+	var profileLog []map[string]interface{}
+
+	recordFile := func(name string, v interface{}) {
+		if b, err := json.Marshal(v); err == nil {
+			_ = os.WriteFile(filepath.Join(dir, name), b, 0o644)
+		}
+	}
+
+	sendWS := func(msg map[string]interface{}) {
+		raw, err := json.Marshal(msg)
+		if err != nil {
+			return
+		}
+		wsMu.Lock()
+		conn := wsConn
+		if conn != nil {
+			_ = conn.Write(context.Background(), websocket.MessageText, raw)
+		}
+		wsMu.Unlock()
+	}
+	countPrompt := func() int {
+		prompts++
+		_ = os.WriteFile(filepath.Join(dir, "prompts.json"), []byte(fmt.Sprint(prompts)), 0o644)
+		return prompts
+	}
+	writeOK := func(w http.ResponseWriter, data interface{}) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"code":       0,
+			"msg":        "success",
+			"data":       data,
+			"request_id": "fake-req",
+		})
+	}
+
+	type fakeSteerEntry struct {
+		promptID string
+		text     string
+		launched chan struct{}
+	}
+	var steerQueue []*fakeSteerEntry
+
+	popSteer := func() *fakeSteerEntry {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(steerQueue) == 0 {
+			return nil
+		}
+		s := steerQueue[0]
+		steerQueue = steerQueue[1:]
+		return s
+	}
+
+	var runSteerContinuation func(st *fakeSteerEntry)
+	streamTurn := func(promptIdx int) {
+		mu.Lock()
+		n := turnNo
+		turnNo++
+		turnRunning = true
+		cancelCh := make(chan struct{})
+		activeCancel = cancelCh
+		wakeCh := make(chan struct{}, 1)
+		steerWake = wakeCh
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			turnRunning = false
+			if activeCancel == cancelCh {
+				activeCancel = nil
+			}
+			if steerWake == wakeCh {
+				steerWake = nil
+			}
+			mu.Unlock()
+		}()
+		tid := fmt.Sprintf("t_fake_%d", n)
+		sendWS(map[string]interface{}{
+			"type":       "turn.started",
+			"session_id": fakeKimiACPSession,
+			"agent_id":   "main",
+			"turn":       map[string]interface{}{"turn_id": tid, "turn_number": n, "status": "running"},
+		})
+		itemSeq := 0
+		openReasonID, openReasonText := "", ""
+		closeOpenReason := func() {
+			if openReasonID == "" {
+				return
+			}
+			sendWS(map[string]interface{}{
+				"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+				"item": map[string]interface{}{"type": "reasoning", "item_id": openReasonID, "status": "ended", "outcome": "completed", "text": openReasonText},
+			})
+			openReasonID, openReasonText = "", ""
+		}
+		cancelled := false
+		for _, upd := range updates {
+			if ms := upd["sleepMs"]; ms != nil {
+				if f, ok := ms.(float64); ok {
+					select {
+					case <-time.After(time.Duration(f) * time.Millisecond):
+					case <-cancelCh:
+						cancelled = true
+					}
+				}
+				if cancelled {
+					break
+				}
+				continue
+			}
+			if ms := upd["waitSteerMs"]; ms != nil {
+				if f, ok := ms.(float64); ok {
+					select {
+					case <-wakeCh:
+					case <-time.After(time.Duration(f) * time.Millisecond):
+					case <-cancelCh:
+						cancelled = true
+					}
+				}
+				if cancelled {
+					break
+				}
+				continue
+			}
+			if iKind := firstString(upd, "interaction"); iKind != "" {
+				closeOpenReason()
+				iid := firstNonEmpty(firstString(upd, "interactionId"), "int_fake_1")
+				ch := make(chan map[string]interface{}, 1)
+				mu.Lock()
+				pendingInteractions[iid] = ch
+				mu.Unlock()
+				sendWS(map[string]interface{}{
+					"type":           "interaction",
+					"session_id":     fakeKimiACPSession,
+					"agent_id":       "main",
+					"interaction_id": iid,
+					"status":         "pending",
+					"kind":           iKind,
+					"tool_call_id":   firstString(upd, "toolCallId"),
+					"request":        upd["request"],
+				})
+				select {
+				case ans := <-ch:
+					mu.Lock()
+					interactionsLog = append(interactionsLog, map[string]interface{}{"id": iid, "body": ans})
+					recordFile("interactions.json", interactionsLog)
+					delete(pendingInteractions, iid)
+					mu.Unlock()
+					sendWS(map[string]interface{}{
+						"type":           "interaction",
+						"session_id":     fakeKimiACPSession,
+						"agent_id":       "main",
+						"interaction_id": iid,
+						"status":         "ended",
+						"kind":           iKind,
+						"outcome":        "approved",
+					})
+				case <-cancelCh:
+					cancelled = true
+					mu.Lock()
+					delete(pendingInteractions, iid)
+					mu.Unlock()
+				}
+				if cancelled {
+					break
+				}
+				continue
+			}
+			kind, _ := upd["sessionUpdate"].(string)
+			if kind != "agent_thought_chunk" {
+				closeOpenReason()
+			}
+			switch kind {
+			case "agent_thought_chunk":
+				text := kimiContentText(upd["content"])
+				if openReasonID == "" {
+					itemSeq++
+					openReasonID = fmt.Sprintf("r_%d", itemSeq)
+					openReasonText = text
+					sendWS(map[string]interface{}{
+						"type": "item.started", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+						"item": map[string]interface{}{"type": "reasoning", "item_id": openReasonID, "status": "running", "text": text},
+					})
+				} else {
+					openReasonText += text
+					sendWS(map[string]interface{}{
+						"type": "item.delta", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+						"item_id": openReasonID, "field": "text", "delta": text,
+					})
+				}
+			case "agent_message_chunk":
+				itemSeq++
+				id := fmt.Sprintf("a_%d", itemSeq)
+				text := kimiContentText(upd["content"])
+				sendWS(map[string]interface{}{
+					"type": "item.started", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+					"item": map[string]interface{}{"type": "assistant_message", "item_id": id, "status": "running", "text": text},
+				})
+				sendWS(map[string]interface{}{
+					"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+					"item": map[string]interface{}{"type": "assistant_message", "item_id": id, "status": "ended", "outcome": "completed", "text": text},
+				})
+			case "tool_call":
+				id := firstString(upd, "toolCallId", "tool_call_id")
+				sendWS(map[string]interface{}{
+					"type": "item.started", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+					"item": map[string]interface{}{"type": "tool_call", "item_id": id, "name": firstString(upd, "title"), "status": "running", "input": firstPresent(upd, "rawInput", "raw_input")},
+				})
+			case "tool_call_update":
+				id := firstString(upd, "toolCallId", "tool_call_id")
+				status := strings.ToLower(firstString(upd, "status"))
+				if status == "completed" || status == "failed" {
+					sendWS(map[string]interface{}{
+						"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+						"item": map[string]interface{}{"type": "tool_call", "item_id": id, "status": "ended", "outcome": status, "output": kimiToolOutput(upd)},
+					})
+				}
+			}
+		}
+		closeOpenReason()
+		if cancelled {
+			sendWS(map[string]interface{}{
+				"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main",
+				"turn": map[string]interface{}{
+					"turn_id": tid, "turn_number": n, "status": "ended",
+					"outcome": "interrupted", "end_reason": "user_cancelled", "continuation": "none",
+				},
+			})
+			return
+		}
+		if st := popSteer(); st != nil {
+			sendWS(map[string]interface{}{
+				"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main",
+				"turn": map[string]interface{}{
+					"turn_id": tid, "turn_number": n, "status": "ended",
+					"outcome": "completed", "continuation": "turn",
+				},
+			})
+			runSteerContinuation(st)
+			return
+		}
+		var records []map[string]interface{}
+		if len(wires) > 0 {
+			records = wires[min(promptIdx-1, len(wires)-1)]
+		}
+		mu.Lock()
+		writeFakeKimiACPWire(home, records)
+		mu.Unlock()
+		outcome := "completed"
+		var turnErr map[string]interface{}
+		for _, rec := range records {
+			if rec["type"] == "turn.ended" && rec["reason"] == "failed" {
+				outcome = "failed"
+				if e := mapValue(rec["error"]); e != nil {
+					turnErr = e
+				}
+			}
+		}
+		turnPayload := map[string]interface{}{
+			"turn_id":      tid,
+			"turn_number":  n,
+			"status":       "ended",
+			"outcome":      outcome,
+			"continuation": "none",
+		}
+		if turnErr != nil {
+			turnPayload["error"] = turnErr
+		}
+		sendWS(map[string]interface{}{
+			"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn": turnPayload,
+		})
+	}
+
+	runSteerContinuation = func(st *fakeSteerEntry) {
+		mu.Lock()
+		n := turnNo
+		turnNo++
+		pendingSteers = append(pendingSteers, st.text)
+		recordFile("steers.json", pendingSteers)
+		mu.Unlock()
+		tid := fmt.Sprintf("t_fake_steer_%d", n)
+		sendWS(map[string]interface{}{
+			"type":       "turn.started",
+			"session_id": fakeKimiACPSession,
+			"agent_id":   "main",
+			"turn":       map[string]interface{}{"turn_id": tid, "turn_number": n, "status": "running"},
+		})
+		sendWS(map[string]interface{}{
+			"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+			"item": map[string]interface{}{"type": "user_message", "item_id": st.promptID, "status": "ended", "outcome": "completed", "placement": "opener", "prompt_ids": []string{st.promptID}, "text": st.text},
+		})
+		close(st.launched)
+		// Allow a second chained steer to arrive during the continuation turn.
+		time.Sleep(150 * time.Millisecond)
+		replyText := "STEER_ACK:" + st.text
+		aid := fmt.Sprintf("a_steer_%d", n)
+		sendWS(map[string]interface{}{
+			"type": "item.started", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+			"item": map[string]interface{}{"type": "assistant_message", "item_id": aid, "status": "running", "text": replyText},
+		})
+		sendWS(map[string]interface{}{
+			"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+			"item": map[string]interface{}{"type": "assistant_message", "item_id": aid, "status": "ended", "outcome": "completed", "text": replyText},
+		})
+		if next := popSteer(); next != nil {
+			sendWS(map[string]interface{}{
+				"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main",
+				"turn": map[string]interface{}{"turn_id": tid, "turn_number": n, "status": "ended", "outcome": "completed", "continuation": "turn"},
+			})
+			runSteerContinuation(next)
+			return
+		}
+		sendWS(map[string]interface{}{
+			"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main",
+			"turn": map[string]interface{}{"turn_id": tid, "turn_number": n, "status": "ended", "outcome": "completed", "continuation": "none"},
+		})
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/auth", func(w http.ResponseWriter, r *http.Request) {
+		writeOK(w, map[string]interface{}{"models_ready": true, "providers_count": 1})
+	})
+	mux.HandleFunc("/api/v1/ws", func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		wsMu.Lock()
+		wsConn = conn
+		wsMu.Unlock()
+		defer func() {
+			wsMu.Lock()
+			if wsConn == conn {
+				wsConn = nil
+			}
+			wsMu.Unlock()
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+		}()
+		for {
+			_, data, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var msg map[string]interface{}
+			if json.Unmarshal(data, &msg) != nil {
+				continue
+			}
+			if firstString(msg, "type") == "subscribe" {
+				sendWS(map[string]interface{}{
+					"type":       "response",
+					"request_id": firstString(msg, "request_id"),
+					"code":       0,
+				})
+			}
+		}
+	})
+	mux.HandleFunc("/api/v1/sessions", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		writeFakeKimiACPWire(home, []map[string]interface{}{})
+		mu.Unlock()
+		writeOK(w, map[string]interface{}{"id": fakeKimiACPSession})
+	})
+	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		switch {
+		case r.Method == http.MethodGet && path == "/api/v1/sessions/"+fakeKimiACPSession:
+			mu.Lock()
+			writeFakeKimiACPWire(home, []map[string]interface{}{})
+			if ownTurn.Ms > 0 && !ownOpen {
+				ownOpen = true
+				writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.prompt", "agentId": "main", "turnId": 50,
+					"origin": map[string]interface{}{"kind": "task", "status": "lost"}}})
+				go func() {
+					time.Sleep(time.Duration(ownTurn.Ms) * time.Millisecond)
+					mu.Lock()
+					ownOpen = false
+					wasQueued := queued
+					writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.ended", "agentId": "main", "turnId": 50, "reason": "completed"}})
+					if wasQueued {
+						writeFakeKimiACPWire(home, []map[string]interface{}{
+							{"type": "turn.prompt", "agentId": "main", "turnId": 51, "origin": map[string]interface{}{"kind": "user"}},
+							{"type": "context.append_loop_event", "agentId": "main", "event": map[string]interface{}{
+								"type": "content.part", "turnId": "51", "part": map[string]interface{}{"type": "text", "text": "ran after the own turn"}}},
+							{"type": "turn.ended", "agentId": "main", "turnId": 51, "reason": "completed"},
+						})
+					}
+					mu.Unlock()
+					if wasQueued {
+						sendWS(map[string]interface{}{
+							"type": "turn.started", "session_id": fakeKimiACPSession, "agent_id": "main",
+							"turn": map[string]interface{}{"turn_id": "t_fake_queued", "turn_number": 51, "status": "running"},
+						})
+						sendWS(map[string]interface{}{
+							"type": "item.started", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_queued",
+							"item": map[string]interface{}{"type": "assistant_message", "item_id": "a_queued", "status": "running", "text": "ran after the own turn"},
+						})
+						sendWS(map[string]interface{}{
+							"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_queued",
+							"item": map[string]interface{}{"type": "assistant_message", "item_id": "a_queued", "status": "ended", "outcome": "completed", "text": "ran after the own turn"},
+						})
+						sendWS(map[string]interface{}{
+							"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main",
+							"turn": map[string]interface{}{"turn_id": "t_fake_queued", "turn_number": 51, "status": "ended", "outcome": "completed", "continuation": "none"},
+						})
+					}
+				}()
+			}
+			mu.Unlock()
+			writeOK(w, map[string]interface{}{"id": fakeKimiACPSession})
+
+		case strings.HasSuffix(path, "/profile"):
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			profileLog = append(profileLog, body)
+			recordFile("profiles.json", profileLog)
+			mu.Unlock()
+			writeOK(w, map[string]interface{}{"session": map[string]interface{}{"id": fakeKimiACPSession}})
+
+		case strings.HasSuffix(path, "/steer"):
+			var body struct {
+				PromptID string                   `json:"prompt_id"`
+				Content  []map[string]interface{} `json:"content"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			text := ""
+			for _, p := range body.Content {
+				if firstString(p, "type") == "text" {
+					text += firstString(p, "text")
+				}
+			}
+			entry := &fakeSteerEntry{promptID: body.PromptID, text: text, launched: make(chan struct{})}
+			mu.Lock()
+			running := turnRunning
+			if running {
+				steerQueue = append(steerQueue, entry)
+				if steerWake != nil {
+					select {
+					case steerWake <- struct{}{}:
+					default:
+					}
+				}
+			}
+			mu.Unlock()
+			if running {
+				<-entry.launched
+			} else {
+				go runSteerContinuation(entry)
+				<-entry.launched
+			}
+			writeOK(w, map[string]interface{}{"prompt_id": body.PromptID, "status": "running"})
+
+		case strings.Contains(path, "/interactions/"):
+			iid := path[strings.LastIndex(path, "/")+1:]
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			ch := pendingInteractions[iid]
+			mu.Unlock()
+			if ch != nil {
+				ch <- body
+			}
+			writeOK(w, map[string]interface{}{"outcome": "approved", "ended_at": time.Now().UTC().Format(time.RFC3339)})
+
+		case strings.HasSuffix(path, "/prompts"):
+			mu.Lock()
+			idx := countPrompt()
+			if ownOpen {
+				queued = true
+				mu.Unlock()
+				writeOK(w, map[string]interface{}{"prompt_id": fmt.Sprintf("p-%d", idx), "status": "queued"})
+				return
+			}
+			mu.Unlock()
+			writeOK(w, map[string]interface{}{"prompt_id": fmt.Sprintf("p-%d", idx), "status": "running"})
+			go streamTurn(idx)
+
+		case strings.HasSuffix(path, ":cancel"):
+			mu.Lock()
+			ch := activeCancel
+			activeCancel = nil
+			mu.Unlock()
+			if ch != nil {
+				close(ch)
+			}
+			writeOK(w, map[string]interface{}{"cancelled": true})
+
+		default:
+			writeOK(w, map[string]interface{}{})
+		}
+	})
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 1
+	}
+	origin := "http://" + ln.Addr().String()
+	wsURL := "ws://" + ln.Addr().String() + "/api/v1/ws"
+	ready, _ := json.Marshal(map[string]interface{}{
+		"origin":                      origin,
+		"ws_url":                      wsURL,
+		"token":                       "fake-token",
+		"kimi_agent_protocol_version": "1.0.0",
+	})
+	fmt.Println(string(ready))
+
+	srv := &http.Server{Handler: mux}
+	_ = srv.Serve(ln)
+	return 0
 }

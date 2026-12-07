@@ -113,12 +113,13 @@ struct TaskDependencyGraphView: View {
 struct TaskInputThumbnail: View {
     @Environment(AppModel.self) private var model
     let input: TaskInput
-    @State private var image: PlatformImage?
+
+    private var store: AttachmentImageStore? { model.consoleRegistry?.attachments }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Group {
-            if let image {
+            if input.isImage, let image = store?.image(for: input.id) {
                 Image(platformImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: input.isImage ? "photo" : "doc")
@@ -129,14 +130,7 @@ struct TaskInputThumbnail: View {
         .frame(width: 36, height: 36)
         .background(Color.secondary.opacity(0.1), in: shape)
         .clipShape(shape)
-        .task(id: input.id) {
-            // A thumbnail that will not load is not worth a banner: the file's name stands beside it.
-            guard input.isImage, image == nil, let baseURL = model.baseURL else { return }
-            let api = APIClient(baseURL: baseURL, tokenStore: model.tokenStore)
-            if let data = try? await api.downloadAttachment(input.id), let decoded = PlatformImage(data: data) {
-                image = decoded
-            }
-        }
+        .loadsAttachmentImage(input.id, from: input.isImage ? store : nil)
     }
 }
 
@@ -454,3 +448,119 @@ struct TaskRouteWhySheet: View {
         #endif
     }
 }
+
+extension View {
+    /// Preview a task's image inputs: on iOS the shared full-screen `ImagePagerView` with zoom
+    /// transition; on macOS a dark sheet over the same `AttachmentImageStore`.
+    @ViewBuilder
+    func taskInputImagePreview(_ target: Binding<ImagePreviewTarget?>, inputs: [TaskInput],
+                               ns: Namespace.ID, store: AttachmentImageStore?) -> some View {
+        #if os(iOS)
+        self.imagePreview(target,
+                          images: inputs.map { .attachment(id: $0.id, attachmentID: $0.id) },
+                          ns: ns, store: store)
+        #else
+        self.sheet(item: target) { item in
+            TaskInputImageSheet(inputs: inputs, startIndex: item.index, store: store)
+        }
+        #endif
+    }
+}
+
+#if os(macOS)
+/// Full-size preview for a task's image inputs on macOS (iOS uses `ImagePagerView`).
+struct TaskInputImageSheet: View {
+    let inputs: [TaskInput]
+    let store: AttachmentImageStore?
+    @Environment(\.dismiss) private var dismiss
+    @State private var index: Int
+
+    init(inputs: [TaskInput], startIndex: Int, store: AttachmentImageStore?) {
+        self.inputs = inputs
+        self.store = store
+        let clamped = inputs.isEmpty ? 0 : min(max(0, startIndex), inputs.count - 1)
+        _index = State(initialValue: clamped)
+    }
+
+    private var current: TaskInput? {
+        inputs.indices.contains(index) ? inputs[index] : nil
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button("Done") { dismiss() }
+                    .buttonStyle(.plain)
+                    .font(.orbitProse)
+                    .foregroundStyle(Color.accentColor)
+                    .keyboardShortcut(.cancelAction)
+                Spacer(minLength: 0)
+                if let current {
+                    Text(current.fileName ?? current.mimeType)
+                        .font(.orbitProse.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                if inputs.count > 1 {
+                    Text("\(index + 1) / \(inputs.count)")
+                        .font(.orbitLabel).monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            ZStack {
+                if let current, let store {
+                    Group {
+                        if let image = store.image(for: current.id) {
+                            Image(platformImage: image).resizable().scaledToFit()
+                        } else if let expired = store.expiry(current.id) {
+                            Text(EvidenceFiles.expiredLine(expired.expiredAt))
+                                .font(.orbitProse).foregroundStyle(.white.opacity(0.6))
+                        } else if store.isNotImage(current.id) {
+                            Image(systemName: "photo").font(.orbitHeroGlyph).foregroundStyle(.white.opacity(0.4))
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .loadsAttachmentImage(current.id, from: store)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+
+                if inputs.count > 1 {
+                    HStack {
+                        arrow("chevron.left", key: .leftArrow, to: index - 1)
+                        Spacer(minLength: 0)
+                        arrow("chevron.right", key: .rightArrow, to: index + 1)
+                    }
+                    .padding(.horizontal, 12)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+        }
+        .background(Color.black.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .frame(minWidth: 720, minHeight: 560)
+    }
+
+    private func arrow(_ symbol: String, key: KeyEquivalent, to page: Int) -> some View {
+        Button { index = page } label: {
+            Image(systemName: symbol)
+                .font(.orbitHeading(2)).foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(.white.opacity(0.16), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(key, modifiers: [])
+        .disabled(!inputs.indices.contains(page))
+        .opacity(inputs.indices.contains(page) ? 1 : 0.3)
+    }
+}
+#endif

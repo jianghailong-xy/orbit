@@ -68,6 +68,10 @@ export interface FakeSupervisorStatus {
   disk?: { usedBytes: number; totalBytes: number };
   /** Set: `ctl status` exits with it and says nothing, as a supervisor that cannot answer. */
   exitCode?: number;
+  /** The worktree mounts `ctl status` names (docs/sandbox-worktree-mount-plan.md §6.6.2); `ctl unmount` takes one out. */
+  mounts?: Array<{ id: string; state: string; memory?: { budgetBytes: number; heldBytes: number } }>;
+  /** Set: `ctl unmount` exits with it and unmounts nothing. */
+  unmountExitCode?: number;
 }
 
 export interface SandboxWorldOptions {
@@ -127,10 +131,24 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   }
   const clock = shared?.clock ?? { now: new Date('2026-12-02T10:00:00.000Z') };
   const supervisors: Map<string, Partial<FakeSupervisorStatus>> = shared?.supervisors ?? new Map();
+  /** Every `ctl unmount` the manager ran, in order. */
+  const unmounts: Array<{ pod: string; mountId: string }> = [];
   if (!shared) {
     cluster.onExec = (exec) => {
-      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status");
-      const { exitCode, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
+      if (exec.command[2] === 'unmount') {
+        // The one other thing the manager runs: the unmount of a mount whose session ended.
+        assert.deepEqual(exec.command.slice(0, 2), ['/.orbit/init', 'ctl']);
+        assert.equal(exec.command.length, 4, 'ctl unmount <id>');
+        const mountId = exec.command[3];
+        unmounts.push({ pod: exec.pod, mountId });
+        const played = supervisors.get(exec.pod);
+        if (played?.unmountExitCode !== undefined) return exec.exit(played.unmountExitCode);
+        if (!played?.mounts?.some((m) => m.id === mountId)) return exec.exit(125);
+        played.mounts = played.mounts.filter((m) => m.id !== mountId);
+        return exec.exit(0);
+      }
+      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status and unmount");
+      const { exitCode, unmountExitCode: _unmountExitCode, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
       if (exitCode !== undefined) return exec.exit(exitCode);
       exec.stdout(JSON.stringify({ ...status, probeTargets: sandbox.sandboxProbeTargets }));
       exec.exit(0);
@@ -145,7 +163,8 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
       ...base.pods,
       create: async (pod, createOptions) => {
         const made = await base.pods.create(pod, createOptions);
-        if (sandboxPodOfName(pod.metadata.name)?.kind === 'canary') {
+        // A canary Pod the scheduler left unplaced (`cluster.scheduler`) runs nothing, so it does not end (§16.11).
+        if (sandboxPodOfName(pod.metadata.name)?.kind === 'canary' && made.spec.nodeName) {
           canary.pods.push(pod.metadata.name);
           const failed = canary.outcome !== 'pass';
           cluster.mutate<Pod>('pods', pod.metadata.name, (p) => {
@@ -188,7 +207,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   };
   /** A sandbox made and RUNNING, for `sessionId` (null: the owner's own, S17). */
   const running = async (accountId: string, sessionId: string | null, over: Partial<Parameters<SandboxLifecycle['create']>[0]> = {}): Promise<ManagedSandbox> => {
-    const made = await lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1, ...over });
+    const made = await lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', ...over });
     await drive(made.id, 'UNPACKING');
     await lifecycle.advance(made.id);
     cluster.stopPod(sandboxUnpackPodName(made.id), 0);
@@ -205,7 +224,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     return report;
   };
   return {
-    db, profile, sandbox, cluster, kube, clock, supervisors, canary, logs, told, readiness, lifecycle, sweep,
+    db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, logs, told, readiness, lifecycle, sweep,
     account, session, row, drive, running, later, runPodOf, sweepNow,
   };
 }

@@ -52,6 +52,8 @@ internal fun OrbitTurnCardView(card: InteractionCard, event: RunEvent?, open: (S
     val ts = event?.ts
     when (field) {
         "sessionOpening" -> { SessionOpeningLine(source, event, open); return }
+        // A scheduled run's opening turn (docs/mocks/scheduled-run-opening-card): the run it starts, never the reader's bubble.
+        "scheduledRun" -> { ScheduledRunCardView(card, event, open, undelivered); return }
         // The message telling a coordinator its project was started (board-4; OrbitKit `ProjectStartedCardView`).
         "projectStarted" -> { ProjectStartedCardView(card, event, open, undelivered); return }
         "evidenceReview" -> TurnCardFrame(
@@ -112,6 +114,47 @@ internal fun OrbitTurnCardView(card: InteractionCard, event: RunEvent?, open: (S
             if (undelivered) Undelivered()
             event?.let { BlockFold("${card.key}:told", it, OrbitTurnCards.coordinatorTold) }
         }
+        "taskFailure" -> {
+            val openCard = OrbitTurnCards.taskFailureOpen(source)
+            val icon = when (source.text("kind")) {
+                "ACCEPTANCE_FAILED" -> R.drawable.ic_mark_failed
+                "ACCEPTANCE_UNAVAILABLE" -> R.drawable.ic_warning
+                "DISPATCH_REFUSED" -> R.drawable.ic_stop
+                else -> R.drawable.ic_badge_exclamation
+            }
+            TurnCardFrame(
+                tag = "turn-task-failure",
+                tone = if (openCard) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant,
+                icon = icon,
+                head = OrbitTurnCards.taskFailureHead(source),
+                ts = ts,
+            ) {
+                val taskId = source.text("taskId").takeIf { source.text("state") != "DELETED" }
+                TaskTitle(source.text("title"), taskId, open)
+                Meta(OrbitTurnCards.taskFailureMeta(source))
+                source.text("command")?.takeIf { it.isNotBlank() }?.let { cmd ->
+                    Text(
+                        text = "$ $cmd",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
+                source.text("detail")?.takeIf { it.isNotBlank() }?.let { detail ->
+                    if (source.text("kind") == "TASK_MARKED_FAILED") Quote("“$detail”")
+                    else Claim("${card.key}:detail", detail)
+                }
+                StateText(OrbitTurnCards.taskFailureState(source))
+                if (openCard) source.text("runSessionId")?.let { OpenTaskSession(it, open) }
+                if (undelivered) Undelivered()
+                event?.let { BlockFold("${card.key}:told", it, OrbitTurnCards.sessionTold) }
+            }
+        }
     }
 }
 
@@ -137,9 +180,9 @@ private fun liveRunQuestion(card: InteractionCard): JsonObject {
     return OrbitTurnCards.runQuestionShown(stored, request)
 }
 
-/** Whether a card is one of Orbit's turns this file draws — the five, and Project started: the row is then only that card (and the opening, only its line). */
+/** Whether a card is one of Orbit's turns this file draws — the five, a scheduled run's opening, and Project started: the row is then only that card (and the opening, only its line). */
 internal fun isOrbitTurnCard(card: InteractionCard) =
-    card.key.substringAfterLast(':') in setOf("evidenceReview", "evidenceSendBack", "runQuestion", "runNotice", "sessionOpening", "projectStarted")
+    card.key.substringAfterLast(':') in setOf("evidenceReview", "evidenceSendBack", "runQuestion", "runNotice", "taskFailure", "sessionOpening", "scheduledRun", "projectStarted")
 
 @Composable
 private fun TurnCardFrame(tag: String, tone: Color, icon: Int, head: String, ts: String?, body: @Composable ColumnScope.() -> Unit) {

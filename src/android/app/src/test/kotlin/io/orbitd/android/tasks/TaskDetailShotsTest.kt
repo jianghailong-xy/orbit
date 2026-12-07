@@ -63,7 +63,7 @@ class TaskDetailShotsTest {
     private val criteria = "The apiserver reads a `docker.hosts` list, opens one remote channel and one manager per host, and places each new " +
         "managed runner on a host; existing single-host configs keep working unchanged."
 
-    /** Board 04's task: running for 1h 12m on Opus 5.5, $0.84 so far, at step 3 of 5, filed from a session, one task waiting on it. */
+    /** Board 04's task: running for 1h 12m on Opus 5.5, at step 3 of 5, filed from a session, one task waiting on it. */
     private fun running() = """{"id":"${ManagementFixture.TASK}","title":"Apiserver: docker.hosts list, remote channels, one manager per host, placement",
         "status":"IN_PROGRESS","description":"$brief","acceptanceCriteria":"$criteria","createdAt":"${ago(200)}","updatedAt":"${ago(1)}",
         "completionCriterion":"EVIDENCE_JUDGMENT","projectId":"P1","project":{"id":"P1","title":"Managed runners on other Docker hosts (orbitd.io)","status":"OPEN"},
@@ -77,7 +77,7 @@ class TaskDetailShotsTest {
         "sessions":[{"id":"S1","title":"Run","status":"RUNNING","runState":"RUNNING","createdAt":"${ago(72)}","model":"claude-opus-5-5","effort":"high",
           "costUsd":0.84,"agent":{"name":"orbit-develop"}}]}"""
 
-    /** Board 05 B's task: done, its evidence accepted by a reviewing agent, $3.12 across its runs. */
+    /** Board 05 B's task: done, its evidence accepted by a reviewing agent. */
     private fun done() = """{"id":"${ManagementFixture.TASK}","title":"Docker channel: listen on a private address with allowPeers","status":"DONE",
         "description":"$brief","acceptanceCriteria":"The channel can listen on one private IPv4 address with a required allowPeers list.",
         "createdAt":"${ago(300)}","updatedAt":"${ago(20)}","completionCriterion":"EVIDENCE_JUDGMENT","projectId":"P1",
@@ -136,10 +136,10 @@ class TaskDetailShotsTest {
         page(running(), evidence())
         assertEquals(listOf(TaskDetailCopy.nowHeading, TaskDetailCopy.evidenceHeading, TaskDetailCopy.doneMeansHeading, TaskDetailCopy.briefHeading,
             TaskDetailCopy.planHeading, TaskDetailCopy.runsWithHeading, TaskDetailCopy.activityHeading), headings())
-        // The status line: running with how long, who, what the run is on, and what it has cost.
+        // The status line: running with how long, who, and what the run is on. No money, though the run carries a cost.
         compose.onNodeWithText("Running · 1h 12m").assertExists()
-        // Model and cost are one item, so a wrapped line never starts with "·" (docs/mocks/task-panel-header).
-        compose.onNodeWithText("Opus 5.5 · $0.84").assertExists()
+        compose.onNodeWithText("Opus 5.5").assertExists()
+        compose.onAllNodesWithText("$0.84", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Step 3 of 5").assertExists()
         compose.onNodeWithText(TaskDetailCopy.isWorking("orbit-develop")).assertExists()
         // The plan is a sentence, the graph folded in place.

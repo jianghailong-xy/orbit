@@ -77,7 +77,6 @@ test('the sidebar says whether each project is paused by its owner, the old swit
     }
 
     const owner = await project('owner paused', { at: pausedAt, reason: 'OWNER' });
-    const legacy = await project('legacy paused', { at: pausedAt, reason: 'LEGACY_AUTOMATIC_OFF' });
     const fused = await project('fuse paused', null);
     const open = await project('not paused', null);
     const openEpisode = await episode(fused, 1, null);
@@ -93,7 +92,6 @@ test('the sidebar says whether each project is paused by its owner, the old swit
     const notFused = { paused: false, episodeId: null, observed: null, limit: null };
 
     assert.deepEqual(pause(owner), { pausedAt, pausedReason: 'OWNER', fuse: notFused });
-    assert.deepEqual(pause(legacy), { pausedAt, pausedReason: 'LEGACY_AUTOMATIC_OFF', fuse: notFused });
     assert.deepEqual(pause(fused), {
       pausedAt: null, pausedReason: null,
       fuse: { paused: true, episodeId: openEpisode, observed: 6, limit: 6 },

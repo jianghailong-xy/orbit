@@ -102,11 +102,14 @@ public enum RunnerPageFormat {
         return Slots(active: runner.activeSessions ?? 0, max: max)
     }
 
-    /// The list line's colour: the most severe item's — red for a signed-out engine or a stuck
-    /// checkout, amber otherwise. Nil when the list shows no attention line.
+    /// The list line's colour: red only for a machine nothing can run on (no coding CLI signed in),
+    /// amber for everything else — a signed-out engine beside one that still runs is not red here
+    /// (docs/mocks/machines-list-quiet-attention). The machine's own page keeps each item's tone. Nil when
+    /// the list shows no attention line.
     public static func listTone(_ items: [RunnerAttentionItem]) -> RunnerAttentionTone? {
-        guard RunnerAttention.listAttentionLine(items) != nil else { return nil }
-        return items.first?.tone
+        guard RunnerAttention.listAttentionLine(items) != nil, let first = items.first else { return nil }
+        if items.contains(where: { $0.kind == .noCliSignedIn }) { return .bad }
+        return first.tone == .bad ? .warn : first.tone
     }
 
     // MARK: the page head
@@ -1376,8 +1379,9 @@ public enum RunnerPageFormat {
 
     /// The one command that installs a runner and registers it (web `RunnerRegisterGuide`).
     public static func installCommand(_ platform: Platform, origin: String) -> String {
-        // Windows has no installer of its own yet: its tab shows RUNNER_WINDOWS_NOTE and the Linux command, for WSL.
-        RunnerPageCopy.runnerInstallCommandUnix(origin: origin)
+        platform == .windows
+            ? RunnerPageCopy.runnerInstallCommandWindows(origin: origin)
+            : RunnerPageCopy.runnerInstallCommandUnix(origin: origin)
     }
 
     /// The runners online right now — what Add Runner's wait is measured against.

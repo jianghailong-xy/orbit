@@ -110,7 +110,8 @@ public enum SteerDelivery {
             && b.sessionMessage == nil && b.sessionReplies == nil
             && b.reviewRequest == nil && b.reviewReturn == nil && b.reviewAnswers == nil
             && b.evidenceReview == nil && b.evidenceSendBack == nil && b.runQuestion == nil
-            && b.runNotice == nil && b.sessionOpening == nil
+            && b.runNotice == nil && b.taskFailure == nil && b.sessionOpening == nil
+            && b.scheduledRun == nil
             && WatchWakeText.parse(b.text) == nil
             && BackgroundWakeText.parse(b.text) == nil && BackgroundWakeText.parse(b.note) == nil
             && SubagentFinishedText.parse(b.text) == nil && SubagentFinishedText.parse(b.note) == nil
@@ -122,10 +123,11 @@ public enum SteerDelivery {
     /// declared — what a client asks before it offers to send a queued message into the turn (the
     /// tray's Steer) or to queue one instead. The server still asks the runner and refuses one too
     /// old. The twin of `runtimeTakesMidTurnSteer` in shared/src/providerTransport.ts: claude always,
-    /// codex on a runner that declared `turn/steer`; kimi, DeepSeek Harness, OpenCode and Antigravity
-    /// never, a message sent there mid-turn queues.
+    /// codex on a runner that declared `turn/steer`, antigravity on a runner that declared `agy acp`
+    /// steering, kimi on a runner that declared `kimi server` steering, dsh on a runner that declared
+    /// DeepSeek Harness steering; OpenCode and Cursor never, a message sent there mid-turn queues.
     public static func runtimeTakesMidTurnSteer(_ runtime: String) -> Bool {
-        runtime == "claude" || runtime == "codex"
+        runtime == "claude" || runtime == "codex" || runtime == "antigravity" || runtime == "kimi" || runtime == "dsh"
     }
 
     /// Whether to offer taking a steer back: its runner said the engine can drop it unread

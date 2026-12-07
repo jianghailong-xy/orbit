@@ -320,6 +320,96 @@ public struct SessionOpeningCard: Codable, Equatable, Sendable {
     public var linkedTarget: Target? { kind == .other ? nil : target }
 }
 
+/// `taskFailure` — a standalone task failure handed to the session that created the task.
+public struct TaskFailureCard: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case acceptanceFailed = "ACCEPTANCE_FAILED"
+        case acceptanceUnavailable = "ACCEPTANCE_UNAVAILABLE"
+        case runFailed = "RUN_FAILED"
+        case dispatchRefused = "DISPATCH_REFUSED"
+        case taskMarkedFailed = "TASK_MARKED_FAILED"
+    }
+
+    public enum State: String, Codable, Sendable {
+        case open = "OPEN"
+        case retried = "RETRIED"
+        case done = "DONE"
+        case cancelled = "CANCELLED"
+        case deleted = "DELETED"
+        case filed = "FILED"
+    }
+
+    public let kind: Kind
+    public let taskId: String
+    public let title: String
+    public let taskStatus: String
+    public let runSessionId: String?
+    public let state: State
+    public let runtime: String?
+    public let numTurns: Int?
+    public let changedFiles: Int?
+    public let branch: String?
+    public let command: String?
+    public let exitCode: Int?
+    public let expectedExitCode: Int?
+    public let code: String?
+    public let nextStep: String?
+    public let detail: String?
+
+    public init(kind: Kind, taskId: String, title: String, taskStatus: String,
+                runSessionId: String? = nil, state: State = .open,
+                runtime: String? = nil, numTurns: Int? = nil, changedFiles: Int? = nil,
+                branch: String? = nil, command: String? = nil, exitCode: Int? = nil,
+                expectedExitCode: Int? = nil, code: String? = nil, nextStep: String? = nil,
+                detail: String? = nil) {
+        self.kind = kind
+        self.taskId = taskId
+        self.title = title
+        self.taskStatus = taskStatus
+        self.runSessionId = runSessionId
+        self.state = state
+        self.runtime = runtime
+        self.numTurns = numTurns
+        self.changedFiles = changedFiles
+        self.branch = branch
+        self.command = command
+        self.exitCode = exitCode
+        self.expectedExitCode = expectedExitCode
+        self.code = code
+        self.nextStep = nextStep
+        self.detail = detail
+    }
+
+    public static func parse(_ payload: JSONValue) -> TaskFailureCard? { parseCard(payload["taskFailure"]) }
+
+    public static func parseCard(_ value: JSONValue?) -> TaskFailureCard? {
+        guard let card = value, case .object = card,
+              let kind = card["kind"]?.stringValue.flatMap(Kind.init(rawValue:)),
+              let taskId = card["taskId"]?.stringValue, !taskId.isEmpty,
+              let title = card["title"]?.stringValue,
+              let taskStatus = card["taskStatus"]?.stringValue, !taskStatus.isEmpty,
+              let state = card["state"]?.stringValue.flatMap(State.init(rawValue:)) else { return nil }
+        return TaskFailureCard(
+            kind: kind,
+            taskId: taskId,
+            title: title,
+            taskStatus: taskStatus,
+            runSessionId: card["runSessionId"]?.stringValue,
+            state: state,
+            runtime: card["runtime"]?.stringValue,
+            numTurns: card["numTurns"]?.intValue,
+            changedFiles: card["changedFiles"]?.intValue,
+            branch: card["branch"]?.stringValue,
+            command: card["command"]?.stringValue,
+            exitCode: card["exitCode"]?.intValue,
+            expectedExitCode: card["expectedExitCode"]?.intValue,
+            code: card["code"]?.stringValue,
+            nextStep: card["nextStep"]?.stringValue,
+            detail: card["detail"]?.stringValue
+        )
+    }
+}
+
 /// How a card's state line reads: its words and the colour they take.
 public struct OrbitTurnCardStateLine: Equatable, Sendable {
     public enum Tone: Equatable, Sendable { case secondary, warning, success }
@@ -349,6 +439,18 @@ public enum OrbitTurnCardCopy {
     public static let openingDispatch = "Orbit started this session to dispatch the list"
     public static let openingMention = "Orbit started this session for your mention on"
     public static let openingOther = "Orbit started this session"
+    public static let taskRunFailed = "Task run failed"
+    public static let acceptanceCheckFailed = "Acceptance check failed"
+    public static let acceptanceCheckUnavailable = "Acceptance check unavailable"
+    public static let taskCouldNotStart = "Task could not start"
+    public static let taskMarkedFailed = "Task marked failed"
+    public static let taskFailureHandlesIt = "This session handles it."
+    public static let taskFailureUnavailableState = "No verdict was derived. This session handles it."
+    public static let taskFailureRetried = "Retried in a newer run."
+    public static let taskFailureDone = "Task completed."
+    public static let taskFailureCancelled = "Task cancelled."
+    public static let taskFailureDeleted = "Task deleted."
+    public static let taskFailureFiled = "Filed in Completed."
 
     /// "Revision 2 · Due 13:35" — the due time only once the turn was handed out.
     public static func evidenceMeta(_ card: EvidenceReviewCard, now: Date = Date()) -> String {
@@ -395,5 +497,67 @@ public enum OrbitTurnCardCopy {
         }
         if card.approvalStatus == "PENDING" { return .init(text: "Passed to you at \(time).", tone: .warning) }
         return .init(text: "Closed without an answer.", tone: .secondary)
+    }
+
+    public static func taskFailureHead(_ kind: TaskFailureCard.Kind) -> String {
+        switch kind {
+        case .acceptanceFailed: return acceptanceCheckFailed
+        case .acceptanceUnavailable: return acceptanceCheckUnavailable
+        case .dispatchRefused: return taskCouldNotStart
+        case .taskMarkedFailed: return taskMarkedFailed
+        case .runFailed: return taskRunFailed
+        }
+    }
+
+    public static func taskFailureMeta(_ card: TaskFailureCard) -> String {
+        let status = "Task \(card.taskStatus)"
+        switch card.kind {
+        case .runFailed:
+            var parts = [status]
+            if let runtime = card.runtime, !runtime.isEmpty { parts.append(runtime) }
+            if let turns = card.numTurns { parts.append("\(turns) \(turns == 1 ? "turn" : "turns")") }
+            if let files = card.changedFiles { parts.append("\(files) \(files == 1 ? "file" : "files") changed") }
+            if let branch = card.branch, !branch.isEmpty { parts.append("branch \(branch)") }
+            return parts.joined(separator: " · ")
+        case .acceptanceFailed:
+            var parts = [status]
+            if let exitCode = card.exitCode, let expected = card.expectedExitCode {
+                parts.append("Exited \(exitCode), expected \(expected)")
+            } else if let expected = card.expectedExitCode {
+                parts.append("No exit code, expected \(expected)")
+            }
+            if let branch = card.branch, !branch.isEmpty { parts.append("branch \(branch)") }
+            return parts.joined(separator: " · ")
+        case .acceptanceUnavailable:
+            var parts = [status]
+            if let expected = card.expectedExitCode { parts.append("Expected exit \(expected)") }
+            parts.append("no comparable result")
+            return parts.joined(separator: " · ")
+        case .dispatchRefused:
+            if let code = card.code, !code.isEmpty {
+                return "\(status) · Refused before engine started (\(code))"
+            }
+            return "\(status) · Refused before engine started"
+        case .taskMarkedFailed:
+            return "\(status) · Reported by run session"
+        }
+    }
+
+    public static func taskFailureState(_ card: TaskFailureCard) -> OrbitTurnCardStateLine {
+        switch card.state {
+        case .retried: return .init(text: taskFailureRetried, tone: .success)
+        case .done: return .init(text: taskFailureDone, tone: .success)
+        case .cancelled: return .init(text: taskFailureCancelled, tone: .secondary)
+        case .deleted: return .init(text: taskFailureDeleted, tone: .secondary)
+        case .filed: return .init(text: taskFailureFiled, tone: .secondary)
+        case .open:
+            if card.kind == .dispatchRefused, let next = card.nextStep?.trimmingCharacters(in: .whitespacesAndNewlines), !next.isEmpty {
+                return .init(text: next, tone: .secondary)
+            }
+            if card.kind == .acceptanceUnavailable {
+                return .init(text: taskFailureUnavailableState, tone: .secondary)
+            }
+            return .init(text: taskFailureHandlesIt, tone: .secondary)
+        }
     }
 }

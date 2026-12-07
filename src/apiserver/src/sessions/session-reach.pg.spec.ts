@@ -83,6 +83,7 @@ import '../test-support/daemon-routes-over-http';
 import { sessionLease } from '../test-support/dequeue-under-lease';
 import type { SessionFixture } from '../test-support/session-word';
 import { turnStateOfWord } from './session-turn-state';
+import { assertFailedRunFiled } from '../test-support/failed-task-run';
 import { WORD_SELECT } from '../test-support/session-word';
 
 declare global {
@@ -1021,6 +1022,50 @@ test('a session reaches a wider session only as the table says', {
     const other = (await prisma.runEvent.findFirstOrThrow({ where: { sessionId: plan, seq: 1 } })).payload as Record<string, any>;
     assert.equal(other.sessionMessage?.fromMode, 'auto', JSON.stringify(other));
     assert.equal('fromModeNarrower' in (other.sessionMessage ?? {}), false, JSON.stringify(other));
+  });
+
+  await t.test('the creator can file its released failed run, and a narrower unrelated session cannot', async () => {
+    const creator = await sessionIn('default');
+    const unrelated = await sessionIn('default');
+    const taskId = await taskIn(null, { creatorSessionId: creator, autoRunWhenReady: false });
+    const failed = await sessionIn('auto', { taskId, startsTaskWork: true, status: RunStatus.FAILED, lastTurnOutcome: 'FAILED' });
+
+    const denied = await send('POST', `${path(failed)}/complete-session`, {}, await asSession(unrelated));
+    assert.equal(denied.status, 403, denied.text);
+
+    // The creator can escalate to the owner by continuing its own conversation.
+    const queued = await send('POST', `${path(creator)}/turns`, {
+      message: 'What happened to the task?',
+      clientTurnId: randomUUID(),
+    });
+    assert.equal(queued.status, 201, queued.text);
+    const { turnId } = await deliveredTo(creator);
+    const escalated = await send('POST', `${path(creator)}/events`, {
+      events: [{
+        seq: 1, type: 'assistant', ts: new Date().toISOString(), turnId,
+        payload: { text: 'The task is blocked. Please review its failed run.' },
+      }],
+    });
+    assert.equal(escalated.status, 202, escalated.text);
+    assert.equal((await prisma.session.findUniqueOrThrow({ where: { id: failed } })).completedAt, null);
+
+    const completed = await send('POST', `${path(failed)}/complete-session`, {}, await asSession(creator));
+    assert.equal(completed.status, 201, completed.text);
+    await assertFailedRunFiled(prisma, failed);
+  });
+
+  await t.test('starting a fresh task run files the earlier released failure', async () => {
+    const creator = await sessionIn('auto');
+    const taskId = await taskIn(null, { creatorSessionId: creator, autoRunWhenReady: false });
+    const failed = await sessionIn('auto', { taskId, startsTaskWork: true, status: RunStatus.FAILED, lastTurnOutcome: 'FAILED' });
+    const answer = await send(
+      'POST', `/runner/tasks/${uuidToBase62(taskId)}/execute`, { triggerId: uuidToBase62(randomUUID()) },
+      await asSession(creator),
+    );
+    assert.equal(answer.status, 201, answer.text);
+    await assertFailedRunFiled(prisma, failed);
+    const next = await prisma.session.findFirstOrThrow({ where: { taskId, id: { not: failed } } });
+    assert.equal(next.completedAt, null);
   });
 
   await t.test('a paused run told by a narrower session: the brief stays the brief, and the block follows it', async () => {

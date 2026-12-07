@@ -57,7 +57,7 @@ class MainBranchCardTest {
         put("startedAt", if (locked) JsonPrimitive("2026-10-07T12:00:00Z") else JsonNull)
     }
     private fun request(suggested: String? = null) = StartProjectCopy.Request(
-        StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/$project", true, 2, "make test", suggested), "", seal)
+        StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/$project", 2, "make test", suggested), "", seal)
 
     /** The draft the card last drew. */
     private var drawn: StartProjectCopy.Draft? = null
@@ -209,7 +209,7 @@ class MainBranchCardTest {
         val doc = j("""{"id":"$project","coordinatorEnabled":true,"configRevision":"3","maxConcurrentTasks":2,"pausedAt":null}""")
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                RunSettingsSection(state, doc, now, enabled = true, editMergeCheck = {}, integration = { writes += it }, automatic = {}, stepConcurrency = {}, pause = {})
+                RunSettingsSection(state, doc, now, enabled = true, editMergeCheck = {}, integration = { writes += it }, stepConcurrency = {}, pause = {})
             }
         } } }
         compose.waitForIdle()

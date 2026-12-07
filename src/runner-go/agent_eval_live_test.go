@@ -487,11 +487,11 @@ func (e *codexEvalEngine) spawn(s *evalSession) error {
 		_, _ = app.request(s.ctx, "skills/extraRoots/set", map[string]interface{}{"extraRoots": []string{root}})
 	}
 	resumed := s.job.RuntimeSessionID != ""
-	threadID, err := app.startOrResumeThread(s.ctx, s.job, s.work, e.upDir)
+	threadID, replaced, err := app.startOrResumeThread(s.ctx, s.job, s.work, e.upDir)
 	if err != nil {
 		return fmt.Errorf("thread: %w", err)
 	}
-	if !resumed && app.currentInstructionMode() == codexInstructionsInjectItems {
+	if (!resumed || replaced) && app.currentInstructionMode() == codexInstructionsInjectItems {
 		if err := app.injectAgentContext(s.ctx, threadID, s.job.Agent, agentShape(s.job.Agent, app.orbitExecutable, s.job.insideRecordedWork(), s.job.watchesOn(), true)); err != nil {
 			app.setInstructionMode(codexInstructionsUserInput)
 		}

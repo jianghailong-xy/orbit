@@ -1,7 +1,6 @@
 package io.orbitd.android
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
@@ -12,7 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -43,7 +44,10 @@ import io.orbitd.android.core.BuildIdentity
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.reader.LastPageMarks
 import io.orbitd.android.reader.ProjectLandingsWindow
+import io.orbitd.android.reader.SESSION_HEADER_BAR_HEIGHT
 import io.orbitd.android.reader.SessionDestination
+import io.orbitd.android.reader.SessionFloatingHeaderBar
+import io.orbitd.android.reader.SessionHeaderCircleButton
 import io.orbitd.android.reader.GuestSessionPage
 import io.orbitd.android.reader.WorktreeModel
 import io.orbitd.android.toast.OrbitToasts
@@ -96,6 +100,7 @@ import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.reader.LandingPullRequestEnv
 import io.orbitd.android.reader.LocalLandingPullRequest
 import io.orbitd.android.text.ReaderResources
+import io.orbitd.android.text.openInBrowser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -202,12 +207,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         val raw = webLink ?: return@LaunchedEffect
         val handle = signedIn?.handle ?: return@LaunchedEffect
         webLink = null
-        val route = OrbitLinks.parse(raw, handle.account.server, Origin.EXTERNAL)
+        val server = handle.account.server
+        val route = OrbitLinks.parse(raw, server, Origin.EXTERNAL) ?: OrbitLinks.page(raw, server, Origin.EXTERNAL)
         if (route == null) {
-            // Another server's page, or one this app has no page for: the browser — named outright, since the link itself
-            // would come straight back here.
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw)).addCategory(Intent.CATEGORY_BROWSABLE)
-                .apply { selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) }) }
+            // Another server's page, or one this app has no page for.
+            runCatching { openInBrowser(context, raw) }
         } else {
             if (navigation.current != route) LastPageMarks.arrived(route, raw)
             navigation = navigation.receive(route)
@@ -287,7 +291,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         fun open(next: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             if (navigation.current != next) LastPageMarks.opened(next)
-            navigation = navigation.push(next)
+            // A link to the app itself (`https://<server>/`) goes home: there is no page of its own to push.
+            navigation = if (next.destination == Destination.WORKSPACES) navigation.receive(next) else navigation.push(next)
         }
         fun replaceTop(next: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
@@ -565,7 +570,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                     data.effectiveRunnerRows.firstOrNull { ObjectId.same(it.text("id"), route.id) }?.let(RunnerPage::displayName)
                         ?: data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }
                 } else null
-                if (!PageBar.folds(route)) TopAppBar(modifier = Modifier.testTag("app-bar"),
+                val floatingBar = PageBar.floats(route)
+                if (!PageBar.folds(route) && !floatingBar) TopAppBar(modifier = Modifier.testTag("app-bar"),
                     title = {
                         PageBar.Title(route) {
                             if (machineName != null) {
@@ -592,8 +598,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             // Drive' pages carry their own buttons (board 04-android ② ③): New folder and ⋮, nothing of the shell's.
                             route.isDrive
                         if (navigation.canGoBack && !draftPage) IconButton(onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) { NeedsYouMenuIcon(app, "Open navigation") }
-                        // iOS: a session list is refreshed by pulling it.
-                        if (route.destination != Destination.WORKSPACES && route.destination != Destination.WORKSPACE && route.destination != Destination.FOLDER && !draftPage)
+                        val localPage = (route.destination == Destination.SETTINGS && route.id == "about") || route.destination == Destination.BUILD
+                        // iOS: a session list is refreshed by pulling it. Local info pages (About, Build) hold no directory data.
+                        if (route.destination != Destination.WORKSPACES && route.destination != Destination.WORKSPACE && route.destination != Destination.FOLDER && !draftPage && !localPage)
                             IconButton(onClick = { app.realtime.refreshDirectory() }) { Icon(painterResource(R.drawable.ic_refresh), "Refresh directory") }
                     })
             }) { padding ->
@@ -641,7 +648,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 Destination.RUNNER -> RunnerScreen(management, route.id, route.recordId, revision, ::open, { navigation = navigation.back() }) {
                                     land(it, OrbitRoute(Destination.WORKSPACE, it, it))
                                 }
-                                Destination.BUILD -> BuildInformation { navigation = navigation.back() }
+                                Destination.BUILD -> BuildInformation(standalone = false) { navigation = navigation.back() }
                                 Destination.GUEST_SESSION -> route.id?.let { GuestSessionPage(app, signedIn.handle, route, it) }
                                 Destination.DRIVE, Destination.DRIVE_FILE, Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE ->
                                     DriveDestination(app, signedIn.handle, route, api, data, ::open) { navigation = navigation.back() }
@@ -674,6 +681,26 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                         }
                     }
+                    // Floating iOS-style session header overlaid on top of the transcript (no opaque TopAppBar slab).
+                    if (PageBar.floats(route) && !PageBar.folds(route)) {
+                        SessionFloatingHeaderBar(
+                            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).testTag("app-bar"),
+                            leading = {
+                                if (navigation.canGoBack) {
+                                    SessionHeaderCircleButton(contentDescription = "Back", onClick = { navigation = navigation.back() }) {
+                                        Icon(painterResource(R.drawable.ic_chevron_back), null, Modifier.size(20.dp))
+                                    }
+                                } else {
+                                    SessionHeaderCircleButton(contentDescription = "Open navigation",
+                                        onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) {
+                                        NeedsYouMenuIcon(app, null)
+                                    }
+                                }
+                            },
+                            center = { PageBar.Title(route) {} },
+                            trailing = { PageBar.Actions(route, this) },
+                        )
+                    }
                     // A05-4: the app's one toast surface, under the bar and over every page, so an outcome outlives the
                     // page that asked for it. A toast that names a session opens it — unless it is the page showing —
                     // and following it takes the toast down.
@@ -683,6 +710,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                     io.orbitd.android.directory.CompleteAskDialog()
                     // Complete asks first when the session has a question waiting (CompleteAsk): the Open list it counts from is kept read.
                     LaunchedEffect(signedIn.handle, revision) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope).load(OwnerRequestStore.OPEN) }
+                    val toastTopPad = if (PageBar.floats(route) && !PageBar.folds(route)) SESSION_HEADER_BAR_HEIGHT else 0.dp
                     ToastHost(open = { toast -> OrbitToasts.dismiss(toast.id); toast.sessionId?.let(::openSession) },
                         undo = { toast ->
                             OrbitToasts.dismiss(toast.id)
@@ -695,7 +723,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 openSession(session)
                                 WorktreeModel(api, session, app.processScope).resolveInSession(conflict.branch, conflict.target)
                             }
-                        }, modifier = Modifier.widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
+                        }, modifier = Modifier.padding(top = toastTopPad).widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
                 }
             }
         }
@@ -737,6 +765,7 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (r
     Destination.SETTINGS -> if (route.id == "workspace") data.workspaces.firstOrNull { ObjectId.same(it.id, route.workspaceId) }?.name
         ?.let { "$it settings" } ?: settingsTitle(route.id) else settingsTitle(route.id, route.recordId)
     Destination.RUNNER -> runnerTitle(route.recordId, route.id, data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) })
+    Destination.BUILD -> "Build information"
     else -> route.destination.name.lowercase().replaceFirstChar(Char::uppercase)
 }
 
@@ -785,7 +814,7 @@ private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startS
 }
 
 @Composable
-internal fun BuildInformation(onBack: () -> Unit) {
+internal fun BuildInformation(standalone: Boolean = true, onBack: () -> Unit) {
     val identity = BuildIdentity(
         versionName = BuildConfig.VERSION_NAME,
         sourceRevision = BuildConfig.SOURCE_SHA,
@@ -793,31 +822,61 @@ internal fun BuildInformation(onBack: () -> Unit) {
         isSourceDirty = BuildConfig.SOURCE_DIRTY,
     )
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(stringResource(R.string.build_information), style = MaterialTheme.typography.headlineMedium)
-        Button(onClick = onBack) { Text(stringResource(R.string.back)) }
-        IdentityField(stringResource(R.string.package_label), BuildConfig.APPLICATION_ID)
-        IdentityField(stringResource(R.string.build_label), identity.displayId)
-        IdentityField(stringResource(R.string.source_sha_label), identity.sourceRevision)
-        IdentityField(
-            stringResource(R.string.source_tree_label),
-            stringResource(if (identity.isSourceDirty) R.string.source_modified else R.string.source_clean),
-        )
-        IdentityField(stringResource(R.string.device_label), "${Build.MANUFACTURER} ${Build.MODEL}")
-        IdentityField(
-            stringResource(R.string.android_label),
-            stringResource(R.string.android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
-        )
-        IdentityField(stringResource(R.string.os_build_label), Build.DISPLAY)
+        if (standalone) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.build_information),
+                    Modifier.weight(1f).padding(start = 4.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+            }
+        }
+        SettingsGroup(stringResource(R.string.build_app_section)) {
+            IdentityField(stringResource(R.string.package_label), BuildConfig.APPLICATION_ID, monospace = true)
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.build_label), identity.displayId, monospace = true)
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.source_sha_label), identity.sourceRevision, monospace = true)
+            HorizontalDivider()
+            IdentityField(
+                stringResource(R.string.source_tree_label),
+                stringResource(if (identity.isSourceDirty) R.string.source_modified else R.string.source_clean),
+            )
+        }
+        SettingsGroup(stringResource(R.string.build_device_section)) {
+            IdentityField(stringResource(R.string.device_label), "${Build.MANUFACTURER} ${Build.MODEL}")
+            HorizontalDivider()
+            IdentityField(
+                stringResource(R.string.android_label),
+                stringResource(R.string.android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
+            )
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.os_build_label), Build.DISPLAY, monospace = true)
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun IdentityField(label: String, value: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+private fun IdentityField(label: String, value: String, monospace: Boolean = false) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SelectionContainer {
+            Text(
+                value,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = if (monospace) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                else MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }

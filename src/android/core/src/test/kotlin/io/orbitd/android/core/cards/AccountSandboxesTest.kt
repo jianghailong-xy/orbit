@@ -1,0 +1,179 @@
+package io.orbitd.android.core.cards
+
+import io.orbitd.android.core.protocol.Wire
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+
+/**
+ * Pure Settings → Sandboxes decoding, ordering, formatting, resource strip, and chart math verified against
+ * real apiserver captures (`src/web/src/test/sandboxSettingsPayloads.json`), matching web `sandboxRows.ts`
+ * and OrbitKit `SandboxesSettingsTests.swift`.
+ */
+class AccountSandboxesTest {
+    private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+        .first { File(it, "src/web/src/test/sandboxSettingsPayloads.json").isFile }
+
+    private fun capture(): JsonObject =
+        Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxSettingsPayloads.json").readText()) as JsonObject
+
+    @Test fun decodesRealServerCaptureAndOrdersRowsLikeWeb() {
+        val cap = capture()
+        val me = cap["me"] as JsonObject
+        assertEquals(true, (me["sandboxesAvailable"] as? JsonPrimitive)?.booleanOrNull)
+        assertTrue(AccountSandboxes.sandboxesOn(me["preferences"] as? JsonObject))
+
+        val rows = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!)
+        assertEquals(5, rows.size)
+
+        val ordered = AccountSandboxes.orderedHistory(rows)
+        assertEquals(listOf("RUNNING", "RUNNING", "STOPPED", "FAILED", "PURGED"), ordered.map { it.state })
+
+        val usage = AccountSandboxes.decodeUsage(cap["usageOff"]!!)
+        val current = usage.months.first()
+        val active = AccountSandboxes.activeRows(rows, current)
+        val canary = rows.first { it.purpose?.contains("canary") == true }
+        val webBuilder = rows.first { it.purpose?.contains("web client") == true }
+        assertEquals(2, active.size)
+        assertEquals(canary.id, active[0].row.id)
+        assertTrue(active[0].coreHours > active[1].coreHours)
+        assertEquals(webBuilder.id, active[1].row.id)
+
+        assertEquals(2, AccountSandboxes.stoppedByTurningOff(rows).size)
+
+        val emptyUsage = AccountSandboxes.decodeUsage(cap["emptyUsage"]!!)
+        assertEquals(0.0, emptyUsage.months.first().coreHours, 1e-9)
+        assertTrue(emptyUsage.days.orEmpty().isEmpty())
+    }
+
+    @Test fun formattingMatchesSandboxRowsTs() {
+        val cap = capture()
+        val rows = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!)
+        val running = rows.first { it.purpose?.contains("canary") == true }
+        val failed = rows.first { it.state == "FAILED" }
+        val stopped = rows.first { it.state == "STOPPED" }
+        val purged = rows.first { it.state == "PURGED" }
+
+        assertEquals("Run the apiserver pg specs for the canary fix", AccountSandboxes.billName(running))
+        assertEquals("orbit-sandbox @eeeeeeeeeeee", AccountSandboxes.imageLine(running))
+        assertEquals("1.2 GB of 20 GB", AccountSandboxes.accountDiskLine(running))
+        assertEquals("Failed: stopped (AGENT) before it first ran", AccountSandboxes.failureLine(failed))
+        assertEquals("Stopped: its time ran out", AccountSandboxes.stateLine(stopped))
+        assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(purged))
+        assertEquals(
+            "Deleted on Nov 14, 2026: 30 days after its last stop",
+            AccountSandboxes.deletedLine(purged, ZoneOffset.UTC),
+        )
+
+        // Running resource strip & starting size line
+        assertEquals("2 cores · 8 GB · 20 GB disk", AccountSandboxes.sandboxSizeLine(running))
+        val strip = AccountSandboxes.sandboxResourceStrip(running)
+        assertEquals("2 cores", strip.cpu)
+        assertEquals("8 GB", strip.memory)
+        assertEquals("1.2 / 20 GB", strip.diskDetail)
+        assertEquals(6, strip.diskPercent)
+        assertFalse(strip.diskWarn)
+
+        val warnRow = running.copy(diskGiB = 10, diskUsedBytes = (9_880_000_000L).toString())
+        assertTrue(AccountSandboxes.sandboxResourceStrip(warnRow).diskWarn)
+
+        // Core-hours & running-now copy
+        assertEquals("0 core-hours", AccountSandboxes.coreHoursLine(0.0))
+        assertEquals("1 core-hour", AccountSandboxes.coreHoursLine(1.0))
+        assertEquals("1.67 core-hours", AccountSandboxes.coreHoursLine(1.668))
+        assertEquals("32.51", AccountSandboxes.coreHoursNumber(32.51))
+        assertEquals("Nothing running now", AccountSandboxes.runningNowLine(0, 0.0))
+        assertEquals(
+            "2 running now · 4 cores · adds 4 core-hours an hour",
+            AccountSandboxes.runningNowLine(2, 4.0),
+        )
+        assertEquals(
+            "1 running now · 1 core · adds 1 core-hour an hour · 2 waiting for room",
+            AccountSandboxes.runningNowLine(1, 1.0, queued = 2),
+        )
+
+        // Queued copy (S35: since, no until)
+        val queued = running.copy(state = "QUEUED", queuePosition = 2, queuedAt = "2026-12-04T14:02:00Z")
+        assertEquals("Waiting for room · position 2 · since 14:02", AccountSandboxes.timeLine(queued, Instant.EPOCH, ZoneOffset.UTC))
+        assertEquals("Queued: waiting for room since 14:02", AccountSandboxes.queuedLine(queued, ZoneOffset.UTC))
+        assertEquals("Queued · position 2", AccountSandboxes.queuedPlaceLine(queued))
+
+        // Confirmations
+        assertEquals(
+            "No sandbox is running. Agents cannot create or wake a sandbox until you turn this on again.",
+            AccountSandboxes.turnOffQuestion(0).description,
+        )
+        assertEquals(
+            "1 running sandbox will stop. It keeps its disk for 30 days. Agents cannot create or wake a sandbox until you turn this on again.",
+            AccountSandboxes.turnOffQuestion(1).description,
+        )
+        assertEquals(
+            "2 running sandboxes will stop. Each keeps its disk for 30 days. Agents cannot create or wake a sandbox until you turn this on again.",
+            AccountSandboxes.turnOffQuestion(2).description,
+        )
+        val delQ = AccountSandboxes.deleteQuestion(running)
+        assertEquals("Delete this sandbox (orbit-sandbox)?", delQ.title)
+        assertEquals(
+            "This deletes its disk (1.2 GB of 20 GB used) and everything on it now, not after 30 days. It cannot be undone.",
+            delQ.description,
+        )
+
+        // History events
+        val historyMap = cap["history"] as JsonObject
+        val events = AccountSandboxes.decodeHistory(historyMap[purged.id]!!)
+        assertEquals(listOf("Created", "Stopped: stopped by an agent", "Woken"), events.take(3).map(AccountSandboxes::historyLine))
+        assertEquals("Queued for room", AccountSandboxes.historyLine(SandboxEvent("q1", "QUEUED", "2026-12-04T00:00:00Z")))
+        assertEquals(
+            "Started after 12 min 5 s in the queue",
+            AccountSandboxes.historyLine(SandboxEvent("q2", "QUEUE_ENDED", "2026-12-04T00:00:00Z", queueOutcome = "STARTED", waitedMs = 725_000)),
+        )
+        assertEquals(
+            "Started after 2 h 10 min in the queue",
+            AccountSandboxes.historyLine(SandboxEvent("q2h", "QUEUE_ENDED", "2026-12-04T00:00:00Z", queueOutcome = "STARTED", waitedMs = 7_800_000)),
+        )
+        assertEquals(
+            "Left the queue: stopped",
+            AccountSandboxes.historyLine(SandboxEvent("q3", "QUEUE_ENDED", "2026-12-04T00:00:00Z", queueOutcome = "CANCELLED")),
+        )
+    }
+
+    @Test fun chartMathAndHomeRowValue() {
+        assertEquals(1.0, AccountSandboxes.chartTop(0.0), 1e-9)
+        assertEquals(6.0, AccountSandboxes.chartTop(5.7), 1e-9)
+        assertEquals(40.0, AccountSandboxes.chartTop(35.4), 1e-9)
+        assertEquals("35", AccountSandboxes.chartNumber(35.4))
+        assertEquals("5.7", AccountSandboxes.chartNumber(5.7))
+        assertEquals("0.69", AccountSandboxes.chartNumber(0.69))
+        assertEquals("3", AccountSandboxes.chartNumber(3.0))
+        assertEquals("December 2026", AccountSandboxes.monthLabel("2026-12"))
+        assertEquals("Dec", AccountSandboxes.monthShortLabel("2026-12"))
+        assertEquals("Dec 15", AccountSandboxes.dayLabel("2026-12", 15))
+        assertEquals(31, AccountSandboxes.daysInMonth("2026-12"))
+        assertEquals(28, AccountSandboxes.daysInMonth("2026-02"))
+
+        val slots = AccountSandboxes.monthSlots(
+            listOf(
+                SandboxMonthUsage("2026-12", 32.51),
+                SandboxMonthUsage("2026-11", 35.4),
+                SandboxMonthUsage("2026-10", 12.4),
+            ),
+            current = "2026-12",
+        )
+        assertEquals(listOf("2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"), slots)
+
+        assertEquals(AccountSandboxes.HomeRowValue("Off", false), AccountSandboxes.homeRowValue(false, emptyList()))
+        assertNull(AccountSandboxes.homeRowValue(true, null))
+        assertNull(AccountSandboxes.homeRowValue(true, emptyList()))
+
+        val rows = AccountSandboxes.decodeSandboxes(capture()["sandboxes"]!!)
+        assertEquals(AccountSandboxes.HomeRowValue("2 running", true), AccountSandboxes.homeRowValue(true, rows))
+    }
+}

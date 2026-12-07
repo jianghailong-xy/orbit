@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 internal data class GitHubRelease(
     @SerialName("tag_name") val tag: String = "",
     val draft: Boolean = false,
+    val prerelease: Boolean = false,
     val assets: List<GitHubAsset> = emptyList(),
 )
 
@@ -39,7 +40,9 @@ data class UpdateManifest(
 )
 
 @Serializable
-data class AppRelease(val tag: String, val manifest: UpdateManifest)
+data class AppRelease(val tag: String, val manifest: UpdateManifest, val prerelease: Boolean = false) {
+    val isPrerelease: Boolean get() = prerelease || UpdateCatalog.isPrereleaseTag(tag)
+}
 
 /** What this installation is: the release a manifest must strictly improve on. */
 internal data class Installed(val applicationId: String, val versionCode: Long, val sdk: Int, val signers: Set<String>)
@@ -55,9 +58,15 @@ internal object UpdateCatalog {
     private val sha256 = Regex("[0-9a-f]{64}")
     val json = Json { ignoreUnknownKeys = true }
 
-    /** Published v* releases (pre-releases too) that carry a manifest, in GitHub's newest-first order. Drafts never count. */
-    fun candidates(releases: List<GitHubRelease>): List<Pair<GitHubRelease, GitHubAsset>> = releases.asSequence()
-        .filter { !it.draft && it.tag.startsWith(TAG_PREFIX) }
+    /** Whether a GitHub release is on the beta/prerelease channel. */
+    fun isPrerelease(release: GitHubRelease): Boolean = release.prerelease || isPrereleaseTag(release.tag)
+
+    /** Whether a release tag or version name carries a SemVer prerelease suffix (e.g. `v0.1.261-beta.1`). */
+    fun isPrereleaseTag(tag: String): Boolean = '-' in tag
+
+    /** Published v* releases that carry a manifest, in GitHub's newest-first order. Drafts never count; pre-releases count only with [includeBeta]. */
+    fun candidates(releases: List<GitHubRelease>, includeBeta: Boolean = false): List<Pair<GitHubRelease, GitHubAsset>> = releases.asSequence()
+        .filter { !it.draft && it.tag.startsWith(TAG_PREFIX) && (includeBeta || !isPrerelease(it)) }
         .mapNotNull { release -> release.assets.firstOrNull { it.name == MANIFEST }?.let { release to it } }
         .take(CANDIDATE_LIMIT).toList()
 

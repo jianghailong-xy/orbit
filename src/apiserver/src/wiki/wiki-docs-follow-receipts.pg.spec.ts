@@ -9,7 +9,7 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  *       put there, the session's title;
  *   (b) a landing line's results through the integration result route: a MAIN line's task — its own branch offered to
  *       main as a TASK_BRANCH promotion, checked, confirmed by the owner and landed — and a project's promotion of its
- *       branch, which Automatic confirms. Each makes the space's follow job with a landing fact titled by the task and
+ *       branch, which the platform confirms. Each makes the space's follow job with a landing fact titled by the task and
  *       by the project, over the range from main before to the commit the landing put there;
  *   (c) a LAND_TASK landed onto the project's own branch, which is not main, makes none;
  *   (d) a project with a codebase in each of two repositories, each with its wiki (`docs.follow.space`): a receipt
@@ -204,8 +204,8 @@ async function world(stack: Stack, label: string): Promise<World> {
   return { label, ownerId, runnerId, workspaceId, repoUrl, spaceId: space.id };
 }
 
-/** A project of the world's repository, integrating on the line named, with Automatic as given. */
-async function project(stack: Stack, w: World, line: 'MAIN' | 'PROJECT_BRANCH', automatic: boolean): Promise<{ id: string; title: string }> {
+/** A project of the world's repository, integrating on the line named. */
+async function project(stack: Stack, w: World, line: 'MAIN' | 'PROJECT_BRANCH'): Promise<{ id: string; title: string }> {
   const db = stack.db;
   const id = randomUUID();
   const title = `${w.label}: the ${line === 'MAIN' ? 'main-line' : 'branch'} project`;
@@ -226,7 +226,7 @@ async function project(stack: Stack, w: World, line: 'MAIN' | 'PROJECT_BRANCH', 
   });
   await db.project.create({
     data: {
-      id, ownerId: w.ownerId, title, goal: 'its work reaches main', coordinatorEnabled: automatic,
+      id, ownerId: w.ownerId, title, goal: 'its work reaches main',
       coordinatorWorkspaceId: w.workspaceId, coordinatorSessionId,
     },
   });
@@ -413,7 +413,7 @@ test('(b) a MAIN line\'s task landed on main through the integration result rout
     const stack = await connect('inert');
     try {
       const w = await world(stack, 'main-line');
-      const p = await project(stack, w, 'MAIN', false);
+      const p = await project(stack, w, 'MAIN');
       // On a MAIN line the task's own branch is offered to main (a TASK_BRANCH candidate): checked, then confirmed.
       const task = await doneCodeTask(stack, w, p.id, 'main-line-task');
       const check = await onlyClaim(stack, w, 'CHECK_PROMOTION');
@@ -442,7 +442,7 @@ test('(b, c) a project\'s promotion landed on main makes a landing fact titled b
     const stack = await connect('inert');
     try {
       const w = await world(stack, 'promotion');
-      const p = await project(stack, w, 'PROJECT_BRANCH', true);
+      const p = await project(stack, w, 'PROJECT_BRANCH');
       const task = await doneCodeTask(stack, w, p.id, 'promoted-task');
       // (c) The task lands onto the project's own branch: a receipt, but not into main, and no fact.
       const landing = await onlyClaim(stack, w, 'LAND_TASK');
@@ -455,7 +455,7 @@ test('(b, c) a project\'s promotion landed on main makes a landing fact titled b
       assert.deepEqual(onLine.map((r) => [r.result, r.targetBranch.startsWith('project/')]), [['MERGED', true]], 'the LAND_TASK wrote its receipt on the project branch');
       assert.deepEqual(await follows(stack, w.spaceId), [], 'a landing onto a project branch is no fact: nothing is followed');
 
-      // (b) The project's branch is promoted: its candidate (made by the landing's after-commit edge) is checked, Automatic
+      // (b) The project's branch is promoted: its candidate (made by the landing's after-commit edge) is checked, the platform
       // confirms it, and it lands on main — a receipt for each of its tasks, through the same result route.
       const check = await onlyClaim(stack, w, 'CHECK_PROMOTION');
       assert.equal(check.promotionSourceKind, 'PROJECT_BRANCH');
@@ -614,7 +614,7 @@ test('(d) a landing whose session\'s workspace names no repository reaches the c
     try {
       const w = await world(stack, 'two-repo-landing');
       const b = await secondRepository(stack, w);
-      const p = await project(stack, w, 'MAIN', false);
+      const p = await project(stack, w, 'MAIN');
       await doneCodeTask(stack, w, p.id, 'two-repo-task');
       await codebase(stack, w, p.id, 'second', b.repoUrl);
       await report(stack, w, await onlyClaim(stack, w, 'CHECK_PROMOTION'), cleanCheck(TASK_BRANCH_TIP));

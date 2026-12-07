@@ -241,6 +241,12 @@ async function settle(): Promise<void> {
 }
 
 async function visit(path: string): Promise<void> {
+  if (root) {
+    const mounted = root;
+    await act(async () => mounted.unmount());
+    root = null;
+  }
+  container?.remove();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -499,7 +505,7 @@ describe('the folder tree and the list', () => {
 
       await click(viewer()!.querySelector('[aria-label="Close"]')!);
       await until(() => expect(viewer()).toBeNull());
-      expect(location).toBe('/drive?folder=f-ui&file=huge');
+      expect(location).toBe('/drive?folder=f-ui');
       expect(row('zz-huge.jpg').classList.contains('selected')).toBe(true);
       expect(document.querySelector('.files-pane')).toBeNull();
     });
@@ -595,6 +601,48 @@ describe('the folder tree and the list', () => {
         pause.mockRestore();
         isPaused.mockRestore();
       }
+    });
+
+    it('clears the file from the address on close so refreshing after closing a video does not reopen the player', async () => {
+      entries.push(
+        { id: 'ep2', parentId: 'f-data', kind: 'FILE', name: 'Episode 02.mp4', sizeBytes: 48_000_000, bytes: 'mp4' },
+      );
+      await visit('/drive?folder=f-data');
+      await click(row('Episode 02.mp4'));
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      expect(location).toBe('/drive?folder=f-data&file=ep2');
+
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-data');
+      expect(row('Episode 02.mp4').classList.contains('selected')).toBe(true);
+
+      // Refreshing at the current address keeps the player closed.
+      await visit(location);
+      await until(() => expect(row('Episode 02.mp4')).toBeTruthy());
+      expect(viewer()).toBeNull();
+
+      // Opening directly from a link and closing also stays closed after refresh.
+      await visit('/drive?folder=f-data&file=ep2');
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-data');
+      await visit(location);
+      await until(() => expect(row('Episode 02.mp4')).toBeTruthy());
+      expect(viewer()).toBeNull();
+
+      // Ctrl-clicking a video picks it without putting it in the address; Space still opens it.
+      await act(async () => {
+        row('Episode 02.mp4').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+      await settle();
+      expect(viewer()).toBeNull();
+      expect(location).toBe('/drive?folder=f-data');
+      expect(row('Episode 02.mp4').classList.contains('selected')).toBe(true);
+      await key(document.body, ' ');
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      expect(location).toBe('/drive?folder=f-data&file=ep2');
     });
 
     it('shows code coloured as written, plain text with the note for a long one, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
@@ -833,6 +881,206 @@ describe('download', () => {
       expect(reads).toEqual([]);
     } finally {
       click.mockRestore();
+    }
+  });
+
+  it('downloads a file directly from its inline row button without opening the viewer, and guards double-clicks while minting', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    let releaseLink!: (value: { path: string; expiresAt: string }) => void;
+    const prevApi = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string, options?: { method?: string; body?: unknown }) => {
+      if (options?.method === 'POST' && path === '/drive/entries/notes/download-link') {
+        calls.push({ method: 'POST', path, body: options.body });
+        return new Promise((resolve) => {
+          releaseLink = resolve;
+        });
+      }
+      return prevApi(path, options as never);
+    }) as never);
+    try {
+      await visit('/drive?folder=f-ui');
+      await until(() => expect(row('migration-notes.md')).toBeTruthy());
+      // Folders have no inline download button; files do.
+      expect(row('screens').querySelector('button[aria-label^="Download "]')).toBeNull();
+      const dl = row('migration-notes.md').querySelector<HTMLButtonElement>('button[aria-label="Download migration-notes.md"]')!;
+      expect(dl).toBeTruthy();
+
+      await act(async () => {
+        dl.click();
+        dl.click();
+      });
+      // Clicking the inline button does not open the file viewer, and marks the button busy while minting.
+      expect(document.querySelector('.orbit-image-preview')).toBeNull();
+      expect(dl.disabled).toBe(true);
+      expect(dl.getAttribute('aria-busy')).toBe('true');
+      expect(calls.filter((c) => c.path === '/drive/entries/notes/download-link')).toHaveLength(1);
+
+      await act(async () => {
+        releaseLink({ path: '/api/drive/dl/token-for-notes', expiresAt: AT });
+      });
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-notes']));
+      await until(() => expect(dl.disabled).toBe(false));
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('opens the row context menu on right-click and downloads from it', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    try {
+      await visit('/drive?folder=f-ui');
+      await until(() => expect(row('deploy-checklist.docx')).toBeTruthy());
+      await act(async () => {
+        row('deploy-checklist.docx').dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 180 }),
+        );
+      });
+      let downloadItem: HTMLElement | undefined;
+      await until(() => {
+        downloadItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (el) => el.textContent?.trim() === 'Download',
+        );
+        if (!downloadItem) throw new Error('no context menu');
+      });
+      await click(downloadItem!);
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-deploy']));
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('shows the selection bar for multi-select, downloads all selected files, and clears on Escape', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    try {
+      await visit('/drive?folder=f-ui');
+      await until(() => expect(row('migration-notes.md')).toBeTruthy());
+      for (const name of ['deploy-checklist.docx', 'migration-notes.md', 'screens']) {
+        await act(async () => {
+          row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+        });
+      }
+      const bar = document.querySelector<HTMLElement>('.files-selection-bar')!;
+      expect(bar).toBeTruthy();
+      expect(bar.textContent).toContain('3 selected');
+      expect(bar.textContent).toContain('25 KB');
+      const dlAll = button('Download (2)', bar)!;
+      expect(dlAll).toBeTruthy();
+      await click(dlAll);
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-deploy', '/api/drive/dl/token-for-notes']));
+
+      // Right-clicking one of the selected rows keeps the multi-selection and shows the batch menu.
+      await act(async () => {
+        row('migration-notes.md').dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 160 }),
+        );
+      });
+      await until(() => {
+        const labels = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((el) => el.textContent?.trim());
+        expect(labels).toEqual(['Download 2 files', 'Move 3 items to…', 'Move 3 items to Trash']);
+      });
+
+      // Close menu, then Escape clears the multi-selection bar.
+      await key(document.activeElement as HTMLElement, 'Escape');
+      await until(() => expect(document.querySelector('[role="menuitem"]')).toBeNull());
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      await until(() => expect(document.querySelector('.files-selection-bar')).toBeNull());
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('moves and trashes multiple selected rows from the selection bar with Undo', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    for (const name of ['deploy-checklist.docx', 'migration-notes.md']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    const bar = document.querySelector<HTMLElement>('.files-selection-bar')!;
+    await click(button('Move to…', bar)!);
+    await until(() => expect(document.querySelector('.files-move-dialog')).toBeTruthy());
+    expect(document.querySelector('.files-move-dialog')!.textContent).toContain('Move 2 items');
+    const pickerRow = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('.files-picker-row')].find((r) => r.textContent?.includes(name))!;
+    await until(() => expect(pickerRow('Datasets')).toBeTruthy());
+    await click(pickerRow('Datasets'));
+    await click(button('Move to Datasets'));
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
+        { method: 'PATCH', path: '/drive/entries/deploy', body: { parentId: 'f-data' } },
+        { method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } },
+      ]),
+    );
+    await until(() => expect(document.querySelector('.files-selection-bar')).toBeNull());
+
+    // Batch Move to Trash from the selection bar.
+    await visit('/drive?folder=f-data');
+    await until(() => expect(row('deploy-checklist.docx')).toBeTruthy());
+    for (const name of ['deploy-checklist.docx', 'migration-notes.md']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    await click(button('Move to Trash', document.querySelector<HTMLElement>('.files-selection-bar')!)!);
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
+        '/drive/entries/deploy',
+        '/drive/entries/notes',
+      ]),
+    );
+    await until(() => expect(document.body.textContent).toContain('Moved 2 items to Trash'));
+    await click(document.querySelector('button[aria-label="Undo moving 2 items to Trash"]')!);
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'POST' && c.path === '/drive/trash/groups/group-1/restore')).toHaveLength(2),
+    );
+  });
+
+  it('supports inline download and right-click menu on Search Drive result rows without leaving search', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    try {
+      await visit('/drive');
+      await until(() => expect(row('Orbit UI migration')).toBeTruthy());
+      const searchBox = document.querySelector<HTMLInputElement>('input[aria-label="Search Drive"]')!;
+      await type(searchBox, 'notes');
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 400));
+      });
+      await settle();
+      await until(() => expect(row('migration-notes.md')).toBeTruthy());
+
+      const dl = row('migration-notes.md').querySelector<HTMLButtonElement>('button[aria-label="Download migration-notes.md"]')!;
+      expect(dl).toBeTruthy();
+      await click(dl);
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-notes']));
+      // Still on the search results view.
+      expect(searchBox.value).toBe('notes');
+
+      await act(async () => {
+        row('migration-notes.md').dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 150 }),
+        );
+      });
+      await until(() => {
+        const labels = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((el) => el.textContent?.trim());
+        expect(labels).toEqual(['Open', 'Download', 'Share link…', 'Move to…', 'Move to Trash']);
+      });
+    } finally {
+      clickSpy.mockRestore();
     }
   });
 });

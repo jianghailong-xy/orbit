@@ -120,10 +120,10 @@ class StartReviewRulesTest {
 
     // MARK: section 5, How it runs: one row per setting
 
-    private val projectBranch = StartProjectCopy.Draft("PROJECT_BRANCH", true, 3, "", upstream = "main", deliveryMode = "PLATFORM")
+    private val projectBranch = StartProjectCopy.Draft("PROJECT_BRANCH", 3, "", upstream = "main", deliveryMode = "PLATFORM")
 
     @Test fun aRequestWithALineHasTheSpecsRowsInOrder() {
-        assertEquals(listOf(SettingRow.AUTOMATIC, SettingRow.LINE, SettingRow.MAIN_BRANCH, SettingRow.LANDING_CHECK, SettingRow.MERGE_CHECK, SettingRow.AT_MOST),
+        assertEquals(listOf(SettingRow.COORDINATOR, SettingRow.LINE, SettingRow.MAIN_BRANCH, SettingRow.LANDING_CHECK, SettingRow.MERGE_CHECK, SettingRow.AT_MOST),
             StartProjectCopy.settingRows(projectBranch))
         assertEquals(listOf(RunSettings.tasksLandOn to "A project branch", RunSettings.mainBranch to "main", LandingCheckCopy.label to "Uses merge check",
             RunSettings.mergeCheck to "None", RunSettings.atMost to "3 tasks at a time"),
@@ -135,7 +135,7 @@ class StartReviewRulesTest {
 
     @Test fun deliveryIsARowOnlyOnAMainLine() {
         val main = projectBranch.copy(line = "MAIN", upstream = "trunk", deliveryMode = "AGENT_PUSH")
-        assertEquals(listOf(SettingRow.AUTOMATIC, SettingRow.LINE, SettingRow.DELIVERY, SettingRow.MAIN_BRANCH, SettingRow.LANDING_CHECK, SettingRow.MERGE_CHECK,
+        assertEquals(listOf(SettingRow.COORDINATOR, SettingRow.LINE, SettingRow.DELIVERY, SettingRow.MAIN_BRANCH, SettingRow.LANDING_CHECK, SettingRow.MERGE_CHECK,
             SettingRow.AT_MOST), StartProjectCopy.settingRows(main))
         assertEquals(RunSettings.tasksLandOn to "Directly into trunk", StartProjectCopy.settingRow(SettingRow.LINE, main))
         assertEquals(RunSettings.delivery to RunSettings.deliveryAgentPush, StartProjectCopy.settingRow(SettingRow.DELIVERY, main))
@@ -150,7 +150,7 @@ class StartReviewRulesTest {
 
     @Test fun aRequestWithNoLineDrawsItsOneSentenceInPlaceOfTheLandingRows() {
         val none = projectBranch.copy(line = null, upstream = null, deliveryMode = null)
-        assertEquals(listOf(SettingRow.AUTOMATIC, SettingRow.NO_LINE, SettingRow.MERGE_CHECK, SettingRow.AT_MOST), StartProjectCopy.settingRows(none))
+        assertEquals(listOf(SettingRow.COORDINATOR, SettingRow.NO_LINE, SettingRow.MERGE_CHECK, SettingRow.AT_MOST), StartProjectCopy.settingRows(none))
         assertEquals(null, StartProjectCopy.settingRow(SettingRow.NO_LINE, none))
     }
 

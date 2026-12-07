@@ -598,6 +598,14 @@ func TestAntigravityPermissionRulesTranslateOrbitsRules(t *testing.T) {
 		t.Fatalf("deny = %q, want %q (a deny agy might not match denies the whole permission)", deny, wantDeny)
 	}
 
+	job.Agent.PermissionMode = "auto"
+	if allow, deny := antigravityPermissionRules(job, ""); !reflect.DeepEqual(allow, wantAllow) || !reflect.DeepEqual(deny, wantDeny) {
+		t.Fatalf("auto: allow %q deny %q, want %q / %q", allow, deny, wantAllow, wantDeny)
+	}
+	if allow, _ := antigravityPermissionRules(job, "/opt/orbit/bin/orbit"); !contains(allow, "command(/opt/orbit/bin/orbit task list)") {
+		t.Fatalf("auto with orbit CLI: allow = %q, want the orbit CLI's task commands", allow)
+	}
+
 	job.Agent.PermissionMode = "plan"
 	if allow, deny := antigravityPermissionRules(job, ""); !reflect.DeepEqual(allow, []string{"mcp(orbit/*)"}) || len(deny) != 4 {
 		t.Fatalf("plan: allow %q deny %q", allow, deny)
@@ -839,7 +847,7 @@ func TestAntigravityEngineWiring(t *testing.T) {
 		t.Fatalf("runtimeProvider = %q", got)
 	}
 	rt := providerRuntimeFor(providerAntigravity)
-	if rt.transport != transportStreamJSON || rt.steersMidTurn || rt.steerCapability != "" {
+	if rt.transport != transportJSONRPC || !rt.steersMidTurn || rt.steerCapability != sessionAntigravitySteerV1 {
 		t.Fatalf("runtime = %+v", rt)
 	}
 	if !contains(strings.Split(runnerSupportedProviders, ","), providerAntigravity) {

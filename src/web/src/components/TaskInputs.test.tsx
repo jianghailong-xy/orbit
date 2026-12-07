@@ -108,4 +108,38 @@ describe('TaskInputs', () => {
     expect(text()).toContain('Inputs (0)');
     expect(container.querySelector('[aria-label="Remove input"]')).toBeNull();
   });
+
+  it('previews an image input when clicked and pages across image inputs only', async () => {
+    fetchAttachmentObjectUrl.mockImplementation(async (id: string) => `blob:test/${id}`);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    try {
+      await mount(<TaskInputs taskId={TASK} inputs={[
+        input({ id: 'img-1', fileName: 'mock-a.png', mimeType: 'image/png' }),
+        input({ id: 'doc-1', fileName: 'spec.html', mimeType: 'text/html' }),
+        input({ id: 'img-2', fileName: 'mock-b.png', mimeType: 'image/png' }),
+      ]} />);
+
+      // Only image inputs are wrapped in preview buttons, not non-image files.
+      const previewButtons = container.querySelectorAll<HTMLButtonElement>('.tdp-input-preview');
+      expect(previewButtons).toHaveLength(2);
+
+      // Clicking the second image opens the full-screen preview on item 2 / 2.
+      await act(async () => {
+        previewButtons[1].click();
+      });
+      const viewer = document.querySelector<HTMLElement>('.orbit-image-preview');
+      expect(viewer).not.toBeNull();
+      expect(viewer!.querySelector('.orbit-image-preview-img')?.getAttribute('src')).toBe('blob:test/img-2');
+      expect(viewer!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('2 / 2');
+
+      // Closing dismisses the viewer.
+      await act(async () => {
+        viewer!.querySelector<HTMLButtonElement>('.orbit-image-preview-close')!.click();
+      });
+      expect(document.querySelector('.orbit-image-preview')).toBeNull();
+    } finally {
+      revoke.mockRestore();
+      fetchAttachmentObjectUrl.mockImplementation(() => new Promise<string>(() => {}));
+    }
+  });
 });

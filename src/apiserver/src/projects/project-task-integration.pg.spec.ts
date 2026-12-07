@@ -171,7 +171,6 @@ async function world(stack: Stack, label: string): Promise<World> {
       ownerId,
       title: `${label} project`,
       goal: 'every finished task reaches the line',
-      coordinatorEnabled: false,
       coordinatorWorkspaceId: workspaceId,
     },
   });

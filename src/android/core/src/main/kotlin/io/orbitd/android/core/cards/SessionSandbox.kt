@@ -20,8 +20,8 @@ import kotlin.math.roundToInt
  * holds the words and the fold against `src/web/src/test/sandboxPayloads.json`, which a real apiserver answered, and the
  * reader's `SandboxesTray` draws it.
  *
- * One more state word is expected later (queued, task 358lWoghZ9HflAgCThzus): an unknown state falls back to its own name
- * rather than failing, so the client keeps drawing while the server is ahead of it.
+ * An unknown state falls back to its own name rather than failing, so the client keeps drawing while the server is ahead
+ * of it. A queued sandbox's words (§16.8) are held against `src/web/src/test/sandboxQueuePayloads.json`.
  */
 data class SessionSandbox(
     val id: String,
@@ -37,6 +37,10 @@ data class SessionSandbox(
     val stopsAt: String?,
     val diskUsedBytes: String?,
     val diskGiB: Int,
+    /** While `QUEUED` for room (§16.5): its place in line, and since when it has waited. Null in any other state, and
+     *  absent from an apiserver that predates the queue. Since S35 it waits until room frees: no time it stops waiting. */
+    val queuePosition: Int? = null,
+    val queuedAt: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
@@ -81,8 +85,16 @@ data class SessionSandbox(
             return "$size of $diskGiB GB"
         }
 
-    /** "1h 50m left" for a running one; "Disk kept until Jan 3, 2027" for a stopped one; null when it has neither. */
+    /** "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
+     *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
     fun timeLine(now: Instant): String? {
+        if (state == "QUEUED") {
+            return listOfNotNull(
+                "Waiting for room",
+                queuePosition?.let { "position $it" },
+                queuedAt?.let(::parse)?.let { "since " + CLOCK.format(it.atZone(ZoneId.systemDefault())) },
+            ).joinToString(" · ")
+        }
         if (state == "RUNNING" && stopsAt != null) {
             val at = parse(stopsAt) ?: return null
             val minutes = ceil((at.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toInt()
@@ -127,6 +139,8 @@ data class SessionSandbox(
             stopsAt = row.text("stopsAt"),
             diskUsedBytes = row.text("diskUsedBytes"),
             diskGiB = (row["diskGiB"] as? JsonPrimitive)?.intOrNull ?: 0,
+            queuePosition = (row["queuePosition"] as? JsonPrimitive)?.intOrNull,
+            queuedAt = row.text("queuedAt"),
         )
 
         /** The session's own rows (an apiserver from before the query answers the whole account's), in the panel's order:
@@ -152,7 +166,19 @@ data class SessionSandbox(
                     endedAt = row.purgedAt ?: row.purgeAt ?: row.createdAt,
                 )
             }
-            val folded = BackgroundRow.row(inputs, clearedAt = null, sessionLive = true) ?: return null
+            var folded = BackgroundRow.row(inputs, clearedAt = null, sessionLive = true) ?: return null
+            // A queued one is named and marked with the running ones but counted apart (§16.8): "1 running · 1 queued",
+            // or "1 queued" with none running.
+            val queued = rows.count { it.state == "QUEUED" }
+            if (queued > 0) {
+                val running = rows.count { it.rank == 0 } - queued
+                val parts = listOfNotNull(
+                    if (running > 0) BackgroundRow.CountPart("running", "$running running") else null,
+                    BackgroundRow.CountPart("queued", "$queued queued"),
+                )
+                val line = parts.joinToString(" · ") { it.text }
+                folded = folded.copy(countParts = parts, countLine = line, accessibilityLabel = BackgroundRow.A11Y_PREFIX + line)
+            }
             return folded.copy(
                 label = LABEL,
                 accessibilityLabel = A11Y_PREFIX + folded.accessibilityLabel.removePrefix(BackgroundRow.A11Y_PREFIX),
@@ -184,6 +210,7 @@ data class SessionSandbox(
         private const val GIB = 1_073_741_824.0
         private const val MIB = 1_048_576.0
         private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+        private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
         /** The states a sandbox is in before and between runs, in words; RUNNING and STOPPED read from their own facts. */
         private val STATE_WORDS = mapOf(
@@ -198,6 +225,7 @@ data class SessionSandbox(
             "WAKING" to "Waking",
             "FAILED" to "Failed",
             "PURGED" to "Deleted",
+            "QUEUED" to "Queued",
         )
 
         private val STOP_WORDS = mapOf(

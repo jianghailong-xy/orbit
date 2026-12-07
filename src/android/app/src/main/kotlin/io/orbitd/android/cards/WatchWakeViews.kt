@@ -21,6 +21,8 @@ import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.watch.Watch
+import io.orbitd.android.watch.WatchIndex
 import kotlinx.serialization.json.JsonObject
 
 /** The name this conversation holds for one target a watch's wake reports moved, by the watch and the target — null when it holds
@@ -33,13 +35,13 @@ val LocalWatchTargetNames = compositionLocalOf<(String, JsonObject) -> String?> 
  * read; then the session list, for a session; then this conversation's own Tasks card, for a task. Android holds no account-wide
  * task list beside the conversation, which is where iOS looks between the last two.
  */
-internal fun watchTargetName(watchId: String, target: JsonObject, watches: List<JsonObject>, sessionTitle: (String) -> String?,
+internal fun watchTargetName(watchId: String, target: JsonObject, watches: List<Watch>, sessionTitle: (String) -> String?,
     created: JsonObject?): String? {
     val id = target.text("id") ?: return null
     fun key(value: String) = ObjectId.canonical(value) ?: value
     fun same(value: String?) = value != null && key(value) == key(id)
-    watches.firstOrNull { watch -> watch.text("id")?.let { key(it) == key(watchId) } == true }?.objects("targets")
-        ?.firstOrNull { same(it.text("targetResourceId")) }?.text("targetTitle")?.takeIf { it.isNotEmpty() }?.let { return it }
+    WatchIndex.find(watchId, watches)?.targets
+        ?.firstOrNull { same(it.targetResourceId) }?.targetTitle?.takeIf { it.isNotEmpty() }?.let { return it }
     return when (target.text("kind")) {
         "SESSION" -> sessionTitle(id)?.takeIf { it.isNotEmpty() }
         "TASK" -> created?.objects("items")?.firstOrNull { same(it.text("id")) }?.text("title")?.takeIf { it.isNotEmpty() }

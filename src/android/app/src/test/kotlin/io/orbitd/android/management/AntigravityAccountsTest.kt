@@ -111,6 +111,34 @@ class AntigravityAccountsTest {
         assertEquals(listOf(false, true), claude.map { it.spent })
     }
 
+    /** Mirrors iOS PlanUsageSheetTests.testThePillReadsTheBucketTheSessionsModelSpends: the composer's binding row filters
+     * Antigravity buckets to the group the session's model spends, falling back to all buckets when no model is named. */
+    @Test fun bindingRowFiltersAntigravityBucketsByModel() {
+        val snapshot = json("""{"provider":"antigravity","buckets":[
+            {"id":"gemini-weekly","window":"weekly","remainingFraction":0.95,"resetTime":"2026-12-13T02:34:00Z"},
+            {"id":"gemini-5h","window":"5h","remainingFraction":0.82,"resetTime":"2026-12-06T07:34:00Z"},
+            {"id":"3p-weekly","window":"weekly","remainingFraction":0.09,"resetTime":"2026-12-09T01:50:00Z"},
+            {"id":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"2026-12-06T07:34:00Z"},
+            {"id":"gemini-argon-wtu-weekly","window":"weekly","remainingFraction":0,"resetTime":"2026-12-12T17:41:35Z"}]}""")
+        val taken = ms("2026-12-06T04:30:39Z")
+        val neon = bindingRow(snapshot, taken, "gemini-4-neon")!!
+        assertEquals("gemini-5h", neon.key)
+        assertEquals(18, neon.percent)
+        assertFalse(neon.nearLimit)
+        assertFalse(neon.spent)
+        val thirdParty = bindingRow(snapshot, taken, "claude-opus-5-5")!!
+        assertEquals("3p-weekly", thirdParty.key)
+        assertEquals(91, thirdParty.percent)
+        assertTrue(thirdParty.nearLimit)
+        assertEquals("gemini-argon-wtu-weekly", bindingRow(snapshot, taken, "gemini-4-argon")?.key)
+        // Without a model named (agy default), every bucket counts as before.
+        assertEquals("gemini-argon-wtu-weekly", bindingRow(snapshot, taken, "")?.key)
+        assertEquals("gemini-argon-wtu-weekly", bindingRow(snapshot, taken)?.key)
+        // On a plan without an Argon-only bucket, Argon spends the shared Gemini group.
+        val sharedOnly = snapshot.list("buckets").take(4)
+        assertEquals(listOf("gemini-weekly", "gemini-5h"), antigravityModelBuckets(sharedOnly, "gemini-4-argon").map { it.text("id") })
+    }
+
     @Test fun googleTermsAreIosWords() {
         assertEquals("https://antigravity.google/terms", AccountCopy.GOOGLE_TERMS_URL)
         assertEquals("Google terms restrict personal account sign-in through third-party tools; your account may be suspended.", AccountCopy.GOOGLE_TERMS_WARNING)

@@ -145,6 +145,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         val wakeLines = cards.isNotEmpty() && cards.all { card -> WAKE_LINE_KEYS.any { card.key.endsWith(it) } } &&
             (words.isBlank() || cards.any { it.key.endsWith(":watch") })
         val orbitOnly = cards.isEmpty() && OrbitEvent.draws(words, note, (shown.fields["attachments"] as? JsonArray).orEmpty().isNotEmpty())
+        // Orbit wrote it in words of its own and no card or line knows it (a sandbox's state, a reply's unreachable files): the same
+        // line, opening to its words, after the two text lines below that know theirs (web `orbitWrittenTurn`, owner 2026-12-05).
+        val echoed = shown.fields.string("text")
+        val orbitWritten = !orbitOnly && cards.isEmpty() && !RunnerUpdateNow.isResume(echoed) && OwnerRequests.resolutionTurnLabel(echoed) == null &&
+            OrbitEvent.drawsWritten(shown.fields["authoredByOrbit"] == JsonPrimitive(true), echoed,
+                (shown.fields["attachments"] as? JsonArray).orEmpty().isNotEmpty())
         // A SubAgent's end draws nothing: like Claude Code's built-in Agent, the SubAgent is one card from start to end, and that card
         // draws how it ended (SubagentCardEnd, joined by run id). Its card still keeps the turn from being the reader's bubble or the From
         // Orbit line; only a job's news written beside it draws, as it always has.
@@ -153,6 +159,27 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         val drawn = if (wakeLines) cards.filterNot { it.key.endsWith(":subagent") || it.key.endsWith(":wake") && BgJob.wakeupsOnly(it.source) == null }
             else cards
         if (wakeLines && drawn.isEmpty()) return
+        if (orbitWritten) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag(row.key)) {
+                val delivery = event.turnId?.let { LocalSteerDeliveries.current[it] } ?: shown.fields.string("delivery")
+                val undelivered = delivery == "failed"
+                val parsed = remember(echoed) { OrbitEvent.parseWrittenNotice(echoed!!) }
+                val fallbackName = remember(echoed, parsed) { if (parsed == null) OrbitEvent.writtenName(echoed!!) else null }
+                OrbitEventLine(
+                    note = echoed!!.trim(),
+                    ts = event.ts,
+                    steerState = BackgroundWakeCard.steerReceipt(
+                        BackgroundWakeCard.steerState(shown.fields["steer"] == JsonPrimitive(true), delivery, undelivered)),
+                    undelivered = undelivered,
+                    titleText = parsed?.title,
+                    named = parsed?.summary ?: fallbackName,
+                    tone = parsed?.tone ?: OrbitEvent.writtenTone(fallbackName.orEmpty()),
+                    kind = parsed?.kind ?: io.orbitd.android.core.cards.OrbitEventKind.ORBIT,
+                    facts = parsed?.facts.orEmpty(),
+                )
+            }
+            return
+        }
         if (wakeLines || orbitOnly) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag(row.key), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (orbitOnly) {
@@ -285,7 +312,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val plainReply = event.type == "assistant" && !detailOnly && cards.isEmpty() && repair == null
     // A person's bubble and a plain reply sit on the list's own 16dp margin, as iOS's 16pt; other rows keep their 10dp inset.
     // Nor do they, or a stretch of reasoning, add any above or below: the list's 12dp between rows is iOS's 6 + 6 (`rowInsets`).
-    val bare = !highlighted && (userBubble || plainReply || event.type == "thinking")
+    val bare = userBubble || plainReply || event.type == "thinking"
     Column(Modifier.fillMaxWidth().background(bg).padding(horizontal = if (userBubble || plainReply) 0.dp else 10.dp,
         vertical = if (bare) 0.dp else 10.dp).testTag(row.key)
         .then(if (plainReply) Modifier.semantics { customActions = listOf(CustomAccessibilityAction("Copy message") { loadFull(copy = true); true }) }
@@ -319,7 +346,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         // inside it under the words, then copy · time · the translation's press on the trailing edge.
         if (userBubble) {
             val atts = (shown.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { a ->
-                a.string("id")?.let { id -> Triple("orbit-attachment:$id", a.string("name") ?: "Attachment", a.string("mime")?.startsWith("image/") == true) }
+                a.string("id")?.let { id -> SentFile("orbit-attachment:$id", a.string("name"), a.string("mime")) }
             }
             val words = shownWords(shown)
             val doors = console?.composer
@@ -337,29 +364,30 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             val time = if (row.steer == null) RelativeTime.format(event.ts) else null
             UserTurnColumn {
                 if (title != ExternalSender.you) UserTurnSender(title)
-                UserTurnAttachments(atts.filter { it.third }.map { it.first to it.second }, atts.filterNot { it.third }.map { it.first to it.second }, open)
+                UserTurnAttachments(atts, open)
                 if (words.isNotBlank()) UserWordsBubble(words, BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open)
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
-                if (words.isNotBlank() || time != null || (delivered && foot != null) || overLimit != null) UserTurnMetaLine(lead = {
+                if (words.isNotBlank() || time != null || row.steer != null || (delivered && foot != null) || overLimit != null) UserTurnMetaLine(lead = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (words.isNotBlank()) UserTurnCopy { loadFull(copy = true, reveal = false) }
-                        time?.let { UserTurnMetaText(it) }
+                        if (row.steer != null) {
+                            val personWords = shown.personWords().trim()
+                            val composer = console?.composer?.takeIf { row.steer.delivery == "failed" && personWords.isNotEmpty() }
+                            val loaded = composer?.state?.collectAsState()?.value?.loaded == true
+                            SteerStateLine(row.steer, putBack = composer?.takeIf { loaded }?.let { box -> { box.putBack(personWords) } })
+                        } else {
+                            time?.let { UserTurnMetaText(it) }
+                        }
                         // A turn started over its runner's limit ends its message's own line, as on web and iOS, not a line under it.
                         if (overLimit != null) {
-                            if (time != null) UserTurnMetaText("·")
+                            if (time != null || row.steer != null) UserTurnMetaText("·")
                             RunningOverLimitFoot(overLimit)
                         }
                     }
-                }, foot = if (delivered) foot else null, dotted = time != null)
+                }, foot = if (delivered) foot else null, dotted = time != null || row.steer != null)
                 if (!delivered) foot?.invoke()
-                row.steer?.let { steer ->
-                    val personWords = shown.personWords().trim()
-                    val composer = console?.composer?.takeIf { steer.delivery == "failed" && personWords.isNotEmpty() }
-                    val loaded = composer?.state?.collectAsState()?.value?.loaded == true
-                    SteerStateLine(steer, putBack = composer?.takeIf { loaded }?.let { box -> { box.putBack(personWords) } })
-                }
             }
             return@Column
         }
@@ -446,7 +474,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 val output = (if (receipt && (progress != null || taskKind != "Workflow")) null else resultText)
                     ?: (if (result == null) contentText(shown.fields["content"]) ?: shown.fields.string("result") ?: liveOutput else null)
                 output?.let { Text("Output", style = MaterialTheme.typography.labelMedium); CodeText(it) }
-                contentImages((result ?: shown).fields["content"]).forEach { TranscriptImage(it, "Tool result image", open) }
+                contentImages((result ?: shown).fields["content"]).forEach { TranscriptImage(it, "Tool result image") }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error) TextButton(onClick = { loadFull() }) { Text("Couldn't load full output · Retry") }
                 if (nested.isNotEmpty()) {
@@ -509,7 +537,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = hide)
             atts.forEach { attachment -> attachment.string("id")?.let { id ->
                 val name = attachment.string("name") ?: "Attachment"
-                if (attachment.string("mime")?.startsWith("image/") == true) TranscriptImage("orbit-attachment:$id", name, open)
+                if (attachment.string("mime")?.startsWith("image/") == true) TranscriptImage("orbit-attachment:$id", name)
                 else TextButton(onClick = { open("orbit-attachment:$id") }) { Text(name) }
             } }
             // A message naming no sender session draws no bubble: it says whose it is not under its words.
@@ -547,11 +575,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
 @Composable
 internal fun SteerStateLine(steer: SteerOutcome, why: String? = null, putBack: (() -> Unit)? = null) {
     val undelivered = SteerDelivery.undelivered(steer.delivery)
-    val tone = if (undelivered) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant
+    val tone = if (undelivered) LocalOrbitColors.current.needsYou else userMetaColor()
     Column(Modifier.testTag("steer-state")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val label = @Composable {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (undelivered) Text("⚠", Modifier.clearAndSetSemantics { }, color = tone, style = MaterialTheme.typography.labelSmall)
                     Text(SteerDelivery.label(steer.delivery), color = tone, style = MaterialTheme.typography.labelSmall)
                 }
@@ -560,9 +588,11 @@ internal fun SteerStateLine(steer: SteerOutcome, why: String? = null, putBack: (
             if (reason == null) label()
             else TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above), tooltip = { PlainTooltip { Text(reason) } },
                 state = rememberTooltipState()) { label() }
-            putBack?.let { TextButton(onClick = it, Modifier.testTag("steer-state:put-back")) {
-                Text(SteerDelivery.PUT_BACK, style = MaterialTheme.typography.labelSmall)
-            } }
+            putBack?.let {
+                Text(SteerDelivery.PUT_BACK, Modifier.testTag("steer-state:put-back").padding(start = 2.dp)
+                    .clickable(role = Role.Button, onClick = it), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall)
+            }
         }
         why?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
     }

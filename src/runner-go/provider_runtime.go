@@ -74,8 +74,12 @@ type providerRuntime struct {
 // not a provider (runtimeProvider falls back to the default for anything else).
 var providerRuntimes = map[string]providerRuntime{
 	providerDsh: {
-		transport: transportJSONRPC,
-		run:       runDshSessionProcess,
+		// One resident `dsh --profile acp` per session (dsh_acp.go), with the Orbit `orbit-steer`
+		// Cordis plugin exposing `agent.steer()` + claim receipts (dsh_steer.go).
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionDshSteerV1,
+		run:             runDshSessionProcess,
 	},
 	providerClaude: {
 		transport:     transportStreamJSON,
@@ -100,9 +104,13 @@ var providerRuntimes = map[string]providerRuntime{
 		},
 	},
 	providerKimi: {
-		transport: transportJSONRPC,
+		// One resident `kimi server --json` per session (kimi_server.go), supporting mid-turn
+		// steering via `POST /api/v1/sessions/{id}/steer` with continuation-turn handoff.
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionKimiSteerV1,
 		run: func(p sessionProcessArgs) (string, bool, bool) {
-			return runKimiSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+			return runKimiServerSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
 				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
 				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
 		},
@@ -116,12 +124,13 @@ var providerRuntimes = map[string]providerRuntime{
 		},
 	},
 	providerAntigravity: {
-		// One resident agy per session, a `user` line per turn over a stdin that stays open. It
-		// steers nothing: agy queues a line written mid-turn as the next turn rather than taking
-		// it into the running one (docs/antigravity-runtime-contract.md §8).
-		transport: transportStreamJSON,
+		// One resident `agy acp` per session (antigravity_acp.go), supporting mid-turn steering
+		// via concurrent `session/prompt` handoff.
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionAntigravitySteerV1,
 		run: func(p sessionProcessArgs) (string, bool, bool) {
-			return runAntigravitySessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
+			return runAntigravityACPSessionProcess(p.ctx, p.shutdownCtx, p.t, p.job, p.leaseGeneration,
 				p.execDir, p.scratchDir, p.emit, p.emitFor, p.setTurn, p.firstSpawn, p.bg,
 				p.completeTurn, p.waitTurnPermit, p.onLeaseLost)
 		},

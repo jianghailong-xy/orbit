@@ -1,7 +1,6 @@
 package io.orbitd.android.management
 
 import io.orbitd.android.composer.WelcomeCopy
-import io.orbitd.android.directory.QueuedCapacity
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -362,10 +361,11 @@ internal data class RunnerDrag(val id: String, val order: List<String>, val offs
     }
 }
 
-/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it how many of them
- * run and how many of its engines are signed out, in amber, or where its engines stand (MachinesAndModels.machineLine); and, only when
- * something needs a person, the list's third line. A press opens it, its handle — the list's drag — moves it, and its ⋯ menu removes it
- * (iOS's swipe). TalkBack, which cannot drag, moves it with the row's Move up and Move down actions. */
+/** One machine (iOS 5e75edbde's RunnerRow): its status dot and name, the bar of its slots in use — or Offline; under it where its engines
+ * stand (MachinesAndModels.machineLine) — or, when something needs a person, its first item in place of the engines' summary, only its
+ * words coloured and "+1" for the rest: no triangle, no third line (docs/mocks/machines-list-quiet-attention, A). A press opens it, its
+ * handle — the list's drag — moves it, and its ⋯ menu removes it (iOS's swipe). TalkBack, which cannot drag, moves it with the row's
+ * Move up and Move down actions. */
 @Composable
 private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: String?, now: Long, managed: ManagedRunner.Row?,
                       pinned: Boolean, managedId: String?, canMoveUp: Boolean, canMoveDown: Boolean, open: () -> Unit,
@@ -405,14 +405,28 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                         color = managedToneColour(managed.tone))
                     else if (slots != null) {
                         val (active, max) = slots
-                        Gauge(if (max > 0) active.toFloat() / max else 0f, if (active >= max) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
+                        // Blue even when every slot is taken: a busy machine is not a fault in the list
+                        // (docs/mocks/machines-list-quiet-attention). The machine's own page still turns its gauge amber.
+                        Gauge(if (max > 0) active.toFloat() / max else 0f, MaterialTheme.colorScheme.primary, Modifier.width(44.dp))
                     } else if (RunnerPage.isOffline(runner, now)) Text(RunnerCopy.OFFLINE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
-                // The asleep line is a whole sentence: it wraps rather than being cut.
-                Text(managed?.detail ?: MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted,
-                    maxLines = if (managed?.detail != null) 2 else 1)
-                RunnerPage.listAttentionLine(items)?.let { line ->
-                    Text("⚠ $line", style = MaterialTheme.typography.bodySmall, color = Ink.tone(RunnerPage.listTone(items) ?: "warn"), maxLines = 2)
+                // iOS 0dcc890868's order: the managed row's asleep line, then what needs a person in the engines' summary's place —
+                // a Ready Orbit Cloud row has no detail, so attention still shows on it — then the summary.
+                val detail = managed?.detail
+                val attention = MachinesAndModels.attentionLine(runner, items)
+                if (detail != null) {
+                    // The asleep line is a whole sentence: it wraps rather than being cut.
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else if (attention != null) {
+                    // Only its words are coloured.
+                    val ink = Ink.tone(RunnerPage.listTone(items) ?: "warn")
+                    Text(buildAnnotatedString {
+                        append(attention.lead)
+                        withStyle(SpanStyle(color = ink)) { append(attention.attention) }
+                        attention.more?.let { append(" $it") }
+                    }, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 2)
+                } else {
+                    Text(MachinesAndModels.machineLine(runner, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1)
                 }
             }
         }
@@ -851,27 +865,6 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
             }
         }
         HorizontalDivider()
-        // How far over Max Concurrent Run now may take this runner (docs/mocks/queued-run-now, decision C); 0 turns it off. Not drawn
-        // for a server that does not send it.
-        runner.int("burstConcurrent")?.let { burst ->
-            var picking by remember { mutableStateOf(false) }
-            Box {
-                Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { picking = true }.padding(vertical = 10.dp).testTag("runner-extra-sessions")) {
-                    Text(QueuedCapacity.EXTRA_SESSIONS_ON_DEMAND, Modifier.weight(1f)); Text("$burst", color = Ink.muted)
-                }
-                DropdownMenu(picking, { picking = false }) {
-                    (0..QueuedCapacity.MAX_EXTRA_SESSIONS).forEach { slots ->
-                        DropdownMenuItem(text = { Text("$slots") }, trailingIcon = if (slots == burst) { { Text("✓") } } else null, onClick = {
-                            picking = false
-                            if (slots != burst) scope.launch {
-                                model.press { api.patch("runners/$id", buildJsonObject { put("burstConcurrent", slots) }) }?.let(notice::show)
-                            }
-                        })
-                    }
-                }
-            }
-            HorizontalDivider()
-        }
         var expanded by remember { mutableStateOf(false) }
         val current = RunnerPage.keepFreeValue(runner.int("minFreeDiskMb"))
         Box {

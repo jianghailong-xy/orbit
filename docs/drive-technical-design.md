@@ -647,6 +647,12 @@ The product asks for a clear error, not a hang.
   connections unanswered answers neither and is offline within the deadline. A read (`stat`, a listing) past its
   deadline on a server that answered is sent once more, given three times the deadline, instead of failing the call,
   so one slow answer neither fails the operation nor every operation after it in an agent's long `rm -rf`.
+  A chunk sent through the door is answered only once the store holds it, so a slow store (an RGW taking up to 22 s
+  for a 2 KiB PUT) passes the 9 s the daemon waits for an answer's headers while the door answers everything else.
+  Such a chunk, past its header deadline on a server that answered, is sent once more with no header deadline and the
+  chunk's own 60 s (the door takes a chunk sent twice as once). A close on a slow store therefore succeeds, after
+  the store's time, instead of failing `EIO` with its bytes in `unsent/` (step 4b's walk: 4 of 50,000 `tar x`
+  closes failed that way, and their bytes never reached the drive).
 - **Offline is read-only from cache.** Reads of cached chunks, and lookups and listings in the metadata cache (up to
   10 minutes old), work. Everything else fails `EIO` at once: reads of uncached chunks, uncached lookups and listings,
   `open(O_CREAT)` (it must create the entry), `mkdir`, `rename`, `unlink`, and **`write()` itself** on any handle, so
@@ -655,9 +661,10 @@ The product asks for a clear error, not a hang.
   answers nothing for 20 s makes a long writer's writes slow, not failed (the sleep/wake walk lost a writer that way).
   A write later in the outage fails at once, and `errors.log` says how long the server has been unreachable.
 - A handle that had uncommitted bytes when the daemon went offline fails its `close()` with `EIO` after waiting up to 30 s
-  for the server. Its bytes are kept as **`/run/orbit-drive/unsent/<time>-<name>`** (readable by the agent, removed only
-  by the mounter after 24 h, and **at most 1 GiB per runner**: past that the oldest go first, each removal logged), and
-  `errors.log` names the file. When the server is back, the daemon asks `GET …/commits/:commitId` for each unsent file:
+  for the server. The 30 s is the wait for a server that does not answer; it does not cut short a chunk that a server
+  which answers is still taking, which has the chunk's 60 s. Its bytes are kept as
+  **`/run/orbit-drive/unsent/<time>-<name>`** (readable by the agent, removed only by the mounter after 24 h, and **at
+  most 1 GiB per runner**: past that the oldest go first, each removal logged), and `errors.log` names the file. When the server is back, the daemon asks `GET …/commits/:commitId` for each unsent file:
   one whose commit did apply (the answer was lost, not the commit) is removed and logged as committed. A failed close is
   otherwise never committed later behind the writer's back.
 - **A frozen daemon** (alive, not answering) is the one case that would hang callers (D-4 b3, K-2 b3). The privileged
@@ -805,6 +812,9 @@ What the report recommended and the owner chose at G0, made concrete.
   `mountPropagation: Bidirectional`, `/var/lib/orbit-drive-spool` and `/var/lib/orbit-drive-state` (node disk), and
   `/sys/fs/fuse` for the watchdog; beside it the stock `node-driver-registrar` and `livenessprobe` sidecars. Its
   ServiceAccount may `get` Secrets in `orbit-drive-system` and nothing else.
+  Where the runners take [an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)
+  (the profile's `runner.hostAliases`), the plugin's Pod may carry the same `hostAliases`, so the daemons' uploads
+  take it too (deploy/managed-runner/drive-csi/README.md, "Network").
 - `NodePublishVolume`:
   1. refuse unless the Pod's namespace (from the kubelet's pod info) is the configured managed-runner namespace and
      `volumeAttributes` is exactly `{ runnerId }`;

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { uuidToBase62 } from '@orbit/shared';
 import type { ManagedSandbox, ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
 
 import { sessionHasEnded } from '../common/session-release';
@@ -8,7 +9,9 @@ import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
 import type { SandboxKubeClient } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
+import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
 import { sandboxSizes } from './sandbox-sizes';
+import { queuedNotice, spokenWait } from './sandbox-queue';
 import type { SandboxReadiness } from './sandbox-readiness';
 
 /**
@@ -25,13 +28,20 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *                    Settings (the preference `sandboxesEnabled`) stops, TURNED_OFF_IN_SETTINGS: the write of that
  *                    preference stops them at once (sandbox-control.ts), and this is what holds if that was cut short
  *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED
+ *   queued           one waiting for room (§16.4) leaves the queue for the same reasons: the switches above, its
+ *                    account disabled, its session ended. A queued wake stops with its volume kept; a queued create
+ *                    never ran, and nothing of it is kept
  *   re-probe         one whose supervisor reached a probe target at a re-probe (T4: `ctl status` breaches) stops,
  *                    NETWORK_UNCONFINED; the row records when, every apiserver refuses creates and wakes until its own
  *                    canary passes after it (sandbox-readiness.ts), and the operator's log says so
  *   TTL              one past its stop time stops, TTL; five minutes before, its session is told
  *   idle             one with no command running, no client attached, and, when it runs for a session, that session
  *                    with no turn and no job (S12, S17) for 15 minutes stops, IDLE; five minutes before, its session
- *                    is told
+ *                    is told. A worktree mount, attached or not, is neither a command nor a client: it does not keep
+ *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3)
+ *   mounts           a running sandbox's mount whose mounting session has ended is unmounted (`ctl unmount`): its
+ *                    runner unmounts as the session closes, and this is what holds when that runner is gone (§6.6.4).
+ *                    Each live mount's memory, as `ctl status` reports it, is noted on its row for the list
  *   orphan Pods      a Pod with this deployment's label that no row expects is deleted once it has been seen so for
  *                    10 minutes (the canary this process runs is not one)
  *   orphan PVCs      a PVC with this deployment's label that no row holds is reported in the log, with its labels and
@@ -52,8 +62,8 @@ export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
 export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
 
 const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
-/** Everything a switch-off stops: what holds compute or is on its way to. */
-const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING'] as const;
+/** Everything a switch-off stops: what holds compute, is on its way to, or is queued for room. */
+const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'] as const;
 
 /** Tells a session something about one of its sandboxes, as a turn of its own, once per `key`. */
 export interface SandboxNotifier {
@@ -63,6 +73,8 @@ export interface SandboxNotifier {
 /** What one sweep did: for the log, and what the specs read. */
 export interface SandboxSweepReport {
   stopped: Array<{ id: string; reason: ManagedSandboxStopReason }>;
+  /** Mounts unmounted because their mounting session ended. */
+  unmounted: Array<{ sandboxId: string; mountId: string }>;
   orphanPodsDeleted: string[];
   orphanPvcsReported: string[];
 }
@@ -98,7 +110,7 @@ export class SandboxSweep {
   }
 
   async sweep(): Promise<SandboxSweepReport> {
-    const report: SandboxSweepReport = { stopped: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
+    const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
     if (this.lifecycle.enabled && this.readiness) {
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
@@ -108,7 +120,9 @@ export class SandboxSweep {
     }
     if (!this.lifecycle.enabled) await this.switchOff(report);
     await this.turnedOffInSettings(report);
+    await this.queued(report);
     await this.running(report);
+    await this.endedSessionMounts(report);
     await this.orphans(report);
     return report;
   }
@@ -133,6 +147,28 @@ export class SandboxSweep {
       select: { id: true, accountId: true },
     });
     for (const row of rows) await this.stop(row, 'TURNED_OFF_IN_SETTINGS', report);
+  }
+
+  /**
+   * The queued sandboxes (§16.4): one whose account was disabled, or whose session has ended, leaves the queue, as a
+   * running one stops. It would otherwise hold a place in the queue and start for no one.
+   */
+  private async queued(report: SandboxSweepReport): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { deploymentId: this.deploymentId, state: 'QUEUED' },
+      include: {
+        account: { select: { disabledAt: true } },
+        runsForSession: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
+      },
+    });
+    for (const row of rows) {
+      try {
+        if (row.account.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
+        else if (row.runsForSession && sessionHasEnded(row.runsForSession)) await this.stop(row, 'SESSION_ENDED', report);
+      } catch (error) {
+        this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
+      }
+    }
   }
 
   /** The running sandboxes: account, session, re-probe, TTL and idle, and the notices before a stop. */
@@ -175,6 +211,7 @@ export class SandboxSweep {
           // Only a running sandbox is measured; a stopped one keeps its last value.
           await this.lifecycle.note(row, { diskUsedBytes: BigInt(Math.round(status.disk.usedBytes)), diskMeasuredAt: now });
         }
+        if (typeof status !== 'string') for (const mount of status.mounts) await noteMountMemory(this.prisma, row.id, mount);
         if (row.stopsAt && now >= row.stopsAt) {
           await this.stop(row, 'TTL', report);
           continue;
@@ -194,6 +231,37 @@ export class SandboxSweep {
         await this.warn(row, lastActiveAt, now);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  /**
+   * The mounts of sandboxes still running whose mounting session has ended, or is deleted (plan §6.6.4): unmounted in
+   * the sandbox, and the row ended EXITED, as an unmount ends it. One `ctl unmount` could not end stays for the next
+   * sweep; the settle pass ends it LOST once its daemon is gone (sandbox-exec.ts).
+   */
+  private async endedSessionMounts(report: SandboxSweepReport): Promise<void> {
+    const rows = await this.prisma.managedSandboxExec.findMany({
+      where: { state: 'RUNNING', mountMode: { not: null }, sandbox: { deploymentId: this.deploymentId, state: { in: [...RUNNING_STATES] }, podName: { not: null } } },
+      select: {
+        id: true, sandboxId: true, commandId: true, sessionId: true,
+        session: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
+        sandbox: { select: { podName: true } },
+      },
+    });
+    for (const row of rows) {
+      if (row.commandId === null || (row.session !== null && !sessionHasEnded(row.session))) continue;
+      try {
+        if (!(await ctlUnmount(this.kube, row.sandbox.podName!, row.commandId))) {
+          this.log.warn(`sandbox ${row.sandboxId}: mount ${row.commandId} of an ended session could not be unmounted; tried again next minute`);
+          continue;
+        }
+        if (await endMount(this.prisma, row.id, 'EXITED', null, this.now())) {
+          report.unmounted.push({ sandboxId: row.sandboxId, mountId: row.commandId });
+          this.log.log(`sandbox ${row.sandboxId}: mount ${row.commandId} unmounted, its session has ended`);
+        }
+      } catch (error) {
+        this.log.error(`sandbox ${row.sandboxId}: the sweep failed on mount ${row.commandId} and tries again next minute: ${(error as Error).message}`);
       }
     }
   }
@@ -234,35 +302,41 @@ export class SandboxSweep {
         ? `Call sandbox_extend to give it more time, up to ${cap.toISOString()} (8 hours from this run's start).`
         : 'It has had the 8 hours one run may have; wake it again after it stops for a new run.';
       await this.tell(row, `ttl:${ttlStop.getTime()}`,
-        `Sandbox ${row.id} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. Its files are kept. ${extend}`);
+        `Sandbox ${uuidToBase62(row.id)} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. Its files are kept. ${extend}`);
       return;
     }
     if (idleStop.getTime() - now.getTime() <= SANDBOX_NOTICE_BEFORE_MS) {
       await this.tell(row, `idle:${lastActiveAt.getTime()}`,
-        `Sandbox ${row.id} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
+        `Sandbox ${uuidToBase62(row.id)} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
         + `It stops at ${idleStop.toISOString()}, in ${minutesUntil(idleStop, now)}, unless something runs in it. Its files are kept, and sandbox_wake starts it again.`);
     }
   }
 
   /**
-   * The lifecycle's events (§6): RUNNING or FAILED after a create or a wake, a stop for memory, and a wake the cluster
-   * had no room for, told to the session.
+   * The lifecycle's events (§6, §16.5): RUNNING or FAILED after a create or a wake, a stop for memory, a sandbox that
+   * joined the queue for room after its receipt said otherwise, and a wake that left the queue without running, told
+   * to the session. Each is sent once.
    */
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     if (!row.runsForSessionId) return;
     if (event === 'RUNNING') {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ' Its checkout is in /work.' : '';
+      const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
       await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
-        `Sandbox ${row.id} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}`);
+        `Sandbox ${uuidToBase62(row.id)} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
+    } else if (event === 'QUEUED') {
+      if (row.state !== 'QUEUED') return;
+      await this.tell(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
     } else if (event === 'FAILED') {
-      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${row.id} failed: ${row.failure ?? 'no reason was recorded.'}`);
+      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${uuidToBase62(row.id)} failed: ${row.failure ?? 'no reason was recorded.'}`);
     } else if (event === 'NO_CAPACITY') {
-      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`,
-        `Sandbox ${row.id} was not woken: Orbit Cloud has no room for it right now, and nothing was stopped to make room. `
-        + 'It is still stopped with its files kept; wake it again later.');
+      // A wake that left the queue without running, because it cannot fit: its `failure` says so (§16.4). Since S35
+      // nothing ends one for its wait, so the notices of a request that reached the limit are gone (§16.5).
+      const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
+      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
-        `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
+        `Sandbox ${uuidToBase62(row.id)} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
         + `Wake it with more cpu (sandbox_wake cpu): memory follows CPU at ${sandboxSizes(this.lifecycle.sandbox).memoryGiBPerCore} GiB per core.`);
     }
   }

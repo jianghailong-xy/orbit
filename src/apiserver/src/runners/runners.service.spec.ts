@@ -166,7 +166,6 @@ test('reorderRunners handles workspaceless runners, filters invalid ids, and app
       labels: true,
       status: true,
       maxConcurrent: true,
-      burstConcurrent: true,
       version: true,
       lastHeartbeatAt: true,
       presence: { select: { lastBeatAt: true, lastHeardAt: true, backgroundJobSessionIds: true } },

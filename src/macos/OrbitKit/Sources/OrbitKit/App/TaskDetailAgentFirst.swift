@@ -96,19 +96,6 @@ extension TaskDetailLogic {
         return minutes % 60 == 0 ? "\(hours)h" : "\(hours)h \(minutes % 60)m"
     }
 
-    /// A cost as the page prints it, or nil when nothing has been booked — the web's `costLabel`.
-    public static func costLabel(_ usd: Double?) -> String? {
-        guard let usd, usd > 0 else { return nil }
-        if usd < 0.01 { return "<$0.01" }
-        // Half away from zero, as JavaScript's `toFixed(2)` rounds $3.125: `%.2f` alone gives $3.12.
-        return String(format: "$%.2f", (usd * 100).rounded() / 100)
-    }
-
-    /// What every run of the task has cost together.
-    public static func totalCost(_ task: TaskItem) -> String? {
-        costLabel((task.sessions ?? []).reduce(0) { $0 + ($1.costUsd ?? 0) })
-    }
-
     /// The run going now: running first, else queued. Nil when nothing is moving.
     public static func liveRun(_ task: TaskItem) -> SessionRef? {
         let sessions = task.sessions ?? []

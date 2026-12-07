@@ -986,8 +986,8 @@ model Runner {
   // One knob per machine, but evaluated against each workspace's own measured filesystem —
   // "keep this much headroom wherever you are writing" is the same policy on every mount.
   minFreeDiskMb     Int?         @default(10240) @map("min_free_disk_mb")
-  // Extra sessions on demand (migration 1465): how many turns past maxConcurrent its owner's Run now may start
-  // at once. 0 turns Run now off on this machine. Only an overflow claim reads it.
+  // Unused: Extra sessions on demand (migration 1465), withdrawn on 2026-12-05; Run now has no ceiling over
+  // maxConcurrent. It stays so an apiserver still reading it keeps working while a deploy rolls over.
   burstConcurrent   Int          @default(2) @map("burst_concurrent")
   // Unused: the background job limits these held were withdrawn on 2026-11-20. They stay because
   // migration 1260 already added them to production's database; nothing reads or writes them.
@@ -2154,8 +2154,8 @@ model Session {
   batchId              String?   @map("batch_id") @db.Uuid
   batchMaxConcurrent   Int?      @map("batch_max_concurrent")
   // Run now (migration 1465, docs/mocks/queued-run-now): the one queued turn its owner let start over the runner's
-  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, up to the runner's
-  // max_concurrent + burst_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
+  // limit. While PENDING, the claim may take the session past the runner, run and batch caps, with no ceiling
+  // over the runner's max_concurrent; an ordinary claim clears it, and so does the end of that turn, after which the
   // session's next message queues normally. Kept through an overflow claim, so a RUNNING session with it set is
   // running over the limit. Deliberately not a relation: it names a conversation_turn row of this session, and a
   // stale id (a turn withdrawn since) names nothing PENDING, which the claim reads as no pass.
@@ -3919,6 +3919,27 @@ model DriveStagingChunk {
   @@map("drive_staging_chunk")
 }
 
+/// A grant to PUT one chunk straight to its own name in the bucket, `files/<xx>/<sha256>` (2222,
+/// docs/drive-direct-s3-transfer-design.md §3.1 and §4.3). The row is written before the grant's URL is answered and
+/// goes when a confirm keeps the chunk; one whose URL closed unconfirmed is settled by the retention sweep
+/// (files/file-retention-sweep.ts), which gives what the PUT left a file_blob row and removes this one. While
+/// `expires_at` is ahead, `size_bytes` counts in the account's quota check at a grant. No foreign key: the row is the
+/// sweep's only pointer to bytes no file_blob row names yet, so it outlives its account, whose purge clears
+/// `owner_id` (users/account-purge.ts).
+model DriveDirectGrant {
+  /// The grant's 128 random bits in hex: the first 32 characters of the grant a writer confirms with.
+  grant     String   @id
+  ownerId   String?  @map("owner_id") @db.Uuid
+  sha256    String
+  sizeBytes Int      @map("size_bytes")
+  /// When the grant's URL closes.
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([ownerId, expiresAt], map: "drive_direct_grant_owner_expires_idx")
+  @@index([expiresAt], map: "drive_direct_grant_expires_idx")
+  @@map("drive_direct_grant")
+}
+
 /// The ordered chunks of one drive version (1283, docs/drive-technical-design.md §1.2): a file's bytes are
 /// their concatenation in `idx` order, and `offset` finds the chunk for any byte. The name layer's migration adds the
 /// foreign key (version_id, owner_id) -> drive_version ON DELETE CASCADE.
@@ -4395,31 +4416,6 @@ model Project {
   coordinatorWorkspaceId String?    @map("coordinator_workspace_id") @db.Uuid
   coordinatorWorkspace   Workspace? @relation("ProjectCoordinatorWorkspace", fields: [coordinatorWorkspaceId], references: [id], onDelete: SetNull)
 
-  /// Whether this project's coordinator may act at all. The off switch. It was kept separate from
-  /// `automationPolicy` — "stop for now" and "how far may it go when it runs" were two decisions a
-  /// user changed independently, and one column would have let a pause overwrite the level they
-  /// chose. `automationPolicy` is gone (0292); the switch stays, because whether there is a
-  /// coordinator at all is a different question from which acts one may perform.
-  ///
-  /// FALSE at the database, which is what makes the migration safe: every project that existed
-  /// before this column stays exactly as silent as it was. A project created AFTER it lands on the
-  /// same false, and is turned on by the one act that says what would settle it — the owner
-  /// confirming its acceptance standard set (`ProjectAcceptanceService.confirmStandardSet`). So
-  /// the two populations differ by a decision rather than by when they happened to be created, and
-  /// the decision is a person's: a project nobody has answered "what is done" for coordinates
-  /// nothing.
-  ///
-  /// IT IS ALSO THE AUTHORIZATION TO MERGE INTO MAIN BY ITSELF (owner decision 2026-09-23,
-  /// integration contract §3.3 M7/M-T11). On a project that integrates on a branch of its own
-  /// (`PROJECT_BRANCH`), this switch being on at the moment a promotion's check comes back clean is
-  /// what lets the platform merge that branch into the upstream without putting a card in front of
-  /// the owner — it leaves a receipt instead (`project_promotion.confirmed_automatically`). So the
-  /// one switch now answers two questions: "may the platform hand this project's exceptions to its
-  /// coordinator on its own" and "may the platform land this project's branch on main on its own".
-  /// A project turned on for the first reason gets the second with it; the owner chose that over a
-  /// second switch, and the Automatic control says so where it is flipped. A `MAIN`-line project is
-  /// unaffected: its merges into main always ask, whatever this says.
-  coordinatorEnabled  Boolean                 @default(false) @map("coordinator_enabled")
   /// How many of this project's tasks may be in flight at once — the user's own number, and an
   /// ADMISSION limit rather than a statement about the present: lowering it is always allowed,
   /// never cancels anything already running, and applies to the next start. (Killing sessions to
@@ -4465,7 +4461,7 @@ model Project {
   /// transaction that also confirms the criteria and writes the settings the owner chose, as a
   /// compare-and-set on this column still being null. So a second press is refused rather than
   /// counted, and "started" is a fact about the project rather than something read off
-  /// `coordinatorEnabled`, which is the Automatic switch and says how the project runs, not whether.
+  /// `coordinatorEnabled`, the Automatic switch (dropped in 2225), which said how the project ran, not whether.
   /// Projects started before the column existed carry the earliest of their first confirmation,
   /// their first task-work session, or — switched on with neither — their creation.
   startedAt DateTime? @map("started_at") @db.Timestamptz(3)
@@ -4475,10 +4471,10 @@ model Project {
   /// an agent's `task_start` is refused, and nothing is merged into main by the Automatic setting
   /// (`tasks/project-pause-dispatch.ts`). The owner's own Run is not held.
   pausedAt DateTime? @map("paused_at") @db.Timestamptz(3)
-  /// Who paused it, set and cleared with `pausedAt`: 'OWNER' (Pause project) or
-  /// 'LEGACY_AUTOMATIC_OFF' (a client that only knows the Automatic switch turned it off, and whose
-  /// switching it back on lifts this pause and no other). 0334's CHECK holds the set, and holds a
-  /// pause to a started project.
+  /// Who paused it, set and cleared with `pausedAt`: 'OWNER' (Pause project) or 'COORDINATOR_ENDED'
+  /// (the orphan sweep, migration 2195). The older Automatic switch's 'LEGACY_AUTOMATIC_OFF' became
+  /// 'OWNER' in 2210, and 2225 took it out of the CHECK.
+  /// The CHECK holds the set, and holds a pause to a started project.
   pausedReason String? @map("paused_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -11674,6 +11670,9 @@ enum ManagedSandboxState {
   WAKING
   FAILED
   PURGED
+  /// Waiting for room: the namespace's ResourceQuota refused its volume or a Pod, or an earlier request it may not pass
+  /// is waiting (docs/sandbox-design.md §16). `queuedFrom` is the state it goes back to (migration 2215).
+  QUEUED
 
   @@map("managed_sandbox_state")
 }
@@ -11726,8 +11725,35 @@ enum ManagedSandboxEventKind {
   WOKEN
   FAILED
   PURGED
+  /// A create or a wake joined the queue for room, written the first time that request is queued (§16.1).
+  QUEUED
+  /// That request's waiting is over, with how (`queueOutcome`) and how long it waited in all (`waitedMs`).
+  QUEUE_ENDED
 
   @@map("managed_sandbox_event_kind")
+}
+
+/// How a request's wait for room ended (docs/sandbox-design.md §16.1; migration 2215). Nothing writes TIMED_OUT since
+/// the queue lost its limit (S35, migration 2223); lines written before keep it.
+enum ManagedSandboxQueueOutcome {
+  STARTED
+  TIMED_OUT
+  CANCELLED
+  CANNOT_FIT
+
+  @@map("managed_sandbox_queue_outcome")
+}
+
+/// Why a sandbox is queued (docs/sandbox-design.md §16.11; migration 2223): the operator's remedy differs by cause.
+enum ManagedSandboxQueueCause {
+  /// The namespace's ResourceQuota refused its volume or a Pod.
+  QUOTA
+  /// The scheduler reported its Pod Unschedulable for 30 seconds (S33).
+  SCHEDULER
+  /// Queued at the call, or by the gate, behind an earlier request, without a refusal of its own.
+  BEHIND
+
+  @@map("managed_sandbox_queue_cause")
 }
 
 /// How one command of a sandbox ended, or that it has not (§8, §10).
@@ -11813,6 +11839,21 @@ model ManagedSandbox {
   /// When a command last started, a client last attached or left, or an attached relay last beat, on any apiserver
   /// (§8; migration 2074).
   lastExecAt            DateTime?                  @map("last_exec_at") @db.Timestamptz(3)
+  /// When this request was asked for: the create call's time, or the latest wake call's. The queue's order (§16.2;
+  /// migration 2215, which gave existing rows `createdAt`).
+  requestedAt           DateTime                   @default(now()) @map("requested_at") @db.Timestamptz(3)
+  /// The state a queued sandbox goes back to when room is found; null unless QUEUED.
+  queuedFrom            ManagedSandboxState?       @map("queued_from")
+  /// When it last entered the queue; null unless QUEUED.
+  queuedAt              DateTime?                  @map("queued_at") @db.Timestamptz(3)
+  /// Milliseconds this request has already spent queued, 0 at each create and wake call: the running notice's wait and
+  /// the histogram's figure. It bounds nothing since S35 (migration 2223).
+  queuedMs              Int                        @default(0) @map("queued_ms")
+  /// Why it is queued now (§16.11): set at each entry and by each refused try of a pass; null unless QUEUED (2223).
+  queueCause            ManagedSandboxQueueCause?  @map("queue_cause")
+  /// The first refusal of a Pod while the namespace held no other Pod of the deployment (§16.4's cannot-fit rule);
+  /// cleared by any other outcome.
+  queueEmptyRefusedAt   DateTime?                  @map("queue_empty_refused_at") @db.Timestamptz(3)
   execs                 ManagedSandboxExec[]
   events                ManagedSandboxEvent[]
   runs                  ManagedSandboxRun[]
@@ -11823,7 +11864,22 @@ model ManagedSandbox {
   /// The sweep's deadline, TTL and purge scans.
   @@index([state, stateDeadlineAt])
   @@index([runsForSessionId])
+  /// The queue's order: every QUEUED sandbox of a deployment by the time it was asked for (§16.2).
+  @@index([deploymentId, state, requestedAt], map: "managed_sandbox_queue_order_idx")
   @@map("managed_sandbox")
+}
+
+/// The no-room queue's retry state, one row per deployment (docs/sandbox-design.md §16.3; migration 2215): when the
+/// next pass over the queued sandboxes is due, and which apiserver is making one. A release of compute or disk sets
+/// `retryAt` in its own transaction; a pass takes the lease with one conditional UPDATE. It names no account.
+model ManagedSandboxQueue {
+  deploymentId   String    @id @map("deployment_id")
+  retryAt        DateTime  @map("retry_at") @db.Timestamptz(3)
+  passLeaseUntil DateTime? @map("pass_lease_until") @db.Timestamptz(3)
+  /// The lifecycle (one per apiserver process) holding the lease.
+  passBy         String?   @map("pass_by")
+
+  @@map("managed_sandbox_queue")
 }
 
 /// The administrators' "Largest sandbox (CPU cores)" (docs/sandbox-design.md §5, migration 2202): at most one row,
@@ -11842,7 +11898,15 @@ model SandboxDeploymentSetting {
   @@map("sandbox_deployment_setting")
 }
 
-/// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10).
+/// How a sandbox's worktree mount was asked for (docs/sandbox-worktree-mount-plan.md §6.2.3); fixed for its life.
+enum ManagedSandboxMountMode {
+  READ_WRITE
+  READ_ONLY
+
+  @@map("managed_sandbox_mount_mode")
+}
+
+/// One command run in a sandbox by its supervisor (docs/sandbox-design.md §8, §10), or one worktree mount (`mountMode`).
 model ManagedSandboxExec {
   id            String                  @id @default(uuid(7)) @db.Uuid
   sandboxId     String                  @map("sandbox_id") @db.Uuid
@@ -11859,6 +11923,20 @@ model ManagedSandboxExec {
   exitCode      Int?                    @map("exit_code")
   startedAt     DateTime                @default(now()) @map("started_at") @db.Timestamptz(3)
   endedAt       DateTime?               @map("ended_at") @db.Timestamptz(3)
+  /// Set: the row is a worktree mount (docs/sandbox-worktree-mount-plan.md §6.6.3), its `commandId` the mount's id and
+  /// its `sessionId` the session that mounted. `managed_sandbox_exec_live_mount_key`, a unique index on `sandbox_id`
+  /// WHERE `mount_mode` IS NOT NULL AND `state` = 'RUNNING', holds a sandbox to one live mount; it lives only in
+  /// migration 2224, since Prisma models no partial index.
+  mountMode     ManagedSandboxMountMode? @map("mount_mode")
+  /// Which attach holds a mount's row: each `op=mount-attach` raises it, and the relay it replaced sees so (§6.5).
+  mountHolder   Int                     @default(0) @map("mount_holder")
+  /// Directories the mounting runner does not watch, as it last reported (§4).
+  mountUnwatched Int?                   @map("mount_unwatched")
+  /// What the mount's daemon may take of the Pod's memory, and holds now, as `ctl status` last said (§6.6.6).
+  mountMemoryBudgetBytes BigInt?        @map("mount_memory_budget_bytes")
+  mountMemoryHeldBytes   BigInt?        @map("mount_memory_held_bytes")
+  /// For a mount that ended by itself, why, in English.
+  mountEndReason String?                @map("mount_end_reason")
 
   @@unique([sandboxId, commandId], map: "managed_sandbox_exec_command_key")
   @@index([sandboxId, state])
@@ -11881,6 +11959,11 @@ model ManagedSandboxEvent {
   session     Session?                   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   /// A failure's words, in English, as the sandbox's `failure` has them.
   detail      String?
+  /// A QUEUE_ENDED line's: how the wait ended, and how long the request waited in all (migration 2215).
+  queueOutcome ManagedSandboxQueueOutcome? @map("queue_outcome")
+  waitedMs    Int?                       @map("waited_ms")
+  /// A QUEUED line's: the cause of that request's first entry (migration 2223). Null on lines written before, read as QUOTA.
+  queueCause  ManagedSandboxQueueCause?  @map("queue_cause")
   at          DateTime                   @default(now()) @db.Timestamptz(3)
 
   @@index([sandboxId, at])

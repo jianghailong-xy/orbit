@@ -155,8 +155,15 @@ fun transcriptCards(event: RunEvent): List<InteractionCard> = buildList {
         addTurnCard("evidenceSendBack", OrbitTurnCards.evidenceSentBack, CardFamily.REVIEW, OrbitTurnCards::isEvidenceSendBack)
         addTurnCard("runQuestion", OrbitTurnCards.questionFromRun, CardFamily.SESSION_REQUEST, OrbitTurnCards::isRunQuestion)
         addTurnCard("runNotice", OrbitTurnCards.noticeFromRun, CardFamily.SESSION_REQUEST, OrbitTurnCards::isRunNotice)
+        addTurnCard("taskFailure", OrbitTurnCards.taskRunFailed, CardFamily.REVIEW, OrbitTurnCards::isTaskFailure)
         addTurnCard("sessionOpening", "Orbit started this session", CardFamily.SESSION_REQUEST, OrbitTurnCards::isSessionOpening)
         addProjection("taskStart", "Task started", CardFamily.SESSION_REQUEST, listOf("taskId", "title"))
+        // A scheduled run's opening turn (docs/mocks/scheduled-run-opening-card; web `ScheduledRunCard`): the run it starts, never
+        // the reader's bubble. A payload that is not a card parses as nothing and the turn keeps its bubble (`ScheduledRunCards.parse`).
+        payload.obj("scheduledRun")?.let(ScheduledRunCards::parse)?.let { card ->
+            add(InteractionCard("record:${event.seq}:scheduledRun", CardFamily.SESSION_REQUEST, ScheduledRunCards.head(card),
+                payload.obj("scheduledRun")!!, "", objectId = "${event.seq}", binding = "", status = "Recorded"))
+        }
         // A payload that is not a card parses as nothing and leaves the turn the bubble it was (OrbitKit `ProjectStarted.parse`).
         addTurnCard("projectStarted", ProjectStartedCopy.startedLabel, CardFamily.SESSION_REQUEST) { ProjectStarted.parse(it) != null }
         addProjection("openItemDelivery", "Project item delivered", CardFamily.SESSION_REQUEST, listOf("itemId", "kind", "title"))

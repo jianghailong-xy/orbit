@@ -119,6 +119,16 @@ func (b *dshPermissionBridge) close() {
 
 func (b *dshPermissionBridge) wait() { b.wg.Wait() }
 
+// hasPending reports whether at least one permission request is currently waiting for a decision.
+func (b *dshPermissionBridge) hasPending() bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.pending) > 0
+}
+
 func dshPermissionOutcome(optionID string) map[string]interface{} {
 	if optionID == "" {
 		return map[string]interface{}{"outcome": "cancelled"}

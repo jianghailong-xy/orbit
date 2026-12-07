@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubagentRunView } from '@orbit/shared';
 import { type RunEvent, SubagentRunsCtx, Transcript } from './Transcript';
-import { delegateResultText, delegateRunsSignature, subagentMeta, subagentWhy } from '../lib/subagentRuns';
+import { delegateResultText, delegateRunsSignature, indexSubagentRuns, subagentMeta, subagentWhy } from '../lib/subagentRuns';
 import { hoverTooltip } from '../test/tooltipHover';
 
 /**
@@ -324,6 +324,10 @@ describe('the SubAgent block', () => {
       expect(card(5).querySelector('.chat-tool-status.ok')).not.toBeNull();
       renderBare([ev(8, 'background_task', { toolUseId: 'toolu_bg', status: 'failed' })]);
       expect(card(5).querySelector('.chat-tool-status.err')?.getAttribute('aria-label')).toBe('failed');
+      // Pre-beta.173 fallback toolUseId (`delegate_*`) still ends the card via subagentRunId.
+      renderBare([ev(8, 'background_task', { toolUseId: 'delegate_deadbeef', subagentRunId: 'run2', status: 'completed' })]);
+      expect(card(5).querySelector('.chat-tool-status.running')).toBeNull();
+      expect(card(5).querySelector('.chat-tool-status.ok')).not.toBeNull();
     });
 
     it('ends it as its end turn says, which alone tells an interrupted run', () => {
@@ -355,6 +359,45 @@ describe('subagentRuns helpers', () => {
     expect(
       delegateRunsSignature([...events, ev(9, 'background_task', { toolUseId: 'toolu_bg', status: 'completed' })]),
     ).toBe('1,4,5,6,9');
+    // Fallback toolUseId on background_task or an end outside the loaded launch window still moves the signature.
+    expect(
+      delegateRunsSignature([
+        ...events,
+        ev(9, 'background_task', { toolUseId: 'delegate_deadbeef', subagentRunId: 'run2', status: 'completed' }),
+      ]),
+    ).toBe('1,4,5,6,9');
+    expect(
+      delegateRunsSignature([ev(12, 'background_task', { toolUseId: 'delegate_deadbeef', subagentRunId: 'run2', status: 'completed' })]),
+    ).toBe('12');
+    // A recorded <orbit-subagent-finished> wake turn moves the signature even without a background_task (e.g. a remote run after parent restart).
+    const wakeNote =
+      '<orbit-subagent-finished>\n  SubAgent Write the backoff spec (run run2) finished: DONE\n  (no result)\n' +
+      '  The control plane opened this turn for it.\n</orbit-subagent-finished>';
+    expect(delegateRunsSignature([...events, ev(10, 'user', { text: wakeNote, controlPlaneNote: wakeNote })])).toBe('1,4,5,6,10');
+    expect(delegateRunsSignature([ev(10, 'user', { text: wakeNote, controlPlaneNote: wakeNote })])).toBe('10');
+    // Plain user text without a recorded controlPlaneNote is ignored.
+    expect(delegateRunsSignature([ev(10, 'user', { text: wakeNote })])).toBe('');
+  });
+
+  it('re-keys a run with a fallback delegate_* toolUseId onto its transcript call by runId without duplicating it', () => {
+    const fallbackRow = run({
+      runId: 'run2',
+      toolUseId: 'delegate_deadbeef',
+      status: 'DONE',
+      background: true,
+    });
+    const scrolledOut = run({
+      runId: 'run_old',
+      toolUseId: 'delegate_older',
+      status: 'DONE',
+      background: true,
+    });
+    const indexed = indexSubagentRuns([FG, fallbackRow, scrolledOut], events);
+    expect(indexed.size).toBe(3);
+    expect(indexed.get('toolu_fg')).toBe(FG);
+    expect(indexed.get('toolu_bg')).toBe(fallbackRow);
+    expect(indexed.has('delegate_deadbeef')).toBe(false);
+    expect(indexed.get('delegate_older')).toBe(scrolledOut);
   });
 
   it("adds ' · on <workspace>' to a remote run's meta, and leads a routed Why with the workspace's choice", () => {

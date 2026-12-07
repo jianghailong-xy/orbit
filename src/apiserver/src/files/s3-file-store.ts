@@ -3,7 +3,16 @@ import { createReadStream } from 'node:fs';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import type { Readable } from 'node:stream';
-import { SHA256_NAME, assertRange, removeTempFile, type ByteRange, type FileStore, type S3FilesConfig, type StoredObject } from './file-store';
+import {
+  SHA256_NAME,
+  assertRange,
+  removeTempFile,
+  type ByteRange,
+  type FileStore,
+  type S3DirectConfig,
+  type S3FilesConfig,
+  type StoredObject,
+} from './file-store';
 
 /**
  * An S3-compatible bucket as a file store (`ORBIT_DRIVE_BACKEND=s3`, docs/drive-design.md §2.10):
@@ -15,6 +24,11 @@ import { SHA256_NAME, assertRange, removeTempFile, type ByteRange, type FileStor
  * sign `fetch` requests, whose streamed bodies cannot carry the Content-Length a PUT needs. The signing is
  * held to AWS's published examples (s3-file-store.spec.ts) and the store to a real S3-compatible server
  * (files.pg.spec.ts).
+ *
+ * Direct chunk transfer (docs/drive-direct-s3-transfer-design.md) has a writer PUT a chunk through a presigned URL
+ * (S3DirectSigner): to the chunk's own name when nothing is there, where a confirm looks at it with `headFile`, or to a
+ * key under the `incoming/` prefix, which a confirm copies under its sha256 (`headIncoming`, `copyIncoming` and
+ * `removeIncoming` are that confirm's three requests).
  */
 export class S3FileStore implements FileStore {
   readonly storage = 's3' as const;
@@ -77,6 +91,94 @@ export class S3FileStore implements FileStore {
     // 204 whether or not the object was there, on AWS S3; a 404 from a service that says so is the same answer.
     if (response.statusCode !== 204 && response.statusCode !== 200 && response.statusCode !== 404) {
       throw await failure(response, 'DELETE', this.keyOf(sha256));
+    }
+    response.resume();
+  }
+
+  /**
+   * What the bucket holds at `key` under `incoming/`: its length, its ETag, and the sha256 the service itself computed
+   * and kept when the PUT named one (`x-amz-checksum-mode: ENABLED`), in hex. Null when there is no such object; no
+   * `checksumSha256` when the service kept none, which is what a service that never checked the body answers.
+   */
+  async headIncoming(key: string): Promise<DirectObject | null> {
+    assertIncomingKey(key);
+    return this.headDirect(key);
+  }
+
+  /**
+   * The same of the object at `sha256`'s own name, where a direct PUT of bytes nobody keeps yet goes, with the grant
+   * that PUT signed as the object's metadata (`grant`; none on an object the store's own `put` or a copy wrote).
+   */
+  async headFile(sha256: string): Promise<DirectObject | null> {
+    return this.headDirect(this.keyOf(sha256));
+  }
+
+  private async headDirect(key: string): Promise<DirectObject | null> {
+    const response = await this.send('HEAD', key, undefined, { 'x-amz-checksum-mode': 'ENABLED' });
+    response.resume();
+    if (response.statusCode === 404) return null;
+    if (response.statusCode !== 200) throw new Error(`S3 HEAD ${key} answered ${response.statusCode}`);
+    const checksum = String(response.headers['x-amz-checksum-sha256'] ?? '');
+    const decoded = /^[A-Za-z0-9+/]{43}=$/.test(checksum) ? Buffer.from(checksum, 'base64').toString('hex') : '';
+    const grant = response.headers[DIRECT_GRANT_HEADER];
+    return {
+      sizeBytes: Number(response.headers['content-length'] ?? NaN),
+      etag: String(response.headers.etag ?? ''),
+      ...(decoded.length === 64 ? { checksumSha256: decoded } : {}),
+      ...(typeof grant === 'string' && grant ? { grant } : {}),
+    };
+  }
+
+  /**
+   * The bytes of the `incoming/` object `key`, read with the store's own key, the bucket owner's; null when there is no
+   * such object. The integrity probe reads what a direct URL wrote this way, as the door's reads do (design §4.1).
+   */
+  async readIncoming(key: string): Promise<Buffer | null> {
+    assertIncomingKey(key);
+    const response = await this.send('GET', key);
+    if (response.statusCode === 404) {
+      response.resume();
+      return null;
+    }
+    if (response.statusCode !== 200) throw await failure(response, 'GET', key);
+    const chunks: Buffer[] = [];
+    for await (const chunk of response) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks);
+  }
+
+  /**
+   * Copy the `incoming/` object `key` to the name `sha256`, inside the service: no byte passes through here. Only the
+   * object whose ETag is `etag` is copied, so one replaced since it was looked at is refused rather than kept.
+   */
+  async copyIncoming(key: string, etag: string, sha256: string): Promise<void> {
+    assertIncomingKey(key);
+    const response = await this.send('PUT', this.keyOf(sha256), undefined, {
+      'x-amz-copy-source': this.copySourceOf(key),
+      'x-amz-copy-source-if-match': etag,
+      // Without it node sends a bodiless PUT chunked, which a service may refuse.
+      'content-length': '0',
+    });
+    if (response.statusCode !== 200) throw await failure(response, 'COPY', key);
+    // CopyObject can answer 200 and then say in its body that the copy failed.
+    let body = '';
+    for await (const chunk of response) {
+      if (body.length < 4096) body += String(chunk);
+    }
+    const code = /<Error>[\s\S]*?<Code>([^<]*)<\/Code>/.exec(body)?.[1];
+    if (code) throw new Error(`S3 COPY ${key} answered 200 ${code}`);
+  }
+
+  /** `key` as `x-amz-copy-source` names an object of this bucket. */
+  copySourceOf(key: string): string {
+    return `/${[this.config.bucket, ...key.split('/')].map(sigV4Encode).join('/')}`;
+  }
+
+  /** Let the `incoming/` object `key` go. One already gone is no error. */
+  async removeIncoming(key: string): Promise<void> {
+    assertIncomingKey(key);
+    const response = await this.send('DELETE', key);
+    if (response.statusCode !== 204 && response.statusCode !== 200 && response.statusCode !== 404) {
+      throw await failure(response, 'DELETE', key);
     }
     response.resume();
   }
@@ -170,6 +272,96 @@ export class S3FileStore implements FileStore {
   }
 }
 
+/** An object a direct PUT wrote, under `incoming/` or at a content's name, as the service describes it. */
+export interface DirectObject {
+  sizeBytes: number;
+  etag: string;
+  /** The sha256 the service computed from the bytes it received, in hex; absent when it kept none. */
+  checksumSha256?: string;
+  /** The grant whose PUT created the object (`x-amz-meta-orbit-grant`); absent when its PUT signed none. */
+  grant?: string;
+}
+
+/** Where a direct write of bytes that are already at their name arrives: one key per grant (design §3.1). */
+export const INCOMING_PREFIX = 'incoming/';
+
+/** The metadata a direct PUT to a content's name signs: the grant it was made with, which a HEAD returns. */
+export const DIRECT_GRANT_HEADER = 'x-amz-meta-orbit-grant';
+
+/** The canned ACL every direct PUT signs, so the bucket's owner can read what the signing user wrote (design §4.1). */
+export const DIRECT_ACL = 'bucket-owner-full-control';
+
+function assertIncomingKey(key: string): void {
+  if (!/^incoming\/[A-Za-z0-9._-]+$/.test(key)) throw new Error(`not an incoming key: ${key}`);
+}
+
+/** A presigned PUT: the URL, and the headers the writer must send with it because the signature covers them. */
+export interface PresignedPut {
+  url: string;
+  headers: Record<string, string>;
+}
+
+/**
+ * Presigned URLs for one object each, at the endpoint a runner reaches the bucket by (ORBIT_DRIVE_S3_DIRECT_ENDPOINT):
+ * the signature covers `host`, so it is that endpoint's host and port, exactly as the caller will send them.
+ */
+export class S3DirectSigner {
+  private readonly endpoint: URL;
+  private readonly credentials: SigV4Credentials;
+
+  constructor(
+    direct: S3DirectConfig,
+    private readonly bucket: string,
+    region: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {
+    this.endpoint = new URL(direct.endpoint);
+    this.credentials = { accessKeyId: direct.accessKeyId, secretAccessKey: direct.secretAccessKey, region, service: 's3' };
+  }
+
+  /**
+   * A PUT of exactly `sizeBytes` bytes whose sha256 is `sha256`, to `key`. The checksum is signed together with
+   * `x-amz-sdk-checksum-algorithm`: Ceph RGW checks and keeps a checksum only when that header names it, and stores a
+   * changed body under a signed `x-amz-checksum-sha256` alone (design §4.1). Signed, neither can be left out or changed.
+   *
+   * With `createAs` the PUT can only create `key`: `If-None-Match: *` is signed, so the service refuses it, 412, when an
+   * object is there, and leaves that object as it is. The object it creates carries `createAs` as its metadata
+   * (DIRECT_GRANT_HEADER), signed too, which is how a confirm tells whose PUT wrote it (design §3.1).
+   *
+   * Every PUT signs `x-amz-acl: bucket-owner-full-control` (DIRECT_ACL). The signing user is not the bucket's owner
+   * (design §9.5), and on Ceph RGW, which has no S3 Object Ownership, an object belongs to the user whose key wrote it:
+   * without the grant the bucket's owner, whose key makes every other request of the store (the confirm's HEAD, the
+   * door's reads, the sweep), is refused HEAD and GET on it (design §4.1).
+   */
+  presignPut(key: string, sizeBytes: number, sha256: string, expiresSeconds: number, createAs?: string): PresignedPut {
+    const headers: Record<string, string> = {
+      'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64'),
+      'x-amz-sdk-checksum-algorithm': 'SHA256',
+      'x-amz-acl': DIRECT_ACL,
+      ...(createAs ? { 'if-none-match': '*', [DIRECT_GRANT_HEADER]: createAs } : {}),
+    };
+    return { url: this.presign('PUT', key, { ...headers, 'content-length': String(sizeBytes) }, expiresSeconds), headers };
+  }
+
+  /** A GET of `key`. `Range` is not signed, so the reader sends whichever it wants. */
+  presignGet(key: string, expiresSeconds: number): string {
+    return this.presign('GET', key, {}, expiresSeconds);
+  }
+
+  private presign(method: string, key: string, headers: Record<string, string>, expiresSeconds: number): string {
+    const base = this.endpoint.pathname.replace(/\/+$/, '');
+    const requestPath = `${base}/${[this.bucket, ...key.split('/')].map(sigV4Encode).join('/')}`;
+    const amzDate = this.now().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const query = sigV4PresignedQuery(
+      { method, path: requestPath, headers: { host: this.endpoint.host, ...headers } },
+      this.credentials,
+      amzDate,
+      expiresSeconds,
+    );
+    return `${this.endpoint.protocol}//${this.endpoint.host}${requestPath}?${query}`;
+  }
+}
+
 /** How long a request may go without progress before it is given up, until the service answers. */
 const S3_SEND_TIMEOUT_MS = 60_000;
 
@@ -201,13 +393,18 @@ export interface SigV4Credentials {
 }
 
 /**
- * The Authorization header of an AWS Signature Version 4 request signed at `amzDate`
- * (`YYYYMMDDTHHMMSSZ`): the canonical request, the string to sign over its hash, and the key derived from the
- * secret through the date, region and service.
+ * The signature of a Signature Version 4 request at `amzDate` (`YYYYMMDDTHHMMSSZ`), with the scope and the header
+ * names it covers: the canonical request, the string to sign over its hash, and the key derived from the secret
+ * through the date, region and service. `payload` is the canonical request's last line.
  */
-export function sigV4Authorization(request: SigV4Request, credentials: SigV4Credentials, amzDate: string): string {
+function sigV4Sign(
+  request: { method: string; path: string; query?: string; headers: Record<string, string> },
+  payload: string,
+  credentials: SigV4Credentials,
+  amzDate: string,
+): { signature: string; scope: string; signedHeaders: string } {
   const date = amzDate.slice(0, 8);
-  const scope = `${date}/${credentials.region}/${credentials.service}/aws4_request`;
+  const scope = sigV4Scope(credentials, amzDate);
   const headers = Object.entries(request.headers)
     .map(([name, value]) => [name.toLowerCase(), value.trim().replace(/\s+/g, ' ')] as const)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -219,7 +416,7 @@ export function sigV4Authorization(request: SigV4Request, credentials: SigV4Cred
     ...headers.map(([name, value]) => `${name}:${value}`),
     '',
     signedHeaders,
-    request.payloadSha256,
+    payload,
   ].join('\n');
   const stringToSign = [
     'AWS4-HMAC-SHA256',
@@ -231,8 +428,63 @@ export function sigV4Authorization(request: SigV4Request, credentials: SigV4Cred
   for (const part of [credentials.region, credentials.service, 'aws4_request']) {
     key = createHmac('sha256', key).update(part).digest();
   }
-  const signature = createHmac('sha256', key).update(stringToSign).digest('hex');
+  return { signature: createHmac('sha256', key).update(stringToSign).digest('hex'), scope, signedHeaders };
+}
+
+function sigV4Scope(credentials: SigV4Credentials, amzDate: string): string {
+  return `${amzDate.slice(0, 8)}/${credentials.region}/${credentials.service}/aws4_request`;
+}
+
+/** The Authorization header of an AWS Signature Version 4 request signed at `amzDate` (`YYYYMMDDTHHMMSSZ`). */
+export function sigV4Authorization(request: SigV4Request, credentials: SigV4Credentials, amzDate: string): string {
+  const { signature, scope, signedHeaders } = sigV4Sign(request, request.payloadSha256, credentials, amzDate);
   return `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+}
+
+export interface SigV4PresignRequest {
+  method: string;
+  /** The path exactly as it is sent, already encoded. */
+  path: string;
+  /** The request's own query parameters, not yet encoded; the `X-Amz-*` ones are added here. */
+  query?: Record<string, string>;
+  /** Every header the signature covers, `host` among them. Whoever uses the URL sends each with the value given. */
+  headers: Record<string, string>;
+  /** The canonical request's payload line: `UNSIGNED-PAYLOAD` unless given, as S3 presigned URLs are signed. */
+  payload?: string;
+}
+
+/**
+ * The query string of a presigned Signature Version 4 request: the request's own parameters and the `X-Amz-*` ones,
+ * sorted and encoded as they were signed, with `X-Amz-Signature` last. Valid for `expiresSeconds` from `amzDate`. Where
+ * a header-signed request states its signature in `Authorization`, this one carries the algorithm, credential, date,
+ * lifetime and signed header names in the query, signs that query, and has no payload hash to state.
+ */
+export function sigV4PresignedQuery(
+  request: SigV4PresignRequest,
+  credentials: SigV4Credentials,
+  amzDate: string,
+  expiresSeconds: number,
+): string {
+  const signedHeaders = Object.keys(request.headers).map((name) => name.toLowerCase()).sort().join(';');
+  const query = Object.entries({
+    ...request.query,
+    'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+    'X-Amz-Credential': `${credentials.accessKeyId}/${sigV4Scope(credentials, amzDate)}`,
+    'X-Amz-Date': amzDate,
+    'X-Amz-Expires': String(expiresSeconds),
+    'X-Amz-SignedHeaders': signedHeaders,
+  })
+    .map(([name, value]) => [sigV4Encode(name), sigV4Encode(value)] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([name, value]) => `${name}=${value}`)
+    .join('&');
+  const { signature } = sigV4Sign(
+    { method: request.method, path: request.path, query, headers: request.headers },
+    request.payload ?? 'UNSIGNED-PAYLOAD',
+    credentials,
+    amzDate,
+  );
+  return `${query}&X-Amz-Signature=${signature}`;
 }
 
 /** An error naming what the service answered, with the code its XML body gives. */

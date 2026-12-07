@@ -45,7 +45,6 @@ import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.directory.ProjectMergeCard
 import io.orbitd.android.text.LocalReaderResources
-import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.CoordinatorDoneCard
 import io.orbitd.android.projects.CoordinatorStartCard
 import io.orbitd.android.projects.StartPreview
@@ -70,7 +69,6 @@ import kotlinx.serialization.json.*
 @Stable
 class SessionCardsModel internal constructor(val handle: SessionHandle, val sessionId: String, val actions: CardActions,
     private val reviewKey: MutableState<String?>, private val scope: CoroutineScope, val evidenceFiles: EvidenceFilesStore) {
-    var watches by mutableStateOf<List<InteractionCard>>(emptyList()); internal set
     var created by mutableStateOf<JsonObject?>(null); internal set
     var merged by mutableStateOf<List<JsonObject>>(emptyList()); internal set
     var graph by mutableStateOf<JsonObject?>(null); internal set
@@ -109,10 +107,10 @@ class SessionCardsModel internal constructor(val handle: SessionHandle, val sess
         }
     }
 
-    /** The server's cards now, and the watches this conversation observes. */
+    /** The server's cards now. Watches live in `WatchStore` (`SessionWatches` and `SessionTasksCard`), never in this rail, as on iOS. */
     fun current(session: SessionState): List<InteractionCard> = session.snapshot?.let { snapshot ->
         CardCatalog.session(session.id, snapshot, engine = snapshot.detail.text("engine") ?: engine, answered = answered)
-    }.orEmpty() + watches
+    }.orEmpty()
     /** What the rail draws: the current cards, then the ones it saw that the server stopped publishing, kept to say so. Absence is
      * not success. While reconnecting it is what it last saw. */
     fun shown(session: SessionState, current: List<InteractionCard> = current(session)): List<InteractionCard> =
@@ -150,14 +148,12 @@ internal fun cardSession(): Pair<OrbitApplication, SessionState>? {
 }
 
 /** The cards' own reads and bookkeeping, run by the reader whether or not the rail is on screen: what this conversation created,
- * the merges it recorded, the project's task graph for a start card, the watches it observes; the confirmation re-read when its
- * review is due; the stale copies; and the doors' fences restored. A04 is the only live-state owner; these re-read behind its
- * snapshot reads. */
+ * the merges it recorded, the project's task graph for a start card; the confirmation re-read when its review is due; the stale
+ * copies; and the doors' fences restored. A04 is the only live-state owner; these re-read behind its snapshot reads. */
 @Composable
 fun SessionCardsReads(cards: SessionCardsModel) {
     val (app, session) = cardSession() ?: return
-    val sessionCards = remember(session.snapshot) { session.snapshot?.let { CardCatalog.session(session.id, it) }.orEmpty() }
-    val current = sessionCards + cards.watches
+    val current = remember(session.snapshot) { session.snapshot?.let { CardCatalog.session(session.id, it) }.orEmpty() }
     val project = session.snapshot?.detail?.text("projectId") ?: session.snapshot?.detail?.obj("project")?.text("id")
     val wantsPlan = current.any { it.family == CardFamily.START }
     // Behind each snapshot read the store lands (`snapshotReads`): a connect, an account event about this conversation or its project,
@@ -172,20 +168,14 @@ fun SessionCardsReads(cards: SessionCardsModel) {
             val tasks = async { read(listOf("sessions", session.id, "created-tasks")) }
             val receipts = async { project?.let { read(listOf("projects", it, "promotions", "merged")) } }
             val plan = async { if (wantsPlan) project?.let { read(listOf("projects", it, "dependency-graph")) } else null }
-            val following = listOf(listOf("state" to "ACTIVE"), listOf("state" to "PAUSED"), emptyList(), listOf("needsAttention" to "true")).map { query ->
-                async { (read(listOf("watches"), query) as? JsonArray).orEmpty().filterIsInstance<JsonObject>() }
-            }
             cards.created = tasks.await() as? JsonObject
             cards.merged = (receipts.await() as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             cards.graph = plan.await() as? JsonObject
-            cards.watches = following.flatMap { it.await() }.distinctBy { it.text("id") }
-                .filter { ObjectId.same(it.text("observerSessionId"), session.id) }
-                .mapNotNull { AuxiliaryCards.watch(session.id, it) }
         }
     }
     // A08-1: a report still with its reviewer is read again a second after its review is due (iOS `scheduleReviewDueRead`), so
     // "Reviewing since" turns into what came of it without waiting for the next event.
-    val reviewDue = sessionCards.firstNotNullOfOrNull { card ->
+    val reviewDue = current.firstNotNullOfOrNull { card ->
         card.source.obj("waiting")?.obj("review")?.takeIf { card.family == CardFamily.OWNER_CONFIRMATION && it.text("state") == "UNDER_REVIEW" }?.text("dueAt")
     }
     LaunchedEffect(reviewDue) {
@@ -218,7 +208,6 @@ fun SessionCards(cards: SessionCardsModel, open: (String) -> Unit, discuss: ((St
         if (shown.isNotEmpty()) {
             Text("Decisions and requests", style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check status") }
-            if (!session.fresh) Text("Reconnecting · actions are unavailable until the server is checked.", style = MaterialTheme.typography.bodySmall)
         }
         val asked = CardFocus.pending(session.id)
         val focus = CardFocus.resolve(asked, shown)
@@ -277,6 +266,8 @@ fun SessionCards(cards: SessionCardsModel, open: (String) -> Unit, discuss: ((St
                     // says what the project was started on and with — each its own card, never a list of the record's fields.
                     card.key.startsWith("receipt:") && card.family == CardFamily.CRITERIA_CHANGE -> CriteriaReceiptCard(card)
                     card.key.startsWith("receipt:") && card.family == CardFamily.ACCEPTANCE -> StartReceiptCard(card)
+                    card.key.startsWith("receipt:") && card.family == CardFamily.EVIDENCE ->
+                        CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { EvidenceReceiptCard(card) }
                     CoordinatorQueue.isSent(card) -> SentToCoordinatorLine(card)
                     // A08-17: an exception that became the owner's, or a pause, is its own card (iOS `OwnerItemCardView`).
                     card.family == CardFamily.EXCEPTION -> ExceptionCard(card, fresh, result, mergeCard, open, discuss,
@@ -305,12 +296,8 @@ fun SessionCards(cards: SessionCardsModel, open: (String) -> Unit, discuss: ((St
         PromotionCards.receipts(cards.merged).filter { CoordinatorCleanStart.drawsRecord(session.snapshot?.detail?.text("createdAt"), it.moment) }.forEach { receipt ->
             PromotionReceiptLine(receipt.promotion, "${receipt.id}:line", Modifier.testTag(receipt.id)) { cards.receipt = receipt.promotion }
         }
-        // A08-6: what this conversation created is the Tasks card above the composer (`SessionTasksCard`), with what its watches wait on.
-        session.snapshot?.background?.forEach { job ->
-            DetailFold("Background work · ${job.text("description") ?: job.text("taskId") ?: job.text("id") ?: ""}") {
-                CardFields(job, listOf("status", "command", "description", "latestOutput", "output", "outputTail", "exitCode", "killReason"), open)
-            }
-        }
+        // A08-6: what this conversation created is the Tasks card above the composer (`SessionTasksCard`), with what its watches wait on,
+        // and its background work is the Background row above the composer (`BackgroundTray`) — never dumped into the transcript as iOS doesn't.
     }
 }
 

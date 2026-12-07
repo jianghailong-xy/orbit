@@ -120,6 +120,7 @@ import { FilesService } from '../files/files.service';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { endIdleWorkOfDoneTask } from '../realtime/parked-session-end';
+import { reclaimFailedTaskSessions } from './reclaim-failed-task-sessions';
 import { ConditionsService, type ConditionFiring } from '../conditions/conditions.service';
 import {
   START_WHEN_VIEW_SELECT,
@@ -302,6 +303,10 @@ import {
   FORK_REFUSAL_STANDS_SQL,
   recordForkDispatchRefusal,
 } from './task-dispatch-refusal';
+import {
+  deliverDispatchRefusalToCreator,
+  deliverTaskMarkedFailedToCreator,
+} from './task-failure-to-creator';
 import {
   TASK_RUN_ACTION,
   TASK_RUN_LEASE_MS,
@@ -1378,7 +1383,7 @@ const DEPENDENCY_TOKEN_TASK_SQL = Prisma.sql`
  * `dispatch_authority` was deliberately NOT read here, nor in SCHEDULED_DUE_SQL, nor at execute()'s
  * automatic door. It named the Coordinator's dispatch pass as the starter for a coordinated
  * Project's tasks, and that pass was removed with the control loop — so the column stopped naming a
- * second starter and started naming none at all: every task in a `coordinator_enabled` Project
+ * second starter and started naming none at all: every task in a coordinated Project
  * (0122's `task_dispatch_authority_derive` gave them COORDINATOR at birth) fell out of this
  * candidate set and never ran, with nothing else scanning for it. Whether a task runs by itself is
  * now answered by the task's own auto-run opt-in and its prerequisites — and, for a task filed under
@@ -2754,9 +2759,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * on the task whatever this delivery comes to.
    */
   async deliverDispatchRefusalAfterCommit(taskId: string): Promise<void> {
-    if (!this.completionInputs) return;
-    await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
-      this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+    if (this.completionInputs) {
+      await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
+        this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+      );
+    }
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((e) =>
+      this.logger.warn(`dispatch-refusal creator delivery failed: ${e?.message ?? e}`),
     );
   }
 
@@ -4562,8 +4571,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       ownerId, [{ projectId: scopedProjectId, criterionKey: dto.criterionKey }],
     )).get(0) ?? null;
     // Against the same project and the criterion that declaration resolved to, still before the
-    // transaction: an agent cannot hand this task to the owner in an Automatic project unless that
-    // criterion asks for them, nor anywhere else without saying why only the owner can settle it.
+    // transaction: an agent cannot hand this task to the owner in a project unless that criterion
+    // asks for them, nor in no project without saying why only the owner can settle it.
     await this.assertOwnerConfirmationDelegated(ownerId, creatorSessionId, [{
       itemIndex: null,
       completionCriterion: dto.completionCriterion,
@@ -6672,9 +6681,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * `owner-confirmed-automatic-delegation.ts` and `owner-confirmation-reason.ts`, over the rows
-   * these writes would leave: a session does not declare OWNER_CONFIRMED on work in an Automatic
-   * project unless the criterion that work serves asks for the owner, nor on work anywhere else
-   * without naming why only the owner can settle it.
+   * these writes would leave: a session does not declare OWNER_CONFIRMED on work in a project
+   * unless the criterion that work serves asks for the owner, nor on work in no project without
+   * naming why only the owner can settle it.
    *
    * Asked by all three write doors after every declaration check and before the transaction, so a
    * refused write leaves no row and a refused batch none of its items. `criterionDefinitionId` is
@@ -6701,29 +6710,27 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const filedIn = [...new Set(declared
       .map((item) => item.projectId)
       .filter((id): id is string => !!id))];
-    const automatic = filedIn.length === 0 ? [] : await this.prisma.project.findMany({
-      where: { id: { in: filedIn }, ownerId, coordinatorEnabled: true },
+    const projects = filedIn.length === 0 ? [] : await this.prisma.project.findMany({
+      where: { id: { in: filedIn }, ownerId },
       select: { id: true },
     });
-    const automaticIds = automatic.map((project) => project.id);
+    const projectIds = projects.map((project) => project.id);
     const isGoverned = (item: { projectId: string | null | undefined }) =>
-      !!item.projectId && automaticIds.includes(item.projectId);
+      !!item.projectId && projectIds.includes(item.projectId);
     const definitionIds = [...new Set(declared
       .filter(isGoverned)
       .map((item) => item.criterionDefinitionId)
       .filter((id): id is string => !!id))];
     const served = definitionIds.length === 0 ? [] : await this.prisma
       .projectAcceptanceCriterionDefinition.findMany({
-        where: { id: { in: definitionIds }, projectId: { in: automaticIds } },
+        where: { id: { in: definitionIds }, projectId: { in: projectIds } },
         select: { id: true, projectId: true, verificationMethod: true },
       });
     for (const item of declared) {
       if (!isGoverned(item)) {
-        // In no project, or in one whose Automatic is off: the agent names the owner's reason.
+        // In no project: the agent names the owner's reason.
         if (item.ownerConfirmationReason !== null) continue;
-        throw new ConflictException(
-          ownerConfirmationReasonRequiredBody(item.itemIndex, !!item.projectId),
-        );
+        throw new ConflictException(ownerConfirmationReasonRequiredBody(item.itemIndex));
       }
       const criterion = served.find((definition) =>
         definition.id === item.criterionDefinitionId && definition.projectId === item.projectId);
@@ -7549,8 +7556,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * A revision the decision door would take in the target is routed through the evidence door again,
    * keyed with the target (`completionEvidenceRevisedFact`'s `movedFromProjectId`). One it would
    * refuse takes the shared undecidable path (`tellEvidenceUndecidable`): each live run of the task
-   * is steered with the standard it is held to now, and an Automatic target's live coordinator is
-   * told the task arrived owing a new revision. Each message is keyed by the revision and the
+   * is steered with the standard it is held to now, and the target's live coordinator is told the
+   * task arrived owing a new revision. Each message is keyed by the revision and the
    * standard, so a repeat says nothing twice; neither revives a conversation that has ended.
    *
    * Like every delivery on this edge, a failure is logged and never reported as a failed move: the
@@ -7613,8 +7620,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
 
       // Not decidable there: the one shared path every undecidable revision takes
-      // (`undecidable-evidence.ts`) — the live runs are steered, an Automatic target's coordinator
-      // is told, each once per revision and standard.
+      // (`undecidable-evidence.ts`) — the live runs are steered, the target's live coordinator is
+      // told, each once per revision and standard.
       const from = await this.prisma.project.findFirst({
         where: { id: move.fromProjectId, ownerId },
         select: { id: true, title: true },
@@ -11631,6 +11638,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (fenced) throw new ConflictException(fenced);
       throw await this.translateProjectFk(e, ownerId, [dto.projectId]);
     });
+    if (dto.status === TaskStatus.CANCELLED && updated.status === TaskStatus.CANCELLED) {
+      await this.reclaimFailedRuns({ ownerId, taskIds: [id], settledStatus: TaskStatus.CANCELLED });
+    }
     // The other direction: something whose criterion derived DONE has been put back. That is the
     // verifier's rejection path (it has no verdict API — it just moves the task, deliberately),
     // but a human does it the same way and `update` carries no actor, so the note states the
@@ -11714,6 +11724,20 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // this door just filed is handed to whoever is responsible for it (contract §4.2, §4.4).
     await this.openItems?.resolveByFact([id]);
     await this.openItems?.deliverForTasks([id]);
+    if (
+      updated.status === TaskStatus.FAILED
+      && before.status !== TaskStatus.FAILED
+      && actingSessionId
+      && updated.projectId === null
+      && before.creatorSessionId
+      && before.creatorSessionId !== actingSessionId
+    ) {
+      await deliverTaskMarkedFailedToCreator(
+        this.prisma, this.sessions, id, actingSessionId, updated.updatedAt,
+      ).catch((error) => this.logger.warn(
+        `task failure of ${id} not handed to its creating session: ${(error as Error)?.message ?? error}`,
+      ));
+    }
     // §2.9 LS3 rule 2: a task written CANCELLED settles its open segment. FAILED, a reopen and
     // every retry are deliberately not settlement facts (they keep the segment open for the next
     // generation). Own transaction, after the write committed.
@@ -11772,6 +11796,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // dependents, at that session's finish — which the DONE requests here, rather than leaving it
     // to the reaper's next sweep. Every DONE door comes through this edge after its commit. The
     // finish arrives through the runner's finalize (`dispatchDependentsOfSettledWork`).
+    await this.reclaimFailedRuns({ ownerId, taskIds: [doneTaskId], settledStatus: TaskStatus.DONE });
     await this.requestEndOfIdleWork(ownerId, doneTaskId);
     let undecided: string[] = [];
     try {
@@ -11828,6 +11853,19 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await endIdleWorkOfDoneTask(this.prisma, this.realtime, this.logger, { ownerId, taskId }).catch((error) =>
       this.logger.warn(`the end of task ${taskId}'s idle work was not requested: ${
         error instanceof Error ? error.message : error}`));
+  }
+
+  // Start and settlement have committed. Take the session locks in a separate transaction so
+  // neither edge acquires rank 30 under task locks. A filing failure cannot undo the resolution.
+  private async reclaimFailedRuns(input: Parameters<typeof reclaimFailedTaskSessions>[1]): Promise<void> {
+    try {
+      const filed = await withTransactionRetry(this.prisma,
+        (tx) => reclaimFailedTaskSessions(tx, input),
+        this.transientWriteRetry('tasks.reclaimFailedRuns'));
+      for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
+    } catch (error) {
+      this.logger.warn(`could not file failed runs for ${input.taskIds.join(', ')}: ${error instanceof Error ? error.message : error}`);
+    }
   }
 
   /**
@@ -12151,9 +12189,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * same goal, which is the only relation they have.
    *
    * Three things decide. Whether the Project moves by itself is the switch: started by its owner
-   * and not paused (projectMovesSql). It used to be `coordinator_enabled`, the Automatic setting,
-   * when Automatic doubled as the project's on switch; Automatic now says who decides for the owner,
-   * and a started, unpaused project releases its next independent task whichever way it is set.
+   * and not paused (projectMovesSql). It used to be the Automatic setting, while that doubled as
+   * the project's on switch; there is no such setting since every project is Automatic.
    * `max_concurrent_tasks` is the Project's own budget, counted over the Project's outstanding tasks
    * that a work session carries (PROJECT_OCCUPIED_SQL), and it bounds what one completion may start.
    * Everything about the candidate itself is PROJECT_INDEPENDENT_READY_SQL, which is the sweep's
@@ -13518,8 +13555,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // own" is how they come to disagree, and the flags they read are on the task itself.
     //
     // The project join is both the gate and the entry point. Whether the project moves by itself is
-    // the switch — started by its owner and not paused (projectMovesSql); it was `coordinator_enabled`
-    // while the Automatic setting doubled as the project's on switch — and it is also the only
+    // the switch — started by its owner and not paused (projectMovesSql); it was the Automatic
+    // setting while that doubled as the project's on switch — and it is also the only
     // SELECTIVE thing this scan has, standing where AUTO_RUN_READY_SQL puts its dependency anchor: a
     // candidate has to belong to one of the few projects that move, rather than be any OPEN task in
     // the deployment. The condition is on the project row (77 of them on 2026-09-29), so the plan is
@@ -14409,7 +14446,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // `lock_not_available`, which `classifyTransactionError` deliberately does not call transient —
     // it is a decision, not a fault. Retrying it would spend the attempts re-earning the same
     // correct refusal; untranslated it reaches the caller as a 500 with a SQLSTATE in it.
-    const { deleted, runs, links, projectIds, deletedTaskIds } = await this.runTaskWorkTranslatingFences(
+    const { deleted, runs, links, projectIds, deletedTaskIds, filed } = await this.runTaskWorkTranslatingFences(
       () => withTransactionRetry(
         this.prisma,
       async (tx) => {
@@ -14497,10 +14534,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           where: { ownerId, taskId: { in: doomed }, ...heldFilter() },
           select: { id: true },
         });
+        // The failed runs these tasks have already released go to Completed, while `task_id` still says
+        // whose they were: after the DELETE sets it NULL nothing can tell them from an ordinary chat.
+        // Their rows are among the rank-30 ones taken above.
+        const filed = await reclaimFailedTaskSessions(tx, { ownerId, taskIds: doomed });
         const res = await tx.task.deleteMany({ where: { ownerId, id: { in: ids } } });
         return {
           deleted: res.count,
           runs: occupying.map((s) => s.id),
+          filed,
           links: locked,
           // Every task the DELETE removed, cascaded verifiers included: a landing segment about
           // one of them settles DELETED after the commit (§2.9 LS3, rule 2).
@@ -14523,6 +14565,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         }),
       ),
     );
+    for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
     // The tasks' input files went with them (`Attachment.task`, ON DELETE CASCADE).
     if (deleted > 0) await flagDriveUsage(this.prisma, [ownerId]);
     for (const sessionId of runs) {
@@ -16271,6 +16314,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         ...(plan.releasesLostRunId ? { releasesLostRun: plan.releasesLostRunId } : {}),
       },
     );
+    await this.reclaimFailedRuns({ ownerId, taskIds: [task.id], excludeSessionId: session.id });
     await this.clearStaleDispatchRefusal(task.id, session.id);
     return session.id;
   }
@@ -16426,6 +16470,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       this.prisma, taskId, { code: body.code, message: String(body.message ?? '') }, new Date(),
     ).catch((err) =>
       this.logger.warn(`fork refusal of task ${taskId} not recorded: ${err?.message ?? err}`));
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((err) =>
+      this.logger.warn(`fork refusal of task ${taskId} not handed to its creating session: ${err?.message ?? err}`));
   }
 
   /**
@@ -16977,6 +17023,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const settled = await this.resolveAppliedArtifact(ownerId, task, target.plan);
       if (settled.kind === 'TRANSIENT') throw e;
       if (settled.kind === 'DONE') {
+        if (target.plan.kind === 'CREATE') {
+          await this.reclaimFailedRuns({ ownerId, taskIds: [target.taskId], excludeSessionId: settled.sessionId });
+        }
         this.logger.log(
           `task ${uuidToBase62(target.taskId)}: the planned effect was already on the row; ` +
             'answering from it rather than from the failure',

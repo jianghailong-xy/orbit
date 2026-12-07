@@ -4,8 +4,16 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RunQuestionCard, SessionRequestView } from '@orbit/shared';
-import { ANSWERED_BY_SESSION, ANSWERED_BY_YOU, RunQuestionTurnCard } from './OrbitTurnCards';
+import type { RunQuestionCard, SessionRequestView, TaskFailureCard } from '@orbit/shared';
+import {
+  ANSWERED_BY_SESSION,
+  ANSWERED_BY_YOU,
+  RunQuestionTurnCard,
+  TASK_FAILURE_DONE,
+  TASK_FAILURE_FILED,
+  TASK_FAILURE_HANDLES_IT,
+  TaskFailureTurnCard,
+} from './OrbitTurnCards';
 import { ExportCtx } from './Transcript';
 
 /**
@@ -16,9 +24,11 @@ import { ExportCtx } from './Transcript';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, getSessionRequest: vi.fn() };
+  return { ...actual, api: vi.fn(), getSession: vi.fn(), getSessionRequest: vi.fn() };
 });
-const { getSessionRequest } = await import('../api');
+const { api, getSession, getSessionRequest } = await import('../api');
+const fetchApi = vi.mocked(api);
+const fetchSession = vi.mocked(getSession);
 const fetchRequest = vi.mocked(getSessionRequest);
 
 let container: HTMLDivElement;
@@ -28,6 +38,8 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
+  fetchApi.mockReset();
+  fetchSession.mockReset();
   fetchRequest.mockReset();
 });
 
@@ -102,5 +114,66 @@ describe('a run question’s card, as its request stands now', () => {
     await mount({ ...STORED, answers: { 'Keep its place?': ['Keep its place'] }, answeredBy: 'SESSION' });
     expect(fetchRequest).not.toHaveBeenCalled();
     expect(picked()).toEqual(['✓ Keep its place']);
+  });
+});
+
+const STORED_FAILURE: TaskFailureCard = {
+  kind: 'RUN_FAILED',
+  taskId: '01a0cca7-0000-7000-8000-0000000000d2',
+  title: 'Fix plan-usage sheet',
+  taskStatus: 'OPEN',
+  runSessionId: '01a0cca7-0000-7000-8000-0000000000d3',
+  state: 'OPEN',
+  runtime: 'opencode / deepseek-v4.1-flash-free',
+  numTurns: 0,
+  changedFiles: 0,
+  branch: null,
+  detail: 'opencode runtime not initialized',
+};
+
+async function mountFailure(card: TaskFailureCard) {
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <TaskFailureTurnCard card={card} told="<orbit-task-failure/>" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+}
+
+describe('a task failure card, as its task and failed run stand now', () => {
+  it('recedes to neutral grey once the task completes', async () => {
+    fetchApi.mockResolvedValue({ id: STORED_FAILURE.taskId, status: 'DONE' });
+    fetchSession.mockReturnValue(new Promise(() => {}));
+    await mountFailure(STORED_FAILURE);
+    await until(() => container.textContent!.includes(TASK_FAILURE_DONE));
+    expect(container.querySelector('.crc-task-failure.is-neutral')).not.toBeNull();
+    expect(container.querySelector('.crc-actions')).toBeNull();
+  });
+
+  it('recedes to neutral grey once the failed run is filed in Completed', async () => {
+    fetchApi.mockResolvedValue({ id: STORED_FAILURE.taskId, status: 'OPEN' });
+    fetchSession.mockResolvedValue({
+      id: STORED_FAILURE.runSessionId,
+      completedAt: '2026-12-06T18:00:00.000Z',
+      archivedAt: '2026-12-06T18:00:00.000Z',
+    } as never);
+    await mountFailure(STORED_FAILURE);
+    await until(() => container.textContent!.includes(TASK_FAILURE_FILED));
+    expect(container.querySelector('.crc-task-failure.is-neutral')).not.toBeNull();
+  });
+
+  it('keeps the stored card while pending and asks nothing once already resolved', async () => {
+    fetchApi.mockReturnValue(new Promise(() => {}));
+    fetchSession.mockReturnValue(new Promise(() => {}));
+    await mountFailure(STORED_FAILURE);
+    expect(container.textContent).toContain(TASK_FAILURE_HANDLES_IT);
+    fetchApi.mockReset();
+    fetchSession.mockReset();
+    await mountFailure({ ...STORED_FAILURE, state: 'RETRIED' });
+    expect(fetchApi).not.toHaveBeenCalled();
+    expect(fetchSession).not.toHaveBeenCalled();
   });
 });

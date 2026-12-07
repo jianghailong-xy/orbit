@@ -109,7 +109,12 @@ if [[ "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
   old_density="$("$adb" -s "$serial" shell wm density | sed -n 's/Override density: //p' | tr -d '\r')"
   old_font="$("$adb" -s "$serial" shell settings get system font_scale | tr -d '\r')"
   old_night="$("$adb" -s "$serial" shell cmd uimode night | awk '{print $NF}' | tr -d '\r')"
-  "$adb" -s "$serial" shell wm size 720x1280
+  # The scheduled-run capture includes the entire expanded card and its footer in the live transcript.
+  if [[ "${A06_TEST:-}" == io.orbitd.android.reader.ScheduledRunCardDeviceTest ]]; then
+    "$adb" -s "$serial" shell wm size 960x2160
+  else
+    "$adb" -s "$serial" shell wm size 720x1280
+  fi
   "$adb" -s "$serial" shell wm density 320
   "$adb" -s "$serial" shell settings put system font_scale "${A06_FONT_SCALE:-1.0}"
   "$adb" -s "$serial" shell cmd uimode night "${A06_NIGHT:-no}"

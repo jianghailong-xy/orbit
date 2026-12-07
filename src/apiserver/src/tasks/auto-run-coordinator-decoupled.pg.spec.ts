@@ -21,7 +21,7 @@ import { TasksService } from './tasks.service';
 /**
  * T1 — whether a task runs by itself does not depend on whether a Coordinator exists.
  *
- * Migration 0122's `task_dispatch_authority_derive` stamped every task in a `coordinator_enabled`
+ * Migration 0122's `task_dispatch_authority_derive` stamped every task in a coordinated
  * Project with `dispatch_authority = 'COORDINATOR'` at birth, and the auto-run sweep used to
  * require LEGACY. That was a handover while the Coordinator had a dispatch pass of its own; once
  * that pass was removed with the control loop it became a handover to nobody, and every task in
@@ -29,13 +29,13 @@ import { TasksService } from './tasks.service';
  * runner, prerequisites all DONE, and no starter that would look at it.
  *
  * The column is gone (0329), so the distinction those tasks were wedged on no longer exists to be
- * read back: what the two groups below differ by is now `Project.coordinator_enabled` itself,
- * which the sweep must not consult. This file used to read the derived column off the row to prove
+ * read back, and since every project is Automatic (2026-12-04) neither does the Project flag that
+ * once split them into two groups. This file used to read the derived column off the row to prove
  * the trigger had really stamped what wedged them; with the trigger dropped there is nothing left
  * to read, and the sweep's own SQL is what decides the rest.
  *
  * Still a real PostgreSQL, because what is asserted is the sweep's behaviour against the tables
- * and triggers it runs on: the Project flag, the dependency edge, the runner bound to the assignee
+ * and triggers it runs on: the Project, the dependency edge, the runner bound to the assignee
  * and the dispatch receipt are rows, not fixture objects.
  *
  * Destructive: it seeds rows, so it runs only against a disposable server.
@@ -106,7 +106,7 @@ async function releasedTask(
   db: PrismaClient,
   ids: World,
   label: string,
-  opts: { coordinatorEnabled: boolean; autoRunWhenReady?: boolean },
+  opts: { autoRunWhenReady?: boolean } = {},
 ): Promise<string> {
   const projectId = randomUUID();
   const doneId = randomUUID();
@@ -114,7 +114,6 @@ async function releasedTask(
   await db.project.create({
     data: {
       id: projectId, ownerId: ids.ownerId, title: label,
-      coordinatorEnabled: opts.coordinatorEnabled,
       // Started: a project moves by itself only once its owner has started it and while it is not
       // paused (project-pause-dispatch.pg.spec.ts). That is a different question from this file's.
       startedAt: new Date(),
@@ -148,25 +147,17 @@ test('the auto-run sweep dispatches a coordinated Project\'s released task',
     const s = connect();
     try {
       const ids = await world(s.db, 't1-coordinated');
-      const coordinated = await releasedTask(s.db, ids, 't1-coordinated', {
-        coordinatorEnabled: true,
-      });
-      // The control group this sweep has always served, in the same pass: a Project with no
-      // coordinator. Both must start, because the difference between them is no longer a
-      // difference the dispatcher can see.
-      const legacy = await releasedTask(s.db, ids, 't1-legacy', { coordinatorEnabled: false });
-      // ...and the opt-out, which is the task's OWN column and still decides. Without this the
-      // test above would also pass for a sweep that simply started everything.
+      const coordinated = await releasedTask(s.db, ids, 't1-coordinated');
+      // The opt-out, which is the task's OWN column and still decides. Without this the test above
+      // would also pass for a sweep that simply started everything.
       const optedOut = await releasedTask(s.db, ids, 't1-opted-out', {
-        coordinatorEnabled: true, autoRunWhenReady: false,
+        autoRunWhenReady: false,
       });
 
       await sweep(s);
 
       assert.equal(await sessionCount(s.db, coordinated), 1,
         'a coordinated Project\'s task was never started — nothing else would have started it');
-      assert.equal(await sessionCount(s.db, legacy), 1,
-        'the legacy group this sweep already served must be unaffected');
       assert.equal(await sessionCount(s.db, optedOut), 0,
         'auto_run_when_ready is the task\'s own opt-in and still decides');
     } finally {
@@ -187,7 +178,7 @@ test('the scheduled sweep dispatches a coordinated Project\'s due task',
       const taskId = randomUUID();
       await s.db.project.create({
         data: {
-          id: projectId, ownerId: ids.ownerId, title: 't1-due', coordinatorEnabled: true,
+          id: projectId, ownerId: ids.ownerId, title: 't1-due',
           startedAt: new Date(),
         },
       });

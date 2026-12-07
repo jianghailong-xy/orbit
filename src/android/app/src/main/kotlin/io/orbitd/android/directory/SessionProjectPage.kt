@@ -10,15 +10,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.platform.LocalDensity
-import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -139,24 +134,35 @@ internal object ProjectSessionsSheetCopy {
 }
 
 /** The conversation bar's button for its project's sessions (owner 2026-11-11, docs/mocks/project-sessions-column board 5): the
- * project glyph and how many sessions the project has, left of the ⋮, on the coordinator's conversation and on every member's alike.
- * While anything its sheet shows is [active] the glyph gives its place to the running spinner (owner 2026-11-17,
- * docs/mocks/project-sessions-button-running, option C). */
+ * project glyph and how many sessions the project has, left of the ⋯ inside the trailing floating capsule, on the coordinator's
+ * conversation and on every member's alike. While anything its sheet shows is [active] the glyph gives its place to the running
+ * spinner (owner 2026-11-17, docs/mocks/project-sessions-button-running, option C). */
 @Composable
 internal fun ProjectSessionsButton(count: Int?, active: Boolean, onClick: () -> Unit) {
-    TextButton(onClick, Modifier.heightIn(min = 48.dp).testTag("project-sessions-button")
-        .semantics(mergeDescendants = true) {
-            contentDescription = ProjectSessionsSheetCopy.button
-            if (active) stateDescription = ProjectSessionsSheetCopy.active
-        },
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)) {
+    Row(
+        modifier = Modifier
+            .height(io.orbitd.android.reader.SESSION_HEADER_PILL_HEIGHT)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp, end = 4.dp)
+            .testTag("project-sessions-button")
+            .semantics(mergeDescendants = true) {
+                contentDescription = ProjectSessionsSheetCopy.button
+                if (active) stateDescription = ProjectSessionsSheetCopy.active
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
         if (active) CircularProgressIndicator(Modifier.size(18.dp).padding(1.dp).testTag("project-sessions-button-active"),
             color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
-        else Icon(painterResource(R.drawable.ic_grid), null, Modifier.size(18.dp))
+        else Icon(painterResource(R.drawable.ic_grid), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurface)
         if (count != null) {
-            Spacer(Modifier.width(4.dp))
-            Text("$count", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("project-sessions-button-count"))
+            Text(
+                "$count",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("project-sessions-button-count"),
+            )
         }
     }
 }
@@ -310,21 +316,49 @@ internal fun ProjectProgressBar(counts: ProjectTaskCounts, running: Int, modifie
 internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: SessionView, close: () -> Unit, complete: () -> Unit,
     openSession: (String) -> Unit, openSessions: () -> Unit, openProject: () -> Unit, pin: (DirectorySession) -> Unit,
     move: (DirectorySession) -> Unit, pause: () -> Unit, resume: () -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text(row.title) }, modifier = Modifier.testTag("project-row-menu"),
-        confirmButton = { TextButton(onClick = close) { Text("Close") } },
-        text = {
-            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (row.offersComplete(view)) {
-                    ActionButton(SessionProjectCopy.complete, fresh) { close(); complete() }
-                    HorizontalDivider()
+    RowContextMenu(
+        onDismiss = close,
+        menuModifier = Modifier.testTag("project-row-menu"),
+        preview = {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(row.title, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                    (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    }
                 }
-                val session = (row.target as? SessionProjectRow.Target.Session)?.id
-                ActionButton(SessionProjectCopy.openSession, session != null) { close(); session?.let(openSession) }
-                ActionButton(SessionProjectCopy.sessions, true) { close(); openSessions() }
-                ActionButton(SessionProjectCopy.openProject, true) { close(); openProject() }
-                HorizontalDivider()
-                val coordinator = row.coordinator
-                for (action in ProjectRowActions.menuGroup(row, view)) ActionButton(action.label, fresh) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    ProjectProgressChip(row.taskCounts, row.runningCount, row.status, paused = row.pause.paused)
+                    if (row.pauseLine != null) Icon(painterResource(R.drawable.ic_pause), null, Modifier.size(11.dp), tint = lineColor(row.line.tone))
+                    Text(row.line.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = lineColor(row.line.tone))
+                }
+            }
+        },
+    ) {
+        if (row.offersComplete(view)) {
+            RowContextMenuItem(SessionProjectCopy.complete, R.drawable.ic_check_circle, enabled = fresh) { close(); complete() }
+            RowContextMenuDivider()
+        }
+        val session = (row.target as? SessionProjectRow.Target.Session)?.id
+        RowContextMenuItem(SessionProjectCopy.openSession, R.drawable.ic_chat, enabled = session != null) { close(); session?.let(openSession) }
+        RowContextMenuItem(SessionProjectCopy.sessions, R.drawable.ic_sessions, enabled = true) { close(); openSessions() }
+        RowContextMenuItem(SessionProjectCopy.openProject, R.drawable.ic_grid, enabled = true) { close(); openProject() }
+        val group = ProjectRowActions.menuGroup(row, view)
+        if (group.isNotEmpty()) {
+            RowContextMenuDivider()
+            val coordinator = row.coordinator
+            for (action in group) {
+                val icon = when (action) {
+                    ProjectRowAction.PAUSE -> R.drawable.ic_pause
+                    ProjectRowAction.RESUME -> R.drawable.ic_play
+                    ProjectRowAction.PIN -> R.drawable.ic_pin
+                    ProjectRowAction.UNPIN -> R.drawable.ic_pin_filled
+                    ProjectRowAction.MOVE -> R.drawable.ic_folder
+                    ProjectRowAction.COMPLETE -> R.drawable.ic_check_circle
+                }
+                RowContextMenuItem(action.label, icon, enabled = fresh) {
                     close()
                     when (action) {
                         ProjectRowAction.PAUSE -> pause()
@@ -335,74 +369,49 @@ internal fun ProjectRowMenu(row: SessionProjectRow, fresh: Boolean, view: Sessio
                     }
                 }
             }
-        })
+        }
+    }
 }
 
-/** The width one swipe action takes: the board's circle with its name under it. */
-private val SWIPE_SLOT = 76.dp
-
 /**
- * A project row with its swipe actions behind it (design §4.3, owner 2026-11-19, docs/mocks/project-row-swipe): right reveals the one
- * state change the project can take, then Pin; left reveals Move. A drag never fires anything, however far it goes — past the actions
- * the row stretches a little and springs back — and a revealed action is a press, after which the row closes.
+ * A project row with its swipe actions behind it (design §4.3, owner 2026-11-19, docs/mocks/project-row-swipe; iOS
+ * `SessionProjectListRow` + `CircleSwipeRow`): right reveals the one state change the project can take, then Pin; left reveals Move.
+ * A drag never fires anything, however far it goes — past the actions the row resists and springs back — and every action is a press.
  */
 @Composable
 internal fun SwipeableProjectRow(row: SessionProjectRow, view: SessionView, fresh: Boolean, onAction: (ProjectRowAction) -> Unit,
     content: @Composable () -> Unit) {
-    val right = ProjectRowActions.swipeRight(row, view)
-    val left = ProjectRowActions.swipeLeft(row)
-    val slot = with(LocalDensity.current) { SWIPE_SLOT.toPx() }
-    val rightWidth = right.size * slot
-    val leftWidth = left.size * slot
-    val offset = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxWidth().testTag("project-swipe:${row.projectId}")) {
-        if (offset.value > 0f) Row(Modifier.matchParentSize().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            right.forEach { SwipeSlot(it, row, fresh) { scope.launch { offset.animateTo(0f) }; onAction(it) } }
-        }
-        if (offset.value < 0f) Row(Modifier.matchParentSize().padding(end = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            left.forEach { SwipeSlot(it, row, fresh) { scope.launch { offset.animateTo(0f) }; onAction(it) } }
-        }
-        Box(Modifier.offset { IntOffset(offset.value.roundToInt(), 0) }.background(MaterialTheme.colorScheme.surface)
-            .pointerInput(rightWidth, leftWidth) {
-                detectHorizontalDragGestures(onDragEnd = {
-                    // Settled open when pulled past half of the actions, else shut: past the end it springs back, firing nothing.
-                    val at = offset.value
-                    val target = when { at > rightWidth / 2 && rightWidth > 0 -> rightWidth; at < -leftWidth / 2 && leftWidth > 0 -> -leftWidth; else -> 0f }
-                    scope.launch { offset.animateTo(target) }
-                }, onDragCancel = { scope.launch { offset.animateTo(0f) } }) { change, delta ->
-                    change.consume()
-                    // The drag is clamped to the actions plus a little stretch, and a side with none stays still.
-                    val next = (offset.value + delta).coerceIn(-(leftWidth * 1.25f), rightWidth * 1.25f)
-                    scope.launch { offset.snapTo(next) }
-                }
-            }) { content() }
-    }
-}
-
-@Composable
-private fun SwipeSlot(action: ProjectRowAction, row: SessionProjectRow, fresh: Boolean, onClick: () -> Unit) {
-    val colors = LocalOrbitColors.current
-    val tint = when (action) {
-        ProjectRowAction.PAUSE -> Color(0xFFFF9500)
-        ProjectRowAction.RESUME, ProjectRowAction.COMPLETE -> colors.success
-        else -> MaterialTheme.colorScheme.primary
-    }
-    val icon = when (action) {
-        ProjectRowAction.PAUSE -> R.drawable.ic_pause
-        ProjectRowAction.RESUME -> R.drawable.ic_play
-        ProjectRowAction.COMPLETE -> R.drawable.ic_check
-        ProjectRowAction.PIN -> R.drawable.ic_pin
-        ProjectRowAction.UNPIN -> R.drawable.ic_pin_filled
-        ProjectRowAction.MOVE -> R.drawable.ic_folder
-    }
-    Column(Modifier.width(SWIPE_SLOT).clickable(enabled = fresh, role = Role.Button, onClickLabel = action.label, onClick = onClick)
-        .testTag("project-swipe-action:${action.name.lowercase()}"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(48.dp).background(tint, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), null, Modifier.size(22.dp), tint = Color.White)
-        }
-        Text(action.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    val green = SwipePalette.green()
+    val indigo = SwipePalette.indigo()
+    val orange = SwipePalette.orange()
+    fun toSwipeAction(action: ProjectRowAction) = RowSwipeAction(
+        id = action.name.lowercase(),
+        title = action.label,
+        icon = when (action) {
+            ProjectRowAction.PAUSE -> R.drawable.ic_pause
+            ProjectRowAction.RESUME -> R.drawable.ic_play
+            ProjectRowAction.COMPLETE -> R.drawable.ic_check
+            ProjectRowAction.PIN -> R.drawable.ic_pin
+            ProjectRowAction.UNPIN -> R.drawable.ic_pin_slash
+            ProjectRowAction.MOVE -> R.drawable.ic_folder
+        },
+        tint = when (action) {
+            ProjectRowAction.PAUSE -> orange
+            ProjectRowAction.RESUME, ProjectRowAction.COMPLETE -> green
+            ProjectRowAction.PIN, ProjectRowAction.UNPIN, ProjectRowAction.MOVE -> indigo
+        },
+        enabled = fresh,
+        testTag = "project-swipe-action:${action.name.lowercase()}",
+        perform = { onAction(action) },
+    )
+    CircleSwipeRow(
+        id = row.projectId,
+        leading = ProjectRowActions.swipeRight(row, view).map(::toSwipeAction),
+        trailing = ProjectRowActions.swipeLeft(row).map(::toSwipeAction),
+        leadingFullSwipe = ProjectRowActions.fullSwipeFires,
+        modifier = Modifier.testTag("project-swipe:${row.projectId}"),
+        content = content,
+    )
 }
 
 /** What the page has read: its members and when, the landing read, and — while nobody has started the project — its open items. */
@@ -634,12 +643,29 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
             Icon(painterResource(R.drawable.ic_grid), SessionProjectCopy.openProject)
         }
     }
+    val listState = rememberLazyListState()
+    val swipeState = rememberRowSwipeState(listState)
+    val sessionActions = remember(api, projectId) {
+        SessionActions(api, app) { app.realtime.refreshDirectory(); scope.launch { loadMembers() } }
+    }
     @Composable
     fun MemberRow(session: DirectorySession) {
         val view = if (session.effectiveLifecycleState == "COMPLETED") SessionView.COMPLETED else SessionView.OPEN
-        SessionRow(session, data.machineName(session.workspace), { pick(OrbitRoute(Destination.SESSION, session.id, route.workspaceId, origin = Origin.LIST)) },
-            watching = watches.summaries[watchKey(session.id)]) {
-            action = DirectoryDialog.SessionMenu(session, view)
+        SwipeableSessionRow(
+            session = session,
+            view = view,
+            onComplete = { sessionActions.complete(session.id, session.title) },
+            onRestore = { sessionActions.restore(session.id, session.title) },
+            onPin = { sessionActions.pin(session.id, session.pinnedAt == null) },
+            onShare = { action = DirectoryDialog.Share(session) },
+            onMove = { action = DirectoryDialog.Move(session) },
+            onDelete = { sessionActions.trash(session.id, session.title) },
+            onPurge = { action = DirectoryDialog.Purge(session) },
+        ) {
+            SessionRow(session, data.machineName(session.workspace), { pick(OrbitRoute(Destination.SESSION, session.id, route.workspaceId, origin = Origin.LIST)) },
+                watching = watches.summaries[watchKey(session.id)]) {
+                action = DirectoryDialog.SessionMenu(session, view)
+            }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -658,7 +684,8 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
         }
     }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh() }, modifier = Modifier.fillMaxSize().testTag("project-sessions")) {
-        LazyColumn(Modifier.fillMaxSize().testTag("project-sessions-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        CompositionLocalProvider(LocalRowSwipeState provides swipeState) {
+        LazyColumn(Modifier.fillMaxSize().testTag("project-sessions-list"), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
             // The page's first card: the project's ending once it is done (docs/mocks/project-done-sessions-page, owner decision
             // 2026-10-10) — the same settled card the conversation draws, where a progress card would say nothing but "Done" — and the
             // progress card before that, and for a read that carries no projection to tally.
@@ -722,9 +749,9 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                             projects.recheckPromotion(projectId, promotionId, LandingSessionCopy.RERUN_CHECK_REASON) } },
                         onDetails = { promotionReview = it },
                         onCoordinator = coordinator?.let { c -> { pick(OrbitRoute(Destination.SESSION, c.id, route.workspaceId, origin = Origin.LIST)) } },
-                        // Why it asks, off the line read and the Automatic the merge's document read carries; Let the agent push
-                        // instead… opens the project's page, whose How it runs has Delivery.
-                        asksReason = PromotionCards.askReason(merge.current, integration?.text("line"), integration?.text("deliveryMode"), merge.automatic),
+                        // Why it asks, off the line read; Let the agent push instead… opens the project's page, whose How it runs has
+                        // Delivery.
+                        asksReason = PromotionCards.askReason(merge.current, integration?.text("line"), integration?.text("deliveryMode")),
                         onLetAgentPush = ::openProject)
                 }
             }
@@ -765,6 +792,7 @@ internal fun SessionProjectPage(app: OrbitApplication, handle: SessionHandle, ro
                         style = MaterialTheme.typography.titleMedium)
                 }
             }
+        }
         }
     }
     }

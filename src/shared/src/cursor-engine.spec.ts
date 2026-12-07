@@ -187,7 +187,7 @@ describe('P1 Cursor CLI in the shared engine tables', () => {
       'Claude Code', 'Codex', 'Kimi Code', 'Antigravity CLI', 'OpenCode', 'DeepSeek Harness',
     ]);
     expect(SIX.map((engine) => PROVIDER_TRANSPORTS[engine])).toEqual([
-      'stream-json', 'json-rpc', 'json-rpc', 'stream-json', 'one-shot', 'json-rpc',
+      'stream-json', 'json-rpc', 'json-rpc', 'json-rpc', 'one-shot', 'json-rpc',
     ]);
     expect(supportsMidTurnSteer(AgentProvider.CLAUDE)).toBe(true);
     expect(supportsMidTurnSteer(AgentProvider.CODEX, [SESSION_CODEX_STEER_V1])).toBe(true);

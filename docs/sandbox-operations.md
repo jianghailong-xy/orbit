@@ -70,10 +70,10 @@ Each of these must hold on every node that may run a sandbox. None is written by
    `clusterDns` only where the cluster DNS service is not `10.43.0.10:53`
    (`$K -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}'`). `sizes` and `deadlines` are optional, and
    `.3` names neither: a sandbox then gets 1 core unless it asks for more, 4 GiB of memory per core
-   (`sizes.memoryGiBPerCore`) and 10 GiB of disk (at most 20), with the deadlines of
-   [the design §6](sandbox-design.md). `sizes` holds no CPU or memory ceiling: the largest sandbox is set in Admin
-   ([the largest sandbox](#the-largest-sandbox)), and a profile that still names `sizes.cpuMillis.ceiling` or
-   `sizes.memoryMiB` is refused ([upgrading](#upgrading-to-memory-follows-cpu)). The section has **no budget**: the totals are the
+   (`sizes.memoryGiBPerCore`) and 10 GiB of disk per core (`sizes.diskGiBPerCore`), with the deadlines of
+   [the design §6](sandbox-design.md). `sizes` holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin
+   ([the largest sandbox](#the-largest-sandbox)), and a profile that still names `sizes.cpuMillis.ceiling`,
+   `sizes.memoryMiB` or `sizes.diskGiB` is refused ([upgrading](#upgrading-to-memory-follows-cpu)). The section has **no budget**: the totals are the
    ResourceQuota's, and a profile with `sandbox.budget` is refused. `manager-profile-sandbox.example.json` in
    `deploy/managed-runner` shows the section's shape.
    - `sandboxBlockedCidrs` are the public addresses the policy must refuse beyond the private ranges it always
@@ -166,8 +166,7 @@ After switching on, and after any change to the node, the policy or the profile:
   | `SANDBOX_OVER_LARGEST` (400): "The largest sandbox here is 16 cores (set by an administrator)." | The `cpu` asked for is above Admin → Sandboxes' "Largest sandbox (CPU cores)" | An administrator raises or clears it ([the largest sandbox](#the-largest-sandbox)), or the agent asks for less |
   | `SANDBOX_CPU_INVALID` (400) | `cpu` is not a positive number of cores in steps of 0.5 | Nothing for the operator |
   | `SANDBOX_MEMORY_FOLLOWS_CPU` (400): "Memory follows CPU at 4 GiB per core; set cpu instead." | A runner from before 2026-12-04 sent a `memoryGiB` that is not what its `cpu` gives | The agent sets `cpu`; upgrading the runner removes the input |
-  | `SANDBOX_RUNNING_LIMIT` (409) | The account already runs 2 sandboxes; the refusal lists them | Nothing for the operator: the agent or the owner stops one ([an account's limits](#an-accounts-limits-and-recycling)) |
-  | `SANDBOX_KEPT_LIMIT` (409) | The account keeps 1000 sandboxes and none of them is stopped, so none can be recycled. The running cap rules this out | Read the account's rows: some hold compute they should not |
+  | `SANDBOX_KEPT_LIMIT` (409) | The account keeps 1000 sandboxes and none of them is stopped, so none can be recycled | Stop or delete a running or queued sandbox ([an account's limits](#an-accounts-limits-and-recycling)) |
   | `SANDBOXES_UNAVAILABLE` or `SANDBOXES_OFF`: "This Orbit server has no sandboxes." (404) | The switch is off, or there is no usable `sandbox` section | [Enable](#enable); the apiserver's log names a profile problem |
 
 - **A breach** logs an `error` line starting `NETWORK_UNCONFINED`, with the sandbox and the addresses it reached. The
@@ -216,6 +215,45 @@ After switching on, and after any change to the node, the policy or the profile:
 
   Until step 1, a sandbox can reach a service the host exposes on its new public address.
 
+## Worktree mounts
+
+An opt-in mount exposes the mounting session's worktree at `/mnt/worktree` over the exec relay. Commands in
+the sandbox can change or delete the runner's files on a read-write mount. Ignored files are visible unless
+excluded. By the owner's decision, mounts from a Mac are not supported for now. The runner refuses with
+“Mounts from a Mac are not supported yet.” See [S36](sandbox-design.md#s36-worktree-mount) for hidden paths, write protections and data exposure.
+Use the mount for source reads and modest edits. Bulk work belongs on the sandbox volume, and binaries and
+shared libraries need to be there because gVisor cannot memory-map FUSE files.
+
+- Start with `orbit sandbox list --json` and inspect the sandbox's `mount` for the mounting session, mode,
+  start time, attachment, unwatched count, daemon memory and any unexpected end reason. The apiserver tracks
+  a mount as a `managed_sandbox_exec` row with `mount_mode` set, the mount ID in `command_id`, and the
+  mounting session in `session_id`. The runner keeps its mount intent in the session scratch directory at
+  `sandbox-mounts/<sandbox-id>.json`. Inside the run Pod, the supervisor's record is
+  `/.orbit/vol/orbit/mounts/<mount-id>.json`. It holds the ID, daemon PID, mode, start time and memory figures
+  and is cleared at the next run's startup. Use these records for diagnosis.
+- To inspect the supervisor, run `$S exec sandbox-<sandbox-id>-run -- /.orbit/init ctl status` from the operator
+  context above. Read `status.mounts`, the `mounts` array in the result, for `id`, `mode`, `since`, `state`
+  and `memory.budgetBytes` and `memory.heldBytes`. `live` means the FUSE target and its daemon are both present.
+  `dead` means FUSE is still mounted and the daemon is gone. The apiserver's settle pass detaches a dead mount
+  and marks it `LOST`. It also marks a mount missing from the supervisor's status `LOST`.
+- To unmount by hand, run `orbit sandbox unmount <sandbox-id>` as the owner or from any session of the account.
+  If the apiserver is unavailable, use the mount ID from `ctl status` with
+  `$S exec sandbox-<sandbox-id>-run -- /.orbit/init ctl unmount <mount-id>`. The supervisor checks the daemon
+  identity, signals it if it is alive, detaches the local binds and FUSE mount, and removes the record.
+  A direct Pod unmount leaves the apiserver to reconcile its row on the next settle.
+- A mount ends on explicit unmount, when its last per-call holder exits, when the run stops (including idle
+  or TTL), when the mounting session ends, when the runner restarts or updates, when the daemon dies, or when
+  relay reattach fails for 60 s. An attached mount alone does not keep a sandbox from idling. Programs with
+  open files can get `EIO` or `ENOTCONN` and must reopen those files. While the run and mounting session are
+  still active, the runner can recreate a standing mount after an unexpected loss, up to three attempts in
+  ten minutes. Per-call mounts do not recover this way. Request the mount again when waking a stopped sandbox.
+- On Linux, a nonzero `mount.unwatched` in `sandbox_list` counts directories that the runner could not watch.
+  Requests under those directories go to the runner each time and can be slow. The mount result includes the
+  unwatched count and, when nonzero, the total directories and the inotify limit. Exclude directories you do not
+  need or mark generated directories as local. To raise the limit, check `sysctl fs.inotify.max_user_watches`
+  on the Linux runner host and tune it there. Each mount can use up to 65,536 watches and at most one quarter of
+  the limit, and the runner's mounts together can use at most half. Remount to apply the new watch budget.
+
 ## Turn off
 
 1. Set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=false` in `.env` (or delete the line), and `docker compose up -d
@@ -241,16 +279,18 @@ logs `could not purge a closed account` and tries again every hour. With managed
 
 ## An account's limits, and recycling
 
-Orbit holds two limits per account, which one namespace's quota cannot say
-([design §5](sandbox-design.md#5-resources-and-admission)). Neither is configured: they are the same on every
+Orbit holds one limit per account, which one namespace's quota cannot say
+([design §5](sandbox-design.md#5-resources-and-admission)). It is not configured: it is the same on every
 deployment.
 
-- **2 running.** A third create, or a wake past two, is refused `409 SANDBOX_RUNNING_LIMIT`, listing the two running.
+- **No running cap.** Since 2026-12-06 there is no per-account cap on concurrent running or queued sandboxes: creates
+  and wakes are accepted leniently and queued for room when the namespace's ResourceQuota is full.
 - **1000 kept,** running and stopped together (owner, 2026-12-04; it was 5, and a sixth create was refused). A create
-  at the limit is not refused. It **recycles**: the account's oldest stopped sandbox, by its last stop, is purged in
-  the create's own transaction with the purge reason `RECYCLED`, its PVC and RBD image are deleted as after
-  `sandbox_delete`, with no Pod started, and the new sandbox is created. A running sandbox is never recycled, and a
-  wake recycles nothing.
+  at the limit is not refused while any stopped sandbox can be recycled. It **recycles**: the account's oldest stopped
+  sandbox, by its last stop, is purged in the create's own transaction with the purge reason `RECYCLED`, its PVC and
+  RBD image are deleted as after `sandbox_delete`, with no Pod started, and the new sandbox is created. A running or
+  queued sandbox is never recycled (if all 1000 kept sandboxes are running or queued, the create is refused
+  `409 SANDBOX_KEPT_LIMIT`), and a wake recycles nothing.
 - **What a recycle leaves.** The apiserver logs `sandbox <id> was recycled: …`. The sandbox's row stays, `PURGED`, and
   Settings → Sandboxes shows it as deleted, with the reason and the date, in its history. Its session is sent no
   notice, as after any purge: the sandbox leaves its list, and a wake of it is refused with the date. To list them:
@@ -276,8 +316,9 @@ deployment.
 
 A sandbox's size is its CPU, a positive number of cores in steps of 0.5 (1 by default), and its memory follows at
 `sizes.memoryGiBPerCore`, 4 GiB per core unless the profile says otherwise: 1 core has 4 GiB, 4 cores have 16 GiB.
-Its Pod requests exactly that, with a memory limit equal to the request and a CPU limit of `cpuLimitFactor` (2) times
-it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-12-04;
+Its Pod requests `cpuRequestFactor` (0.75) times its CPU and its full memory, with a memory limit equal to the memory
+request and a CPU limit of `cpuLimitFactor` (2) times its CPU. Neither the profile nor the code holds a CPU or memory
+ceiling (owner, 2026-12-04;
 [design S23, S24](sandbox-design.md#owner-decisions-2026-12-04-a-sandboxs-size)).
 
 - **The limit is an administrator's setting,** not the operator's file: **Admin → Sandboxes, "Largest sandbox (CPU
@@ -297,21 +338,22 @@ it. Neither the profile nor the code holds a CPU or memory ceiling (owner, 2026-
 
   Each change is logged: `largest sandbox set to 8 cores by administrator <id>`. Only an administrator reads or
   writes it (`GET` and `PUT /admin/sandboxes`); other accounts see it only in the refusal.
-- **Disk** is as it was: 10 GiB by default, at most 20 (`sizes.diskGiB`), and one over its ceiling is refused
-  `409 SANDBOX_SIZE_OVER_CEILING`.
+- **Disk** follows CPU too (2026-12-05): 10 GiB per core (`sizes.diskGiBPerCore`), so the largest sandbox's disk is
+  its cores × 10, 160 GiB at the default 16. A wake never resizes it. Size the quota's `__QUOTA_STORAGE__` for that.
 
 ### Upgrading to memory-follows-CPU
 
-- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiB`, `ephemeralMiB` and
-  `cpuLimitFactor`. A profile that names `sizes.memoryMiB` or `sizes.cpuMillis.ceiling` is **refused** by the
+- **The profile.** `sandbox.sizes` now takes `cpuMillis.default`, `memoryGiBPerCore`, `diskGiBPerCore`, `ephemeralMiB`,
+  `cpuRequestFactor` and `cpuLimitFactor`. A profile that names `sizes.memoryMiB`, `sizes.diskGiB` or `sizes.cpuMillis.ceiling` is **refused** by the
   parser, with what replaced each, as one that names `sandbox.budget` is. Remove them before deploying the release,
   and check the file with the parser command under [Before switching on](#before-switching-on). `.3`'s profile names
   no `sizes`, so it needs no change.
 - **Sandboxes made before it** keep the CPU and memory their rows hold, and wake with them when the wake names no
-  size. A wake with a `cpu` gives the memory that CPU has.
+  size. A wake with a `cpu` gives the memory that CPU has. Every sandbox keeps the disk it was made with.
 - **Runners.** A current runner offers `cpu` alone: `sandbox_create` and `sandbox_wake` have no `memoryGiB`, and
-  `orbit sandbox create` and `wake` have no `--memory`. An older runner's `memoryGiB` is accepted only when it is what
-  its `cpu` gives, and refused `400 SANDBOX_MEMORY_FOLLOWS_CPU` otherwise.
+  `orbit sandbox create` and `wake` have no `--memory`, and since disk followed CPU, no `diskGiB` or `--disk`. An
+  older runner's `memoryGiB` or `diskGiB` is accepted only when it is what its `cpu` gives, and refused
+  `400 SANDBOX_MEMORY_FOLLOWS_CPU` or `400 SANDBOX_DISK_FOLLOWS_CPU` otherwise.
 
 ## An account's own switch, and its usage
 
@@ -327,8 +369,8 @@ need to.
 - **A report of "my agent cannot create a sandbox":** read the refusal's code first. `SANDBOXES_TURNED_OFF` is the
   account's own switch, and the owner turns it on in Settings. A 404 ("This Orbit server has no sandboxes") is the
   deployment's switch. `SANDBOX_RUNTIME_MISSING`, `SANDBOX_STORAGE_MISSING` and `SANDBOX_NETWORK_UNPROVEN` are the
-  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota. `SANDBOX_RUNNING_LIMIT` is the
-  account's two running sandboxes. The number of sandboxes an account keeps refuses no create
+  readiness checks above. `SANDBOX_NO_CAPACITY` is the namespace's ResourceQuota. `SANDBOX_KEPT_LIMIT` means all
+  1000 kept sandboxes are running or queued so none can be recycled
   ([an account's limits](#an-accounts-limits-and-recycling)).
 - **Which accounts have it off:**
 

@@ -65,6 +65,7 @@ object SettingsFromConversation {
         row("defaultPermissionMode", "Default permission mode", GENERAL_PAGE, "General", "New sessions"),
         row("enableOrchestration", "Let sessions orchestrate", GENERAL_PAGE, "General", "Orchestration"),
         row("cardFreeTaskCreates", "Tasks a session files without asking", GENERAL_PAGE, "General", "Orchestration"),
+        row("sandboxesEnabled", "Sandboxes", SANDBOXES_PAGE, "Sandboxes", null),
     )
 
     /** The keys with no row of their own in Settings, by title. */
@@ -72,14 +73,13 @@ object SettingsFromConversation {
         "defaultModel" to "Default model", "defaultModels" to "Default model per provider",
         "defaultEffort" to "Default effort", "subagentBlockedProviders" to "SubAgent providers",
         "relaxBlockedPins" to "Run pinned tasks elsewhere when their account can't run",
-        // Settings › Sandboxes is a page of the web's; here the card names the switch and no place.
-        "sandboxesEnabled" to "Sandboxes",
     )
 
     /** Settings' route ids for the pages that hold rows (`SettingsScreen`). */
     const val GENERAL_PAGE = "sessions"
     const val NOTIFICATIONS_PAGE = "notifications"
     const val MODEL_ROUTING_PAGE = "model-routing"
+    const val SANDBOXES_PAGE = "sandboxes"
 
     private val permissionLabels = mapOf("default" to "Default", "acceptEdits" to "Accept Edits", "plan" to "Plan", "auto" to "Auto",
         "dontAsk" to "Don't Ask", "bypassPermissions" to "Bypass")

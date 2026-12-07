@@ -58,9 +58,9 @@ describe('landingSteps', () => {
     // Without a trigger (an older server) the Queue step still says it.
     expect(landingSteps(queued, 'LAND_TASK').map((step) => step.name)).toEqual(['Queue', 'Claim', 'Push']);
     const merged = [
-      line('CONFIRMATION', 'Confirmed by Automatic', { claim: 0 }),
-      line('AUTOMATIC_ATTEMPT', 'Automatic merge 1 of 3 · if main moves again, it asks the owner', { claim: 0 }),
-      line('ENQUEUED', 'Merging into main on its own — Automatic is on', { claim: 0 }),
+      line('CONFIRMATION', 'Confirmed by Orbit', { claim: 0 }),
+      line('AUTOMATIC_ATTEMPT', 'Merge 1 of 3 · if main moves again, it asks the owner', { claim: 0 }),
+      line('ENQUEUED', 'Merging into main on its own', { claim: 0 }),
       line('CLAIMED', 'Claimed by runner workstation-gpu · claim 1'),
     ];
     expect(landingSteps(merged, 'LAND_PROMOTION', true).map((step) => step.name)).toEqual(['Claim']);

@@ -211,7 +211,7 @@ test('project reopen requests: an agent asks, the owner answers once, and the pr
   async function factSettledProject(title: string, coordinator: string): Promise<string> {
     const projectId = randomUUID();
     await prisma.project.create({
-      data: { id: projectId, ownerId, title, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator, coordinatorEnabled: true },
+      data: { id: projectId, ownerId, title, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator },
     });
     await prisma.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
     const [criterion] = criteriaFromDefinitions((await projects.update(ownerId, projectId, {

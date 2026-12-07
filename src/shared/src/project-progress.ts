@@ -1698,6 +1698,10 @@ export const COORDINATOR_DELIVERY_KINDS = [
   'CRITERIA_APPROVED',
   /** The owner refused the session's criteria proposal. */
   'CRITERIA_REJECTED',
+  /** The orphan sweep: a task's pending item that nobody can move, or nobody was told of. */
+  'NOBODY_HAS_THIS',
+  /** The orphan sweep: a revision of a task's evidence the coordinator took up still has no decision. */
+  'EVIDENCE_UNDECIDED',
 ] as const;
 
 export type CoordinatorDeliveryKind = (typeof COORDINATOR_DELIVERY_KINDS)[number];
@@ -1721,8 +1725,9 @@ export type CoordinatorDeliveryKind = (typeof COORDINATOR_DELIVERY_KINDS)[number
 export interface CoordinatorDeliveryCard {
   kind: CoordinatorDeliveryKind;
   /**
-   * The task the fact is about, by the title the coordinator was told — for the five facts that
-   * name one (evidence, a task that can start, a refused start, a blocker, a stopped run). Null for the rest.
+   * The task the fact is about, by the title the coordinator was told — for the facts that name one
+   * (evidence, a task that can start, a refused start, a blocker, a stopped run, an item nobody has,
+   * evidence still undecided), the orphan sweep's two by the task's title as it reads now. Null for the rest.
    */
   task: { id: string; title: string } | null;
   /** The evidence revision the sentence names (`EVIDENCE_SUBMITTED`, `EVIDENCE_MOVED_IN`). Null otherwise. */
@@ -2085,9 +2090,9 @@ export interface ProjectSidebarTaskCounts {
   total: number;
 }
 
-/** Why a project is paused (`project.paused_reason`): Pause project, the older Automatic switch, or an
- *  Automatic project's coordinator conversation having ended with evidence waiting for it. */
-export type ProjectPausedReason = 'OWNER' | 'LEGACY_AUTOMATIC_OFF' | 'COORDINATOR_ENDED';
+/** Why a project is paused (`project.paused_reason`): Pause project, or the project's coordinator
+ *  conversation having ended with evidence waiting for it. */
+export type ProjectPausedReason = 'OWNER' | 'COORDINATOR_ENDED';
 
 /**
  * The project's open spend-fuse pause, as `GET /projects/sidebar` serves it: the daily limit paused

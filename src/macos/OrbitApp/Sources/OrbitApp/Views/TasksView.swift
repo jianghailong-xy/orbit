@@ -1230,6 +1230,12 @@ private struct TaskDetailContent: View {
     @State private var planOpen = false
     @State private var importingInputInSheet = false
     @State private var composeTo: ComposeTarget?
+    @Namespace private var inputPreviewNS
+    @State private var inputPreviewTarget: ImagePreviewTarget?
+    @State private var inputPreviewItems: [TaskInput] = []
+    @Namespace private var sheetInputPreviewNS
+    @State private var sheetInputPreviewTarget: ImagePreviewTarget?
+    @State private var sheetInputPreviewItems: [TaskInput] = []
     /// The task card over one of the task's own runs (docs/task-run-sidebar-design.md): the branch that
     /// run works on, what is unfolded, and whether ⤢ asked for the whole page instead.
     @State fileprivate var cardSession: SessionDetail?
@@ -1443,6 +1449,8 @@ private struct TaskDetailContent: View {
             TaskRouteWhySheet(why: why)
         }
         .sheet(isPresented: $editingEnvelope) { envelopeSheet }
+        .taskInputImagePreview($inputPreviewTarget, inputs: inputPreviewItems, ns: inputPreviewNS,
+                               store: model.consoleRegistry?.attachments)
         .fileImporter(isPresented: $importingInput, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task { await addInputs(urls) }
@@ -1622,8 +1630,7 @@ private struct TaskDetailContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             // The browser's status line: one status (with how long a run has been going), who has the
-            // task, what its newest run is on, and what its runs have cost. When it was filed is on
-            // the Activity timeline.
+            // task, and what its newest run is on. When it was filed is on the Activity timeline.
             HStack(spacing: 8) {
                 TaskStatusPill(pill: TaskDetailLogic.headPill(task))
                 if let assignee = task.assignee {
@@ -1632,12 +1639,8 @@ private struct TaskDetailContent: View {
                         Text(assignee.name ?? "Unassigned").lineLimit(1)
                     }
                 }
-                // Model and cost are one item with the dot between them, as on the web, so neither
-                // stands alone behind a leading "·" (docs/mocks/task-panel-header).
-                let ranOn = (task.sessions ?? []).first(where: { $0.model != nil })?.model
-                let modelAndCost = [ranOn.map { runModelName($0, task) }, TaskDetailLogic.totalCost(task)].compactMap { $0 }
-                if !modelAndCost.isEmpty {
-                    Text(modelAndCost.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
+                if let ranOn = (task.sessions ?? []).first(where: { $0.model != nil })?.model {
+                    Text(runModelName(ranOn, task)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .font(.orbitSubtext)
@@ -2039,11 +2042,10 @@ private struct TaskDetailContent: View {
         }
     }
 
-    /// `Started 7m ago · Opus 5.5 · $0.84 so far`.
+    /// `Started 7m ago · Opus 5.5`.
     private func nowSubline(_ run: SessionRef, _ task: TaskItem) -> String {
         [run.createdAt.flatMap { RelativeTime.format($0) }.map { "Started \($0)" },
-         run.model.map { runModelName($0, task) },
-         TaskDetailLogic.costLabel(run.costUsd).map { "\($0) so far" }]
+         run.model.map { runModelName($0, task) }]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
@@ -2242,7 +2244,7 @@ private struct TaskDetailContent: View {
                             if TaskListLogic.isBusy(task) { Text(TaskDetailCopy.changesApplyToNextRun) }
                         }
                     }
-                    inputsSection(task, addFile: { importingInputInSheet = true })
+                    inputsSection(task, inSheet: true, addFile: { importingInputInSheet = true })
                 }
                 .taskPageListStyle()
                 .navigationTitle(TaskDetailCopy.runsWithHeading)
@@ -2271,6 +2273,8 @@ private struct TaskDetailContent: View {
                     })
                 }
             }
+            .taskInputImagePreview($sheetInputPreviewTarget, inputs: sheetInputPreviewItems,
+                                   ns: sheetInputPreviewNS, store: model.consoleRegistry?.attachments)
             .fileImporter(isPresented: $importingInputInSheet, allowedContentTypes: [.item],
                           allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
@@ -2733,20 +2737,29 @@ private struct TaskDetailContent: View {
                 set: { if !$0 { inputToRemove = nil } })
     }
 
-    private func inputsSection(_ task: TaskItem, addFile: @escaping () -> Void) -> some View {
+    private func inputsSection(_ task: TaskItem, inSheet: Bool = false, addFile: @escaping () -> Void) -> some View {
         let inputs = task.attachments ?? []
+        let previewNS = inSheet ? sheetInputPreviewNS : inputPreviewNS
         return Section {
             Text(TaskDetailCopy.inputsHint).font(.orbitSubtext).foregroundStyle(.secondary)
             ForEach(inputs) { input in
                 HStack(spacing: 10) {
-                    TaskInputThumbnail(input: input)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(input.fileName ?? input.mimeType).lineLimit(1).truncationMode(.middle)
-                        Text(TaskDetailLogic.humanSize(input.sizeBytes))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.secondary)
+                    if input.isImage {
+                        HStack(spacing: 10) {
+                            TaskInputThumbnail(input: input)
+                                .imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) },
+                                          sourceID: input.id, ns: previewNS)
+                            inputMeta(input)
+                            Spacer(minLength: 8)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }
+                        .accessibilityAddTraits(.isButton)
+                    } else {
+                        TaskInputThumbnail(input: input)
+                        inputMeta(input)
+                        Spacer(minLength: 8)
                     }
-                    Spacer(minLength: 8)
                     Button { inputToRemove = input } label: {
                         Image(systemName: "trash")
                     }
@@ -2774,6 +2787,28 @@ private struct TaskDetailContent: View {
             .disabled(tasks.isMutating(task.id))
         } header: {
             sectionHeader(TaskDetailCopy.inputsHeading, detail: "\(inputs.count)")
+        }
+    }
+
+    private func inputMeta(_ input: TaskInput) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(input.fileName ?? input.mimeType).lineLimit(1).truncationMode(.middle)
+            Text(TaskDetailLogic.humanSize(input.sizeBytes))
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func openInputPreview(_ input: TaskInput, in inputs: [TaskInput], inSheet: Bool) {
+        let images = inputs.filter(\.isImage)
+        guard let index = images.firstIndex(where: { $0.id == input.id }) else { return }
+        let target = ImagePreviewTarget(index: index, id: input.id)
+        if inSheet {
+            sheetInputPreviewItems = images
+            sheetInputPreviewTarget = target
+        } else {
+            inputPreviewItems = images
+            inputPreviewTarget = target
         }
     }
 
@@ -3048,9 +3083,6 @@ private struct TaskDetailContent: View {
                     }
                     if let route, route.applied {
                         routeTierTag(route)
-                    }
-                    if let cost = TaskDetailLogic.costLabel(session.costUsd) {
-                        Text("· \(cost)").foregroundStyle(Color.secondary).lineLimit(1)
                     }
                 }
                 .font(.orbitSubtext)
@@ -3394,7 +3426,7 @@ extension TaskDetailContent {
                         .foregroundStyle(cardTone(landing.tone))
                         .lineLimit(1)
                 }
-                if let meta = TaskRunCardLogic.meta(task, state: state, run: here, day: cardDay) {
+                if let meta = TaskRunCardLogic.meta(state: state, run: here, day: cardDay) {
                     Text(meta).font(.orbitSubtext).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -3665,11 +3697,11 @@ extension TaskDetailContent {
         return Section {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
                 let isHere = PublicID.storageKey(run.id) == PublicID.storageKey(here.id)
-                let sub = [cardDay(run.createdAt), TaskDetailLogic.costLabel(run.costUsd)].compactMap { $0 }
+                let sub = cardDay(run.createdAt)
                 let line = HStack(spacing: 8) {
                     Circle().fill(sessionColor(run)).frame(width: 8, height: 8)
                     (Text(TaskRunCardCopy.run(runs.count - index)).fontWeight(.semibold)
-                        + Text(sub.isEmpty ? "" : " · " + sub.joined(separator: " · "))
+                        + Text(sub.map { " · \($0)" } ?? "")
                         + Text(isHere ? " · \(TaskRunCardCopy.thisConversation)" : "").foregroundStyle(Color.secondary))
                         .font(.orbitSubtext)
                     Spacer(minLength: 0)

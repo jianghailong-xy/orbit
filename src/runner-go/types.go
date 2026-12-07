@@ -772,7 +772,7 @@ type IntegrationJobCommand struct {
 	// must be checked again before anything lands.
 	UpstreamShaChecked string `json:"upstreamShaChecked,omitempty"`
 	MergeTreeSha       string `json:"mergeTreeSha,omitempty"`
-	// LAND_PROMOTION queued by the project's Automatic setting rather than the owner's press
+	// LAND_PROMOTION queued by the platform itself rather than the owner's press
 	// (§3.3 M-T11). It is authorized onto UpstreamShaChecked and nowhere else: if the upstream has
 	// moved, the job merges nothing, checks nothing and reports READY, and the owner is asked
 	// (M-T12). Only sent to a process that declared promotionAutomaticLandCapabilityV1.
@@ -2233,8 +2233,10 @@ type Manifest struct {
 	MinimumCapabilityRevision int    `json:"minimumCapabilityRevision,omitempty"`
 	MinimumSchemaRevision     int    `json:"minimumSchemaRevision,omitempty"`
 	ContractDigest            string `json:"contractDigest,omitempty"`
-	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", …). A control plane older than
-	// the field publishes none; downloadAndSwap then installs unverified, with a warning.
+	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", "windows-x64", …), plus
+	// "launcher-windows-<arch>" for the orbit-launcher.exe install.ps1 places beside orbit.exe, which
+	// a self-update leaves as it is. A control plane older than the field publishes none;
+	// downloadAndSwap then installs unverified, with a warning.
 	Assets map[string]ManifestAsset `json:"assets,omitempty"`
 	// RunsAssignedRelease says a runner of this release runs the release its control plane assigns
 	// it (assignedManifest) rather than whatever /dl/version.json names — so it is a release that can

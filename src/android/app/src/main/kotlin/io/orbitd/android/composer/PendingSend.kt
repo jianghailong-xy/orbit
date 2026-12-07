@@ -36,10 +36,18 @@ internal fun echoed(words: String, afterSeq: Long?, events: List<RunEvent>): Boo
 }
 
 /** Whether the conversation now draws the message the server took ([SentMessage]): its turn is listed by the queue, or the window
- * holds an event of its turn, or its echo. */
-internal fun SentMessage.shownBy(listed: List<JsonObject>, events: List<RunEvent>): Boolean =
-    listed.any { row -> row.text("turnId")?.let { ObjectId.same(it, turnId) } == true } ||
+ * holds an event of its turn, or its echo. For a newly created session's [SentMessage.opening], settled once the server lists the
+ * opening turn (including a held translation opening) or echoes any `user` event. */
+internal fun SentMessage.shownBy(listed: List<JsonObject>, events: List<RunEvent>): Boolean {
+    if (opening) {
+        return listed.any { row ->
+            row.flag("opening") == true || row.text("placement") == "accepted" ||
+                (words.isNotBlank() && row.text("content")?.trim() == words)
+        } || events.any { it.type == "user" }
+    }
+    return listed.any { row -> row.text("turnId")?.let { ObjectId.same(it, turnId) } == true } ||
         events.any { event -> event.turnId?.let { ObjectId.same(it, turnId) } == true } || echoed(words, afterSeq, events)
+}
 
 /** The newest seq the conversation holds: a send's echo is a `user` event after it (web `newestSeq`). */
 internal fun newestSeq(events: List<RunEvent>): Long = events.filter { it.durable }.maxOfOrNull { it.seq } ?: 0L

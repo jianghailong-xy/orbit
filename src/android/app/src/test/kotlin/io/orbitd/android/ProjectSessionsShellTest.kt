@@ -250,7 +250,7 @@ class ProjectSessionsShellTest {
     @Test fun theRowsMenuOpensTheSessionItSpeaksForItsSessionsAndItsProject() {
         signIn(); openAlpha()
         rowMenu()
-        assertEquals(listOf("Open Session", "Sessions", "Open Project", "Pause", "Pin", "Move…", "Close"), dialogButtons())
+        assertEquals(listOf("Open Session", "Sessions", "Open Project", "Pause", "Pin", "Move…"), dialogButtons())
         compose.onNode(hasText("Open Session") and hasAnyAncestor(isDialog())).performClick()
         // The member in Beta the line names opens over the list.
         await { ProjectShell.calls.any { it == "GET sessions/${ProjectShell.WAITING}" } }
@@ -271,7 +271,7 @@ class ProjectSessionsShellTest {
         ProjectShell.done = true
         signIn(); openAlpha()
         rowMenu()
-        assertEquals(listOf("Complete", "Open Session", "Sessions", "Open Project", "Pin", "Move…", "Close"), dialogButtons())
+        assertEquals(listOf("Complete", "Open Session", "Sessions", "Open Project", "Pin", "Move…"), dialogButtons())
         compose.onNode(hasText("Complete") and hasAnyAncestor(isDialog())).performClick()
         await { ProjectShell.calls.any { it == "POST projects/${ProjectShell.LAUNCH}/sessions/complete" } }
         assertFalse(ProjectShell.calls.any { it == "POST sessions/${ProjectShell.COORD}/complete" })
@@ -292,11 +292,12 @@ class ProjectSessionsShellTest {
         compose.openProjectSessionsPage(ProjectShell.LAUNCH)
         await { exists(hasRowMenu("Options for Wire tests")) }
         compose.onNode(hasRowMenu("Options for Wire tests")).openRowMenu()
-        await { exists(hasText("Rename") and hasAnyAncestor(isDialog())) }
+        await { exists(hasText("Rename…") and hasAnyAncestor(isDialog())) }
         assertFalse(dialogButtons().contains("Move…"))
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+        compose.runOnUiThread { (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        await { !exists(isDialog()) }
         compose.onNode(hasRowMenu("Options for Coordinate launch")).openRowMenu()
-        await { exists(hasText("Rename") and hasAnyAncestor(isDialog())) }
+        await { exists(hasText("Rename…") and hasAnyAncestor(isDialog())) }
         assertTrue(dialogButtons().contains("Move…"))
     }
 
@@ -331,7 +332,7 @@ class ProjectSessionsShellTest {
         await { exists(hasTestTag("project-sessions-review-start")) }
         compose.onNode(hasTestTag("project-sessions-progress-line") and hasText("Not started · 8 tasks")).assertExists()
         compose.onNode(hasText("Ready to start") and hasAnyAncestor(hasTestTag("project-sessions-start"))).assertExists()
-        compose.onNode(hasText("Project branch · Automatic on · 3 at a time")).assertExists()
+        compose.onNode(hasText("Project branch · 3 at a time")).assertExists()
         compose.onNode(hasText("asked 2h ago")).assertExists()
         compose.onNodeWithTag("project-sessions-review-start").assert(hasText("Review and start"))
             .assert(SemanticsMatcher("its hint") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label ==

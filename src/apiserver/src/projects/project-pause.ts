@@ -9,15 +9,11 @@ import type { ProjectPauseReason, ProjectPauseState } from '@orbit/shared';
  * main by itself, and an agent's `task_start` is refused (`tasks/project-pause-dispatch.ts`). The
  * owner's own Run still starts a task, and a run that is already going is not stopped.
  *
- * THREE WAYS IN, AND WHICH WAY OUT EACH ONE HAS
- * =============================================
+ * TWO WAYS IN, AND WHICH WAY OUT EACH ONE HAS
+ * ===========================================
  * - The owner presses Pause project (`POST /projects/:id/pause`): reason `OWNER`. Only Resume
- *   project (`POST /projects/:id/resume`) lifts it.
- * - A client that only knows the one Automatic switch turns it off (`PATCH /projects/:id
- *   {coordinatorEnabled: false}`): reason `LEGACY_AUTOMATIC_OFF`. On those clients that switch was
- *   the project's on switch, and "Nothing here starts or asks on its own" is what they promise when it
- *   is off — so its off still stops the project, and its on lifts that pause and no other. A newer
- *   client writes Automatic as `{automatic}`, which says who decides and leaves the pause alone.
+ *   project (`POST /projects/:id/resume`) lifts it. The older Automatic switch's pause
+ *   (`LEGACY_AUTOMATIC_OFF`) became this one in migration 2210: every project is Automatic.
  * - The orphan sweep finds evidence waiting for a coordinator conversation that is over
  *   (`project-orphan-sweep.service.ts`, WHEN THE COORDINATOR HAS ENDED): reason `COORDINATOR_ENDED`.
  *   The platform's own pause, and the one that lifts by itself: the sweep clears it once the project's
@@ -42,33 +38,10 @@ export interface ProjectPauseWrite {
 }
 
 /**
- * What an older client's Automatic switch does to the pause, or null when it leaves it as it is.
- *
- * Off pauses a started project that is not paused already. On lifts the pause an off wrote, and
- * leaves the owner's own pause standing: an owner who paused the project and then flips an older
- * client's switch has not pressed Resume.
- */
-export function legacySwitchPauseWrite(
-  coordinatorEnabled: boolean | undefined,
-  row: ProjectPauseRow,
-  at: Date,
-): ProjectPauseWrite | null {
-  if (coordinatorEnabled === false) {
-    if (row.startedAt == null || row.pausedAt != null) return null;
-    return { pausedAt: at, pausedReason: 'LEGACY_AUTOMATIC_OFF' };
-  }
-  if (coordinatorEnabled === true && row.pausedAt != null && row.pausedReason === 'LEGACY_AUTOMATIC_OFF') {
-    return { pausedAt: null, pausedReason: null };
-  }
-  return null;
-}
-
-/**
  * What the owner's Pause project writes, null when nothing changes, or NOT_STARTED.
  *
- * A project the older switch paused, or the sweep paused over an ended coordinator, becomes the
- * owner's pause — same instant, since that is when it stopped — so neither the older switch nor the
- * coordinator coming back can lift it.
+ * A project the sweep paused over an ended coordinator becomes the owner's pause — same instant,
+ * since that is when it stopped — so the coordinator coming back cannot lift it.
  */
 export function ownerPauseWrite(row: ProjectPauseRow, at: Date): ProjectPauseWrite | 'NOT_STARTED' | null {
   if (row.startedAt == null) return 'NOT_STARTED';
@@ -82,11 +55,13 @@ export function resumeWrite(row: ProjectPauseRow): ProjectPauseWrite | null {
 }
 
 /**
- * The reason a paused row carries, as its readers name it. A value this build does not know — one a
- * newer build wrote — reads as the owner's: the pause only Resume project lifts.
+ * The reason a paused row carries, as its readers name it. A value this build does not know reads as
+ * the owner's: the pause only Resume project lifts. That includes `LEGACY_AUTOMATIC_OFF`, which an
+ * older replica could write during the rollout of 2210, until 2225 rewrote it to `OWNER` and took it
+ * out of the CHECK.
  */
 export function projectPauseReasonOf(stored: string | null): ProjectPauseReason {
-  return stored === 'LEGACY_AUTOMATIC_OFF' || stored === 'COORDINATOR_ENDED' ? stored : 'OWNER';
+  return stored === 'COORDINATOR_ENDED' ? stored : 'OWNER';
 }
 
 /** The answer both doors give: whether the project moves now, and why not. */

@@ -109,14 +109,14 @@ abstract class LandingObservationShots {
     // MARK: the delivery mode
 
     private fun startCard(line: String, agentPushes: Boolean) {
-        val request = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/checkout", true, 3, "npm test"),
+        val request = StartProjectCopy.Request(StartProjectCopy.Settings(line, "refs/heads/project/checkout", 3, "npm test"),
             "The tasks are filed and the criteria are set.", seal)
         val plan = StartProjectCopy.PlanView(4, listOf(
             listOf(StartProjectCopy.LevelTask("o1", "P1", "P1 · Ship the delivery mode picker", now = true, you = false)),
             listOf(StartProjectCopy.LevelTask("o2", "P2", "P2 · Draw the observation cards", now = false, you = false),
                 StartProjectCopy.LevelTask("o3", "P3", "P3 · Fix the login redirect", now = false, you = false)),
             listOf(StartProjectCopy.LevelTask("o4", "P4", "P4 · Pay with a saved card", now = false, you = true))),
-            ownerConfirmed = listOf(StartProjectCopy.NamedTask("P4", "Pay with a saved card")), evidenceJudged = 3, startsNow = listOf("P1"))
+            ownerConfirmed = listOf(StartProjectCopy.NamedTask("P4", "Pay with a saved card")), startsNow = listOf("P1"))
         show {
             var draft by remember { mutableStateOf(StartProjectCopy.Draft.of(request.settings, view(null, "PLATFORM"))
                 .let { if (agentPushes) it.copy(deliveryMode = "AGENT_PUSH") else it }) }
@@ -149,7 +149,7 @@ abstract class LandingObservationShots {
         val doc = j("""{"id":"$launch","coordinatorEnabled":true,"configRevision":"3","maxConcurrentTasks":3,"pausedAt":null}""")
         show {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                RunSettingsSection(state, doc, Instant.now(), enabled = true, editMergeCheck = {}, integration = {}, automatic = {}, stepConcurrency = {}, pause = {})
+                RunSettingsSection(state, doc, Instant.now(), enabled = true, editMergeCheck = {}, integration = {}, stepConcurrency = {}, pause = {})
             }
         }
     }

@@ -176,6 +176,20 @@ final class AcceptedTurnPlaceholderTests: XCTestCase {
         XCTAssertEqual(brief.first?.bubble, head)
     }
 
+    /// A file sent with a turn still waiting is drawn under its own name, not as a chip saying "file".
+    func testAQueuedTurnsFileKeepsItsName() throws {
+        var reducer = try afterOneRound()
+        let file = #", "attachments": [{"id": "att-log", "mimeType": "text/plain", "name": "build.log"}]"#
+        reducer.reconcileQueuedTurns(try listing(
+            row("t-head", placement: "accepted", content: "deploy it"),
+            row("t-next", placement: "queued", content: "debug it", extra: file)
+                .replacingOccurrences(of: #", "attachments": []"#, with: "")),
+            knownBefore: reducer.state.listedTurnIDs)
+
+        let next = try XCTUnwrap(reducer.state.queued.first)
+        XCTAssertEqual(next.attachments, [TurnAttachment(id: "att-log", mime: "text/plain", name: "build.log")])
+    }
+
     /// The card the head is drawn as is the card its echo is: the same fields, read off the listing and
     /// off the `user` event by the same readers.
     func testThePlaceholderIsTheCardItsEchoIsDrawnAs() throws {
@@ -545,7 +559,8 @@ final class AcceptedTurnPlaceholderTests: XCTestCase {
             sessionMessage: .object([:]), externalSender: .object([:]), sessionReplies: .array([]), authoredByOrbit: true,
             confirmationReviewRequest: .object([:]), confirmationReturn: .object([:]), confirmationAnswers: .object([:]),
             evidenceReview: .object([:]), evidenceSendBack: .object([:]),
-            runQuestion: .object([:]), runNotice: .object([:]), sessionOpening: .object([:]),
+            runQuestion: .object([:]), runNotice: .object([:]), taskFailure: .object([:]), sessionOpening: .object([:]),
+            scheduledRun: .object([:]),
             placement: "accepted", createdAt: Self.filedAt, targetTurnId: "t-a", delivery: "failed",
             deliveryCode: "CODE", deliveryReason: "reason",
             translation: .object(["state": .string("DONE"), "from": .string("zh-Hans"), "original": .string("w")]),

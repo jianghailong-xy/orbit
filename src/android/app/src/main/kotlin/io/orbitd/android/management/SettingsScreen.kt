@@ -34,6 +34,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.AccountSandbox
+import io.orbitd.android.core.cards.AccountSandboxes
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
@@ -77,6 +79,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open)
         "sharing" -> SharingSettings(api, revision, open)
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
+        "sandboxes" -> SandboxesSettingsPage(api, revision, open)
         "access-tokens" -> AccessTokensSettings(api, revision)
         // The account-wide Terminals page is gone (docs/mocks/terminals-on-machine-page): each machine's page lists its own, so an old
         // route to it opens Machines & models.
@@ -90,9 +93,21 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         }
         // Android only: the installed version and its updates from GitHub (iOS updates through TestFlight).
         // Build information sits here since the list lost its version line (iOS's Settings has none).
-        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             about()
-            TextButton(onClick = { open(OrbitRoute(Destination.BUILD)) }) { Text("Build information") }
+            SettingsGroup(null) {
+                ListItem(
+                    headlineContent = { Text("Build information") },
+                    colors = settingsRowColors(),
+                    leadingContent = { SettingsIcon(R.drawable.ic_info) },
+                    trailingContent = {
+                        Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.BUILD)) },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
         }
         else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage)
     }
@@ -110,7 +125,7 @@ fun settingsTitle(page: String?, record: String? = null): String = when (page) {
     } ?: MachinesAndModels.TITLE
     "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS; "model-routing" -> ModelRouting.TITLE
     "sessions" -> GENERAL; "workspace" -> "Workspace settings"; "sharing" -> "Shared links"; "access-tokens" -> AccessTokens.TITLE
-    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
+    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "sandboxes" -> AccountSandboxes.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
 }
 
 /** SettingsHome.runnersValue: "3 of 4 online" — how many of the account's machines can take work right now. */
@@ -238,6 +253,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val terminalRequests = rememberLiveTerminalRequests(remember(api) { TerminalRequestStore.of(api) })
     var sharedLinks by remember(api) { mutableStateOf<String?>(null) }
     var accessTokens by remember(api) { mutableStateOf<String?>(null) }
+    var sandboxes by remember(api) { mutableStateOf<List<AccountSandbox>?>(null) }
     var alerts by remember { mutableStateOf(deviceAlerts()) }
     var signingOut by remember { mutableStateOf(false) }
     var resumedCount by remember { mutableIntStateOf(0) }
@@ -259,6 +275,10 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         launch {
             try { accessTokens = settingsAccessTokensValue(AccessTokens.tokens(accessTokenList(api.get("access-tokens")), AccessTokens.Tab.ACTIVE).size) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+        launch {
+            try { sandboxes = AccountSandboxes.decodeSandboxes(api.get("sandboxes/account")) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
@@ -302,6 +322,15 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             // (docs/mocks/drive-mac-android-files-native ⑱).
             driveStorage?.let { value ->
                 SettingsLink(SETTINGS_STORAGE, R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
+            }
+            if (user?.flag("sandboxesAvailable") == true) {
+                val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes)
+                SettingsLink(
+                    AccountSandboxes.TITLE,
+                    R.drawable.ic_cloud,
+                    sbStatus?.text,
+                    valueColor = if (sbStatus?.active == true) Ink.green else null,
+                ) { page("sandboxes") }
             }
             SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
             SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }

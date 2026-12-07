@@ -258,7 +258,10 @@ class PendingTrayTest {
     @Test fun onlyTheRuntimesThatTakeAMessageMidTurnOfferSteer() {
         assertTrue(SteerDelivery.runtimeTakesMidTurnSteer("claude"))
         assertTrue(SteerDelivery.runtimeTakesMidTurnSteer("codex"))
-        for (runtime in listOf("kimi", "dsh", "opencode", "antigravity")) assertFalse(runtime, SteerDelivery.runtimeTakesMidTurnSteer(runtime))
+        assertTrue(SteerDelivery.runtimeTakesMidTurnSteer("antigravity"))
+        assertTrue(SteerDelivery.runtimeTakesMidTurnSteer("kimi"))
+        assertTrue(SteerDelivery.runtimeTakesMidTurnSteer("dsh"))
+        for (runtime in listOf("opencode", "cursor")) assertFalse(runtime, SteerDelivery.runtimeTakesMidTurnSteer(runtime))
     }
 
     @Test fun aSteerIsTakenBackOnlyWhileItsEngineCanDropItUnread() {

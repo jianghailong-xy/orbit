@@ -34,6 +34,7 @@ import { newTerminalResumeHandoffOwner, retireSessionInboxGeneration } from '../
 import { PrismaService } from '../prisma/prisma.service';
 import { returnWaitingSessionsToOpen } from '../sessions/return-to-open';
 import { postRunFailureComment, reclaimStalledTask } from '../tasks/reclaim-stalled-task';
+import { deliverRunFailureToCreator } from '../tasks/task-failure-to-creator';
 import { RealtimeService } from './realtime.service';
 import { announceParkedSessionEnd, claimParkedSessionEnd, fixingLandingWithWakeSource } from './parked-session-end';
 import { readRuntimeStartupFacts, runtimeStartupClock, runtimeStartupOverdue } from './runtime-startup-clock';
@@ -1495,11 +1496,18 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       if (taskId && failed && resetTaskTo === TaskStatus.FAILED && !held) {
         await postRunFailureComment(tx, taskId, opts.failureDetail ?? reason);
       }
+      // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED)
+      // notify the standalone task's creating session after commit, independent of task status.
+      const runFailed = Boolean(
+        taskId && failed && !held && retryAt == null
+        && (resetTaskTo === TaskStatus.FAILED || opts.taskFailure != null),
+      );
       return {
         ok: true,
         word,
         held,
         taskReclaimed,
+        runFailed,
         currentWorkTerminalized,
         // Or the WORK_ELSEWHERE item an identity frozen here opened (§12.15 P-M1). The dependents of a
         // task that delivered nothing are released by the 60 s ready sweep, which asks the same predicate.
@@ -1525,6 +1533,16 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       this.realtime.publishTaskChanged(sessionId, taskId);
       // And the exception item this sweep opened goes to whoever is responsible for it (§4.4 X-D4 1).
       await this.openItems?.deliverForTasks([taskId]);
+    }
+    if ('runFailed' in outcome && outcome.runFailed && taskId) {
+      const sessions = this.sessionsForWakes();
+      if (sessions) {
+        await deliverRunFailureToCreator(this.prisma, sessions, taskId, sessionId)
+          .catch((error) => this.log.warn(
+            `task failure of ${taskId} not handed to its creating session: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+      }
     }
     // The item a DONE task's unknown identity opened when this finish settled its work (O-T1), or the
     // WORK_ELSEWHERE item its frozen identity opened (§12.15 P-M1).

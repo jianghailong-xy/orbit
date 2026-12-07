@@ -16,12 +16,21 @@ on this host, on loopback, at the fixed server SHA `d621e29aaa0178ecf6656c56656b
   protocol without a model, an account or the network. A task run whose prompt contains `A11-FAIL` fails on
   purpose. In any session, the first message carrying `A07C-QUOTA` is answered with Claude Code's weekly-limit
   sentence, and the first carrying `A07C-FAIL` fails its turn; the same message sent again is answered. Any other
-  task run appends a line to `A11_STACK_NOTES.md` in its worktree.
+  task run appends a line to `A11_STACK_NOTES.md` in its worktree and commits it, so its landing has a commit to land.
+  Every init frame names the permission mode the run started in, as the CLI's does: the runner's capability probe
+  reads Auto from it, and today's server starts task runs only on a model with Auto.
+- **link gateway** (a server from 2026-11 on, whose revision has `src/link-gateway`): runners work only over the runner
+  link. `build` builds the gateway from the same revision; `start` gives the apiserver a fresh key set (`link.env`,
+  mode 600) and runs the gateway on `ws://127.0.0.1:<API_PORT+100>` with TLS off and no NATS, so a runner hears of new
+  work on its next heartbeat rather than at once. The apiserver's internal listener for it is on `API_PORT+200`.
+  The build also archives `docs/help`, which that server reads at boot.
 - **seed**: `seed.mjs` and then `seed-blocker.mjs` create everything through the real HTTP API, with no
   direct database writes. They create two accounts, the runner, a workspace with a local bare origin, and
-  tasks in every state. They also create three projects: a started manual project with a failed task, a
-  coordinator question, a merge conflict and a promotion; a project that is not started; and an automatic
-  project with a server-raised blocker. Every id is written to `<stack>/seed.json`. The test accounts
+  tasks in every state. They also create three projects: a started project with a failed task, a
+  coordinator question, a merge conflict and a promotion; a project that is not started; and a project with a
+  server-raised blocker (`projects.automatic`, a name kept for the args script). Every project is Automatic: a clean
+  candidate on a project branch merges into main by itself once its check passes, so the main project's promotion
+  may already be merged when the seed reads it back. Every id is written to `<stack>/seed.json`. The test accounts
   (`owner@a11.test` and `member@a11.test`) get random passwords at seed time, kept only in
   `<stack>/accounts.json` (mode 0600).
 
@@ -73,6 +82,7 @@ Overrides, the same for every command and helper (export them before running any
 | `A11_STACK_API_PORT` | `3711` |
 | `A11_STACK_PG_PORT` | `5711` |
 | `A11_STACK_PG_CONTAINER` | `a11-stack-pg` |
+| `A11_STACK_LINK_PORT`, `A11_STACK_LINK_INTERNAL_PORT`, `A11_STACK_LINK_METRICS_PORT` | `API_PORT` + 100, + 200, + 300 |
 | `NM_SRC` | a worktree with `node_modules` installed (`npm ci`) from the SHA's `package-lock.json`. If unset, the first one in `git worktree list` that passes `scripts/worktree-dependencies.mjs` is used |
 | `A11_STACK_REV`, `A11_STACK_API_TREE`, `A11_STACK_SHARED_TREE`, `A11_STACK_LOCK_SHA256` | another server version, all four together; `build` still checks the archived trees and lockfile against them. A11b ran main `f37505ec1626e972159494c86cb8da13499fb1b4` (`adc2cdcc5b3f0ee982d06b48b922c80544799a83`, `30b9e894c9a7d8aa78b0c820602740baade9c9e8`, lockfile `f0554c0375b5b06f71c47088d1b504a383639934b286f73f1b7f19272460c501`) on ports 3712/5712 |
 
@@ -95,9 +105,10 @@ A11_STACK_ARGS=<args file> bash src/android/scripts/tasks-projects-stack-device-
   `finalState.projects.main.openItems` and `finalState.projects.automatic.blockersOpen`. It also reads the
   passwords from `accounts.json`. Ids change on every `reset`, so rerun `snapshot` and the args script after
   each one.
-- Take the snapshot once the main project's promotion is ready. The journeys need a `TASK_FAILED` and a
-  `PROMOTION_APPROVAL` item in `finalState.projects.main.openItems`, and an open blocker on the automatic
-  project. If one is missing, wait a minute and run `snapshot` again.
+- Take the snapshot once the main project's promotion is settled. The journeys need a `TASK_FAILED` item in
+  `finalState.projects.main.openItems` and an open blocker on the blocker project. A project branch merges into main by
+  itself, so no `PROMOTION_APPROVAL` waits on the main project and the merge journey has no card to press. If an item is
+  missing, wait a minute and run `snapshot` again.
 - The args file holds the test passwords (mode 0600). Keep it outside the repository and delete it after the
   run.
 - On a port other than 3711, also set `A11_STACK_SERVER=http://127.0.0.1:<port>` for the device-test script,
@@ -105,8 +116,8 @@ A11_STACK_ARGS=<args file> bash src/android/scripts/tasks-projects-stack-device-
 - A11b's start card journeys, `s14` (the coordinator's request, answered on its card) and `s15` (the owner's own
   Start…, which opens the first coordinator), read `projects.startAsked/startOwn` from the args file and use them up:
   run them with `A11_TEST=io.orbitd.android.taskprojects.RealStackDeviceTest#s14_…,…#s15_…` on a fresh `reset`. They were
-  written against main's server; `s07` still assumes the older server's start door (Automatic is now on by default, and
-  a start that cannot open a coordinator is refused).
+  written against main's server; `s07` still assumes the older server's start door (every start opens a coordinator, and
+  a start that cannot open one is refused).
 - A11c's journeys `s16`–`s19` (the done request answered in its conversation and with Not yet… on the project page, the
   crossings answered, the run queue's Run) read `projects.closeAsked/closeDecline/crossFrom/crossTo/runQueue` and use
   them up; `s20` (the landing's Retry) needs `stuck` first, then `snapshot` and the args script again. Run `unstick`

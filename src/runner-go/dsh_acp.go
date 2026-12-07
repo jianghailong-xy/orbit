@@ -57,6 +57,7 @@ type dshACPClient struct {
 	secrets       []string      // launch credentials, masked out of every diagnostic
 	// permissions answers session/request_permission; without it every request is cancelled.
 	permissions *dshPermissionBridge
+	steer       *dshSteerClient
 }
 
 // permissions may be nil; it is attached before the reader starts, so every approval request
@@ -71,7 +72,8 @@ func startDshACP(ctx context.Context, spec DshLaunchSpec, mapper *dshEventMapper
 	procCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(procCtx, spec.Executable, spec.Args...)
 	configureSessionProcessTree(cmd)
-	cmd.Dir, cmd.Env = spec.Cwd, append([]string{}, spec.Env...)
+	steer := newDshSteerClient(spec.DshHome)
+	cmd.Dir, cmd.Env = spec.Cwd, append(append([]string{}, spec.Env...), steer.envPairs()...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -97,8 +99,9 @@ func startDshACP(ctx context.Context, spec DshLaunchSpec, mapper *dshEventMapper
 		cancel()
 		return nil, err
 	}
-	a := &dshACPClient{cmd: cmd, cancel: cancel, stdin: stdin, mapper: mapper, secrets: dshLaunchSecrets(spec.Env),
-		pending: map[string]chan dshRPCReply{}, writes: make(chan dshWrite, 16), done: make(chan struct{})}
+	secrets := append(dshLaunchSecrets(spec.Env), steer.token)
+	a := &dshACPClient{cmd: cmd, cancel: cancel, stdin: stdin, mapper: mapper, secrets: secrets,
+		pending: map[string]chan dshRPCReply{}, writes: make(chan dshWrite, 16), done: make(chan struct{}), steer: steer}
 	if permissions != nil {
 		permissions.reply = a.respondPermission
 		a.permissions = permissions
@@ -400,6 +403,9 @@ func (a *dshACPClient) dispose() {
 	if a.permissions != nil {
 		a.permissions.wait()
 	}
+	if a.steer != nil {
+		a.steer.cleanup()
+	}
 }
 
 var dshSecretPattern = regexp.MustCompile(`sk-[A-Za-z0-9_-]{8,}`)
@@ -690,8 +696,30 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	promptDone := make(chan dshPromptResult, 1)
 	var promptWG sync.WaitGroup
 	defer func() { app.fail(fmt.Errorf("dsh session loop stopped")); promptWG.Wait() }()
+	var stateMu sync.Mutex
 	var activeID string
 	stopped := false // a local stop of the active turn; see dshSettlementOutcome
+	setActive := func(id string, isStopped bool) {
+		stateMu.Lock()
+		activeID = id
+		stopped = isStopped
+		stateMu.Unlock()
+	}
+	setStopped := func(isStopped bool) {
+		stateMu.Lock()
+		stopped = isStopped
+		stateMu.Unlock()
+	}
+	steerer := newDshSteerCoordinator(p.ctx, p.t, p.job, sessionID, app.steer, p.emitFor, p.completeTurn, func() dshSteerState {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		return dshSteerState{
+			activeID:        activeID,
+			stopped:         stopped,
+			waitingApproval: permissions.hasPending(),
+		}
+	})
+	defer steerer.close()
 	var queued []*RunInboxResponse
 	// A person's `!` command and its output, fed to their next message as on every other engine.
 	var shellContext []string
@@ -707,6 +735,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	// belong to the new owner, which settles it without replaying the prompt.
 	settle := func(done dshPromptResult, report bool) string {
 		permissions.close()
+		steerer.drainAwaits()
 		result, err := dshSettlementOutcome(stopped, done.result, done.err)
 		req, ok := mapper.settle(done.turnID, result, err)
 		if ok && report {
@@ -721,7 +750,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				logln("dsh turn-complete failed:", err)
 			}
 		}
-		activeID, stopped = "", false
+		setActive("", false)
 		p.setTurn("")
 		return req.Status
 	}
@@ -793,7 +822,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				})
 			}
 		}
-		activeID = resp.TurnID
+		setActive(resp.TurnID, false)
 		p.setTurn(activeID)
 		if err := mapper.begin(activeID); err != nil {
 			p.emit(evError, map[string]interface{}{"message": err.Error()})
@@ -839,7 +868,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		}
 		p.emitFor(turnID, evInterrupt, stopInterruptPayload(p.shutdownCtx))
 		logln("runner stop for", p.job.SessionID+"; cutting the dsh turn in flight, which the next process continues")
-		stopped = true
+		setStopped(true)
 		permissions.close()
 		cancelCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		err := app.write(cancelCtx, map[string]interface{}{"jsonrpc": "2.0", "method": "session/cancel",
@@ -849,7 +878,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			app.fail(err)
 		}
 		awaitPrompt()
-		activeID, stopped = "", false
+		setActive("", false)
 		p.setTurn("")
 	}
 	closeSession := func() {
@@ -915,7 +944,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		case <-p.ctx.Done():
 			permissions.close()
 			if activeID != "" {
-				stopped = true
+				setStopped(true)
 				settle(<-promptDone, true)
 			}
 			return stCancelled, true, false
@@ -931,7 +960,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				case <-time.After(stopDrainBudget(p.shutdownCtx, shutdownDrainTimeout)):
 					cutForRunnerStop()
 				case <-p.ctx.Done():
-					stopped = true
+					setStopped(true)
 					permissions.close()
 					settle(<-promptDone, true)
 					return stCancelled, true, false
@@ -945,7 +974,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			permissions.close()
 			app.fail(err)
 			if activeID != "" {
-				stopped = true
+				setStopped(true)
 				settle(<-promptDone, false)
 			}
 			p.onLeaseLost(err)
@@ -974,7 +1003,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 					queued = append(queued, resp)
 				}
 			case "steer":
-				refuseUnsupportedSteer(resp.TurnID, resp.Content, providerDsh, p.job, p.emitFor, p.completeTurn)
+				steerer.enqueue(resp)
 			case "interrupt":
 				// A Stop that ended a `!` shell command wrote its marker with that turn, and dsh, idle while
 				// the command ran, has nothing to cancel (shell_turn_stop.go).
@@ -985,7 +1014,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				if activeID == "" {
 					continue
 				}
-				stopped = true
+				setStopped(true)
 				// Close the approval path first: an Allow decided after this point is never written,
 				// and one already written precedes the cancel on the wire.
 				permissions.close()
@@ -997,7 +1026,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 					app.fail(err)
 				}
 			case "end":
-				stopped = activeID != ""
+				setStopped(activeID != "")
 				closeSession()
 				if activeID != "" {
 					settle(awaitPrompt(), true)
@@ -1011,7 +1040,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 					// Key, endpoint and file policy are fixed in the process environment: end this
 					// process and Prepare again from the latest dispatch. Nothing is replayed.
 					if activeID != "" {
-						stopped = true
+						setStopped(true)
 						permissions.close()
 						app.fail(fmt.Errorf("dsh launch configuration changed"))
 						settle(<-promptDone, true)

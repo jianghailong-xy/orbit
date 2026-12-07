@@ -3,12 +3,17 @@ package io.orbitd.android
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
+import android.view.View
+import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.core.auth.AuthState
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -24,6 +29,7 @@ import org.junit.runner.Description
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A05-3 (iOS d2858a5e8): the session page's ⋯ in the bar replaces its Share button — Share… / Copy Link; Rename… /
  * Pin / Move… / Tags…; Open Task or Open Project for a session one of them runs; Complete Session or Move to Open; Move
@@ -32,6 +38,7 @@ import org.robolectric.annotation.Config
  * Android's own Session details showed, and that item is gone. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = NavShellApplication::class, qualifiers = "w411dp-h891dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionMenuTest {
     @get:Rule(order = 0)
@@ -243,6 +250,71 @@ class SessionMenuTest {
         answer.complete(Unit)
         await { compose.onAllNodes(hasText("Moved to Trash") and hasAnyAncestor(hasTestTag("toast"))).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("toast"))).assertExists()
+    }
+
+    /** iOS floating menu geometry: 250–280 dp card width and extra vertical spacing across section dividers. */
+    @Test fun sessionMenuMatchesIosCardSizingAndDividersLight() {
+        NavShell.running = setOf(NavShell.SESSION)
+        signIn(); open("orbit-session:${NavShell.SESSION}")
+        menu()
+        val density = compose.activity.resources.displayMetrics.density
+        val menuBounds = compose.onNodeWithTag("session-menu").fetchSemanticsNode().boundsInRoot
+        val widthDp = menuBounds.width / density
+        assertTrue("menu width $widthDp dp should be in 250..280 dp", widthDp in 249.5f..281f)
+
+        val shareBounds = item("Share…").fetchSemanticsNode().boundsInRoot
+        val copyBounds = item("Copy Link").fetchSemanticsNode().boundsInRoot
+        val renameBounds = item("Rename…").fetchSemanticsNode().boundsInRoot
+        val completeBounds = item("Complete Session").fetchSemanticsNode().boundsInRoot
+        val trashBounds = item("Move to Trash").fetchSemanticsNode().boundsInRoot
+        val normalGap = copyBounds.top - shareBounds.bottom
+        val shareToRenameGap = renameBounds.top - copyBounds.bottom
+        val completeToTrashGap = trashBounds.top - completeBounds.bottom
+        assertTrue("expected divider gap ($shareToRenameGap) > normal row gap ($normalGap)", shareToRenameGap > normalGap + 4f)
+        assertTrue("expected destructive divider gap ($completeToTrashGap) > normal row gap ($normalGap)", completeToTrashGap > normalGap + 4f)
+        capture("session-menu-light")
+    }
+
+    @Config(qualifiers = "+night")
+    @Test fun sessionMenuMatchesIosCardDark() {
+        NavShell.running = setOf(NavShell.SESSION)
+        signIn(); open("orbit-session:${NavShell.SESSION}")
+        menu()
+        val density = compose.activity.resources.displayMetrics.density
+        val widthDp = compose.onNodeWithTag("session-menu").fetchSemanticsNode().boundsInRoot.width / density
+        assertTrue("menu width $widthDp dp should be in 250..280 dp", widthDp in 249.5f..281f)
+        capture("session-menu-dark")
+    }
+
+    private fun capture(name: String) {
+        compose.waitForIdle()
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        view.draw(canvas)
+        // Composite open popup windows (the DropdownMenu) over the activity window at their screen coordinates.
+        runCatching {
+            val wmg = Class.forName("android.view.WindowManagerGlobal")
+            val inst = wmg.getMethod("getInstance").invoke(null)
+            val views = wmg.getDeclaredField("mViews").apply { isAccessible = true }.get(inst) as List<*>
+            val baseLoc = IntArray(2).also { view.getLocationOnScreen(it) }
+            for (v in views) {
+                val root = v as? View ?: continue
+                if (root === view || root.visibility != View.VISIBLE || root.width <= 0 || root.height <= 0) continue
+                val loc = IntArray(2).also { root.getLocationOnScreen(it) }
+                val lp = root.layoutParams as? WindowManager.LayoutParams
+                val dx = if (loc[0] != 0 || loc[1] != 0) loc[0] - baseLoc[0] else (lp?.x ?: 0)
+                val dy = if (loc[0] != 0 || loc[1] != 0) loc[1] - baseLoc[1] else (lp?.y ?: 0)
+                canvas.save()
+                canvas.translate(dx.toFloat(), dy.toFloat())
+                root.draw(canvas)
+                canvas.restore()
+            }
+        }
+        val out = File(System.getProperty("user.dir"), "build/evidence/session-menu").also { it.mkdirs() }
+        val file = File(out, "$name.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("$name was empty", file.length() > 0)
     }
 
     private fun menu() {

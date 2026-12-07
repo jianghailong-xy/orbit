@@ -94,7 +94,6 @@ final class ProjectMainBranchTests: XCTestCase {
         let draft = StartSettingsDraft(suggestion("refs/heads/master"), standing: view(last: last))
         XCTAssertEqual(draft.upstream, "develop", "the row opens on the first the order finds")
         XCTAssertEqual(draft.main, "develop", "and every sentence on the card names it")
-        XCTAssertTrue(draft.automatic, "Automatic still opens on")
 
         XCTAssertNil(StartSettingsDraft(suggestion("refs/heads/master"), standing: view(repository: nil)).upstream,
                      "a project with no repository has no main branch to choose, and no row")
@@ -147,7 +146,7 @@ final class ProjectMainBranchTests: XCTestCase {
 
     // MARK: the sentences that say where work goes
 
-    /// The settings band's 16 (web's `SENTENCES`), each as a function of the main branch, with its
+    /// The settings band's 13 (web's `SENTENCES`), each as a function of the main branch, with its
     /// constant — what the sentence said before there was a branch to name.
     private var sentences: [(what: String, say: (String) -> String, before: String)] {
         [
@@ -159,21 +158,14 @@ final class ProjectMainBranchTests: XCTestCase {
             ("the merge check", { RunSettings.mergeCheckHint($0) }, RunSettings.mergeCheckHint),
             ("no merge check", { RunSettings.noMergeCheckWarning($0) }, RunSettings.noMergeCheckWarning),
             ("Automatic on, checked",
-             { RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: true, main: $0) },
+             { RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true, main: $0) },
              RunSettings.automaticOnChecked),
             ("Automatic on, unchecked",
-             { RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: false, main: $0) },
+             { RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false, main: $0) },
              RunSettings.automaticOnUnchecked),
             ("Automatic on, directly into main",
-             { RunSettings.automaticSays(automatic: true, line: .main, hasMergeCheck: true, main: $0) },
+             { RunSettings.automaticSays(line: .main, hasMergeCheck: true, main: $0) },
              RunSettings.automaticOnMain),
-            ("Automatic off",
-             { RunSettings.automaticSays(automatic: false, line: .projectBranch, hasMergeCheck: true, main: $0) },
-             RunSettings.automaticOff),
-            ("Automatic off, directly into main",
-             { RunSettings.automaticSays(automatic: false, line: .main, hasMergeCheck: false, main: $0) },
-             RunSettings.automaticOffMain),
-            ("what comes to the owner: merging", { StartProject.mergingInto($0) }, StartProject.mergingIntoMain),
             ("what comes to the owner: each merge", { StartProject.eachMergeInto($0) }, StartProject.eachMergeIntoMain),
             ("the line mid-sentence", { RunSettings.lineInSentence(.main, main: $0) }, "directly into main"),
             ("what Pause stops", { RunSettings.pauseHint($0) }, RunSettings.pauseHint),
@@ -190,8 +182,8 @@ final class ProjectMainBranchTests: XCTestCase {
             : before
     }
 
-    func testTheSixteenSentencesSayMainWordForWordAsBefore() {
-        XCTAssertEqual(sentences.count, 16)
+    func testTheThirteenSentencesSayMainWordForWordAsBefore() {
+        XCTAssertEqual(sentences.count, 13)
         for (what, say, before) in sentences {
             XCTAssertEqual(say("main"), now(what, before), what)
             XCTAssertEqual(say(RunSettings.defaultMainBranch), now(what, before), what)
@@ -199,7 +191,7 @@ final class ProjectMainBranchTests: XCTestCase {
         // And the functions' defaults are main.
         XCTAssertEqual(RunSettings.automaticHint(.projectBranch), RunSettings.automaticHintProjectBranch)
         XCTAssertEqual(RunSettings.automaticHint(.main), RunSettings.automaticHintMain)
-        XCTAssertEqual(RunSettings.automaticSays(automatic: true, line: .projectBranch, hasMergeCheck: false),
+        XCTAssertEqual(RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false),
                        RunSettings.automaticOnUnchecked)
         XCTAssertEqual(RunSettings.lineInSentence(.main), "directly into main")
         XCTAssertEqual(RunSettings.lineInSentence(.projectBranch, main: "master"), "a project branch")
@@ -232,41 +224,39 @@ final class ProjectMainBranchTests: XCTestCase {
     }
 
     func testWhatComesToTheOwnerIsListedByTheProjectsMainBranch() {
-        func texts(_ automatic: Bool, _ line: IntegrationLine, _ main: String?) -> [String] {
+        func texts(_ line: IntegrationLine, _ main: String?) -> [String] {
             let items = main.map {
-                StartProject.comesToYou(automatic: automatic, line: line, ownerConfirmed: [], evidenceJudged: 0,
-                                        escalationSeconds: 7_200, main: $0)
-            } ?? StartProject.comesToYou(automatic: automatic, line: line, ownerConfirmed: [], evidenceJudged: 0,
-                                         escalationSeconds: 7_200)
+                StartProject.comesToYou(line: line, ownerConfirmed: [], escalationSeconds: 7_200, main: $0)
+            } ?? StartProject.comesToYou(line: line, ownerConfirmed: [], escalationSeconds: 7_200)
             return items.map(\.text)
         }
-        XCTAssertEqual(texts(true, .main, "master").first, "Each merge into master")
-        XCTAssertTrue(texts(false, .projectBranch, "master").contains("Merging the branch into master"))
-        XCTAssertTrue(texts(false, .projectBranch, nil).contains("Merging the branch into main"))
-        XCTAssertEqual(texts(true, .main, nil).first, StartProject.eachMergeIntoMain)
+        XCTAssertEqual(texts(.main, "master").first, "Each merge into master")
+        XCTAssertEqual(texts(.main, nil).first, StartProject.eachMergeIntoMain)
+        // A project branch merges by itself: no merge comes to the owner on it.
+        XCTAssertFalse(texts(.projectBranch, "master").contains { $0.contains("master") })
     }
 
     func testTheStartsOwnLinesNameTheMainBranchTheStartNames() {
         let direct = ProjectStartSettings(line: .main, automatic: false, maxConcurrentTasks: 1)
         XCTAssertEqual(RunSettings.parts(direct).first?.text, RunSettings.lineMain)
-        XCTAssertEqual(RunSettings.line(direct), "Directly into main · Automatic off · 1 task at a time · no merge check")
+        XCTAssertEqual(RunSettings.line(direct), "Directly into main · 1 task at a time · no merge check")
         XCTAssertEqual(StartProject.requestSummary(direct),
-                       "The coordinator asked · directly into main · Automatic off · at most 1 at a time")
+                       "The coordinator asked · directly into main · at most 1 at a time")
 
         let onMaster = ProjectStartSettings(line: .main, upstreamRef: "refs/heads/master", automatic: false,
                                             maxConcurrentTasks: 1)
         XCTAssertEqual(RunSettings.parts(onMaster, differs: [.line]).first,
                        RunSettings.Part(key: .line, text: "Directly into master", differs: true))
-        XCTAssertEqual(RunSettings.line(onMaster), "Directly into master · Automatic off · 1 task at a time · no merge check")
+        XCTAssertEqual(RunSettings.line(onMaster), "Directly into master · 1 task at a time · no merge check")
         XCTAssertEqual(StartProject.requestSummary(onMaster),
-                       "The coordinator asked · directly into master · Automatic off · at most 1 at a time")
+                       "The coordinator asked · directly into master · at most 1 at a time")
         // The request's row says the branch the start card opens with, where the page can say it.
         XCTAssertEqual(StartProject.requestSummary(onMaster, main: "develop"),
-                       "The coordinator asked · directly into develop · Automatic off · at most 1 at a time")
+                       "The coordinator asked · directly into develop · at most 1 at a time")
         // A project branch names no main branch, whatever the start recorded.
         let branch = ProjectStartSettings(line: .projectBranch, upstreamRef: "refs/heads/master", automatic: false,
                                           maxConcurrentTasks: 1)
-        XCTAssertEqual(RunSettings.line(branch), "A project branch · Automatic off · 1 task at a time · no merge check")
+        XCTAssertEqual(RunSettings.line(branch), "A project branch · 1 task at a time · no merge check")
         // The integration row of a project nobody started: directly into the branch the start opens with.
         XCTAssertEqual(RunSettings.undecidedLine(suggested: .main, main: "master"),
                        "Tasks land on: decided when you start — the coordinator suggests directly into master")

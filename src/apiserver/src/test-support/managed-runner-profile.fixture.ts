@@ -113,8 +113,9 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
     sizes: {
       cpuMillis: { default: 1000 },
       memoryGiBPerCore: 4,
-      diskGiB: { default: 10, ceiling: 20 },
+      diskGiBPerCore: 10,
       ephemeralMiB: 1024,
+      cpuRequestFactor: 0.75,
       cpuLimitFactor: 2,
     },
   };

@@ -17,12 +17,13 @@ import {
   PROVIDER_TRANSPORTS,
   SESSION_CODEX_STEER_V1,
   SESSION_CURRENT_WORK_ROUTING_V1,
+  SESSION_DSH_STEER_V1,
   supportsMidTurnSteer,
   supportsTargetBoundCurrentWorkSteer,
 } from './providerTransport';
 
 describe('P1a dsh shared routing', () => {
-  it('P1a registers a resident ACP runtime without claiming steer support', () => {
+  it('P1a registers a resident ACP runtime with capability-gated steer support', () => {
     expect(Object.values(AgentProvider)).toContain('dsh');
     expect(PROVIDER_TRANSPORTS[AgentProvider.DSH]).toBe('json-rpc');
     for (const capabilities of [
@@ -33,6 +34,14 @@ describe('P1a dsh shared routing', () => {
       expect(supportsMidTurnSteer(AgentProvider.DSH, capabilities)).toBe(false);
       expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.DSH, capabilities)).toBe(false);
     }
+    expect(supportsMidTurnSteer(AgentProvider.DSH, [SESSION_DSH_STEER_V1])).toBe(true);
+    expect(supportsTargetBoundCurrentWorkSteer(AgentProvider.DSH, [SESSION_DSH_STEER_V1])).toBe(false);
+    expect(
+      supportsTargetBoundCurrentWorkSteer(
+        AgentProvider.DSH,
+        [SESSION_CURRENT_WORK_ROUTING_V1, SESSION_DSH_STEER_V1],
+      ),
+    ).toBe(true);
   });
 
   it('P1a keeps the legacy DeepSeek preset on Claude and adds an explicit Harness API Key preset', () => {
@@ -123,7 +132,7 @@ describe('P1a dsh shared routing', () => {
       codex: 'json-rpc',
       kimi: 'json-rpc',
       opencode: 'one-shot',
-      antigravity: 'stream-json',
+      antigravity: 'json-rpc',
       dsh: 'json-rpc',
       cursor: 'json-rpc',
     });

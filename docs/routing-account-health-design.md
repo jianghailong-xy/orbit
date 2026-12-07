@@ -299,7 +299,7 @@ Health is kept per account, at the grain a run actually spends:
 
 | Subject | Key | Which runs name it |
 |---|---|---|
-| A sign-in on a runner | `runner:<runnerId>:<engine>:<account>` | built-in subscription runs; the account is the one `runAccount` resolves (`src/apiserver/src/providers/plan-usage-accounts.ts:99`), stored on the session |
+| A sign-in on a runner | `runner:<runnerId>:<engine>:<account>` | built-in subscription runs; the account is the one `runAccount` resolves (`src/apiserver/src/providers/plan-usage-accounts.ts:99`), stored on the session; SubAgent attempts use their recorded `account` instead |
 | A key, or a Claude pool member | `provider:<providerId>` | key runs; pool runs through `poolMemberProviderId` |
 | A Codex pool login | `pool-login:<poolId>:<accountId>` | pool runs through `poolCodexAccountId` |
 
@@ -309,7 +309,7 @@ The second runner pays one refused admission, which is replaced at once (§7.3),
 Under each subject there is a **scope**: the whole account, or one model on it. `scope_model` is the empty string for
 the whole account and the model id otherwise. A subject can have one account-level row and any number of model-level
 rows at the same time; they are independent. `CAPACITY` always writes a model-level row; `ACCESS_DENIED` writes one
-when the adapter says the refusal is about one model; everything else writes the account-level row.
+when the adapter says the refusal is about one model. The observed Claude reply “You've hit your Fable limit” is a `USAGE_LIMIT` with scope `model`: it cools only Fable on that attempt’s account, not Opus or Sonnet. The runner’s model-scoped rule covers this Fable wording; the existing generic “You've hit your <model> limit · resets” quota-stop recognition and session handling remain unchanged. Other account-scoped failures write the account-level row.
 
 ### 6.2 Where it lives
 
@@ -516,7 +516,7 @@ decisions say which rule made them.
 
 **SubAgents.** `movableFailure` is rewritten over the kind: a run moves on `USAGE_LIMIT`, `CAPACITY`,
 `CREDENTIAL_REFUSED`, `ACCOUNT_ACTION_REQUIRED`, `ACCESS_DENIED`, and on an unclassified admission failure. The
-existing bounds stay: two moves per delegate call, no move when the caller named the model, each attempt recorded.
+bound is two model/provider moves per delegate call, with each attempt recorded. On a limit or authentication failure, first retry the same model on the next untried eligible Claude account, including for a named model; account moves do not count against `SUBAGENT_MAX_MOVES`. A pinned account remains single-account.
 New attempt outcomes `ACCOUNT_ACTION_REQUIRED`, `ACCESS_DENIED`, `ADMISSION_FAILED`; Why line
 `Moved to <model> after <model>'s account needed action` (or `… could not start`). The runner's
 `subagentLimitFailure` asks the adapter's `engineFailure` first and its text markers second. A refused trial is not
@@ -717,7 +717,7 @@ pause.
 | **Cursor** | runner sign-in; a Cursor API key is a `provider` | §5.3, from the fixed sentences | The incident's sentence becomes `ACCOUNT_ACTION_REQUIRED`. "Your team has switched to …" (contract §12) is a candidate for `ACCESS_DENIED`; map it when the session-level error is routed through the same table. |
 | **Codex** | runner sign-in | "hit your usage limit" with its reset time → `USAGE_LIMIT` + `until`; "at capacity" → `CAPACITY` (`src/runner-go/codex.go:57`); "Not logged in" / "OAuth session expired" → `CREDENTIAL_REFUSED` | Codex replays a capacity refusal in place for up to 4.5 minutes before failing the turn (`codex.go:52`); the 5-minute cool-down starts at that failure. Its tiers are one model at several efforts, so the cool-down sets aside every tier of that account. A deactivated workspace or a plan without Codex has no recorded sample yet, so it stays unclassified and the breaker covers it. |
 | **Claude** | runner sign-in; subscription-token key | limit sentences → `USAGE_LIMIT`; "Failed to authenticate" → `CREDENTIAL_REFUSED`, except `isConnectionFailure` (`src/runner-go/claude.go:261`) → `TRANSPORT`; `API Error` with an overloaded status → `CAPACITY`, with the model of the turn | The region check stays as it is: it is known before a run and is runner-scoped ([`claude-region-check-contract.md`](./claude-region-check-contract.md)). It is the `runner` scope of `ACCESS_DENIED` in the taxonomy, with its own source. The `TRANSPORT` carve-out matters: on 2026-11-13 two dozen sessions failed with an edge block wrapped as an auth failure; none of them may strike an account. A capacity cool-down on Opus leaves Sonnet on the same account in the pool. |
-| **Kimi** | runner sign-in | Kimi reports error **names** (`kimi_acp.go:1538`): the usage-limit name → `USAGE_LIMIT`, `APIProviderOverloadedError` → `CAPACITY`, `APIConnectionError` → `TRANSPORT` | Matched by `Code`, not by text. Names without a recorded sample stay unmapped. |
+| **Kimi** | runner sign-in | Kimi reports error **names** (`kimi_acp.go:1538`): the usage-limit name → `USAGE_LIMIT`, `APIProviderOverloadedError` → `CAPACITY`, `APIConnectionError` → `TRANSPORT` | Matched by `Code`, not by text. Names without a recorded sample stay unmapped. Newer CLIs answer an authentication refusal as a `session/prompt` error (-32000 "Authentication required: …") with no name; there the sentence is matched, and "Your current subscription does not have access to Kimi Code" (recorded 2026-12-05) → `ACCOUNT_ACTION_REQUIRED`. |
 | **Antigravity** | runner sign-in | the error report carries a numeric code and a status (`antigravity.go:54`): 401 / `UNAUTHENTICATED` → `CREDENTIAL_REFUSED` (already detected, `:674`) | 403 and 429 statuses are natural rows for `ACCESS_DENIED` and `USAGE_LIMIT`; add them from recorded reports. Its quota is already per bucket; a model-level health row sits beside that without touching it. |
 | **Claude pool** | `provider:<member>` | as Claude | `KEY_REFUSED` from the usage endpoint keeps feeding `refused`; health adds what only a run reveals. A blocked member is skipped by `bestPoolMember` and by claim-time member choice; each member has its own ladder and its own trial. |
 | **Codex pool** | `pool-login:<pool>:<accountId>` | as Codex, plus the gateway's own `spentUntil` / `throttledUntil` | Those two stay where they are (they are gateway-owned). Health adds the refusals the gateway has no column for. |

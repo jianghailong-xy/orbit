@@ -80,8 +80,10 @@
                 <data android:scheme="orbit-list" />
                 <data android:scheme="orbit-wiki" />
             </intent-filter>
-            <!-- App Links: an orbitd.io page this app opens natively (OrbitLinks.parse) comes here instead of the browser, once
-                 Android has verified the site's /.well-known/assetlinks.json (src/web/well-known/). -->
+            <!-- App Links: an orbitd.io page this app opens natively (OrbitLinks.parse and OrbitLinks.page) comes here instead of
+                 the browser, once Android has verified the site's /.well-known/assetlinks.json (src/web/well-known/). The advanced
+                 patterns keep a runner's browser tab out; Android 10 and 11 don't read them, so a machine's page stays in the
+                 browser there. /settings/machines/new and /managed can't be excluded: MainActivity hands them to the browser. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -93,6 +95,34 @@
                 <data android:pathPrefix="/sessions/" />
                 <data android:pathPrefix="/projects/" />
                 <data android:pathPrefix="/lists/" />
+                <data android:path="/" />
+                <data android:path="/tasks" />
+                <data android:path="/projects" />
+                <data android:path="/wiki" />
+                <data android:path="/scheduled" />
+                <data android:path="/following" />
+                <data android:path="/drive" />
+                <data android:path="/infrastructure" />
+                <data android:path="/runners" />
+                <data android:path="/settings" />
+                <data android:path="/settings/general" />
+                <data android:path="/settings/notifications" />
+                <data android:path="/settings/appearance" />
+                <data android:path="/settings/storage" />
+                <data android:path="/settings/profile" />
+                <data android:path="/settings/account" />
+                <data android:path="/settings/shared-links" />
+                <data android:path="/settings/access-tokens" />
+                <data android:path="/settings/integrations/github" />
+                <data android:path="/settings/providers" />
+                <data android:path="/settings/providers/routing" />
+                <data android:path="/settings/providers/tiers" />
+                <data android:path="/settings/routing-report" />
+                <data android:path="/settings/terminals" />
+                <data android:pathPrefix="/settings/machines/" />
+                <data android:pathAdvancedPattern="/runners/[^/]+" tools:targetApi="31" />
+                <data android:pathAdvancedPattern="/runners/[^/]+/new" tools:targetApi="31" />
+                <data android:pathAdvancedPattern="/wiki/[^/]+/e/[^/]+" tools:targetApi="31" />
             </intent-filter>
         </activity>
         <!-- Share to Orbit (docs/share-to-orbit-design.md §3.2): its own task, so Close returns to the app that shared, and singleTask so

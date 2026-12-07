@@ -1,6 +1,6 @@
 import type { Pod } from './kube-client';
 import { SANDBOX_CLUSTER_DNS_DEFAULT, type ManagedRunnerProfile, type ManagedRunnerSandboxProfile } from './managed-runner-profile';
-import { sandboxSizes } from './sandbox-sizes';
+import { sandboxSizes, scaledCpuMillis } from './sandbox-sizes';
 
 /**
  * The three Pod shapes of `orbit-cloud-sandboxes` (docs/sandbox-design.md §3, §4.1, §4.3), built from a
@@ -132,12 +132,14 @@ export function canonicalMiB(mib: number): string {
  * (managed-sandbox-capacity.ts) write that reservation from the profile's per-sandbox sizes (sandbox-sizes.ts), so a Pod
  * never requests more than was reserved for it.
  *
- *   requests   exactly the reservation: CPU, memory, ephemeral storage
+ *   requests   CPU is `cpuRequestFactor` × reserved CPU (allowing CPU overcommitment on the node), memory and ephemeral
+ *              storage are exactly the reservation
  *   memory     limit = request. gVisor charges the sandbox's file cache to the Pod's memory, so the Pod sits at its
  *              limit under I/O; and in the spike the sandbox with no request was the first the node's OOM killer took
  *              (§4.3). At the limit the cgroup's OOM kill takes gVisor's sentry and the whole sandbox with it (T1b):
  *              the manager records that as OUT_OF_MEMORY (sandbox-lifecycle.ts).
- *   CPU        limit = the profile's cpuLimitFactor (sandbox.sizes) × request, above it on purpose: it makes the Pod Burstable, never
+ *   CPU        request = `cpuRequestFactor` × reserved CPU (0.75 by default); limit = `cpuLimitFactor` × reserved CPU
+ *              (2 by default), above the request on purpose: it makes the Pod Burstable, never
  *              Guaranteed, so a sandbox never gets Guaranteed's oom_score_adj (-997), and node-pressure eviction never
  *              ranks it beside a Guaranteed runner. It does not by itself make a sandbox go before a Burstable runner:
  *              eviction takes first the Pods whose memory use exceeds their request, which a sandbox's never does,
@@ -147,11 +149,12 @@ export function canonicalMiB(mib: number): string {
  *              VOLUME content onto the node's disk (§4.3).
  */
 function rowResources(row: SandboxPodRow, sandbox: ManagedRunnerSandboxProfile): RequestsAndLimits {
+  const sizes = sandboxSizes(sandbox);
   const memory = canonicalMiB(row.reservedMemoryMiB);
   const ephemeral = canonicalMiB(row.reservedEphemeralMiB);
   return {
-    requests: { cpu: canonicalCpu(row.reservedCpu), memory, 'ephemeral-storage': ephemeral },
-    limits: { cpu: canonicalCpu(row.reservedCpu * sandboxSizes(sandbox).cpuLimitFactor), memory, 'ephemeral-storage': ephemeral },
+    requests: { cpu: canonicalCpu(scaledCpuMillis(row.reservedCpu, sizes.cpuRequestFactor)), memory, 'ephemeral-storage': ephemeral },
+    limits: { cpu: canonicalCpu(scaledCpuMillis(row.reservedCpu, sizes.cpuLimitFactor)), memory, 'ephemeral-storage': ephemeral },
   };
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -243,4 +244,259 @@ func TestKimiMessageBehindAnOwnTurnIsAnswered(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An active own turn that keeps writing steps to wire.jsonl past kimiForeignTurnWait is waited out
+// until turn.ended instead of timing out on wall clock (session 7FA915ZP2HOvcf2lfJzHHQ ran an
+// active own turn for >10m). A truly silent unclosed turn still hits kimiForeignTurnWait.
+func TestKimiWaitOwnTurnResetsOnWireActivity(t *testing.T) {
+	defer func(prev time.Duration) { kimiForeignTurnWait = prev }(kimiForeignTurnWait)
+	kimiForeignTurnWait = 250 * time.Millisecond
+
+	home, wire := kimiTestWire(t)
+	turns := newKimiTurnLedger(home, kimiTestSessionID)
+	ctx := context.Background()
+	done := make(chan struct{})
+
+	// Active turn: writes every 100ms for 550ms (> 2x kimiForeignTurnWait), then ends.
+	appendWire(t, wire, kimiLostTaskPrompt, 10)
+	go func() {
+		for i := 0; i < 5; i++ {
+			time.Sleep(100 * time.Millisecond)
+			appendWire(t, wire, kimiThinkPart, 10)
+		}
+		time.Sleep(80 * time.Millisecond)
+		appendWire(t, wire, kimiTurnEndedRec, 10)
+	}()
+	waited, err := waitKimiOwnTurn(ctx, done, make(chan struct{}), turns)
+	if err != nil {
+		t.Fatalf("waitKimiOwnTurn returned %v", err)
+	}
+	if waited < 500*time.Millisecond {
+		t.Fatalf("waitKimiOwnTurn gave up after %v while the own turn was still writing to the wire", waited)
+	}
+	if turns.running() {
+		t.Fatal("waitKimiOwnTurn returned before the active own turn ended")
+	}
+
+	// Silent unclosed turn: no further writes -> returns after kimiForeignTurnWait so the runner can probe.
+	appendWire(t, wire, kimiLostTaskPrompt, 11)
+	waited, err = waitKimiOwnTurn(ctx, done, make(chan struct{}), turns)
+	if err != nil {
+		t.Fatalf("waitKimiOwnTurn on silent turn returned %v", err)
+	}
+	if waited < 200*time.Millisecond || waited > time.Second {
+		t.Fatalf("waitKimiOwnTurn on silent turn waited %v, want ~%v", waited, kimiForeignTurnWait)
+	}
+}
+
+func TestIsKimiAgentBusy(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{
+			"kimi 2.9.0 exact error",
+			&kimiRPCFailure{method: "session/prompt", err: kimiRPCError{
+				Code: -32600, Message: "Invalid request: another turn is already in progress",
+				Data: map[string]interface{}{"code": "turn.agent_busy"},
+			}},
+			true,
+		},
+		{
+			"data code only",
+			&kimiRPCFailure{method: "session/prompt", err: kimiRPCError{
+				Code: -32600, Message: "Invalid request",
+				Data: map[string]interface{}{"code": "turn.agent_busy"},
+			}},
+			true,
+		},
+		{
+			"message only",
+			&kimiRPCFailure{method: "session/prompt", err: kimiRPCError{
+				Code: -32600, Message: "Invalid request: another turn is already in progress",
+			}},
+			true,
+		},
+		{
+			"different method",
+			&kimiRPCFailure{method: "session/new", err: kimiRPCError{
+				Code: -32600, Message: "Invalid request: another turn is already in progress",
+				Data: map[string]interface{}{"code": "turn.agent_busy"},
+			}},
+			false,
+		},
+		{
+			"other prompt error",
+			&kimiRPCFailure{method: "session/prompt", err: kimiRPCError{
+				Code: -32603, Message: "Internal error",
+			}},
+			false,
+		},
+		{"nil", nil, false},
+	}
+	for _, tc := range cases {
+		if got := isKimiAgentBusy(tc.err); got != tc.want {
+			t.Errorf("%s: isKimiAgentBusy = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// Kimi 2.9.0 rejects session/prompt with turn.agent_busy when an own turn is still running and
+// streams its own turn's updates over ACP (session 7FA915ZP2HOvcf2lfJzHHQ, 2026-12-06). Whether
+// the prompt waits the own turn out or hits turn.agent_busy (race / quiet probe), it must retry
+// until the own turn finishes, succeed with the prompt's own reply, and never leak the own turn's
+// streamed text into the Orbit turn — and Stop while retrying must cancel cleanly.
+func TestKimiAgentBusyRetriesUntilOwnTurnEnds(t *testing.T) {
+	defer func(prev time.Duration) { kimiAgentBusyPoll = prev }(kimiAgentBusyPoll)
+	kimiAgentBusyPoll = 60 * time.Millisecond
+
+	t.Run("rejects busy then succeeds", func(t *testing.T) {
+		defer func(prev time.Duration) { kimiForeignTurnWait = prev }(kimiForeignTurnWait)
+		kimiForeignTurnWait = 0 // force sending immediately while own turn is open
+		fake := newFakeKimiEngine(t, map[string]interface{}{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]interface{}{"type": "text", "text": "ok"},
+		}).withBusyOwnTurn(350, "own turn chatter")
+		t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		home, err := os.MkdirTemp("", "ors")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(home) })
+		t.Setenv("ORBIT_HOME", home)
+		job := &ClaimedSession{
+			SessionID:        "sess-kimi-agent-busy",
+			SessionUUID:      "11111111-2222-3333-4444-555555555559",
+			Title:            "turn.agent_busy retry",
+			Provider:         providerKimi,
+			RuntimeSessionID: fakeKimiACPSession,
+			Agent: AgentExecConfig{
+				Provider: providerKimi,
+				Env: map[string]string{
+					"KIMI_CODE_HOME":     filepath.Join(t.TempDir(), ".kimi-code"),
+					"KIMI_MODEL_NAME":    "test-model",
+					"KIMI_MODEL_API_KEY": "test-key",
+				},
+			},
+		}
+		api := newRunnerStopControlPlane()
+		api.queue(RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "go"})
+		superviseUntilRunnerStop(t, job, true, api)
+		awaitCondition(t, 30*time.Second, "turn-1 was never answered", func() bool {
+			return api.settled("turn-1")
+		})
+		n, _ := strconv.Atoi(fake.prompts())
+		if n < 2 {
+			t.Fatalf("prompts sent = %q, want >= 2 (at least one turn.agent_busy retry)", fake.prompts())
+		}
+		var done []TurnCompleteRequest
+		for _, c := range api.turnCompletions() {
+			if c.TurnID == "turn-1" {
+				done = append(done, c)
+			}
+		}
+		if len(done) != 1 || done[0].Status != stSucceeded || done[0].Result != "ok" {
+			t.Fatalf("turn-1 completions = %+v, want one %s answering %q", done, stSucceeded, "ok")
+		}
+	})
+
+	t.Run("waits out streaming own turn without leaking chatter", func(t *testing.T) {
+		fake := newFakeKimiEngine(t, map[string]interface{}{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]interface{}{"type": "text", "text": "ok"},
+		}).withBusyOwnTurn(350, "own turn chatter")
+		t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		home, err := os.MkdirTemp("", "ors")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(home) })
+		t.Setenv("ORBIT_HOME", home)
+		job := &ClaimedSession{
+			SessionID:        "sess-kimi-own-stream",
+			SessionUUID:      "11111111-2222-3333-4444-555555555560",
+			Title:            "streaming own turn suppressed while waiting",
+			Provider:         providerKimi,
+			RuntimeSessionID: fakeKimiACPSession,
+			Agent: AgentExecConfig{
+				Provider: providerKimi,
+				Env: map[string]string{
+					"KIMI_CODE_HOME":     filepath.Join(t.TempDir(), ".kimi-code"),
+					"KIMI_MODEL_NAME":    "test-model",
+					"KIMI_MODEL_API_KEY": "test-key",
+				},
+			},
+		}
+		api := newRunnerStopControlPlane()
+		api.queue(RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "go"})
+		superviseUntilRunnerStop(t, job, true, api)
+		awaitCondition(t, 30*time.Second, "turn-1 was never answered", func() bool {
+			return api.settled("turn-1")
+		})
+		if got := fake.prompts(); got != "1" {
+			t.Fatalf("prompts sent = %s, want 1", got)
+		}
+		var done []TurnCompleteRequest
+		for _, c := range api.turnCompletions() {
+			if c.TurnID == "turn-1" {
+				done = append(done, c)
+			}
+		}
+		if len(done) != 1 || done[0].Status != stSucceeded || done[0].Result != "ok" {
+			t.Fatalf("turn-1 completions = %+v, want one %s answering %q", done, stSucceeded, "ok")
+		}
+	})
+
+	t.Run("stop while retrying busy cancels cleanly", func(t *testing.T) {
+		defer func(prev time.Duration) { kimiForeignTurnWait = prev }(kimiForeignTurnWait)
+		kimiForeignTurnWait = 0
+		fake := newFakeKimiEngine(t, map[string]interface{}{
+			"sessionUpdate": "agent_message_chunk",
+			"content":       map[string]interface{}{"type": "text", "text": "ok"},
+		}).withBusyOwnTurn(5000, "own turn chatter")
+		t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		home, err := os.MkdirTemp("", "ors")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(home) })
+		t.Setenv("ORBIT_HOME", home)
+		job := &ClaimedSession{
+			SessionID:        "sess-kimi-busy-stop",
+			SessionUUID:      "11111111-2222-3333-4444-555555555561",
+			Title:            "stop while retrying turn.agent_busy",
+			Provider:         providerKimi,
+			RuntimeSessionID: fakeKimiACPSession,
+			Agent: AgentExecConfig{
+				Provider: providerKimi,
+				Env: map[string]string{
+					"KIMI_CODE_HOME":     filepath.Join(t.TempDir(), ".kimi-code"),
+					"KIMI_MODEL_NAME":    "test-model",
+					"KIMI_MODEL_API_KEY": "test-key",
+				},
+			},
+		}
+		api := newRunnerStopControlPlane()
+		api.queue(RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "go"})
+		superviseUntilRunnerStop(t, job, true, api)
+		awaitCondition(t, 10*time.Second, "first busy probe never sent", func() bool {
+			n, _ := strconv.Atoi(fake.prompts())
+			return n >= 1
+		})
+		api.queue(RunInboxResponse{TurnID: "turn-1", Kind: "interrupt"})
+		awaitCondition(t, 10*time.Second, "turn-1 was not cancelled", func() bool {
+			return api.settled("turn-1")
+		})
+		var done []TurnCompleteRequest
+		for _, c := range api.turnCompletions() {
+			if c.TurnID == "turn-1" {
+				done = append(done, c)
+			}
+		}
+		if len(done) != 1 || done[0].Status != stInterrupted || done[0].Result != "" {
+			t.Fatalf("turn-1 completions = %+v, want one %s with empty result", done, stInterrupted)
+		}
+	})
 }

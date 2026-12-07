@@ -4,12 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.ContentValues
-import android.provider.MediaStore
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -22,17 +18,12 @@ import io.orbitd.android.core.cards.EvidenceFiles
 import io.orbitd.android.text.ExpiredRead
 import io.orbitd.android.text.MarkdownText
 import java.text.NumberFormat
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -111,19 +102,22 @@ internal suspend fun handOffFile(context: Context, name: String, mime: String, d
     }
 }
 
-/** [open]: where a link inside a previewed Markdown file goes. */
+/** [open]: where a link inside a previewed Markdown file goes. Images open in the full-screen [ImageViewer]. */
 @Composable
 fun AttachmentActions(name: String, mime: String, bytes: suspend () -> ByteArray, closeLabel: String = "Close attachment",
-    previous: (() -> Unit)? = null, next: (() -> Unit)? = null, contentKey: String = name, open: (String) -> Unit = {}, close: () -> Unit) {
-    // Keep the Android window while changing images; reset only the file's content and jobs.
+    contentKey: String = name, open: (String) -> Unit = {}, close: () -> Unit) {
+    if (mime.startsWith("image/")) {
+        ImageViewer(listOf(ImageViewerPage(contentKey, name, mime, bytes)), startIndex = 0, close = close)
+        return
+    }
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        key(contentKey) { AttachmentContent(name, mime, bytes, closeLabel, previous, next, open, close) }
+        key(contentKey) { AttachmentContent(name, mime, bytes, closeLabel, open, close) }
     }
 }
 
 @Composable
 private fun AttachmentContent(name: String, mime: String, bytes: suspend () -> ByteArray, closeLabel: String,
-    previous: (() -> Unit)?, next: (() -> Unit)?, open: (String) -> Unit, close: () -> Unit) {
+    open: (String) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
@@ -135,27 +129,14 @@ private fun AttachmentContent(name: String, mime: String, bytes: suspend () -> B
     fun failedRead(failure: Exception, words: String) {
         if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure)) else error = words
     }
-    val image by produceState<android.graphics.Bitmap?>(null, retry) {
-        if (mime.startsWith("image/")) {
-            try {
-                val data = bytes()
-                value = withContext(Dispatchers.Default) {
-                    decodeAttachmentImage({ data.inputStream() }, maxDimension = 2560)
-                }
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { failedRead(failure, "Couldn't load image. Retry or open the file.") }
-        }
-    }
     // A07-1: a file that is text opens in the reader right here (iOS b8d661967) — an empty one too; anything else keeps the
     // hand-offs below.
     val text by produceState<TextFilePreview?>(null, retry) {
-        if (!mime.startsWith("image/")) {
-            try {
-                val data = bytes()
-                value = withContext(Dispatchers.Default) { TextFilePreview.of(data, name) }
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Exception) { failedRead(failure, "Couldn't open that file. Retry or open it in another app.") }
-        }
+        try {
+            val data = bytes()
+            value = withContext(Dispatchers.Default) { TextFilePreview.of(data, name) }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: Exception) { failedRead(failure, "Couldn't open that file. Retry or open it in another app.") }
     }
     fun run(success: String? = null, action: suspend (ByteArray) -> Unit) {
         if (busy) return
@@ -173,27 +154,6 @@ private fun AttachmentContent(name: String, mime: String, bytes: suspend () -> B
         } }
     }
     suspend fun handoff(data: ByteArray, action: String) = handOffFile(context, name, mime, data, action)
-    suspend fun saveImage(data: ByteArray) = withContext(Dispatchers.IO) {
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(data, 0, data.size, options)
-        require(options.outWidth > 0 && options.outHeight > 0)
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, options.outMimeType)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Orbit")
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: kotlin.run {
-            // A provider may refuse to reserve a reused name even after deletion.
-            values.put(MediaStore.Images.Media.DISPLAY_NAME, "${UUID.randomUUID()}-$name")
-            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("Can't save image")
-        }
-        try {
-            resolver.openOutputStream(uri)?.use { it.write(data) } ?: error("Can't save image")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
-        } catch (failure: Exception) { resolver.delete(uri, null, null); throw failure }
-    }
     Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Column(Modifier.padding(12.dp)) {
         TextButton(onClick = close) { Text(closeLabel) }
         Text(name, style = MaterialTheme.typography.titleMedium)
@@ -205,23 +165,11 @@ private fun AttachmentContent(name: String, mime: String, bytes: suspend () -> B
         error?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = { error = null; retry++ }) { Text("Retry") } }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            if (mime.startsWith("image/")) TextButton(enabled = !busy, onClick = { run("Saved to Pictures/Orbit") { saveImage(it) } }) { Text("Save image") }
             TextButton(enabled = !busy, onClick = { save.launch(name) }) { Text("Download") }
             TextButton(enabled = !busy, onClick = { run { handoff(it, Intent.ACTION_VIEW) } }) { Text("Open") }
             TextButton(enabled = !busy, onClick = { run { handoff(it, Intent.ACTION_SEND) } }) { Text("Share") }
             TextButton(enabled = !busy, onClick = { run("Copied file") { handoff(it, "copy") } }) { Text("Copy") }
         }
-        if (previous != null || next != null) Row {
-            TextButton(enabled = previous != null, onClick = { previous?.invoke() }) { Text("Previous image") }
-            TextButton(enabled = next != null, onClick = { next?.invoke() }) { Text("Next image") }
-        }
         text?.let { TextReader(it, open, Modifier.weight(1f)) }
-        image?.let { bitmap ->
-            var scale by remember { mutableFloatStateOf(1f) }
-            var x by remember { mutableFloatStateOf(0f) }; var y by remember { mutableFloatStateOf(0f) }
-            Image(bitmap.asImageBitmap(), name, Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 5f); x += pan.x; y += pan.y }
-            }.graphicsLayer { scaleX = scale; scaleY = scale; translationX = x; translationY = y }, contentScale = ContentScale.Fit)
-        }
     } }
 }

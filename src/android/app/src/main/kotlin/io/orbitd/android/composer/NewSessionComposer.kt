@@ -76,6 +76,10 @@ fun NewSessionComposer(
     }
     LaunchedEffect(state.draft.createdSessionId, state.acknowledgementPending) {
         state.draft.createdSessionId?.takeUnless { state.acknowledgementPending }?.let { id ->
+            state.createdSeed?.takeIf { ObjectId.same(it.id, id) }?.let { seed ->
+                app.realtime.seedCreatedSession(handle, id, seed.detail)
+                app.composer(handle, id).adoptCreatedSeed(seed)
+            }
             // The draft's page becomes the session's, as on iOS (`openCreatedAgentSession`): Back leaves for the page under it.
             replace(OrbitRoute(Destination.SESSION, id, workspaceId = workspaceId, origin = route.origin))
             model.consumeCreated()
@@ -136,7 +140,7 @@ fun NewSessionComposer(
             }
             val current = detail
             val fresh = current != null && current.flag("enabled") != false
-            val session = current?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh) }
+            val session = current?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh, connection = ConnectionState.CONNECTED) }
             // The managed runner asleep is no fault: sending wakes it, and the composer says so (the shared composer line).
             ManagedRunnerAsleepLine(detail?.text("runnerId"), LocalManagedRunnerStatus.current)
             // The page opens with the box focused and the keyboard up, as iOS's draft does (`focusesComposer`): asked for once the

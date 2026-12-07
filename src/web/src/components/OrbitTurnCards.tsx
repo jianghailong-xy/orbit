@@ -4,8 +4,12 @@ import {
   AimOutlined,
   AuditOutlined,
   BellOutlined,
+  CloseCircleOutlined,
+  ExclamationCircleOutlined,
   QuestionCircleOutlined,
   RollbackOutlined,
+  StopOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import type {
@@ -14,9 +18,12 @@ import type {
   RunNoticeCard,
   RunQuestionCard,
   SessionOpeningCard,
+  TaskFailureCard,
+  TaskFailureCardKind,
+  TaskFailureCardState,
 } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
-import { sessionRequestQuery } from '../lib/queries';
+import { sessionQuery, sessionRequestQuery, taskRowQuery } from '../lib/queries';
 import { AppLink } from './AppLink';
 import { ExportCtx } from './Transcript';
 import { Button } from './ui/Button';
@@ -52,6 +59,18 @@ export const EVIDENCE_CONFIRMED = 'Confirmed.';
 export const EVIDENCE_SENT_BACK_STATE = 'Sent back.';
 export const EVIDENCE_CLOSED = 'The task is closed. Nothing to decide.';
 export const SESSION_STARTED = 'Orbit started this session';
+export const TASK_RUN_FAILED = 'Task run failed';
+export const ACCEPTANCE_CHECK_FAILED = 'Acceptance check failed';
+export const ACCEPTANCE_CHECK_UNAVAILABLE = 'Acceptance check unavailable';
+export const TASK_COULD_NOT_START = 'Task could not start';
+export const TASK_MARKED_FAILED_LABEL = 'Task marked failed';
+export const TASK_FAILURE_HANDLES_IT = 'This session handles it.';
+export const TASK_FAILURE_UNAVAILABLE_STATE = 'No verdict was derived. This session handles it.';
+export const TASK_FAILURE_RETRIED = 'Retried in a newer run.';
+export const TASK_FAILURE_DONE = 'Task completed.';
+export const TASK_FAILURE_CANCELLED = 'Task cancelled.';
+export const TASK_FAILURE_DELETED = 'Task deleted.';
+export const TASK_FAILURE_FILED = 'Filed in Completed.';
 
 export function evidenceMeta(card: EvidenceReviewCard): string {
   return card.dueAt ? `Revision ${card.revision} · Due ${decisionReceiptTime(card.dueAt)}` : `Revision ${card.revision}`;
@@ -91,6 +110,77 @@ export function runQuestionState(card: RunQuestionCard, now: Date = new Date()):
   }
   if (card.approvalStatus === 'PENDING') return { text: `Passed to you at ${due}.`, tone: 'warn' };
   return { text: CLOSED_WITHOUT_ANSWER };
+}
+
+export function taskFailureHead(kind: TaskFailureCardKind): string {
+  switch (kind) {
+    case 'ACCEPTANCE_FAILED': return ACCEPTANCE_CHECK_FAILED;
+    case 'ACCEPTANCE_UNAVAILABLE': return ACCEPTANCE_CHECK_UNAVAILABLE;
+    case 'DISPATCH_REFUSED': return TASK_COULD_NOT_START;
+    case 'TASK_MARKED_FAILED': return TASK_MARKED_FAILED_LABEL;
+    default: return TASK_RUN_FAILED;
+  }
+}
+
+export function taskFailureMeta(card: TaskFailureCard): string {
+  const status = `Task ${card.taskStatus}`;
+  if (card.kind === 'RUN_FAILED') {
+    const parts = [status];
+    if (card.runtime) parts.push(card.runtime);
+    if (card.numTurns != null) parts.push(`${card.numTurns} ${card.numTurns === 1 ? 'turn' : 'turns'}`);
+    if (card.changedFiles != null) parts.push(`${card.changedFiles} ${card.changedFiles === 1 ? 'file' : 'files'} changed`);
+    if (card.branch) parts.push(`branch ${card.branch}`);
+    return parts.join(' · ');
+  }
+  if (card.kind === 'ACCEPTANCE_FAILED') {
+    const parts = [status];
+    if (card.exitCode != null && card.expectedExitCode != null) {
+      parts.push(`Exited ${card.exitCode}, expected ${card.expectedExitCode}`);
+    } else if (card.expectedExitCode != null) {
+      parts.push(`No exit code, expected ${card.expectedExitCode}`);
+    }
+    if (card.branch) parts.push(`branch ${card.branch}`);
+    return parts.join(' · ');
+  }
+  if (card.kind === 'ACCEPTANCE_UNAVAILABLE') {
+    const parts = [status];
+    if (card.expectedExitCode != null) parts.push(`Expected exit ${card.expectedExitCode}`);
+    parts.push('no comparable result');
+    return parts.join(' · ');
+  }
+  if (card.kind === 'DISPATCH_REFUSED') {
+    return card.code
+      ? `${status} · Refused before engine started (${card.code})`
+      : `${status} · Refused before engine started`;
+  }
+  return `${status} · Reported by run session`;
+}
+
+export function taskFailureState(card: Pick<TaskFailureCard, 'kind' | 'state' | 'nextStep'>): { text: string; tone?: 'warn' | 'ok' } {
+  switch (card.state) {
+    case 'RETRIED': return { text: TASK_FAILURE_RETRIED, tone: 'ok' };
+    case 'DONE': return { text: TASK_FAILURE_DONE, tone: 'ok' };
+    case 'CANCELLED': return { text: TASK_FAILURE_CANCELLED };
+    case 'DELETED': return { text: TASK_FAILURE_DELETED };
+    case 'FILED': return { text: TASK_FAILURE_FILED };
+    default:
+      if (card.kind === 'DISPATCH_REFUSED' && card.nextStep?.trim()) {
+        return { text: card.nextStep.trim() };
+      }
+      if (card.kind === 'ACCEPTANCE_UNAVAILABLE') {
+        return { text: TASK_FAILURE_UNAVAILABLE_STATE };
+      }
+      return { text: TASK_FAILURE_HANDLES_IT };
+  }
+}
+
+function taskFailureIcon(kind: TaskFailureCardKind): ReactNode {
+  switch (kind) {
+    case 'ACCEPTANCE_FAILED': return <CloseCircleOutlined />;
+    case 'ACCEPTANCE_UNAVAILABLE': return <WarningOutlined />;
+    case 'DISPATCH_REFUSED': return <StopOutlined />;
+    default: return <ExclamationCircleOutlined />;
+  }
 }
 
 /** The opening line's sentence, before its link. */
@@ -309,6 +399,66 @@ export function RunNoticeTurnCard({ card, seq, ts, undelivered, told, queued }: 
         {card.message.trim() !== '' ? <div className="crc-quote">{`“${card.message.trim()}”`}</div> : null}
         <StateLine state={{ text: NOTICE_STATE }} />
         <Told label={COORDINATOR_WAS_TOLD} text={told} />
+        <Foot undelivered={undelivered} queued={queued} />
+      </div>
+    </div>
+  );
+}
+
+export function TaskFailureTurnCard({ card: stored, seq, ts, undelivered, told, queued }: CardProps & { card: TaskFailureCard }) {
+  const exporting = useContext(ExportCtx) != null;
+  const watchLive = !exporting && !queued && stored.state === 'OPEN';
+  const taskQ = useQuery({
+    ...taskRowQuery(stored.taskId),
+    enabled: watchLive,
+    retry: false,
+  });
+  const runQ = useQuery({
+    ...sessionQuery(stored.runSessionId),
+    enabled: watchLive && !!stored.runSessionId,
+    retry: false,
+  });
+
+  let state: TaskFailureCardState = stored.state;
+  if (watchLive) {
+    const taskStatus = taskQ.data?.status;
+    if ((taskQ.error as { status?: number } | null)?.status === 404) {
+      state = 'DELETED';
+    } else if (taskStatus === 'DONE') {
+      state = 'DONE';
+    } else if (taskStatus === 'CANCELLED') {
+      state = 'CANCELLED';
+    } else if (runQ.data && (runQ.data.completedAt || runQ.data.archivedAt || runQ.data.deletedAt)) {
+      state = taskStatus === 'IN_PROGRESS' ? 'RETRIED' : 'FILED';
+    } else if (!stored.runSessionId && taskStatus === 'IN_PROGRESS') {
+      state = 'RETRIED';
+    }
+  }
+
+  const card: TaskFailureCard = state === stored.state ? stored : { ...stored, state };
+  const open = card.state === 'OPEN';
+  const detail = card.detail?.trim() ?? '';
+  const command = card.command?.trim() ?? '';
+
+  return (
+    <div className="crc-wrap">
+      <div
+        className={`crc crc-task-failure ${open ? 'is-returned' : 'is-neutral'}${queued ? ' is-queued' : ''}`}
+        data-seq={seq}
+        data-orbit-round
+      >
+        <Head icon={taskFailureIcon(card.kind)} label={taskFailureHead(card.kind)} ts={ts} />
+        <TaskTitle taskId={card.state === 'DELETED' ? null : card.taskId} title={card.title} />
+        <div className="crc-meta">{taskFailureMeta(card)}</div>
+        {command ? <div className="crc-cmd">{`$ ${command}`}</div> : null}
+        {detail ? (
+          card.kind === 'TASK_MARKED_FAILED'
+            ? <div className="crc-quote">{`“${detail}”`}</div>
+            : <Claim text={detail} />
+        ) : null}
+        <StateLine state={taskFailureState(card)} />
+        {open && card.runSessionId ? <OpenTaskSession runSessionId={card.runSessionId} /> : null}
+        <Told label={SESSION_WAS_TOLD} text={told} />
         <Foot undelivered={undelivered} queued={queued} />
       </div>
     </div>

@@ -365,9 +365,11 @@ test('moving a session to another workspace: the panel, the move, its refusals a
   await t.test('(1) the panel: folders, every other workspace and why not, and what stays behind', async () => {
     const panel = await conversation('Panel', { folderId: here });
     await conversation('Trashed in here', { folderId: here, deletedAt: new Date() });
-    // Sibling's: two filed and one in Trash; its newest session ran on Codex, which is its badge.
+    await conversation('Completed in here', { folderId: here, completedAt: new Date() });
+    // Sibling's: two open, one completed and one in Trash; its newest session ran on Codex, which is its badge.
     await conversation('Filed', { workspaceId: ws.sibling, folderId: bugs });
     await conversation('Trashed in bugs', { workspaceId: ws.sibling, folderId: bugs, deletedAt: new Date() });
+    await conversation('Completed in bugs', { workspaceId: ws.sibling, folderId: bugs, completedAt: new Date() });
     await conversation('Filed on Codex', { workspaceId: ws.sibling, folderId: bugs, provider: 'codex' });
 
     const shown = await targetsOf(panel);
@@ -781,7 +783,7 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       const projectId = randomUUID();
       await db.project.create({
         data: {
-          id: projectId, ownerId, title: `${title} project ${RUN}`, coordinatorEnabled: true,
+          id: projectId, ownerId, title: `${title} project ${RUN}`,
           coordinatorWorkspaceId: ws.home, coordinatorSessionId: id,
         } as never,
       });

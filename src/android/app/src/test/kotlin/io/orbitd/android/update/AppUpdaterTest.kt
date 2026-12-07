@@ -62,7 +62,7 @@ internal class GitHubFixture(val server: MockWebServer) {
      * the [tag] release (v + versionName unless a test says otherwise), beside the DMG the macOS job put there.
      */
     fun publish(name: String, code: Long, apk: ByteArray, cert: String, applicationId: String = "io.orbitd.android",
-                draft: Boolean = false, sha: String = sha256(apk), tag: String = "v$name"): UpdateManifest {
+                draft: Boolean = false, sha: String = sha256(apk), tag: String = "v$name", prerelease: Boolean = '-' in tag): UpdateManifest {
         val apkName = "orbit-android-$name.apk"
         val apkUrl = server.url("/download/$tag/$apkName").toString()
         val manifest = UpdateManifest(1, tag, applicationId, name, code, 29, apkName, apkUrl, apk.size.toLong(), sha, cert,
@@ -70,7 +70,7 @@ internal class GitHubFixture(val server: MockWebServer) {
         val manifestBytes = Json.encodeToString(manifest).encodeToByteArray()
         files["/download/$tag/$apkName"] = apk
         files["/download/$tag/android-update.json"] = manifestBytes
-        releases += """{"tag_name":"$tag","draft":$draft,"prerelease":true,"assets":[
+        releases += """{"tag_name":"$tag","draft":$draft,"prerelease":$prerelease,"assets":[
             {"name":"Orbit-$tag-arm64.dmg","browser_download_url":"${server.url("/download/$tag/Orbit-$tag-arm64.dmg")}","size":15000000},
             {"name":"$apkName","browser_download_url":"$apkUrl","size":${apk.size}},
             {"name":"$apkName.sha256","browser_download_url":"${apkUrl}.sha256","size":80},
@@ -117,8 +117,8 @@ class AppUpdaterTest {
     @Before fun start() { server.start() }
     @After fun stop() { server.shutdown() }
 
-    private fun updater(enabled: Boolean = true) = AppUpdater(app, CoroutineScope(Dispatchers.Unconfined),
-        UpdateConfig(enabled, github.listUrl, "io.orbitd.android", 5, 29, "Orbit-Android/test"),
+    private fun updater(enabled: Boolean = true, defaultIncludeBeta: Boolean = false) = AppUpdater(app, CoroutineScope(Dispatchers.Unconfined),
+        UpdateConfig(enabled, github.listUrl, "io.orbitd.android", 5, 29, "Orbit-Android/test", defaultIncludeBeta = defaultIncludeBeta),
         inspector, { installed += it }, OkHttpClient(), { now }, Dispatchers.Unconfined)
 
     private fun foreground(updater: AppUpdater) {
@@ -351,5 +351,51 @@ class AppUpdaterTest {
         listOf("orbit-4.apk", "orbit-5.apk", "orbit-6.apk", "orbit-6.apk.part", "other").forEach { File(dir, it).writeText("x") }
         updater().start()
         assertEquals(listOf("orbit-6.apk"), dir.list()!!.sorted())
+    }
+
+    @Test fun betaUpdatesAreOfferedOnlyWhenOptedInAndChoicePersists() {
+        github.publish("0.7.0-beta.1", 7, apk(20), signer)
+        val stable = updater(defaultIncludeBeta = false)
+        assertFalse(stable.includeBeta.value)
+
+        stable.checkNow()
+        assertEquals(UpdateState.Current, stable.state.value)
+        assertEquals("Beta manifest is skipped when opted out", 0, github.count("/download/v0.7.0-beta.1/android-update.json"))
+
+        stable.setIncludeBeta(true)
+        assertTrue(stable.includeBeta.value)
+        assertEquals("Enabling beta clears stale up-to-date status", UpdateState.Idle, stable.state.value)
+        stable.checkNow()
+        val beta = (stable.state.value as UpdateState.Available).release
+        assertEquals("v0.7.0-beta.1", beta.tag)
+        assertTrue(beta.isPrerelease)
+
+        // Preference persists across process restarts.
+        assertTrue(updater(defaultIncludeBeta = false).includeBeta.value)
+
+        // Turning beta off clears an already-offered beta release and ignores betas on the next check.
+        stable.setIncludeBeta(false)
+        assertFalse(stable.includeBeta.value)
+        assertEquals(UpdateState.Idle, stable.state.value)
+        assertNull(stable.prompt.value)
+        stable.checkNow()
+        assertEquals(UpdateState.Current, stable.state.value)
+
+        // A newer stable release is still offered with beta off.
+        github.publish("0.6.0", 6, apk(21), signer)
+        stable.checkNow()
+        assertEquals("v0.6.0", (stable.state.value as UpdateState.Available).release.tag)
+    }
+
+    @Test fun installedBetaBuildDefaultsToBetaChannelUntilTurnedOff() {
+        github.publish("0.7.0-beta.2", 8, apk(22), signer)
+        val betaInstall = updater(defaultIncludeBeta = true)
+        assertTrue(betaInstall.includeBeta.value)
+
+        betaInstall.checkNow()
+        assertEquals("v0.7.0-beta.2", (betaInstall.state.value as UpdateState.Available).release.tag)
+
+        betaInstall.setIncludeBeta(false)
+        assertFalse("Explicit opt-out sticks even on a beta build", updater(defaultIncludeBeta = true).includeBeta.value)
     }
 }

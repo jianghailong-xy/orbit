@@ -181,6 +181,19 @@ internal object MachinesAndModels {
     /** "2 / 4 running" — the slots taken on a machine that is online. */
     fun running(active: Int, max: Int) = "$active / $max running"
 
+    /** A machine's line while something on it needs a person (docs/mocks/machines-list-quiet-attention, A): the slots as [machineLine]
+     * gives them, then the first thing in place of the engines' summary — the row colours only those words — and "+1" for the rest.
+     * No third line. Null when the list shows nothing for it: no item, or the machine is offline (RunnerPage.listAttentionLine's rule). */
+    data class AttentionLine(val lead: String, val attention: String, val more: String?)
+
+    fun attentionLine(runner: JsonObject, items: List<AttentionItem>): AttentionLine? {
+        if (RunnerPage.listAttentionLine(items) == null) return null
+        val first = items.firstOrNull() ?: return null
+        val max = runner.int("maxConcurrent")
+        val lead = if (runner.bool("online") == true && max != null && max > 0) running(runner.int("activeSessions") ?: 0, max) + RunnerCopy.SEP else ""
+        return AttentionLine(lead, first.short, if (items.size > 1) "+${items.size - 1}" else null)
+    }
+
     /** A machine's line in the list: how many of its slots are taken while it is online and has a limit, then where its engines stand —
      * never a count of the ones signed out, which the web's card leaves to the machine's own page too. */
     fun machineLine(runner: JsonObject, nowMs: Long): String {

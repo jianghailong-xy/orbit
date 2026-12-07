@@ -1,6 +1,9 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package io.orbitd.android.cards
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -10,33 +13,36 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.cards.ToolCalls.Shape
 import io.orbitd.android.text.CodeText
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
 
-/** A plain tool-call approval's body (web `ToolCallBody`, board docs/mocks/tool-call-card): the call's tool as a badge, its one
- * description line, then what it does: a command, a path and its change, a URL, or an unknown tool's fields with its raw input a
- * press away. */
+/** A plain tool-call approval's body (iOS `ToolCallBodyView`, web `ToolCallBody`, board docs/mocks/tool-call-card): its one
+ * description line, then what it does — a command, a path and its change, a URL, or an unknown tool's fields with its raw input a
+ * press away — and the settings that change the risk as capsule chips under it. The tool name badge sits in `ApprovalCardHeader`. */
 @Composable
 internal fun ToolCallBody(card: InteractionCard, open: (String) -> Unit) {
     val tool = card.source.text("toolName").orEmpty()
     val input = card.source.obj("input") ?: JsonObject(emptyMap())
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(tool, Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-        .padding(horizontal = 6.dp, vertical = 1.dp).testTag("tool-call:badge"),
-        fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
     ToolCalls.descriptionLine(tool, input, card.context)?.let { line ->
         Text(buildAnnotatedString {
             append(line.shown)
@@ -66,18 +72,25 @@ internal fun ToolCallBody(card: InteractionCard, open: (String) -> Unit) {
             val fields = ToolCalls.fields(input)
             CardFields(fields, fields.keys.toList(), open)
             var raw by rememberSaveable(card.key) { mutableStateOf(false) }
-            TextButton(onClick = { raw = !raw }, Modifier.testTag("tool-call:raw")) {
-                Text(if (raw) "▾ ${ToolCalls.hideRaw}" else "▸ ${ToolCalls.showRaw}")
+            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(role = Role.Button) { raw = !raw }
+                .padding(vertical = 4.dp).testTag("tool-call:raw"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (raw) ToolCalls.hideRaw else ToolCalls.showRaw,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = muted)
+                Icon(painterResource(R.drawable.ic_chevron_down), null,
+                    Modifier.size(14.dp).rotate(if (raw) 180f else 0f).clearAndSetSemantics {}, tint = muted)
             }
             if (raw) CodeText(ToolCalls.rawInput(input), "json")
         }
     }
     ToolCalls.chips(tool, input).takeIf { it.isNotEmpty() }?.let { chips ->
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             chips.forEach { chip ->
-                val tone = if (chip.warn) LocalOrbitColors.current.needsYou else muted
-                Text(chip.label, Modifier.background(tone.copy(alpha = 0.1f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp)
-                    .testTag("tool-call:chip"), style = MaterialTheme.typography.labelSmall, color = tone)
+                val fg = if (chip.warn) LocalOrbitColors.current.needsYou else muted
+                val bg = if (chip.warn) LocalOrbitColors.current.needsYou.copy(alpha = 0.16f)
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
+                Text(chip.label, Modifier.background(bg, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp)
+                    .testTag("tool-call:chip"), style = MaterialTheme.typography.labelSmall, color = fg)
             }
         }
     }
@@ -100,7 +113,10 @@ private fun Mono(text: String) = Mono(AnnotatedString(text))
 
 @Composable
 private fun Mono(text: AnnotatedString) = SelectionContainer {
-    Text(text, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)).padding(8.dp),
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val shape = RoundedCornerShape(8.dp)
+    Text(text, Modifier.fillMaxWidth().background(onSurface.copy(alpha = 0.05f), shape)
+        .border(1.dp, onSurface.copy(alpha = 0.12f), shape).padding(horizontal = 10.dp, vertical = 8.dp),
         fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
 }
 
@@ -111,21 +127,29 @@ private fun FoldedMono(text: String, prompt: Boolean) {
     val fold = ToolCalls.fold(text, open)
     val clipboard = LocalClipboardManager.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp)).padding(8.dp)) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val shape = RoundedCornerShape(8.dp)
+    Column(Modifier.fillMaxWidth().background(onSurface.copy(alpha = 0.05f), shape)
+        .border(1.dp, onSurface.copy(alpha = 0.14f), shape).padding(10.dp)) {
         Box(Modifier.fillMaxWidth()) {
-            SelectionContainer(Modifier.horizontalScroll(rememberScrollState())) {
+            SelectionContainer(Modifier.horizontalScroll(rememberScrollState()).padding(end = if (prompt) 52.dp else 0.dp)) {
                 Text(buildAnnotatedString {
-                    if (prompt) withStyle(SpanStyle(color = muted)) { append("$ ") }
+                    if (prompt) withStyle(SpanStyle(color = primary, fontWeight = FontWeight.SemiBold)) { append("$ ") }
                     append(fold.shown)
                 }, Modifier.testTag("tool-call:mono"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, softWrap = false)
             }
-            if (prompt) Text("Copy", Modifier.align(androidx.compose.ui.Alignment.TopEnd).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(4.dp))
-                .clickable(role = Role.Button) { clipboard.setText(AnnotatedString(text)) }.padding(horizontal = 6.dp, vertical = 1.dp),
+            if (prompt) Text("Copy", Modifier.align(Alignment.TopEnd)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(6.dp))
+                .border(1.dp, onSurface.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                .clickable(role = Role.Button) { clipboard.setText(AnnotatedString(text)) }
+                .padding(horizontal = 7.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = muted)
         }
         fold.toggle?.let { more ->
-            Text(if (open) ToolCalls.showLess else more, Modifier.padding(top = 6.dp).clickable(role = Role.Button) { open = !open }
-                .testTag("tool-call:fold"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text(if (open) ToolCalls.showLess else more,
+                Modifier.padding(top = 6.dp).clickable(role = Role.Button) { open = !open }.testTag("tool-call:fold"),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = primary)
         }
     }
 }

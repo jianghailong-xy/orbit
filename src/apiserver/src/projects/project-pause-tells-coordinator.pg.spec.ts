@@ -207,7 +207,6 @@ test('Pause and Resume tell the coordinator once per changed pause episode', {
         ownerId,
         title,
         startedAt: new Date(),
-        coordinatorEnabled: true,
         coordinatorWorkspaceId: workspaceId,
         coordinatorSessionId: sessionId,
       },
@@ -317,28 +316,6 @@ test('Pause and Resume tell the coordinator once per changed pause episode', {
     assert.equal(queued.length, 2, 'the two notifications are not the two queued turns');
     assert.deepEqual(queued.map((turn) => turn.projectStarted), [undefined, undefined],
       'Pause or Resume was projected as a Project started card');
-  });
-
-  await t.test('claiming a legacy Automatic-off pause is a changed Pause, once', async () => {
-    const f = await fixture('legacy');
-    await projects.update(ownerId, f.id, { coordinatorEnabled: false } as never);
-    const before = await pauseState(f.id);
-    assert.ok(before.pausedAt);
-    assert.equal(before.pausedReason, 'LEGACY_AUTOMATIC_OFF');
-    assert.deepEqual(await notices(f.sessionId!), []);
-
-    const claimed = await press(f.id, 'pause');
-    assert.equal(claimed.status, 201, JSON.stringify(claimed.json));
-    assert.equal(claimed.json.pausedReason, 'OWNER');
-    assert.equal(claimed.json.pausedAt, before.pausedAt!.toISOString(),
-      'claiming the pause changed the pause episode');
-    const told = await notices(f.sessionId!);
-    assert.equal(told.length, 1);
-    assert.equal(told[0].clientTurnId, `${PREFIX}pause:${f.id}:${before.pausedAt!.getTime()}`);
-
-    await press(f.id, 'pause');
-    assert.equal((await notices(f.sessionId!)).length, 1,
-      'the owner pause was announced again after it was already theirs');
   });
 
   await t.test('a project with no coordinator succeeds and has nobody to tell', async () => {

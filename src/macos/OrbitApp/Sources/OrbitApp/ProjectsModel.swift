@@ -268,17 +268,15 @@ final class ProjectDetailModel {
 
     // MARK: How it runs
 
-    /// Automatic, or the concurrency limit — How it runs' half of the authorization set, fenced on
-    /// the revision the page read. `automatic`, never `coordinatorEnabled`: the server reads an
-    /// older client's off as a pause too, and switching Automatic off no longer stops the project.
-    func updateAuthorization(automatic: Bool? = nil, maxConcurrentTasks: Int? = nil) async -> String? {
+    /// The concurrency limit — How it runs' half of the authorization set, fenced on the revision the
+    /// page read. Every project is Automatic, so nothing else is written here.
+    func updateAuthorization(maxConcurrentTasks: Int? = nil) async -> String? {
         guard let revision = document?.configRevision else {
             return "\(RunSettings.notSaved) — reload the project and try again."
         }
         return await runWrite(RunSettings.notSaved) {
             self.document = try await self.api.updateProjectAuthorization(
-                self.projectID, UpdateProjectAuthorizationRequest(automatic: automatic,
-                                                                  maxConcurrentTasks: maxConcurrentTasks,
+                self.projectID, UpdateProjectAuthorizationRequest(maxConcurrentTasks: maxConcurrentTasks,
                                                                   expectedConfigRevision: revision))
         }
     }

@@ -103,8 +103,8 @@ const LANDING_SESSION_STATES: ReadonlySet<string> = new Set([
  *
  * THE ONE CONFIRMATION THAT IS NOT A PRESS
  * ----------------------------------------
- * A project that integrates on a branch of its own and has its Automatic setting on does not get the
- * card when its check comes back clean: `applyPromotionJobResult` confirms it in the same
+ * A project that integrates on a branch of its own does not get the card when its check comes back
+ * clean (every project is Automatic, docs/all-projects-automatic-design.md §2.3): `applyPromotionJobResult` confirms it in the same
  * transaction, marked `confirmedAutomatically` with no user named, and queues the landing (M-T11).
  * That landing is bound tighter than an owner's — to the tree that passed, on the main tip it passed
  * against — and a runner that finds main has moved hands it back untouched. The candidate is then
@@ -899,7 +899,7 @@ async function resolveApprovalItem(
  * waiting on THIS candidate being put right. Once it is superseded, declined, cancelled or merged,
  * nothing will put it right and nobody needs it to: left open, the item is escalated to the owner on
  * the clock, and M-T11 counts it against every later candidate of the project — so a candidate that
- * no longer exists keeps the Automatic setting from merging anything.
+ * no longer exists keeps the platform from merging anything.
  *
  * By the item's `promotion_id`, not by `project_promotion.open_item_id`: that column names the
  * owner's approval card and nothing else, and the card is answered by its own close — the owner's
@@ -990,7 +990,7 @@ const INTEGRATION_ITEM_KINDS = ['INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILE
 
 /**
  * The facts of M-T11 that are about the project rather than about a check, as they stand at this
- * moment: the line, the Automatic setting, the pause, and the exceptions open on its merge into main.
+ * moment: the line, the pause, and the exceptions open on its merge into main.
  * Read by the decision (`automaticConfirmationRefusalIn`) and by the checking card (`onPass`), so
  * the card says what the decision will find.
  *
@@ -1003,10 +1003,10 @@ const INTEGRATION_ITEM_KINDS = ['INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILE
 async function readAutomaticProjectFacts(
   db: Prisma.TransactionClient,
   promotion: Pick<PromotionRow, 'projectId' | 'codebaseId' | 'sourceRef' | 'upstreamRef'>,
-): Promise<Pick<AutomaticConfirmationFacts, 'line' | 'coordinatorEnabled' | 'projectPaused' | 'openIntegrationItems'>> {
+): Promise<Pick<AutomaticConfirmationFacts, 'line' | 'projectPaused' | 'openIntegrationItems'>> {
   const project = await db.project.findUnique({
     where: { id: promotion.projectId },
-    select: { coordinatorEnabled: true, pausedAt: true },
+    select: { pausedAt: true },
   });
   const codebase = await db.projectCodebase.findUnique({
     where: { id: promotion.codebaseId },
@@ -1031,15 +1031,14 @@ async function readAutomaticProjectFacts(
         : null;
   return {
     line,
-    coordinatorEnabled: project?.coordinatorEnabled === true,
     projectPaused: project?.pausedAt != null,
     openIntegrationItems: counted!.open,
   };
 }
 
 /**
- * M-T11: why this candidate goes to the owner as a card — or null when the project's Automatic
- * setting confirms it instead. The rule itself is `automaticConfirmationRefusal`; this is the part
+ * M-T11: why this candidate goes to the owner as a card — or null when the platform confirms it
+ * instead. The rule itself is `automaticConfirmationRefusal`; this is the part
  * that reads what it weighs about the project, inside the caller's transaction, so the answer is
  * about this moment and no earlier one. Asked when the check comes back READY, again when the landing
  * that answer queued is about to be handed to a runner (`automaticLandingRefusal`), and once more
@@ -1083,14 +1082,14 @@ async function runnerHandsBackMovedUpstream(
 }
 
 /**
- * M-T11 read once more, at the last moment the platform decides anything about a landing the
- * Automatic setting confirmed: the heartbeat that is about to hand it to a runner. Null when it may
- * go out; otherwise why it goes back to the owner as a card instead (M-T12).
+ * M-T11 read once more, at the last moment the platform decides anything about a landing it
+ * confirmed itself: the heartbeat that is about to hand it to a runner. Null when it may go out;
+ * otherwise why it goes back to the owner as a card instead (M-T12).
  *
- * The authorization is the owner's to take back, and a queue stands between the check and the push.
- * A project whose Automatic was switched off in between — or which was paused, or whose line was
- * moved to main, or which has had an integration exception opened since — no longer has the yes
- * this landing was queued under, and it is not pushed on the strength of one that was withdrawn.
+ * The authorization is the owner's to take back (Pause project), and a queue stands between the
+ * check and the push. A project that was paused in between — or whose line was moved to main, or
+ * which has had an integration exception opened since — no longer has the yes this landing was
+ * queued under, and it is not pushed on the strength of one that was withdrawn.
  * The rule is the same one (`automaticConfirmationRefusal`), over the facts the check left on the
  * promotion and the project as it stands now: the check is not judged a second time, only what the
  * owner and the line can change. main moving since the check is still the runner's to see, at the
@@ -1105,8 +1104,8 @@ export async function automaticLandingRefusal(
     where: { id: promotionId },
     select: PROMOTION_COLUMNS,
   });
-  // Only a landing the setting confirmed, and that has not been made or ended, is the setting's to
-  // take back. Anything else is answered where its result is applied, as it always was.
+  // Only a landing the platform confirmed, and that has not been made or ended, is the platform's
+  // to take back. Anything else is answered where its result is applied, as it always was.
   if (!promotion || promotion.state !== 'CONFIRMED' || !promotion.confirmedAutomatically) return null;
   return automaticConfirmationRefusalIn(tx, promotion, {
     runnerHandsBackMovedUpstream: runnerLandsAutomatically,
@@ -1441,7 +1440,7 @@ async function retireCandidate(
  *
  * THE EDGE THE CARD OPENS ON IS ALSO WHERE THE OWNER'S AUTOMATIC AUTHORIZATION IS READ (M-T11). A
  * check that comes back READY either opens the owner's card, as it always has, or — for a project
- * branch whose project has Automatic on, with the check clean — is confirmed here and its landing
+ * branch, with the check clean — is confirmed here and its landing
  * queued, with no card and no user named. The same transaction decides it and writes it, so there
  * is no moment at which the candidate sits READY with nobody asked.
  */
@@ -1577,7 +1576,7 @@ export async function applyPromotionJobResult(
           filesChanged: input.filesChanged,
           checks,
           conflicts: [],
-          // Nobody pressed it, so nobody is named: the setting is what confirmed it.
+          // Nobody pressed it, so nobody is named: the platform's rule is what confirmed it.
           ...(automatic ? { confirmedAutomatically: true, confirmedAt: now } : {}),
         },
       });
@@ -1770,7 +1769,7 @@ async function recordCheckSawWorkOnUpstream(
 }
 
 /**
- * M-T11: the landing the project's Automatic setting confirmed, queued in the transaction that
+ * M-T11: the landing the platform confirmed, queued in the transaction that
  * confirmed it. Marked on the job as well as on the promotion, because the job is what the runner is
  * handed and the mark is what binds it to the checked tip (M-T12).
  */
@@ -1794,10 +1793,9 @@ async function queueAutomaticLanding(tx: Prisma.TransactionClient, promotion: Pr
  * authorization gone (`automaticLandingRefusal`), or a runner found main somewhere other than where
  * the check left it and landed nothing.
  *
- * Which of the two it was is read again here rather than off the report: the Automatic setting's yes
- * is asked once more (`automaticConfirmationRefusalIn`), over the facts the check left on the
- * candidate and the project as it stands now. Withdrawn — Automatic switched off, the project paused,
- * its line moved to main, an exception opened on its merge into main — and the candidate is the
+ * Which of the two it was is read again here rather than off the report: the platform's yes is
+ * asked once more (`automaticConfirmationRefusalIn`), over the facts the check left on the
+ * candidate and the project as it stands now. Withdrawn — the project paused, its line moved to main, an exception opened on its merge into main — and the candidate is the
  * owner's question (`handBackToOwner`). Still standing, and what stopped the landing was main moving:
  * nothing about the candidate is wrong, only the main its check ran against is gone, so it is checked
  * again on the new one and the rule decides that check as it decided the first (owner decision
@@ -1846,10 +1844,10 @@ async function automaticLandingCameBack(
  * The candidate checked again because main moved under its automatic landing (M-T12): back to
  * CHECKING under the next CHECK_PROMOTION generation, with nothing confirmed. Same source, same
  * tasks — only main has moved — and the new check's answer is decided the way the first one's was:
- * clean, and the Automatic setting confirms it (M-T11); not, and it is blocked for the coordinator
+ * clean, and the platform confirms it (M-T11); not, and it is blocked for the coordinator
  * (M-T3) or put in front of the owner (M-T2).
  *
- * The landing job keeps saying it was the setting's and ended READY: that is the attempt's record,
+ * The landing job keeps saying it was the platform's and ended READY: that is the attempt's record,
  * and what `automaticLandingCameBack` counts.
  */
 async function checkAgainOnMovedMain(
@@ -2095,17 +2093,17 @@ async function blockPromotion(
  * The candidate goes back to CHECKING with the next CHECK_PROMOTION generation, which carries what it
  * reruns, why and who asked (the retry columns 0344 put on a job, admitted for a check by 0368).
  * Nothing about what is being checked changes: the same frozen source on the same upstream, so a check
- * that passes leaves the candidate READY for the owner's card, or confirmed by the Automatic setting's
- * own rule (M-T11), exactly as its first check would have. `decided_at` is cleared because the
+ * that passes leaves the candidate READY for the owner's card, or confirmed by the platform's own
+ * rule (M-T11), exactly as its first check would have. `decided_at` is cleared because the
  * candidate is asking again; a check that fails again blocks it at a new moment.
  *
  * The candidate's confirmation is cleared with the re-check, because the re-check asks the merge
  * question anew: a `confirmed_by_user_id` / `confirmed_at` recorded against an earlier check result
  * answered a different question (the tree a re-check runs on can differ — the upstream moves), and
  * left standing it would collide with `project_promotion_automatic_chk` the moment a clean result is
- * confirmed by the Automatic setting (`confirmed_automatically = true` forbids a named confirmer).
- * Whoever decides the fresh result decides it fresh: the Automatic setting, or the account owner on a
- * card the clean check opens as it always did. For a project without Automatic this changes nothing
+ * confirmed by the platform (`confirmed_automatically = true` forbids a named confirmer).
+ * Whoever decides the fresh result decides it fresh: the platform, or the account owner on a
+ * card the clean check opens as it always did. On a MAIN line this changes nothing
  * about the door's reach — it only means the row no longer carries a confirmation the new check has
  * not earned, and the owner's earlier press is not treated as covering a merge nobody asked them
  * about again.
@@ -2141,7 +2139,7 @@ export async function requeuePromotionCheck(
     where: { id: promotion.id },
     // Asking again, so nothing blocks it any more: a check that fails again records its own reason.
     // The confirmation columns go back to NULL with it: the re-check asks the merge question anew,
-    // and the Automatic setting or the owner decides the fresh result (see the comment above).
+    // and the platform or the owner decides the fresh result (see the comment above).
     data: {
       state: 'CHECKING' satisfies PromotionState,
       checkJobId: jobId,
@@ -2424,7 +2422,7 @@ export async function recoverPromotionPushReceipts(
     testedSha: string;
     targetShaBefore: string | null;
     testedTreeSha: string | null;
-    /** Whether that landing was the Automatic setting's (0301). */
+    /** Whether that landing was the platform's (0301). */
     confirmedAutomatically: boolean;
     /** The sessions the result locked up front for their merge recovery (`writeUpstreamReceipts`). */
     recoveryHeld?: ReadonlySet<string>;

@@ -28,7 +28,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.orbitd.android.OrbitApplication
-import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.attachments.importGuestImage
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
@@ -36,6 +37,7 @@ import io.orbitd.android.core.guests.GuestConversation
 import io.orbitd.android.core.guests.guestStream
 import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
+import io.orbitd.android.core.guests.GuestOwnTurn
 import io.orbitd.android.core.guests.GuestQueuedTurn
 import io.orbitd.android.core.guests.GuestSession
 import io.orbitd.android.core.guests.GuestState
@@ -57,6 +59,7 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -91,8 +94,26 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
         }
         !view.loaded -> Box(Modifier.fillMaxSize().padding(16.dp).testTag("guest-loading")) { LoadingMessage(GuestCopy.LOADING) }
         // A turn's images are read through the guest door: the owner's `attachments/:id` answers a guest 404.
-        else -> CompositionLocalProvider(LocalReaderResources provides remember(handle, id) { ReaderResources(app.session, handle, guestSessionId = id) }) {
-            GuestConversationView(model)
+        else -> {
+            val guestImages by rememberUpdatedState(remember(view.events, id, view.thinkingDrafts, view.textDrafts) {
+                sessionImages(view.events, sessionId = id, extraMarkdown = view.thinkingDrafts.values + view.textDrafts.values)
+            })
+            val guestMeta by rememberUpdatedState(remember(view.events) {
+                view.events.flatMap { event ->
+                    (event.fields["attachments"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                        .filterIsInstance<kotlinx.serialization.json.JsonObject>()
+                }.associateBy { io.orbitd.android.navigation.ObjectId.canonical(it.string("id").orEmpty()) }
+            })
+            CompositionLocalProvider(LocalReaderResources provides remember(handle, id) {
+                ReaderResources(app.session, handle, guestSessionId = id, metadata = { source ->
+                    guestMeta[io.orbitd.android.navigation.ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
+                        (it.string("name") ?: it.string("fileName") ?: "Attachment") to
+                            (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
+                    }
+                }, images = { guestImages })
+            }) {
+                GuestConversationView(model)
+            }
         }
     }
 }
@@ -138,7 +159,9 @@ private fun GuestConversationView(model: GuestConversation) {
                 // A guest page names nothing outside the conversation: its links are drawn as their words.
                 items(rows, key = { it.key }) { row ->
                     val queued = view.queued[row.event.seq]
-                    if (queued == null) TranscriptRowView(row, full, null, {})
+                    val held = view.held[row.event.seq]
+                    if (held != null) GuestHeldMessage(held, model)
+                    else if (queued == null) TranscriptRowView(row, full, null, {})
                     else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                         TranscriptRowView(row, full, null, {})
                         GuestQueuedLine(queued) { model.cancelQueued(queued.turnId) }
@@ -150,6 +173,22 @@ private fun GuestConversationView(model: GuestConversation) {
             }
         }
         GuestComposer(model, owner)
+    }
+}
+
+/** The guest's own message held for its translation (board docs/mocks/guest-held-message, frames 5–6; iOS `UserBubbleView` with the
+ * owner's own foot): the words the guest wrote in the same grey bubble every send is drawn in, and under it the "Translating…" chip or
+ * the failure line with Retry · Send as written · Cancel (`UserTranslationFoot`, the owner's copy). Still pending, so no time. */
+@Composable
+private fun GuestHeldMessage(turn: GuestOwnTurn, model: GuestConversation) {
+    val state = turn.translation ?: return
+    Box(Modifier.testTag("guest-held")) {
+        UserTurnColumn {
+            UserTurnAttachments(turn.attachments.map { SentFile("orbit-attachment:${it.id}", null, it.mime) }, {})
+            if (turn.content.isNotBlank()) UserWordsBubble(turn.content, null, {})
+            UserTranslationFoot(state, flipped = false, onFlip = {}, retry = { model.retryHeld(turn.turnId) },
+                sendAsWritten = { model.sendHeldAsWritten(turn.turnId) }, cancel = { model.cancelHeld(turn.turnId) }, stacked = true)
+        }
     }
 }
 
@@ -275,10 +314,13 @@ private fun GuestComposer(model: GuestConversation, owner: String) {
             color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
     }
     preview?.let { image ->
-        val index = view.images.indexOfFirst { it.id == image.id }
-        AttachmentActions(image.name, image.mime, { model.imageBytes(image.id) ?: error("This image is no longer attached.") },
-            contentKey = image.id,
-            previous = if (index > 0) ({ preview = view.images[index - 1] }) else null,
-            next = if (index >= 0 && index < view.images.lastIndex) ({ preview = view.images[index + 1] }) else null) { preview = null }
+        val startIndex = view.images.indexOfFirst { it.id == image.id }.coerceAtLeast(0)
+        ImageViewer(
+            pages = view.images.map { img ->
+                ImageViewerPage(img.id, img.name, img.mime) { model.imageBytes(img.id) ?: error("This image is no longer attached.") }
+            },
+            startIndex = startIndex,
+            close = { preview = null },
+        )
     }
 }

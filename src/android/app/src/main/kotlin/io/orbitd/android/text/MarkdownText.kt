@@ -44,6 +44,35 @@ internal fun Node.children(): List<Node> = generateSequence(firstChild) { it.nex
 // Keep clipboard parcels comfortably below Android's transaction limit (UTF-16 plus metadata).
 internal const val COPY_TEXT_LIMIT = 200_000
 
+/** Images collected from the enclosing [MarkdownText], used as a fallback gallery outside a session transcript. */
+internal val LocalMarkdownImages = compositionLocalOf<List<String>> { emptyList() }
+
+/** Every inline image (`![alt](url)`) and image-file link (`[label](url "shot.png")`) in [nodes], in reading order. */
+internal fun collectMarkdownImages(nodes: List<Node>, sessionId: String? = null): List<String> {
+    val result = mutableListOf<String>()
+    fun walk(node: Node) {
+        when (node) {
+            is Image -> node.destination?.takeIf { it.isNotBlank() }?.let { result += it }
+            is Link -> {
+                if (node.children().any { it is Image }) {
+                    node.children().forEach(::walk)
+                } else {
+                    MarkdownFileRef.imageFile(node, sessionId)?.takeIf { it.isImage }?.let { result += it.href }
+                }
+            }
+            else -> node.children().forEach(::walk)
+        }
+    }
+    nodes.forEach(::walk)
+    return result.distinct()
+}
+
+/** Parses [markdown] only when it can contain a Markdown image or link, returning every picture source in reading order. */
+internal fun markdownImages(markdown: String, sessionId: String? = null): List<String> {
+    if ("![" !in markdown && "](" !in markdown) return emptyList()
+    return collectMarkdownImages(markdownParser.parse(markdown).children(), sessionId)
+}
+
 /** Native text/links shared by the transcript and Wiki/details. Raw HTML remains literal text. */
 /** [tail]: words drawn at the end of the last line (a translated reply's "Translated · Show both"), or on a line of their own below
  * when the text ends in anything but a paragraph, a heading or a list (code, a table, a quote, a card) — web's `remarkTail`. */
@@ -56,17 +85,21 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -
     val blocks = remember(nodes, taskCards) {
         if (taskCards) TaskLinkPlacement.blocks(nodes, mended) else nodes.map { TaskLinkPlacement.Run.Item(it) }
     }
+    val sessionId = LocalReaderResources.current?.sessionId
+    val docImages = remember(nodes, sessionId) { collectMarkdownImages(nodes, sessionId) }
     val tailNode = (blocks.lastOrNull() as? TaskLinkPlacement.Run.Item)?.item?.takeIf { takesTail(it) }
-    SelectionContainer(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            blocks.forEach { block ->
-                when (block) {
-                    is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode })
-                    is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
-                    is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
+    CompositionLocalProvider(LocalMarkdownImages provides docImages) {
+        SelectionContainer(modifier) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                blocks.forEach { block ->
+                    when (block) {
+                        is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode })
+                        is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
+                        is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
+                    }
                 }
+                if (tailNode == null) tail?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
             }
-            if (tailNode == null) tail?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
         }
     }
 }
@@ -125,19 +158,23 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
             // Split images out of inline prose so they remain visible, including images inside links,
             // and a link to an image file the session can serve (a saved screenshot) as its file row.
             val sessionId = LocalReaderResources.current?.sessionId
-            val chunks = remember(node, sessionId) { inlineChunks(node) { MarkdownFileRef.imageFile(it, sessionId) != null } }
+            val chunks = remember(node, sessionId) { inlineChunks(node) {
+                MarkdownFileRef.imageFile(it, sessionId) != null || MarkdownFileRef.attachmentLink(it) != null } }
             val endsInText = chunks.lastOrNull()?.singleOrNull().let { last ->
-                !(last is Image || last is Link && (last.children().any { it is Image } || MarkdownFileRef.imageFile(last, sessionId) != null))
+                !(last is Image || last is Link && (last.children().any { it is Image } || MarkdownFileRef.imageFile(last, sessionId) != null
+                    || MarkdownFileRef.attachmentLink(last) != null))
             }
             chunks.forEachIndexed { index, chunk ->
                 val image = chunk.singleOrNull() as? Image
                 val link = (chunk.singleOrNull() as? Link)?.takeIf { it.children().any { child -> child is Image } }
+                val attachment = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.attachmentLink(it) }
                 val file = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.imageFile(it, sessionId) }
-                if (image != null) TranscriptImage(image.destination, plain(image), open)
+                if (image != null) TranscriptImage(image.destination, plain(image))
                 else if (link != null) {
                     MarkdownNode(link, open)
                     TextButton(onClick = { open(link.destination) }) { Text("Open link") }
                 }
+                else if (attachment != null) AttachmentLinkRow(attachment, open)
                 else if (file != null) ImageFileRow(file, open)
                 else if (tail != null && endsInText && index == chunks.lastIndex) Text(inlineNodes(chunk, open) + tail, style = MaterialTheme.typography.bodyLarge)
                 else Text(inlineNodes(chunk, open), style = MaterialTheme.typography.bodyLarge)

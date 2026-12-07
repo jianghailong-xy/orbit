@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,9 +58,7 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.cards.ModeCapsule
 import io.orbitd.android.core.cards.PermissionModeDisplay
-import io.orbitd.android.core.cards.WatchWakeQueue
 import io.orbitd.android.core.protocol.PermissionModes
-import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.management.EngineAccounts
 import io.orbitd.android.management.LocalSmartSelection
@@ -68,7 +67,6 @@ import io.orbitd.android.management.LocalPromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
-import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.personalPermissions
 import io.orbitd.android.reader.ComposerFold
@@ -84,6 +82,7 @@ import kotlinx.serialization.json.*
 
 @Composable
 internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessionId: String, session: SessionState?, target: DraftTarget? = null, focusRequest: Int = 0,
+    seedDetail: JsonObject? = null,
     inputFocusChanged: (Boolean) -> Unit = {},
     openTask: ((String) -> Unit)? = null, openRunner: ((runner: String, engine: String) -> Unit)? = null,
     openTranslationSettings: (() -> Unit)? = null,
@@ -122,9 +121,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     val driveOffered = io.orbitd.android.drive.driveShown(app, handle)
     var models by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<StagedAttachment?>(null) }
-    var queued by remember { mutableStateOf(false) }
-    // The watch's wake the queue's Withdraw is asking about first (A08-14).
-    var withdrawingWake by remember { mutableStateOf<String?>(null) }
     var slashScope by remember { mutableStateOf<String?>(null) }
     var selectionNotice by remember { mutableStateOf<String?>(null) }
     // Board 02 ②: while the coordinator writes its handoff note, and while it hands over, nothing is sent into it.
@@ -139,7 +135,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         uris.take(5).forEach { importAttachment(context, model, it, "photo") }
     }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
-    val detail = session?.snapshot?.detail ?: JsonObject(emptyMap())
+    val detail = session?.snapshot?.detail ?: seedDetail ?: JsonObject(emptyMap())
     if (drivePicker) {
         // It opens on the session's project folder (D22), named as the project is.
         val project = ((detail["projectMembership"] as? JsonObject)?.get("projectTitle") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
@@ -165,11 +161,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         }
     }
     val effective = if (seed == null) picked else JsonObject(picked + ("model" to JsonPrimitive(seed)))
-    // What is still waiting, as the transcript's tail draws it (A07-14): never the accepted head — the runner's now, which nothing
-    // withdraws — nor a steer's receipt.
-    val waiting = remember(session?.snapshot?.queuedTurns, session?.transcript?.events) {
-        queuedTail(session?.snapshot?.queuedTurns.orEmpty(), session?.transcript?.events.orEmpty())
-    }
     val running = detail.text("runState") == "RUNNING" || detail.text("status") == "RUNNING"
     // The engine this session's turns run on, which no pick here changes: whether a message can go into a running one (Send's other
     // way), and what the box says while Cursor CLI's runs.
@@ -269,13 +260,20 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             focusField()
         }
     }
+    val rawCaps = detail["capabilities"] as? JsonObject
+    val sessionRunnerId = detail.text("assignedRunnerId") ?: detail.text("runnerId")
+        ?: (detail["agent"] as? JsonObject)?.text("runnerId")
+    val managedAcceptsWork = ManagedRunner.row(sessionRunnerId, LocalManagedRunnerStatus.current)?.acceptsWork == true
+    val sendCaps = if (target == null) effectiveSendCapabilities(detail, managedAcceptsWork) else null
+    val showsCompletedNotice = target == null && showsCompletedResumeNotice(detail, rawCaps)
+    val blockedMessage = if (target == null) composerBlockedMessage(detail, sendCaps) else null
     // Board docs/mocks/android-composer-parity (iOS ComposerView's card): what the toolbar shows, worked out before it is drawn.
     val hasDraft = draft.text.isNotBlank() || draft.attachments.isNotEmpty()
     // With nothing typed, Send is Stop wherever there is something to stop — a turn running, one the engine started for
     // itself, or work left running under a parked turn (A07-20, iOS 593920cea). Steer and Queue for next turn still ask for
     // a running turn.
     val stop = hasSomethingToStop(detail) && !hasDraft
-    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null)
+    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null && blockedMessage == null)
     // Held while a turn runs, Send offers the other way to send it: queued for the next turn instead of into this one (decided
     // 2026-10-16, docs/mocks/steer-tray; iOS's context menu on Send, the web's ⌥Enter). Only where the engine would otherwise
     // take it into the turn, and never for a `!cmd`, which always waits.
@@ -314,7 +312,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     LaunchedEffect(model, capsule.gap != null) { if (capsule.gap != null && state.catalog == null && !state.catalogLoading) model.loadCatalog() }
     val modeLabel = capsule.label
     // The plan's binding window, which the gauge draws beside the ring once the catalogue that reports it is in.
-    val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis()) }
+    val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis(), effective.text("model")) }
     var modeMenu by remember { mutableStateOf(false) }
     val focused = inputFocused && imeUp
     // The band under the card is the page's own colour (iOS `ComposerBand`): a tonal elevation tinted it grey-blue apart from the page.
@@ -323,7 +321,15 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("session-composer")) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = model::clearError) { Text("Dismiss error") } }
+                state.error?.let {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                            maxLines = 6, overflow = TextOverflow.Ellipsis)
+                        IconButton(onClick = model::clearError, modifier = Modifier.size(32.dp).semantics { contentDescription = "Dismiss error" }) {
+                            Text("✕", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (!state.loaded && !state.busy) TextButton(onClick = model::restore) { Text("Retry draft restore") }
                 state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (state.acknowledgementPending) {
@@ -331,14 +337,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     Button(enabled = !state.busy, onClick = model::retrySend) { Text("Retry saving confirmation") }
                 }
                 selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                // Not for a session a move let go: nothing tells its reader it ended (SessionFacts.releasedByMove).
-                if (target == null && terminal(detail) && !SessionFacts.releasedByMove(detail)) {
-                    Text("Sending a message will resume this session in Open.", style = MaterialTheme.typography.bodySmall)
-                    (detail["capabilities"] as? JsonObject)?.text("resumeBlockedReason")?.let { reason ->
-                        Text(reason); TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check Again") }
-                    }
-                }
-                if (!session.canCompose()) Text("Reconnect to send. Your draft is saved.", style = MaterialTheme.typography.bodySmall)
                 // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
                 // only a chat's create, which has no bubble,, still says it above the box.
                 draft.pending?.takeIf { !bubbled(it.endpoint) }?.let { pending ->
@@ -349,10 +347,27 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
             }
             refMenu?.let { ComposerRefMenuAbove(it, pickRef) }
-            // The card: staged attachments, the text across its whole width, and the toolbar pinned to its foot. The text grows
-            // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however long the message gets.
+            // The card: optional docked notice strip, staged attachments, the text across its whole width, and the toolbar pinned
+            // to its foot. The text grows upward and the toolbar never moves, so `+` and Send stay where the thumb left them.
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
                 .border(1.dp, composerCardBorder(focused), ComposerCardShape).testTag("composer-card")) {
+                // Docked header strip inside the composer card (shared with iOS `ComposerView`): Completed reopen and blocked-send
+                // notices sit inside the card's top border instead of floating between the worktree bar and composer.
+                if (blockedMessage != null) {
+                    ComposerDockedNotice(
+                        icon = R.drawable.ic_exclamation_circle,
+                        text = blockedMessage,
+                        tag = "composer-blocked-notice",
+                        action = if (canRefreshBlockedSend(sendCaps)) "Check Again" else null,
+                        onAction = { app.realtime.refreshSession() },
+                    )
+                } else if (showsCompletedNotice) {
+                    ComposerDockedNotice(
+                        icon = R.drawable.ic_check_circle,
+                        text = COMPLETED_RESUME_NOTICE,
+                        tag = "composer-completed-resume-notice",
+                    )
+                }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     // Decided 2026-11-19: inside the card, above the text, as iOS draws them.
                     AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
@@ -376,7 +391,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                         .onPreviewKeyEvent {
                                             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
                                                 refDismissed = refMenu.query; true
-                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable) {
+                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable && blockedMessage == null) {
                                                 send(false); true
                                             } else false
                                         }, enabled = state.loaded && !handingOver,
@@ -420,7 +435,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 val measure = rememberToolbarMeasure()
                 val toolbarStyle = toolbarTextStyle()
                 val optimizeStyle = MaterialTheme.typography.labelMedium
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)
+                    .graphicsLayer { alpha = if (blockedMessage != null && !stop) 0.55f else 1f }) {
                     val fixed = TOOLBAR_PLUS + TOOLBAR_SEND + (if (planRow != null) TOOLBAR_CAPSULE else TOOLBAR_RING) +
                         measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_TEXT_PAD
                     val chipWithEffort = measure(chipName, toolbarStyle.copy(fontWeight = FontWeight.SemiBold)) + TOOLBAR_TEXT_PAD +
@@ -431,32 +447,45 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     val fit = toolbarFit(maxWidth.value - fixed, chipWithEffort, optimizeWidth)
                     Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
-                            ToolbarPlus(enabled = state.loaded) { menu = true }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text("Image") }, onClick = { menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                                DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; files.launch(arrayOf("*/*")) })
-                                // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
-                                if (driveOffered) DropdownMenuItem(text = { Text("Drive") }, onClick = { menu = false; drivePicker = true },
-                                    modifier = Modifier.testTag("composer-from-drive"))
+                            ToolbarPlus(enabled = state.loaded) {
+                                menu = true
+                                if (state.catalog == null && !state.catalogLoading) model.loadCatalog()
+                            }
+                            val slashItems = state.catalog?.let { it.slashItems(it.engineOf(effective), detail.text("agentId")) }.orEmpty()
+                            val hasCommands = slashItems.any { it.text("type") == "command" }
+                            val hasSkills = slashItems.any { it.text("type") == "skill" }
+                            ComposerAddMenu(menu, onDismissRequest = { menu = false }) {
+                                // Top-to-bottom order matches what iOS's `addMenu` draws opening upward from `+`
+                                // (docs/mocks/composer-attach-menu-phone.html): media above the rule, commands under the thumb.
                                 val clip = clipboard.primaryClip
                                 if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
-                                    DropdownMenuItem(text = { Text("Paste image") }, onClick = {
+                                    ComposerAddMenuItem("Paste image", R.drawable.ic_clipboard) {
                                         menu = false; clip.getItemAt(0).uri?.let { importAttachment(context, model, it, "paste") }
-                                    })
+                                    }
                                 }
-                                listOf("command" to "Command", "skill" to "Skill").forEach { (kind, label) ->
-                                    DropdownMenuItem(text = { Text(label) }, enabled = usable, onClick = { menu = false; slashScope = kind; model.loadCatalog() })
+                                // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
+                                if (driveOffered) {
+                                    ComposerAddMenuItem("Drive", R.drawable.ic_folder, modifier = Modifier.testTag("composer-from-drive")) {
+                                        menu = false; drivePicker = true
+                                    }
                                 }
-                                DropdownMenuItem(text = { Text("Shell command") }, onClick = {
+                                ComposerAddMenuItem("File", R.drawable.ic_paperclip) {
+                                    menu = false; files.launch(arrayOf("*/*"))
+                                }
+                                ComposerAddMenuItem("Image", R.drawable.ic_image) {
+                                    menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                }
+                                ComposerAddMenuDivider()
+                                ComposerAddMenuItem("Shell", R.drawable.ic_terminal) {
                                     menu = false
                                     if (!draft.text.startsWith("!")) model.edit("!${draft.text}", 1, 1)
-                                })
-                                if (target == null) DropdownMenuItem(text = { Text("Queued messages (${waiting.size})") }, onClick = { menu = false; queued = true })
-                                // A pick held for this session travels with the re-send, which would otherwise run on what it already has.
-                                if (target == null) DropdownMenuItem(text = { Text("Retry last failed message") }, enabled = usable && !state.busy,
-                                    onClick = { menu = false; model.retryFailed() })
-                                if (detail.text("retryAt") != null) DropdownMenuItem(text = { Text("Cancel automatic retry") }, enabled = usable && !state.busy,
-                                    onClick = { menu = false; model.control("auto-retry", HttpMethod.DELETE) })
+                                }
+                                ComposerAddMenuItem("Skill", R.drawable.ic_bolt_outline, enabled = usable && hasSkills) {
+                                    menu = false; slashScope = "skill"; model.loadCatalog()
+                                }
+                                ComposerAddMenuItem("Command", R.drawable.ic_slash_command, enabled = usable && hasCommands) {
+                                    menu = false; slashScope = "command"; model.loadCatalog()
+                                }
                             }
                         }
                         Box {
@@ -514,10 +543,17 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             editThenUse = { model.useOptimization(); editFocus++ }, tryAgain = model::retryOptimize, dismiss = model::dismissOptimization)
     }
     preview?.let { att ->
-        val images = draft.attachments.filter { it.mime.startsWith("image/") }; val index = images.indexOfFirst { it.id == att.id }
-        AttachmentActions(att.name, att.mime, { model.attachmentBytes(att.id) }, contentKey = att.id,
-            previous = if (index > 0) ({ preview = images[index - 1] }) else null,
-            next = if (index >= 0 && index < images.lastIndex) ({ preview = images[index + 1] }) else null) { preview = null }
+        if (att.mime.startsWith("image/")) {
+            val images = draft.attachments.filter { it.mime.startsWith("image/") }
+            val startIndex = images.indexOfFirst { it.id == att.id }.coerceAtLeast(0)
+            ImageViewer(
+                pages = images.map { img -> ImageViewerPage(img.id, img.name, img.mime) { model.attachmentBytes(img.id) } },
+                startIndex = startIndex,
+                close = { preview = null },
+            )
+        } else {
+            AttachmentActions(att.name, att.mime, { model.attachmentBytes(att.id) }, contentKey = att.id) { preview = null }
+        }
     }
     slashScope?.let { kind ->
         AlertDialog(onDismissRequest = { slashScope = null }, title = { Text(if (kind == "command") "Command" else "Skill") }, text = {
@@ -539,27 +575,26 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     }
     if (models && session?.accessDenied != true) ModelChoices(model, state, effective, usable, smart, detail.text("taskId"), openTask,
         openRunner, startsNext) { models = false }
-    if (queued) AlertDialog(onDismissRequest = { queued = false }, title = { Text("Queued messages") }, text = {
-        Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-            if (session?.fresh != true) Text("Reconnect to check the queue.")
-            if (waiting.isEmpty()) Text("No queued messages")
-            waiting.forEach { turn ->
-                Text(turn.event.fields.text("text") ?: "Message")
-                // As the tail's Cancel: a steer is on its way into the running turn, and a turn with no id is nobody's to name yet.
-                // A watch's wake asks first, as its line at the transcript's end does (A08-14).
-                if (turn.cancelable) TextButton(enabled = usable && !state.busy, onClick = {
-                    if (turn.watch != null) withdrawingWake = turn.turnId else model.control("turns/${turn.turnId}", HttpMethod.DELETE)
-                }) { Text("Withdraw") }
+}
+
+/** Docked header strip inside the top of the composer card for completed-session reopen and blocked-send notices (iOS parity). */
+@Composable
+private fun ComposerDockedNotice(icon: Int, text: String, tag: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)).testTag(tag)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (action != null && onAction != null) {
+                Text(action, Modifier.testTag("composer-check-again")
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary)
             }
         }
-    }, confirmButton = { TextButton(onClick = { queued = false }) { Text("Close") } })
-    withdrawingWake?.let { turnId ->
-        AlertDialog(onDismissRequest = { withdrawingWake = null }, title = { Text(WatchWakeQueue.confirmTitle) },
-            text = { Text(WatchWakeQueue.consequence) },
-            confirmButton = { TextButton(onClick = { withdrawingWake = null; model.control("turns/$turnId", HttpMethod.DELETE) }) {
-                Text(WatchWakeQueue.withdraw, color = MaterialTheme.colorScheme.error)
-            } },
-            dismissButton = { TextButton(onClick = { withdrawingWake = null }) { Text(WatchWakeQueue.keep) } })
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
     }
 }
 

@@ -34,11 +34,11 @@ final class UserTurnRowWiringTests: XCTestCase {
     /// The cards a user turn can be drawn as.
     private static let cardViews = [
         "SessionMessageCardView(", "OpenItemDeliveryCardView(", "OwnerAnswerLineView(",
-        "CoordinatorDeliveryLineView(", "TaskStartCardView(",
+        "CoordinatorDeliveryLineView(", "TaskStartCardView(", "ScheduledRunCardView(",
         "ProjectStartedCardView(", "ReviewRequestedCardView(", "SentBackByReviewerCardView(",
         "YouConfirmedCardView(",
         "EvidenceToReviewCardView(", "EvidenceSentBackCardView(", "RunQuestionCardView(",
-        "RunNoticeCardView(", "SessionOpeningRowView(",
+        "RunNoticeCardView(", "TaskFailureCardView(", "SessionOpeningRowView(",
         "SessionReplyCardsView(", "WatchWakeCardView(", "BackgroundWakeCardView(",
         "LandingFixCardView(",
     ]

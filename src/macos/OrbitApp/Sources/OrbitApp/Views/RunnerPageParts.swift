@@ -134,7 +134,9 @@ struct RunnerSlotBar: View {
     let slots: RunnerPageFormat.Slots
 
     var body: some View {
-        RunnerGauge(fraction: slots.fraction, tint: slots.full ? RunnerInk.full : Color.accentColor)
+        // Blue even when every slot is taken: a busy machine is not a fault in the list
+        // (docs/mocks/machines-list-quiet-attention). The machine's own page still turns its gauge amber.
+        RunnerGauge(fraction: slots.fraction, tint: Color.accentColor)
             .frame(width: 44)
     }
 }

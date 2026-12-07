@@ -28,6 +28,7 @@ import {
   SandboxExtendDto,
   SandboxSeedEndDto,
   SandboxWakeDto,
+  type AccountSandboxPage,
   type AccountSandboxView,
   type SandboxCaller,
   type SandboxEventView,
@@ -55,7 +56,7 @@ export class SandboxesAvailableGuard implements CanActivate {
  * instance headers included (RunnerAuthGuard). `X-Orbit-Session-Id`, when present, must name a live session of the
  * account that this runner hosts; absent, the call is the owner's own terminal (S17). The rules are SandboxControl's.
  *
- *   POST   /runner/sandboxes            create: { purpose, image?, cpu?, diskGiB?, ttlMinutes?, seed? }, 202
+ *   POST   /runner/sandboxes            create: { purpose, image?, cpu?, ttlMinutes?, seed? }, 202
  *   POST   /runner/sandboxes/:id/wake   wake: { ttlMinutes?, cpu? }, 202
  *   GET    /runner/sandboxes            list
  *   POST   /runner/sandboxes/:id/extend extend: { minutes }
@@ -144,6 +145,7 @@ export class RunnerSandboxController {
  * Settings → Sandboxes reads three more (docs/sandbox-design.md §9):
  *
  *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
+ *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours
  *   GET /sandboxes/usage         the account's core-hours per month and per sandbox
  *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
@@ -172,6 +174,17 @@ export class OwnerSandboxController {
   @Get('account')
   accountList(@CurrentUser() user: AuthUser): Promise<AccountSandboxView[]> {
     return this.control.accountList(this.caller(user));
+  }
+
+  @Get('account/page')
+  accountPage(
+    @CurrentUser() user: AuthUser,
+    @Query('cursor') cursor?: string,
+    @Query('limit') limit?: string,
+    @Query('scope') scope?: string,
+    @Query('month') month?: string,
+  ): Promise<AccountSandboxPage> {
+    return this.control.accountPage(this.caller(user), { cursor, limit, scope, month });
   }
 
   @Get('usage')

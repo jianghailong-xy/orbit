@@ -53,6 +53,31 @@ func TestTheExecutingFoldFollowsSubagentsAsTheControlPlaneDoes(t *testing.T) {
 	}
 }
 
+// Even if a SubAgent or workflow run fell back to a synthetic toolUseId, its launch tool_result linked the
+// engine's launch id to the run id, so its terminal background_task still clears the launch id from the fold.
+func TestTheExecutingFoldClearsSubagentByRunIDOnMismatchedToolUseID(t *testing.T) {
+	f := newExecutingFold()
+	f.observe(evToolUse, map[string]interface{}{"id": "conv:2", "name": "mcp__orbit__delegate"})
+	f.observe(evToolResult, map[string]interface{}{"toolUseId": "conv:2", "content": `{"runId":"run_abc","status":"running"}`})
+	f.observe(evToolUse, map[string]interface{}{"id": "conv:4", "name": "mcp__orbit__workflow"})
+	f.observe(evToolResult, map[string]interface{}{"toolUseId": "conv:4", "content": `{"workflowRunId":"wf_xyz","status":"running"}`})
+	if _, got := f.read(true); !reflect.DeepEqual(got, []string{"conv:2", "conv:4"}) {
+		t.Fatalf("after launches, subagents = %v", got)
+	}
+	f.observe(evBackgroundTask, map[string]interface{}{
+		"toolUseId": "delegate_fallback", "status": "completed", "subagentRunId": "run_abc",
+	})
+	if _, got := f.read(true); !reflect.DeepEqual(got, []string{"conv:4"}) {
+		t.Fatalf("after subagent end with fallback id, subagents = %v", got)
+	}
+	f.observe(evBackgroundTask, map[string]interface{}{
+		"toolUseId": "workflow_fallback", "status": "failed", "workflowRunId": "wf_xyz",
+	})
+	if _, got := f.read(true); len(got) != 0 {
+		t.Fatalf("after workflow end with fallback id, subagents = %v", got)
+	}
+}
+
 func TestTheExecutingFoldFollowsTheEngineTurn(t *testing.T) {
 	f := newExecutingFold()
 	if turn, _ := f.read(true); turn {

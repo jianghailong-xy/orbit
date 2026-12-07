@@ -31,7 +31,7 @@ final class ProjectRunSettingsTests: XCTestCase {
         let nobody = try decode(ProjectDocument.self, #"{"id":"p","startedAt":null}"#)
         XCTAssertEqual(nobody.started, false, "a null is a project nobody has started")
         let older = try decode(ProjectDocument.self, #"{"id":"p","coordinatorEnabled":true}"#)
-        XCTAssertNil(older.started, "no key is a server that did not say — not a no, and not Automatic's yes")
+        XCTAssertNil(older.started, "no key is a server that did not say — not a no, and not coordinatorEnabled's yes")
         let paused = try decode(ProjectDocument.self, #"{"id":"p","startedAt":"s","pausedAt":"2026-09-30T01:00:00.000Z"}"#)
         XCTAssertEqual(paused.pausedAt, "2026-09-30T01:00:00.000Z")
 
@@ -67,8 +67,9 @@ final class ProjectRunSettingsTests: XCTestCase {
         XCTAssertNil(older.defaultProjectBranch)
         XCTAssertEqual(older.projectBranchName(projectID: "p"), "project/p")
         let summary = RunSettings.summary(ProjectIntegrationView(line: .projectBranch, defaultProjectBranch: "project/foo-352xNyEH"),
-                                          projectID: "p", automatic: true, maxConcurrentTasks: 2)
-        XCTAssertEqual(summary.line, "A project branch · project/foo-352xNyEH · 2 tasks at a time")
+                                          projectID: "p", maxConcurrentTasks: 2)
+        XCTAssertEqual(summary, RunSettings.Summary(title: "A project branch · project/foo-352xNyEH",
+                                                    line: "2 tasks at a time"))
     }
 
     // MARK: before the start
@@ -120,7 +121,7 @@ final class ProjectRunSettingsTests: XCTestCase {
 
         // A plan whose tasks wait on one another gets a project branch; one whose do not gets main.
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: chain),
-                       ProjectStartSettings(line: .projectBranch, automatic: true, maxConcurrentTasks: 4,
+                       ProjectStartSettings(line: .projectBranch, maxConcurrentTasks: 4,
                                             mergeCheckCommand: "make check"))
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: loose).line, .main)
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: cancelledEdge).line,
@@ -128,17 +129,17 @@ final class ProjectRunSettingsTests: XCTestCase {
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: 4, graph: folded).line,
                        .projectBranch, "a run the server folded is a chain")
         XCTAssertEqual(StartProject.defaultSettings(view: undecided, maxConcurrentTasks: nil, graph: nil),
-                       ProjectStartSettings(line: .main, automatic: true, maxConcurrentTasks: 1,
+                       ProjectStartSettings(line: .main, maxConcurrentTasks: 1,
                                             mergeCheckCommand: "make check"))
 
         // A line already decided stays, with the branch it names.
         let decided = ProjectIntegrationView(line: .projectBranch, ref: "project/34Wzv")
         XCTAssertEqual(StartProject.defaultSettings(view: decided, maxConcurrentTasks: 3, graph: loose),
                        ProjectStartSettings(line: .projectBranch, projectBranchName: "refs/heads/project/34Wzv",
-                                            automatic: true, maxConcurrentTasks: 3))
+                                            maxConcurrentTasks: 3))
         XCTAssertEqual(StartProject.defaultSettings(view: ProjectIntegrationView(line: .main, ref: "main"),
                                                     maxConcurrentTasks: 3, graph: chain),
-                       ProjectStartSettings(line: .main, automatic: true, maxConcurrentTasks: 3))
+                       ProjectStartSettings(line: .main, maxConcurrentTasks: 3))
 
         // The card it opens answers no request: no reason, no warnings, the seal standing now.
         let owner = StartProject.ownerRequest(settings: StartProject.defaultSettings(
@@ -210,15 +211,16 @@ final class ProjectRunSettingsTests: XCTestCase {
                        UpdateProjectIntegrationRequest(exceptionEscalationSeconds: 3600))
     }
 
-    /// Automatic and the concurrency limit, as the project's own PATCH takes them: `automatic`, and
-    /// only what changed, fenced on the revision read.
+    /// The concurrency limit, as the project's own PATCH takes it: only what changed, fenced on the
+    /// revision read. Every project is Automatic, so nothing can send `automatic` or
+    /// `coordinatorEnabled`.
     func testTheAuthorizationWriteSendsOnlyWhatChangedUnderTheRevisionRead() throws {
         func keys(_ body: UpdateProjectAuthorizationRequest) throws -> [String] {
             let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any]
             return object?.keys.sorted() ?? []
         }
-        XCTAssertEqual(try keys(UpdateProjectAuthorizationRequest(automatic: false, expectedConfigRevision: "3")),
-                       ["automatic", "expectedConfigRevision"])
+        XCTAssertEqual(try keys(UpdateProjectAuthorizationRequest(expectedConfigRevision: "3")),
+                       ["expectedConfigRevision"])
         XCTAssertEqual(try keys(UpdateProjectAuthorizationRequest(maxConcurrentTasks: 5, expectedConfigRevision: "3")),
                        ["expectedConfigRevision", "maxConcurrentTasks"])
     }

@@ -18,6 +18,7 @@ import type {
   ProjectStartedCard,
   SessionMessageCard,
   SessionReplyCard,
+  TaskFailureCard,
   TaskStartCard,
 } from '@orbit/shared';
 import type { ActiveSessionTurn, TurnCards } from '../api';
@@ -190,6 +191,20 @@ const RUN_NOTICE: RunNoticeCard = {
   state: 'OPEN',
 };
 const RUN_NOTICE_BLOCK = '<orbit-run-notice task="t">\nA run used notify.\n</orbit-run-notice>';
+const TASK_FAILURE: TaskFailureCard = {
+  kind: 'RUN_FAILED',
+  taskId: '01a0cca7-0000-7000-8000-0000000000f3',
+  title: 'Fix plan-usage sheet',
+  taskStatus: 'OPEN',
+  runSessionId: '01a0cca7-0000-7000-8000-0000000000f4',
+  state: 'OPEN',
+  runtime: 'opencode / deepseek-v4.1-flash-free',
+  numTurns: 0,
+  changedFiles: 0,
+  branch: null,
+  detail: 'opencode runtime not initialized',
+};
+const TASK_FAILURE_TOLD = '<orbit-task-failure kind="RUN_FAILED" task="t" run-session="r" task-status="OPEN">\nRun failed.\n</orbit-task-failure>';
 const ANSWERS: ConfirmationAnswersCard = {
   decisionId: '01a0cca7-0000-7000-8000-0000000000c1',
   taskId: '01a0cca7-0000-7000-8000-0000000000c2',
@@ -346,7 +361,7 @@ const CASES: Case[] = [
     row: { turnId: 'turn-return', content: RETURN_BLOCK, createdAt: TS, confirmationReturn: RETURNED, authoredByOrbit: true },
     echo: { text: RETURN_BLOCK, controlPlaneNote: RETURN_BLOCK, confirmationReturn: RETURNED },
     root: '.crc-wrap',
-    queuedMark: '.crc.is-returned.is-queued:not(.crc-evidence-send-back)',
+    queuedMark: '.crc.is-returned.is-queued:not(.crc-evidence-send-back):not(.crc-task-failure)',
     slot: '.crc-queued',
     actions: ['Cancel'],
     acceptable: false,
@@ -405,6 +420,17 @@ const CASES: Case[] = [
     slot: '.crc-queued',
     actions: ['Cancel'],
     acceptable: false,
+  },
+  {
+    name: 'a standalone task failure handed to its creating session',
+    field: 'taskFailure',
+    row: { turnId: 'turn-task-failure', content: TASK_FAILURE_TOLD, createdAt: TS, taskFailure: TASK_FAILURE, authoredByOrbit: true },
+    echo: { text: TASK_FAILURE_TOLD, taskFailure: TASK_FAILURE },
+    root: '.crc-wrap',
+    queuedMark: '.crc-task-failure.is-queued',
+    slot: '.crc-queued',
+    actions: ['Cancel'],
+    acceptable: true,
   },
   {
     name: 'another session’s message',

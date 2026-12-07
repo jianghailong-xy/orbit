@@ -1,0 +1,523 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"orbit/mountfs"
+)
+
+const mountRW = "read-write"
+const mountRO = "read-only"
+
+var runnerMountLimits = mountfs.NewRunnerLimits(nil)
+
+type mountOptions struct {
+	Mode    string   `json:"mode,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
+	Local   []string `json:"local,omitempty"`
+}
+
+// The durable record is beside the jobs, outside the exported tree. The
+// protocol key, epoch, change log and request table belong only to mountClient.
+type mountRecord struct {
+	ID        string       `json:"mountId,omitempty"`
+	Options   mountOptions `json:"options"`
+	Defaults  mountOptions `json:"defaults"`
+	Standing  bool         `json:"standing,omitempty"`
+	Calls     int          `json:"calls,omitempty"`
+	Pending   bool         `json:"pending,omitempty"`
+	Attempts  []time.Time  `json:"attempts,omitempty"`
+	EndReason string       `json:"endReason,omitempty"`
+}
+
+func (r *mountRecord) takeAttempt(now time.Time) bool {
+	cut := now.Add(-10 * time.Minute)
+	r.Attempts = slices.DeleteFunc(r.Attempts, func(t time.Time) bool { return !t.After(cut) })
+	if len(r.Attempts) >= 3 {
+		return false
+	}
+	r.Attempts = append(r.Attempts, now)
+	return true
+}
+
+type liveMount struct {
+	*mountClient
+	cancel context.CancelFunc
+	done   chan struct{}
+	err    error // published by closing done
+}
+type sessionMount struct {
+	mu         sync.Mutex
+	svc        *bgJobService
+	sandbox    string
+	record     mountRecord
+	live       *liveMount
+	serving    atomic.Pointer[liveMount] // a barrier must not wait for mount setup or recovery
+	generation uint64                    // invalidates pending starts and recovery on explicit unmount
+}
+
+func (s *bgJobService) mountSlot(id string) (*sessionMount, error) {
+	if !sandboxIDPattern.MatchString(id) {
+		return nil, fmt.Errorf("%q is not a sandbox id", id)
+	}
+	slot, _ := s.mounts.LoadOrStore(id, &sessionMount{svc: s, sandbox: id})
+	return slot.(*sessionMount), nil
+}
+func (m *sessionMount) save() error {
+	return writeJSONAtomic(filepath.Join(m.svc.scratchDir, "sandbox-mounts", m.sandbox+".json"), m.record)
+}
+func (s *bgJobService) mountRoot() (string, error) {
+	if err := mountfs.Supported(); err != nil {
+		return "", err
+	}
+	job := s.currentJob()
+	if job == nil || !job.SandboxEnabled {
+		return "", errors.New(sandboxesOffMessage)
+	}
+	if s.sessionID == "" || job.WT == nil || job.WT.Path == "" || job.WT.Session != s.sessionID || job.readonlySubagent {
+		return "", errors.New("Only a session with its own worktree can mount that worktree in a sandbox.")
+	}
+	return job.WT.Path, nil
+}
+func (m *sessionMount) exec() *sandboxExecClient {
+	return newSandboxExecClientFor(m.svc.t, m.sandbox, publicID(m.svc.sessionID), nil, io.Discard, io.Discard)
+}
+func (m *sessionMount) stopRemote(ctx context.Context, id string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return unmountSandbox(ctx, m.exec(), id)
+}
+
+type mountResult struct {
+	ID        string   `json:"mountId"`
+	Mode      string   `json:"mode"`
+	Unwatched int      `json:"unwatched"`
+	Notes     []string `json:"notes,omitempty"`
+}
+
+func (s *bgJobService) mountRefusal() string {
+	if s.currentJob().configOnClaim {
+		return "an unknown mode"
+	}
+	return s.liveMode.mountRefusal()
+}
+
+func (m *sessionMount) result() mountResult {
+	s := m.live.server
+	n, total, limit := s.Unwatched()
+	r := mountResult{ID: m.live.id, Mode: m.live.mode, Unwatched: n}
+	if why := m.svc.mountRefusal(); why != "" && r.Mode == mountRW {
+		r.Notes = append(r.Notes, "Read-only while this session is in "+why+": writes answer EROFS until the mode changes.")
+	}
+	for _, note := range []string{mountfs.WatchNote(n, total, limit), mountfs.ClockNote(s.ClockOffset())} {
+		if note != "" {
+			r.Notes = append(r.Notes, note)
+		}
+	}
+	return r
+}
+
+// startLocked publishes the id before OPEN. A crash at
+// any later point can end exactly this mount, without authenticating to it.
+func (m *sessionMount) startLocked(opts mountOptions) error {
+	root, err := m.svc.mountRoot()
+	if err != nil {
+		return err
+	}
+	if err = m.svc.mountCtx.Err(); err != nil {
+		return err
+	}
+	registration, err := readRunnerConfig()
+	if err != nil {
+		return err
+	}
+	env, lastClaim := m.svc.claim()
+	cfg := mountfs.Config{Root: root, ReadOnly: opts.Mode == mountRO, Excludes: opts.Exclude, Locals: opts.Local,
+		RunnerID: registration.RunnerID, GitEnv: envWithAgent(env), Runner: runnerMountLimits,
+		RefreshGitEnv: func() ([]string, bool) {
+			env, claim := m.svc.claim()
+			if claim == lastClaim {
+				return nil, false
+			}
+			lastClaim = claim
+			return envWithAgent(env), true
+		},
+		Refuses: func() bool { return m.svc.mountRefusal() != "" },
+		Logf:    func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }}
+	var endWrites func()
+	if !cfg.ReadOnly {
+		cfg.BeforeServe = func() error {
+			var err error
+			endWrites, err = beginWorktreeMount(m.svc.sessionID, root)
+			return err
+		}
+	}
+	rand.Read(cfg.MountID[:])
+	rand.Read(cfg.K[:])
+	server, err := mountfs.New(cfg)
+	if err != nil {
+		return err
+	}
+	c := newMountClient(m.exec(), server, cfg)
+	m.record.ID, m.record.Options, m.record.EndReason = c.id, opts, ""
+	if err := m.save(); err != nil {
+		server.Close()
+		return err
+	}
+	ctx, cancel := context.WithCancel(m.svc.mountCtx)
+	live := &liveMount{mountClient: c, cancel: cancel, done: make(chan struct{})}
+	m.live = live
+	m.serving.Store(live)
+	go func() {
+		live.err = c.run(ctx)
+		cancel()
+		server.Close()
+		m.serving.CompareAndSwap(live, nil)
+		if endWrites != nil {
+			endWrites()
+		}
+		close(live.done)
+		m.afterEnd(live)
+	}()
+	select {
+	case <-live.ready:
+		return nil
+	case <-live.done:
+		return live.err
+	case <-ctx.Done():
+		<-live.done
+		return live.err
+	}
+}
+
+func (m *sessionMount) acquire(opts mountOptions, standing bool) (mountResult, *liveMount, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, err := m.svc.mountRoot(); err != nil {
+		return mountResult{}, nil, err
+	}
+	if !standing {
+		opts.Exclude = m.record.Defaults.Exclude
+		opts.Local = m.record.Defaults.Local
+	}
+	if m.live != nil {
+		if m.live.mode != opts.Mode {
+			return mountResult{}, nil, fmt.Errorf("This session already has this sandbox mounted %s. Unmount it first to change mode.", m.live.mode)
+		}
+		if standing && ((opts.Exclude != nil && !slices.Equal(opts.Exclude, m.record.Options.Exclude)) ||
+			(opts.Local != nil && !slices.Equal(opts.Local, m.record.Options.Local))) {
+			return mountResult{}, nil, errors.New("Unmount this sandbox first to change its exclude or local directories.")
+		}
+		select {
+		case <-m.live.done:
+			return mountResult{}, nil, m.live.err
+		default:
+		}
+	}
+	before := m.record
+	if standing {
+		m.record.Standing = true
+	} else {
+		m.record.Calls++
+	}
+	if m.live == nil {
+		m.generation++
+		if err := m.startLocked(opts); err != nil {
+			m.record.Standing, m.record.Calls = before.Standing, before.Calls
+			return mountResult{}, nil, err
+		}
+	} else if err := m.save(); err != nil {
+		m.record = before
+		return mountResult{}, nil, err
+	}
+	return m.result(), m.live, nil
+}
+
+// A CLI holds its per-call reference with the authenticated job socket. An
+// explicit unmount invalidates every such reference, including this one.
+func (m *sessionMount) release(live *liveMount) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.live != live || m.svc.mountCtx.Err() != nil {
+		return
+	}
+	m.record.Calls--
+	if m.record.Calls == 0 && !m.record.Standing {
+		_, err := m.unmountLocked(false)
+		if err != nil {
+			logln("ending the per-call mount:", err)
+		}
+		return
+	}
+	if err := m.save(); err != nil {
+		logln("saving the mount holders:", err)
+	}
+}
+func (m *sessionMount) unmountLocked(anyMount bool) (string, error) {
+	m.generation++
+	pending := m.record.Pending
+	m.record.Standing, m.record.Pending, m.record.Calls = false, false, 0
+	if err := m.save(); err != nil {
+		return "", err
+	}
+	old := m.record.ID
+	if m.live != nil {
+		m.live.cancel()
+		<-m.live.done
+		m.live = nil
+	}
+	if old == "" && (!anyMount || pending) {
+		return "", nil
+	}
+	target := old
+	if anyMount {
+		target = "" // the account's explicit unmount also ends another session's mount
+	}
+	id, err := m.stopRemote(context.Background(), target)
+	if err != nil && !(old != "" && mountAlreadyGone(err)) {
+		return "", err
+	}
+	m.record.ID, m.record.EndReason = "", ""
+	if id == "" {
+		id = old
+	}
+	return id, m.save()
+}
+func mountAlreadyGone(err error) bool {
+	var e *sandboxDialError
+	return errors.As(err, &e) && (e.status == 404 || e.code == "SANDBOX_MOUNT_ENDED" || e.code == "SANDBOX_NOT_RUNNING" || e.code == "SANDBOX_NOT_MOUNTED")
+}
+func (m *sessionMount) afterEnd(live *liveMount) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.live != live || m.svc.mountCtx.Err() != nil {
+		return
+	}
+	m.live = nil
+	m.record.Calls = 0
+	m.record.EndReason = live.err.Error()
+	recover := m.record.Standing && !requestedMountEnd(live.err)
+	m.record.Standing = recover
+	if err := m.save(); err != nil {
+		logln("saving ended mount:", err)
+		return
+	}
+	if recover {
+		go m.recover(m.generation, false)
+		return
+	}
+	if !requestedMountEnd(live.err) {
+		_, _ = m.stopRemote(m.svc.mountCtx, live.id)
+	}
+	m.record.ID = ""
+	if err := m.save(); err != nil {
+		logln("saving mount end:", err)
+	}
+}
+
+type remoteMountState struct {
+	ID, State string
+	Mount     *struct{ MountID, State, EndReason string }
+}
+
+func (m *sessionMount) remote(ctx context.Context) (remoteMountState, error) {
+	var rows []remoteMountState
+	err := m.svc.t.doHeaders(ctx, "GET", "/runner/sandboxes", nil, &rows, taskOpTimeout, sessionHeader(publicID(m.svc.sessionID)))
+	if err != nil {
+		return remoteMountState{}, err
+	}
+	for _, row := range rows {
+		if row.ID == m.sandbox {
+			return row, nil
+		}
+	}
+	return remoteMountState{}, nil
+}
+
+// The list distinguishes a mount lost during an outage from one explicitly
+// unmounted, stopped, or replaced while disconnected. Only the former restarts.
+func (m *sessionMount) recover(generation uint64, restart bool) {
+	ctx := m.svc.mountCtx
+	for ctx.Err() == nil {
+		row, err := m.remote(ctx)
+		if err != nil {
+			if waitMount(ctx, time.Second) != nil {
+				return
+			}
+			continue
+		}
+		m.mu.Lock()
+		if generation != m.generation || m.live != nil || ctx.Err() != nil {
+			m.mu.Unlock()
+			return
+		}
+		old := m.record.ID
+		if m.record.Pending && (sandboxSeedPreRunning[row.State] || row.State == "SEEDING" || row.State == "WAKING") {
+			m.mu.Unlock()
+			if waitMount(ctx, time.Second) != nil {
+				return
+			}
+			continue
+		}
+		makeAgain := m.record.Standing && row.State == "RUNNING"
+		if old != "" {
+			same := row.Mount != nil && row.Mount.MountID == old
+			if !same {
+				makeAgain = false
+			}
+			if same && row.Mount.State == "RUNNING" {
+				if _, err := m.stopRemote(ctx, old); err != nil && !mountAlreadyGone(err) {
+					m.mu.Unlock()
+					if waitMount(ctx, time.Second) != nil {
+						return
+					}
+					continue
+				}
+			}
+		}
+		if restart {
+			m.record.Calls = 0
+		} // old descriptors receive EIO; no per-call holder survives
+		m.record.ID = ""
+		if makeAgain && !m.record.Pending && !m.record.takeAttempt(time.Now()) {
+			makeAgain = false
+			m.record.EndReason = strings.TrimSpace("The standing mount ended after three remount attempts in ten minutes. " + m.record.EndReason)
+		}
+		m.record.Pending = false
+		if !makeAgain {
+			m.record.Standing = false
+			if err := m.save(); err != nil {
+				logln("saving ended mount:", err)
+			}
+			m.mu.Unlock()
+			return
+		}
+		err = m.startLocked(m.record.Options)
+		if err == nil || ctx.Err() != nil {
+			// Shutdown owns the persisted id. It must still be able to unmount
+			// a daemon whose mounted control arrived during the handoff.
+			m.mu.Unlock()
+			return
+		}
+		// A fresh OPEN that failed can have made a row. Retire exactly that id
+		// before the next attempt. Permanent refusals (including another holder)
+		// are final.
+		if m.live != nil {
+			m.live.cancel()
+			<-m.live.done
+			m.live = nil
+		}
+		if m.record.ID != "" {
+			_, _ = m.stopRemote(ctx, m.record.ID)
+		}
+		m.record.ID = ""
+		m.record.EndReason = err.Error()
+		// Older sandbox images detach the dead FUSE parent but return ENOTCONN
+		// for its local binds. ctl sends each errno as text on a normal close.
+		// Retry a fresh OPEN here; reattaching to the refused id cannot work.
+		var end *mountEnd
+		m.record.Standing = mountRetryable(err) || (errors.As(err, &end) && end.reason == "closed" &&
+			slices.Contains(strings.Split(end.message, "\n"), "transport endpoint is not connected"))
+		again := m.record.Standing
+		if again && row.Mount != nil && row.Mount.MountID == old && row.Mount.State == "LOST" {
+			// A refused OPEN has no row. Recheck the original loss on the next
+			// attempt so an intervening unmount or replacement cancels recovery.
+			m.record.ID = old
+		}
+		if err := m.save(); err != nil {
+			logln("saving remount attempt:", err)
+			again = false
+		}
+		m.mu.Unlock()
+		if !again || waitMount(ctx, time.Second) != nil {
+			return
+		}
+	}
+}
+
+// Load only metadata after a runner restart. Authentication and replay state
+// are never reconstructed.
+func (s *bgJobService) restoreMounts() {
+	files, err := filepath.Glob(filepath.Join(s.scratchDir, "sandbox-mounts", "*.json"))
+	if err != nil {
+		logln("listing session mounts:", err)
+		return
+	}
+	for _, f := range files {
+		slot, err := s.mountSlot(strings.TrimSuffix(filepath.Base(f), ".json"))
+		if err != nil {
+			continue
+		}
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			logln("reading mount record:", err)
+			continue
+		}
+		if err := json.Unmarshal(raw, &slot.record); err != nil {
+			logln("reading mount record:", err)
+			continue
+		}
+		if slot.record.ID != "" || slot.record.Standing {
+			go slot.recover(slot.generation, true)
+		}
+	}
+}
+
+// Remember create/wake lists even when the first holder will be a per-call
+// mount. A requested standing mount starts once this run reaches RUNNING.
+func (m *sessionMount) configure(opts mountOptions) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.live != nil {
+		return errors.New("Unmount this sandbox first to configure a new mount.")
+	}
+	m.generation++
+	m.record = mountRecord{Defaults: opts, Options: opts, Standing: opts.Mode != "", Pending: opts.Mode != ""}
+	if err := m.save(); err != nil {
+		return err
+	}
+	if m.record.Pending {
+		go m.recover(m.generation, false)
+	}
+	return nil
+}
+
+// A process handoff leaves only the metadata for the next runner. A session
+// end also clears the standing intent and unmounts its exact id remotely.
+func (s *bgJobService) stopSessionMounts() {
+	ended := false
+	select {
+	case <-s.sessionEnded:
+		ended = true
+	default:
+	}
+	s.mounts.Range(func(k, v any) bool {
+		m := v.(*sessionMount)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if ended {
+			if m.live != nil || m.record.Standing || m.record.ID != "" {
+				if _, err := m.unmountLocked(false); err != nil {
+					logln("ending session mount:", err)
+				}
+			}
+		} else if m.live != nil {
+			m.live.cancel()
+			<-m.live.done
+			m.live = nil
+		}
+		return true
+	})
+}

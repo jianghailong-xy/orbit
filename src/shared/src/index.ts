@@ -48,6 +48,7 @@ export * from './session-request';
 export * from './source';
 export * from './source-refusal';
 export * from './task-start';
+export * from './scheduled-run-card';
 export * from './task-run-reason';
 export * from './watch';
 export * from './wiki';

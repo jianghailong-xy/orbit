@@ -81,7 +81,10 @@ import kotlinx.serialization.json.JsonObject
 fun SessionDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, api: DirectoryApi, data: DirectoryData,
     open: (OrbitRoute) -> Unit, listedElsewhere: (String) -> Boolean = { false }, swap: (OrbitRoute) -> Unit = open, leave: () -> Unit = {}) {
     val id = route.id ?: return
-    val listed = remember(data.sessions, id) { data.sessions.values.any { rows -> rows.any { ObjectId.same(it.id, id) } } || listedElsewhere(id) }
+    val listed = remember(data.sessions, id) {
+        data.sessions.values.any { rows -> rows.any { ObjectId.same(it.id, id) } } ||
+            listedElsewhere(id) || app.realtime.isSeededCreatedSession(handle, id)
+    }
     var kind by remember(id) { mutableStateOf<SessionKind?>(if (listed) SessionKind.Conversation else null) }
     LaunchedEffect(id, listed) {
         if (listed) { kind = SessionKind.Conversation; return@LaunchedEffect }

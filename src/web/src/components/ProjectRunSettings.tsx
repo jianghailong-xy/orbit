@@ -14,7 +14,7 @@ import {
   RUN_AGENT_PUSH_CONFIRM,
   RUN_APPLIES_FROM_NEXT_TASK,
   RUN_AT_MOST,
-  RUN_AUTOMATIC,
+  RUN_COORDINATOR,
   RUN_DELIVERY,
   RUN_DELIVERY_AGENT_PUSH,
   RUN_DELIVERY_ANCHOR,
@@ -29,16 +29,16 @@ import {
   RUN_MAIN_BRANCH_HINT,
   RUN_MERGE_CHECK,
   RUN_MERGE_CHECK_PLACEHOLDER,
+  RUN_NOT_CODE,
   RUN_NOT_PAUSED,
   RUN_NOT_RESUMED,
   RUN_NOT_SAVED,
   RUN_PAUSE,
   RUN_RESUME,
   RUN_SAVE,
-  RUN_SWITCH_OFF,
-  RUN_SWITCH_ON,
   RUN_TASKS_LAND_ON,
   START_HOW_IT_RUNS,
+  START_NO_LINE,
   mainBranchName,
   mainBranchRef,
   runAgentPushConfirmBody,
@@ -79,19 +79,19 @@ import { Segmented } from './ui/Segmented';
 import { ProjectChangesRow } from './ProjectLandingChanges';
 import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
-import { Switch } from './ui/Switch';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
  * "How it runs" — every setting the start card set, in one block on the project page once the
- * project is started (mock board3 ③④): where its tasks land, Automatic, how many run at once, the
- * merge check, how long an exception waits on the coordinator, and Pause project.
+ * project is started (mock board3 ③④): where its tasks land, what the coordinator does, how many
+ * run at once, the merge check, how long an exception waits on the coordinator, and Pause project.
+ * Every project is Automatic, so the coordinator's row is a sentence with no switch
+ * (docs/mocks/all-projects-automatic ①), and the summary opens with where the work lands (②).
  *
  * ONE PLACE PER QUESTION. The line, the merge check and the escalation window used to sit behind
  * the integration row's "Integration settings" disclosure — which was not drawn at all until a line
- * had been decided, so a line could not be chosen before the default rule chose it — and Automatic
- * sat at the foot of the coordinator card. A question the start card asked is changed here
+ * had been decided, so a line could not be chosen before the default rule chose it. A question the start card asked is changed here
  * afterwards, and nowhere else.
  *
  * THE LINE IS THE ONE THING THAT LOCKS. Once anything has integrated, moving the line would orphan
@@ -105,9 +105,8 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * line moved off main takes the delivery back to Orbit's in the same write.
  *
  * WHAT A SAVE WRITES, AND WHERE. The line, the merge check, the delivery mode and the escalation
- * window are the integration door's (`PATCH /projects/:id/integration`); Automatic and the
- * concurrency limit are the authorization set (`PATCH /projects/:id` with `automatic` — the project's
- * `coordinator_enabled` and nothing else — and `maxConcurrentTasks`), fenced against the
+ * window are the integration door's (`PATCH /projects/:id/integration`); the concurrency limit is
+ * the authorization set's (`PATCH /projects/:id` with `maxConcurrentTasks`), fenced against the
  * `configRevision` this block was drawn from. Only what was changed is sent. Pause project is not a
  * setting but a press: it stops the project moving at once (`POST /projects/:id/pause`), and
  * Resume project undoes it.
@@ -183,10 +182,8 @@ function updateProjectIntegration(
   );
 }
 
-/** Automatic and the concurrency limit, as the project's own PATCH takes them: `automatic` rather
- *  than the older `coordinatorEnabled`, which an older client's off also pauses the project with. */
+/** The concurrency limit, as the project's own PATCH takes it. */
 interface AuthorizationBody {
-  automatic?: boolean;
   maxConcurrentTasks?: number;
   expectedConfigRevision: string;
 }
@@ -200,10 +197,9 @@ export function moveProject(projectId: string, door: 'pause' | 'resume'): Promis
   return api<ProjectPauseState>(`/projects/${encodeURIComponent(projectId)}/${door}`, { method: 'POST' });
 }
 
-/** The project document's half of the block: Automatic, the limit, the revision a Save fences
- *  against, and whether it is paused. */
+/** The project document's half of the block: the limit, the revision a Save fences against, and
+ *  whether it is paused. */
 export interface RunSettingsProject {
-  coordinatorEnabled: boolean;
   maxConcurrentTasks: number;
   configRevision: string;
   pausedAt?: string | null;
@@ -217,7 +213,6 @@ interface RunSettingsDraft {
   line: IntegrationLine | null;
   /** The main branch by name; null for a project with no repository, which has none to choose. */
   upstream: string | null;
-  automatic: boolean;
   maxConcurrentTasks: number | null;
   mergeCheckCommand: string;
   landingCheckCommand: string;
@@ -243,7 +238,6 @@ function storedDraft(view: ProjectIntegrationView, project: RunSettingsProject):
   return {
     line: view.line,
     upstream: storedUpstream(view),
-    automatic: project.coordinatorEnabled,
     maxConcurrentTasks: project.maxConcurrentTasks,
     mergeCheckCommand: view.mergeCheckCommand ?? '',
     landingCheckCommand: view.landingCheckCommand ?? '',
@@ -299,7 +293,6 @@ function runSettingsWrites(
       : {}),
   };
   const authorization = {
-    ...(draft.automatic !== project.coordinatorEnabled ? { automatic: draft.automatic } : {}),
     ...(draft.maxConcurrentTasks !== null && draft.maxConcurrentTasks !== project.maxConcurrentTasks
       ? { maxConcurrentTasks: draft.maxConcurrentTasks }
       : {}),
@@ -431,15 +424,17 @@ export function ProjectRunSettings({
       <div className="project-run-settings-summary">
         <span className="project-run-settings-summary-dot" aria-hidden="true" />
         <div>
-          <strong>{RUN_AUTOMATIC} {draft.automatic ? RUN_SWITCH_ON : RUN_SWITCH_OFF}</strong>
-          <span>
+          {/* Where the work lands is the headline; how many run at once is the line under it. */}
+          <strong>
             {draft.line === null
-              ? ''
+              ? view.repository === null ? RUN_NOT_CODE : START_NO_LINE
               : draft.line === 'MAIN'
                 ? runLineMain(main)
                 : `${RUN_LINE_PROJECT_BRANCH} · ${shortBranch(branch)}`}
-            {draft.line !== null && draft.maxConcurrentTasks !== null
-              ? ` · ${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`
+          </strong>
+          <span>
+            {draft.maxConcurrentTasks !== null
+              ? `${draft.maxConcurrentTasks} ${runTasksAtATime(draft.maxConcurrentTasks)}`
               : ''}
           </span>
         </div>
@@ -541,18 +536,10 @@ export function ProjectRunSettings({
           ) : null}
 
           <div className="project-integration-setting">
-            <div className="project-integration-setting-label">{RUN_AUTOMATIC}</div>
+            <div className="project-integration-setting-label">{RUN_COORDINATOR}</div>
             <div>
-              <div className="start-card-inline">
-                <Switch
-                  checked={draft.automatic}
-                  aria-label={RUN_AUTOMATIC}
-                  onCheckedChange={(automatic) => set({ automatic })}
-                />
-                <span>{draft.automatic ? RUN_SWITCH_ON : RUN_SWITCH_OFF}</span>
-              </div>
-              {/* The start card's sentence, for the line the project is on — or the one being chosen:
-                  what Automatic does with a merge into main depends on it, and on who delivers the work. */}
+              {/* What the coordinator does, for the line the project is on — or the one being chosen:
+                  what it does with a merge into main depends on it, and on who delivers the work. */}
               {delivery === 'AGENT_PUSH' ? (
                 <div className="project-integration-setting-hint">{runAutomaticHintAgentPush(main)}</div>
               ) : view.deliveryMode === undefined && draft.line === 'MAIN' ? (

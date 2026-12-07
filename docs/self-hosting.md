@@ -130,6 +130,8 @@ The included gateway serves HTTP. Before exposing Orbit beyond a trusted local h
 - list the proxy's addresses (a CDN's published ranges) in `TRUSTED_PROXIES`, so Orbit sees each visitor's own address
   rather than the proxy's ([configuration](configuration.md));
 - allow long-lived SSE responses without proxy buffering or a short idle timeout;
+- where managed runners on Kubernetes share a private network with this host, they can skip the proxy:
+  [an internal route](#an-internal-route-for-managed-runners-on-kubernetes);
 - pass WebSocket upgrades on to `/runner-link`, which is how runners [reach the link](#how-a-runner-reaches-the-link).
   Cloudflare, Caddy and Traefik do so as they stand. nginx needs it said:
 
@@ -471,11 +473,17 @@ and the store ones `ORBIT_DRIVE_STORE_QUOTA_BYTES`. No label names an account, a
 | `orbit_managed_runner_storage_usable_bytes`, `orbit_managed_runner_storage_headroom_bytes`, `orbit_managed_runner_storage_reserved_bytes` | The runners' storage pool: its usable bytes, the headroom kept free, and the bytes reserved for data volumes. New volumes are refused once reserved would pass usable less headroom. |
 | `orbit_managed_runner_storage_volumes` | Managed runner data volumes holding a share of the storage pool, whether their runner is awake or asleep. |
 | `orbit_sandboxes{state}` | Orbit Cloud sandboxes by state (`resolving` to `purged`; `other` is a state this version does not know). |
-| `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. |
-| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The limits Orbit does know: the most sandboxes one account may have `running` at once (2) and `kept` (1000, running and stopped together), and how many accounts are at each. An account at the running limit is refused a third; one at the kept limit is not refused, and each create recycles its oldest stopped sandbox. |
+| `orbit_sandbox_reserved{resource}` | What all sandboxes hold together: `cpu` (cores), `memory`, `ephemeral_storage` and `disk` (bytes), `pods` and `attachments`. Orbit keeps no total for them: that is the sandbox namespace's ResourceQuota, which Orbit does not read, so compare this with the quota you set. A sandbox queued for room holds no compute, and its compute is left out. |
+| `orbit_sandbox_account_limit{kind}`, `orbit_sandbox_accounts_at_limit{kind}` | The per-account limit Orbit enforces: the most sandboxes one account may have `kept` (1000, running and stopped together), and how many accounts are at it. An account at the kept limit recycles its oldest stopped sandbox on create (and refuses `SANDBOX_KEPT_LIMIT` only if all 1000 are running or queued). |
+| `orbit_sandbox_queue_length{kind, cause}` | Sandboxes queued for room now, `create` and `wake`, by `cause`: `quota` (the quota refused them), `scheduler` (the quota admitted their Pod, and for 30 seconds no node had room for it) or `behind` (behind an earlier request, with no refusal of their own). A queued create or wake waits until room frees or it is stopped: there is no time limit. |
+| `orbit_sandbox_queue_oldest_wait_seconds` | How long ago the earliest queued request was asked for; 0 with none queued. One that stays above 20 minutes is the sign of too little room: with cause `quota` the quota is too small; with cause `scheduler` the node is fuller than the quota allows for. |
+| `orbit_sandbox_queue_requested{resource}` | What the queued sandboxes ask for together: `cpu` (cores) and `memory` (bytes). |
+| `orbit_sandbox_queue_wait_seconds` | A histogram of how long a queued request waited before its sandbox ran, with buckets from 10 seconds to 8 hours. |
+| `orbit_sandbox_queue_ended_total{outcome}` | Requests that left the queue, by how: `started`, `cancelled` or `cannot_fit`; `timed_out` counts only requests that reached the 30-minute limit before it was removed (2026-12-05). |
 | `orbit_drive_store_quota_bytes`, `orbit_drive_store_used_bytes` | The S3 store's configured capacity (`ORBIT_DRIVE_STORE_QUOTA_BYTES`, or its older `ORBIT_DOCUMENTS_` and `ORBIT_FILES_` names) and the bytes Orbit keeps in it: the two figures Drive → Storage warns on at 80%. |
 | `orbit_drive_accounts_at_quota{percent}` | How many accounts' Drives are at or above `80` and `100` percent of the quota that applies to them: their own, or `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES`. The 80 count includes the 100 one. Accounts with no limit, and closed accounts, are not counted. Read from the Drive usage Orbit stores for each account, which follows a write within seconds. |
 | `orbit_drive_account_max_usage_ratio` | The highest Drive usage over quota of any account, 0 when no account is under a quota. |
+| `orbit_drive_direct_probe_passed`, `orbit_drive_direct_probe_timestamp_seconds`, `orbit_drive_direct_probe_failures_total` | Direct chunk transfer (`ORBIT_DRIVE_S3_DIRECT_ENDPOINT`): whether this API process's last integrity probe of the direct endpoint passed (1) or failed (0), when it finished, and how many have failed since the process started. Chunks go straight between runners and the bucket only while the first is 1; at 0 they go through the API. Absent when the setting is unset. |
 | `orbit_capacity_gauges_up` | 1 when the gauges above could be read from the database, 0 when they could not; they are then absent. |
 
 <a id="the-edge"></a>**The web gateway, NATS and the database proxy.** Each is read inside the project's network, on a port nothing
@@ -2142,6 +2150,10 @@ while the firewall does not report them in force, so a runner never starts unpro
 check the rules, let runners reach an internal model endpoint, turn the firewall off and remove its rules:
 [the managed runners' firewall](managed-runner-docker-operations.md#the-managed-runners-firewall).
 
+That firewall is the Docker backend's. Managed runners on Kubernetes get the same limit from a NetworkPolicy the
+cluster operator applies to the runner namespace:
+[deploy/managed-runner/network](../deploy/managed-runner/network/README.md).
+
 The firewall needs Docker's iptables (or iptables with firewalld) firewall backend, nft or legacy iptables underneath,
 and Docker run as root. With rootless Docker, Docker's nftables backend, or `"iptables": false`, the install stops
 before it writes anything. A cloud provider's firewall or security groups are neither changed nor needed. The firewall
@@ -2245,11 +2257,11 @@ with its history, and the account's usage in **core-hours** (CPU cores requested
 Nothing in `.env` sets any of this; [the runbook](sandbox-operations.md#an-accounts-own-switch-and-its-usage) says how
 an operator reads it.
 
-An account runs at most 2 sandboxes at once and keeps at most 1000, running and stopped together. A third running
-one is refused. A create at 1000 kept is not: it deletes the account's oldest stopped sandbox to make room (recycling),
-and never a running one. Neither limit is a setting. All accounts together are bounded by the ResourceQuota you set,
-which is usually reached first; [the runbook](sandbox-operations.md#an-accounts-limits-and-recycling) says what each
-looks like.
+An account has no running cap (submissions queue when the ResourceQuota is full) and keeps at most 1000 sandboxes,
+running and stopped together. A create at 1000 kept is not refused while any stopped sandbox exists: it deletes the
+account's oldest stopped sandbox to make room (recycling), and never a running or queued one. This limit is not a
+setting. All accounts together are bounded by the ResourceQuota you set, which is usually reached first;
+[the runbook](sandbox-operations.md#an-accounts-limits-and-recycling) says what each looks like.
 
 ### What an upgrade does
 
@@ -2359,6 +2371,58 @@ Each runner's data is on a Docker volume, `mr-data-<runner id>`, on this host's 
 above do not include it, and neither switching managed runners off nor disabling an account deletes it. Back the
 volumes up, restore them, and handle a full disk, a memory limit, a channel or apiserver outage and a host restart as
 [Managed runners on Docker: backup, restore and failure handling](managed-runner-docker-operations.md) describes.
+
+### An internal route for managed runners on Kubernetes
+
+Where managed runners run on a Kubernetes cluster that shares a private network with this deployment, and the public
+route goes through a CDN, the runners can reach the server over that network instead. It is a split horizon: runner
+Pods resolve the **public** host name to a **private** address of this host, where the web gateway serves the same
+routes with a publicly trusted certificate for that name. Nothing else changes: `runner.serverUrl`, `PUBLIC_ORIGIN`
+and every link a runner is given stay the public ones, and runners anywhere else keep the public route.
+
+Four steps, in this order. Each leaves the deployment working if the next never happens.
+
+1. **Limit runner egress** ([deploy/managed-runner/network](../deploy/managed-runner/network/README.md)): without that
+   NetworkPolicy, opening the internal address to runner Pods would be one more private address among many.
+2. **The gateway's internal listener and its certificate**
+   ([gateway/internal-listener](../gateway/internal-listener/README.md)), reachable from the cluster's node only.
+3. **The hole and the profile field.** Give the runner policy its one rule for the listener, the address as a `/32`
+   and TCP 443 ([the deployment's internal address](../deploy/managed-runner/network/README.md#the-deployments-internal-address)),
+   and check it with `verify.sh --reached`. Then add to the manager's profile, under `runner`:
+
+   ```json
+   "hostAliases": [{ "ip": "10.66.0.4", "hostnames": ["orbit.example.com"] }]
+   ```
+
+   The names must include `runner.serverUrl`'s host, and that URL must be `https`: the certificate for the public
+   name is what proves the private address is this deployment. A Docker profile that names the field is refused,
+   as the Docker channel gives a runner no host entries. The apiserver reads the profile at its start; a running
+   runner Pod keeps its route, and each one takes the alias at its next start, which also makes the rollout one
+   runner at a time. Where the runner link has [a host name of its own](#a-link-gateway-of-its-own), add that name
+   to the same entry and render the listener's
+   [link server](../gateway/internal-listener/README.md#the-runner-link), or the link stays on its public route.
+4. **The Drive plugin**: the same alias in [its DaemonSet](../deploy/managed-runner/drive-csi/README.md#network) and
+   the same hole in its policy, so the Drive's uploads take the route too.
+
+What changes for the operator:
+
+- **The region check reads unknown** for those runners: requests on the internal listener carry no `CF-IPCountry`,
+  and unknown counts as allowed ([Claude region check](configuration.md#claude-region-check)). A runner keeps its
+  last decided result for 24 hours, then reads unknown. Only take the route where those runners' current result is
+  allowed: they all leave from the cluster's addresses, so the check tells nothing new about them.
+- **They share one source address**, the node's on the private network. An access token used inside one of them
+  records that address as where it was last used, a device sign-in started there shows it as the visitor's address,
+  and `/shared` links fetched from them share one per-visitor budget. No runner route is limited by address.
+- **`TRUSTED_PROXIES` must not cover the node's private address**, or code in a runner could write its own
+  `X-Forwarded-For` and `CF-IPCountry` and be believed.
+
+**Check** from a runner Pod started after the change: `getent hosts <public name>` prints the private address,
+`curl -sS -o /dev/null -w '%{remote_ip} %{ssl_verify_result}\n' https://<public name>/healthz` prints it and `0`, and
+the gateway's access log shows the node's private address as the source of `/api/runner/` requests.
+
+**Switch it off** in the reverse order: take the field out of the profile and restart the apiservers, then put the
+runners that started in between to sleep and wake them; then the Drive plugin's alias and hole; then the runner
+policy's rule. A Pod with the alias and without the rule has no server.
 
 ### Managed runners on another host
 

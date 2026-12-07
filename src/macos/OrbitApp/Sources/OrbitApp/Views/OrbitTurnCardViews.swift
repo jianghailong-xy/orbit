@@ -308,6 +308,75 @@ struct RunNoticeCardView: View {
     }
 }
 
+struct TaskFailureCardView: View {
+    let card: TaskFailureCard
+    let told: String
+    var ts: String?
+    var undelivered: Bool = false
+    var onCancelQueued: (() -> Void)?
+
+    @State private var showAll = false
+
+    private var open: Bool { card.state == .open }
+    private var tone: Color { open ? .orange : .secondary }
+    private var symbol: String {
+        switch card.kind {
+        case .acceptanceFailed: return "xmark.circle"
+        case .acceptanceUnavailable: return "exclamationmark.triangle"
+        case .dispatchRefused: return "nosign"
+        case .runFailed, .taskMarkedFailed: return "exclamationmark.circle"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            OrbitTurnCardHead(symbol: symbol, title: OrbitTurnCardCopy.taskFailureHead(card.kind),
+                              tone: tone, ts: ts)
+            OrbitTurnCardLink(title: card.title,
+                              url: card.state == .deleted ? nil : ConfirmationReviewTurnLinks.task(card.taskId))
+            Text(OrbitTurnCardCopy.taskFailureMeta(card)).font(.orbitSubtext).foregroundStyle(.secondary)
+            if let command = card.command, !command.isEmpty {
+                Text("$ \(command)")
+                    .font(.orbitMono)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+            }
+            if let detail = card.detail, !detail.isEmpty {
+                if card.kind == .taskMarkedFailed {
+                    Text("\u{201C}\(detail)\u{201D}")
+                        .font(.orbitProse)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(detail)
+                            .font(.orbitSubtext)
+                            .lineLimit(showAll ? nil : 3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if detail.count > 240 || detail.split(separator: "\n", omittingEmptySubsequences: false).count > 3 {
+                            Button(showAll ? OrbitTurnCardCopy.showLess : OrbitTurnCardCopy.showAll) { showAll.toggle() }
+                                .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)
+                        }
+                    }
+                    .padding(.leading, 8)
+                    .overlay(alignment: .leading) { Rectangle().fill(.secondary.opacity(0.3)).frame(width: 2) }
+                }
+            }
+            OrbitTurnCardStateText(line: OrbitTurnCardCopy.taskFailureState(card))
+            if open, let runSessionId = card.runSessionId { OpenTaskSessionButton(sessionId: runSessionId) }
+            if undelivered { UndeliveredLine() }
+            OrbitTurnCardTold(label: OrbitTurnCardCopy.sessionWasTold, text: told)
+            if let onCancelQueued { ReviewTurnQueuedFoot(cancel: onCancelQueued) }
+        }
+        .modifier(OrbitTurnCardFrame(tone: tone, queued: onCancelQueued != nil))
+    }
+}
+
 /// Not a card on the reader's side: one full-width grey row saying why Orbit opened this session,
 /// with the brief it wrote for the agent folded under it.
 struct SessionOpeningRowView: View {

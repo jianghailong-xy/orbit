@@ -21,6 +21,7 @@ import {
 import { compactWindowLabel } from '../lib/sessionProviderChoices';
 import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
+import { Tooltip } from './ui/Tooltip';
 
 /** What Tab moves between inside the popover. */
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -51,6 +52,25 @@ function resetsShort(iso: string, now: number = Date.now()): string {
     return `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
   }
   return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function SwitchAccountIcon() {
+  return (
+    <svg
+      className="cu-acct-switch-icon"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M2.5 5.5h11l-3-3" />
+      <path d="M13.5 10.5h-11l3 3" />
+    </svg>
+  );
 }
 
 // Compact plan-usage indicator for the composer footer (right of the effort pill).
@@ -198,21 +218,34 @@ export function PlanUsageIndicator({
                   ) : null}
                 </span>
                 {others?.switching === id ? (
-                  <span className="cu-acct-busy" role="status">
-                    Switching…
-                  </span>
+                  <Button
+                    size="small"
+                    loading
+                    aria-label={`Switching to ${label}`}
+                  />
                 ) : (
-                  others?.onSwitch && (
+                  others?.onSwitch &&
+                  (signedOut ? (
                     <Button
                       size="small"
-                      // A spent account would stop the session at once; one switch at a time.
-                      disabled={(spent && !signedOut) || !!others.switching}
-                      aria-label={`${signedOut ? 'Sign in to' : 'Switch to'} ${label}`}
-                      onClick={() => others.onSwitch?.(id, signedOut)}
+                      disabled={!!others.switching}
+                      aria-label={`Sign in to ${label}`}
+                      onClick={() => others.onSwitch?.(id, true)}
                     >
-                      {signedOut ? 'Sign in' : 'Switch'}
+                      Sign in
                     </Button>
-                  )
+                  ) : (
+                    <Tooltip content="Switch account" disabled={spent || !!others.switching}>
+                      <Button
+                        size="small"
+                        // A spent account would stop the session at once; one switch at a time.
+                        disabled={spent || !!others.switching}
+                        aria-label={`Switch to ${label}`}
+                        icon={<SwitchAccountIcon />}
+                        onClick={() => others.onSwitch?.(id, false)}
+                      />
+                    </Tooltip>
+                  ))
                 )}
               </div>
             );

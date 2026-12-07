@@ -78,22 +78,31 @@ struct CoordinatorDeliveryLineView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The pill's row — the arrow, the words, the chevron — on the owner's answer's grey, dashed while
-    /// it still waits on the queue, as every queued card is.
+    private var attention: Bool {
+        card.kind == .nobodyHasThis || card.kind == .evidenceUndecided
+    }
+
+    /// The pill's row — the arrow (or warning icon for stuck-task notices), the words, the chevron —
+    /// dashed while it still waits on the queue, as every queued card is.
     private func pill<S: InsettableShape>(in shape: S) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrow.right").accessibilityHidden(true)
+            Image(systemName: attention ? "exclamationmark.triangle" : "arrow.right")
+                .foregroundStyle(attention ? Color.orange : Color.secondary)
+                .accessibilityHidden(true)
             words
             Image(systemName: "chevron.right").font(.orbitMeta.weight(.semibold))
         }
         .font(.orbitLabel)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(attention ? .primary : .secondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color.secondary.opacity(0.1), in: shape)
+        .background(attention ? Color.orange.opacity(0.10) : Color.secondary.opacity(0.1), in: shape)
         .overlay {
             if queued {
-                shape.strokeBorder(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                shape.strokeBorder(attention ? Color.orange.opacity(0.45) : Color.secondary.opacity(0.35),
+                                   style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            } else {
+                shape.strokeBorder(attention ? Color.orange.opacity(0.35) : Color.secondary.opacity(0.18), lineWidth: 1)
             }
         }
         .contentShape(shape)

@@ -382,7 +382,10 @@ final class PendingTrayTests: XCTestCase {
     func testOnlyTheRuntimesThatTakeAMessageMidTurnOfferSteer() {
         XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("claude"))
         XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("codex"))
-        for runtime in ["kimi", "dsh", "opencode", "antigravity"] {
+        XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("antigravity"))
+        XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("kimi"))
+        XCTAssertTrue(SteerDelivery.runtimeTakesMidTurnSteer("dsh"))
+        for runtime in ["opencode", "cursor"] {
             XCTAssertFalse(SteerDelivery.runtimeTakesMidTurnSteer(runtime), runtime)
         }
     }

@@ -29,16 +29,17 @@ import Foundation
    `lib/projectStart.ts` declares each sentence of the start card, of How it runs and of the settings
    line once, and `StartProjectCardCopyParityTests` reads that file back: the two clients share no
    compiler, so a sentence re-worded at one end only turns nothing else red. The derivations — the
-   plan in levels, what still comes to the owner under the Automatic switch, the line under Start,
+   plan in levels, what still comes to the owner, the line under Start,
    the body a press sends — are ports of the same file's functions, held to the browser's own
    examples by `StartProjectTests`.
 
    WHAT THE OWNER IS SHOWN (the owner, 2026-10-07)
    -----------------------------------------------
-   Automatic opens on, whatever a coordinator suggested; the ready check's warnings are the
-   coordinator's and the card draws none of them, nor the check's ✓ line; an empty merge check is a
-   setting like any other; and a start with Automatic on opens the project's first coordinator when
-   it has none. Mocks: docs/mocks/start-card-redesign (v2).
+   Every project is Automatic, so the card has no switch and opens with the coordinator's sentence
+   (docs/mocks/all-projects-automatic ③); the ready check's warnings are the coordinator's and the
+   card draws none of them, nor the check's ✓ line; an empty merge check is a setting like any
+   other; and a start opens the project's first coordinator when it has none. Mocks:
+   docs/mocks/start-card-redesign (v2).
    ───────────────────────────────────────────────────────────────────────────────────────────── */
 
 // MARK: - the wire
@@ -55,14 +56,16 @@ import Foundation
 ///   its tasks start from and its work ends up. On a start it is the owner's choice; on a
 ///   coordinator's request, a suggestion. Absent asks for nothing: the project keeps the main branch
 ///   it stands on. In a start's record, the main branch the start left the project on.
-/// - `automatic` — `project.coordinator_enabled`: the coordinator runs the project for the owner.
+/// - `automatic` — what a start or a request from before every project was Automatic said about
+///   `project.coordinator_enabled`. Optional: a server may stop writing it, and one that still does
+///   is kept as it came and drawn nowhere (web's `settingsOf`).
 /// - `maxConcurrentTasks` — how many of its tasks may be in flight at once.
 /// - `mergeCheckCommand` — the check run on the combined tree before anything lands; nil for none.
 public struct ProjectStartSettings: Codable, Equatable, Sendable {
     public let line: IntegrationLine?
     public let projectBranchName: String?
     public let upstreamRef: String?
-    public let automatic: Bool
+    public let automatic: Bool?
     public let maxConcurrentTasks: Int
     public let landingCheckCommand: String?
     public let landingCheckTimeoutSeconds: Int?
@@ -70,7 +73,7 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
     public let mergeCheckCommand: String?
 
     public init(line: IntegrationLine?, projectBranchName: String? = nil, upstreamRef: String? = nil,
-                automatic: Bool, maxConcurrentTasks: Int, mergeCheckCommand: String? = nil,
+                automatic: Bool? = nil, maxConcurrentTasks: Int, mergeCheckCommand: String? = nil,
                 landingCheckCommand: String? = nil, landingCheckTimeoutSeconds: Int? = nil,
                 mergeCheckTimeoutSeconds: Int? = nil) {
         self.line = line
@@ -97,7 +100,7 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
         }
         projectBranchName = try c.decodeIfPresent(String.self, forKey: .projectBranchName)
         upstreamRef = try c.decodeIfPresent(String.self, forKey: .upstreamRef)
-        automatic = try c.decode(Bool.self, forKey: .automatic)
+        automatic = try c.decodeIfPresent(Bool.self, forKey: .automatic)
         maxConcurrentTasks = try c.decode(Int.self, forKey: .maxConcurrentTasks)
         guard maxConcurrentTasks >= 0 else {
             throw DecodingError.dataCorruptedError(forKey: .maxConcurrentTasks, in: c,
@@ -113,8 +116,14 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
     /// card's `settings` (`ProjectStarted.parseCard`). Nil for anything that is not whole settings.
     public static func parse(_ value: JSONValue?) -> ProjectStartSettings? {
         guard case .object(let settings)? = value,
-              case .bool(let automatic)? = settings["automatic"],
               let count = settings["maxConcurrentTasks"]?.intValue, count >= 0 else { return nil }
+        // `automatic` is not required (every project is Automatic); one that is there must be a flag.
+        let automatic: Bool?
+        switch settings["automatic"] {
+        case .bool(let flag)?: automatic = flag
+        case .null?, nil: automatic = nil
+        default: return nil
+        }
         // No line is a start that left it to the first commit (P-M2); one this build does not know
         // is not settings at all.
         let line: IntegrationLine?
@@ -146,6 +155,7 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
 /// `CaseIterable` in card order, which is the order every list of them is drawn in.
 public enum ProjectStartSettingKey: String, Codable, CaseIterable, Sendable {
     case line
+    /// Still read from stored history (a `differsFromRequest` that lists it); no settings line draws it.
     case automatic
     case maxConcurrentTasks
     case mergeCheckCommand
@@ -271,7 +281,6 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
     public let projectBranchName: String?
     /// The main branch as a full `refs/heads/…` ref: the owner's choice once pressed.
     public let upstreamRef: String?
-    public let automatic: Bool
     public let maxConcurrentTasks: Int
     public let landingCheckCommand: String?
     public let landingCheckTimeoutSeconds: Int?
@@ -283,7 +292,7 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
     public let deliveryMode: DeliveryMode?
 
     public init(criteriaDigest: String, line: IntegrationLine?, projectBranchName: String? = nil,
-                upstreamRef: String? = nil, automatic: Bool, maxConcurrentTasks: Int,
+                upstreamRef: String? = nil, maxConcurrentTasks: Int,
                 mergeCheckCommand: String? = nil, requestId: String? = nil,
                 deliveryMode: DeliveryMode? = nil, landingCheckCommand: String? = nil,
                 landingCheckTimeoutSeconds: Int? = nil, mergeCheckTimeoutSeconds: Int? = nil) {
@@ -291,7 +300,6 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
         self.line = line
         self.projectBranchName = projectBranchName
         self.upstreamRef = upstreamRef
-        self.automatic = automatic
         self.maxConcurrentTasks = maxConcurrentTasks
         self.mergeCheckCommand = mergeCheckCommand
         self.landingCheckCommand = landingCheckCommand
@@ -302,7 +310,7 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case criteriaDigest, line, projectBranchName, upstreamRef, automatic, maxConcurrentTasks
+        case criteriaDigest, line, projectBranchName, upstreamRef, maxConcurrentTasks
         case landingCheckCommand, landingCheckTimeoutSeconds, mergeCheckTimeoutSeconds
         case mergeCheckCommand, requestId, deliveryMode
     }
@@ -321,7 +329,6 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
         else { try c.encodeNil(forKey: .mergeCheckTimeoutSeconds) }
         try c.encodeIfPresent(projectBranchName, forKey: .projectBranchName)
         try c.encodeIfPresent(upstreamRef, forKey: .upstreamRef)
-        try c.encode(automatic, forKey: .automatic)
         try c.encode(maxConcurrentTasks, forKey: .maxConcurrentTasks)
         if let mergeCheckCommand {
             try c.encode(mergeCheckCommand, forKey: .mergeCheckCommand)
@@ -382,7 +389,7 @@ public enum StartProject {
     public static let requestGone =
         "The plan changed after the coordinator asked, so this request no longer stands. Orbit "
         + "shows the card again when the coordinator asks to start the new plan."
-    /// Said under the switch when Automatic is on and the project has no coordinator to run it yet:
+    /// Said under the card's opening sentence when the project has no coordinator to run it yet:
     /// the start opens one (`POST /projects/:id/start`).
     public static let opensCoordinator =
         "This project has no coordinator yet. Orbit opens one where its tasks run when it starts."
@@ -455,49 +462,36 @@ public enum StartProject {
 
     // MARK: the footnote under How it runs
 
-    public static let automaticByDefault = "Automatic is on by default"
-    public static let coordinatorSuggestedOff = "the coordinator suggested off"
-    public static let restSuggested = "The rest is the coordinator’s suggestion."
     public static let changeLater = "You can change any of these later on the project page."
+    /// The footnote of the approved board (docs/mocks/all-projects-automatic ③), web's
+    /// `START_SETTINGS_SUGGESTED` and `START_CHANGE_THEM_LATER`.
+    public static let settingsSuggested = "These settings are the coordinator’s suggestion."
+    public static let changeThemLater = "You can change any of them later on the project page."
 
-    /// Whose settings these are, and that they can change: Automatic is the owner's default whatever
-    /// a coordinator suggested, and the rest is the coordinator's suggestion when one asked.
-    public static func howItRunsNote(asked: Bool, suggestedOff: Bool) -> String {
-        let automatic = suggestedOff ? "\(automaticByDefault) (\(coordinatorSuggestedOff))."
-                                     : "\(automaticByDefault)."
-        return ([automatic] + (asked ? [restSuggested] : []) + [changeLater]).joined(separator: " ")
+    /// Whose settings these are, and that they can change: the coordinator's suggestion when one
+    /// asked. Every project is Automatic, so the footnote no longer names it, whatever was suggested.
+    public static func howItRunsNote(asked: Bool) -> String {
+        asked ? "\(settingsSuggested) \(changeThemLater)" : changeLater
     }
 
     // MARK: what still comes to the owner
 
     public static let comesToYou = "Comes to you"
-    public static let decideDone = "Whether each task is done"
     public static let youConfirm = "you confirm it"
-    public static let problems = "Problems along the way"
-    public static let problemsDetail = "conflicts, failed checks"
-    public static let mergingIntoMain = "Merging the branch into main"
     public static let eachMergeIntoMain = "Each merge into main"
-    /// The two above, said of the project's main branch — at `main`, word for word the constants.
-    public static func mergingInto(_ main: String) -> String {
-        "Merging the branch into \(main)"
-    }
+    /// The one above, said of the project's main branch — at `main`, word for word the constant.
     public static func eachMergeInto(_ main: String) -> String {
         "Each merge into \(main)"
     }
     public static let criteriaChanges = "Any change to the criteria"
-
-    /// "11 reviews": the evidence the owner decides on when Automatic is off.
-    public static func reviews(_ count: Int) -> String {
-        "\(count) \(count == 1 ? "review" : "reviews")"
-    }
 
     /// More tasks the owner confirms than one list should name.
     public static func tasksYouConfirm(_ count: Int) -> String {
         "\(count) tasks you confirm"
     }
 
-    /// "Problems it can’t resolve within 2 h": what reaches the owner of an Automatic project, after
-    /// the project's escalation window.
+    /// "Problems it can’t resolve within 2 h": what reaches the owner, after the project's escalation
+    /// window.
     public static func problemsUnresolved(within: String) -> String {
         "Problems it can’t resolve within \(within)"
     }
@@ -524,19 +518,16 @@ public enum StartProject {
     /// (`project.exception_escalation_seconds`'s default) — web's `DEFAULT_ESCALATION_SECONDS`.
     public static let defaultEscalationSeconds = 7_200
 
-    /// What still comes to the owner once the project starts with these settings — the consequence
-    /// of the Automatic switch, listed rather than described, so flipping it shows what it costs.
-    /// Web's `startComesToYou`, by the rules the server runs: an OWNER_CONFIRMED task is always the
-    /// owner's to confirm; with Automatic off every EVIDENCE_JUDGMENT task's evidence comes to them,
-    /// and so does every problem; a branch merges into main on the owner's word unless Automatic is
-    /// on, and a project that lands directly on main never merges by itself; with Automatic on, a
-    /// problem reaches the owner only after the project's escalation window. The merges name the
-    /// project's main branch, `main`. An agent that pushes its own work to main asks nobody to merge
-    /// it (§10.5 O-L2), so no merge comes to the owner on that line.
+    /// What still comes to the owner once the project starts with these settings, listed rather than
+    /// described. Web's `startComesToYou`, by the rules the server runs: an OWNER_CONFIRMED task is
+    /// always the owner's to confirm; a project that lands directly on main never merges by itself;
+    /// a problem reaches the owner only after the project's escalation window. Criteria are always the
+    /// owner's. The merges name the project's main branch, `main`. An agent that pushes its own work
+    /// to main asks nobody to merge it (§10.5 O-L2), so no merge comes to the owner on that line.
     /// A request that named no line (`linePending`, P-M2) has nothing decided about where work lands,
     /// so no merge is listed — web's `line === null`.
-    public static func comesToYou(automatic: Bool, line: IntegrationLine,
-                                  ownerConfirmed: [StartPlanNamedTask], evidenceJudged: Int,
+    public static func comesToYou(line: IntegrationLine,
+                                  ownerConfirmed: [StartPlanNamedTask],
                                   escalationSeconds: Int,
                                   main: String = RunSettings.defaultMainBranch,
                                   deliveryMode: DeliveryMode = .platform,
@@ -544,21 +535,13 @@ public enum StartProject {
         let confirms: [ComesToYouItem] = ownerConfirmed.count > 3
             ? [ComesToYouItem(text: tasksYouConfirm(ownerConfirmed.count))]
             : ownerConfirmed.map { ComesToYouItem(text: "\($0.label) · \($0.title)", detail: youConfirm) }
-        let merges: [ComesToYouItem] = linePending ? [] : line == .main
-            ? deliveryMode == .agentPush ? [] : [ComesToYouItem(text: eachMergeInto(main))]
-            : automatic ? [] : [ComesToYouItem(text: mergingInto(main))]
-        let criteria = ComesToYouItem(text: criteriaChanges)
-        if automatic {
-            return confirms + merges + [
-                criteria,
-                ComesToYouItem(text: problemsUnresolved(within: within(seconds: escalationSeconds))),
-            ]
-        }
-        return [ComesToYouItem(text: decideDone, detail: evidenceJudged > 0 ? reviews(evidenceJudged) : nil)]
-            + confirms
-            + [ComesToYouItem(text: problems, detail: problemsDetail)]
-            + merges
-            + [criteria]
+        // Only a main line's merges ask the owner, and not while the agent pushes its own work.
+        let merges: [ComesToYouItem] = !linePending && line == .main && deliveryMode != .agentPush
+            ? [ComesToYouItem(text: eachMergeInto(main))] : []
+        return confirms + merges + [
+            ComesToYouItem(text: criteriaChanges),
+            ComesToYouItem(text: problemsUnresolved(within: within(seconds: escalationSeconds))),
+        ]
     }
 
     // MARK: the plan, by level
@@ -698,7 +681,7 @@ public enum StartProject {
         // (`project-graph-fold.ts`), which is how this build reads it off the marks.
         guard let graph, !graph.truncated, !graph.marks.contains(where: { $0.kind != .task }) else {
             return StartPlanView(count: graph?.taskCount ?? fallbackCount, levels: nil,
-                                 ownerConfirmed: [], evidenceJudged: 0, startsNow: [])
+                                 ownerConfirmed: [], startsNow: [])
         }
         // Unfolded, every mark is one task. Cancelled ones are not part of the plan, and settled
         // ones run nothing and ask nobody, so neither is listed or counted.
@@ -717,7 +700,6 @@ public enum StartProject {
                 let label = planTaskLabel($0.title)
                 return StartPlanNamedTask(label: label, title: planTaskRest($0.title, label: label))
             },
-            evidenceJudged: planned.filter { $0.completionCriterion == "EVIDENCE_JUDGMENT" }.count,
             startsNow: (levels?.first ?? []).filter(\.now).map(\.label))
     }
 
@@ -827,7 +809,7 @@ public enum StartProject {
 
     // MARK: How it runs, one row per setting (docs/design/start-card-system.md, section 5)
 
-    /// The rows under Automatic, in order, each with the value it shows at its right. A request with
+    /// The rows under the coordinator's sentence, in order, each with the value it shows at its right. A request with
     /// no line draws `landsWhenCommits` in place of the line, its delivery, its main branch and its
     /// landing check; Delivery is a row only on a main line, where the read offers the choice;
     /// Main branch only for a project with a branch to name; the landing check reads Not used
@@ -877,7 +859,7 @@ public enum StartProject {
         if draft.linePending {
             return StartProjectRequestBody(
                 criteriaDigest: request.criteriaDigest, line: nil,
-                automatic: draft.automatic, maxConcurrentTasks: draft.maxConcurrentTasks,
+                maxConcurrentTasks: draft.maxConcurrentTasks,
                 mergeCheckCommand: check.isEmpty ? nil : check, requestId: requestId,
                 mergeCheckTimeoutSeconds: draft.mergeCheckTimeoutSeconds)
         }
@@ -886,7 +868,6 @@ public enum StartProject {
             line: draft.line,
             projectBranchName: draft.line == .projectBranch && !branch.isEmpty ? branch : nil,
             upstreamRef: upstream.isEmpty ? nil : RunSettings.mainBranchRef(upstream),
-            automatic: draft.automatic,
             maxConcurrentTasks: draft.maxConcurrentTasks,
             mergeCheckCommand: check.isEmpty ? nil : check,
             requestId: requestId,
@@ -1024,17 +1005,14 @@ public struct StartPlanView: Equatable, Sendable {
     public let levels: [[StartPlanLevelTask]]?
     /// Its OWNER_CONFIRMED tasks, by label and the rest of their title.
     public let ownerConfirmed: [StartPlanNamedTask]
-    /// How many of its tasks are settled by a judgment of their evidence.
-    public let evidenceJudged: Int
     /// The labels of the tasks Orbit starts the moment the project does.
     public let startsNow: [String]
 
     public init(count: Int, levels: [[StartPlanLevelTask]]?, ownerConfirmed: [StartPlanNamedTask],
-                evidenceJudged: Int, startsNow: [String]) {
+                startsNow: [String]) {
         self.count = count
         self.levels = levels
         self.ownerConfirmed = ownerConfirmed
-        self.evidenceJudged = evidenceJudged
         self.startsNow = startsNow
     }
 }
@@ -1111,7 +1089,6 @@ public struct StartSettingsDraft: Equatable, Sendable {
     /// picks or types — nil for a project with no repository, which has no main branch to choose
     /// and no row.
     public var upstream: String?
-    public var automatic: Bool
     public var maxConcurrentTasks: Int
     public var landingCheckCommand: String
     public var landingCheckTimeoutSeconds: Int?
@@ -1121,12 +1098,11 @@ public struct StartSettingsDraft: Equatable, Sendable {
     /// that does not say, or a server that predates it. `agentPush` only while the line is main.
     public var deliveryMode: DeliveryMode?
 
-    public init(line: IntegrationLine, upstream: String? = nil, automatic: Bool, maxConcurrentTasks: Int,
+    public init(line: IntegrationLine, upstream: String? = nil, maxConcurrentTasks: Int,
                 mergeCheckCommand: String = "", deliveryMode: DeliveryMode? = nil,
                 landingCheckCommand: String = "", landingCheckTimeoutSeconds: Int? = nil, mergeCheckTimeoutSeconds: Int? = nil) {
         self.line = line
         self.upstream = upstream
-        self.automatic = automatic
         self.maxConcurrentTasks = maxConcurrentTasks
         self.mergeCheckCommand = mergeCheckCommand
         self.landingCheckCommand = landingCheckCommand
@@ -1135,9 +1111,8 @@ public struct StartSettingsDraft: Equatable, Sendable {
         self.deliveryMode = deliveryMode
     }
 
-    /// The card's draft of what a suggestion says — with Automatic on whatever was suggested:
-    /// delegating is the owner's default (the owner, 2026-10-07), and a coordinator that would keep it
-    /// off says so in its own words, which the card quotes. The main branch is the first that
+    /// The card's draft of what a suggestion says. Every project is Automatic, so a suggestion's
+    /// `automatic`, from a coordinator that still sends one, is not read. The main branch is the first that
     /// `StartProject.mainBranch` finds, and only for a project the integration read (`standing`)
     /// says has a repository: a read that does not say whether it has one offers none. Delivery is
     /// offered once that read says the server takes it: what the project already chose when that is
@@ -1147,7 +1122,6 @@ public struct StartSettingsDraft: Equatable, Sendable {
         self.init(line: settings.line ?? .projectBranch,
                   upstream: repository.isEmpty || settings.line == nil ? nil
                       : StartProject.mainBranch(suggested: settings.upstreamRef, standing: standing),
-                  automatic: true,
                   maxConcurrentTasks: settings.maxConcurrentTasks,
                   mergeCheckCommand: settings.mergeCheckCommand ?? "",
                   deliveryMode: standing?.deliveryMode == nil ? nil
@@ -1172,12 +1146,12 @@ public struct StartSettingsDraft: Equatable, Sendable {
         if line != .main, deliveryMode != nil { deliveryMode = .platform }
     }
 
-    /// The sentence under Automatic: who decides what, for the line, merge check and delivery chosen.
+    /// The sentence How it runs opens with: who decides what, for the line, merge check and delivery
+    /// chosen.
     public var automaticSays: String {
-        if linePending { return RunSettings.automaticSaysNoLine(automatic: automatic) }
-        return agentPushes ? RunSettings.automaticSaysAgentPush(automatic: automatic, main: main)
-                    : RunSettings.automaticSays(automatic: automatic, line: line,
-                                                hasMergeCheck: hasMergeCheck, main: main)
+        if linePending { return RunSettings.automaticSaysNoLine }
+        return agentPushes ? RunSettings.automaticSaysAgentPush(main: main)
+                    : RunSettings.automaticSays(line: line, hasMergeCheck: hasMergeCheck, main: main)
     }
 
     /// The merge check's hint for the delivery chosen: while the agent pushes, it runs the check
@@ -1358,8 +1332,12 @@ public enum RunSettings {
         mode == .agentPush ? deliveryAgentPush : deliveryPlatform
     }
 
-    public static let automatic = "Automatic"
-    /// What Automatic means, on a project branch: the coordinator runs the project, merges included.
+    /// How it runs' row for the coordinator: every project is Automatic, so the row has no switch,
+    /// only the sentence under it (docs/mocks/all-projects-automatic ①) — web's `RUN_COORDINATOR`.
+    public static let coordinator = "Coordinator"
+    /// How it runs' summary headline for a project with no repository — web's `RUN_NOT_CODE`.
+    public static let notCode = "Not code"
+    /// What the coordinator does, on a project branch: it runs the project, merges included.
     public static let automaticHintProjectBranch =
         "The coordinator runs it for you: it decides when each task is done, handles conflicts and "
         + "failed checks, and merges the branch into main once the merge check passes — with a "
@@ -1370,8 +1348,6 @@ public enum RunSettings {
         "The coordinator runs it for you: it decides when each task is done and handles conflicts "
         + "and failed checks. Merging into main always asks you — to skip that card, choose “The agent "
         + "pushes it” under Delivery. The criteria and anything irreversible stay yours."
-    public static let switchOn = "On"
-    public static let switchOff = "Off"
     public static let atMost = "At most"
     public static let mergeCheck = "Merge check"
     public static let mergeCheckHint =
@@ -1385,13 +1361,12 @@ public enum RunSettings {
         "Run by the agent before it pushes, on its work rebased onto \(main). Orbit doesn’t run it."
     }
     public static let mergeCheckPlaceholder = "No check — work lands once it rebases cleanly"
-    /// Said under an empty merge check while Automatic would merge the branch into main unchecked.
+    /// Said under an empty merge check on a project branch, which merges into main by itself
+    /// unchecked (docs/mocks/all-projects-automatic ④).
     public static let noMergeCheckWarning =
-        "No merge check: with Automatic on, the branch merges into main with nothing run on the "
-        + "combined tree."
+        "No merge check: the branch merges into main with nothing run on the combined tree."
     public static func noMergeCheckWarning(_ main: String) -> String {
-        "No merge check: with Automatic on, the branch merges into \(main) with nothing run on the "
-            + "combined tree."
+        "No merge check: the branch merges into \(main) with nothing run on the combined tree."
     }
 
     public static let summaryMergeCheckSet = "merge check set"
@@ -1399,7 +1374,7 @@ public enum RunSettings {
     /// What a setting that is not what the coordinator suggested says when it is pointed at.
     public static let settingDiffers = "Not what the coordinator suggested"
 
-    /// The Automatic sentence for the line chosen: the merge half follows the line, and names the
+    /// The coordinator's sentence for the line chosen: the merge half follows the line, and names the
     /// project's main branch — the two constants above, for a project on main.
     public static func automaticHint(_ line: IntegrationLine, main: String = defaultMainBranch) -> String {
         if line == .main {
@@ -1420,7 +1395,7 @@ public enum RunSettings {
             + "\(main) never merges by itself. The criteria and anything irreversible stay yours."
     }
 
-    /// The start card's one sentence under the switch: who decides what, for the line and merge
+    /// The start card's sentence its How it runs opens with: who decides what, for the line and merge
     /// check chosen. What still comes to the owner is the list beneath it (`StartProject.comesToYou`).
     public static let automaticOnChecked =
         "The coordinator decides when each task is done and merges into main once the merge check "
@@ -1430,25 +1405,13 @@ public enum RunSettings {
         + "receipt you can revert."
     public static let automaticOnMain =
         "The coordinator decides when each task is done. Each merge into main still asks you."
-    public static let automaticOff =
-        "You decide when each task is done and when the branch goes into main."
-    public static let automaticOffMain =
-        "You decide when each task is done, and each merge into main asks you."
-
-    /// The five above, said of the project's main branch.
     /// The same sentence for a request that named no line (P-M2): nothing is decided about where
-    /// work lands, so it names no branch — web's `runAutomaticSays` with `line === null`.
-    public static func automaticSaysNoLine(automatic: Bool) -> String {
-        automatic ? "The coordinator decides when each task is done." : "You decide when each task is done."
-    }
+    /// work lands, so it names no branch — web's `RUN_AUTOMATIC_ON_NO_LINE`.
+    public static let automaticSaysNoLine = "The coordinator decides when each task is done."
 
-    public static func automaticSays(automatic: Bool, line: IntegrationLine, hasMergeCheck: Bool,
+    /// The three above, said of the project's main branch.
+    public static func automaticSays(line: IntegrationLine, hasMergeCheck: Bool,
                                      main: String = defaultMainBranch) -> String {
-        guard automatic else {
-            return line == .main
-                ? "You decide when each task is done, and each merge into \(main) asks you."
-                : "You decide when each task is done and when the branch goes into \(main)."
-        }
         if line == .main {
             return "The coordinator decides when each task is done. Each merge into \(main) still asks you."
         }
@@ -1459,14 +1422,13 @@ public enum RunSettings {
                 + "receipt you can revert."
     }
 
-    /// The start card's sentence under the switch for a project whose agent pushes its own work
-    /// (§10.5 O-L2): no merge into main asks anybody, because Orbit merges nothing there.
-    public static func automaticSaysAgentPush(automatic: Bool, main: String = defaultMainBranch) -> String {
-        "\(automatic ? "The coordinator decides" : "You decide") when each task is done. The agent "
-            + "pushes each task’s work to \(main) itself."
+    /// The start card's sentence for a project whose agent pushes its own work (§10.5 O-L2): no
+    /// merge into main asks anybody, because Orbit merges nothing there.
+    public static func automaticSaysAgentPush(main: String = defaultMainBranch) -> String {
+        "The coordinator decides when each task is done. The agent pushes each task’s work to \(main) itself."
     }
 
-    /// How it runs' Automatic sentence for the same project: the merging half is the agent's.
+    /// How it runs' Coordinator sentence for the same project: the merging half is the agent's.
     public static func automaticHintAgentPush(_ main: String = defaultMainBranch) -> String {
         "The coordinator runs it for you: it decides when each task is done and handles failed tasks "
             + "and work not seen on \(main). The agent pushes each task’s work to \(main) itself. The criteria "
@@ -1492,11 +1454,10 @@ public enum RunSettings {
         "\(count == 1 ? "task" : "tasks") at a time"
     }
 
-    /// Whether the merge check row is the amber one: Automatic on a project branch with nothing to
-    /// run on the combined tree before the branch merges into main — the ready check's own warning.
-    public static func mergeCheckMissing(line: IntegrationLine, automatic: Bool,
-                                         mergeCheckCommand: String?) -> Bool {
-        automatic && line == .projectBranch
+    /// Whether the merge check row is the amber one: a project branch with nothing to run on the
+    /// combined tree before the branch merges into main — the ready check's own warning.
+    public static func mergeCheckMissing(line: IntegrationLine, mergeCheckCommand: String?) -> Bool {
+        line == .projectBranch
             && (mergeCheckCommand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -1531,9 +1492,10 @@ public enum RunSettings {
         }
     }
 
-    /// The settings a start left the project running with, in card order: the line, Automatic,
-    /// concurrency and the merge check — "project/34Wvw… · Automatic on · 3 tasks at a time · merge
-    /// check set". Directly into the main branch the start recorded, main when it recorded none.
+    /// The settings a start left the project running with, in card order: the line, concurrency and
+    /// the merge check — "project/34Wvw… · 3 tasks at a time · merge check set". Directly into the
+    /// main branch the start recorded, main when it recorded none. Every project is Automatic, so the
+    /// line says nothing of `automatic`, as web's `runSettingsParts` does not.
     public static func parts(_ settings: ProjectStartSettings,
                              differs: [ProjectStartSettingKey] = []) -> [Part] {
         let tasks = settings.maxConcurrentTasks
@@ -1551,8 +1513,6 @@ public enum RunSettings {
                                                                : summaryMergeCheckSet
         return [
             Part(key: .line, text: line, differs: differs.contains(.line)),
-            Part(key: .automatic, text: "\(automatic) \(settings.automatic ? "on" : "off")",
-                 differs: differs.contains(.automatic)),
             Part(key: .maxConcurrentTasks, text: "\(tasks) \(tasksAtATime(tasks))",
                  differs: differs.contains(.maxConcurrentTasks)),
             Part(key: .mergeCheckCommand, text: check, differs: differs.contains(.mergeCheckCommand)),

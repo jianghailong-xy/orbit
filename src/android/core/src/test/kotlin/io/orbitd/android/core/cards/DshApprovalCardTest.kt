@@ -35,8 +35,24 @@ class DshApprovalCardTest {
 
     @Test fun everyOtherEngineKeepsAllowAndRemember() {
         for (engine in listOf("claude", "codex", "kimi", "opencode", "antigravity")) {
-            assertEquals(engine, listOf(CardVerb.ALLOW, CardVerb.DENY, CardVerb.REMEMBER), bash(on(engine)).actions)
+            assertEquals(engine, listOf(CardVerb.ALLOW, CardVerb.REMEMBER, CardVerb.DENY), bash(on(engine)).actions)
         }
-        assertEquals("a server that doesn't say the engine", listOf(CardVerb.ALLOW, CardVerb.DENY, CardVerb.REMEMBER), bash(raw).actions)
+        assertEquals("a server that doesn't say the engine", listOf(CardVerb.ALLOW, CardVerb.REMEMBER, CardVerb.DENY), bash(raw).actions)
+    }
+
+    @Test fun rememberLabelCapsAtFourNamesLikeIosAndWeb() {
+        val three = listOf(
+            PermissionRule("Bash", "cd:*"),
+            PermissionRule("Bash", "git add:*"),
+            PermissionRule("Bash", "echo:*"),
+        )
+        assertEquals("cd, git add, echo", ApprovalRules.rememberLabel(three))
+        val six = three + listOf(
+            PermissionRule("Bash", "grep:*"),
+            PermissionRule("Bash", "cat:*"),
+            PermissionRule("Bash", "ls:*"),
+        )
+        assertEquals("cd, git add, echo, grep +2", ApprovalRules.rememberLabel(six))
+        assertEquals("WebFetch", ApprovalRules.rememberLabel(listOf(PermissionRule("WebFetch"))))
     }
 }
