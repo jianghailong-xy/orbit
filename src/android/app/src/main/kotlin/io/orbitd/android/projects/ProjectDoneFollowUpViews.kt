@@ -46,6 +46,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 // The done card's and the criteria card's follow-ups (web ProjectSettlementCard's DoneFindings,
 // MoveCriterionDialog, ConfirmCriterionDialog and ProjectAcceptanceCard's confirmation rows): drawn from the reads they are given,
@@ -512,7 +514,7 @@ internal fun CriterionModeMenu(item: JsonObject, items: List<JsonObject>, action
             Text("${DoneCopy.CRITERION_MET_BY}: ${if (mode == "CONFIRMATION") DoneCopy.CRITERION_MET_BY_CONFIRMATION else DoneCopy.CRITERION_MET_BY_TASKS} ▾",
                 Modifier.clickable(role = Role.Button) { open = true }.padding(vertical = 2.dp).testTag(tag),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            DropdownMenu(open, { open = false }, Modifier.testTag("$tag-menu")) {
+            OrbitDropdownMenu(open, { open = false }, Modifier.testTag("$tag-menu")) {
                 Text(DoneCopy.CRITERION_MET_BY, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 listOf(Triple("TASKS", DoneCopy.CRITERION_MODE_TASKS, DoneCopy.CRITERION_MODE_TASKS_HINT),
@@ -524,7 +526,7 @@ internal fun CriterionModeMenu(item: JsonObject, items: List<JsonObject>, action
                         modifier = Modifier.testTag("$tag-$value"))
                 }
                 if (unconfirmed) {
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     DropdownMenuItem(text = { Text(DoneCopy.CRITERION_CONFIRM) }, onClick = { open = false; actions.startConfirm(item) })
                     if (item.obj("confirmation")?.obj("checkRunning") == null) DropdownMenuItem(text = { Text(DoneCopy.CRITERION_RUN_CHECK) }, onClick = {
                         open = false

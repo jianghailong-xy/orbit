@@ -40,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 @Composable
 private fun rememberReload(resumed: Boolean, revision: Long, load: suspend () -> Unit) {
@@ -89,7 +90,7 @@ internal object KeyEngines {
 
     /** The protocol a key's endpoint speaks, its row's `runtime` — not an engine: a key runs on several. */
     fun protocol(runtime: String?) = when (runtime) {
-        ProviderEngines.CODEX -> "OpenAI-compatible"; ProviderEngines.KIMI -> "Moonshot API"; ProviderEngines.ANTIGRAVITY -> "Gemini API"
+        ProviderEngines.CODEX, ProviderEngines.GROK -> "OpenAI-compatible"; ProviderEngines.KIMI -> "Moonshot API"; ProviderEngines.ANTIGRAVITY -> "Gemini API"
         ProviderEngines.CURSOR -> CursorCopy.PROTOCOL
         else -> "Anthropic-compatible"
     }
@@ -487,7 +488,7 @@ private fun PoolKeyRow(key: JsonObject, pool: JsonObject, next: Boolean, tagged:
             PoolPage.capPercent(key)?.let { Gauge(it / 100f, if (it >= 90) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(96.dp)) }
             if (PoolPage.canRemove(key, pool) || PoolPage.canSwitch(key)) Box {
                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${key.text("label")}" }) }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     if (PoolPage.canSwitch(key)) DropdownMenuItem(text = { Text(if (key.bool("enabled") == true) "Disable" else "Enable") }, onClick = { menu = false; switch() })
                     if (PoolPage.canRemove(key, pool)) DropdownMenuItem(text = { Text("Remove", color = Ink.red) }, onClick = { menu = false; remove() })
                 }
@@ -518,7 +519,7 @@ private fun PersonRow(person: JsonObject, pool: JsonObject, line: WhoCanUseIt.Pe
         }
         if (manages) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${person.text("name")}" }) }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Remove from pool", color = Ink.red) }, onClick = { menu = false; remove() })
                 if (offersRoles) {
                     val admin = person.str("role") == "ADMIN"

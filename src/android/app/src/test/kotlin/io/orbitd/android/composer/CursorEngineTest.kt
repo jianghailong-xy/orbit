@@ -68,7 +68,8 @@ class CursorEngineTest {
         assertTrue(ProviderEngines.androidShowsEngine("cursor", listOf(runner(claude))))
         assertTrue(ProviderEngines.androidShowsEngine("cursor", listOf(older(claude, cursor))))
         assertTrue(ProviderEngines.androidShowsEngine("cursor", listOf(older(claude), runner(claude))))
-        assertEquals(ProviderEngines.ALL_ENGINES, ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, listOf(runner(claude, cursor))) })
+        assertEquals(listOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor"),
+            ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, listOf(runner(claude, cursor))) })
     }
 
     /** While no runner knows Cursor CLI, a key that runs it changes no list of engines: the New Session's, a runner's Engines rows and both

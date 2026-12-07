@@ -185,7 +185,7 @@ final class WikiChatWiringTests: XCTestCase {
         let conversation = try slice(views, from: "private struct WikiChatConversation: View {", to: "struct WikiChatComposer: View {")
         assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".environment(registry.attachments)",
                                    ".environment(console.createdTasks)", ".environment(approvalReviewDrafts)",
-                                   ".environment(\\.openApprovalReview, { target in approvalReview = target })",
+                                   ".environment(\\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })",
                                    "ApprovalReviewSheet(console: console, target: target)"], "the transcript's surroundings")
         // Every observable object a transcript row reads is handed down.
         let console = code(try source("Views/Console/ConsoleView.swift"))

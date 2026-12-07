@@ -386,12 +386,16 @@ public enum BgJobCard {
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The local 24-hour clock, as the opened card says when it started.
-    public static func clock(_ date: Date) -> String {
+    private static let clockFormatter: DateFormatter = {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_GB")
         format.dateFormat = "HH:mm"
-        return format.string(from: date)
+        return format
+    }()
+
+    /// The local 24-hour clock, as the opened card says when it started.
+    public static func clock(_ date: Date) -> String {
+        clockFormatter.string(from: date)
     }
 
     private static func withoutTrailingWhitespace(_ text: String) -> String {

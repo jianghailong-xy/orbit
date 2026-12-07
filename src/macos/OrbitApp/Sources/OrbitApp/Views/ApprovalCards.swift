@@ -6261,20 +6261,20 @@ struct PromotionReceiptTarget: Identifiable {
 }
 
 private struct OpenPromotionReviewKey: EnvironmentKey {
-    static let defaultValue: (String) -> Void = { _ in }
+    static let defaultValue = EquatableAction<String>(id: "default") { _ in }
 }
 
 private struct OpenPromotionReceiptKey: EnvironmentKey {
-    static let defaultValue: (ProjectPromotionView) -> Void = { _ in }
+    static let defaultValue = EquatableAction<ProjectPromotionView>(id: "default") { _ in }
 }
 
 extension EnvironmentValues {
-    var openPromotionReview: (String) -> Void {
+    var openPromotionReview: EquatableAction<String> {
         get { self[OpenPromotionReviewKey.self] }
         set { self[OpenPromotionReviewKey.self] = newValue }
     }
 
-    var openPromotionReceipt: (ProjectPromotionView) -> Void {
+    var openPromotionReceipt: EquatableAction<ProjectPromotionView> {
         get { self[OpenPromotionReceiptKey.self] }
         set { self[OpenPromotionReceiptKey.self] = newValue }
     }

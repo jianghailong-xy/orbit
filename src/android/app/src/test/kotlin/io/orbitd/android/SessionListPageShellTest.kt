@@ -253,6 +253,23 @@ class SessionListPageShellTest {
         await { !exists(hasTestTag("needs-you-toast")) && exists(hasContentDescription("Back")) }
     }
 
+    /** The drawer's workspace badge and the top bar's menu badge count the same sessions: one per waiting conversation,
+     * leaving out projects that are only ready to start. */
+    @Test fun drawerWorkspaceCountMatchesMenuBadge() {
+        NavShell.extra = mapOf("open" to listOf(
+            NavShell.row("34A05cSessionMulti001", "Multi wait", pending = 3),
+            NavShell.row("34A05cSessionStart001", "Ready project", pending = 1, fields = ""","waitingKind":"START_REQUEST""""),
+            NavShell.row("34A05cSessionStart002", "Another ready", pending = 1, fields = ""","waitingKind":"START_REQUEST""""),
+        ))
+        signIn()
+        await { exists(hasRowMenu("Options for Multi wait")) && exists(hasTestTag("needs-you-menu-badge"), unmerged = true) }
+        compose.onNode(hasText("1") and hasAnyAncestor(hasTestTag("needs-you-menu-badge")), useUnmergedTree = true).assertExists()
+        openDrawer()
+        compose.onNodeWithContentDescription("1 waiting for you", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithContentDescription("5 waiting for you", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("3 waiting for you", useUnmergedTree = true).assertCountEquals(0)
+    }
+
     /** iOS: a list that opens on today would be saying what its rows say. Later sections, and a Pinned that leads, keep their titles. */
     @Test fun theLeadingTodayHasNoTitleAndTheOthersDo() {
         val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
@@ -317,6 +334,7 @@ class SessionListPageShellTest {
         compose.onNode(hasText("Research") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
         compose.onNode(hasText("Alpha") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("Back").assertExists()
+        compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
         compose.onNodeWithContentDescription("Start a new session in Research").assertExists()
         compose.onAllNodesWithTag("session-search").assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("Session scope", substring = true)).assertCountEquals(0)
@@ -412,11 +430,14 @@ class SessionListPageShellTest {
         // The folder under the session is put there once its detail is read (its workspace and lifecycle); a Back before that goes to
         // the schedule, so the detail is what Back waits for, however long a loaded host takes to answer it.
         await { app().realtime.state.value.session?.takeIf { ObjectId.same(it.id, NavShell.RUN) }?.snapshot?.detail != null }
-        // A session page's bar carries back and its own menu, not the drawer (1da59c34c2, as iOS): Back lands in the
-        // workspace's Scheduled runs folder, whose bar opens the drawer on that workspace.
+        // Pushed pages carry back and their own actions, not a trailing drawer button (as on iOS): Back lands in the
+        // workspace's Scheduled runs folder, and Back again on that workspace's list, where the leading drawer opens on it.
         compose.onNodeWithContentDescription("Back").performClick()
         await { exists(hasRowMenu("Options for Completed run")) }
         compose.onNode(hasText("Scheduled runs") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Back").performClick()
+        await { exists(hasContentDescription("Open navigation")) }
         openDrawer()
         await { exists(drawerRow("Alpha") and isSelected()) }
         compose.onNodeWithTag("drawer:scheduled").assertIsNotSelected()

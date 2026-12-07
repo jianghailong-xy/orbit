@@ -94,6 +94,12 @@ public enum RelativeTime {
         return date
     }
 
+    /// Formats a `Date` as an internet-date-time ISO-8601 string using the shared formatter instead
+    /// of allocating a fresh `ISO8601DateFormatter` per call.
+    public static func isoString(from date: Date, fractionalSeconds: Bool = false) -> String {
+        (fractionalSeconds ? iso8601Fractional : iso8601Whole).string(from: date)
+    }
+
     // The same few thousand timestamps come back on every snapshot, and the list's grouping, its
     // rows and the drawer each read them again per render — an ICU parse every time. A string
     // parses to one instant forever, so the answer is kept; the bound only stops a long session

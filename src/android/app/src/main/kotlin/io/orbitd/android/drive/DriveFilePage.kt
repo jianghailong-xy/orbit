@@ -40,6 +40,7 @@ import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 private sealed interface Loaded {
     data object Loading : Loaded
@@ -95,7 +96,7 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
         IconButton(onClick = { shown?.let { actions.handOff(it, ShareSend) } }, enabled = shown != null) { Icon(painterResource(R.drawable.ic_share), DriveLogic.SEND_A_COPY) }
         Box {
             IconButton(onClick = { menu = true }, Modifier.testTag("drive-file-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(DriveLogic.RENAME) }, onClick = { menu = false; renaming = true })
                 DropdownMenuItem(text = { Text(DriveLogic.MOVE_TO) }, onClick = { menu = false; moving = true })
                 DropdownMenuItem(text = { Text(DriveLogic.OPEN_WITH) }, onClick = { menu = false; shown?.let { actions.handOff(it, ShareView) } })

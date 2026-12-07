@@ -26,6 +26,7 @@ export const ENGINE_CLI_NAME: Record<ReportedEngine, string> = {
   antigravity: 'Antigravity CLI',
   dsh: 'DeepSeek Harness',
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
+  grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
 };
 
 /**

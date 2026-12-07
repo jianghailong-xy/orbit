@@ -44,12 +44,13 @@ class DrawerDestinationTest {
         compose.onNodeWithTag("task:${NavShell.TASK}").performClick()
         await { compose.onAllNodesWithTag("task-runs-with").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Back").assertExists()
+        compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
         // Tasks is showing: its row is the selected one, and pressing it only closes the drawer.
-        openDrawer(); row("Tasks").assertIsSelected().performClick()
+        swipeDrawerOpen(); row("Tasks").assertIsSelected().performClick()
         compose.onNodeWithTag("task-runs-with").assertExists()
         compose.onNodeWithContentDescription("Back").assertExists()
         // A workspace's row: its session list, at the root.
-        openDrawer(); row("Alpha").performClick()
+        swipeDrawerOpen(); row("Alpha").performClick()
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
         compose.onAllNodesWithTag("task-runs-with").assertCountEquals(0)
         openDrawer(); row("Alpha").assertIsSelected(); row("Tasks").assertIsNotSelected()
@@ -78,6 +79,10 @@ class DrawerDestinationTest {
     private fun row(text: String) = compose.onNode(drawerRow(text))
     private fun openDrawer() {
         compose.onNodeWithContentDescription("Open navigation").performClick()
+        compose.waitForIdle()
+    }
+    private fun swipeDrawerOpen() {
+        compose.onRoot().performTouchInput { swipeRight() }
         compose.waitForIdle()
     }
     private fun app() = compose.activity.application as OrbitApplication

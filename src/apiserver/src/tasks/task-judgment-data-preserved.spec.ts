@@ -3871,6 +3871,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
       // relation, ledger table, trigger, function or DONE fence is named.
       '2226_project_non_code_drop',
+      // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
+      '2227_grok_engine',
       // 2227 adds the kind, profile and PVC shape constraint only to managed_sandbox.
       '2227_managed_sandbox_kind'],
 
@@ -3932,6 +3934,10 @@ test('after 0246, no migration number is used twice: a duplicate reorders the le
   // not matter. Exactly this pair: any other number shared after 0246 still fails below.
   const APPLIED_SHARED: Readonly<Record<string, readonly string[]>> = {
     '0990': ['0990_runner_keep_free_default', '0990_schedule_land'],
+    // 2227_managed_sandbox_kind was already applied on production (cdd00624ef) before main added
+    // 2227_grok_engine (0a2b3b49f8), so renaming either would run it again there, and the two touch
+    // unrelated tables, so their order does not matter.
+    '2227': ['2227_grok_engine', '2227_managed_sandbox_kind'],
   };
   const byNumber = new Map<string, string[]>();
   for (const dir of dirs) {

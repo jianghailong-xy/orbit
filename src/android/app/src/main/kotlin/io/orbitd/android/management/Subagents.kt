@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.Locale
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** One model of GET providers/subagent-tiers (shared ProviderModelTier). `identity` says which model it is on any provider or
  *  engine (null from an older server); its `quality` is pooled over every row of that identity. `inheritedFrom` names the model
@@ -367,7 +368,7 @@ internal fun TierCell(provider: SubagentProvider, model: SubagentTierModel, styl
             Box {
                 Text("$text ▾", Modifier.clickable(role = Role.DropdownList) { open = true }.testTag("tier:${provider.slug}:${model.model}"),
                     style = style, color = color, maxLines = lines)
-                DropdownMenu(open, { open = false }) {
+                OrbitDropdownMenu(open, { open = false }) {
                     Subagents.LEVELS.forEach { level ->
                         DropdownMenuItem(text = { Text(level) }, trailingIcon = if (model.levels == listOf(level)) { { Text("✓") } } else null,
                             onClick = { open = false; set(path, level) })

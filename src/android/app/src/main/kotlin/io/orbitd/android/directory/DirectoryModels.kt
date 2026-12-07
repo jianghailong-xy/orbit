@@ -1,5 +1,6 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
@@ -211,7 +212,17 @@ internal fun List<DirectorySession>.withoutScheduledRuns() = filterNot { it.isSc
 
 internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean)
 
-internal fun List<DirectorySession>.folderNeedsYouCount() = count { it.pendingApprovals > 0 && it.waitingKind != "START_REQUEST" }
+/** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
+ *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting
+ *  conversation regardless of how many approvals wait on it, leaving out a project whose only wait is `START_REQUEST`,
+ *  and counting any row that carries an owner item. */
+internal fun DirectorySession.countsAsNeedsYou(): Boolean =
+    (pendingApprovals > 0 && waitingKind != "START_REQUEST") ||
+        NeedsYouLogic.ownerItems(ownerItems?.filterIsInstance<JsonObject>().orEmpty()).isNotEmpty()
+
+internal fun List<DirectorySession>.needsYouCount() = count(DirectorySession::countsAsNeedsYou)
+
+internal fun List<DirectorySession>.folderNeedsYouCount() = needsYouCount()
 
 internal object ScheduledRunsFolder {
     const val ID = "scheduled"

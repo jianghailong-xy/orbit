@@ -79,6 +79,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 @Composable
 internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessionId: String, session: SessionState?, target: DraftTarget? = null, focusRequest: Int = 0,
@@ -492,7 +493,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                             ToolbarMode(capsule, enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null) {
                                 modeMenu = true; model.loadCatalog()
                             }
-                            DropdownMenu(modeMenu, onDismissRequest = { modeMenu = false }) {
+                            OrbitDropdownMenu(modeMenu, onDismissRequest = { modeMenu = false }) {
                                 ModeMenuHead(capsule)
                                 PermissionModeItems(model, state, effective, usable, startsNext, capsule.gap != null) { modeMenu = false }
                             }
@@ -519,7 +520,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                 modifier = Modifier.testTag("composer-send").holdToOffer(queueOffered) { queueMenu = true }.semantics {
                                     if (queueOffered) customActions = listOf(CustomAccessibilityAction(PendingTray.QUEUE_FOR_NEXT_TURN) { send(true); true })
                                 }, press = { if (stop) model.stop() else send(false) })
-                            DropdownMenu(queueMenu, onDismissRequest = { queueMenu = false }) {
+                            OrbitDropdownMenu(queueMenu, onDismissRequest = { queueMenu = false }) {
                                 DropdownMenuItem(text = { Text(PendingTray.QUEUE_FOR_NEXT_TURN) }, modifier = Modifier.testTag("composer-queue-next-turn"),
                                     leadingIcon = { Icon(painterResource(R.drawable.ic_queue_next), null, Modifier.size(16.dp)) },
                                     onClick = { queueMenu = false; send(true) })

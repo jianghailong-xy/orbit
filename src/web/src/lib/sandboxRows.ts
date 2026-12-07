@@ -345,19 +345,13 @@ export function daysInMonth(month: string): number {
   return new Date(Date.UTC(year, index, 0)).getUTCDate();
 }
 
-/**
- * The months the month chart draws, oldest first and ending at `current`: from the first month with any usage, at
- * least six and at most twelve, so a new account is not a row of empty slots and an old one shows its last year.
- */
-export function monthSlots(months: ReadonlyArray<{ month: string; coreHours: number }>, current: string): string[] {
-  const index = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
-  const used = months.filter((m) => m.coreHours > 0).map((m) => index(m.month));
-  const span = index(current) - Math.min(index(current), ...used) + 1;
-  const count = Math.min(12, Math.max(6, span));
-  return Array.from({ length: count }, (_, i) => {
-    const at = index(current) - count + 1 + i;
-    return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
-  });
+/** Shift a UTC calendar month "YYYY-MM" by `delta` months (negative for earlier, positive for later). */
+export function shiftMonth(month: string, delta: number): string {
+  const [year, index] = month.split('-').map(Number);
+  const at = year * 12 + (index - 1) + delta;
+  const nextYear = Math.floor(at / 12);
+  const nextMonth = ((at % 12) + 12) % 12 + 1;
+  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}`;
 }
 
 /** Disk at or above this share turns amber (matching MachineResources). */

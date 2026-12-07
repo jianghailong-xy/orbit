@@ -1,8 +1,6 @@
 package io.orbitd.android.directory
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,8 +11,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -35,6 +31,12 @@ import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastGlyph
 import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.toast.toastTitle
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
+import io.orbitd.android.ui.OrbitMenuShape
+import io.orbitd.android.ui.orbitMenuBorder
+import io.orbitd.android.ui.orbitMenuContainerColor
+import io.orbitd.android.ui.orbitMenuShadowElevation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -292,13 +294,12 @@ private fun MoveChoices(session: DirectorySession, api: DirectoryApi, enabled: B
 /** Corner radii for iOS-style `.contextMenu` on the session list: an 18 dp lifted row preview over a 26 dp floating menu card
  * (matching [io.orbitd.android.composer.ComposerAddMenu]). */
 internal val RowContextPreviewShape = RoundedCornerShape(18.dp)
-internal val RowContextMenuShape = RoundedCornerShape(26.dp)
+internal val RowContextMenuShape = OrbitMenuShape
 
 /**
  * Long-press context menu for a session list row (session, project, or folder), modeled on iOS's `.contextMenu`:
- * a lifted row preview card over a 26 dp floating menu card (crisp white in light mode, elevated charcoal `#252527` in dark,
- * hairline border, soft shadow, leading 19 dp icons, regular 17 sp labels, inset group dividers, red destructive action,
- * and dismissal via scrim tap or Back rather than a Material Close button).
+ * a lifted row preview card over a 26 dp floating menu card sharing [io.orbitd.android.ui.OrbitDropdownMenu]'s
+ * surface, border, shadow, row typography, and inset dividers.
  */
 @Composable
 internal fun RowContextMenu(
@@ -307,10 +308,9 @@ internal fun RowContextMenu(
     preview: @Composable () -> Unit,
     menu: @Composable ColumnScope.() -> Unit,
 ) {
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val container = if (light) Color.White else Color(0xFF252527)
-    val border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.08f else 0.14f))
-    val shadow = if (light) 14.dp else 10.dp
+    val container = orbitMenuContainerColor()
+    val border = orbitMenuBorder()
+    val shadow = orbitMenuShadowElevation()
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             modifier = Modifier
@@ -347,7 +347,7 @@ internal fun RowContextMenu(
     }
 }
 
-/** One action row of [RowContextMenu]: 19 dp leading icon, 14 dp gap, 17 sp regular label; red when [danger]. */
+/** One action row of [RowContextMenu]: delegates to [OrbitMenuItem]. */
 @Composable
 internal fun RowContextMenuItem(
     label: String,
@@ -358,41 +358,21 @@ internal fun RowContextMenuItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val alpha = if (enabled) 1f else 0.38f
-    val labelColor = (if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface).copy(alpha = alpha)
-    val iconColor = (when {
-        danger -> MaterialTheme.colorScheme.error
-        light -> Color(0xFF8A8A8E)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }).copy(alpha = alpha)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(19.dp), tint = iconColor)
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f))
-        }
-    }
+    OrbitMenuItem(
+        label = label,
+        icon = icon,
+        enabled = enabled,
+        danger = danger,
+        note = note,
+        modifier = modifier,
+        onClick = onClick,
+    )
 }
 
 /** Inset hairline separating action groups in [RowContextMenu]. */
 @Composable
 internal fun RowContextMenuDivider() {
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-        thickness = 0.75.dp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.10f else 0.14f),
-    )
+    OrbitMenuDivider()
 }
 
 /** Lifted session row preview shown above the floating menu card, matching iOS `.contextMenu`. */

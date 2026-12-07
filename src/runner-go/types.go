@@ -410,6 +410,7 @@ type ModelCatalog struct {
 	Antigravity []ModelInfo `json:"antigravity,omitempty"`
 	Dsh         []ModelInfo `json:"dsh,omitempty"`
 	Cursor      []ModelInfo `json:"cursor,omitempty"`
+	Grok        []ModelInfo `json:"grok,omitempty"`
 }
 
 type ModelInfo struct {

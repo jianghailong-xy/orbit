@@ -594,17 +594,13 @@ struct SessionFolderPage: View {
             // The leading "Today" keeps no title, exactly as the workspace list draws it
             // (the first row drops its top separator with the title).
             ForEach(section.sessions) { session in
-                if session.id == section.sessions.first?.id {
-                    listRow(session, projects: projects, marks: marks)
-                        .listRowSeparator(.hidden, edges: .top)
-                } else {
-                    listRow(session, projects: projects, marks: marks)
-                }
+                listRow(session, projects: projects, marks: marks)
+                    .listRowSeparator(session.id == section.sessions.first?.id ? .hidden : .automatic, edges: .top)
             }
         } else if let folded = sectionFold(section.title) {
             TitledListSection {
-                if !folded.wrappedValue {
-                    ForEach(section.sessions) { listRow($0, projects: projects, marks: marks) }
+                ForEach(folded.wrappedValue ? [] : section.sessions) {
+                    listRow($0, projects: projects, marks: marks)
                 }
             } title: {
                 foldSectionHeader(section.title, folded: folded)
@@ -628,6 +624,7 @@ struct SessionFolderPage: View {
             // Somewhere to drop a row: the page's head, in the wide shell that draws a back button there.
             dropTargets: !address.isScheduledRuns && !isSearching,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
+            .equatable()
     }
 
     /// A folding section's header (Pinned, Needs you): its title, and a chevron that points down
