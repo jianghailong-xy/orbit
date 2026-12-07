@@ -18,6 +18,8 @@ class ComposerStopTest {
         assertTrue(hasSomethingToStop(detail("""{"status":"RUNNING","runState":"RUNNING"}""")))
         // An older server's record, with no runState.
         assertTrue(hasSomethingToStop(detail("""{"status":"RUNNING"}""")))
+        // Modern session facts: unreleased RUNNING phase with pending legacy status agrees with resolvedRunState / WorkingIndicator.
+        assertTrue(hasSomethingToStop(detail("""{"status":"PENDING","phase":"RUNNING","released":false}""")))
     }
 
     /** AWAITING_INPUT with `engineTurnActive`: a turn the engine started for itself, which streams for its whole duration while the run

@@ -526,8 +526,7 @@ class ComposerDeviceTest {
         compose.waitUntil(15000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
         awaitText("Composer conversation")
         compose.onNodeWithText("Composer conversation").performClick()
-        compose.waitUntil(10000) { app.realtime.state.value.session?.fresh==true && model.state.value.loaded }
-        if (setup == null) awaitText("No messages yet")
+        compose.waitUntil(10000) { app.realtime.state.value.session?.fresh == true && model.state.value.loaded && (setup != null || app.realtime.state.value.session?.transcript?.seeded == true) }
     }
     /** A new session's first message waits as the bubble in the engine picker's place (docs/mocks/composer-sending-bubble/03-new-session.html):
      * Sending… while the create is out; past 20 s Not sent, and Retry resends the same clientRequestId — one session, never two. */

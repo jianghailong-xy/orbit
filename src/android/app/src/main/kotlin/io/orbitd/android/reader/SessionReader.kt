@@ -96,7 +96,6 @@ import io.orbitd.android.cards.LocalResolutionTurns
 import io.orbitd.android.cards.WaitingTurn
 import io.orbitd.android.cards.resolutionTurns
 import io.orbitd.android.composer.canCompose
-import io.orbitd.android.composer.showsReconnectNotice
 import io.orbitd.android.cards.LocalRevealItemCard
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.cards.LocalSteerDeliveries
@@ -365,9 +364,16 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val link = remember(handle, route.id) { "${handle.account.server.trimEnd('/')}/sessions/${ObjectId.toPublic(route.id!!)}" }
     val currentRows by rememberUpdatedState(shownRows)
     val nested = remember(route.id) { object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             // A card being brought into view scrolls the list as user input too; that is not the reader's drag.
-            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!)) { follow = false; dragging = true; recordHeld = null }
+            // Mirror iOS `TailPinning.pinned`: only an actual upward scroll into history unpins the tail;
+            // dragging on an empty/short list or downward at the bottom leaves the reader pinned.
+            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!) && consumed.y != 0f) {
+                if (consumed.y > 0f) follow = false
+                dragging = true
+                recordHeld = null
+                latestRelease()
+            }
             return Offset.Zero
         }
     } }
@@ -387,10 +393,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }
     // The observer writes a record+pixel offset, not an index that would change on a prepend.
     LaunchedEffect(model, list) {
-        snapshotFlow { Triple(list.isScrollInProgress, list.layoutInfo.visibleItemsInfo, list.canScrollForward) }
-            .collect { (scrolling, visible, canForward) ->
+        snapshotFlow { ScrollSnapshot(list.isScrollInProgress, list.layoutInfo.visibleItemsInfo, list.canScrollForward, dragging) }
+            .collect { (scrolling, visible, canForward, isDragging) ->
                 if (placed && !positioning) {
-                    if (!scrolling && dragging) { follow = !canForward && model.state.value.window.newerAfter == null; dragging = false }
+                    if (!scrolling && isDragging) { follow = !canForward && model.state.value.window.newerAfter == null; dragging = false }
                     val item = visible.firstOrNull { it.key.toString().startsWith("event:") && it.offset + it.size > 0 }
                     val seq = item?.key?.toString()?.substringAfter(':')?.toLongOrNull()
                     if (seq != null) model.position(seq, -item.offset, follow)
@@ -895,7 +901,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         // bar's middle stays empty. Only the capsule reads the named question, so a scroll past one redraws it alone; and the bar
         // keeps the content it is first handed, so both are states the content reads as it draws.
         val question = rememberStuckQuestion(shownRows, list)
-        val offTail by rememberUpdatedState(!state.denied && (!follow || state.window.newerAfter != null))
+        val canScrollToLatest by remember(list) { derivedStateOf { list.canScrollForward } }
+        val showJumpToLatest = state.window.newerAfter != null || (!follow && canScrollToLatest)
+        val offTail by rememberUpdatedState(!state.denied && showJumpToLatest)
         // A05-3: the session's ⋯ in the bar, where its Share button was (iOS d2858a5e8), bound while this page shows.
         // One capsule there (the owner, 2026-11-15, `docs/mocks/needs-you-capsule/07-console-one-capsule`, B): what waits on the
         // reader in THIS conversation takes it while its card is out of sight — above them, or anywhere once they are off the tail
@@ -1040,8 +1048,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     if (viewport.resized(it.height, placed && follow && state.window.newerAfter == null)) repin++
                 }.nestedScroll(nested).pointerInput(model) {
                     // Do not consume the gesture: native selection/links still receive it.
-                    // A touch pauses following so a live update cannot move text under a selection.
-                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false); follow = false; latestRelease() }
+                    // A touch releases a held record/card without unpinning tail-following (iOS `TailPinning.pinned`).
+                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false); latestRelease() }
                 }.testTag("transcript-list").lastPageProbe(lastPage, list, view), state = list,
                     // No room under the rows but the tail row's own: every follow and jump lands on it (iOS 9d3751ec2).
                     // iOS `rowInsets`: 16 at the sides, 6 above and below every row, so 12 between two.
@@ -1151,8 +1159,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // explanation, centred on an empty conversation (web `RunnerUpdatingQueued`).
                     val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty() }
                     val cloneCard = cloneHeld != null && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty()
-                    val hasLiveContent = live != null && (accepted.isNotEmpty() || queued.isNotEmpty() || live.thinkingDrafts.isNotEmpty() || live.textDrafts.isNotEmpty())
-                    val emptyConfirmed = session?.let { it.snapshotReads > 0 || it.showsReconnectNotice() } == true
                     if (cloneCard) item(key = "clone-wait") {
                         if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             CloneWaitNotice(cloneWait, QueuedClone.isFailed(cloneHeld), runnerUpdatingMachine, compact = false)
@@ -1164,7 +1170,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
                         } else RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
                     }
-                    else if (displayedWindow.seeded && emptyConfirmed && displayedRows.isEmpty() && !hasLiveContent && !hasLocalTail) item(key = "empty") { Text("No messages yet") }
                     if (live != null) {
                         items(live.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { entry ->
                             LiveMessage("Thinking", entry.key, entry.value, openLink)
@@ -1234,7 +1239,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 }
                 // iOS's floating disc (`scrollToBottomButton`): over the list's bottom centre, 6 dp above the fade, while the tail is
                 // out of view. "Your question" is the capsule over the list, as on iOS, so there is no "Last question" here.
-                if (!follow || state.window.newerAfter != null)
+                if (showJumpToLatest)
                     JumpToLatestDisc(Modifier.align(Alignment.BottomCenter).padding(bottom = COMPOSER_BAND_FADE + 6.dp)) { follow = true; model.latest() }
                 }
                 // iOS `ConsoleView` shows no connection/reconnecting bar under the transcript: the saved messages appear at once and
@@ -1341,7 +1346,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             ?.firstOrNull { ObjectId.same(it.string("id"), route.id) }
                     }
                     Box(Modifier.heightIn(max = composerHeight).then(if (composerHeight == 0.dp) Modifier.clipToBounds() else Modifier)) { SessionComposer(app, handle, route.id!!, state.session,
-                    seedDetail = seedDetail,
+                    seedDetail = worktreeState.detail ?: seedDetail,
                     focusRequest = composeFocus, inputFocusChanged = { composerFocused = it },
                     openTask = { open(OrbitRoute(Destination.TASK, it)) },
                     openRunner = { runner, engine -> open(OrbitRoute(Destination.RUNNER, runner, recordId = "engine:$engine")) },
@@ -1460,3 +1465,10 @@ internal fun sessionImages(events: List<RunEvent>, sessionId: String? = null, ex
     val fromDrafts = extraMarkdown.flatMap { io.orbitd.android.text.markdownImages(it, sessionId) }
     return (fromEvents + fromDrafts).distinct()
 }
+
+private data class ScrollSnapshot(
+    val scrolling: Boolean,
+    val visible: List<LazyListItemInfo>,
+    val canForward: Boolean,
+    val dragging: Boolean,
+)
