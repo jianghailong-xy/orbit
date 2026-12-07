@@ -370,12 +370,44 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let column = try slice(agents, from: "if let address = app.folderColumn, rowNavigation == .selection {", to: "} else {")
         XCTAssertTrue(column.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)"))
         XCTAssertEqual(try branches(of: "if let address = app.folderColumn, rowNavigation == .selection {", in: agents), ["os(iOS)"])
-        // The Mac's column draws the page too, with no search field over it (⌘K searches there).
-        let mac = try slice(agents, from: "} else if let address = app.folderColumn {", to: "} else {")
-        XCTAssertTrue(mac.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation)"))
-        XCTAssertEqual(try branches(of: "} else if let address = app.folderColumn {", in: agents), ["!os(iOS)"])
-        XCTAssertTrue(try slice(agents, from: "@ViewBuilder private var workspaceList: some View {", to: "\n    }")
-            .contains("AgentPanes(agents: agents"), "the column's own list is still what is under it")
+        // The Mac keeps folders inside `AgentPanes` (`workspaceList`) so the workspace list and its
+        // folders share one list, header chrome, New session button, search button and multi-select.
+        let macColumn = try slice(agents, from: "            #else\n            if let address = app.projectSessionsColumn, rowNavigation == .selection {",
+                                  to: "            #endif")
+        XCTAssertFalse(macColumn.contains("SessionFolderPage("),
+                       "macOS folders stay inside AgentPanes rather than swapping in SessionFolderPage")
+        XCTAssertTrue(macColumn.contains("workspaceList"))
+        let workspaceList = try slice(agents, from: "@ViewBuilder private var workspaceList: some View {", to: "\n    }")
+        XCTAssertTrue(workspaceList.contains("AgentPanes(agents: agents"), "the column's own list is still what is under it")
+        XCTAssertTrue(workspaceList.contains("app.folderColumn?.agentID ?? app.selectedAgentID"),
+                      "a folder column resolves its own workspace")
+
+        let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
+        XCTAssertTrue(macHeader.contains("if let folder {\n                macFolderHead(folder)"),
+                      "the unified Mac header swaps only its top row for a folder")
+        XCTAssertTrue(macHeader.contains("if folder?.isScheduledRuns != true {"))
+        XCTAssertTrue(macHeader.contains("app.startComposingSession(inFolder: folder.folderID, of: agent.id)"),
+                      "the shared New session button files into the open folder on macOS")
+        XCTAssertTrue(macHeader.contains("app.leaveFolder(folder.folderID)"),
+                      "the folder head carries its own back button inside the column")
+        XCTAssertTrue(macHeader.contains("SessionFolderCopy.rename") && macHeader.contains("SessionFolderCopy.delete"),
+                      "the folder head carries Rename… and Delete Folder…")
+        XCTAssertTrue(macHeader.contains("head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)"),
+                      "dropping a dragged row on the Mac folder head moves it out of the folder")
+        let viewSel = try slice(agents, from: "private var viewSelection: Binding<SessionView> {", to: "\n    }")
+        XCTAssertTrue(viewSel.contains("if next == .trash, let folder { app.leaveFolder(folder.folderID) }"),
+                      "Trash has no folders, so picking it leaves the folder on macOS too")
+
+        let main = code(try appSource("Views/MainView.swift"))
+        let pageHeader = try slice(main, from: "private var title: String? {", to: "\n    }")
+        XCTAssertTrue(pageHeader.contains("if model.projectSessionsColumn == nil { return nil }"),
+                      "MacPageHeader stays out of the way for folders too, since AgentPanes heads itself")
+
+        let app = code(try appSource("AppModel.swift"))
+        let composeFolder = try slice(app, from: "private func activeComposeFolder(for agentID: String) -> SessionFolderAddress? {",
+                                      to: "\n    }")
+        XCTAssertTrue(composeFolder.contains("selectedSection == .agents, projectSessionsColumn == nil,"))
+        XCTAssertTrue(composeFolder.contains("let folder = folderColumn, folder.agentID == agentID, !folder.isScheduledRuns"))
     }
 
     /// A folder deleted under its page takes the page with it (§3.3) — whether the delete was this
@@ -430,7 +462,9 @@ final class SessionFolderPageWiringTests: XCTestCase {
         // where the web has it (docs/mocks/macos-web-alignment, shell row "Session column header").
         XCTAssertEqual(try branches(of: "private var scopeMenu: some View {", in: agents), ["os(macOS)"])
         let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
-        XCTAssertTrue(macMenu.contains("if view != .trash {\n                Button { namingFolder = true } label: {"),
+        XCTAssertTrue(macMenu.contains("if folder == nil {"),
+                      "workspace-level menu items stay at the workspace root")
+        XCTAssertTrue(macMenu.contains("if view != .trash {\n                    Button { namingFolder = true } label: {"),
                       "no folder row is drawn in Trash, so no New Folder… there")
         XCTAssertTrue(macMenu.contains("Button { showSettings = true }"))
         XCTAssertFalse(agents.contains("ForEach(agents.agentSessions) { s in"),

@@ -2433,12 +2433,22 @@ final class AppModel {
 
     /// ⌘N, File ▸ New Session and the drawer's New session: open the draft composer for
     /// `currentAgentID`, navigating into the Agents section. Mirrors the "New session" button in
-    /// `AgentPanes`. With no workspace, the first online machine's new session page, else Machines &
+    /// `AgentPanes`, filing into the open user folder when one is showing for that workspace.
+    /// With no workspace, the first online machine's new session page, else Machines &
     /// models (board rule 11). A machine's new session page is a new session already.
     func newSessionInCurrentAgent() {
         guard machineDraftRunnerID == nil else { return }
         guard let id = currentAgentID else { return newSessionWithNoWorkspace() }
-        show(.compose(agentID: id, folderID: nil), agent: id)
+        let folder = activeComposeFolder(for: id)
+        show(.compose(agentID: id, folderID: folder?.folderID), agent: id, folder: folder)
+    }
+
+    /// The open user folder for `agentID` when the Agents section is showing it (never Scheduled runs,
+    /// and never while a project's sessions page is over the column).
+    private func activeComposeFolder(for agentID: String) -> SessionFolderAddress? {
+        guard selectedSection == .agents, projectSessionsColumn == nil,
+              let folder = folderColumn, folder.agentID == agentID, !folder.isScheduledRuns else { return nil }
+        return folder
     }
 
     /// A schedule's Change… (§8.2, board 03-change): the schedule's open change conversation if it has one,

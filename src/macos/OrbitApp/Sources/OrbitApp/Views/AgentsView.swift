@@ -251,13 +251,10 @@ struct AgentContentColumn: View {
             #else
             // A project's sessions page takes the column, as on the iPad: the sidebar's project row
             // opens it (docs/mocks/macos-sidebar, owner 2026-11-12), the detail beside it following
-            // the member picked.
+            // the member picked. Folders stay inside `AgentPanes` (`workspaceList`) so they reuse
+            // the exact same macOS list header, New session, search, multi-select and sections.
             if let address = app.projectSessionsColumn, rowNavigation == .selection {
                 SessionProjectPage(address: address, rowNavigation: rowNavigation)
-            } else if let address = app.folderColumn {
-                // A folder's page takes the column as on the iPad, with its own back button; the
-                // Mac has no search field over it (⌘K searches), so it is given none.
-                SessionFolderPage(address: address, rowNavigation: rowNavigation)
             } else {
                 workspaceList
             }
@@ -323,7 +320,12 @@ struct AgentContentColumn: View {
     /// folder's page in front of it without repeating either (see `body`).
     @ViewBuilder private var workspaceList: some View {
         @Bindable var app = app
-        if let agents = app.agents, let id = app.selectedAgentID, let a = agents.agent(id) {
+        #if os(macOS)
+        let targetAgentID = app.folderColumn?.agentID ?? app.selectedAgentID
+        #else
+        let targetAgentID = app.selectedAgentID
+        #endif
+        if let agents = app.agents, let id = targetAgentID, let a = agents.agent(id) {
             AgentPanes(agents: agents, agent: a, selectedSessionID: $app.selectedAgentSessionID,
                        searchQuery: $searchQuery, rowNavigation: rowNavigation)
                 .id(a.id)
@@ -400,7 +402,33 @@ struct AgentPanes: View {
         nonmutating set { app.setSessionListView(newValue, for: agent.id) }
     }
     private var viewSelection: Binding<SessionView> {
-        Binding(get: { view }, set: { view = $0 })
+        Binding(get: { view }, set: { next in
+            view = next
+            #if os(macOS)
+            if next == .trash, let folder { app.leaveFolder(folder.folderID) }
+            #endif
+        })
+    }
+    /// The folder this list is narrowed to on macOS (iOS pushes / swaps in `SessionFolderPage`).
+    private var folder: SessionFolderAddress? {
+        #if os(macOS)
+        guard let address = app.folderColumn, address.agentID == agent.id else { return nil }
+        return address
+        #else
+        nil
+        #endif
+    }
+    private var currentFolder: SessionFolder? {
+        guard let folder, !folder.isScheduledRuns else { return nil }
+        return app.sessionFolders.first { $0.id == folder.folderID }
+    }
+    private var folderTitle: String {
+        guard let folder else { return agent.name }
+        return folder.isScheduledRuns ? ScheduledRunsCopy.title : currentFolder?.name ?? "Folder"
+    }
+    private var folderEmptyTitle: String {
+        let kind = view == .open ? "" : "\(view.title.lowercased()) "
+        return view == .open ? "Nothing in this folder" : "No \(kind)sessions in this folder"
     }
     @State private var showSettings = false
     #if os(macOS)
@@ -412,6 +440,7 @@ struct AgentPanes: View {
     /// Picked rows a Complete would withdraw waiting questions from, while the list asks first.
     @State private var completeWithdrawing: Set<String> = []
     @State private var confirmCompletePicked = false
+    @State private var backHovering = false
     #endif
     /// The row whose "Tags…" action was tapped — drives the tag picker sheet. Owned by the list (not
     /// the row's context menu) so the sheet presents reliably.
@@ -467,6 +496,7 @@ struct AgentPanes: View {
     private var scheduledRunsAddress: SessionFolderAddress? {
         let byTag = tagFilter != nil || groupByTag
         guard !isSearching, SessionFolderGrouping.listShowsFolders(view: view, byTag: byTag) else { return nil }
+        if let folder, !folder.isScheduledRuns { return nil }
         return .scheduledRuns(agentID: agent.id, view: view)
     }
 
@@ -484,23 +514,30 @@ struct AgentPanes: View {
         // moves a row. The list's closures, which SwiftUI also runs on its own as rows scroll in,
         // read these rather than regrouping the account's sessions each time.
         let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
-        let folderListing = grouping.folderListing
-        let timeSections = grouping.timeSections
+        let scheduledFolderRuns: [Session]? = folder.flatMap { active in
+            active.isScheduledRuns
+                ? (agents.scheduledRuns(in: SessionFolderAddress(folderID: active.folderID, agentID: agent.id, view: view)) ?? [])
+                : nil
+        }
+        let folderListing = scheduledFolderRuns.map { SessionFolderListing(folders: [], sessions: $0) } ?? grouping.folderListing
+        let timeSections = scheduledFolderRuns.map { SessionTimeGrouping.sections($0, pinnedFirst: view == .open) } ?? grouping.timeSections
         let projectRows = grouping.projectRows
         let projectMarks = grouping.projectListing.marks
         let scheduledAddress = scheduledRunsAddress
-        let scheduledRuns = scheduledAddress.flatMap {
+        let scheduledRuns = folder == nil ? scheduledAddress.flatMap {
             ScheduledRunsFolder.summary(agents.scheduledRuns(in: $0) ?? [], view: view, byTag: false)
-        }
+        } : nil
         List(selection: listSelection) {
             #if os(macOS)
             // The Mac has no capsule, so the waiting terminals are a Needs you section at the top
             // of the list, in the capsule's own words and mark (board ③, choice 6 A).
-            if let terminal = app.terminalNeedsYou(now: terminalNow) {
-                TitledListSection {
-                    TerminalNeedsYouRow(line: terminal) { app.openTerminalNeedsYou(terminal) }
-                } title: {
-                    Text(MachinesAndModels.needsYou).textCase(nil)
+            if folder == nil {
+                if let terminal = app.terminalNeedsYou(now: terminalNow) {
+                    TitledListSection {
+                        TerminalNeedsYouRow(line: terminal) { app.openTerminalNeedsYou(terminal) }
+                    } title: {
+                        Text(MachinesAndModels.needsYou).textCase(nil)
+                    }
                 }
             }
             #endif
@@ -523,7 +560,8 @@ struct AgentPanes: View {
             }
             #else
             groupedSections(folderListing: folderListing, timeSections: timeSections,
-                            projectRows: projectRows, projectMarks: projectMarks,
+                            projectRows: scheduledFolderRuns == nil ? projectRows : [:],
+                            projectMarks: scheduledFolderRuns == nil ? projectMarks : [:],
                             scheduledAddress: scheduledAddress, scheduledRuns: scheduledRuns)
             #endif
         }
@@ -560,7 +598,11 @@ struct AgentPanes: View {
                                            description: Text("Nothing matches \u{201C}\(hitsQuery)\u{201D}."))
                 }
                 #endif
-            } else if agents.agentSessions.isEmpty && scheduledRuns == nil {
+            } else if folder?.isScheduledRuns == true, scheduledFolderRuns?.isEmpty == true {
+                ContentUnavailableView(ScheduledRunsCopy.empty, systemImage: "clock")
+            } else if folder != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
+                ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
+            } else if folder == nil, agents.agentSessions.isEmpty && scheduledRuns == nil {
                 #if os(iOS)
                 // No list saved yet (a fresh install, a new account): grey rows where the sessions
                 // will be, while the title's line says "Loading sessions…" (board 02 ④).
@@ -650,6 +692,12 @@ struct AgentPanes: View {
         .onDeleteCommand { if !pickedSessionIDs.isEmpty { runPicked(view == .trash ? .purge : .trash) } }
         .onExitCommand { picked = [] }
         .onChange(of: view) { _, _ in picked = [] }
+        .onChange(of: folder, initial: true) { _, next in
+            picked = []
+            if let next, app.sessionListView(for: agent.id) != next.view {
+                app.setSessionListView(next.view, for: agent.id)
+            }
+        }
         .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
             Button("Delete Permanently", role: .destructive) {
                 let ids = pickedSessionIDs
@@ -914,39 +962,52 @@ struct AgentPanes: View {
 
     #if os(macOS)
     /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
-    /// name at 17 semibold with its machine's dot and, at the right, the view menu ("Open ⌄"); a full-width New session
-    /// button in the brand tint; and the search field with its ⌘K, which opens the app's session search.
+    /// name at 17 semibold with its machine's dot (or, inside a folder, `<` back, the folder's name over the
+    /// workspace's, and `⋯` for Rename… / Delete Folder…) and, at the right, the view menu ("Open ⌄"); a full-width
+    /// New session button in the brand tint; and the search field with its ⌘K, which opens the app's session search.
     private var macListHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(agents.runnerIsOffline(agent.runnerId) ? OrbitTokens.Palette.text4
-                          : OrbitTokens.Palette.successSolid)
-                    .frame(width: 8, height: 8)
-                Text(agent.name)
-                    .font(.orbitHeader)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                scopeMenu
+            if let folder {
+                macFolderHead(folder)
+            } else {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(agents.runnerIsOffline(agent.runnerId) ? OrbitTokens.Palette.text4
+                              : OrbitTokens.Palette.successSolid)
+                        .frame(width: 8, height: 8)
+                    Text(agent.name)
+                        .font(.orbitHeader)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    scopeMenu
+                }
+                .frame(height: 24)
+                .padding(.bottom, 6)
             }
-            .frame(height: 24)
-            .padding(.bottom, 6)
-            Button { app.startComposingSession() } label: {
-                Label("New session", systemImage: "plus")
-                    .font(.orbitListTitle)
-                    .foregroundStyle(OrbitTokens.Palette.brand)
-                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                        .fill(OrbitTokens.Palette.brandTint))
-                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                        .strokeBorder(OrbitTokens.Palette.brand.opacity(0.3)))
-                    .contentShape(Rectangle())
+            if folder?.isScheduledRuns != true {
+                Button {
+                    if let folder {
+                        app.startComposingSession(inFolder: folder.folderID, of: agent.id)
+                    } else {
+                        app.startComposingSession()
+                    }
+                } label: {
+                    Label("New session", systemImage: "plus")
+                        .font(.orbitListTitle)
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                            .fill(OrbitTokens.Palette.brandTint))
+                        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                            .strokeBorder(OrbitTokens.Palette.brand.opacity(0.3)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(folder != nil ? "Start a new session in \(folderTitle)" : "Start a new session with \(agent.name)")
             }
-            .buttonStyle(.plain)
-            .help("Start a new session with \(agent.name)")
             // Rows picked with Shift/⌘-click: the field gives way to what can be done to them all, as on web.
             if pickedSessionIDs.isEmpty {
                 Button { app.searchOpen = true } label: {
@@ -981,8 +1042,78 @@ struct AgentPanes: View {
         .padding(.top, 2)
     }
 
-    /// The web's view menu at the head's right edge: Open, Completed or Trash, then New Folder… where folders show
-    /// and the workspace's settings.
+    /// A folder's head inside the unified macOS list (web `.session-folder-head`): `<` back to the workspace list,
+    /// the folder's name over the workspace's, the shared view menu, and `⋯` for Rename… / Delete Folder….
+    /// Dropping a dragged session row onto a user folder's head removes it from the folder (No Folder).
+    @ViewBuilder
+    private func macFolderHead(_ folder: SessionFolderAddress) -> some View {
+        let head = HStack(spacing: 4) {
+            Button { app.leaveFolder(folder.folderID) } label: {
+                Image(systemName: "chevron.backward")
+                    .font(.orbitListSubtitle.weight(.medium))
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                            .fill(backHovering ? OrbitTokens.Palette.bgSunken : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, -6)
+            .onHover { backHovering = $0 }
+            .help("Back to \(agent.name)")
+            .accessibilityLabel("Back to the workspace's sessions")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(folderTitle)
+                    .font(.orbitCardTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                Text(agent.name)
+                    .font(.orbitMeta)
+                    .foregroundStyle(OrbitTokens.Palette.text4)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            scopeMenu
+            if !folder.isScheduledRuns {
+                Menu {
+                    Button {
+                        renamingFolder = currentFolder
+                    } label: {
+                        Label(SessionFolderCopy.rename, systemImage: "pencil")
+                    }
+                    .disabled(currentFolder == nil)
+                    Button(role: .destructive) {
+                        deletingFolder = currentFolder.map { SessionFolderDeletion(folder: $0) }
+                    } label: {
+                        Label(SessionFolderCopy.delete, systemImage: "trash")
+                    }
+                    .disabled(currentFolder == nil)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .macPlainMenu()
+                .accessibilityLabel("Folder actions")
+                .help("Rename or delete this folder")
+            }
+        }
+        .padding(.bottom, 2)
+        if folder.isScheduledRuns {
+            head
+        } else {
+            head.sessionFolderDropTarget(folderID: nil, workspaceID: agent.id, drag: drag, app: app)
+        }
+    }
+
+    /// The web's view menu at the head's right edge: Open, Completed or Trash, then (at the workspace root) New
+    /// Folder… where folders show and the workspace's settings.
     private var scopeMenu: some View {
         Menu {
             Picker("View", selection: viewSelection) {
@@ -990,14 +1121,16 @@ struct AgentPanes: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
-            Divider()
-            if view != .trash {
-                Button { namingFolder = true } label: {
-                    Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
+            if folder == nil {
+                Divider()
+                if view != .trash {
+                    Button { namingFolder = true } label: {
+                        Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
+                    }
                 }
-            }
-            Button { showSettings = true } label: {
-                Label("Workspace Settings…", systemImage: "gearshape")
+                Button { showSettings = true } label: {
+                    Label("Workspace Settings…", systemImage: "gearshape")
+                }
             }
         } label: {
             HStack(spacing: 4) {
@@ -1010,7 +1143,7 @@ struct AgentPanes: View {
         }
         .macPlainMenu()
         .accessibilityLabel("Session view, \(view.title)")
-        .help("Switch view, make a folder, or edit this workspace")
+        .help(folder == nil ? "Switch view, make a folder, or edit this workspace" : "Switch session view")
     }
     #endif
 
@@ -1050,7 +1183,15 @@ struct AgentPanes: View {
     /// stands for its project, and is left out, as web leaves it).
     private var pickedSessionIDs: [String] {
         guard picked.count > 1 else { return [] }
-        return agents.agentSessions
+        let source: [Session]
+        if let folder {
+            source = folder.isScheduledRuns
+                ? (agents.scheduledRuns(in: SessionFolderAddress(folderID: folder.folderID, agentID: agent.id, view: view)) ?? [])
+                : SessionFolderGrouping.sessions(agents.agentSessions, inFolder: folder.folderID, view: view)
+        } else {
+            source = agents.agentSessions
+        }
+        return source
             .filter { picked.contains($0.id) && $0.projectMembership?.role != .coordinator }
             .map(\.id)
     }
@@ -1242,6 +1383,7 @@ struct AgentPanes: View {
     /// what re-runs the body when one of them changes (see `SessionListingMemo`).
     private var listInputs: SessionListInputs {
         SessionListInputs(workspaceID: agent.id, sessions: agents.agentSessions, tagFilter: tagFilter,
+                          folderID: folder?.isScheduledRuns == true ? nil : folder?.folderID,
                           accountSessions: app.sessions, allSessions: agents.allSessions,
                           folders: app.sessionFolders, projects: app.projects?.sidebarProjects ?? [],
                           watches: app.watches?.summaries ?? [:], view: view, groupByTag: groupByTag,
@@ -1279,6 +1421,12 @@ struct AgentPanes: View {
     /// Tag all leave the folder rows empty (§3.3): each is a grouping of its own, and a second one
     /// stacked on the list would leave a session with two places to be.
     private static func folderListing(_ projectListing: SessionProjectListing, _ inputs: SessionListInputs) -> SessionFolderListing {
+        if let folderID = inputs.folderID {
+            let sessions = SessionProjectGrouping.listShowsProjects(view: inputs.view, byTag: inputs.byTag)
+                ? projectListing.entries.map(\.timeGroupingSession)
+                : SessionFolderGrouping.sessions(inputs.shownSessions, inFolder: folderID, view: inputs.view)
+            return SessionFolderListing(folders: [], sessions: sessions)
+        }
         guard SessionProjectGrouping.listShowsProjects(view: inputs.view, byTag: inputs.byTag) else {
             return SessionFolderGrouping.listing(inputs.shownSessions,
                                       folders: inputs.workspaceFolders,
@@ -1303,6 +1451,7 @@ struct AgentPanes: View {
                                       folders: inputs.workspaceFolders,
                                       projects: inputs.projects, view: inputs.view,
                                       byTag: inputs.byTag, searching: inputs.searching,
+                                      folderID: inputs.folderID,
                                       workspaceID: inputs.workspaceID,
                                       runnerOffline: inputs.runnerOffline,
                                       coordinators: coordinators,
@@ -1420,9 +1569,11 @@ struct AgentPanes: View {
         !isSearching && SessionFolderGrouping.listShowsFolders(view: view, byTag: tagFilter != nil || groupByTag)
     }
 
-    /// Somewhere to drop a row: this workspace's folder rows over the list (none in Trash or by tag).
+    /// Somewhere to drop a row: this workspace's folder rows over the list (none in Trash or by tag),
+    /// or — inside a user folder on macOS — the folder head itself (No Folder).
     private var folderDropTargets: Bool {
-        listShowsFolders && app.sessionFolders.contains { $0.workspaceId == agent.id }
+        if let folder { return !folder.isScheduledRuns && !isSearching }
+        return listShowsFolders && app.sessionFolders.contains { $0.workspaceId == agent.id }
     }
 
     /// New Folder…: make the folder in this workspace and keep it, so its row draws at

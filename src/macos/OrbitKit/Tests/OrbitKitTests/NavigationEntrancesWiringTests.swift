@@ -76,7 +76,7 @@ final class NavigationEntrancesWiringTests: XCTestCase {
         // session it named, and that tail is not the entry any more.
         let entries: [(entry: String, end: String, frame: String)] = [
             ("func newSessionInCurrentAgent() {", "\n    }",
-             "show(.compose(agentID: id, folderID: nil), agent: id)"),
+             "show(.compose(agentID: id, folderID: folder?.folderID), agent: id, folder: folder)"),
             ("func composeWithAgent(_ id: String) {", "\n    }",
              "show(.compose(agentID: id, folderID: nil), agent: id)"),
             ("func openNeedsYouSession(_ s: Session) {", "\n    }",
