@@ -925,7 +925,7 @@ export interface SchedulePageChatOpening {
   next: SchedulePageChatNext | null;
   /** "You have 4 scheduled tasks: 2 active, 2 paused, none failing." */
   summary: string;
-  /** "Next: Engine version bump, tomorrow at 06:00 on orbit-ws01.", or null when nothing is due. */
+  /** "Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.", or null when nothing is due. */
   nextText: string | null;
   examplesLead: string;
   examples: string[];

@@ -25,7 +25,7 @@ in `shots/<pass>/`.
 `mac-shots.sh` launches the Mac probe app directly with `-probe.inspect sch2 -probe.chat YES -probe.capture <png>
 -probe.windowWidth <points>`: a row selected, the chat's button pressed in code, the window set to 1010 and then 1460
 points and rendered by the app itself (`ProbeArgs.capture`), so a window wider than a CI runner's 1024-point screen is
-photographed whole. It needs a logged-in screen; orbit-ws05's Mac mini has none, so the Mac pass and these pictures run
+photographed whole. It needs a logged-in screen; the project's Mac mini has none, so the Mac pass and these pictures run
 on GitHub's macos-26 runner (`client.shots.yml`, put in place of `.github/workflows/client.yml` on a probe branch only).
 
 Sample names are neutral: workspaces `dev-box` (on "Mac mini") and `laptop` (on "MacBook").

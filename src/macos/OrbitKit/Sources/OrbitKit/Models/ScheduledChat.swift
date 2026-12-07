@@ -9,7 +9,7 @@ import Foundation
 public struct SchedulePageChatOpening: Codable, Equatable, Sendable {
     /// "You have 4 scheduled tasks: 2 active, 2 paused, none failing."
     public let summary: String
-    /// "Next: Engine version bump, tomorrow at 06:00 on orbit-ws01.", or nil when nothing is due.
+    /// "Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.", or nil when nothing is due.
     public let nextText: String?
     public let examplesLead: String
     public let examples: [String]

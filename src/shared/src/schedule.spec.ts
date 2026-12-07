@@ -514,14 +514,14 @@ describe('the Scheduled page chat opening (docs/scheduled-chat-design.md §4.1)'
     const opening = schedulePageChatOpening({
       counts: counts({ total: 4, active: 2, paused: 2 }),
       next: {
-        scheduleId: 's', title: 'Engine version bump', at: '2026-11-28T22:00:00Z', timezone: 'Asia/Shanghai',
-        workspaceId: 'w', workspaceName: 'orbit-ws01',
+        scheduleId: 's', title: 'Nightly dependency audit', at: '2026-11-28T22:00:00Z', timezone: 'Asia/Shanghai',
+        workspaceId: 'w', workspaceName: 'dev-box',
       },
       now,
       viewerTimezone: 'Asia/Shanghai',
     });
     expect(opening.summary).toBe('You have 4 scheduled tasks: 2 active, 2 paused, none failing.');
-    expect(opening.nextText).toBe('Next: Engine version bump, tomorrow at 06:00 on orbit-ws01.');
+    expect(opening.nextText).toBe('Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.');
     expect(opening.examples).toEqual([...SCHEDULE_PAGE_CHAT_COPY.examples]);
     expect(opening.closing).toBe(SCHEDULE_PAGE_CHAT_COPY.envelope);
   });
@@ -544,13 +544,13 @@ describe('the Scheduled page chat opening (docs/scheduled-chat-design.md §4.1)'
 
   it("names the schedule's zone when the viewer's clock reads differently, and not when it reads the same", () => {
     const next = {
-      scheduleId: 's', title: 'Engine version bump', at: '2026-11-28T22:00:00Z', timezone: 'Asia/Shanghai',
-      workspaceId: 'w', workspaceName: 'orbit-ws01',
+      scheduleId: 's', title: 'Nightly dependency audit', at: '2026-11-28T22:00:00Z', timezone: 'Asia/Shanghai',
+      workspaceId: 'w', workspaceName: 'dev-box',
     };
     const at = (viewerTimezone: string) =>
       schedulePageChatOpening({ counts: counts({ total: 1, active: 1 }), next, now, viewerTimezone }).nextText;
-    expect(at('Europe/Berlin')).toBe('Next: Engine version bump, tomorrow at 06:00 Asia/Shanghai on orbit-ws01.');
-    expect(at('Asia/Singapore')).toBe('Next: Engine version bump, tomorrow at 06:00 on orbit-ws01.', 'same clock, another name');
+    expect(at('Europe/Berlin')).toBe('Next: Nightly dependency audit, tomorrow at 06:00 Asia/Shanghai on dev-box.');
+    expect(at('Asia/Singapore')).toBe('Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.', 'same clock, another name');
   });
 
   it('on an empty account offers what to say, and says nothing runs until then', () => {

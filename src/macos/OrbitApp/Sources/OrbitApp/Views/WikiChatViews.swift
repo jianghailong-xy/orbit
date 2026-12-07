@@ -1124,7 +1124,7 @@ private struct WikiChatChips: View {
     }
 
     /// Scheduled: the row selected in the list, as the composer's chip — its title, as the web's
-    /// `Engine version bump ✕` (§2.4). Drive's composer has no chips (board drive-chat 03 ②).
+    /// `Nightly dependency audit ✕` (§2.4). Drive's composer has no chips (board drive-chat 03 ②).
     private func scheduleRowChip(_ files: WikiChatLogic.Files) -> some View {
         let label = files.names.first ?? ""
         return chip(remove: WikiChatCopy.remove(label), cross: { chat.crossFiles() }) {

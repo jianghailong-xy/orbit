@@ -21,7 +21,7 @@ import kotlinx.serialization.json.putJsonObject
 data class SchedulePageChatOpening(
     /** "You have 4 scheduled tasks: 2 active, 2 paused, none failing." */
     val summary: String = "",
-    /** "Next: Engine version bump, tomorrow at 06:00 on dev-box.", or null when nothing is due. */
+    /** "Next: Nightly dependency audit, tomorrow at 06:00 on dev-box.", or null when nothing is due. */
     val nextText: String? = null,
     val examplesLead: String = "",
     val examples: List<String> = emptyList(),
