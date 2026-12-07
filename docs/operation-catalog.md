@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `4be5dcc2fbcfa95c3dc7f4856892263115bb44a884f27a12fe02c3b025444767`.
+> Content hash: `ee084de5c06612b2362ab66881e4348e624411b313cf0689808164a0a3fffc16`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -63,6 +63,8 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `integration_request_promotion` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-promotion` | Ask the account owner to promote an integration branch. |
 | `integration_retry` | project | medium | yes | none | no | none | refused | always | absent | Retry a failed landing as the project's coordinator. |
 | `integration_skip_merge_check` | project | high | yes | card (`orbit_integration_skip_merge_check`) | no | none | refused | always | always — `orbit project skip-merge-check` | Skip a merge check for one landing. |
+| `landing_policy_propose_change` | project | high | yes | owner | no | none | refused | always | absent | Propose a change to a project's sealed landing policy for owner confirmation. |
+| `landing_submit_candidate` | project | medium | yes | none | no | none | refused | always | absent | Submit completed tasks or commits as a landing candidate for policy-gated verification. |
 | `login` | account | medium | yes | none | no | none | refused | absent | headless — `orbit login` | Sign this machine in to an Orbit account. |
 | `logout` | account | medium | yes | none | no | none | refused | absent | headless — `orbit logout` | Sign this machine out. |
 | `merge_receipt` | merge_receipt | medium | yes | none | no | none | refused | always | always — `orbit session merge-receipt` | Record that a merge happened, as evidence about the caller's own work. |
@@ -73,6 +75,8 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `open_item_hand_over` | owner | high | yes | owner | no | none | refused | always | absent | Hand an open item to the account owner. |
 | `open_item_resolve` | project | medium | yes | none | no | none | refused | always | absent | Close an open integration or task-failure item. |
 | `permission_prompt` | permission | low | no | none | no | read | runs | engine | absent | Answer an engine tool-permission prompt from the account owner. |
+| `policy_gate_record_verdict` | project | medium | yes | none | no | none | refused | always | absent | Sign a candidate's Turn 2 GateVerdict from a POLICY_GATE session. |
+| `policy_gate_submit_plan` | project | medium | yes | none | no | none | refused | always | absent | Submit a candidate's Turn 1 InspectionPlan from a POLICY_GATE session. |
 | `project_blocker_resolve` | project | high | yes | card (`orbit_blocker_resolve`) | no | none | refused | always | always — `orbit project resolve-blocker` | Resolve a project blocker. |
 | `project_create` | project | high | yes | card (`orbit_project_create`) | no | none | refused | always | always — `orbit project create` | Record a whole body of work with its own goal and acceptance. |
 | `project_crossings` | project | low | no | none | no | read | runs | always | always — `orbit project crossings` | Read the cross-project move requests awaiting the account owner. |
@@ -80,6 +84,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `project_ensure_coordinator` | project | high | yes | none | no | none | refused | orchestration | orchestration — `orbit project ensure-coordinator` | Open a project's coordinator conversation when the standing one cannot be reached. |
 | `project_get` | project | low | no | none | no | read | runs | always | always — `orbit project get` | Read a project's goal, acceptance criteria, status and integration. |
 | `project_integration_get` | project | low | no | none | no | read | runs | always | always — `orbit project integration` | Read a project's landing and merge-check integration settings. |
+| `project_landing_get` | project | low | no | none | no | read | runs | always | absent | Read a project's landing candidates, inspection plans, step liveness, and receipts. |
 | `project_merge_evidence` | merge_receipt | medium | yes | none | no | none | refused | always | always — `orbit project merge-evidence` | Record what a target branch was observed to contain, as a project's merge evidence. |
 | `project_request_done` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-done` | Ask the account owner to settle a project as done. |
 | `project_request_reopen` | project | high | yes | owner | no | none | refused | always | session — `orbit project request-reopen` | Ask the account owner to reopen a settled project. |
@@ -163,6 +168,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `tasklist_list` | task_list | low | no | none | no | read | runs | always | always — `orbit task-list list` | See the task lists and what each holds. |
 | `tasklist_propose_dag` | task_list | high | yes | card (`orbit_dag_change`) | no | none | refused | always | always — `orbit task-list propose-dag` | Preview or apply a batch of dependency changes to a list. |
 | `tasklist_update` | task_list | medium | yes | none | no | none | refused | always | always — `orbit task-list update` | Change a task list's concurrency, pause, instructions or foreman settings. |
+| `verifier_report_step_result` | project | medium | yes | none | no | none | refused | always | absent | Report a runtime AGENT_CHECK verification result from a LANDING_VERIFIER session. |
 | `watch_cancel` | watch | medium | yes | none | no | none | runs | watch_switch | session+watch_switch — `orbit watch cancel` | Cancel a watch so it wakes nobody. |
 | `watch_create` | watch | medium | yes | none | no | caller_key | runs | watch_switch | session+watch_switch — `orbit watch create` | Ask Orbit to wake this session when a condition holds. |
 | `watch_get` | watch | low | no | none | no | read | runs | watch_switch | session+watch_switch — `orbit watch get` | Read one watch in full, including why it has not fired. |
@@ -225,11 +231,16 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `integration_abandon` | CLI | abandons a running job as the project's coordinator session: a terminal outside one is refused by the server |
 | `integration_observe` | CLI | asks for an observation as the project's coordinator session: a terminal outside one is refused by the server |
 | `integration_retry` | CLI | reruns a landing as the project's coordinator session: a terminal outside one is refused by the server |
+| `landing_policy_propose_change` | CLI | proposes a landing policy edit as the project's coordinator session: a terminal outside one is refused by the server |
+| `landing_submit_candidate` | CLI | submits a landing candidate as the project's coordinator session: a terminal outside one is refused by the server |
 | `model_tier_add` | CLI | adds a row as the calling session, for the daily new-model schedule; a person adds one in Admin → Model tiers |
 | `model_tier_list` | CLI | reads the table as the calling session, for the daily new-model schedule; a person reads it in Admin → Model tiers |
 | `open_item_hand_over` | CLI | hands an item to the account owner as the project's coordinator session: a terminal outside one is refused by the server |
 | `open_item_resolve` | CLI | closes an item as the project's coordinator session: a terminal outside one is refused by the server |
 | `permission_prompt` | CLI | runtime approval bridge, called by the engine mid-turn |
+| `policy_gate_record_verdict` | CLI | records a Turn 2 GateVerdict as the system POLICY_GATE session: a terminal is no such session |
+| `policy_gate_submit_plan` | CLI | submits a Turn 1 InspectionPlan as the system POLICY_GATE session: a terminal is no such session |
+| `project_landing_get` | CLI | reads live landing candidates, plans and receipts as a session; a person reads them in the Landings window |
 | `project_ruling_record` | CLI | records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server |
 | `schedule_create` | CLI | proposes a schedule in the calling session's workspace, on its engine: a terminal outside a session has neither |
 | `schedule_delete` | CLI | controls a schedule as the calling session: a terminal outside one is refused by the server |
@@ -244,6 +255,7 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `schedule_update` | CLI | changes a schedule as the calling session, which the envelope rule judges: a terminal outside one is refused by the server |
 | `schedule_wakeup` | CLI | wakes the calling session: there is no session to wake at a terminal outside one |
 | `session_turns` | CLI | reads another session's conversation as the calling session, which the server's door requires: a terminal outside one is refused |
+| `verifier_report_step_result` | CLI | reports a runtime AGENT_CHECK result as the system LANDING_VERIFIER session: a terminal is no such session |
 | `withdraw_owner_request` | CLI | withdraws as the calling session what it filed: a terminal outside one is refused by the server |
 | `api` | MCP | calls any user REST route with the person's own token; a general escape hatch, not an agent operation |
 | `login` | MCP | signs this machine's account in; a person's own terminal act |

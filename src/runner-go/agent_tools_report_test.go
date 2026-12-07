@@ -46,7 +46,7 @@ func agentToolsServedForTest(sw agentToolsSwitches) []string {
 		if op.Object == objectBrowser && !sw.Browser {
 			continue // off means absent (browser_tools.go)
 		}
-		if agentToolsFamilyOf(op) != "" && agentToolsWithheldBy(op, sw) == "" && op.Tool != scheduleRunReportTool {
+		if agentToolsFamilyOf(op) != "" && agentToolsWithheldBy(op, sw) == "" && op.Tool != scheduleRunReportTool && !isLandingInternalTool(op.Tool) {
 			names = append(names, op.Tool)
 		}
 	}

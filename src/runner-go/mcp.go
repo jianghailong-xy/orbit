@@ -51,6 +51,7 @@ func mcpServerFromEnv(t *Transport) *mcpServer {
 		sandboxOn:             sandboxToolsEnabledFromEnv(),
 		workflowsOff:          !workflowsEnabledFromEnv(),
 		scheduleRun:           scheduleRunFromEnv(),
+		sessionRole:           sessionRoleFromEnv(),
 		onlyTools:             mcpToolsFromEnv(),
 		callTimeout:           mcpCallTimeoutFromEnv(),
 		helpAsk:               helpAskModeFromEnv(),
@@ -74,6 +75,7 @@ type mcpServer struct {
 	sandboxOn             bool   // spawned with ORBIT_SANDBOX=on: the sandbox tools (sandbox_tools.go)
 	workflowsOff          bool   // spawned with ORBIT_WORKFLOWS=off: no workflow tool (subagent_workflow.go)
 	scheduleRun           bool   // spawned with ORBIT_SCHEDULE_RUN=1: a scheduled run's session (schedule_tools.go)
+	sessionRole           string // spawned with ORBIT_SESSION_ROLE=POLICY_GATE|LANDING_VERIFIER (landing_tools.go)
 	// Spawned with ORBIT_MCP_TOOLS: these tools and no others, listed or called (the runner-hosted job an
 	// owner's wait is handed to, handOffOwnerWait). Nil serves every tool.
 	onlyTools map[string]bool
@@ -328,6 +330,10 @@ func (s *mcpServer) handle(req *rpcRequest) (rpcResponse, bool) {
 		p.Name = canonicalToolName(p.Name)
 		if s.helpAsk {
 			return s.ok(req.ID, s.callHelpAskTool(p.Name)), true
+		}
+		if refusal := landingRoleToolRefusal(s.sessionRole, p.Name); refusal != "" {
+			result := toolResult(refusal, true)
+			return s.ok(req.ID, s.withRecovery(p.Name, p.Arguments, markTransportActivity(), result)), true
 		}
 		if s.onlyTools != nil && !s.onlyTools[p.Name] {
 			result := toolResult(p.Name+" is not served in this session", true)
@@ -594,6 +600,9 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 			return result
 		}
 		return s.handOffOwnerWait(name, args)
+	}
+	if result, ok := s.runLandingTool(name, args); ok {
+		return result
 	}
 	switch name {
 	case "subagent_rate":

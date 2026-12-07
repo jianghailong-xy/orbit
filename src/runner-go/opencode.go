@@ -667,6 +667,10 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 		envMCPPermissionPrompt:            "0",
 		envSpawnDepth:                     strconv.Itoa(job.SpawnDepth),
 	})
+	if isLandingReadOnlySession(job) {
+		cmd.Env = append(withoutOrbitGitCredential(cmd.Env), envSessionRole+"="+job.OpenedBy)
+		cmd.Env = append(cmd.Env, readOnlySessionGitEnv()...)
+	}
 	// Runner-hosted background jobs (mcp__orbit__bg_run), for `orbit mcp` to
 	// inherit; also written into the MCP server's own environment block by
 	// openCodeConfigContent, since that is the one OpenCode passes it.
@@ -1112,6 +1116,9 @@ func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, es
 			envMCPPermissionPrompt:      "0",
 			envSpawnDepth:               strconv.Itoa(job.SpawnDepth),
 			envRunnerChild:              "1",
+		}
+		if isLandingReadOnlySession(job) {
+			environment[envSessionRole] = job.OpenedBy
 		}
 		// A SubAgent's `orbit mcp` neither offers nor serves delegate (subagentChildJob).
 		if runID := strings.TrimSpace(job.Agent.Env[envSubagentRunID]); runID != "" {

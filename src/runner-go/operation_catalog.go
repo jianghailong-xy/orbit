@@ -266,6 +266,12 @@ var catalogCLIExemptions = map[string]string{
 	"integration_retry":               "reruns a landing as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_abandon":             "abandons a running job as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_observe":             "asks for an observation as the project's coordinator session: a terminal outside one is refused by the server",
+	"landing_policy_propose_change":   "proposes a landing policy edit as the project's coordinator session: a terminal outside one is refused by the server",
+	"landing_submit_candidate":        "submits a landing candidate as the project's coordinator session: a terminal outside one is refused by the server",
+	"project_landing_get":             "reads live landing candidates, plans and receipts as a session; a person reads them in the Landings window",
+	"policy_gate_submit_plan":         "submits a Turn 1 InspectionPlan as the system POLICY_GATE session: a terminal is no such session",
+	"policy_gate_record_verdict":      "records a Turn 2 GateVerdict as the system POLICY_GATE session: a terminal is no such session",
+	"verifier_report_step_result":     "reports a runtime AGENT_CHECK result as the system LANDING_VERIFIER session: a terminal is no such session",
 	"session_turns":                   "reads another session's conversation as the calling session, which the server's door requires: a terminal outside one is refused",
 }
 
@@ -284,6 +290,12 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"integration_abandon":             true,
 	"integration_observe":             true,
 	"integration_retry":               true,
+	"landing_policy_propose_change":   true,
+	"landing_submit_candidate":        true,
+	"project_landing_get":             false,
+	"policy_gate_submit_plan":         true,
+	"policy_gate_record_verdict":      true,
+	"verifier_report_step_result":     true,
 	"open_item_hand_over":             true,
 	"project_ruling_record":           true,
 	"open_item_resolve":               true,
@@ -2880,6 +2892,7 @@ func buildOperationCatalog() []*operation {
 	}...)
 	// Scheduled tasks (schedule_tools.go).
 	add(gateAlways, scheduleToolDescriptors(obj)...)
+	add(gateAlways, landingToolDescriptors(obj)...)
 	// Conditions (condition_tools.go): read back; created only on a task or a schedule.
 	add(gateAlways, conditionToolDescriptor(obj))
 	// The daily new-model schedule's read of the model tier table and its one write (model_tier_tools.go).
@@ -5196,6 +5209,31 @@ var catalogMetadata = map[string]operationMeta{
 		Intent:      "Skip a merge check for one landing.",
 		Approval:    approvalKindCard,
 		ApprovalKey: "orbit_integration_skip_merge_check",
+	},
+	"landing_policy_propose_change": {
+		Object:   objectProject,
+		Intent:   "Propose a change to a project's sealed landing policy for owner confirmation.",
+		Approval: approvalKindOwner,
+	},
+	"landing_submit_candidate": {
+		Object: objectProject,
+		Intent: "Submit completed tasks or commits as a landing candidate for policy-gated verification.",
+	},
+	"project_landing_get": {
+		Object: objectProject,
+		Intent: "Read a project's landing candidates, inspection plans, step liveness, and receipts.",
+	},
+	"policy_gate_submit_plan": {
+		Object: objectProject,
+		Intent: "Submit a candidate's Turn 1 InspectionPlan from a POLICY_GATE session.",
+	},
+	"policy_gate_record_verdict": {
+		Object: objectProject,
+		Intent: "Sign a candidate's Turn 2 GateVerdict from a POLICY_GATE session.",
+	},
+	"verifier_report_step_result": {
+		Object: objectProject,
+		Intent: "Report a runtime AGENT_CHECK verification result from a LANDING_VERIFIER session.",
 	},
 
 	// ── the owner's own doors ──
