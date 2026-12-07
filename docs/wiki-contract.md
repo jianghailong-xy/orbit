@@ -1381,13 +1381,13 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 
 ### 18.1 主题与大类
 
-- `wiki_topic` 的 `title` 就是显示名，`category` 是大类的 key，`category_title`（迁移 2208）是大类的显示名：大类是每个 space 自己的，
-  不再是闭集。2208 去掉了 0317 的六类 CHECK（`wiki_topic_category_chk`），并按 key 给旧行补上原来的英文名（Platform core、Runner & engines、
+- `wiki_topic` 的 `title` 就是显示名，`category` 是大类的 key，`category_title`（迁移 2227）是大类的显示名：大类是每个 space 自己的，
+  不再是闭集。2227 去掉了 0317 的六类 CHECK（`wiki_topic_category_chk`），并按 key 给旧行补上原来的英文名（Platform core、Runner & engines、
   Clients & UI、Data & backend、Engineering workflow、Collaboration）。目录列出本 space 的主题所归的大类，按显示名 A→Z。
 - 主题从条目推导（`articles.derivation`，空间隔离 D2a）：`articles` 作业在计划之前，为条目自报而本 space 还没有的每个 slug 推导一个主题——
   System model 看 slug、条目数和几条标题，给出显示名、描述、大类 key 和大类名；服务端逐项检查后写入，`derived = true`，没有路径模式。
   每个作业都推导，所以条目里后来出现的新 slug 会在下一个作业变成主题；推导只增不改、不删，而且只在「每个主题都是推导写的」space 里做：
-  有任何非推导主题的 space（2208 之前旧的种子行）完全不动。不再有默认主题：`articles.defaultTopics` 和种子都删了。
+  有任何非推导主题的 space（2227 之前旧的种子行）完全不动。不再有默认主题：`articles.defaultTopics` 和种子都删了。
 - `GET /api/wiki/spaces/:id/topics/:slug` 从此读得到这一行的显示名（§15 第 9 条说的「阶段 2 写下 wiki_topic 行之后」）。
 
 ### 18.2 条目归哪个主题（先路径，后文本）
@@ -1446,7 +1446,7 @@ JSON 里是 `articles`；实现在 `src/apiserver/src/wiki/wiki-articles.ts`（�
 - **写**：只有服务端自己的文章作业（principal 为 `origin: 'maintenance'`、无会话、无用户，修订署名 `system`，§18.8），以及 API 服务器容器里的
   一次性导入（principal 为 `origin: 'import'`、无会话、无用户，给预览 space 用）。哪道门都不写文章，user 门也没有写文章的路由：别的调用方
   是服务端自己代码的错误（`WikiArticles.assertWriter`）。
-- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；P11 时空 space 先写默认主题，2208 起不再有）、`GET …/articles/:slug/input`
+- runner 门原来的三条——`POST /api/runner/wiki/spaces/:id/article-plan`（计划；P11 时空 space 先写默认主题，2227 起不再有）、`GET …/articles/:slug/input`
   （主题的条目，按出处数、时间排好，带归组用的路径和指纹）、`POST …/articles/:slug`（写入）——在 P11 随维护会话删除；作业在进程里调
   同样的 `WikiArticles.plan`、`input`、`write`。
 - **读**：owner 经 user 门：`GET /api/wiki/spaces/:id/articles`（大类 → 主题 → 文章与子主题）、`GET …/articles/:slug`、

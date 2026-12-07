@@ -1523,8 +1523,8 @@ describe('wiki contract', () => {
     // Space isolation (D2a, D3a): no closed set of categories and no default topics. A topic carries its own category's
     // key and title; a space's topics are derived from its entries, and only a space whose every topic was derived.
     expect(typeof articles.categories).toBe('string');
-    expect(articles.categories).toMatch(/There is no closed set of keys \(migration 2208 dropped wiki_topic_category_chk/u);
-    expect(articles.categoriesMigration).toMatch(/2208_wiki_topic_own_categories/u);
+    expect(articles.categories).toMatch(/There is no closed set of keys \(migration 2227 dropped wiki_topic_category_chk/u);
+    expect(articles.categoriesMigration).toMatch(/2227_wiki_topic_own_categories/u);
     const categoriesSql = readFileSync(path.join(ROOT, articles.categoriesMigration), 'utf8');
     expect(categoriesSql).toContain('DROP CONSTRAINT IF EXISTS "wiki_topic_category_chk"');
     expect(categoriesSql).toContain('ADD COLUMN IF NOT EXISTS "category_title" TEXT');

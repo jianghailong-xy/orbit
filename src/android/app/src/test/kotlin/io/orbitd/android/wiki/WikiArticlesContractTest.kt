@@ -33,7 +33,7 @@ class WikiArticlesContractTest {
     // MARK: the contract
 
     /** The contract names no closed set of categories and no default topics: a space's categories are its own
-     * (`articles.categories`, migration 2208), so the client draws whatever keys and titles the server sends. */
+     * (`articles.categories`, migration 2227), so the client draws whatever keys and titles the server sends. */
     @Test fun theContractNamesNoClosedSetOfCategories() {
         val categories = articles.getValue("categories").jsonPrimitive
         assertTrue("articles.categories is the rule, not a list", categories.isString)

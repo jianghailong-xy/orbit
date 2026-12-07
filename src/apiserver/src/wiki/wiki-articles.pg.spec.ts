@@ -373,7 +373,7 @@ function setUp(h: Harness): Promise<Scene> {
     const machine = await runner(h, owner.id);
     const ws = await workspace(h, owner.id);
     const spaceId = await space(h, owner, ws);
-    // A space that has topics: Orbit's own, as the old seeding wrote them and migration 2208 titled their categories.
+    // A space that has topics: Orbit's own, as the old seeding wrote them and migration 2227 titled their categories.
     await h.prisma.wikiTopic.createMany({ data: orbitSpaceTopicRows(owner.id, spaceId) });
     const ordinary = await session(h, owner.id, ws, machine.id);
     const [dbPath, dbWords, web, webPage, declared, wikiAbs, wikiA, wikiB] = await ownerAdds(h, owner, spaceId, [
@@ -441,7 +441,7 @@ test('a space that has topics keeps every row through a plan and a derivation, a
   const h = await boot();
   const s = await setUp(h);
 
-  // The one closed set left is the article's kind; the category's CHECK is gone (migration 2208).
+  // The one closed set left is the article's kind; the category's CHECK is gone (migration 2227).
   assert.deepEqual(await checkValues(h, 'wiki_topic_summary', 'wiki_topic_summary_kind_chk'), [...WIKI_ARTICLE_KINDS]);
 
   // Exempt and proven (contract `articles.derivation`): a space holding topics derivation did not write is not derived.
@@ -460,7 +460,7 @@ test('a space that has topics keeps every row through a plan and a derivation, a
   ]), [], 'and nothing is derived into it, whatever the model names');
   assert.equal(await topicRows(h, s.spaceId), rowsBefore, 'every row, category and path pattern byte for byte');
   assert.equal(h.published.slice(before).filter((id) => id === s.spaceId).length, 0, 'nothing was written, so nothing is announced');
-  // Each topic has its display name, its category key and the title migration 2208 gives that key.
+  // Each topic has its display name, its category key and the title migration 2227 gives that key.
   const rows = await h.prisma.wikiTopic.findMany({ where: { spaceId: s.spaceId }, select: { slug: true, title: true, category: true, categoryTitle: true, derived: true } });
   for (const topic of ORBIT_SPACE_TOPICS) {
     const row = rows.find((r) => r.slug === topic.slug);

@@ -3829,11 +3829,6 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // One ADD COLUMN with a constant default, catalog-only on a table this file does not preserve: no row is written,
       // and no task, preserved relation, ledger table, constraint, trigger, function, type or DONE fence is named.
       '2204_feishu_alerts_in_feishu',
-      // 2208 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
-      // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
-      // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
-      // function or DONE fence is named.
-      '2208_wiki_topic_own_categories',
       // 2209 raises runner.max_concurrent from 2 to 4 on the runners that are an account's managed runner. Only those
       // runner rows are written; no task, preserved relation, ledger table, trigger, function or DONE fence is named.
       '2209_managed_runner_max_concurrent_four',
@@ -3843,8 +3838,6 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // whose coordinator conversation is over. Task rows are only read (to name the notice's task); no task,
       // preserved relation, trigger, function or DONE fence is changed.
       '2210_all_projects_automatic',
-      // 2210 adds only the default branch to wiki_repo_snapshot.
-      '2210_wiki_snapshot_default_branch',
       // 2215 adds the sandboxes' no-room queue (docs/sandbox-design.md §16): the value QUEUED of managed_sandbox_state,
       // QUEUED and QUEUE_ENDED of managed_sandbox_event_kind, the enum managed_sandbox_queue_outcome, five columns of
       // managed_sandbox (requested_at filled from created_at) with an index, two nullable columns of
@@ -3877,7 +3870,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (0555) — with 0535's CHECK, after refusing if pg_depend or a `public` function body still
       // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
       // relation, ledger table, trigger, function or DONE fence is named.
-      '2226_project_non_code_drop'],
+      '2226_project_non_code_drop',
+      // 2227 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
+      // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
+      // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
+      // function or DONE fence is named.
+      '2227_wiki_topic_own_categories',
+      // 2228 adds only the default branch to wiki_repo_snapshot.
+      '2228_wiki_snapshot_default_branch'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

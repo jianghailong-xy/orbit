@@ -15,7 +15,7 @@
  * an op; and the keyword-search index answers the function it is built on and nothing spelled
  * otherwise. Every assertion is on behaviour — a row written and refused or kept — except the four
  * that are about the catalog itself: the table list, the foreign-key list, the plan, and the columns and
- * the dropped CHECK of migration 2208 (a topic's category is its space's own, with its title).
+ * the dropped CHECK of migration 2227 (a topic's category is its space's own, with its title).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-schema.pg.spec.ts
  *
@@ -689,7 +689,7 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
     });
   });
 
-  await t.test('2208 · a topic\'s category is its space\'s own: any key, stored with its title, and listed in the directory under it', async () => {
+  await t.test('2227 · a topic\'s category is its space\'s own: any key, stored with its title, and listed in the directory under it', async () => {
     // The CHECK that held the key to Orbit's six is gone; the title column and the derivation marker are there.
     const chk = await client.query(`SELECT 1 FROM pg_constraint WHERE conname = 'wiki_topic_category_chk' AND conrelid = 'wiki_topic'::regclass`);
     assert.equal(chk.rowCount, 0, 'wiki_topic_category_chk no longer exists');

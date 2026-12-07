@@ -9406,11 +9406,11 @@ model WikiTopic {
   description   String?
   pathPrefixes  String[]  @default([]) @map("path_prefixes")
   /// The key of the category the topic is filed under, the space's own (`articles.categories`), or
-  /// NULL for a topic nothing has filed yet (0317; no closed set since 2208).
+  /// NULL for a topic nothing has filed yet (0317; no closed set since 2227).
   category      String?
-  /// The category's display name: NULL exactly when `category` is (2208).
+  /// The category's display name: NULL exactly when `category` is (2227).
   categoryTitle String?   @map("category_title")
-  /// Written by the articles job's derivation from the slugs the space's entries name (2208).
+  /// Written by the articles job's derivation from the slugs the space's entries name (2227).
   /// Derivation adds only to a space whose every topic it wrote (`articles.derivation`).
   derived       Boolean   @default(false)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
