@@ -55,6 +55,7 @@ export function runtimeApprovalSupport(provider: string): ApprovalSupport {
     case AgentProvider.KIMI:
     case AgentProvider.CODEX:
     case AgentProvider.DSH:
+    case AgentProvider.GROK:
     case AgentProvider.CURSOR:
       return 'partial';
     default:
@@ -222,6 +223,12 @@ export function derivePermissionSemantics(
 ): PermissionSemantics {
   const mode = (permissionMode ?? PermissionMode.DONT_ASK) as string;
   const approvalSupport = runtimeApprovalSupport(provider);
+
+  if (provider === AgentProvider.GROK) {
+    const unapproved = mode === PermissionMode.BYPASS || mode === PermissionMode.AUTO ? 'allow'
+      : mode === PermissionMode.DONT_ASK || mode === PermissionMode.PLAN ? 'deny' : 'ask';
+    return { mode, unapproved, approvalSupport, honored: true };
+  }
 
   // DeepSeek Harness: each mode is what its file sandbox enforces, measured in P4. A mode with no
   // enforceable equivalent is refused by API admission rather than run as something wider.
