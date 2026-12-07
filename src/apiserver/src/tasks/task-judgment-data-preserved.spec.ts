@@ -3651,15 +3651,6 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // index session_runner_lost_held_idx on it CONCURRENTLY. Only `session` is touched; no trigger, function, preserved
       // relation or DONE fence changes. Written as 1853, renumbered to 1880 after main took 1870.
       '1880_session_runner_lost_at',
-      // 1890 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
-      // change of it; 1891 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
-      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
-      // above main's 1850 when main took 1780-1850.
-      '1890_session_schedule_chat',
-      '1891_session_schedule_chat_index',
-      // 1892 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
-      // preserved relation, trigger, function or DONE fence changes. Renumbered with 1890.
-      '1892_conversation_turn_schedule_context',
       // 1900 builds the index session_assigned_runner_idx on session.assigned_runner_id CONCURRENTLY (catalog only, no
       // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
       // changes.
@@ -3881,7 +3872,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // relation, ledger table, trigger, function or DONE fence is named.
       '2226_project_non_code_drop',
       // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
-      '2227_grok_engine'],
+      '2227_grok_engine',
+      // 2246 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
+      // change of it; 2247 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
+      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
+      // from 1890-1891 above main's 2227 and every other branch's 2234 when main took 1900-2227.
+      '2246_session_schedule_chat',
+      '2247_session_schedule_chat_index',
+      // 2248 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
+      // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
+      '2248_conversation_turn_schedule_context'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
