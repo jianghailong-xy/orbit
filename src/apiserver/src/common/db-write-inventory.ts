@@ -3249,7 +3249,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     shape: 'TX_BARE',
     locks: 'A read-only snapshot, with no row locks. SET TRANSACTION READ ONLY is the only executeRaw.',
     identity: 'Every live space or the one the operator specified.',
-    isolation: 'RepeatableRead',
+    isolation: 'REPEATABLE READ',
     attempts: 1,
     replay: 'Every invocation reads one snapshot and writes no rows.',
     effects: 'None.',
