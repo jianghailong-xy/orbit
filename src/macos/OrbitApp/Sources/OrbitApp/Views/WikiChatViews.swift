@@ -1119,13 +1119,13 @@ private struct WikiChatChips: View {
         HStack(spacing: 8) {
             if let page = shown.page { pageChip(page) }
             if let quote = shown.quote { quoteChip(quote) }
-            if let files = WikiChatLogic.shownFiles(chat.attachments) { filesChip(files) }
+            if let files = WikiChatLogic.shownFiles(chat.attachments) { scheduleRowChip(files) }
         }
     }
 
     /// Scheduled: the row selected in the list, as the composer's chip — its title, as the web's
     /// `Engine version bump ✕` (§2.4). Drive's composer has no chips (board drive-chat 03 ②).
-    private func filesChip(_ files: WikiChatLogic.Files) -> some View {
+    private func scheduleRowChip(_ files: WikiChatLogic.Files) -> some View {
         let label = files.names.first ?? ""
         return chip(remove: WikiChatCopy.remove(label), cross: { chat.crossFiles() }) {
             HStack(spacing: 4) {
