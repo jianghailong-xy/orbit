@@ -11,7 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -596,8 +598,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             // Drive' pages carry their own buttons (board 04-android ② ③): New folder and ⋮, nothing of the shell's.
                             route.isDrive
                         if (navigation.canGoBack && !draftPage) IconButton(onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) { NeedsYouMenuIcon(app, "Open navigation") }
-                        // iOS: a session list is refreshed by pulling it.
-                        if (route.destination != Destination.WORKSPACES && route.destination != Destination.WORKSPACE && route.destination != Destination.FOLDER && !draftPage)
+                        val localPage = (route.destination == Destination.SETTINGS && route.id == "about") || route.destination == Destination.BUILD
+                        // iOS: a session list is refreshed by pulling it. Local info pages (About, Build) hold no directory data.
+                        if (route.destination != Destination.WORKSPACES && route.destination != Destination.WORKSPACE && route.destination != Destination.FOLDER && !draftPage && !localPage)
                             IconButton(onClick = { app.realtime.refreshDirectory() }) { Icon(painterResource(R.drawable.ic_refresh), "Refresh directory") }
                     })
             }) { padding ->
@@ -645,7 +648,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 Destination.RUNNER -> RunnerScreen(management, route.id, route.recordId, revision, ::open, { navigation = navigation.back() }) {
                                     land(it, OrbitRoute(Destination.WORKSPACE, it, it))
                                 }
-                                Destination.BUILD -> BuildInformation { navigation = navigation.back() }
+                                Destination.BUILD -> BuildInformation(standalone = false) { navigation = navigation.back() }
                                 Destination.GUEST_SESSION -> route.id?.let { GuestSessionPage(app, signedIn.handle, route, it) }
                                 Destination.DRIVE, Destination.DRIVE_FILE, Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE ->
                                     DriveDestination(app, signedIn.handle, route, api, data, ::open) { navigation = navigation.back() }
@@ -762,6 +765,7 @@ private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (r
     Destination.SETTINGS -> if (route.id == "workspace") data.workspaces.firstOrNull { ObjectId.same(it.id, route.workspaceId) }?.name
         ?.let { "$it settings" } ?: settingsTitle(route.id) else settingsTitle(route.id, route.recordId)
     Destination.RUNNER -> runnerTitle(route.recordId, route.id, data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) })
+    Destination.BUILD -> "Build information"
     else -> route.destination.name.lowercase().replaceFirstChar(Char::uppercase)
 }
 
@@ -810,7 +814,7 @@ private fun WorkspaceHome(data: DirectoryData, management: ManagementApi, startS
 }
 
 @Composable
-internal fun BuildInformation(onBack: () -> Unit) {
+internal fun BuildInformation(standalone: Boolean = true, onBack: () -> Unit) {
     val identity = BuildIdentity(
         versionName = BuildConfig.VERSION_NAME,
         sourceRevision = BuildConfig.SOURCE_SHA,
@@ -818,31 +822,61 @@ internal fun BuildInformation(onBack: () -> Unit) {
         isSourceDirty = BuildConfig.SOURCE_DIRTY,
     )
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(stringResource(R.string.build_information), style = MaterialTheme.typography.headlineMedium)
-        Button(onClick = onBack) { Text(stringResource(R.string.back)) }
-        IdentityField(stringResource(R.string.package_label), BuildConfig.APPLICATION_ID)
-        IdentityField(stringResource(R.string.build_label), identity.displayId)
-        IdentityField(stringResource(R.string.source_sha_label), identity.sourceRevision)
-        IdentityField(
-            stringResource(R.string.source_tree_label),
-            stringResource(if (identity.isSourceDirty) R.string.source_modified else R.string.source_clean),
-        )
-        IdentityField(stringResource(R.string.device_label), "${Build.MANUFACTURER} ${Build.MODEL}")
-        IdentityField(
-            stringResource(R.string.android_label),
-            stringResource(R.string.android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
-        )
-        IdentityField(stringResource(R.string.os_build_label), Build.DISPLAY)
+        if (standalone) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.build_information),
+                    Modifier.weight(1f).padding(start = 4.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
+            }
+        }
+        SettingsGroup(stringResource(R.string.build_app_section)) {
+            IdentityField(stringResource(R.string.package_label), BuildConfig.APPLICATION_ID, monospace = true)
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.build_label), identity.displayId, monospace = true)
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.source_sha_label), identity.sourceRevision, monospace = true)
+            HorizontalDivider()
+            IdentityField(
+                stringResource(R.string.source_tree_label),
+                stringResource(if (identity.isSourceDirty) R.string.source_modified else R.string.source_clean),
+            )
+        }
+        SettingsGroup(stringResource(R.string.build_device_section)) {
+            IdentityField(stringResource(R.string.device_label), "${Build.MANUFACTURER} ${Build.MODEL}")
+            HorizontalDivider()
+            IdentityField(
+                stringResource(R.string.android_label),
+                stringResource(R.string.android_version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT),
+            )
+            HorizontalDivider()
+            IdentityField(stringResource(R.string.os_build_label), Build.DISPLAY, monospace = true)
+        }
+        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun IdentityField(label: String, value: String) {
-    Column {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+private fun IdentityField(label: String, value: String, monospace: Boolean = false) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SelectionContainer {
+            Text(
+                value,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = if (monospace) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+                else MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }

@@ -93,9 +93,21 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         }
         // Android only: the installed version and its updates from GitHub (iOS updates through TestFlight).
         // Build information sits here since the list lost its version line (iOS's Settings has none).
-        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             about()
-            TextButton(onClick = { open(OrbitRoute(Destination.BUILD)) }) { Text("Build information") }
+            SettingsGroup(null) {
+                ListItem(
+                    headlineContent = { Text("Build information") },
+                    colors = settingsRowColors(),
+                    leadingContent = { SettingsIcon(R.drawable.ic_info) },
+                    trailingContent = {
+                        Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.BUILD)) },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
         }
         else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage)
     }
