@@ -169,7 +169,7 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
                 val link = (chunk.singleOrNull() as? Link)?.takeIf { it.children().any { child -> child is Image } }
                 val attachment = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.attachmentLink(it) }
                 val file = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.imageFile(it, sessionId) }
-                if (image != null) TranscriptImage(image.destination, plain(image), open)
+                if (image != null) TranscriptImage(image.destination, plain(image))
                 else if (link != null) {
                     MarkdownNode(link, open)
                     TextButton(onClick = { open(link.destination) }) { Text("Open link") }

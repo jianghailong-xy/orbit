@@ -474,7 +474,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 val output = (if (receipt && (progress != null || taskKind != "Workflow")) null else resultText)
                     ?: (if (result == null) contentText(shown.fields["content"]) ?: shown.fields.string("result") ?: liveOutput else null)
                 output?.let { Text("Output", style = MaterialTheme.typography.labelMedium); CodeText(it) }
-                contentImages((result ?: shown).fields["content"]).forEach { TranscriptImage(it, "Tool result image", open) }
+                contentImages((result ?: shown).fields["content"]).forEach { TranscriptImage(it, "Tool result image") }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (error) TextButton(onClick = { loadFull() }) { Text("Couldn't load full output · Retry") }
                 if (nested.isNotEmpty()) {
@@ -537,7 +537,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = hide)
             atts.forEach { attachment -> attachment.string("id")?.let { id ->
                 val name = attachment.string("name") ?: "Attachment"
-                if (attachment.string("mime")?.startsWith("image/") == true) TranscriptImage("orbit-attachment:$id", name, open)
+                if (attachment.string("mime")?.startsWith("image/") == true) TranscriptImage("orbit-attachment:$id", name)
                 else TextButton(onClick = { open("orbit-attachment:$id") }) { Text(name) }
             } }
             // A message naming no sender session draws no bubble: it says whose it is not under its words.

@@ -74,9 +74,9 @@ internal data class SentFile(val source: String, val name: String?, val mime: St
 internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit) {
     val (pictures, files) = sent.partition { it.mime?.startsWith("image/") == true }
     val images = pictures.map { it.source to (it.name ?: "Attachment") }
-    if (images.size == 1) TranscriptImage(images[0].first, images[0].second, open, inBubble = true)
+    if (images.size == 1) TranscriptImage(images[0].first, images[0].second, inBubble = true)
     else if (images.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        images.forEach { (source, name) -> TranscriptImage(source, name, open, inBubble = true, square = true) }
+        images.forEach { (source, name) -> TranscriptImage(source, name, inBubble = true, square = true) }
     }
     if (files.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         files.forEach { SentFileCard(it, open) }

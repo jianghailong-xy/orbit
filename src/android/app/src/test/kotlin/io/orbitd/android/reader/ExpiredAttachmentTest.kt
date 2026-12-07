@@ -61,7 +61,7 @@ class ExpiredAttachmentTest {
         assertTrue(exists(hasText("${EvidenceFiles.expired}\n$onThatDay")))
         assertFalse("no retry", exists(hasText("Image unavailable · Retry")))
         assertFalse("nothing to open", exists(hasText("Open image")))
-        assertTrue("the name it had stays", exists(hasText("menu-open.png")))
+        assertFalse("no alt caption, matching iOS", exists(hasText("menu-open.png")))
         assertEquals("a file that went does not come back by asking again", 1, reads().size)
     }
 
@@ -80,7 +80,7 @@ class ExpiredAttachmentTest {
             show("![menu-open.png](orbit-attachment:$id)")
             await { exists(hasText("Image unavailable · Retry")) }
             assertFalse("$status", exists(hasTestTag("attachment-expired")))
-            assertTrue("$status", exists(hasText("Open image")))
+            assertFalse("$status", exists(hasText("Open image")))
         }
     }
 

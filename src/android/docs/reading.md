@@ -64,7 +64,7 @@ reading/cache APIs; auth, wire DTOs, the unified destination and A07/A08 interfa
 - CommonMark/GFM uses the pinned `commonmark-java` 0.25.1 parser and tables, strikethrough,
   task-list and autolink extensions. Native Compose text supports selection, headings, lists,
   quotes, inline emphasis/code and links. HTML is literal text. Tables scroll horizontally.
-  A linked image retains its outer destination via Open link, alongside image viewing/Open image;
+  A linked image retains its outer destination via Open link, alongside tapping the image to open the full-screen viewer;
   both destinations use the existing safe link handler.
 - Code/diff/output previews collapse after 24 lines or 4,000 characters. Full output uses lazy
   32-line chunks, horizontal scrolling and Copy all. Tool payloads marked truncated are fetched
