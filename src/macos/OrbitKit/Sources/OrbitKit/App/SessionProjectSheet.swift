@@ -39,6 +39,59 @@ public enum SessionProjectSheet {
         return (row.members + held).first { $0.id == id }
     }
 
+    /// What a click on a project row opens on the Mac, matching web desktop
+    /// (`WorkspaceView.openProjectRow`, owner 2026-11-11 / 2026-11-14 / 2026-11-16): the workspace's
+    /// session list stays put, the conversation opens beside it, and the project's sessions sit in a
+    /// column at the conversation's right edge.
+    public enum DesktopRowTap: Equatable, Sendable {
+        /// A waiting member or waiting coordinator: open its conversation at its waiting card, with
+        /// the project's right-hand column attached.
+        case waiting(Session)
+        /// Open the coordinator's conversation, with the project's right-hand column attached.
+        case coordinator(Session)
+        /// No coordinator held: attach the project's right-hand column and open a member once loaded.
+        case columnOnly
+    }
+
+    /// Desktop row click rule (web `openProjectRow`): if the row's second line names a waiting
+    /// session (approval tone, member or coordinator), open that session at its waiting card; else
+    /// open the coordinator; else attach the column alone.
+    public static func desktopRowTap(_ row: SessionProjectRow, held: [Session] = []) -> DesktopRowTap {
+        if row.line.tone == .approval, case .session(let id) = row.target {
+            let candidates = (row.coordinator.map { [$0] } ?? []) + row.members + held
+            if let waiting = candidates.first(where: { $0.id == id }) {
+                return .waiting(waiting)
+            }
+        }
+        if let coordinator = row.coordinator {
+            return .coordinator(coordinator)
+        }
+        return .columnOnly
+    }
+
+    /// How the Mac's right-hand project column follows a conversation selection change (web
+    /// `WorkspaceView`, owner 2026-11-11 board 3 / 2026-11-13):
+    /// - A session in no project (or a landing) closes an open column.
+    /// - A member of the same project keeps the current column.
+    /// - A member of another project switches the column to that project.
+    /// - When no column is open, a plain selection leaves it closed (project rows and the header
+    ///   button open it explicitly).
+    public static func columnFollowingSelection(current: SessionProjectAddress?,
+                                                session: Session?,
+                                                fallbackAgentID: String,
+                                                view: SessionView) -> SessionProjectAddress? {
+        guard let current else { return nil }
+        // Wait until the session record is known before closing the column on a cold selection.
+        guard let session else { return current }
+        guard let projectID = projectID(of: session) else { return nil }
+        if PublicID.storageKey(projectID) == PublicID.storageKey(current.projectID) {
+            return current
+        }
+        return SessionProjectAddress(projectID: projectID,
+                                     agentID: session.agent?.id ?? session.agentId ?? fallbackAgentID,
+                                     view: view)
+    }
+
     /// The row a conversation opened from such a row lands on: the top of the card waiting on you,
     /// not the transcript's end, so a card taller than the screen shows its header and title. The
     /// first such row the transcript DRAWS (`TranscriptRows.build`): a pending approval, or a
