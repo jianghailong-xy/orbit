@@ -3870,7 +3870,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (0555) — with 0535's CHECK, after refusing if pg_depend or a `public` function body still
       // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
       // relation, ledger table, trigger, function or DONE fence is named.
-      '2226_project_non_code_drop'],
+      '2226_project_non_code_drop',
+      // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
+      '2227_grok_engine'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
