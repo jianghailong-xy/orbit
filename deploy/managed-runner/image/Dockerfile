@@ -77,10 +77,10 @@ ARG TARGETARCH
 # minutes at 81.7 MB of the Kimi binary until it was killed by hand.
 ARG FETCH="curl -fsSL --connect-timeout 30 --speed-limit 4096 --speed-time 60 --retry 5 --retry-delay 10 --retry-all-errors"
 RUN case "$TARGETARCH" in \
-      amd64) target=linux-x64 sum=1ff0f4d4f4b335de88739e0c5e83ea139f4da813cc76e784f7d764dad350b39f ;; \
-      arm64) target=linux-arm64 sum=756d39a48277665f0aa2ec09e424eab5147168624f6850ac839bfb298a4e3f70 ;; \
+      amd64) target=linux-x64 sum=238682d3febac908feba6777c2fc393fdbba7d7df173c532d2acc8e4d6d87aee ;; \
+      arm64) target=linux-arm64 sum=844819ccea479e5dfa4e96be4cba77c958fc94b109fa6bd40cd8838376567236 ;; \
       *) exit 1 ;; esac \
- && $FETCH -o /tmp/kimi "https://code.kimi.com/kimi-code/binaries/2.9.0/kimi-code-$target" \
+ && $FETCH -o /tmp/kimi "https://code.kimi.com/kimi-code/binaries/2.9.1/kimi-code-$target" \
  && echo "$sum  /tmp/kimi" | sha256sum -c - \
  && install -D -m 0755 /tmp/kimi /opt/kimi-code/bin/kimi \
  && rm /tmp/kimi
@@ -251,7 +251,7 @@ if platform.machine() == 'x86_64':
     actual['cursor'] = version(str(store / 'cursor/versions/2026.10.14-941492e/cursor-agent'), '--version')
     actual['dsh'] = version(str(store / 'engines/dsh/0.2.0-rc.2/node_modules/.bin/dsh'), '--version')
 expected_versions = {'go': 'go1.27.1', 'node': 'v26.10.0', 'codex': 'codex-cli 0.174.0',
-                     'claude': '2.1.337 (Claude Code)', 'opencode': '1.19.6', 'kimi': '2.9.0', 'agy': '1.5.25'}
+                     'claude': '2.1.337 (Claude Code)', 'opencode': '1.19.6', 'kimi': '2.9.1', 'agy': '1.5.25'}
 expected_versions.update(chromium='Chromium 154.0.8037.57 built on Debian GNU/Linux 13 (trixie)',
                          xvfb='2:21.1.16-1.3+deb13u4', x11vnc='x11vnc: 0.9.17 lastmod: 2025-04-11',
                          xclip='0.13-4', xdotool='1:3.20160805.1-5.1',
