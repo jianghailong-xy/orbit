@@ -2,6 +2,9 @@ import SwiftUI
 import OrbitKit
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+import QuartzCore
 #endif
 
 // Batch D + Agents-in-sidebar refinement: the Workspace list now lives in the sidebar, folding away
@@ -2491,7 +2494,9 @@ struct BreathingGlyph: View {
     let systemImage: String
     private let period: Double = 2.4   // seconds per breath; the web's 2.4s keyframes
     private let trough: Double = 0.42  // the web's 50% keyframe
+    #if !os(macOS)
     private let frameInterval: Double = 1.0 / 30.0
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.liveRowCues) private var liveRowCues
     var body: some View {
@@ -2501,6 +2506,9 @@ struct BreathingGlyph: View {
             // screen at all (see `liveRowCues`).
             symbol
         } else {
+            #if os(macOS)
+            MacBreathingSymbolView(systemImage: systemImage, period: period, trough: trough)
+            #else
             TimelineView(.animation(minimumInterval: frameInterval)) { context in
                 let phase = context.date.timeIntervalSinceReferenceDate
                     .truncatingRemainder(dividingBy: period) / period
@@ -2509,6 +2517,7 @@ struct BreathingGlyph: View {
                 let wave = (1 - cos(phase * 2 * .pi)) / 2
                 symbol.opacity(1 - (1 - trough) * wave)
             }
+            #endif
         }
     }
     private var symbol: some View {
@@ -2535,14 +2544,21 @@ struct SpinnerGlyph: View {
     /// arc still turns ~12° per frame — indistinguishable from smooth for a 0.85s rotation — for a
     /// quarter of the redraws. The angle stays a pure function of wall-clock time, so the rate has no
     /// effect on how fast it appears to spin.
+    #if !os(macOS)
     private let frameInterval: Double = 1.0 / 30.0
+    #endif
     @Environment(\.liveRowCues) private var liveRowCues
     var body: some View {
         if liveRowCues {
+            #if os(macOS)
+            MacSpinnerLayerView(color: color, period: period)
+                .frame(width: 13, height: 13)
+            #else
             TimelineView(.animation(minimumInterval: frameInterval)) { context in
                 arc(angle: context.date.timeIntervalSinceReferenceDate
                     .truncatingRemainder(dividingBy: period) / period * 360)
             }
+            #endif
         } else {
             // A list that is not on screen (see `liveRowCues`): the arc is drawn once, still. Nobody
             // can see it — what matters is that no display link runs for it, and that the angle is a
@@ -2558,6 +2574,180 @@ struct SpinnerGlyph: View {
             .rotationEffect(.degrees(angle))
     }
 }
+
+#if os(macOS)
+/// GPU-composited CoreAnimation spinner for macOS: avoids `TimelineView(.animation)` advancing the
+/// SwiftUI `ViewGraph` clock 30 times/sec (which invalidated the window's AttributeGraph and ran
+/// `NSHostingView.layout()` continuously across idle visible windows).
+private struct MacSpinnerLayerView: NSViewRepresentable {
+    let color: Color
+    let period: Double
+
+    func makeNSView(context: Context) -> SpinnerNSView {
+        SpinnerNSView(color: color, period: period)
+    }
+
+    func updateNSView(_ view: SpinnerNSView, context: Context) {
+        view.update(color: color, period: period)
+    }
+
+    final class SpinnerNSView: NSView {
+        private let arcLayer = CAShapeLayer()
+        private var currentColor: Color
+        private var currentNSColor: NSColor
+        private var period: Double
+
+        override var intrinsicContentSize: NSSize { NSSize(width: 13, height: 13) }
+
+        init(color: Color, period: Double) {
+            self.currentColor = color
+            self.currentNSColor = NSColor(color)
+            self.period = period
+            super.init(frame: CGRect(x: 0, y: 0, width: 13, height: 13))
+            wantsLayer = true
+            layer?.masksToBounds = false
+
+            let path = CGMutablePath()
+            path.addArc(center: CGPoint(x: 6.5, y: 6.5), radius: 5.5,
+                        startAngle: 0, endAngle: -0.7 * 2 * .pi, clockwise: true)
+            arcLayer.path = path
+            arcLayer.fillColor = nil
+            arcLayer.lineWidth = 2
+            arcLayer.lineCap = .round
+            arcLayer.bounds = CGRect(x: 0, y: 0, width: 13, height: 13)
+            arcLayer.position = CGPoint(x: 6.5, y: 6.5)
+            arcLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            layer?.addSublayer(arcLayer)
+            applyStrokeColor()
+            ensureSpinAnimation()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            applyStrokeColor()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                applyStrokeColor()
+                ensureSpinAnimation()
+            }
+        }
+
+        func update(color: Color, period: Double) {
+            if color != currentColor {
+                currentColor = color
+                currentNSColor = NSColor(color)
+                applyStrokeColor()
+            }
+            if period != self.period {
+                self.period = period
+                arcLayer.removeAnimation(forKey: "spin")
+            }
+            ensureSpinAnimation()
+        }
+
+        private func applyStrokeColor() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.arcLayer.strokeColor = self.currentNSColor.cgColor
+                CATransaction.commit()
+            }
+        }
+
+        private func ensureSpinAnimation() {
+            guard arcLayer.animation(forKey: "spin") == nil else { return }
+            let anim = CABasicAnimation(keyPath: "transform.rotation.z")
+            anim.fromValue = 0.0
+            anim.toValue = -Double.pi * 2.0
+            anim.duration = period
+            anim.repeatCount = .infinity
+            anim.isRemovedOnCompletion = false
+            anim.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
+            arcLayer.add(anim, forKey: "spin")
+        }
+    }
+}
+
+/// GPU-composited CoreAnimation breathing SF Symbol for macOS (zero main-thread `TimelineView` ticks).
+private struct MacBreathingSymbolView: NSViewRepresentable {
+    let systemImage: String
+    let period: Double
+    let trough: Double
+
+    func makeNSView(context: Context) -> BreathingNSView {
+        BreathingNSView(systemImage: systemImage, period: period, trough: trough)
+    }
+
+    func updateNSView(_ view: BreathingNSView, context: Context) {
+        view.update(systemImage: systemImage, period: period, trough: trough)
+    }
+
+    final class BreathingNSView: NSImageView {
+        private var currentName: String
+        private var period: Double
+        private var trough: Double
+
+        init(systemImage: String, period: Double, trough: Double) {
+            self.currentName = systemImage
+            self.period = period
+            self.trough = trough
+            super.init(frame: .zero)
+            wantsLayer = true
+            imageScaling = .scaleNone
+            contentTintColor = .secondaryLabelColor
+            applySymbol()
+            ensureBreathAnimation()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { ensureBreathAnimation() }
+        }
+
+        func update(systemImage: String, period: Double, trough: Double) {
+            if systemImage != currentName {
+                currentName = systemImage
+                applySymbol()
+            }
+            if period != self.period || trough != self.trough {
+                self.period = period
+                self.trough = trough
+                layer?.removeAnimation(forKey: "breath")
+            }
+            ensureBreathAnimation()
+        }
+
+        private func applySymbol() {
+            let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+            image = NSImage(systemSymbolName: currentName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
+            invalidateIntrinsicContentSize()
+        }
+
+        private func ensureBreathAnimation() {
+            guard let layer, layer.animation(forKey: "breath") == nil else { return }
+            let anim = CABasicAnimation(keyPath: "opacity")
+            anim.fromValue = 1.0
+            anim.toValue = trough
+            anim.duration = period / 2.0
+            anim.autoreverses = true
+            anim.repeatCount = .infinity
+            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            anim.isRemovedOnCompletion = false
+            layer.add(anim, forKey: "breath")
+        }
+    }
+}
+#endif
 
 /// The edit form. Fields mirror the web RunnerDetailPage agent form: name, effort, Instructions
 /// (appendSystemPrompt), working directory, enabled, and smart model selection for its task runs.
