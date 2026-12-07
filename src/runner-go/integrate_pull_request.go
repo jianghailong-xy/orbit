@@ -38,6 +38,16 @@ func landsThroughPullRequest(landVia, landingRef string, local bool) bool {
 	return !local && strings.TrimSpace(landingRef) != "" && (landVia == landViaPullRequest || landVia == landViaPushAsMe)
 }
 
+// landsCandidateThroughPullRequest reports whether a LAND_CANDIDATE job may fall back to (or must
+// directly use) its landing branch `refs/heads/orbit/land/<landingId>` for GitHub PR transport
+// (docs/design/agent-first-landing.md §7.5).
+func landsCandidateThroughPullRequest(cmd IntegrationJobCommand, local bool) bool {
+	if local || strings.TrimSpace(cmd.LandingRef) == "" {
+		return false
+	}
+	return cmd.RequireGithubPr || landsThroughPullRequest(cmd.LandVia, cmd.LandingRef, local)
+}
+
 // isProtectedRefusal reports whether a failed push was refused because of the branch's rules rather than because
 // the target moved (§9 item 1): classic branch protection (`GH006`, `protected branch hook declined`) or a ruleset
 // (`GH013`, `push declined due to repository rule violations`).

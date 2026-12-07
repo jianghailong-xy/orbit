@@ -182,6 +182,12 @@ func integrationLockRef(cmd IntegrationJobCommand) string {
 		return "#observe:" + cmd.TargetRef
 	case "CHECK_PROMOTION":
 		return "#check:" + cmd.SourceRef
+	case "PREPARE_CANDIDATE":
+		return "#prepare:" + firstNonEmpty(cmd.CandidateRef, cmd.CandidateID, cmd.JobID)
+	case "LANDING_STEP_SHELL":
+		return "#step:" + firstNonEmpty(cmd.PlanStepID, cmd.JobID)
+	case "LAND_CANDIDATE":
+		return firstNonEmpty(cmd.TargetRef, cmd.UpstreamRef)
 	}
 	return cmd.TargetRef
 }

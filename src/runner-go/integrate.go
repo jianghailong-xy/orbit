@@ -298,10 +298,13 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 		}
 		return observeLanding(jobCtx, cmd, repoRoot, reached)
 	}
-	// Every other job may merge or replay, committing as the user: with no identity for git, it is
-	// refused before a scratch worktree is staged or a ref written.
-	if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
-		return integrationIdentityResult("FETCH", ie)
+	// Every other job that creates commits (LAND_TASK, CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE)
+	// commits as the user: with no identity for git, it is refused before a scratch worktree is staged.
+	// LANDING_STEP_SHELL and LAND_CANDIDATE never author commits.
+	if cmd.Kind != "LANDING_STEP_SHELL" && cmd.Kind != "LAND_CANDIDATE" {
+		if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
+			return integrationIdentityResult("FETCH", ie)
+		}
 	}
 
 	scratch := integrationScratchPath(cmd)
@@ -325,15 +328,25 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 	}()
 
 	one := integrateOnce
-	if cmd.Kind == "CHECK_PROMOTION" || cmd.Kind == "LAND_PROMOTION" {
+	rounds := integrationRefetchRounds
+	switch cmd.Kind {
+	case "CHECK_PROMOTION", "LAND_PROMOTION":
 		// A promotion merges the whole project branch into the upstream instead of replaying one
 		// task onto the line (§3.4). Same loop around it, and for the same reason: the one failure
 		// worth trying again inside a single job is losing a race for the ref it is writing.
 		one = promoteOnce
-	}
-	rounds := integrationRefetchRounds
-	if cmd.Kind == "LAND_PROMOTION" {
-		rounds = promotionRefetchRounds
+		if cmd.Kind == "LAND_PROMOTION" {
+			rounds = promotionRefetchRounds
+		}
+	case "PREPARE_CANDIDATE":
+		one = prepareCandidateOnce
+		rounds = 0
+	case "LANDING_STEP_SHELL":
+		one = landingStepShellOnce
+		rounds = 0
+	case "LAND_CANDIDATE":
+		one = landCandidateOnce
+		rounds = 0
 	}
 	var last integrationResult
 	for round := 0; round <= rounds; round++ {
@@ -1531,13 +1544,19 @@ var errIntegrationCancelled = errors.New("the control plane asked this job to st
 // or written down, so there is nobody left to report to — not even a CANCELLED.
 var errIntegrationClaimLost = errors.New("this claim is no longer ours")
 
+// errStepOutputStalled and errStepHardCeiling are the deterministic runner ceilings for
+// LANDING_STEP_SHELL (agent-first-landing.md §7.3): 30m zero-output silence and 3h hard wall-clock ceiling.
+var errStepOutputStalled = errors.New("step produced zero output past the idle ceiling")
+var errStepHardCeiling = errors.New("step exceeded the hard wall-clock ceiling")
+
 // integrationCauseOutcome names the way a job's context ended, when it ended for a reason other
 // than a step's own budget: the three sentinels above, or nil while there is no such cause. A plain
 // cancellation (context.Canceled, or the runner's stop) is the runner stopping.
 func integrationCauseOutcome(ctx context.Context) error {
 	cause := context.Cause(ctx)
 	switch {
-	case cause == nil, errors.Is(cause, context.DeadlineExceeded):
+	case cause == nil, errors.Is(cause, context.DeadlineExceeded),
+		errors.Is(cause, errStepOutputStalled), errors.Is(cause, errStepHardCeiling):
 		return nil
 	case errors.Is(cause, errIntegrationCancelled):
 		return errIntegrationCancelled
@@ -1724,6 +1743,8 @@ type integrationOutput struct {
 	// does not do — it keeps every byte, the tail keeps the last 16 KB.
 	sinkMu sync.Mutex
 	sink   integrationOutputSink
+	// writeNotify wakes a LANDING_STEP_SHELL idle-output watchdog whenever non-empty bytes arrive.
+	writeNotify chan struct{}
 }
 
 // integrationOutputSink is the uploader's side of the writer: one Write per chunk the command
@@ -1753,7 +1774,10 @@ func (o *integrationOutput) closeSink() {
 }
 
 func newIntegrationOutput() *integrationOutput {
-	return &integrationOutput{started: time.Now()}
+	return &integrationOutput{
+		started:     time.Now(),
+		writeNotify: make(chan struct{}, 1),
+	}
 }
 
 func (o *integrationOutput) Write(p []byte) (int, error) {
@@ -1769,6 +1793,12 @@ func (o *integrationOutput) Write(p []byte) (int, error) {
 	}
 	o.failures.write(p)
 	o.mu.Unlock()
+	if len(p) > 0 && o.writeNotify != nil {
+		select {
+		case o.writeNotify <- struct{}{}:
+		default:
+		}
+	}
 	// The uploader copies what it takes; the slice is the caller's and is reused.
 	o.sinkMu.Lock()
 	sink := o.sink
@@ -2160,10 +2190,16 @@ func (p *integrationProgress) uploadOutput(out *integrationOutput, check Integra
 // before the checks, so its output belongs to the first check's log (and shares that check's seq
 // numbering, which is why the recipe's chunks are not overwritten by check 1's first chunk).
 func (p *integrationProgress) uploadPrepare(out *integrationOutput) {
-	if p.uploads == nil || len(p.cmd.Checks) == 0 {
+	if p.uploads == nil {
 		return
 	}
-	p.uploads.attach(out, IntegrationJobOutputCheck{Name: p.cmd.Checks[0].Name, Index: 1})
+	if len(p.cmd.Checks) > 0 {
+		p.uploads.attach(out, IntegrationJobOutputCheck{Name: p.cmd.Checks[0].Name, Index: 1})
+		return
+	}
+	if p.cmd.Kind == "LANDING_STEP_SHELL" {
+		p.uploads.attach(out, IntegrationJobOutputCheck{Name: "LANDING_CHECK", Index: 1})
+	}
 }
 
 // endStep leaves the named sub-step. The next report either names a new one or says none.
