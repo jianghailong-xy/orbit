@@ -3,7 +3,8 @@
 Recorded 2026-11-27 from this branch's own apiserver (`src/apiserver/dist/main.js` built at d6fc4c1bdd) on a
 throwaway PostgreSQL, seeded through the server's HTTP doors by `scripts/scheduled-chat-actual-stack/seed.mjs`
 (one runner `dev-box`, workspaces `apiserver` and `web`, four schedules — two paused — and the page chat opened with
-`POST /api/schedules/chat`). Nothing here is edited by hand.
+`POST /api/schedules/chat`). One line was edited by hand since: the opening's `closing` in `get-schedules-chat.json`, to the current shared copy
+(the scheduled run limit was removed after the recording).
 
 | file | the read |
 |---|---|

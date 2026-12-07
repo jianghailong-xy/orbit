@@ -165,7 +165,7 @@ OPENING = {
     "examples": ["Pause everything on my laptop until Monday", "Why did the last run take so long?",
                  "Every weekday at 09:00, check a changelog and tell me what's new"],
     "closing": "Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it. "
-               "More runs, longer runs, more access or another workspace need your Allow.",
+               "More runs, more access or another workspace need your Allow.",
 }
 
 
