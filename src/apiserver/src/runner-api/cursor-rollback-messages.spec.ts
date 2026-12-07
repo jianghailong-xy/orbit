@@ -16,6 +16,7 @@ import {
   CURSOR_RUNNER_UPGRADE_ERROR,
   DSH_NOT_INSTALLED_ERROR,
   DSH_RUNNER_UPGRADE_ERROR,
+  GROK_RUNNER_UPGRADE_ERROR,
   OPENCODE_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
 } from './runner-provider-support';
@@ -282,11 +283,13 @@ test('Rollback messages: the Antigravity, DeepSeek Harness and OpenCode notices 
   assert.equal(OPENCODE_RUNNER_UPGRADE_ERROR, 'OpenCode requires Orbit runner 0.1.82 or newer; update this runner first');
   assert.equal(DSH_NOT_INSTALLED_ERROR,
     'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner, or the runner has not reported it yet; install it from the Machines & models page, then try again');
+  assert.equal(GROK_RUNNER_UPGRADE_ERROR, 'Grok Build requires a newer Orbit runner with Grok support');
   assert.equal(CURSOR_RUNNER_UPGRADE_ERROR, 'Cursor CLI requires a newer Orbit runner with Cursor CLI support; update this runner first');
   assert.deepEqual(ADVERTISED_RUNTIMES.map(({ provider, upgradeError }) => [provider, upgradeError]), [
     [AgentProvider.OPENCODE, OPENCODE_RUNNER_UPGRADE_ERROR],
     [AgentProvider.ANTIGRAVITY, ANTIGRAVITY_RUNNER_UPGRADE_ERROR],
     [AgentProvider.DSH, DSH_RUNNER_UPGRADE_ERROR],
+    [AgentProvider.GROK, GROK_RUNNER_UPGRADE_ERROR],
     [AgentProvider.CURSOR, CURSOR_RUNNER_UPGRADE_ERROR],
   ]);
 
@@ -297,6 +300,7 @@ test('Rollback messages: the Antigravity, DeepSeek Harness and OpenCode notices 
     'opencode-1': OPENCODE_RUNNER_UPGRADE_ERROR,
     'antigravity-1': ANTIGRAVITY_RUNNER_UPGRADE_ERROR,
     'dsh-1': DSH_RUNNER_UPGRADE_ERROR,
+    'grok-1': GROK_RUNNER_UPGRADE_ERROR,
     'cursor-1': CURSOR_NOT_INSTALLED_ERROR,
   });
 
