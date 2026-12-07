@@ -68,10 +68,10 @@ struct SessionListRow<Content: View, Menu: View>: View {
         .tag(subject.id)
         .contextMenu { LazyContextMenu(build: menu) }
         .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
-        // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open.
-        // Isolated in its own modifier so changing the selected row never re-evaluates the row's
-        // content or menu.
-        .modifier(MacSessionRowHighlight(sessionID: subject.id))
+        // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover.
+        // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
+        // content or eagerly builds its menu.
+        .modifier(MacSessionRowHighlight(sessionID: subject.id, menu: menu))
         #else
         swipeable(wrapped)
             // Both are read off the view the `List` hosts as its row, so they attach here — outside
@@ -156,17 +156,82 @@ private struct LazyContextMenu<Content: View>: View {
 }
 
 #if os(macOS)
-/// Applies the macOS brand-tint row highlight in its own modifier so changing the selected session
-/// or picked rows only re-evaluates the background chrome instead of the row's content or menu.
-private struct MacSessionRowHighlight: ViewModifier {
+/// Preconverted dynamic hover colors for macOS session rows (hoisted outside the generic
+/// `MacSessionRowHighlight<MenuContent>` since Swift forbids static stored properties on generic types).
+private enum MacSessionRowHoverPalette {
+    /// Opaque composited surface for the trailing fade behind the hover `⋯` button on a selected or
+    /// picked row, matching web's `linear-gradient(var(--session-menu-surface), …), var(--bg-base)`.
+    static let selectedHoverSurface = Color(
+        light: Color(red: 225 / 255, green: 235 / 255, blue: 255 / 255),
+        dark: Color(red: 45 / 255, green: 57 / 255, blue: 86 / 255)
+    )
+    /// The `⋯` button fill on a selected/picked row (`color-mix(in srgb, var(--brand) 10%, var(--session-menu-surface))`).
+    static let selectedKebabFill = Color(
+        light: Color(red: 208 / 255, green: 223 / 255, blue: 255 / 255),
+        dark: Color(red: 50 / 255, green: 65 / 255, blue: 103 / 255)
+    )
+}
+
+/// Applies the macOS web-parity row highlight and hover-revealed `⋯` actions button in its own
+/// modifier so changing the selected or hovered session only re-evaluates this row's chrome
+/// instead of the row's content or eagerly building menus for unhovered rows.
+private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
     let sessionID: String
+    let menu: () -> MenuContent
+    @State private var hovering = false
 
     func body(content: Content) -> some View {
-        content.orbitListRow(
-            selected: pick.map { $0.ids.contains(sessionID) } ?? (app.selectedAgentSessionID == sessionID),
-            minHeight: OrbitTokens.ListRow.sessionHeight)
+        let selected = pick.map { $0.ids.contains(sessionID) } ?? (app.selectedAgentSessionID == sessionID)
+        content
+            .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.sessionHeight, alignment: .leading)
+            .contentShape(Rectangle())
+            .overlay(alignment: .trailing) {
+                if hovering {
+                    hoverMenu(selected: selected)
+                }
+            }
+            .onHover { hovering = $0 }
+            .orbitListRow(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)
+    }
+
+    private func hoverMenu(selected: Bool) -> some View {
+        let surface = selected ? MacSessionRowHoverPalette.selectedHoverSurface : OrbitTokens.Palette.bgHover
+        let buttonFill = selected ? MacSessionRowHoverPalette.selectedKebabFill : OrbitTokens.Palette.bgHoverStrong
+        return ZStack(alignment: .trailing) {
+            LinearGradient(
+                stops: [
+                    .init(color: surface.opacity(0), location: 0),
+                    .init(color: surface, location: 0.42),
+                    .init(color: surface, location: 1),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 68)
+            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+            .padding(.vertical, 1)
+            .padding(.trailing, OrbitTokens.Space.listInset)
+            .allowsHitTesting(false)
+
+            Menu {
+                LazyContextMenu(build: menu)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(width: 32, height: 32)
+                    .background(
+                        RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                            .fill(buttonFill)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .macPlainMenu()
+            .accessibilityLabel("More actions")
+            .padding(.trailing, OrbitTokens.Space.listInset + 8)
+        }
     }
 }
 #endif

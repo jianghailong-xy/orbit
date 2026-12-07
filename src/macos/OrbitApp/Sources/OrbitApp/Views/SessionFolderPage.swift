@@ -20,6 +20,7 @@ import OrbitKit
 /// A folder's row at the top of a workspace's session list (§3.3): the folder glyph, its name, and
 /// the one state it reports for the sessions inside it plus how many there are.
 struct SessionFolderRowView: View {
+    @Environment(\.folderRowHovered) private var folderRowHovered
     private let name: String
     private let icon: String
     private let sessionCount: Int
@@ -81,6 +82,7 @@ struct SessionFolderRowView: View {
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(.tertiary)
+                .opacity(folderRowHovered ? 0 : 1)
                 .accessibilityHidden(true)
         }
         .padding(.vertical, 6)
@@ -109,6 +111,73 @@ struct SessionFolderRowView: View {
 struct SessionFolderDeletion: Equatable {
     let folder: SessionFolder
 }
+
+private struct FolderRowHoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var folderRowHovered: Bool {
+        get { self[FolderRowHoveredKey.self] }
+        set { self[FolderRowHoveredKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// macOS: gives a folder row the web's hover background (`--bg-hover`) and swaps its trailing
+    /// chevron for a `⋯` actions menu (`Rename…`, `Delete Folder…`) while hovered. No-op on iOS.
+    @ViewBuilder func orbitFolderRow(onRename: @escaping () -> Void, onDelete: @escaping () -> Void) -> some View {
+        #if os(macOS)
+        self.modifier(MacFolderRowHighlight(onRename: onRename, onDelete: onDelete))
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(macOS)
+private struct MacFolderRowHighlight: ViewModifier {
+    let onRename: () -> Void
+    let onDelete: () -> Void
+    @State private var hovering = false
+    @State private var hoveringMore = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.folderRowHovered, hovering)
+            .overlay(alignment: .trailing) {
+                if hovering {
+                    Menu {
+                        Button(action: onRename) {
+                            Label(SessionFolderCopy.rename, systemImage: "pencil")
+                        }
+                        Button(role: .destructive, action: onDelete) {
+                            Label(SessionFolderCopy.delete, systemImage: "trash")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 15))
+                            .foregroundStyle(hoveringMore ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                            .frame(width: 24, height: 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                                    .fill(hoveringMore ? OrbitTokens.Palette.bgHoverStrong : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .macPlainMenu()
+                    .onHover { hoveringMore = $0 }
+                    .accessibilityLabel("Folder actions")
+                }
+            }
+            .onHover { inside in
+                hovering = inside
+                if !inside { hoveringMore = false }
+            }
+            .orbitListRow(selected: false, hovered: hovering)
+    }
+}
+#endif
 
 /// One folder's page (§3.3, mock 02's middle phone): the sessions filed in it, under its name and
 /// its workspace's. Both shells render this same page — the compact shell pushes it onto the

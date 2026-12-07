@@ -535,6 +535,7 @@ struct AgentPanes: View {
                 if let terminal = app.terminalNeedsYou(now: terminalNow) {
                     TitledListSection {
                         TerminalNeedsYouRow(line: terminal) { app.openTerminalNeedsYou(terminal) }
+                            .orbitListRow(selected: false)
                     } title: {
                         Text(MachinesAndModels.needsYou).textCase(nil)
                     }
@@ -848,6 +849,7 @@ struct AgentPanes: View {
                 SessionFolderRowView(scheduledRuns: scheduledRuns)
             }
             .buttonStyle(.plain)
+            .orbitListRow(selected: false)
             .listRowSeparator(.hidden, edges: .top)
         }
         // The workspace's folders, at the very top of the list (docs/session-folders-move-design.md
@@ -1010,29 +1012,7 @@ struct AgentPanes: View {
             }
             // Rows picked with Shift/⌘-click: the field gives way to what can be done to them all, as on web.
             if pickedSessionIDs.isEmpty {
-                Button { app.searchOpen = true } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                        Text("Search sessions")
-                        Spacer(minLength: 8)
-                        Text("⌘K")
-                            .font(.orbitMeta)
-                            .padding(.horizontal, 5)
-                            .frame(height: 18)
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
-                    }
-                    .font(.orbitListTitle)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, minHeight: 34)
-                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                        .fill(OrbitTokens.Palette.bgSunken))
-                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                        .strokeBorder(OrbitTokens.Palette.borderSubtle))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Search every session (⌘K)")
+                MacSessionSearchButton { app.searchOpen = true }
             } else {
                 pickedBar
             }
@@ -1133,13 +1113,7 @@ struct AgentPanes: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(view.title)
-                Image(systemName: "chevron.down").font(.orbitMeta)
-            }
-            .font(.orbitListSubtitle)
-            .foregroundStyle(OrbitTokens.Palette.text3)
-            .contentShape(Rectangle())
+            MacScopeMenuLabel(title: view.title)
         }
         .macPlainMenu()
         .accessibilityLabel("Session view, \(view.title)")
@@ -1475,6 +1449,10 @@ struct AgentPanes: View {
             SessionFolderRowView(row: row)
         }
         .buttonStyle(.plain)
+        .orbitFolderRow(
+            onRename: { renamingFolder = row.folder },
+            onDelete: { deletingFolder = SessionFolderDeletion(folder: row.folder) }
+        )
         .sessionFolderDropTarget(folderID: row.folder.id, workspaceID: agent.id, drag: drag, app: app)
         .contextMenu {
             Button {
@@ -1696,6 +1674,67 @@ struct TitledListSection<Rows: View, Title: View>: View {
         #endif
     }
 }
+
+#if os(macOS)
+/// The session column's search button (`.session-search`): takes `--bg-hover`, `--border` and
+/// `--text-2` under the pointer, matching web.
+private struct MacSessionSearchButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                Text("Search sessions")
+                Spacer(minLength: 8)
+                Text("⌘K")
+                    .font(.orbitMeta)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+            }
+            .font(.orbitListTitle)
+            .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                .fill(hovering ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgSunken))
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                .strokeBorder(hovering ? OrbitTokens.Palette.border : OrbitTokens.Palette.borderSubtle))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Search every session (⌘K)")
+    }
+}
+
+/// The session column's view menu trigger (`.session-scope-menu`): takes `--bg-sunken` and
+/// `--text-2` under the pointer, matching web.
+private struct MacScopeMenuLabel: View {
+    let title: String
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(title)
+            Image(systemName: "chevron.down").font(.orbitMeta)
+        }
+        .font(.orbitListSubtitle)
+        .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                .fill(hovering ? OrbitTokens.Palette.bgSunken : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+}
+#endif
 
 /// The agent edit form, presented as a sheet from the content column's toolbar gear (it used to be
 /// the "Settings" half of a Sessions/Settings segmented switch).

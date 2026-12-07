@@ -288,18 +288,22 @@ extension View {
     }
 
     /// macOS: a list row as the web draws one (board docs/mocks/macos-web-alignment, Shared foundation: List rows):
-    /// the 14pt title, at least `minHeight` tall, and a selected row filled with the brand tint on a 6pt radius,
-    /// inset from the list's edges. No-op on iOS, whose rows keep the system's look.
+    /// the 14pt title, at least `minHeight` tall, filled with `--brand-tint` when selected (`--brand-tint-hover`
+    /// when selected and hovered) and `--bg-hover` under the pointer, on a 6pt radius inset from the list's edges.
+    /// No-op on iOS, whose rows keep the system's look.
     @ViewBuilder func orbitListRow(selected: Bool, minHeight: CGFloat = 0) -> some View {
         #if os(macOS)
-        self.font(.orbitListTitle)
-            .frame(minHeight: minHeight)
-            .listRowBackground(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .fill(selected ? OrbitTokens.Palette.brandTint : Color.clear)
-                    .padding(.horizontal, OrbitTokens.Space.listInset)
-                    .padding(.vertical, 1)
-            )
+        self.modifier(OrbitListRowHoverModifier(selected: selected, minHeight: minHeight))
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: same web row background as `orbitListRow(selected:minHeight:)`, driven by a caller that already
+    /// tracks hover for its own hover-revealed controls (avoiding a second `.onHover` on the same row).
+    @ViewBuilder func orbitListRow(selected: Bool, hovered: Bool, minHeight: CGFloat = 0) -> some View {
+        #if os(macOS)
+        self.modifier(OrbitListRowBackgroundModifier(selected: selected, hovered: hovered, minHeight: minHeight))
         #else
         self
         #endif
@@ -524,6 +528,48 @@ private struct TableHighlightRemover: NSViewRepresentable {
             }
             return nil
         }
+    }
+}
+
+/// Tracks hover on a macOS list row and delegates to `OrbitListRowBackgroundModifier` so unselected
+/// rows take `--bg-hover` and selected rows take `--brand-tint-hover` under the pointer, matching web.
+private struct OrbitListRowHoverModifier: ViewModifier {
+    let selected: Bool
+    let minHeight: CGFloat
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(OrbitListRowBackgroundModifier(selected: selected, hovered: hovering, minHeight: minHeight))
+            .onHover { hovering = $0 }
+    }
+}
+
+/// Draws the web list row's selection and hover background pill (`--brand-tint`, `--brand-tint-hover`,
+/// `--bg-hover`) on macOS.
+private struct OrbitListRowBackgroundModifier: ViewModifier {
+    let selected: Bool
+    let hovered: Bool
+    let minHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .font(.orbitListTitle)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .contentShape(Rectangle())
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(Self.fill(selected: selected, hovered: hovered))
+                    .padding(.horizontal, OrbitTokens.Space.listInset)
+                    .padding(.vertical, 1)
+            )
+    }
+
+    private static func fill(selected: Bool, hovered: Bool) -> Color {
+        if selected {
+            return hovered ? OrbitTokens.Palette.brandTintHover : OrbitTokens.Palette.brandTint
+        }
+        return hovered ? OrbitTokens.Palette.bgHover : Color.clear
     }
 }
 #endif
