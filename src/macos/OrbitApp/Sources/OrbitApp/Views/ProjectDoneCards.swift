@@ -724,6 +724,7 @@ private struct DoneSectionHead: View {
 /// The white grouped panel the done cards' sections sit in, rows divided by hairlines — the start
 /// card's own panel.
 private struct DonePanel<Content: View>: View {
+    private static let surface = Color(light: .white, dark: Color(red: 0.17, green: 0.17, blue: 0.18))
     private let content: () -> Content
 
     init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
@@ -731,7 +732,7 @@ private struct DonePanel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(light: .white, dark: Color(red: 0.17, green: 0.17, blue: 0.18)),
+            .background(Self.surface,
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.05))
@@ -741,13 +742,14 @@ private struct DonePanel<Content: View>: View {
 
 /// A criterion's number, in the dark disc the browser's cards number their rows with.
 private struct DoneOrdinal: View {
+    private static let ink = Color(light: .white, dark: .black)
     let text: String
 
     var body: some View {
         Text(text)
             .font(.orbitMeta.weight(.bold))
             .monospacedDigit()
-            .foregroundStyle(Color(light: .white, dark: .black))
+            .foregroundStyle(Self.ink)
             .frame(minWidth: 18, minHeight: 18)
             .background(Color.primary, in: Circle())
     }
