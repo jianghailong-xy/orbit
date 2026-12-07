@@ -28,8 +28,14 @@ struct CompactShell: View {
     @State private var dragX: CGFloat = 0
 
     var body: some View {
-        @Bindable var model = model
-        return GeometryReader { geo in
+        // Read the navigation facts directly in `body`, outside `GeometryReader`'s escaping
+        // closure, so `CompactShell` itself registers an `@Observable` dependency on `model.nav`.
+        // Reading them only inside the closure left `CompactShell.body` un-invalidated when the
+        // stack pushed a page (such as a chat console), which could leave the 18pt left-edge
+        // drawer strip mounted over the console and stealing the system back-swipe.
+        let atDestinationRoot = model.atDestinationRoot
+        let focusedConsoleSessionID = model.focusedConsoleSessionID
+        GeometryReader { geo in
             let w = geo.size.width
             let dw = drawerWidth(w)
             let x = contentOffset(width: w)
@@ -172,12 +178,20 @@ struct CompactShell: View {
                         .gesture(openDrag(width: w))
                 }
             }
-            .task { model.startPolling() }
-            // Stream lifecycle: start exactly the focused session's SSE and stop any other, from this
-            // always-present shell so it never depends on a console view unmounting (see syncConsoleFocus).
-            .onChange(of: model.focusedConsoleSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
-            .toastHost()
         }
+        .task { model.startPolling() }
+        // Stream lifecycle: start exactly the focused session's SSE and stop any other, from this
+        // always-present shell so it never depends on a console view unmounting (see syncConsoleFocus).
+        .onChange(of: focusedConsoleSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
+        .onChange(of: atDestinationRoot) { _, isRoot in
+            // Leaving a destination root (e.g., a route, notification or toast pushing a console
+            // while the drawer is open or mid-drag) dismisses the drawer and cancels any live drag.
+            if !isRoot {
+                dragX = 0
+                if drawerOpen { closeDrawer() }
+            }
+        }
+        .toastHost()
     }
 
     // MARK: Drawer geometry & gestures
@@ -199,10 +213,17 @@ struct CompactShell: View {
     private func openDrag(width w: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { g in
-                guard !drawerOpen else { return }
+                guard !drawerOpen, model.atDestinationRoot else {
+                    dragX = 0
+                    return
+                }
                 dragX = min(max(0, g.translation.width), drawerWidth(w))
             }
             .onEnded { g in
+                guard !drawerOpen, model.atDestinationRoot else {
+                    dragX = 0
+                    return
+                }
                 let open = g.translation.width > drawerWidth(w) * 0.4
                     || g.predictedEndTranslation.width > drawerWidth(w) * 0.5
                 withAnimation(.snappy(duration: 0.25)) { drawerOpen = open }
