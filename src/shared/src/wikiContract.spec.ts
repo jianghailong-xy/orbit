@@ -1809,6 +1809,8 @@ describe('wiki contract', () => {
     // The withdrawal hangs on the entry's single state writer, not on a writer of its own.
     expect(docs.withdrawal).toMatch(/recomputeFlags/u);
     expect(docs.withdrawal).toMatch(/applyOp/u);
+    expect(docs.withdrawal).toMatch(/outside the space as out_of_scope/u);
+    expect(WIKI_DOC_WITHDRAW_REASONS).toContain('out_of_scope');
     // A repository file gone from origin/main withdraws what cites it, as its anchor gone missing, naming the path.
     expect(docs.withdrawalPaths).toMatch(/anchor_missing/u);
     expect(WIKI_DOC_WITHDRAW_REASONS).toContain('anchor_missing');
@@ -1830,7 +1832,9 @@ describe('wiki contract', () => {
     expect(sql.replace(/\s+/gu, ' ')).toContain(`"kind" IN ( ${quoted(WIKI_DOC_FOOTNOTE_KINDS)})`);
     expect(sql).toContain(`"verdict" IN (${quoted(WIKI_DOC_VERDICTS)})`);
     expect(sql).toContain(`"checked_by" IN (${quoted(WIKI_DOC_CHECKERS)})`);
-    expect(sql.replace(/\s+/gu, ' ')).toContain(`"withdrawn_reason" IN (${quoted(WIKI_DOC_WITHDRAW_REASONS)})`);
+    const isolationSql = readFileSync(path.join(ROOT, docs.isolationWithdrawalMigration), 'utf8').replace(/\s+/gu, ' ');
+    expect(isolationSql).toContain(`"withdrawn_reason" IN ( ${quoted(WIKI_DOC_WITHDRAW_REASONS)})`);
+    expect(isolationSql).toContain(`WHEN "withdrawn_reason" = 'out_of_scope' THEN "withdrawn_entry_id" IS NULL AND "withdrawn_path" IS NULL`);
     expect(sql).toContain(`char_length("quote") <= ${WIKI_DOC_RULES.quoteMaxChars}`);
     expect(sql).toContain(`char_length("excerpt") <= ${WIKI_DOC_RULES.excerptMaxChars}`);
     expect(sql).toContain(`CONSTRAINT "wiki_doc_section_repo_sha_chk" CHECK ("repo_sha" ~ '^[0-9a-f]{40}$')`);

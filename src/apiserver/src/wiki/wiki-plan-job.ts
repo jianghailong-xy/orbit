@@ -361,6 +361,29 @@ export async function advanceWikiPlanJob(prisma: Db, ownerId: string, jobId: str
   await makeWikiPlanJobOnServer(prisma, job, wikiPlanServerJobOf(job), now);
 }
 
+/** Queue the cleanup's replacement build in the same transaction as its new confirmed plan. */
+export async function queueIsolationBuildIn(
+  tx: Prisma.TransactionClient,
+  ask: WikiPlanBuildAsk,
+  now: Date,
+): Promise<string> {
+  const [job] = await tx.$queryRaw<Array<{ id: string }>>`
+    INSERT INTO "wiki_plan_job" ("id", "space_id", "owner_id", "kind", "trigger", "state",
+                                 "version", "requested_by_user_id", "updated_at")
+    VALUES (${randomUUID()}::uuid, ${ask.spaceId}::uuid, ${ask.ownerId}::uuid, 'build', 'owner', 'queued',
+            ${ask.version}, ${ask.requestedByUserId}::uuid, ${now})
+    ON CONFLICT ("space_id") WHERE "kind" = 'build' AND "state" IN ('queued', 'held')
+    DO UPDATE SET "version" = GREATEST("wiki_plan_job"."version", EXCLUDED."version"), "updated_at" = EXCLUDED."updated_at"
+    RETURNING "id"::text AS "id"`;
+  const row = await tx.wikiPlanJob.findUniqueOrThrow({ where: { id: job.id }, select: JOB_SELECT });
+  if (await planJobWorkspace(tx, row)) {
+    await makePlanJobIn(tx, { ...ask, planJobId: row.id, now, server: wikiPlanServerJobOf(row) });
+  } else {
+    await holdJob(tx, row, 'no_maintenance_workspace', now);
+  }
+  return row.id;
+}
+
 /** What a plan job is made as when the server executes it: its wiki_job's kind, priority and input. */
 export interface WikiPlanServerJob {
   kind: string;
@@ -390,17 +413,45 @@ export async function makeWikiPlanJobOnServer(
   server: WikiPlanServerJob,
   now: Date = new Date(),
 ): Promise<string | null> {
-  const space = await prisma.wikiSpace.findFirst({ where: { id: job.spaceId, ownerId: job.ownerId, deletedAt: null }, select: { settings: true } });
-  if (!space) return null;
-  const settings = storedMaintenance(space.settings);
-  const workspace = settings.workspaceId
-    ? await prisma.workspace.findFirst({ where: { id: settings.workspaceId, ownerId: job.ownerId, deletedAt: null }, select: { id: true } })
-    : null;
+  const workspace = await planJobWorkspace(prisma, job);
+  if (workspace === undefined) return null;
   if (!workspace) {
     await holdJob(prisma, job, 'no_maintenance_workspace', now);
     return null;
   }
   return new PlanJobServerWriter(prisma).makeOnServer({ ownerId: job.ownerId, spaceId: job.spaceId, planJobId: job.id, now, server });
+}
+
+async function planJobWorkspace(db: Pick<Prisma.TransactionClient, 'wikiSpace' | 'workspace'>, job: WikiPlanJobRow) {
+  const space = await db.wikiSpace.findFirst({ where: { id: job.spaceId, ownerId: job.ownerId, deletedAt: null }, select: { settings: true } });
+  if (!space) return undefined;
+  const settings = storedMaintenance(space.settings);
+  const workspace = settings.workspaceId
+    ? await db.workspace.findFirst({ where: { id: settings.workspaceId, ownerId: job.ownerId, deletedAt: null }, select: { id: true } })
+    : null;
+  return workspace;
+}
+
+interface MakePlanJob {
+  ownerId: string;
+  spaceId: string;
+  planJobId: string;
+  now: Date;
+  server: WikiPlanServerJob;
+}
+
+async function makePlanJobIn(tx: Prisma.TransactionClient, input: MakePlanJob): Promise<string | null> {
+  const wikiJobId = randomUUID();
+  const made = await tx.$executeRaw`
+    UPDATE "wiki_plan_job"
+       SET "state" = 'made', "job_id" = ${wikiJobId}::uuid, "made_at" = ${input.now}, "held_reason" = NULL, "held_at" = NULL, "updated_at" = now()
+     WHERE "id" = ${input.planJobId}::uuid AND "owner_id" = ${input.ownerId}::uuid AND "state" IN ('queued', 'held')`;
+  if (made === 0) return null;
+  await tx.$executeRaw`
+    INSERT INTO "wiki_job" ("id", "owner_id", "space_id", "kind", "input", "priority", "state")
+    VALUES (${wikiJobId}::uuid, ${input.ownerId}::uuid, ${input.spaceId}::uuid, ${input.server.kind},
+            ${JSON.stringify(input.server.input)}::jsonb, ${input.server.priority}, 'queued')`;
+  return wikiJobId;
 }
 
 /** The one writer of a server-made plan job: a class only so that its retry is labelled like every other. */
@@ -409,29 +460,17 @@ class PlanJobServerWriter {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async makeOnServer(input: { ownerId: string; spaceId: string; planJobId: string; now: Date; server: WikiPlanServerJob }): Promise<string | null> {
+  async makeOnServer(input: MakePlanJob): Promise<string | null> {
     return withTransactionRetry(
       this.prisma,
-      async (tx) => {
-        const wikiJobId = randomUUID();
-        const made = await tx.$executeRaw`
-          UPDATE "wiki_plan_job"
-             SET "state" = 'made', "job_id" = ${wikiJobId}::uuid, "made_at" = ${input.now}, "held_reason" = NULL, "held_at" = NULL, "updated_at" = now()
-           WHERE "id" = ${input.planJobId}::uuid AND "owner_id" = ${input.ownerId}::uuid AND "state" IN ('queued', 'held')`;
-        if (made === 0) return null;
-        await tx.$executeRaw`
-          INSERT INTO "wiki_job" ("id", "owner_id", "space_id", "kind", "input", "priority", "state")
-          VALUES (${wikiJobId}::uuid, ${input.ownerId}::uuid, ${input.spaceId}::uuid, ${input.server.kind},
-                  ${JSON.stringify(input.server.input)}::jsonb, ${input.server.priority}, 'queued')`;
-        return wikiJobId;
-      },
+      (tx) => makePlanJobIn(tx, input),
       loggedRetry(this.logger, 'wiki.planJobOnServer'),
     );
   }
 }
 
 /** Say on the job why it was not made; the reason it first held for keeps its time. */
-async function holdJob(prisma: Db, job: WikiPlanJobRow, reason: WikiPlanJobHeldReason, now: Date): Promise<void> {
+async function holdJob(prisma: Pick<Prisma.TransactionClient, 'wikiPlanJob'>, job: WikiPlanJobRow, reason: WikiPlanJobHeldReason, now: Date): Promise<void> {
   if (job.state === 'held' && job.heldReason === reason) return;
   await prisma.wikiPlanJob.updateMany({
     where: { id: job.id, state: { in: ['queued', 'held'] } },
