@@ -72,6 +72,7 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (String?) -> String, open: (String) -> Unit,
     now: Instant = Instant.now(), focusInput: Boolean = false, discuss: ((String) -> Unit)? = null) {
     if (asked.kind == OwnerRequests.PROJECT_REOPEN) { ProjectReopenCard(asked, store, discuss); return }
+    if (asked.kind == OwnerRequests.LANDING_POLICY_CHANGE) { LandingPolicyChangeCard(asked, store, discuss); return }
     if (asked.kind == OwnerRequests.SETTINGS_CHANGE && asked.pending) { SettingsChangeCard(asked, store); return }
     if (!asked.pending) { OwnerRequestResolved(asked, store, runner, now); return }
     // The agent's words in the owner's language (Settings › Translation), flipped whole to its own words by the foot; the doors
