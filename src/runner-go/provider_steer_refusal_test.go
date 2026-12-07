@@ -101,6 +101,7 @@ func TestEverySessionLoopThatCannotSteerRefusesOne(t *testing.T) {
 		providerOpenCode:    {"opencode.go"},
 		providerAntigravity: {"antigravity.go"},
 		providerCursor:      {"cursor_acp.go"},
+		providerGrok:        {"grok_acp.go"},
 	}
 
 	checked := 0
