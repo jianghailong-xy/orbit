@@ -1034,7 +1034,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         ScheduleRunStatusCard(scheduledRun, scheduleRunStatus, scheduleStatusKind, scheduled, route.id!!, runner,
                             engine?.let(ProviderEngines::cliName) ?: "The engine",
                             openSchedule = { open(OrbitRoute(Destination.SCHEDULED, it, origin = Origin.LINK)) },
-                            openRun = { open(OrbitRoute(Destination.SESSION, it, folderId = ScheduledRunsFolder.ID)) })
+                            openRun = { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) })
                     }
                 }
             } else {
