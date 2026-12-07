@@ -505,6 +505,8 @@ final class ConsoleModel {
     }
     /// Copy + timestamp footers for each finished turn's last reply, cached per `stateRevision` so
     /// scroll/selection/unrelated-session updates never rescan `state.items`.
+    // macOS only, as `TurnFoot` and its one reader in ConsoleView are: iOS draws no turn foot.
+    #if os(macOS)
     @ObservationIgnored private var turnFeetCache: (revision: Int, feet: [String: String])?
     var turnFeet: [String: String] {
         if let cached = turnFeetCache, cached.revision == stateRevision { return cached.feet }
@@ -512,6 +514,7 @@ final class ConsoleModel {
         turnFeetCache = (stateRevision, feet)
         return feet
     }
+    #endif
     /// Bumped whenever the LOCAL user sends a message from this console. The transcript observes it
     /// to force a scroll to the live tail on send — even when the user had scrolled up to read
     /// history (the `stateRevision` follow only re-pins while already at the bottom). Web parity:
