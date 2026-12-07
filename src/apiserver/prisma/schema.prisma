@@ -11652,6 +11652,13 @@ model DriveSync {
 }
 
 /// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
+enum ManagedSandboxKind {
+  LINUX
+  ANDROID
+
+  @@map("managed_sandbox_kind")
+}
+
 enum ManagedSandboxState {
   RESOLVING
   PROVISIONING
@@ -11791,7 +11798,9 @@ model ManagedSandbox {
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
-  pvcName               String                     @map("pvc_name")
+  kind                  ManagedSandboxKind         @default(LINUX)
+  androidProfile        String?                    @map("android_profile")
+  pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
   memoryMiB             Int                        @map("memory_mib")

@@ -30,7 +30,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -56,7 +56,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
         WHERE table_name IN ('managed_sandbox', 'managed_sandbox_exec', 'managed_sandbox_event', 'managed_sandbox_run', 'managed_sandbox_queue')`)).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_sandbox'), [
-      'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
+      'kind', 'android_profile', 'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
       'disk_used_bytes', 'failure', 'has_run', 'id', 'image_digest', 'image_env', 'image_ref', 'image_size_bytes', 'image_working_dir', 'last_active_at',
       'last_exec_at', 'memory_mib', 'network_breach_at', 'pod_name', 'purge_at', 'purge_reason', 'purged_at', 'purpose', 'pvc_name', 'reserved_attachments',
       'reserved_cpu', 'reserved_disk_gib',
@@ -96,6 +96,8 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
   await t.test('(2) a sandbox and its command round-trip with the §10 defaults', async () => {
     const accountId = await makeUser('roundtrip');
     const made = await db.managedSandbox.create({ data: sandboxData(accountId, { diskUsedBytes: 5_000_000_000n, imageEnv: { PATH: '/usr/bin' } }) });
+    assert.equal(made.kind, 'LINUX');
+    assert.equal(made.androidProfile, null);
     assert.equal(made.state, 'RESOLVING');
     assert.equal(made.hasRun, false);
     assert.equal(made.reservedCpu, 0);
@@ -115,6 +117,16 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.equal(exec.tty, false);
     const stopped = await db.managedSandbox.update({ where: { id: made.id }, data: { state: 'STOPPED', stopReason: 'LOST', stoppedAt: new Date() } });
     assert.equal(stopped.stopReason, 'LOST');
+  });
+
+  await t.test('Android rows are ephemeral and require a curated profile', async () => {
+    const accountId = await makeUser('android');
+    const data = { ...sandboxData(accountId), kind: 'ANDROID' as const, diskGiB: 0, pvcName: null, androidProfile: 'api36-phone' };
+    await db.managedSandbox.create({ data });
+    for (const invalid of [{ androidProfile: null }, { androidProfile: 'other' }, { pvcName: 'disk' }, { diskGiB: 1 },
+      { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { seedRequested: true }, { kind: 'LINUX' as const }]) {
+      await assert.rejects(db.managedSandbox.create({ data: { ...data, ...invalid } }), /managed_sandbox_kind_shape/);
+    }
   });
 
   await t.test('(3) a deployment\'s PVC name is one row, and a command goes with its sandbox', async () => {
