@@ -21,10 +21,10 @@ class ProviderEnginesTest {
     // describe('engines')
 
     @Test fun listsEveryEngineOnceEachUnderItsCliName() {
-        assertEquals(setOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor"), ProviderEngines.ALL_ENGINES.toSet())
-        assertEquals(7, ProviderEngines.ALL_ENGINES.size)
+        assertEquals(setOf("claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok"), ProviderEngines.ALL_ENGINES.toSet())
+        assertEquals(8, ProviderEngines.ALL_ENGINES.size)
         assertEquals(mapOf("claude" to "Claude Code", "codex" to "Codex", "kimi" to "Kimi Code", "antigravity" to "Antigravity CLI",
-            "opencode" to "OpenCode", "dsh" to "DeepSeek Harness", "cursor" to "Cursor CLI"), ProviderEngines.ENGINE_CLI_NAMES)
+            "opencode" to "OpenCode", "dsh" to "DeepSeek Harness", "cursor" to "Cursor CLI", "grok" to "Grok Build"), ProviderEngines.ENGINE_CLI_NAMES)
         ProviderEngines.ALL_ENGINES.forEach { assertTrue(ProviderEngines.isEngine(it)) }
         assertFalse(ProviderEngines.isEngine("deepseek-harness"))
         assertFalse(ProviderEngines.isEngine(""))
@@ -34,7 +34,7 @@ class ProviderEnginesTest {
     // describe('credentialEngines')
 
     @Test fun runsASignInAPoolAndOpenCodeConfigOnTheirOwnEngineOnly() {
-        for (engine in listOf("claude", "codex", "kimi", "antigravity")) assertEquals(listOf(engine), ProviderEngines.credentialEngines(Credential.Login(engine)))
+        for (engine in listOf("claude", "codex", "kimi", "antigravity", "grok")) assertEquals(listOf(engine), ProviderEngines.credentialEngines(Credential.Login(engine)))
         assertEquals(listOf("claude"), ProviderEngines.credentialEngines(Credential.Pool("claude")))
         assertEquals(listOf("codex"), ProviderEngines.credentialEngines(Credential.Pool("codex")))
         assertEquals(listOf("opencode"), ProviderEngines.credentialEngines(Credential.OpenCode))
@@ -192,6 +192,23 @@ class ProviderEnginesTest {
         assertEquals(true, own["modelsFromRuntime"]?.jsonPrimitive?.boolean)
     }
 
+    @Test fun grokBuildSignInAndXaiKeyRouteToGrokBuild() {
+        val xai = key("grok", "xai", "https://api.x.ai/v1")
+        assertEquals("openai", ProviderEngines.keyDialect("grok"))
+        assertEquals("grok", ProviderEngines.nativeEngine("grok"))
+        assertEquals(listOf("grok", "codex", "opencode"), ProviderEngines.credentialEngines(xai))
+        assertEquals("grok", ProviderEngines.defaultEngineOf(xai))
+        assertTrue(ProviderEngines.isEngineCompatible("grok", xai))
+        assertTrue(ProviderEngines.isEngineCompatible("codex", xai))
+        assertTrue(ProviderEngines.isEngineCompatible("opencode", xai))
+        assertFalse(ProviderEngines.isEngineCompatible("cursor", xai))
+        assertEquals(listOf("grok"), ProviderEngines.providerEngines("grok", emptyList()))
+        val legacyXai = rows("""[{"slug":"xai-old","runtime":"grok","runsOnOpenCode":true}]""")
+        assertEquals(listOf("grok", "opencode"), ProviderEngines.providerEngines("xai-old", legacyXai))
+        assertEquals("the xAI key “xAI Prod”",
+            ProviderEngines.keyName(Json.parseToJsonElement("""{"slug":"xai-prod","label":"xAI Prod","presetSlug":"xai"}""").jsonObject))
+    }
+
     // The shared sources, read back.
 
     private fun shared(file: String): String {
@@ -204,7 +221,7 @@ class ProviderEnginesTest {
         val source = shared("providerEngines.ts")
         val order = Regex("ALL_ENGINES: readonly AgentProvider\\[] = \\[(.*?)];", RegexOption.DOT_MATCHES_ALL).find(source)!!.groupValues[1]
         val enums = mapOf("CLAUDE" to "claude", "CODEX" to "codex", "KIMI" to "kimi", "ANTIGRAVITY" to "antigravity", "OPENCODE" to "opencode", "DSH" to "dsh",
-            "CURSOR" to "cursor")
+            "CURSOR" to "cursor", "GROK" to "grok")
         assertEquals(Regex("AgentProvider\\.(\\w+)").findAll(order).map { enums.getValue(it.groupValues[1]) }.toList(), ProviderEngines.ALL_ENGINES)
         val names = Regex("\\[AgentProvider\\.(\\w+)]: '([^']+)'").findAll(source).associate { enums.getValue(it.groupValues[1]) to it.groupValues[2] }
         assertEquals(names, ProviderEngines.ENGINE_CLI_NAMES)
@@ -219,7 +236,7 @@ class ProviderEnginesTest {
             val (case, dialect) = match.destructured
             if (case.isNotEmpty()) waiting += case else { waiting.forEach { dialects[it] = dialect }; waiting.clear() }
         }
-        assertEquals(setOf("claude", "dsh", "codex", "kimi", "antigravity", "cursor"), dialects.keys)
+        assertEquals(setOf("claude", "dsh", "codex", "kimi", "antigravity", "cursor", "grok"), dialects.keys)
         dialects.forEach { (runtime, dialect) -> assertEquals(runtime, dialect, ProviderEngines.keyDialect(runtime)) }
     }
 
@@ -240,6 +257,14 @@ class ProviderEnginesTest {
         val values = mapOf("DEFAULT" to "default", "AUTO" to "auto", "DONT_ASK" to "dontAsk", "ACCEPT_EDITS" to "acceptEdits", "PLAN" to "plan",
             "BYPASS" to "bypassPermissions")
         assertEquals(Regex("PermissionMode\\.(\\w+)").findAll(modes).map { values.getValue(it.groupValues[1]) }.toList(), ProviderEngines.DSH_PERMISSION_MODES)
+    }
+
+    @Test fun groksPermissionModesAreTheSharedEnumsOwn() {
+        val source = shared("enums.ts")
+        val modes = Regex("GROK_PERMISSION_MODES: readonly PermissionMode\\[] = \\[(.*?)];", RegexOption.DOT_MATCHES_ALL).find(source)!!.groupValues[1]
+        val values = mapOf("DEFAULT" to "default", "AUTO" to "auto", "DONT_ASK" to "dontAsk", "ACCEPT_EDITS" to "acceptEdits", "PLAN" to "plan",
+            "BYPASS" to "bypassPermissions")
+        assertEquals(Regex("PermissionMode\\.(\\w+)").findAll(modes).map { values.getValue(it.groupValues[1]) }.toList(), ProviderEngines.GROK_PERMISSION_MODES)
     }
 
     /** A signed-out Mac mini's runner reported no Claude list, and the chip read `claude-opus-5-5`: a Claude id the catalogue has no
