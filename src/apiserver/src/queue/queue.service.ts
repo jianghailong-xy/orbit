@@ -337,7 +337,7 @@ export class QueueService {
         const move = canMove && accountBeforeDispatch(slug, {
           account: session[ACCOUNT_CHOICE[slug]],
           pinned: session[ACCOUNT_PINNED[slug]],
-        }, session.workspace, runnerWithHealth(runner, runnerId, health.get(session.ownerId), now), now);
+        }, session.workspace, runnerWithHealth(runner, runnerId, health.get(session.ownerId), now), now, session.model);
         // Off a Default its owner removed from Orbit the move is to Automatic's pick even when that is
         // paused too — every account left is — and the session waits for it.
         if (move && !runnerAccountPausedUntil(runner.accountPauses, slug, move.to, now)) until = null;
@@ -930,6 +930,7 @@ export class QueueService {
     assignedRunnerId: string | null;
     provider: string | null;
     providerBuiltin: boolean;
+    model?: string | null;
     codexAccount: string | null;
     codexAccountPinned: boolean;
     claudeAccount: string | null;
@@ -968,6 +969,7 @@ export class QueueService {
       // An account that account health takes out is left as a paused one is (§7.6), unless this run is its trial.
       await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now, session.id),
       now,
+      session.model,
     );
     if (!move || (!move.defaultRemoved && !(runner.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[engine]))) {
       return accounts;
