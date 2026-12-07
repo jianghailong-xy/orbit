@@ -81,40 +81,26 @@ struct TaskDependencyGraphView: View {
         VStack(spacing: 0) {
             if width > 0 {
                 let layout = ProjectGraph.layout(marks: drawn.marks, edges: drawn.edges, availableWidth: Double(width))
-                let scale = inlineScale(layout)
-                ProjectGraphCanvas(layout: layout, edges: drawn.edges, onOpenMark: { mark in
-                    guard mark.id != graph.focusTaskId else { return }
-                    onOpenTask(mark.taskId ?? mark.id)
-                }, focusID: graph.focusTaskId)
-                .scaleEffect(scale, anchor: .topLeading)
-                .frame(width: CGFloat(layout.width) * scale,
-                       height: min(CGFloat(layout.height) * scale, Self.maxInlineHeight),
-                       alignment: .topLeading)
-                .clipped()
-                .frame(maxWidth: .infinity, alignment: .center)
+                ProjectGraphInlineViewport(layout: layout, edges: drawn.edges, availableWidth: width,
+                                           maxHeight: Self.maxInlineHeight, minScale: Self.minInlineScale,
+                                           onOpenMark: { mark in
+                                               guard mark.id != graph.focusTaskId else { return }
+                                               onOpenTask(mark.taskId ?? mark.id)
+                                           }, focusID: graph.focusTaskId)
             }
         }
         .frame(maxWidth: .infinity)
-        .background {
-            GeometryReader { geo in
-                Color.clear.onChange(of: geo.size.width, initial: true) { _, w in width = w }
-            }
-        }
-    }
-
-    private func inlineScale(_ layout: ProjectGraph.Layout) -> CGFloat {
-        let fit = CGFloat(layout.fit(width: Double(width)))
-        let tall = layout.height > 0 ? Self.maxInlineHeight / CGFloat(layout.height) : 1
-        return max(Self.minInlineScale, min(fit, tall))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { width = $0 }
     }
 }
 
 /// An input's picture when it is one, its kind otherwise.
 struct TaskInputThumbnail: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AppModel.self) private var model: AppModel?
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
     let input: TaskInput
 
-    private var store: AttachmentImageStore? { model.consoleRegistry?.attachments }
+    private var store: AttachmentImageStore? { envStore ?? model?.consoleRegistry?.attachments }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)

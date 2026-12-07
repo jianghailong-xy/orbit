@@ -526,6 +526,7 @@ struct AgentPanes: View {
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
+        .sessionDragScrollHost(drag)
         #if os(iOS)
         // Plain style so the sections read as light headers over full-width rows (matching the
         // current list), not boxed inset-grouped cards.

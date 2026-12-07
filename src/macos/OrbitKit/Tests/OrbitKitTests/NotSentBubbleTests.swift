@@ -288,6 +288,6 @@ final class NotSentBubbleTests: XCTestCase {
         XCTAssertTrue(bubble.contains("if bubble.isNotSent {\n                notSentFoot"))
         let view = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         XCTAssertTrue(view.contains(".environment(\\.notSentActions, NotSentActions("))
-        XCTAssertTrue(view.contains("retryEnabled: !console.sending))"))
+        XCTAssertTrue(view.contains("retryEnabled: !console.sending,"))
     }
 }

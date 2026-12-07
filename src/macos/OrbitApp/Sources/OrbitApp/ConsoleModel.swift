@@ -2346,7 +2346,7 @@ final class ConsoleModel {
         let api = self.api
         let sessionID = self.sessionID
         return JobCardHost(procs: procs, wakes: BgJobCard.wakes(state.items), dontSend: dontSend,
-                           live: isLive, place: place,
+                           live: isLive, place: place, consoleID: ObjectIdentifier(self),
                            tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
     }
@@ -4858,7 +4858,7 @@ final class ConsoleModel {
         let progress = OwnerRequests.resolutionTurns(
             state: state, steering: steeringTurns,
             steerOffered: turnRunning && SteerDelivery.runtimeTakesMidTurnSteer(engine))
-        return ResolutionTurnsHost(progress: progress) { [weak self] turnId in
+        return ResolutionTurnsHost(progress: progress, consoleID: ObjectIdentifier(self)) { [weak self] turnId in
             guard let self, let bubble = self.state.queued.first(where: { $0.turnId == turnId }) else { return }
             Task { await self.steerQueued(bubble) }
         }

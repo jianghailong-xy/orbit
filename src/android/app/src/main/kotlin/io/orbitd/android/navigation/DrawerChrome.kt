@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -31,6 +32,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -46,7 +48,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
 import io.orbitd.android.directory.QueuedDiskLow
@@ -139,6 +143,12 @@ fun OrbitDrawerShell(state: OrbitDrawerState, drawer: @Composable () -> Unit, co
                 .semantics { contentDescription = "Close navigation"; onClick { scope.launch { state.close() }; true } }
                 .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } })
         }
+        // Closed, the left edge's swipe opens the drawer instead of going Back. Android honours at most 200 dp of exclusion per
+        // edge, so a 200 dp strip mid-height takes it; the edge above and below still goes Back.
+        if (!shown) {
+            val edge = max(with(density) { WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr).toDp() }, 24.dp)
+            Box(Modifier.align(Alignment.CenterStart).width(edge).height(200.dp).testTag("drawer-edge").systemGestureExclusion())
+        }
     }
 }
 
@@ -188,12 +198,18 @@ fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
     }
 }
 
-/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one. */
+/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one
+ * (`drawerRaisedChip`: white in light, a lighter step above the drawer in dark). */
 @Composable
 private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val fill = when {
+        !raised -> colors.onSurface.copy(alpha = 0.08f)
+        colors.surface.luminance() < 0.5f -> colors.surfaceVariant
+        else -> Color.White
+    }
     Surface(onClick = onClick, modifier = modifier.size(44.dp), shape = CircleShape,
-        color = if (raised) colors.surface else colors.onSurface.copy(alpha = 0.08f), contentColor = colors.onSurface,
+        color = fill, contentColor = colors.onSurface,
         shadowElevation = if (raised) 4.dp else 0.dp) {
         Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
     }

@@ -22,6 +22,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.reader.WorktreeBarLogic
+import io.orbitd.android.tasks.resolvedRunState
 
 internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.booleanOrNull
@@ -742,7 +743,7 @@ private fun isReleasedOrTerminal(detail: JsonObject): Boolean =
 
 /** User-facing explanation when capabilities prohibit sending (OrbitKit `ComposerLogic.blockedMessage`). */
 internal fun composerBlockedMessage(detail: JsonObject, capabilities: JsonObject?): String? {
-    if (capabilities == null || capabilities.flag("canSend") != false) return null
+    if (capabilities == null || capabilities.flag("canSend") != false || capabilities.flag("canResume") == true) return null
     val reason = capabilities.text("resumeBlockedReason")?.uppercase()
     return if (isReleasedOrTerminal(detail)) {
         resumeBlockedMessage(reason) ?: "This session cannot be resumed right now."
@@ -841,8 +842,8 @@ private val PARKED_STATES = setOf("AWAITING_INPUT", "INTERRUPTED", "SUCCEEDED", 
  * `runningBgShells` (a list row's `runningSubagentCount` and `runningBgCount`); an older server's missing ones count as none.
  */
 internal fun hasSomethingToStop(detail: JsonObject): Boolean {
-    if (detail.text("runState") == "RUNNING" || detail.text("status") == "RUNNING") return true
-    val state = detail.text("runState") ?: detail.text("runStatus") ?: detail.text("status")
+    val state = resolvedRunState(detail) ?: detail.text("runState") ?: detail.text("runStatus") ?: detail.text("status")
+    if (state == "RUNNING") return true
     if (state == "AWAITING_INPUT" && detail.flag("engineTurnActive") == true) return true
     val background = (detail["runningBgShells"] as? JsonArray)?.size ?: (detail["runningBgCount"] as? JsonPrimitive)?.intOrNull
     return (WorktreeBarLogic.runningSubagents(detail) ?: 0) > 0 || (background ?: 0) > 0

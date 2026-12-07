@@ -142,7 +142,8 @@ private struct SessionFolderDropDelegate: DropDelegate {
     }
 }
 
-/// Finds the scroll view a row is drawn in, for the drag's autoscroll.
+/// Finds the `NSScrollView` backing a session `List` once per list (instead of attaching an
+/// `NSViewRepresentable` to every draggable row), for the drag's autoscroll.
 private struct EnclosingScrollViewProbe: NSViewRepresentable {
     let drag: SessionDragState
 
@@ -150,7 +151,34 @@ private struct EnclosingScrollViewProbe: NSViewRepresentable {
         weak var drag: SessionDragState?
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let scrollView = enclosingScrollView { drag?.scrollView = scrollView }
+            attach()
+            DispatchQueue.main.async { [weak self] in self?.attach() }
+        }
+
+        func attach() {
+            guard let drag, drag.scrollView == nil, window != nil else { return }
+            if let scrollView = enclosingScrollView {
+                drag.scrollView = scrollView
+                return
+            }
+            var ancestor = superview
+            while let view = ancestor {
+                if let scrollView = Self.firstScrollView(in: view) {
+                    drag.scrollView = scrollView
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+
+        private static func firstScrollView(in view: NSView) -> NSScrollView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let scrollView = next as? NSScrollView { return scrollView }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
         }
     }
 
@@ -162,6 +190,17 @@ private struct EnclosingScrollViewProbe: NSViewRepresentable {
 
     func updateNSView(_ probe: Probe, context: Context) {
         probe.drag = drag
+        probe.attach()
+    }
+}
+
+/// Dims only the row currently being dragged without making `SessionListRow.body` observe `drag`.
+private struct SessionDragOpacity: ViewModifier {
+    let drag: SessionDragState
+    let sessionID: String
+
+    func body(content: Content) -> some View {
+        content.opacity(drag.session?.id == sessionID ? 0.5 : 1)
     }
 }
 
@@ -202,6 +241,17 @@ struct SessionDragPreview: View {
 #endif
 
 extension View {
+    /// Attaches one scroll-view probe per session `List` so dragging a row near the list's edge
+    /// autoscrolls it, without installing an `NSViewRepresentable` on every row.
+    @ViewBuilder
+    func sessionDragScrollHost(_ drag: SessionDragState) -> some View {
+        #if os(macOS)
+        self.background(EnclosingScrollViewProbe(drag: drag))
+        #else
+        self
+        #endif
+    }
+
     /// A session row that can be picked up and dropped on a folder (the Mac only): `enabled` is
     /// `SessionFolderDrag.draggable` for it. The drag carries its own preview — a small card with the
     /// row's title — so the pointer and the folder it is over stay visible (`SessionDragPreview`).
@@ -211,7 +261,6 @@ extension View {
         #if os(macOS)
         if enabled, let session, let drag {
             self
-                .background(EnclosingScrollViewProbe(drag: drag))
                 .onDrag {
                     drag.begin(session)
                     let provider = NSItemProvider()
@@ -224,7 +273,7 @@ extension View {
                 } preview: {
                     SessionDragPreview(title: title)
                 }
-                .opacity(drag.session?.id == session.id ? 0.5 : 1)
+                .modifier(SessionDragOpacity(drag: drag, sessionID: session.id))
         } else {
             self
         }

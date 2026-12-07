@@ -13,7 +13,7 @@ struct ProjectGraphCard: View {
     @State private var fullScreen = false
 
     /// How tall the drawing gets inside the page. A taller plan shrinks to fit, down to a floor
-    /// below which titles are not worth drawing, and the rest is the full-screen press's.
+    /// below which titles are not worth drawing, and pans inside the card (or opens full screen).
     private static let maxInlineHeight: CGFloat = 520
     private static let minInlineScale: CGFloat = 0.5
 
@@ -37,14 +37,9 @@ struct ProjectGraphCard: View {
             if width > 0 {
                 let layout = ProjectGraph.layout(marks: prepared.marks, edges: prepared.edges,
                                                  availableWidth: Double(width))
-                let scale = inlineScale(layout)
-                ProjectGraphCanvas(layout: layout, edges: prepared.edges, onOpenMark: open)
-                    .scaleEffect(scale, anchor: .topLeading)
-                    .frame(width: CGFloat(layout.width) * scale,
-                           height: min(CGFloat(layout.height) * scale, Self.maxInlineHeight),
-                           alignment: .topLeading)
-                    .clipped()
-                    .frame(maxWidth: .infinity, alignment: .center)
+                ProjectGraphInlineViewport(layout: layout, edges: prepared.edges, availableWidth: width,
+                                           maxHeight: Self.maxInlineHeight, minScale: Self.minInlineScale,
+                                           onOpenMark: open)
             }
             if graph.truncated {
                 let notice = ProjectGraph.truncatedNotice(maxTasks: graph.maxTasks)
@@ -57,12 +52,9 @@ struct ProjectGraphCard: View {
                 .foregroundStyle(.orange)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
-        .background {
-            GeometryReader { geo in
-                Color.clear.onChange(of: geo.size.width, initial: true) { _, w in width = w }
-            }
-        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: { width = $0 }
         #if os(iOS)
         .fullScreenCover(isPresented: $fullScreen) {
             ProjectGraphFullScreen(graph: graph, expanded: $expanded, onOpenTask: onOpenTask)
@@ -75,12 +67,6 @@ struct ProjectGraphCard: View {
         #endif
     }
 
-    private func inlineScale(_ layout: ProjectGraph.Layout) -> CGFloat {
-        let fit = CGFloat(layout.fit(width: Double(width)))
-        let tall = layout.height > 0 ? Self.maxInlineHeight / CGFloat(layout.height) : 1
-        return max(Self.minInlineScale, min(fit, tall))
-    }
-
     /// A task opens where tasks live; a fold that can open does, in place.
     private func open(_ mark: ProjectGraphMark) {
         if mark.kind == .task {
@@ -88,6 +74,59 @@ struct ProjectGraphCard: View {
         } else if ProjectGraph.canOpen(mark) {
             expanded.insert(mark.id)
         }
+    }
+}
+
+/// An inline graph viewport bounded to its column: scaled to fit down to `minScale`, never pushing
+/// its enclosing card wider than `availableWidth`, and scrollable along whichever axes overflow.
+struct ProjectGraphInlineViewport: View {
+    let layout: ProjectGraph.Layout
+    let edges: [ProjectGraphEdge]
+    let availableWidth: CGFloat
+    let maxHeight: CGFloat
+    let minScale: CGFloat
+    let onOpenMark: (ProjectGraphMark) -> Void
+    var focusID: String? = nil
+
+    var body: some View {
+        let frame = layout.inlineFrame(availableWidth: Double(availableWidth),
+                                       maxHeight: Double(maxHeight),
+                                       minScale: Double(minScale))
+        let axes = Self.scrollAxes(frame)
+        // Size the layout footprint to the proposed column width and bounded height; drawing and
+        // scrolling live in the overlay so oversized content can never widen the parent card.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: CGFloat(frame.viewportHeight))
+            .overlay {
+                if axes.isEmpty {
+                    scaledCanvas(frame)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                } else {
+                    ScrollView(axes) {
+                        scaledCanvas(frame)
+                            .frame(minWidth: frame.scrollsHorizontally ? nil : availableWidth,
+                                   alignment: .center)
+                    }
+                    .scrollBounceBehavior(.basedOnSize, axes: axes)
+                }
+            }
+            .clipped()
+    }
+
+    private func scaledCanvas(_ frame: ProjectGraph.Layout.InlineFrame) -> some View {
+        ProjectGraphCanvas(layout: layout, edges: edges, onOpenMark: onOpenMark, focusID: focusID)
+            .scaleEffect(CGFloat(frame.scale), anchor: .topLeading)
+            .frame(width: CGFloat(frame.contentWidth), height: CGFloat(frame.contentHeight),
+                   alignment: .topLeading)
+            .contentShape(Rectangle())
+    }
+
+    private static func scrollAxes(_ frame: ProjectGraph.Layout.InlineFrame) -> Axis.Set {
+        var axes: Axis.Set = []
+        if frame.scrollsHorizontally { axes.insert(.horizontal) }
+        if frame.scrollsVertically { axes.insert(.vertical) }
+        return axes
     }
 }
 

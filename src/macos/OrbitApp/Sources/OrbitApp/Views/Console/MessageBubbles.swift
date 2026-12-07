@@ -170,6 +170,7 @@ struct UserBubbleView: View {
     private func typedText(_ shown: String, showsCard: Bool = false) -> some View {
         MarkdownView(source: shown, base: .body, ink: .primary,
                      fillWidth: showsCard, inBubble: showsCard)
+            .equatable()
             .font(.orbitProse)
             .textSelection(.enabled)
             .environment(\.previewOwnerID, bubble.id)
@@ -603,6 +604,7 @@ struct AssistantBubbleView: View {
                     MarkdownView(source: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
                                                                     flipped: flipped && !bilingual),
                                  tail: english == nil ? tail : nil)
+                        .equatable()
                 } else {
                     StreamingProse(text: bubble.displayText)
                 }
@@ -639,7 +641,11 @@ struct AssistantBubbleView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            // Only translated replies show hover-revealed tail controls; skip invalidating
+            // untranslated messages as the pointer sweeps across the transcript.
+            if bubble.translation != nil || hovering { hovering = inside && bubble.translation != nil }
+        }
         #if os(iOS)
         // Simultaneous, so a tap still selects text and opens links in the reply.
         .simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })
@@ -747,6 +753,7 @@ struct ThinkingView: View {
         Group {
             if block.isFinalized {
                 MarkdownView(source: block.displayText, base: .aside, ink: .secondary)
+                    .equatable()
             } else {
                 // While it streams, the reasoning is held to about ten lines that keep
                 // themselves at the newest one. Unbounded it pushed the answer — and the tool
@@ -849,11 +856,16 @@ struct TurnHeadRowView: View {
 /// What a message the server refused, or did not answer in time, has while its bubble reads
 /// `Not sent`: Retry, the same message under the same key (`ConsoleModel.retryUnsent`), and Put back,
 /// its words and files back in the composer (`ConsoleModel.putBackUnsent`).
-struct NotSentActions {
+struct NotSentActions: Equatable {
     let retry: (UserBubble) -> Void
     let putBack: (UserBubble) -> Void
     /// Off while another send is on its way: one at a time.
     let retryEnabled: Bool
+    var consoleID: ObjectIdentifier? = nil
+
+    static func == (lhs: NotSentActions, rhs: NotSentActions) -> Bool {
+        lhs.consoleID == rhs.consoleID && lhs.retryEnabled == rhs.retryEnabled
+    }
 }
 
 private struct NotSentActionsKey: EnvironmentKey {

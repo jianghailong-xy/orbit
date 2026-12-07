@@ -140,6 +140,7 @@ private struct RootView: View {
             // An `/enroll?code=…` link's approve sheet.
             .enrollSheet(model)
             .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
+            .sessionRowModals(model)
         } else {
             LoginView()
         }

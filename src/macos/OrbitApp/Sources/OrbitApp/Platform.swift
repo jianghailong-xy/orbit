@@ -401,6 +401,9 @@ private struct WebWindowChrome: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) { (nsView as? HookView)?.apply() }
 
     private final class HookView: NSView {
+        private weak var configuredWindow: NSWindow?
+        private weak var cachedSplit: NSSplitView?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
@@ -410,11 +413,18 @@ private struct WebWindowChrome: NSViewRepresentable {
 
         func apply() {
             guard let window else { return }
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .none
-            window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
-            if let content = window.contentView, let split = Self.firstSplitView(in: content) {
+            if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
+            if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
+            if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
+            if configuredWindow !== window {
+                configuredWindow = window
+                cachedSplit = nil
+                window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
+            }
+            if cachedSplit == nil, let content = window.contentView {
+                cachedSplit = Self.firstSplitView(in: content)
+            }
+            if let split = cachedSplit {
                 SplitDividerHiding.apply(to: split)
             }
         }
@@ -467,6 +477,8 @@ private struct TableHighlightRemover: NSViewRepresentable {
     }
 
     private final class HookView: NSView {
+        private weak var cachedTable: NSTableView?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             // The list's own views are attached in the same pass; look once they are.
@@ -475,9 +487,14 @@ private struct TableHighlightRemover: NSViewRepresentable {
 
         func apply() {
             guard window != nil else { return }
+            if let table = cachedTable {
+                if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                return
+            }
             var ancestor = superview
             while let view = ancestor {
                 if let table = Self.firstTable(in: view) {
+                    cachedTable = table
                     if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
                     return
                 }

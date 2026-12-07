@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Surface
@@ -199,5 +200,53 @@ class TaskDetailShotsTest {
         compose.onNodeWithTag("task-runs-with").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("task-assignee").fetchSemanticsNodes().isNotEmpty() }
         shot("05-runs-with-sheet")
+    }
+
+    private fun sampleInputPng(): ByteArray {
+        val bmp = Bitmap.createBitmap(840, 520, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.parseColor("#0F172A"))
+        val card = Paint().apply { color = Color.parseColor("#1E293B") }
+        c.drawRect(36f, 36f, 804f, 484f, card)
+        val border = Paint().apply { color = Color.parseColor("#38BDF8"); style = Paint.Style.STROKE; strokeWidth = 3f }
+        c.drawRect(36f, 36f, 804f, 484f, border)
+        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F8FAFC"); textSize = 34f; isFakeBoldText = true }
+        c.drawText("ndc-modeling-chain.png", 72f, 108f, title)
+        val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#94A3B8"); textSize = 22f }
+        c.drawText("Task Input Preview · 840 × 520", 72f, 146f, sub)
+        val colors = listOf("#38BDF8", "#34D399", "#A78BFA")
+        val labels = listOf("Ingest", "Modeling", "Verify")
+        val boxBg = Paint().apply { color = Color.parseColor("#0F172A") }
+        labels.forEachIndexed { i, label ->
+            val x = 72f + i * 240f
+            c.drawRect(x, 200f, x + 200f, 390f, boxBg)
+            val stroke = Paint().apply { color = Color.parseColor(colors[i]); style = Paint.Style.STROKE; strokeWidth = 3f }
+            c.drawRect(x, 200f, x + 200f, 390f, stroke)
+            val head = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(colors[i]); textSize = 24f; isFakeBoldText = true }
+            c.drawText(label, x + 20f, 248f, head)
+            val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CBD5E1"); textSize = 18f }
+            c.drawText("stage ${i + 1} / 3", x + 20f, 290f, body)
+        }
+        return java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    @Test fun imageInputShowsThumbnailAndPreviewsOnTap() {
+        fixture.attachments["att-img-1"] = sampleInputPng()
+        val withInputs = running().replaceFirst(
+            "\"assignee\":",
+            """
+            "attachments":[
+              {"id":"att-img-1","fileName":"ndc-modeling-chain.png","mimeType":"image/png","sizeBytes":1992294},
+              {"id":"att-doc-1","fileName":"ndc-modeling-chain.html","mimeType":"text/html","sizeBytes":56320}
+            ],"assignee":
+            """.trimIndent(),
+        )
+        page(withInputs)
+        compose.onNodeWithTag("task-detail").performScrollToNode(hasTestTag("task-inputs"))
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("task-input-thumb:att-img-1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("06-task-inputs-list")
+        compose.onNodeWithText("ndc-modeling-chain.png").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("image-viewer:image", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("07-task-inputs-preview")
     }
 }
