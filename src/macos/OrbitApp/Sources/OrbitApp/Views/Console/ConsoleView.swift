@@ -1403,7 +1403,12 @@ struct TranscriptView: View {
         let rows = folded.rows
         return List {
             ForEach(rows) { row in
-                transcriptRow(row, folds: folded.folds)
+                // Wrapping the multi-branch `transcriptRow` switch in a unary `ZStack` lets SwiftUI
+                // prove `viewsPerElement == 1` for `ForEach(rows)` instead of scanning `DynamicViewList`
+                // per row during macOS `OutlineListCoordinator` diffs.
+                ZStack(alignment: .leading) {
+                    transcriptRow(row, folds: folded.folds)
+                }
                     // Row-level preferences must sit OUT here, not inside `transcriptRow`'s
                     // switch (or inside `AnchorRow`'s `if #available`): `listRow*` set inside a
                     // `_ConditionalContent` branch aren't hoisted to the List on iOS — the

@@ -1,4 +1,5 @@
 import Foundation
+import OrbitKit
 import XCTest
 
 /// Regression guards for the macOS session-list 100%-CPU / AttributeGraph bloat fix:
@@ -86,5 +87,59 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
         let folder = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionFolderPage.swift")
         XCTAssertTrue(agents.contains(".sessionDragScrollHost(drag)"))
         XCTAssertTrue(folder.contains(".sessionDragScrollHost(drag)"))
+    }
+
+    func testSessionUsesCopyOnWriteStorageWithValueSemantics() throws {
+        XCTAssertEqual(MemoryLayout<Session>.size, MemoryLayout<AnyObject>.size,
+                       "Session must stay an 8-byte CoW handle so ForEach/array subscripts never copy ~107 fields")
+        let original = Session(
+            id: "sess-cow-1", title: "Original", status: .running,
+            agentId: "agent-1", assignedRunnerId: "runner-1",
+            pendingApprovals: 0, branch: "main", updatedAt: "2026-12-07T08:00:00Z")
+        var copy = original
+        XCTAssertEqual(original, copy)
+
+        copy.cursorAccount = "slot-2"
+        copy.numTurns = 7
+        copy.queuedReason = "runner_at_capacity"
+        XCTAssertNotEqual(original, copy)
+        XCTAssertNil(original.cursorAccount)
+        XCTAssertNil(original.numTurns)
+        XCTAssertNil(original.queuedReason)
+        XCTAssertEqual(copy.cursorAccount, "slot-2")
+        XCTAssertEqual(copy.numTurns, 7)
+        XCTAssertEqual(copy.queuedReason, "runner_at_capacity")
+
+        let data = try JSONEncoder().encode(copy)
+        let decoded = try JSONDecoder().decode(Session.self, from: data)
+        XCTAssertEqual(decoded, copy)
+    }
+
+    func testMacListRowsAndTranscriptRowsAreStaticallyUnaryAndEquatable() throws {
+        let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
+        let rowBody = try slice(shell, from: "    var body: some View {", to: "    /// Who moves the screen:")
+        XCTAssertTrue(rowBody.contains("#if os(macOS)") && rowBody.contains("ZStack(alignment: .leading)"),
+                      "macOS SessionListRow must wrap its row branch in a statically unary ZStack")
+        XCTAssertTrue(shell.contains("extension SessionListEntryRow: Equatable"),
+                      "SessionListEntryRow must conform to Equatable to short-circuit unchanged rows")
+
+        let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        let timeSection = try slice(agents, from: "private func timeSection(", to: "/// Whether the leading")
+        XCTAssertFalse(timeSection.contains("if !folded.wrappedValue"),
+                       "avoid Optional<ForEach> DynamicViewList inside timeSection")
+        let agentsRow = try slice(agents, from: "@ViewBuilder private func listRow(_ s: Session,", to: "\n    }")
+        XCTAssertTrue(agentsRow.contains(".equatable()"))
+
+        let folder = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionFolderPage.swift")
+        let folderSection = try slice(folder, from: "private func folderSection(", to: "/// One row, through the same builder")
+        XCTAssertFalse(folderSection.contains("if !folded.wrappedValue"),
+                       "avoid Optional<ForEach> DynamicViewList inside folderSection")
+        let folderRow = try slice(folder, from: "@ViewBuilder private func listRow(_ s: Session,", to: "\n    }")
+        XCTAssertTrue(folderRow.contains(".equatable()"))
+
+        let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        let rowsList = try slice(console, from: "private var rowsList: some View {", to: ".listStyle(.plain)")
+        XCTAssertTrue(rowsList.contains("ZStack(alignment: .leading) {\n                    transcriptRow(row, folds: folded.folds)"),
+                      "ConsoleView ForEach(rows) must wrap transcriptRow in a statically unary ZStack")
     }
 }

@@ -253,6 +253,23 @@ class SessionListPageShellTest {
         await { !exists(hasTestTag("needs-you-toast")) && exists(hasContentDescription("Back")) }
     }
 
+    /** The drawer's workspace badge and the top bar's menu badge count the same sessions: one per waiting conversation,
+     * leaving out projects that are only ready to start. */
+    @Test fun drawerWorkspaceCountMatchesMenuBadge() {
+        NavShell.extra = mapOf("open" to listOf(
+            NavShell.row("34A05cSessionMulti001", "Multi wait", pending = 3),
+            NavShell.row("34A05cSessionStart001", "Ready project", pending = 1, fields = ""","waitingKind":"START_REQUEST""""),
+            NavShell.row("34A05cSessionStart002", "Another ready", pending = 1, fields = ""","waitingKind":"START_REQUEST""""),
+        ))
+        signIn()
+        await { exists(hasRowMenu("Options for Multi wait")) && exists(hasTestTag("needs-you-menu-badge"), unmerged = true) }
+        compose.onNode(hasText("1") and hasAnyAncestor(hasTestTag("needs-you-menu-badge")), useUnmergedTree = true).assertExists()
+        openDrawer()
+        compose.onNodeWithContentDescription("1 waiting for you", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithContentDescription("5 waiting for you", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("3 waiting for you", useUnmergedTree = true).assertCountEquals(0)
+    }
+
     /** iOS: a list that opens on today would be saying what its rows say. Later sections, and a Pinned that leads, keep their titles. */
     @Test fun theLeadingTodayHasNoTitleAndTheOthersDo() {
         val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
