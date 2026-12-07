@@ -161,6 +161,15 @@ With the two-model catalog, changing the model to grok-4.5 and effort to low suc
 > {"jsonrpc": "2.0", "id": 0, "result": {"outcome": {"outcome": "cancelled"}}}
 ```
 
+## Automatic compaction
+
+The loopback server reported 253000 input and 3 output tokens on an ordinary turn. A second ordinary prompt triggered automatic compaction at a reported 99% of a 256000-token window. This measures one trigger point. The minimum trigger threshold remains unknown. Job `bgj_e32c9bfb9347` captured both prompt results and the following notifications.
+
+```
+< {"jsonrpc":"2.0","method":"_x.ai/session_notification","params":{"sessionId":"5bb8c19f-5857-47b0-9776-6de310a02971","update":{"sessionUpdate":"auto_compact_started","tokens_used":253019,"context_window":256000,"percentage":99,"reason":"Context window 99% full"}}}
+< {"jsonrpc":"2.0","method":"_x.ai/session_notification","params":{"sessionId":"5bb8c19f-5857-47b0-9776-6de310a02971","update":{"sessionUpdate":"auto_compact_completed","tokens_before":253019,"tokens_after":253003,"summary_preview":null}}}
+```
+
 ## Open verification
 
-A browser-authorized account and a valid provider key are still needed to verify persisted OAuth credentials, authenticated logout and successful service-backed prompts. The loopback transcripts establish how this binary handles upstream responses. Real quota exhaustion, automatic threshold-triggered compaction, other operating systems and execution of the npm distribution were outside the successful measurements.
+A browser-authorized account and a valid provider key are still needed to verify persisted OAuth credentials, authenticated logout and successful service-backed prompts. The loopback transcripts establish how this binary handles upstream responses. Real quota exhaustion, other operating systems and execution of the npm distribution were outside the successful measurements.
