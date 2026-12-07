@@ -76,4 +76,24 @@ final class MacPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(driveSync.contains("MacIndeterminateBarView("),
                       "macOS DriveSyncCardView indeterminate bar must animate with CoreAnimation instead of TimelineView")
     }
+
+    func testMenuBarBadgeIsolationGuardedSnapshotWritesAndCachedKeychainReads() throws {
+        let app = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/OrbitApp.swift")
+        XCTAssertFalse(app.contains("model.menuSummary.badge"),
+                       "OrbitApp.body must not read model.menuSummary directly; isolate badge in MenuBarBadgeLabel")
+        XCTAssertTrue(app.contains("MenuBarBadgeLabel(model: model)")
+                      && app.contains("model.menuBarBadge"),
+                      "MenuBarExtra label must read isolated model.menuBarBadge")
+
+        let model = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(model.contains("var menuBarBadge: String? = nil"))
+        XCTAssertTrue(model.contains("if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }")
+                      && model.contains("if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }"),
+                      "adoptOpenList must guard derived @Observable assignments with != checks")
+
+        let tokenStore = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/Auth/TokenStore.swift")
+        XCTAssertTrue(tokenStore.contains("private var cachedTokens: [String: String]")
+                      && tokenStore.contains("cachedTokens.removeValue(forKey: key)"),
+                      "KeychainTokenStore must cache non-nil reads and invalidate on writes for TokenNotStoredError read-back")
+    }
 }

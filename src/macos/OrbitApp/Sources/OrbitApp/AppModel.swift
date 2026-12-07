@@ -328,6 +328,9 @@ final class AppModel {
         }
     }
     var menuSummary: MenuBarSummary = .empty
+    /// Menu-bar badge count tracked separately from `menuSummary` so `MenuBarExtra`'s label only
+    /// invalidates when the badge string changes, not on every `menuSummary.items` update.
+    var menuBarBadge: String? = nil
     /// Bumped to ask the visible session list (Open or an agent's scoped list) to
     /// take keyboard focus so ↑/↓ resume switching sessions. The composer raises this on Escape,
     /// handing arrow-key control back to the list without the user having to click it first.
@@ -1139,6 +1142,7 @@ final class AppModel {
         redrawOpenListStatus()
         eventWrittenRows = []
         menuSummary = .empty
+        if menuBarBadge != nil { menuBarBadge = nil }
         updateDockBadge(nil)
         // Clear the write-skip trackers so the next sign-in's first snapshot always reconciles the
         // badge and delivered notifications, whatever the previous account left behind.
@@ -2186,6 +2190,7 @@ final class AppModel {
         scheduleReviewDueRefresh(list)
         let summary = MenuBar.summary(from: list)
         if summary != menuSummary { menuSummary = summary }
+        if menuBarBadge != summary.badge { menuBarBadge = summary.badge }
         if !didWriteBadge || lastBadge != summary.badge {
             didWriteBadge = true
             lastBadge = summary.badge
@@ -2281,6 +2286,7 @@ final class AppModel {
             scheduleReviewDueRefresh(sessions)
         }
         if derived.menu != menuSummary { menuSummary = derived.menu }
+        if menuBarBadge != derived.menu.badge { menuBarBadge = derived.menu.badge }
         if lastBadge != derived.menu.badge {
             lastBadge = derived.menu.badge
             updateDockBadge(derived.menu.badge)
@@ -2302,6 +2308,7 @@ final class AppModel {
         derived.reorder(list)
         if derived.needsYou != needsYouSessions { needsYouSessions = derived.needsYou }
         if derived.menu != menuSummary { menuSummary = derived.menu }
+        if menuBarBadge != derived.menu.badge { menuBarBadge = derived.menu.badge }
         agents?.applyOpenSnapshot(list)
     }
 
@@ -2310,11 +2317,16 @@ final class AppModel {
     /// previous run's list without announcing anything from it.
     private func adoptOpenList(_ list: [Session]) {
         sessions = list
-        needsYouSessions = SessionGrouping.group(list).needsYou
-        agentNeedsYou = NeedsYouLogic.byAgent(list)
-        runningWorkspaceIDs = WorkspaceActivityLogic.runningWorkspaceIDs(list)
-        diskHeldWorkspaceIDs = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
-        projectCoordinators = ProjectAttention.coordinatorPulses(list)
+        let nextNeedsYou = SessionGrouping.group(list).needsYou
+        let nextAgentNeedsYou = NeedsYouLogic.byAgent(list)
+        let nextRunning = WorkspaceActivityLogic.runningWorkspaceIDs(list)
+        let nextDiskHeld = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
+        let nextCoordinators = ProjectAttention.coordinatorPulses(list)
+        if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }
+        if nextAgentNeedsYou != agentNeedsYou { agentNeedsYou = nextAgentNeedsYou }
+        if nextRunning != runningWorkspaceIDs { runningWorkspaceIDs = nextRunning }
+        if nextDiskHeld != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = nextDiskHeld }
+        if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
         agents?.applyOpenSnapshot(list)

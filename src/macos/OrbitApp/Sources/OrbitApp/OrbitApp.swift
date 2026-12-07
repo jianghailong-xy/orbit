@@ -120,16 +120,26 @@ struct OrbitApp: App {
         }
 
         // Always-present menu-bar item: glanceable summary + quick jump into "needs you".
+        // Isolate the label view so `OrbitApp.body` does not track `menuSummary` or `menuBarBadge`,
+        // avoiding full root-scene invalidations and NSStatusItem replicant updates when menu items change.
         MenuBarExtra {
             MenuBarContent().environment(model)
         } label: {
-            if let badge = model.menuSummary.badge {
-                Label { Text(badge) } icon: { Image(nsImage: MenuBarIcon.image) }
-            } else {
-                Image(nsImage: MenuBarIcon.image)
-            }
+            MenuBarBadgeLabel(model: model)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct MenuBarBadgeLabel: View {
+    let model: AppModel
+
+    var body: some View {
+        if let badge = model.menuBarBadge {
+            Label { Text(badge) } icon: { Image(nsImage: MenuBarIcon.image) }
+        } else {
+            Image(nsImage: MenuBarIcon.image)
+        }
     }
 }
 
