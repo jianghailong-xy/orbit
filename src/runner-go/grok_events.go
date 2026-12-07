@@ -42,6 +42,9 @@ type grokTool struct {
 type grokTurn struct {
 	id            string
 	manualCompact bool
+	compacted     bool
+	compactBefore int
+	compactAfter  int
 	main          grokStretch
 	replies       []string
 	tools         map[string]*grokTool
@@ -217,6 +220,11 @@ func (m *grokEventMapper) notification(params map[string]interface{}) {
 		manual = m.active.manualCompact
 		if cw := toInt(update["context_window"]); cw > 0 {
 			m.active.contextWindow = cw
+		}
+		if kind == "auto_compact_completed" {
+			m.active.compacted = true
+			m.active.compactBefore = toInt(update["tokens_before"])
+			m.active.compactAfter = toInt(update["tokens_after"])
 		}
 	}
 	m.mu.Unlock()
@@ -510,6 +518,21 @@ func (m *grokEventMapper) settle(turnID string, result map[string]interface{}, e
 	default:
 		request.Status, request.Subtype = stFailed, "error"
 		request.Error = fmt.Sprintf("Grok Build ended the turn with an unknown stop reason: %q", stop)
+	}
+
+	// Grok Build completes manual `/compact` turns with `_x.ai/session_notification` frames and
+	// `stopReason: "end_turn"` without emitting `agent_message_chunk`. Emit a concise durable
+	// assistant confirmation so Orbit's control plane settles the turn as ANSWERED (ANSWERS_USER_TURN)
+	// instead of requeuing it as unanswered.
+	if turn.manualCompact && request.Status == stSucceeded && len(turn.replies) == 0 {
+		summary := "Conversation compacted."
+		if turn.compacted && turn.compactBefore > 0 && turn.compactAfter > 0 {
+			summary = fmt.Sprintf("Conversation compacted (%d -> %d tokens).", turn.compactBefore, turn.compactAfter)
+		}
+		turn.produced = true
+		turn.replies = append(turn.replies, summary)
+		request.Result = summary
+		m.emitFor(turnID, evAssistant, map[string]interface{}{"text": summary})
 	}
 
 	// If compaction was still active when the turn ended, cancel it so enginePhase clears cleanly.

@@ -66,6 +66,9 @@ func TestGrokLaunchFlagPlacementAndSecrets(t *testing.T) {
 	if !slices.Contains(spec.Secrets, "xai-secret-token-value") {
 		t.Errorf("XAI_API_KEY missing from redaction secrets: %v", spec.Secrets)
 	}
+	if grokHome := envValue(spec.Env, "GROK_HOME"); grokHome == "" || !strings.Contains(grokHome, "sess-grok-1") {
+		t.Errorf("API-key launch should isolate GROK_HOME per session to bypass ~/.grok/auth.json, got %q", grokHome)
+	}
 
 	// Plan mode uses CLI --permission-mode default (no --always-approve) and ACP mode "plan".
 	planJob := &ClaimedSession{
@@ -79,6 +82,9 @@ func TestGrokLaunchFlagPlacementAndSecrets(t *testing.T) {
 	}
 	if planSpec.Policy.ACPMode != "plan" || planSpec.Policy.CLIMode != "default" || slices.Contains(planSpec.Args, "--always-approve") {
 		t.Fatalf("plan launch = %+v args=%v", planSpec.Policy, planSpec.Args)
+	}
+	if grokHome := envValue(planSpec.Env, "GROK_HOME"); grokHome != "" {
+		t.Errorf("OAuth launch without API key must not override GROK_HOME, got %q", grokHome)
 	}
 
 	// Unsupported mode refused.

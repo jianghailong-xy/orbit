@@ -118,12 +118,20 @@ func prepareGrokLaunch(job *ClaimedSession, execDir, exe string) (GrokLaunchSpec
 	hasKey := grokHasEnvAPIKey(env)
 
 	// Strip internal Orbit base-URL handoff variable before handing env to `grok`.
-	cleanEnv := make([]string, 0, len(env))
+	cleanEnv := make([]string, 0, len(env)+1)
 	for _, entry := range env {
 		if strings.HasPrefix(entry, grokBaseURLVar+"=") {
 			continue
 		}
 		cleanEnv = append(cleanEnv, entry)
+	}
+	// Per live verification on Grok 2.0.13 (docs/grok-build-runtime-contract.md), an active OAuth
+	// session in `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) takes precedence over
+	// `XAI_API_KEY`. Isolate API-key sessions to a session-scoped `GROK_HOME` (persisted under the
+	// session run dir so `session/resume` still finds the conversation across runner restarts)
+	// without changing `HOME` for child tools.
+	if hasKey && strings.TrimSpace(envValue(cleanEnv, "GROK_HOME")) == "" && strings.TrimSpace(job.SessionID) != "" {
+		cleanEnv = append(cleanEnv, "GROK_HOME="+filepath.Join(runDir(job.SessionID), "grok", "home"))
 	}
 
 	args := []string{"--no-auto-update", "--permission-mode", policy.CLIMode, "agent"}
@@ -304,6 +312,11 @@ type grokACPClient struct {
 func startGrokACP(ctx context.Context, spec GrokLaunchSpec, mapper *grokEventMapper, bridge *grokPermissionBridge, emit emitFn) (*grokACPClient, error) {
 	if !filepath.IsAbs(spec.Cwd) {
 		return nil, errors.New("GROK_CONFIG_CONFLICT: Grok Build launch requires an absolute working directory")
+	}
+	if grokHome := strings.TrimSpace(envValue(spec.Env, "GROK_HOME")); grokHome != "" {
+		if err := os.MkdirAll(grokHome, 0o700); err != nil {
+			return nil, fmt.Errorf("creating GROK_HOME: %w", err)
+		}
 	}
 	procCtx, cancel := context.WithCancel(ctx)
 	cmd := engineCommandContext(procCtx, spec.Executable, spec.Args...)

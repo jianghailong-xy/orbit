@@ -177,7 +177,19 @@ func TestGrokCompactionNotificationsAndInterrupt(t *testing.T) {
 	if (*events)[3].payload["subtype"] != "compact_summary" || (*events)[3].payload["text"] != "Key facts preserved." {
 		t.Errorf("manual summary event = %+v", (*events)[3])
 	}
-	_, _ = mapper.settle("turn-manual", map[string]interface{}{"stopReason": "end_turn"}, nil)
+	reqManual, okManual := mapper.settle("turn-manual", map[string]interface{}{"stopReason": "end_turn"}, nil)
+	if !okManual || reqManual.Status != stSucceeded || reqManual.Result != "Conversation compacted (15 -> 15 tokens)." {
+		t.Fatalf("manual settle = %+v ok=%v", reqManual, okManual)
+	}
+	sawManualAssistant := false
+	for _, ev := range *events {
+		if ev.typ == evAssistant && ev.payload["text"] == "Conversation compacted (15 -> 15 tokens)." {
+			sawManualAssistant = true
+		}
+	}
+	if !sawManualAssistant {
+		t.Fatalf("manual /compact did not emit evAssistant so control plane can settle ANSWERED: %+v", *events)
+	}
 
 	// Interrupted mid-compaction must clear enginePhase without emitting compact_boundary.
 	*events = nil

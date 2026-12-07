@@ -370,7 +370,11 @@ func fetchGrokACPModelCatalog(ctx context.Context, exe string, env []string) ([]
 	cmd := engineCommandContext(cctx, exe, args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = workspace
-	cmd.Env = env
+	probeEnv := append([]string(nil), env...)
+	if grokHasEnvAPIKey(probeEnv) && strings.TrimSpace(envValue(probeEnv, "GROK_HOME")) == "" {
+		probeEnv = append(probeEnv, "GROK_HOME="+workspace)
+	}
+	cmd.Env = probeEnv
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
