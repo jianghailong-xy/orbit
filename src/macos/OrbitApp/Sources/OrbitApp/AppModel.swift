@@ -5083,6 +5083,10 @@ final class AppModel {
     /// link was pressed in — never a section switch, so closing it is the page as it was. The Tasks
     /// detail store follows it, because that one slot is what every detail read loads into.
     func openTaskOverPage(_ id: String) {
+        if selectedSection == .agents, let sid = selectedAgentSessionID,
+           session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
+            TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
+        }
         taskOverPageID = id
         tasks?.setSelectedDetailID(id)
     }
@@ -5100,6 +5104,70 @@ final class AppModel {
     func taskDetailIsOpen(_ id: String) -> Bool {
         selectedTaskID.map(PublicID.storageKey) == PublicID.storageKey(id)
             || taskOverPageID.map(PublicID.storageKey) == PublicID.storageKey(id)
+    }
+
+    /// Whether the right sidebar is currently open on `session`'s own task.
+    func isOwnTaskSidebarOpen(for session: Session) -> Bool {
+        guard let taskID = session.taskId, let openID = taskOverPageID else { return false }
+        return PublicID.storageKey(openID) == PublicID.storageKey(taskID)
+    }
+
+    /// Toggle the task right sidebar for `session`'s own task, remembering the choice for this
+    /// conversation (`TaskRunSidebarMemory`, D2 = B).
+    func toggleTaskSidebar(for session: Session) {
+        guard let taskID = session.taskId else { return }
+        if isOwnTaskSidebarOpen(for: session) {
+            TaskRunSidebarMemory.remember(sessionID: session.id, closed: true)
+            closeTaskOverPage()
+        } else {
+            TaskRunSidebarMemory.remember(sessionID: session.id, closed: false)
+            openTaskOverPage(PublicID.toPublic(taskID))
+        }
+    }
+
+    /// Close the task panel when the reader presses `✕` (or dismisses the inspector): if the closed
+    /// task is the active conversation's own run, remember that choice for this conversation so it
+    /// stays closed until opened again.
+    func closeTaskOverPageFromUser(inSessionID sessionID: String?) {
+        if let sessionID, let openID = taskOverPageID {
+            let openKey = PublicID.storageKey(openID)
+            let sessionKey = PublicID.storageKey(sessionID)
+            let matchesSession = session(id: sessionID)?.taskId.map(PublicID.storageKey) == openKey
+            let matchesRuns = (tasks?.detail?.sessions ?? []).contains { PublicID.storageKey($0.id) == sessionKey }
+                && tasks?.detail.map { PublicID.storageKey($0.id) == openKey } == true
+            if matchesSession || matchesRuns {
+                TaskRunSidebarMemory.remember(sessionID: sessionID, closed: true)
+            }
+        }
+        closeTaskOverPage()
+    }
+
+    /// Keep the docked task right sidebar in step with the active conversation on wide shells
+    /// (`docs/task-run-sidebar-design.md`, D2 = B):
+    /// - When switching conversations (`sessionChanged == true`), close any task from the previous
+    ///   conversation and auto-open the new conversation's own task when roomy and not remembered closed.
+    /// - When the conversation stays the same (`sessionChanged == false`, e.g. `taskId` arrived or the
+    ///   window became roomy), auto-open only while nothing else is open in the slot.
+    func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {
+        let resolved = sessionID.flatMap { session(id: $0) }
+        let trashed = resolved?.effectiveLifecycleState == .trash
+        let closed = sessionID.map { TaskRunSidebarMemory.isClosed(sessionID: $0) } ?? false
+        let autoTask = TaskRunSidebarLogic.autoOpenTaskID(
+            sessionID: sessionID,
+            taskID: resolved?.taskId,
+            trashed: trashed,
+            roomy: roomy,
+            closed: closed
+        )
+        if sessionChanged {
+            if let taskID = autoTask {
+                openTaskOverPage(PublicID.toPublic(taskID))
+            } else {
+                closeTaskOverPage()
+            }
+        } else if taskOverPageID == nil, let taskID = autoTask {
+            openTaskOverPage(PublicID.toPublic(taskID))
+        }
     }
 
     /// The exact refresh a session opened from outside its list gets. The Open snapshot is already

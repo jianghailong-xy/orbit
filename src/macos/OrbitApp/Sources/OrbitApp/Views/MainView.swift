@@ -30,9 +30,16 @@ struct MainView: View {
     @State private var folded = false
     /// The window is taller than wide: an iPad turned to portrait, or a tall Stage Manager window.
     @State private var portrait = false
+    #if os(iOS)
+    /// The iPad window's width, used with `portrait` to decide whether a task run's right sidebar
+    /// opens by default (`TaskRunSidebarLayout.iPadRoomy`).
+    @State private var windowWidth: CGFloat = 0
+    #endif
     #if os(macOS)
     /// Settings and its machines are one full page on the web: its own sidebar, its own pages (`SettingsMacShell`).
     @State private var settingsNav = SettingsMacNav()
+    /// Whether `MacPagePanel` currently has room to dock the task right sidebar beside the conversation.
+    @State private var macTaskSidebarRoomy = false
     private var inSettings: Bool { model.selectedSection == .settings || model.selectedSection == .runners }
     #endif
 
@@ -59,12 +66,15 @@ struct MainView: View {
                     .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
             } detail: {
                 // The page is kept mounted under the task, so the conversation's scroll position and
-                // its live transcript are exactly what closing returns to.
+                // its live transcript are exactly what closing returns to. Over an active conversation
+                // on iPad, the task docks as a trailing inspector beside the conversation (`AgentConsoleDetail`)
+                // instead of covering it; other pages keep the overlay here.
+                let dockedTask = iPadTaskSidebarDocked
                 ZStack {
                     SectionDetail(section: model.selectedSection)
                         .orbitPaneBackground()
-                        .accessibilityHidden(model.taskOverPageID != nil)
-                    if model.taskOverPageID != nil { TaskOverPagePanel() }
+                        .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
+                    if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
                 }
             }
             #else
@@ -87,7 +97,8 @@ struct MainView: View {
                     if columnVisibility != .all && !inSettings {
                         CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
                     }
-                    MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil)
+                    MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
+                                 taskSidebarRoomy: $macTaskSidebarRoomy)
                 }
             }
             .onChange(of: model.selectedSection) { old, now in
@@ -123,6 +134,9 @@ struct MainView: View {
             refold()
         }
         #endif
+        #if os(iOS)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        #endif
         .onAppear {
             columnVisibility = sidebarVisible ? .all : .doubleColumn
             refold()
@@ -133,7 +147,7 @@ struct MainView: View {
             // that is not the reader's choice, so put back what they had instead of saving it. A
             // fold the shell wants (a turn to portrait under the viewer) still goes through.
             if FullScreenCoverHold.shared.holding {
-                let open = folded ? !(wikiChatColumn || portrait) : sidebarVisible
+                let open = folded ? !(wikiChatColumn || taskSidebarColumn || portrait) : sidebarVisible
                 let kept: NavigationSplitViewVisibility = open ? .all : .doubleColumn
                 if now != kept {
                     columnVisibility = kept
@@ -146,6 +160,12 @@ struct MainView: View {
             if !folded { sidebarVisible = (now == .all) }
         }
         .onChange(of: wikiChatColumn) { _, _ in refold() }
+        .onChange(of: taskSidebarColumn) { _, _ in refold() }
+        .onChange(of: taskSidebarSyncKey, initial: true) { old, now in
+            guard model.selectedSection == .agents else { return }
+            let sessionChanged = old.sessionID.map(PublicID.storageKey) != now.sessionID.map(PublicID.storageKey)
+            model.syncTaskRunSidebar(sessionID: now.sessionID, roomy: now.roomy, sessionChanged: sessionChanged)
+        }
         // Stream lifecycle: start exactly the focused session's SSE and stop any other, from the
         // always-present shell so it never depends on a console view unmounting (see syncConsoleFocus).
         .onChange(of: model.focusedConsoleSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
@@ -162,16 +182,70 @@ struct MainView: View {
     }
     #endif
 
-    /// Folds an open first column while the chat column or a portrait window wants the width, and brings it back once
-    /// neither does — only if the shell folded it; one hidden by hand stays hidden.
+    /// Folds an open first column while the chat column, task right sidebar, or a portrait window
+    /// wants the width, and brings it back once none does — only if the shell folded it; one hidden
+    /// by hand stays hidden.
     private func refold() {
-        let wantsFold = wikiChatColumn || portrait
+        let wantsFold = wikiChatColumn || portrait || taskSidebarColumn
         if wantsFold, columnVisibility == .all {
             folded = true
             columnVisibility = .doubleColumn
         } else if !wantsFold, folded {
             columnVisibility = .all
         }
+    }
+
+    /// The active session conversation shown in the Agents detail pane, or nil when composing,
+    /// viewing a guest/machine draft, or on another section.
+    private var activeConversationSessionID: String? {
+        guard model.selectedSection == .agents,
+              !model.composingAgentSession,
+              model.guestSessionID == nil,
+              model.machineDraftRunnerID == nil else { return nil }
+        return model.selectedAgentSessionID
+    }
+
+    #if os(iOS)
+    /// Whether the task panel is docked in the trailing inspector beside the iPad conversation.
+    private var iPadTaskSidebarDocked: Bool {
+        activeConversationSessionID != nil && model.taskOverPageID != nil
+    }
+    #endif
+
+    /// The task right sidebar open as a trailing column beside an iPad conversation, folding the
+    /// leftmost rail like `wikiChatColumn` so the conversation keeps its width.
+    private var taskSidebarColumn: Bool {
+        #if os(iOS)
+        return iPadTaskSidebarDocked
+        #else
+        return false
+        #endif
+    }
+
+    private struct TaskSidebarSyncKey: Equatable {
+        let sessionID: String?
+        let taskID: String?
+        let trashed: Bool
+        let roomy: Bool
+    }
+
+    private var taskSidebarRoomy: Bool {
+        #if os(iOS)
+        TaskRunSidebarLayout.iPadRoomy(windowWidth: Double(windowWidth), isPortrait: portrait)
+        #else
+        macTaskSidebarRoomy
+        #endif
+    }
+
+    private var taskSidebarSyncKey: TaskSidebarSyncKey {
+        let sid = activeConversationSessionID
+        let session = sid.flatMap { model.session(id: $0) }
+        return TaskSidebarSyncKey(
+            sessionID: sid,
+            taskID: session?.taskId,
+            trashed: session?.effectiveLifecycleState == .trash,
+            roomy: taskSidebarRoomy
+        )
     }
 
     /// The wiki chat open as a column beside the Wiki's page — the inspector, not a phone's sheet.
@@ -1015,8 +1089,12 @@ struct MacPagePanel: View {
     let section: AppSection
     /// Set while Settings or a machine is open: the panel is then the web's settings page, with no list and no detail.
     var settingsNav: SettingsMacNav? = nil
+    /// Reports whether this panel currently has room to dock a task right sidebar beside the conversation.
+    @Binding var taskSidebarRoomy: Bool
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
+    /// Measured total width available to the main panel and an optional docked right sidebar.
+    @State private var panelWidth: CGFloat = 0
 
     var body: some View {
         let detail = showsDetail
@@ -1025,46 +1103,72 @@ struct MacPagePanel: View {
             && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil)
         let range = Self.listWidth(section)
         let width = listWidths[section] ?? range.ideal
-        HStack(spacing: 0) {
-            if !pageOnly {
-                VStack(spacing: 0) {
-                    if let settingsNav {
-                        SettingsMacContent(nav: settingsNav)
-                    } else {
-                        MacPageHeader(section: section)
-                        SectionContent(section: section)
-                            .frame(maxHeight: .infinity)
+        let activeConversation = section == .agents
+            && !model.composingAgentSession
+            && model.guestSessionID == nil
+            && model.machineDraftRunnerID == nil
+            && model.selectedAgentSessionID != nil
+        let availableDetailWidth = Double(panelWidth - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+        let dockedSidebarWidth = TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: availableDetailWidth)
+        let dockedTask = activeConversation && dockedSidebarWidth != nil && model.taskOverPageID != nil
+        HStack(spacing: OrbitTokens.Space.panelGap) {
+            HStack(spacing: 0) {
+                if !pageOnly {
+                    VStack(spacing: 0) {
+                        if let settingsNav {
+                            SettingsMacContent(nav: settingsNav)
+                        } else {
+                            MacPageHeader(section: section)
+                            SectionContent(section: section)
+                                .frame(maxHeight: .infinity)
+                        }
                     }
+                    .frame(width: detail && fixedDetail == nil ? width : nil)
+                    .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
                 }
-                .frame(width: detail && fixedDetail == nil ? width : nil)
-                .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
+                if detail {
+                    if let fixedDetail {
+                        if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
+                    } else if !pageOnly {
+                        ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
+                                                         set: { listWidths[section] = $0 }),
+                                          range: range.min...range.max)
+                    }
+                    // The page is kept mounted under the task, so the conversation's scroll position and
+                    // its live transcript are exactly what closing returns to. When docked beside a
+                    // conversation, the task renders in the trailing panel instead of covering this pane.
+                    ZStack {
+                        SectionDetail(section: section)
+                            .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
+                        if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+                    }
+                    .frame(width: fixedDetail, alignment: .leading)
+                    .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
+                    .clipped()
+                }
             }
-            if detail {
-                if let fixedDetail {
-                    if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
-                } else if !pageOnly {
-                    ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
-                                                     set: { listWidths[section] = $0 }),
-                                      range: range.min...range.max)
-                }
-                // The page is kept mounted under the task, so the conversation's scroll position and
-                // its live transcript are exactly what closing returns to.
-                ZStack {
-                    SectionDetail(section: section)
-                        .accessibilityHidden(model.taskOverPageID != nil)
-                    if model.taskOverPageID != nil { TaskOverPagePanel() }
-                }
-                .frame(width: fixedDetail, alignment: .leading)
-                .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
-                .clipped()
+            // The rows scroll under the panel's bottom corners, not past them.
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
+                                              bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
+            .background { panelSurface }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if dockedTask, let dockedSidebarWidth {
+                TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
+                    .frame(width: CGFloat(dockedSidebarWidth))
+                    .frame(maxHeight: .infinity)
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
+                                                      bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
+                    .background { panelSurface }
             }
         }
-        // The rows scroll under the panel's bottom corners, not past them.
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
-                                          bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
-        .background { panel }
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
+        .onChange(of: dockedSidebarWidth != nil, initial: true) { _, roomy in
+            taskSidebarRoomy = roomy
+        }
     }
 
     /// Drive's page beside a flexible list, as the web lays it out: the chat is a fixed 400 column (`fixed` in
@@ -1077,10 +1181,10 @@ struct MacPagePanel: View {
         return model.drive?.selection.count == 1 ? 280 : 0
     }
 
-    /// `.app-shell .app-main > .app-view`: white, a 1pt `--border-subtle` edge, 12pt corners, a faint shadow, the
-    /// canvas showing 8pt around it (none on the sidebar's side, where `.app-main` has no left padding). It runs up
-    /// under the window's see-through toolbar to 8pt below the window's top, as the web's panel starts.
-    private var panel: some View {
+    /// `.app-shell .app-main > .app-view` (and its docked right sidebar sibling): white, a 1pt
+    /// `--border-subtle` edge, 12pt corners, a faint shadow, running up under the window's
+    /// see-through toolbar to 8pt below the window's top, as the web's panels start.
+    private var panelSurface: some View {
         RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
             .fill(OrbitTokens.Palette.bgBase)
             .overlay(
@@ -1089,10 +1193,7 @@ struct MacPagePanel: View {
             )
             .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
             .padding(.top, OrbitTokens.Space.panelGap)
-            .padding(.bottom, OrbitTokens.Space.panelGap)
-            .padding(.trailing, OrbitTokens.Space.panelGap)
             .ignoresSafeArea(.container, edges: .top)
-            .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
     }
 
     /// Whether the section has something selected to show beside its list — what its detail view would otherwise
@@ -1418,35 +1519,45 @@ struct ComingSoon: View {
 /// the reader back exactly where they were.
 struct TaskOverPagePanel: View {
     @Environment(AppModel.self) private var model
+    /// Docked as a right sidebar beside a conversation (`docs/task-run-sidebar-design.md`).
+    var docked = false
+    /// The conversation beside which this task is docked, if any.
+    var hereSessionID: String? = nil
 
     var body: some View {
         if let taskID = model.taskOverPageID {
-            #if os(iOS)
-            // The task page's own actions (⋯, Share, Delete) are toolbar items, so the phone's
-            // panel gives them the bar they live in, with Close beside them.
-            NavigationStack {
-                TaskDetailPage(taskID: taskID, overPage: true)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { closeButton }
-                    }
-            }
-            .background(.background)
-            #else
-            // On the Mac those actions ride the window's toolbar, as they do in the Tasks pane;
-            // the panel's own bar carries the one control the page does not: Close.
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    closeButton
+            if docked {
+                TaskDetailPage(taskID: taskID, overPage: true, docked: true, hereSessionID: hereSessionID) {
+                    model.closeTaskOverPageFromUser(inSessionID: hereSessionID)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.bar)
-                Divider()
-                TaskDetailPage(taskID: taskID, overPage: true)
+            } else {
+                #if os(iOS)
+                // The task page's own actions (⋯, Share, Delete) are toolbar items, so the phone's
+                // panel gives them the bar they live in, with Close beside them.
+                NavigationStack {
+                    TaskDetailPage(taskID: taskID, overPage: true)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { closeButton }
+                        }
+                }
+                .background(.background)
+                #else
+                // On the Mac those actions ride the window's toolbar, as they do in the Tasks pane;
+                // the panel's own bar carries the one control the page does not: Close.
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        closeButton
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.bar)
+                    Divider()
+                    TaskDetailPage(taskID: taskID, overPage: true)
+                }
+                .background(.background)
+                #endif
             }
-            .background(.background)
-            #endif
         }
     }
 

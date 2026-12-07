@@ -236,6 +236,9 @@ struct ConsoleView: View {
                 .truncationMode(.tail)
                 .accessibilityAddTraits(.isHeader)
             if let session { SessionCoordinatorBadge(session: session) }
+            if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
+                macTaskBadge(session)
+            }
             Spacer(minLength: 8)
             if let session {
                 HStack(spacing: 6) {
@@ -269,6 +272,35 @@ struct ConsoleView: View {
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
         .padding(.top, 2)
         .padding(.bottom, 10)
+    }
+
+    /// The `Task ›` pill beside a task run's title on macOS (mirroring web's `.coordinator-badge-link`
+    /// in `WorkspaceView.tsx`): toggles the docked Task right sidebar open or closed.
+    private func macTaskBadge(_ session: Session) -> some View {
+        let isOpen = appModel.isOwnTaskSidebarOpen(for: session)
+        return Button {
+            appModel.toggleTaskSidebar(for: session)
+        } label: {
+            HStack(spacing: 3) {
+                Text(TaskRunCardCopy.kicker)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(isOpen ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(isOpen ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.fillMuted, in: Capsule())
+            .overlay(Capsule().strokeBorder(isOpen ? OrbitTokens.Palette.brandBorder : Color.clear, lineWidth: 1))
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(isOpen ? "Close task sidebar" : "Open task sidebar")
+        .accessibilityLabel("Task")
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityAddTraits(isOpen ? [.isSelected] : [])
+        .accessibilityIdentifier("session-task-sidebar-button")
     }
     #endif
 
@@ -719,6 +751,12 @@ struct ConsoleView: View {
                let projectID = SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) {
                 ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
             }
+            if opensTasksOverPage,
+               let session = appModel.session(id: sessionID),
+               session.taskId != nil,
+               session.effectiveLifecycleState != .trash {
+                ToolbarItem(placement: .topBarTrailing) { iPadTaskSidebarButton(session) }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 // A landing session is platform work (LS6): its page carries the ⋯ menu the design
                 // gives it, and none of the conversation's own actions — no rename, share, pin,
@@ -921,6 +959,23 @@ struct ConsoleView: View {
         .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("project-sessions-button")
+    }
+
+    /// The trailing-bar toggle for a task run's right sidebar on iPad (`opensTasksOverPage`).
+    private func iPadTaskSidebarButton(_ session: Session) -> some View {
+        let isOpen = appModel.isOwnTaskSidebarOpen(for: session)
+        return Button {
+            appModel.toggleTaskSidebar(for: session)
+        } label: {
+            HStack(spacing: 4) {
+                Text(TaskRunCardCopy.kicker)
+                Image(systemName: "sidebar.right")
+            }
+            .foregroundStyle(isOpen ? Color.accentColor : Color.primary)
+        }
+        .accessibilityLabel("Task")
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityIdentifier("session-task-sidebar-button")
     }
     #else
     /// What the Mac conversation reads for its Project sessions header button while the right-hand
