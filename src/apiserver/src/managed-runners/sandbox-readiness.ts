@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 
-import { buildAndroidCanaryPod } from './android-sandbox-canary';
+import { buildAndroidCanaryPod } from './managed-sandbox-pods';
 import { androidProfiles, type AndroidConfig, type AndroidProfileName } from './android-sandbox-profile';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';

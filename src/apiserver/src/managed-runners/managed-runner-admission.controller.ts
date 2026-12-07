@@ -169,7 +169,7 @@ export async function reviewSandboxPodAdmission(
         reservedCpu: true,
         reservedMemoryMiB: true,
         reservedEphemeralMiB: true,
-        reservedPods: true,
+        reservedPods: true, kind: true, androidProfile: true, reservedDiskGiB: true, reservedAttachments: true,
       },
     })
     : null;
@@ -195,6 +195,33 @@ export class ManagedRunnerAdmissionController {
     @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate: ManagedRunnerSandboxGate = MANAGED_RUNNER_SANDBOX_OFF,
   ) {}
 
+  private async reviewExec(request: PodAdmissionRequest, profile: ManagedRunnerProfile): Promise<PodAdmissionDecision> {
+    const decision = decidePodExecAdmission(request, profile.sandbox);
+    if (!decision.allowed || decision.reason !== 'AUTHORIZED') return decision;
+    const id = sandboxPodOfName(request.name)!.id;
+    const row = await this.prisma.managedSandbox.findUnique({
+      where: { id, deploymentId: sandboxDeploymentId(profile) }, select: { kind: true, state: true, podName: true, stopReason: true },
+    });
+    if (!row) return { allowed: false, code: 'NO_SUCH_SANDBOX', message: 'No sandbox owns this Pod.' };
+    if (row.kind === 'LINUX') return decision;
+    const refused: PodAdmissionDecision = { allowed: false, code: 'ANDROID_EXEC_REFUSED', message: 'The device does not authorize this command.' };
+    const options = request.object as unknown as { container?: string; tty?: boolean; stdin?: boolean; stdout?: boolean; stderr?: boolean; command?: string[] } | undefined;
+    const argv = options?.command;
+    if (row.podName !== request.name || options?.container !== 'emulator' || options.tty
+        || !options.stdout || !options.stderr || !Array.isArray(argv) || argv.some(arg => typeof arg !== 'string')
+        || argv[0] !== '/.orbit/orbit-emu-init' || argv[1] !== 'ctl') return refused;
+    if (argv[2] === 'status' && argv.length === 3 && !options.stdin && ['STARTING', 'RUNNING', 'STOPPING'].includes(row.state)) return decision;
+    if (argv[2] === 'screenshot' && argv.length === 3 && !options.stdin && row.state === 'RUNNING') return decision;
+    if (argv[2] === 'adb' && argv.length === 6 && options.stdin && row.state === 'RUNNING' && /^[0-9a-f]{32}$/.test(argv[4])
+        && ((argv[3] === 'open' && argv[5] === '0') || (argv[3] === 'resume' && /^\d+$/.test(argv[5]) && Number.isSafeInteger(Number(argv[5]))))) return decision;
+    if (argv[2] === 'reset' && argv.length === 4 && !options.stdin && /^[0-9a-f]{32}$/.test(argv[3])
+        && row.state === 'STOPPING' && row.stopReason === null) {
+      const pending = await this.prisma.managedSandboxExec.findFirst({ where: { sandboxId: id, state: 'RUNNING', commandId: 'reset-' + argv[3] }, select: { id: true } });
+      if (pending) return decision;
+    }
+    return refused;
+  }
+
   /** Every refusal is said here: the API server keeps no record of who was refused or why. */
   log: Pick<Logger, 'log' | 'warn'> = new Logger('ManagedRunnerAdmission');
 
@@ -207,7 +234,7 @@ export class ManagedRunnerAdmissionController {
     if (runtime.profile.backend === 'docker') throw admissionNotApplicable();
     const profile = runtime.profile;
     const decision = request.operation === 'CONNECT'
-      ? decidePodExecAdmission(request, profile.sandbox)
+      ? await this.reviewExec(request, profile)
       : profile.sandbox && request.namespace === profile.sandbox.context.namespace
         ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
         : request.namespace === SANDBOX_NAMESPACE

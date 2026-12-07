@@ -4,7 +4,7 @@ import type { PrismaClient } from '@prisma/client';
 
 import { FakeKubeCluster } from '../test-support/fake-kube-client';
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import type { AndroidConfig } from './android-sandbox-profile';
+import { testAndroidProfile } from '../test-support/android-sandbox-profile.fixture';
 import { SandboxReadiness } from './sandbox-readiness';
 import { SandboxLifecycle } from './sandbox-lifecycle';
 import { HttpException } from '@nestjs/common';
@@ -13,13 +13,8 @@ import { KubeApiError, type Pod } from './kube-client';
 test('device, per-image proof and breach gates are independent of Linux runtime readiness', async () => {
   const profile = testManagedRunnerProfile({ sandbox: true });
   const sandbox = profile.sandbox!;
-  const image = { cpuMillis: 2000, cpuLimitMillis: 4000, memoryMiB: 8192, ephemeralMiB: 2048,
-    image: 'registry.example/phone@sha256:' + 'a'.repeat(64), adbKeySecret: 'phone-v1' } as const;
-  const android: AndroidConfig = {
-    enabled: true, kvmGid: 108, kvmResourceName: 'devices.kubevirt.io/kvm', nodeSelector: { 'kubernetes.io/hostname': 'worker' },
-    profiles: { 'api36-phone': image, 'api36-tablet': { ...image, adbKeySecret: 'tablet-v1' } },
-    canary: { intervalSeconds: 600, deadlineSeconds: 180, bootTimeoutSeconds: 120 },
-  };
+  const android = testAndroidProfile();
+  const image = android.profiles['api36-phone'];
   const kube = new FakeKubeCluster(sandbox.context.namespace).sandboxClient();
   let capacity = '0';
   let ready = 'True';
