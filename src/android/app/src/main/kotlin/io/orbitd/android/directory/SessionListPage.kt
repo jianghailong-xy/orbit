@@ -114,11 +114,21 @@ internal object ScheduledRunsFolderCopy {
     const val EMPTY = "No scheduled runs here."
 }
 
-/** The time on a row's first line (OrbitKit `SessionListTime`): how long the turn has run while its spinner shows, nothing if the
- * server sent no start, and otherwise when it was listed. */
+/** The time on a row's first line (OrbitKit `SessionListTime`): how long the turn has run while its working spinner shows, nothing if
+ * the server sent no start, and otherwise when it was listed. A parked background job or approval-waiting row keeps its listed time,
+ * matching iOS (`SessionStatusGlyph.make` `.spinner` check). */
 internal object SessionListTime {
+    private fun DirectorySession.hasWorkingSpinner(): Boolean {
+        if (pendingApprovals > 0 || confirmationUnderReview != null) return false
+        return when (displayRunState) {
+            RunState.RUNNING -> true
+            RunState.AWAITING_INPUT -> engineTurnActive == true || (runningSubagentCount ?: 0) > 0
+            else -> false
+        }
+    }
+
     fun format(session: DirectorySession, now: Instant = Instant.now()): String? =
-        if (session.isRunning()) session.currentTurnStartedAt?.let { TaskTime.elapsed(it, now) }
+        if (session.hasWorkingSpinner()) session.currentTurnStartedAt?.let { TaskTime.elapsed(it, now) }
         // listedAt, not lastTurnAt: the time a row shows agrees with where it sits (owner 2026-11-26).
         else (session.listedAt ?: session.createdAt)?.let { WikiDate.relative(it, now) }
 }
@@ -156,8 +166,8 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(session.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             SessionRowIcons(rowIcons)
-            session.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             SessionLiveMark(session, watching)
+            session.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             SessionListTime.format(session)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -237,17 +247,15 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
     Row(Modifier.fillMaxWidth()
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
         .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(22.dp)) {
-            Icon(painterResource(if (scheduled) R.drawable.ic_clock else R.drawable.ic_folder), null,
-                Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.primary)
-            if (scheduled && running) Box(Modifier.align(Alignment.BottomEnd).size(7.dp)
-                .background(LocalOrbitColors.current.running, CircleShape))
-        }
+        Icon(painterResource(if (scheduled) R.drawable.ic_clock else R.drawable.ic_folder), null,
+            Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         when {
             waiting > 0 -> NeedsYouCount(waiting)
             running && !scheduled -> RowSpinner()
         }
+        if (scheduled && running) Box(Modifier.size(6.dp)
+            .background(MaterialTheme.colorScheme.primary, CircleShape).testTag("scheduled-folder-running"))
         // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the total's place, which `words` still reads.
         if (waiting == 0) Text("$count", style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.clearAndSetSemantics {})
         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = muted.copy(alpha = 0.6f))
