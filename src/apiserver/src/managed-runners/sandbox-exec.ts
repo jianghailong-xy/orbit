@@ -35,6 +35,7 @@ import { SandboxControl } from './sandbox-control';
 import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
 import {
   attachExec,
+  attachAdb,
   beatExec,
   detachExec,
   dropExec,
@@ -222,6 +223,8 @@ export class ExecRelay {
   private stdinChain: Promise<void> = this.opened;
   private clientPaused = false;
   private copied = 0;
+  private deviceOutput = 0;
+  private deviceAck = 0;
   private stderrTail = '';
   private readonly began = Date.now();
   /** op=mount and op=mount-attach: this relay's hold on the mount's row. */
@@ -251,8 +254,13 @@ export class ExecRelay {
     private readonly onEnd: (relay: ExecRelay) => void,
     /** op=unmount: the row of the mount it unmounts. */
     private readonly unmounting: { execId: string; mountId: string } | null = null,
+    private readonly resetRow: string | null = null,
   ) {
     this.mountAt = this.mounting && attachment && 'holder' in attachment ? attachment : null;
+  }
+
+  private get android(): boolean {
+    return this.request.op === 'adb' || this.request.op === 'emu-reset' || this.request.op === 'emu-screenshot';
   }
 
   private get mounting(): boolean {
@@ -274,7 +282,8 @@ export class ExecRelay {
   async start(ws: WsSocket): Promise<void> {
     this.ws = ws;
     ws.on('message', (data, isBinary) => {
-      if (isBinary) this.fromClient(asBuffer(data));
+      if (this.android && (!isBinary || asBuffer(data).length === 0)) this.end('client', 'Invalid Android frame', 1002);
+      else if (isBinary) this.fromClient(asBuffer(data));
     });
     ws.on('close', () => this.end('client', 'the client closed the socket'));
     ws.on('error', () => this.end('client', "the client's connection failed"));
@@ -285,7 +294,26 @@ export class ExecRelay {
     this.timer.unref?.();
 
     const op = this.request.op;
-    const frames = op === 'run' || op === 'attach' || this.mounting;
+    if (this.request.op === 'emu-reset') {
+      this.send(controlMessage({ type: 'started', id: this.request.id }));
+      try {
+        while (!this.ended) {
+          const row = await this.deps.prisma.managedSandboxExec.findUnique({ where: { id: this.resetRow! }, select: { state: true, exitCode: true } });
+          if (this.ended) return;
+          if (!row || row.state !== 'RUNNING') {
+            if (row?.state === 'EXITED' && row.exitCode === 0) {
+              this.send(controlMessage({ type: 'exit', code: 0 }));
+              this.end('sandbox', 'Android reset completed');
+            } else this.fail('Android reset failed.');
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
+      } catch { this.end('server', 'Lost reset status', 1011); }
+      return;
+    }
+    if (op === 'emu-screenshot') this.send(controlMessage({ type: 'started' }));
+    const frames = op === 'adb' || op === 'run' || op === 'attach' || this.mounting;
     const env = Array.isArray(this.sandbox.imageEnv) ? (this.sandbox.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
     const command = ctlCommand(this.request, { env, workingDir: this.sandbox.imageWorkingDir });
     const query = op === 'kill' || op === 'unmount';
@@ -295,6 +323,7 @@ export class ExecRelay {
     try {
       exec = await this.deps.runtime.lifecycle.kube.exec(this.sandbox.podName!, {
         command,
+        ...(this.android && { container: 'emulator' }),
         stdin: frames || op === 'tar-in',
         onStdout: (chunk) => {
           if (frames) this.fromCtl(chunk);
@@ -307,6 +336,7 @@ export class ExecRelay {
         },
       });
     } catch (error) {
+      if (this.android) return this.end('server', 'The Android relay could not reach the device', 1011);
       // A mount that never reached the sandbox is not one to reattach to.
       this.fail(`The sandbox could not be reached: ${(error as Error).message}`, op === 'mount' ? 1000 : 1011);
       return;
@@ -319,7 +349,12 @@ export class ExecRelay {
     this.markOpened();
     try {
       const { exitCode } = await exec.done;
-      if (this.mounting) {
+      if (op === 'adb' && !this.ended) {
+        if (exitCode !== 0 && this.stderrTail.includes('ANDROID_ADB_TRANSPORT_LOST')) {
+          this.send(controlMessage({ type: 'error', code: 'ANDROID_ADB_TRANSPORT_LOST', message: 'The device connection was lost.' }));
+          this.end('sandbox', 'Device connection lost');
+        } else this.end('sandbox', 'Android relay disconnected', 1011);
+      } else if (this.mounting) {
         if (!this.exited) this.mountCtlGone(exitCode);
       } else if (frames) {
         if (!this.exited) this.lost(exitCode);
@@ -333,6 +368,7 @@ export class ExecRelay {
         this.end('sandbox', `the copy ended with ${exitCode}`, 1000);
       }
     } catch (error) {
+      if (this.android) return this.end('sandbox', 'Android relay disconnected', 1011);
       if (frames && this.exited) return;
       if (this.mounting) return this.mountCtlGone(null, (error as Error).message);
       if (!frames && !query && this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'LOST', null, this.deps.now()));
@@ -366,7 +402,9 @@ export class ExecRelay {
 
   /** The sandbox stopped under the command (§8, "close on stop"). */
   private stopped(stopReason: string | null): void {
-    if (this.mounting) {
+    if (this.android) {
+      this.send(controlMessage({ type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: 'The Android device stopped or reset.' }));
+    } else if (this.mounting) {
       this.send(controlMessage({ type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', ...(stopReason ? { stopReason } : {}) }));
     } else if (this.request.op === 'run' || this.request.op === 'attach') {
       this.send(controlMessage({ ...endMessage({ killed: 'SANDBOX_STOPPED' }), ...(stopReason ? { stopReason } : {}) }));
@@ -524,6 +562,37 @@ export class ExecRelay {
       this.fail(`The sandbox's supervisor answered something else: ${(error as Error).message}`, 1011);
       return;
     }
+    if (this.request.op === 'adb') {
+      for (const { kind, payload } of frames) {
+        if (kind === KIND_STDOUT && this.commandId) {
+          this.deviceOutput += payload.length;
+          this.send(message(kind, payload));
+        }
+        else if (kind === KIND_CONTROL) {
+          let ctl;
+          try { ctl = JSON.parse(payload.toString('utf8')); } catch { return this.fail('Invalid device control frame.', 1002); }
+          if (ctl?.type === 'started' && !this.commandId && ctl.id === this.request.id && ctl.offset === this.request.offset
+              && Number.isSafeInteger(ctl.inputOffset) && ctl.inputOffset >= 0) {
+            this.commandId = ctl.id;
+            this.deviceOutput = this.deviceAck = ctl.offset;
+          }
+          else if ((ctl?.type === 'exit' || ctl?.type === 'error') && this.commandId) {
+            this.exited = true;
+            if (this.attachment && this.deviceAck === this.deviceOutput) {
+              const at = this.attachment;
+              this.record(() => this.deps.prisma.managedSandboxExec.updateMany({
+                where: { id: at.execId, mountHolder: at.generation, state: 'RUNNING' },
+                data: { state: ctl.type === 'exit' ? 'EXITED' : 'LOST', exitCode: ctl.type === 'exit' ? 0 : null, endedAt: this.deps.now() },
+              }));
+            }
+            this.send(message(kind, payload));
+            return this.end('sandbox', 'Android device connection ended');
+          } else if (!this.commandId || ctl?.type !== 'ack') return this.fail('Unexpected device control frame.', 1002);
+          this.send(message(kind, payload));
+        } else return this.fail('Unexpected device frame.', 1002);
+      }
+      return;
+    }
     if (this.mounting) return this.fromMountCtl(frames);
     for (const { kind, payload } of frames) {
       if (kind === KIND_STDOUT || kind === KIND_STDERR) {
@@ -570,6 +639,21 @@ export class ExecRelay {
     const kind = data[0];
     const payload = data.subarray(1);
     const op = this.request.op;
+    if (this.android) {
+      if (op === 'adb' && this.commandId) {
+        if (kind === KIND_STDIN) return this.toSandbox(encodeFrame(kind, payload));
+        if (kind === KIND_CONTROL) {
+          try {
+            const ctl = JSON.parse(payload.toString('utf8'));
+            if (ctl?.type === 'ack' && Number.isSafeInteger(ctl.offset) && ctl.offset >= this.deviceAck && ctl.offset <= this.deviceOutput) {
+              this.deviceAck = ctl.offset;
+              return this.toSandbox(encodeFrame(kind, payload));
+            }
+          } catch { /* malformed control */ }
+        }
+      }
+      return this.end('client', 'Unexpected Android frame', 1002);
+    }
     if (this.mounting) {
       if (kind === KIND_MOUNT) {
         this.mountTraffic.toSandbox++;
@@ -625,7 +709,7 @@ export class ExecRelay {
         await this.exec.write(bytes);
         this.mountTaken += mountBytes;
       })
-      .catch(() => undefined)
+      .catch(() => { if (this.request.op === 'adb') this.end('server', 'Android relay write failed', 1011); })
       .finally(() => {
         this.stdinQueued -= bytes.length;
         if (this.clientPaused && this.stdinQueued <= RESUME_BELOW) {
@@ -641,6 +725,11 @@ export class ExecRelay {
   private copyOut(chunk: Buffer): void {
     if (this.ended) return;
     this.copied += chunk.length;
+    if (this.request.op === 'emu-screenshot') {
+      if (this.copied > (32 << 20)) return this.fail('Android capture exceeds 32 MiB.');
+      for (let at = 0; at < chunk.length; at += MAX_FRAME) this.send(message(KIND_STDOUT, chunk.subarray(at, at + MAX_FRAME)));
+      return;
+    }
     if (this.copied > SANDBOX_COPY_MAX_BYTES) {
       if (this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'KILLED', null, this.deps.now()));
       this.send(controlMessage({ type: 'error', message: `A copy is at most ${SANDBOX_COPY_MAX_BYTES / 1024 ** 3} GiB; this one was stopped there.` }));
@@ -711,6 +800,7 @@ export class ExecRelay {
         if (!(await beatMount(this.deps.prisma, at, this.deps.now()))) this.mountRowSays(() => undefined);
       });
     } else if (this.attachment) this.record(() => beatExec(this.deps.prisma, this.attachment!, this.deps.now()));
+    if (this.request.op === 'emu-reset') return;
     void this.deps.prisma.managedSandbox
       .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
       .then((row) => {
@@ -734,7 +824,7 @@ export class ExecRelay {
     if (exec) {
       // Run and attach: the supervisor reads the end of its stdin as this client leaving. A copy's stdin is never
       // closed here: a tar cut short must not read as a whole one.
-      if ((this.request.op === 'run' || this.request.op === 'attach' || this.mounting) && !this.exited) {
+      if ((this.request.op === 'adb' || this.request.op === 'run' || this.request.op === 'attach' || this.mounting) && !this.exited) {
         try {
           exec.closeStdin();
         } catch {
@@ -750,7 +840,7 @@ export class ExecRelay {
     } else if (this.attachment) {
       const at = this.attachment;
       // A copy the client abandoned ends with it: its helper reads EOF or a closed pipe.
-      if (by !== 'sandbox' && (this.request.op === 'tar-in' || this.request.op === 'tar-out')) {
+      if (by !== 'sandbox' && (this.request.op === 'tar-in' || this.request.op === 'tar-out' || this.request.op === 'emu-screenshot')) {
         this.record(() => endExec(this.deps.prisma, at.execId, 'LOST', null, this.deps.now()));
       }
       this.record(() => detachExec(this.deps.prisma, at, this.deps.now()));
@@ -920,7 +1010,16 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: deps.runtime.lifecycle.deploymentId, state: { not: 'PURGED' } },
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
-    if (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName) {
+    const android = request.op === 'adb' || request.op === 'emu-screenshot' || request.op === 'emu-reset';
+    if (android && sandbox.kind !== 'ANDROID') throw new Refusal(400, { code: 'SANDBOX_ANDROID_REQUIRED', message: 'This operation requires an Android device.' });
+    if (!android && sandbox.kind === 'ANDROID') {
+      const operation = request.op;
+      const message = operation.includes('mount') ? 'Worktree mounts require a Linux sandbox.'
+        : operation.startsWith('tar-') ? 'Sandbox copy requires Linux. Use adb push or adb pull for Android files.'
+        : 'This device takes adb commands. Run adb on the runner.';
+      throw new Refusal(400, { code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation, message });
+    }
+    if (request.op !== 'emu-reset' && (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName)) {
       // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.
       const message = sandbox.state === 'QUEUED' ? SANDBOX_QUEUED_NOT_RUNNING : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;
       throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message, state: sandbox.state });
@@ -929,8 +1028,14 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     // A kill and an unmount are queries, not attachments: neither counts against the cap nor makes a row.
     let attachment: ExecAttachment | MountAttachment | null = null;
     let unmounting: { execId: string; mountId: string } | null = null;
+    let resetRow: string | null = null;
     try {
-      if (request.op === 'mount') {
+      if (request.op === 'emu-reset') {
+        const reset = await deps.runtime.lifecycle.beginAndroidReset(caller.accountId, sandboxId, caller.sessionId, request.id);
+        resetRow = reset.id;
+      } else if (request.op === 'adb') {
+        attachment = await attachAdb(this.prisma, sandboxId, caller.accountId, caller.sessionId, request.id, request.resume, deps.now());
+      } else if (request.op === 'mount') {
         // A mount shows the checkout of the session that asks (plan §6.2.3): the owner's own path has none to show.
         if (caller.sessionId === null) {
           throw new ExecAttachRefused(403, SANDBOX_MOUNT_NEEDS_SESSION, 'Only a session mounts its worktree in a sandbox, through the runner that hosts it. Your own terminal has no session, so it cannot mount.');
@@ -968,7 +1073,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       this.relays.delete(r);
       this.copyEnded(r);
       if (mountRow !== null && this.mountRelays.get(mountRow) === r) this.mountRelays.delete(mountRow);
-    }, unmounting);
+    }, unmounting, resetRow);
     if (!socket.writable || this.stopping) {
       relay.end('client', 'the client left before the socket opened');
       socket.destroy();

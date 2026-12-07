@@ -186,6 +186,8 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
 		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, and its position."},
 	}
+	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID"}}
+	view["profile"] = map[string]any{"type": []string{"string", "null"}}
 	view["mount"] = map[string]any{"type": "object", "description": "The current mount or the last mount that ended unexpectedly: mountId, sessionId, mode, since, state, attached, unwatched, memory (budgetBytes and heldBytes), endedAt and endReason."}
 	sandboxOut := obj(view, "id", "state")
 	excludes := mountListProperty(mountfs.MaxExcludes, "Gitignore patterns to hide, without negation. Ignored files are otherwise visible.")
@@ -193,16 +195,18 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	return []map[string]interface{}{
 		{
 			"name": "sandbox_create",
-			"description": "Create an Orbit Cloud sandbox: a Linux machine with root, Docker-free services such as Postgres, and its own " +
+			"description": "Create an Android emulator for APK testing, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
 				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
-				"session is woken when it is RUNNING (or FAILED). Then run commands in it with bg_run {sandbox: id}, which records " +
+				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux, run commands with bg_run {sandbox: id}, which records " +
 				"the job you cite as evidence. purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
 				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
 				"Stop it when you are done. " + sandboxQueueAdvice + " " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes. " + mountDescription,
 			"inputSchema": obj(map[string]interface{}{
-				"mount": mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
+				"kind":    map[string]any{"type": "string", "enum": []string{"linux", "android"}, "default": "linux"},
+				"profile": map[string]any{"type": "string", "enum": []string{"api36-phone", "api36-tablet"}},
+				"mount":   mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
@@ -214,7 +218,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		{
 			"name": "sandbox_wake",
-			"description": "Wake a stopped sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
+			"description": "Wake a stopped Linux sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
 				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
 				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
 				"The sandbox then runs for this session. " + sandboxQueueAdvice + " cpu changes its size for this run, and its memory with it; " + sandboxMemoryAdvice +
@@ -256,7 +260,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		{
 			"name": "sandbox_stop",
-			"description": "Stop a sandbox: every process and service ends, and its files are kept until the purge date the receipt names " +
+			"description": "Stopping Android discards its apps and data. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
 				"(30 days). sandbox_wake brings it back. Stop a sandbox when you are done with it.",
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": sandboxOut,
@@ -320,7 +324,28 @@ func sandboxRequest(name string, args map[string]interface{}) (method, path stri
 		if n := len([]rune(purpose)); n > sandboxPurposeMax {
 			return "", "", nil, fmt.Errorf("sandbox_create's purpose is one short sentence of at most %d characters; this one has %d", sandboxPurposeMax, n)
 		}
-		body := pick("image", "cpu", "ttlMinutes", "seed")
+		body := pick("image", "cpu", "ttlMinutes", "seed", "profile")
+		kind := "linux"
+		if _, ok := args["kind"]; ok {
+			kind = getString(args, "kind")
+			if kind != "linux" && kind != "android" {
+				return "", "", nil, errors.New("kind must be linux or android")
+			}
+			body["kind"] = strings.ToUpper(kind)
+		}
+		if _, ok := args["profile"]; ok {
+			profile := getString(args, "profile")
+			if kind != "android" || (profile != "api36-phone" && profile != "api36-tablet") {
+				return "", "", nil, errors.New("profile requires kind android and must be api36-phone or api36-tablet")
+			}
+		}
+		if kind == "android" {
+			for _, key := range []string{"image", "cpu", "seed", "mount", "mountExclude", "mountLocal"} {
+				if _, ok := args[key]; ok {
+					return "", "", nil, fmt.Errorf("%s is a Linux sandbox option", key)
+				}
+			}
+		}
 		body["purpose"] = purpose
 		return "POST", base, body, nil
 	case "sandbox_wake":
@@ -359,6 +384,10 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 		}
 		return mountSocketCall(name, args)
 	}
+	method, path, body, err := sandboxRequest(name, args)
+	if err != nil {
+		return nil, err
+	}
 	config := map[string]any{}
 	if name == "sandbox_create" || name == "sandbox_wake" {
 		for from, to := range map[string]string{"mount": "mount", "mountExclude": "exclude", "mountLocal": "local"} {
@@ -376,10 +405,6 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 		}
 	}
 
-	method, path, body, err := sandboxRequest(name, args)
-	if err != nil {
-		return nil, err
-	}
 	seedCheckout := name == "sandbox_create" && getString(args, "seed") == "checkout"
 	if seedCheckout && strings.TrimSpace(sessionID) == "" {
 		// The seed is a session's checkout, copied by the runner hosting it (§7.1). Not one from the owner's own shell.

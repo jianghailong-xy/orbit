@@ -5,6 +5,8 @@ import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit
 import { ApiError, listSandboxes, stopSandbox } from '../api';
 import {
   accountDiskLine,
+  androidLabel,
+  ANDROID_STOP_COPY,
   historyTime,
   imageLine,
   orderSandboxes,
@@ -24,11 +26,10 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
 
 /**
  * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox that runs for the
- * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its image's short name and digest,
- * its disk used of its size and the time left or the purge date under it, and its state beside it; one made before
- * create asked for a purpose is headed by its image. Stop is on a running one, and asks first; a queued one says
+ * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its Android profile or its Linux image and disk,
+ * the time left or the purge date under it, and its state beside it; one made without a purpose is headed by its identity. Stop is on a running one, and asks first; a queued one says
  * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
- * is no Delete here: a stopped sandbox is deleted by itself 30 days after its last stop (Settings → Sandboxes keeps Delete). Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
+ * is no Delete here: Android devices are discarded on stop and Linux disks are kept for 30 days. Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
  * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
@@ -113,14 +114,14 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
 }
 
 /**
- * A sandbox as an item of the Background row's rule: named by its purpose, else its image; running until it settles.
+ * A sandbox as an item of the Background row's rule: named by its purpose, else its profile or image; running until it settles.
  * No stop time is kept, so a stopped one ends at its purge date (always 30 days after its last stop), a deleted one when
  * it was deleted, and a failed one, which has neither, when it was created.
  */
 function asBackgroundItem(row: SandboxView): BackgroundRowInput {
   return {
     shellId: row.id,
-    command: imageLine(row).image,
+    command: androidLabel(row) ?? imageLine(row).image,
     description: purposeLine(row) ?? undefined,
     startedSeq: Date.parse(row.createdAt),
     status: !SETTLED.has(row.state) ? 'running' : row.state === 'FAILED' ? 'failed' : 'killed',
@@ -139,13 +140,15 @@ function SandboxRow({
 }) {
   const { image, digest } = imageLine(row);
   const purpose = purposeLine(row);
-  const imageText = (
+  const android = androidLabel(row);
+  const imageText = android ?? (
     <>
       {image}
       {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
     </>
   );
   const time = timeLine(row, now);
+  const facts = [accountDiskLine(row), time].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
     <div className={`bg-shell sandbox-row sandbox-${row.state.toLowerCase()}`} data-sandbox-state={row.state}>
@@ -168,7 +171,7 @@ function SandboxRow({
         {row.state === 'RUNNING' && (
           <Popconfirm
             title="Stop this sandbox?"
-            description="Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
+            description={android ? ANDROID_STOP_COPY : "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."}
             confirmText="Stop"
             danger
             onConfirm={onStop}
@@ -180,15 +183,17 @@ function SandboxRow({
           />
         )}
       </div>
-      <div className="bg-shell-sub sandbox-facts">
-        {purpose && (
-          <>
-            <span className="sandbox-image">{imageText}</span>
-            {' · '}
-          </>
-        )}
-        {[accountDiskLine(row), time].filter(Boolean).join(' · ')}
-      </div>
+      {(purpose || facts) && (
+        <div className="bg-shell-sub sandbox-facts">
+          {purpose && (
+            <>
+              <span className="sandbox-image">{imageText}</span>
+              {facts && ' · '}
+            </>
+          )}
+          {facts}
+        </div>
+      )}
     </div>
   );
 }
