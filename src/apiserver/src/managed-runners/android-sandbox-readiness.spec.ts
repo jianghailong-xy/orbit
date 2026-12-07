@@ -22,8 +22,10 @@ test('device, per-image proof and breach gates are independent of Linux runtime 
   };
   const kube = new FakeKubeCluster(sandbox.context.namespace).sandboxClient();
   let capacity = '0';
-  kube.getNode = async name => ({ metadata: { name, labels: android.nodeSelector },
-    status: { conditions: [{ type: 'Ready', status: 'True' }], allocatable: { [android.kvmResourceName]: capacity } } });
+  let ready = 'True';
+  let hostnameLabel = 'worker';
+  kube.getNode = async name => ({ metadata: { name, labels: { 'kubernetes.io/hostname': hostnameLabel } },
+    status: { conditions: [{ type: 'Ready', status: ready }], allocatable: { [android.kvmResourceName]: capacity } } });
   const pods: Pod[] = [];
   kube.pods.create = async pod => { pods.push(pod); return pod; };
   kube.pods.get = async name => {
@@ -32,7 +34,11 @@ test('device, per-image proof and breach gates are independent of Linux runtime 
   };
   kube.pods.delete = async () => {};
   const kinds: string[] = [];
-  const db = { managedSandbox: { findFirst: async ({ where }: { where: { kind: string } }) => { kinds.push(where.kind); return null; } } } as unknown as PrismaClient;
+  let remoteBreach = false;
+  const db = { managedSandbox: { findFirst: async ({ where }: { where: { kind: string } }) => {
+    kinds.push(where.kind);
+    return remoteBreach && where.kind === 'ANDROID' ? { id: 'remote', networkBreachAt: new Date() } : null;
+  } } } as unknown as PrismaClient;
   const readiness = () => new SandboxReadiness(db, kube, sandbox, 'deployment');
   async function checkCreate(expectedStatus: number, expectedCode: string, gate: SandboxReadiness, name?: string) {
     const lifecycle = new SandboxLifecycle(db, kube, profile, { resolve: async () => assert.fail('Unexpected Linux image resolution') }, { readiness: gate });
@@ -54,7 +60,26 @@ test('device, per-image proof and breach gates are independent of Linux runtime 
   await checkCreate(503, 'ANDROID_KVM_UNAVAILABLE', gate);
   assert.equal(pods.length, 0);
   capacity = '1';
+  ready = 'False';
   await gate.refreshAndroid();
+  await checkCreate(503, 'ANDROID_KVM_UNAVAILABLE', gate);
+  ready = 'True';
+  hostnameLabel = 'another-node';
+  await gate.refreshAndroid();
+  await checkCreate(503, 'ANDROID_KVM_UNAVAILABLE', gate);
+  hostnameLabel = 'worker';
+  await gate.refreshAndroid();
+  assert.equal(pods.length, 2);
+  for (const pod of pods) {
+    assert.ok(pod.metadata.name.startsWith('sandbox-android-canary-'));
+    assert.deepEqual(pod.spec.nodeSelector, android.nodeSelector);
+    assert.equal(pod.spec.runtimeClassName, undefined);
+    assert.equal(pod.spec.activeDeadlineSeconds, 180);
+    const [container] = pod.spec.containers as { command: string[]; resources: { requests: Record<string, string> }; image: string }[];
+    assert.deepEqual(container.command, ['/.orbit/orbit-emu-init', 'canary']);
+    assert.equal(container.image, image.image);
+    assert.equal(container.resources.requests[android.kvmResourceName], '1');
+  }
   assert.equal(await gate.androidRefusal(), null);
   assert.deepEqual(kinds, ['ANDROID']);
   await checkCreate(503, 'ANDROID_READINESS_UNPROVEN', gate, 'api36-tablet');
@@ -62,10 +87,14 @@ test('device, per-image proof and breach gates are independent of Linux runtime 
   kube.runtimeClassExists = kube.storageClassExists = async () => true;
   await gate.checkClasses();
   await gate.startCanary();
+  remoteBreach = true;
+  await checkCreate(503, 'ANDROID_READINESS_UNPROVEN', gate);
+  assert.equal(await gate.refusal(), null);
+  remoteBreach = false;
   gate.androidBreached('test', ['private listener']);
   assert.equal((await gate.androidRefusal())?.code, 'ANDROID_READINESS_UNPROVEN');
   assert.equal(await gate.refusal(), null);
-  assert.deepEqual(kinds, ['ANDROID', 'LINUX']);
+  assert.deepEqual(kinds, ['ANDROID', 'ANDROID', 'LINUX', 'LINUX']);
   kube.pods.create = async () => { throw new KubeApiError(403, 'Forbidden', 'exceeded quota'); };
   await gate.refreshAndroid();
   assert.equal(gate.androidWaitingForRoom('api36-tablet'), true);

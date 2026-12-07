@@ -196,7 +196,10 @@ class SandboxCanary {
     }
     if (noRoom) {
       // Waiting, not failed (§16.6): what the network was found to be stands, and the canary stays due.
-      if (!this.waiting) this.log.log('sandbox readiness: the canary is waiting for room in the namespace; creates and wakes are queued');
+      if (!this.waiting) {
+        const subject = this.androidProbe ? this.androidProbe.name + ' Android canary' : 'Linux canary';
+        this.log.log(`sandbox readiness: the ${subject} is waiting for room in the namespace`);
+      }
       this.waiting = true;
       this.canaryDue = true;
       return;
