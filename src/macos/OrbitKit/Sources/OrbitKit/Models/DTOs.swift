@@ -598,25 +598,25 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// Explicit low-level runner state from newer servers. `status` remains on the wire for
     /// compatibility; consumers should read `effectiveRunStatus`.
     public var runStatus: RunStatus? { storage.fields.runStatus }
-    public var phase: SessionPhase? {
+    public internal(set) var phase: SessionPhase? {
         get { storage.fields.phase }
-        internal set { ensureUnique(); storage.fields.phase = newValue }
+        set { ensureUnique(); storage.fields.phase = newValue }
     }
-    public var released: Bool? {
+    public internal(set) var released: Bool? {
         get { storage.fields.released }
-        internal set { ensureUnique(); storage.fields.released = newValue }
+        set { ensureUnique(); storage.fields.released = newValue }
     }
-    public var workFinished: Bool? {
+    public internal(set) var workFinished: Bool? {
         get { storage.fields.workFinished }
-        internal set { ensureUnique(); storage.fields.workFinished = newValue }
+        set { ensureUnique(); storage.fields.workFinished = newValue }
     }
-    public var lastTurnOutcome: SessionTurnOutcome? {
+    public internal(set) var lastTurnOutcome: SessionTurnOutcome? {
         get { storage.fields.lastTurnOutcome }
-        internal set { ensureUnique(); storage.fields.lastTurnOutcome = newValue }
+        set { ensureUnique(); storage.fields.lastTurnOutcome = newValue }
     }
-    public var waitingOn: SessionWaitingOn? {
+    public internal(set) var waitingOn: SessionWaitingOn? {
         get { storage.fields.waitingOn }
-        internal set { ensureUnique(); storage.fields.waitingOn = newValue }
+        set { ensureUnique(); storage.fields.waitingOn = newValue }
     }
     /// Server-normalized, user-facing lifecycle. Optional for compatibility with older servers;
     /// presentation falls back to `status` / `endReason` when absent.
@@ -922,9 +922,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// runner-offline disconnect apart from a real crash; `endReason` tells a benign recycle
     /// (idle / task-done / user-ended — shown as dormant) apart from a hard cancel/orphan.
     public var error: String? { storage.fields.error }
-    public var endReason: String? {
+    public internal(set) var endReason: String? {
         get { storage.fields.endReason }
-        internal set { ensureUnique(); storage.fields.endReason = newValue }
+        set { ensureUnique(); storage.fields.endReason = newValue }
     }
     /// The SOURCE chain's state for this session — `UNBOUND`, `SELECTED`, `PINNED` or `REFUSED`
     /// (§6.1). Only `REFUSED` is terminal, and it is the one value this client acts on: such a
