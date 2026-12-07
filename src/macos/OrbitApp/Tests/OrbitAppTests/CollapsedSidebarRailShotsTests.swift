@@ -46,14 +46,12 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
             SidebarSectionRow(.wiki, waiting: 98),
             SidebarSectionRow(.drive, waiting: 0),
         ]
-        let sleeping = ManagedRunnerRow(kind: .sleeping, label: "Asleep", tone: .idle,
-                                        detail: nil, acceptsWork: true, asleep: true, runnerID: "m1")
         let workspaces: [(String, String, Bool, CollapsedRailWorkspaceMark)] = [
             ("orbit-ws01", "HPC", true, CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: true, diskHeld: false, needsYou: 0)),
             ("orbit-ws02", "Orbit Cloud", false, CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: false, diskHeld: false, needsYou: 2)),
             ("orbit-ws03", "workstation", false, CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: false, diskHeld: false, needsYou: 0)),
             ("wikova", "wikova", false, CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: true, diskHeld: false, needsYou: 0)),
-            ("cloud-ws", "Orbit Cloud", false, CollapsedRailLogic.workspaceMark(managed: sleeping, offline: true, running: false, diskHeld: false, needsYou: 0)),
+            ("cloud-ws", "Orbit Cloud", false, CollapsedRailWorkspaceMark(needsYou: nil, corner: .managed(.idle))),
             ("disk-low", "HPC", false, CollapsedRailLogic.workspaceMark(managed: nil, offline: false, running: true, diskHeld: true, needsYou: 1)),
             ("win-box", "windows", false, CollapsedRailLogic.workspaceMark(managed: nil, offline: true, running: false, diskHeld: false, needsYou: 0)),
         ]
