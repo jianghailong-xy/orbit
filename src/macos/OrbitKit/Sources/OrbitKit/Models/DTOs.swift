@@ -132,6 +132,9 @@ public struct GoogleExchangeRequest: Codable, Sendable {
 public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public let name: String
+    /// Sidebar display order set by drag-to-reorder; nil until placed, so it sorts last (by `createdAt`).
+    public let position: Int?
+    public let createdAt: String?
     /// What this project last ran on — derived server-side from the agent's most recent
     /// interactive session. An agent stores no provider of its own: it names a machine and a
     /// directory, while the provider is a per-session binding.
@@ -209,7 +212,7 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public var landing: WorkspaceLandingView? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, lastProvider, lastEngine, lastModel, provider, model, permissionMode, effort, workDir, repoUrl
+        case id, name, position, createdAt, lastProvider, lastEngine, lastModel, provider, model, permissionMode, effort, workDir, repoUrl
         case description, appendSystemPrompt, systemPrompt, allowedTools, disallowedTools
         case maxTurns, maxBudgetUsd, targetRunnerId, targetLabels, runnerId, env, enabled
         case antigravityKeyAvailableByRunner
@@ -224,6 +227,8 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
+        position = try c.decodeIfPresent(Int.self, forKey: .position)
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         lastProvider = try c.decodeIfPresent(String.self, forKey: .lastProvider)
         lastEngine = try c.decodeIfPresent(String.self, forKey: .lastEngine)
         lastModel = try c.decodeIfPresent(String.self, forKey: .lastModel)

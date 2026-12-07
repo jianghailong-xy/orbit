@@ -2,6 +2,7 @@ import SwiftUI
 import OrbitKit
 #if os(macOS)
 import AppKit
+import QuartzCore
 #endif
 
 /// The app shell: a three-column split mirroring the web AppShell — navigation/Workspaces, the
@@ -82,7 +83,12 @@ struct MainView: View {
                     .navigationSplitViewColumnWidth(min: OrbitTokens.Sidebar.minWidth, ideal: OrbitTokens.Sidebar.width,
                                                     max: OrbitTokens.Sidebar.maxWidth)
             } detail: {
-                MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil)
+                HStack(spacing: 0) {
+                    if columnVisibility != .all && !inSettings {
+                        CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
+                    }
+                    MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil)
+                }
             }
             .onChange(of: model.selectedSection) { old, now in
                 // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
@@ -496,7 +502,7 @@ struct SectionSidebar: View {
         }
     }
 
-    /// The Workspaces one line each, in the drawer's runner-stable order, then a Set up row per machine
+    /// The Workspaces one line each, in the web's global workspace order, then a Set up row per machine
     /// with no workspace. One flat ForEach over `AgentListLogic.sidebarRows`, one view per row. Each row shows
     /// its ⌘1…⌘9 the whole time, as the web's rail shows its shortcut hints (owner ruling 4: the Mac's real ones).
     private func workspaceRows(shortcutIndex: [String: Int]) -> some View {
@@ -585,21 +591,16 @@ struct SectionSidebar: View {
         }
     }
 
-    /// An open project: its title, and the drawer's one trailing mark — what waits on you, or its work
-    /// in flight. Drawn from the snapshot's row, one view per row.
+    /// An open project: the web's `ProjectRow` — a status dot centred in the icon column (grey when
+    /// idle, breathing brand blue while work is in flight), the title, and the amber count at the far
+    /// end when items wait on you. Both can show at once.
     private func projectRow(_ row: SidebarProjectRow) -> some View {
         HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
-            SidebarIcon(systemImage: AppSection.projects.systemImage, selected: selection == .project(row.id))
+            SidebarProjectDot(working: row.working)
             Text(row.title).lineLimit(1)
             Spacer(minLength: 6)
-            switch row.mark {
-            case .needsYou(let count):
-                NeedsYouCountCapsule(count: count)
-            case .running:
-                SpinnerGlyph(color: .secondary)
-                    .accessibilityLabel("Running")
-            case .idle:
-                EmptyView()
+            if row.needsYou > 0 {
+                NeedsYouCountCapsule(count: row.needsYou)
             }
         }
         .sidebarRow(.project(row.id), selection: $selection)
@@ -640,6 +641,161 @@ private struct SidebarIcon: View {
             .font(.orbitSidebarIcon)
             .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
             .frame(width: 20)
+    }
+}
+
+/// A sidebar project row's leading status dot (`.tp-project-mark` / `.tp-list-dot` on the web):
+/// 7pt circle centred in the 20pt icon column so project titles align with the rows above. Static
+/// `--dot-idle` when quiet; `--brand` with a GPU-composited pulse while work is in flight.
+private struct SidebarProjectDot: View {
+    let working: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.liveRowCues) private var liveRowCues
+
+    var body: some View {
+        Group {
+            if working && !reduceMotion && liveRowCues {
+                MacPulsingDotView(color: OrbitTokens.Palette.brand, period: 1.4)
+            } else {
+                Circle()
+                    .fill(working ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .help(working ? "Work in flight" : "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(working ? "Work in flight" : "")
+        .accessibilityHidden(!working)
+    }
+}
+
+/// GPU-composited CoreAnimation pulsing dot for macOS (`.tp-list-dot.running` / `tp-list-dot-pulse`):
+/// avoids `TimelineView(.animation)` waking SwiftUI on every frame.
+private struct MacPulsingDotView: NSViewRepresentable {
+    let color: Color
+    let period: Double
+
+    func makeNSView(context: Context) -> PulsingDotNSView {
+        PulsingDotNSView(color: color, period: period)
+    }
+
+    func updateNSView(_ view: PulsingDotNSView, context: Context) {
+        view.update(color: color, period: period)
+    }
+
+    final class PulsingDotNSView: NSView {
+        private let haloLayer = CALayer()
+        private let dotLayer = CALayer()
+        private var currentColor: Color
+        private var currentNSColor: NSColor
+        private var period: Double
+
+        override var intrinsicContentSize: NSSize { NSSize(width: 20, height: 20) }
+
+        init(color: Color, period: Double) {
+            self.currentColor = color
+            self.currentNSColor = NSColor(color)
+            self.period = period
+            super.init(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
+            wantsLayer = true
+            layer?.masksToBounds = false
+
+            haloLayer.opacity = 0
+            for sub in [haloLayer, dotLayer] {
+                sub.bounds = CGRect(x: 0, y: 0, width: 7, height: 7)
+                sub.cornerRadius = 3.5
+                sub.position = CGPoint(x: 10, y: 10)
+                sub.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                layer?.addSublayer(sub)
+            }
+            applyColor()
+            ensurePulseAnimation()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            haloLayer.position = center
+            dotLayer.position = center
+            CATransaction.commit()
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            applyColor()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                applyColor()
+                ensurePulseAnimation()
+            }
+        }
+
+        func update(color: Color, period: Double) {
+            if color != currentColor {
+                currentColor = color
+                currentNSColor = NSColor(color)
+                applyColor()
+            }
+            if period != self.period {
+                self.period = period
+                haloLayer.removeAnimation(forKey: "pulse")
+                dotLayer.removeAnimation(forKey: "pulse")
+            }
+            ensurePulseAnimation()
+        }
+
+        private func applyColor() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                let cg = self.currentNSColor.cgColor
+                self.haloLayer.backgroundColor = cg
+                self.dotLayer.backgroundColor = cg
+                CATransaction.commit()
+            }
+        }
+
+        private func ensurePulseAnimation() {
+            let offset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
+            if haloLayer.animation(forKey: "pulse") == nil {
+                let scale = CABasicAnimation(keyPath: "transform.scale")
+                scale.fromValue = 1.0
+                scale.toValue = 15.0 / 7.0
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 0.5
+                fade.toValue = 0.0
+                let group = CAAnimationGroup()
+                group.animations = [scale, fade]
+                group.duration = period / 2.0
+                group.autoreverses = true
+                group.repeatCount = .infinity
+                group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                group.isRemovedOnCompletion = false
+                group.timeOffset = offset
+                haloLayer.add(group, forKey: "pulse")
+            }
+            if dotLayer.animation(forKey: "pulse") == nil {
+                let breath = CABasicAnimation(keyPath: "opacity")
+                breath.fromValue = 1.0
+                breath.toValue = 0.6
+                breath.duration = period / 2.0
+                breath.autoreverses = true
+                breath.repeatCount = .infinity
+                breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                breath.isRemovedOnCompletion = false
+                breath.timeOffset = offset
+                dotLayer.add(breath, forKey: "pulse")
+            }
+        }
     }
 }
 
@@ -785,6 +941,7 @@ extension SectionSidebar {
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
     let isAdmin: Bool
+    var collapsed: Bool = false
     @State private var hovering = false
 
     var body: some View {
@@ -799,17 +956,21 @@ struct AccountFooter: View {
                     accountActions
                 }
             } label: {
-                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium.
+                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
                 HStack(spacing: 10) {
+                    if collapsed { Spacer(minLength: 0) }
                     AccountAvatar(name: display)
-                    Text(display ?? "Account")
-                        .font(.orbitSidebarLabel.weight(.medium))
-                        .lineLimit(1)
-                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    if !collapsed {
+                        Text(display ?? "Account")
+                            .font(.orbitSidebarLabel.weight(.medium))
+                            .lineLimit(1)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                    }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-                .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight, alignment: .leading)
+                .padding(.horizontal, collapsed ? 0 : OrbitTokens.Space.sidebarRowPadding)
+                .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight,
+                       alignment: collapsed ? .center : .leading)
                 .background(
                     RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                         .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
@@ -822,6 +983,7 @@ struct AccountFooter: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .onHover { hovering = $0 }
+            .help(collapsed ? (display ?? "Account") : "")
         }
         .padding(OrbitTokens.Space.sidebarInset)
     }

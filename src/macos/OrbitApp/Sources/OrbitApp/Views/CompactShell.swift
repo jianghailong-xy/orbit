@@ -1338,8 +1338,8 @@ struct NavigationDrawer: View {
 
     // MARK: First-level Workspaces
 
-    /// Workspaces replace the Agents nav row directly. Their order remains runner-stable, but Runner
-    /// is metadata on each row rather than a parent the user must expand.
+    /// Workspaces replace the Agents nav row directly, in the web's global workspace order, with Runner
+    /// as metadata on each row rather than a parent the user must expand.
     @ViewBuilder
     private var agentsRows: some View {
         if let agents = model.agents {

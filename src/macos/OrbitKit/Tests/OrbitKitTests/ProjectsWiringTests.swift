@@ -277,6 +277,19 @@ final class ProjectsWiringTests: XCTestCase {
         }
         // A project row opens the project's sessions page in the session column, as the iPad's does.
         XCTAssertTrue(sidebar.contains("model.openProjectSessions(id, inColumn: true)"))
+        // Each project row matches the web's ProjectRow: a leading status dot (not square.grid.2x2)
+        // in the icon column and an independent trailing needs-you count (no trailing spinner).
+        let macProjectRow = try slice(sidebar, from: "private func projectRow(_ row: SidebarProjectRow) -> some View {", to: "\n    }\n")
+        XCTAssertTrue(macProjectRow.contains("SidebarProjectDot(working: row.working)"))
+        XCTAssertTrue(macProjectRow.contains("if row.needsYou > 0 {\n                NeedsYouCountCapsule(count: row.needsYou)"))
+        XCTAssertFalse(macProjectRow.contains("AppSection.projects.systemImage"),
+                       "project list rows draw the status dot, not the section's 2x2 grid icon")
+        XCTAssertFalse(macProjectRow.contains("SpinnerGlyph"),
+                       "work in flight pulses the leading dot rather than adding a trailing spinner")
+        let dot = try slice(sidebar, from: "private struct SidebarProjectDot: View {", to: "private struct SidebarGroup<")
+        XCTAssertTrue(dot.contains("OrbitTokens.Palette.dotIdle"))
+        XCTAssertTrue(dot.contains("OrbitTokens.Palette.brand"))
+        XCTAssertTrue(dot.contains("MacPulsingDotView("))
         // A workspace row's right-click menu (board 01, owner 2026-11-12).
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
         try assertInOrder(menu, ["Button(\"New Session\")", "Button(\"Open Sessions\")", "Button(\"Workspace Settings…\")",
