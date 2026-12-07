@@ -2,7 +2,6 @@ package io.orbitd.android.directory
 
 import androidx.activity.compose.LocalFullyDrawnReporterOwner
 import androidx.activity.compose.ReportDrawn
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +34,7 @@ import io.orbitd.android.management.text
 import io.orbitd.android.navigation.*
 import io.orbitd.android.perf.OrbitPerf
 import io.orbitd.android.realtime.PagePoll
+import io.orbitd.android.realtime.PagePolls
 import io.orbitd.android.watch.WatchSessionSummary
 import io.orbitd.android.watch.watchKey
 import io.orbitd.android.wiki.PageBar
@@ -61,7 +61,7 @@ private const val PULL_WAIT_MS = 12_000L
  * Trash, which has no folders, leaves a folder's page for the workspace's Trash ([back]).
  * [watching] is every session parked on a watch that will resume it, which a row's line says.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: DirectoryApi, handle: SessionHandle,
     open: (OrbitRoute) -> Unit, refresh: () -> Unit, watching: Map<String, WatchSessionSummary> = emptyMap(),
@@ -110,6 +110,12 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     LaunchedEffect(view, asks, onScheduledRuns) {
         if (!onScheduledRuns) {
             if (view == SessionView.OPEN) scopeList.clear() else scopeList.show(view, asks)
+        }
+    }
+    if (!onScheduledRuns && view != SessionView.OPEN) {
+        // Keep Completed / Trash fresh when another device or completed task moves rows, matching iOS `ViewPoll`.
+        PagePoll(app, handle, PagePolls.SESSION_LIFECYCLE_EVENTS, scopeList, view, initialRead = false) {
+            scopeList.read(view, asks)
         }
     }
     if (readScheduled) {
@@ -164,9 +170,9 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
             folderId, view, tag, grouping == Grouping.TAG), view, grouping, tagFiltered = tag != null)
         // A folder counts a project's members where their coordinator is filed.
         val counted = listing?.assigned ?: local
-        val folders = if (!showFolders) emptyList() else data.folders.filter { f ->
+        val folders = if (!showFolders) emptyList() else orderedFolders(data.folders.filter { f ->
             ObjectId.same(f.workspaceId, workspace) && (view == SessionView.OPEN || counted.any { ObjectId.same(it.folderId, f.id) })
-        }.sortedBy { it.name.lowercase() }.map { f -> f to counted.filter { ObjectId.same(it.folderId, f.id) } }
+        }).map { f -> f to counted.filter { ObjectId.same(it.folderId, f.id) } }
         ListContent(groups, listing?.projects.orEmpty().associateBy { it.projectId }, listing?.marks.orEmpty(), folders, listing?.held.orEmpty())
     }
     val failure = when {
@@ -249,8 +255,8 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                             content.groups.forEachIndexed { index, group ->
                                 val pinned = group.id == "time:0"
                                 val needsYou = group.id == NEEDS_YOU_GROUP
-                                // iOS: a list that opens on today would be saying what its rows say, and the title costs half a row.
-                                if (index != 0 || group.id != "time:1") stickyHeader(key = "heading:${group.id}") {
+                                // iOS: a list that opens on today would be saying what its rows say, and section titles scroll with their rows (`TitledListSection`).
+                                if (index != 0 || group.id != "time:1") item(key = "heading:${group.id}") {
                                     when {
                                         pinned -> FoldHeading(group.title, pinnedCollapsed, SessionListCopy.PINNED_SHOWS, SessionListCopy.PINNED_HIDES,
                                             "pinned-heading") { pinnedCollapsed = !pinnedCollapsed }

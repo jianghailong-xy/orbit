@@ -160,6 +160,8 @@ import io.orbitd.android.toast.ToastTone
 import io.orbitd.android.navigation.*
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.ui.typingFold
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -1041,11 +1043,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     if (foldsChrome) 8.dp else SESSION_HEADER_CLEARANCE
                 } else 12.dp
                 val listTopPaddingPx = with(LocalDensity.current) { listTopPadding.roundToPx() }
+                val dismissKeyboard = rememberDismissKeyboard()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(Modifier.fillMaxSize().fadesIntoComposerBand().onSizeChanged {
                     listHeight = it.height
                     if (viewport.resized(it.height, placed && follow && state.window.newerAfter == null)) repin++
-                }.nestedScroll(nested).pointerInput(model) {
+                }.nestedScroll(nested).dismissKeyboardOnTap(dismissKeyboard).pointerInput(model) {
                     // Do not consume the gesture: native selection/links still receive it.
                     // A touch releases a held record/card without unpinning tail-following (iOS `TailPinning.pinned`).
                     awaitEachGesture { awaitFirstDown(requireUnconsumed = false); latestRelease() }
@@ -1171,10 +1174,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                     if (live != null) {
                         items(live.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { entry ->
-                            LiveMessage("Thinking", entry.key, entry.value, openLink)
+                            LiveMessage("Thinking", entry.key, entry.value, live.thinkingStartedTs[entry.key], openLink)
                         }
                         items(live.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { entry ->
-                            LiveMessage("Assistant", entry.key, entry.value, openLink)
+                            LiveMessage("Assistant", entry.key, entry.value, open = openLink)
                         }
                         // A07-14: the accepted head at the history's end, ahead of the decisions and the queue, as the transcript draws
                         // a person's turn — no dashes, no "Queued", no Cancel: the runner has it.
@@ -1371,9 +1374,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
 }
 
 @Composable
-internal fun LiveMessage(label: String, parent: String, text: String, open: (String) -> Unit) {
-    // A06-11: reasoning still being written is open and held to a few self-scrolling lines (iOS 471b2afbb).
-    if (label == "Thinking") return LiveThinking(parent, text, open)
+internal fun LiveMessage(label: String, parent: String, text: String, startedTs: String? = null, open: (String) -> Unit) {
+    // A06-11: reasoning still being written is folded by default and opens held to a few self-scrolling lines (iOS 471b2afbb).
+    if (label == "Thinking") return LiveThinking(parent, text, startedTs, open)
     // Settings › Translation (2A): the agent's own reply, streaming with translation on, is the English greyed with its chip until
     // its block completes and the translation arrives; a sub-agent's report is never translated.
     val translating = parent.isEmpty() && LocalTranslation.current.on
