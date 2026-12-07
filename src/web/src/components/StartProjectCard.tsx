@@ -17,6 +17,8 @@ import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   DeliveryMode,
+  HardGuardrailSpec,
+  LandingAuthority,
   ProjectBranchCandidates,
   ProjectIntegrationView,
   ProjectLastMainBranch,
@@ -26,6 +28,11 @@ import type {
   StartProjectRequestBody,
   OwnerCardTranslation,
 } from '@orbit/shared';
+import {
+  LANDING_POLICY_SETTINGS_COPY,
+  START_LANDING_POLICY_COPY,
+} from '../lib/landingPolicy';
+import './LandingPolicy.css';
 import { api } from '../api';
 import { acceptanceConfirmationKey, acceptanceConfirmationQuery } from '../lib/acceptanceConfirmation';
 import { markStatus, type ProjectDependencyGraphResponse } from '../lib/projectDependencyGraph';
@@ -183,6 +190,13 @@ export interface StartSettingsDraft {
   /** How the work reaches main (§10.5 O-L1, A-Q21) — null where the card offers no choice: a read
    *  that does not say, or a server that predates it. AGENT_PUSH only while the line is main. */
   deliveryMode: DeliveryMode | null;
+  /** Agent-First Landing policy draft when proposed by `project_request_start` (§11.2). */
+  landingPolicy?: {
+    authority: LandingAuthority;
+    policyText: string;
+    hardGuardrails?: HardGuardrailSpec[];
+    wikiGuidesCount?: number;
+  } | null;
 }
 
 /** The most tasks a project may run at once, as the door bounds it (`MAX_PROJECT_CONCURRENT_TASKS`). */
@@ -201,11 +215,17 @@ export function startDraftOf(
     'repository' | 'upstreamRef' | 'upstreamChosenAt' | 'lastMainBranch' | 'deliveryMode'
   > | null = null,
 ): StartSettingsDraft {
+  const lp = settings.landingPolicy;
+  const rawWikiCount = lp ? (lp as { wikiGuidesCount?: unknown }).wikiGuidesCount : undefined;
+  const wikiGuidesCount = typeof rawWikiCount === 'number' ? rawWikiCount : undefined;
   return {
     line: settings.line ?? null,
     // Only a project with a repository has a main branch to choose, and a request with no line offers
     // none (the line, and so the branch, is decided later); a read that does not say offers none.
-    upstream: settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,
+    // Agent-First start requests with a landingPolicy always offer Target (`Lands into`).
+    upstream: lp
+      ? startMainBranch(lp.upstreamRef ?? settings.upstreamRef, standing)
+      : (settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null),
     maxConcurrentTasks: settings.maxConcurrentTasks,
     mergeCheckCommand: settings.mergeCheckCommand ?? '',
     landingCheckCommand: settings.landingCheckCommand ?? '',
@@ -218,6 +238,16 @@ export function startDraftOf(
     deliveryMode: standing?.deliveryMode === undefined
       ? null
       : settings.line === 'MAIN' && standing.deliveryMode === 'AGENT_PUSH' ? 'AGENT_PUSH' : 'PLATFORM',
+    ...(lp
+      ? {
+          landingPolicy: {
+            authority: lp.authority ?? 'ASK_OWNER',
+            policyText: lp.policyText,
+            ...(lp.hardGuardrails ? { hardGuardrails: lp.hardGuardrails } : {}),
+            ...(wikiGuidesCount !== undefined ? { wikiGuidesCount } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -258,6 +288,16 @@ export function startBody(
     // With a main line only: the door refuses AGENT_PUSH anywhere else (409
     // DELIVERY_MODE_NEEDS_MAIN_LINE), and a card that offered no choice records none.
     ...(draft.line === 'MAIN' && draft.deliveryMode ? { deliveryMode: draft.deliveryMode } : {}),
+    ...(draft.landingPolicy
+      ? {
+          landingPolicy: {
+            ...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),
+            authority: draft.landingPolicy.authority,
+            policyText: draft.landingPolicy.policyText.trim(),
+            ...(draft.landingPolicy.hardGuardrails ? { hardGuardrails: draft.landingPolicy.hardGuardrails } : {}),
+          },
+        }
+      : {}),
     requestId,
   };
 }
@@ -325,6 +365,7 @@ export function StartProjectCard({
   branches = null,
   lastMainBranch = null,
   draft,
+  wikiGuidesCount = 0,
   stale = null,
   busy = false,
   error = null,
@@ -359,6 +400,8 @@ export function StartProjectCard({
   /** The branch the owner last chose for this repository, which the menu tags. */
   lastMainBranch?: ProjectLastMainBranch | null;
   draft: StartSettingsDraft;
+  /** Number of verified Repo Wiki guides grounding the proposed landing policy (shown strictly inside open editor). */
+  wikiGuidesCount?: number;
   /** Why Start is dead, or null while it is live. */
   stale?: string | null;
   /** A press is on its way to the door, or the re-read after a refusal is. */
@@ -385,7 +428,7 @@ export function StartProjectCard({
   const [whyOpen, setWhyOpen] = useState(false);
   // The setting whose editor stands open under its row: one at a time. The two choices made in a menu
   // (Tasks land on, Delivery) are their rows' own menus, and opening one closes the editor.
-  const [editing, setEditing] = useState<'upstream' | 'landing' | 'merge' | 'count' | null>(null);
+  const [editing, setEditing] = useState<'upstream' | 'landing' | 'merge' | 'policy' | 'count' | null>(null);
   const [graphDrawn, setGraphDrawn] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -429,6 +472,28 @@ export function StartProjectCard({
   const deliveries = [
     { value: 'PLATFORM' as const, label: RUN_DELIVERY_PLATFORM, hint: runDeliveryPlatformHint(main) },
     { value: 'AGENT_PUSH' as const, label: RUN_DELIVERY_AGENT_PUSH, hint: runDeliveryAgentPushHint(main) },
+  ];
+  const landingPolicy = draft.landingPolicy ?? null;
+  const hasLandingPolicy = landingPolicy !== null;
+  const effectiveWikiGuidesCount = wikiGuidesCount || landingPolicy?.wikiGuidesCount || 0;
+  const policyEdited = landingPolicy !== null
+    && landingPolicy.policyText.trim() !== (request.settings.landingPolicy?.policyText ?? '').trim();
+  const policyRowValue = landingPolicy === null || landingPolicy.policyText.trim() === ''
+    ? START_LANDING_POLICY_COPY.POLICY_NONE
+    : policyEdited
+      ? START_LANDING_POLICY_COPY.POLICY_CUSTOM
+      : START_LANDING_POLICY_COPY.POLICY_PROPOSED;
+  const authorityOptions = [
+    {
+      value: 'AUTOMATIC' as const,
+      label: START_LANDING_POLICY_COPY.AUTHORITY_AUTOMATIC_VALUE,
+      hint: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC_HINT,
+    },
+    {
+      value: 'ASK_OWNER' as const,
+      label: START_LANDING_POLICY_COPY.AUTHORITY_ASK_OWNER_VALUE,
+      hint: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER_HINT,
+    },
   ];
   // The landing check's value: its command is set, switched off, or the merge check's stands in for it.
   const landingValue = draft.line === 'MAIN'
@@ -549,6 +614,123 @@ export function StartProjectCard({
             A press opens that setting's editor where the row is; every hint is inside an editor or a
             menu, none stands under a row (docs/design/start-card-system.md §5). */}
         <div className="start-card-section">{START_HOW_IT_RUNS}</div>
+        {hasLandingPolicy && landingPolicy ? (
+          <div className="start-card-settings" data-start-landing-policy="true">
+            <div className="start-card-row">
+              <div className="start-card-comes">
+                <div className="start-card-comes-head">{START_COMES_TO_YOU}</div>
+                <div className="start-card-hint">{START_LANDING_POLICY_COPY.COMES_TO_YOU_POLICY}</div>
+                {plan.ownerConfirmed.length > 0 ? (
+                  <ul>
+                    {plan.ownerConfirmed.map((task) => (
+                      <li key={task.label}>
+                        {task.label}
+                        {task.title ? <span className="start-card-comes-detail">{` · ${task.title}`}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+              {opensCoordinator ? <div className="start-card-opens">{START_OPENS_COORDINATOR}</div> : null}
+            </div>
+            <div className="start-card-row">
+              {editorRow('upstream', <span>{START_LANDING_POLICY_COPY.LANDS_INTO}</span>,
+                <span className="main-branch-option">{main}</span>)}
+              {editing === 'upstream' ? (
+                <div className="start-card-editor">
+                  <MainBranchSelect
+                    className="start-card-editor-field"
+                    value={main}
+                    branches={branches}
+                    remembered={lastMainBranch?.branch ?? null}
+                    disabled={!editable}
+                    onChange={(upstream) => set({ upstream })}
+                  />
+                  {lastMainBranch && main === lastMainBranch.branch ? (
+                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <div className="start-card-row">
+              <Select
+                className="start-card-setting-select"
+                aria-label={START_LANDING_POLICY_COPY.INTO_BRANCH(main)}
+                value={landingPolicy.authority}
+                disabled={!editable}
+                matchTriggerWidth={false}
+                align="end"
+                showArrow={false}
+                variant="borderless"
+                onOpenChange={(open) => { if (open) setEditing(null); }}
+                onValueChange={(authority) => {
+                  if (authority) set({ landingPolicy: { ...landingPolicy, authority } });
+                }}
+                options={authorityOptions.map(({ value, label }) => ({ value, label }))}
+                renderValue={(value) => (
+                  <span className="start-card-row-head">
+                    {rowHead(
+                      <span>{START_LANDING_POLICY_COPY.INTO_BRANCH(main)}</span>,
+                      authorityOptions.find((entry) => entry.value === value)?.label,
+                    )}
+                  </span>
+                )}
+                renderOption={(option) => (
+                  <div className="start-card-line-option">
+                    <b>{option.label}</b>
+                    <div className="start-card-hint">
+                      {authorityOptions.find((entry) => entry.value === option.value)?.hint}
+                    </div>
+                  </div>
+                )}
+              />
+            </div>
+            <div className="start-card-row" data-start-policy-row="true">
+              {editorRow('policy', <span>{START_LANDING_POLICY_COPY.LANDING_POLICY}</span>, policyRowValue)}
+              {editing === 'policy' ? (
+                <div className="start-card-editor" data-start-policy-editor="true">
+                  {effectiveWikiGuidesCount > 0 ? (
+                    <div className="start-policy-editor-head">
+                      <span className="start-policy-wiki-chip">
+                        {`✦ ${START_LANDING_POLICY_COPY.GROUNDED_IN_WIKI(effectiveWikiGuidesCount)}`}
+                      </span>
+                    </div>
+                  ) : null}
+                  <Textarea
+                    value={landingPolicy.policyText}
+                    placeholder={START_LANDING_POLICY_COPY.POLICY_PLACEHOLDER}
+                    disabled={!editable}
+                    aria-label={START_LANDING_POLICY_COPY.LANDING_POLICY}
+                    autoSize={{ minRows: 3, maxRows: 10 }}
+                    onChange={(event) => set({ landingPolicy: { ...landingPolicy, policyText: event.target.value } })}
+                  />
+                  <div className="start-card-hint">{START_LANDING_POLICY_COPY.POLICY_EDITOR_HINT}</div>
+                </div>
+              ) : null}
+            </div>
+            <div className="start-card-row">
+              {editorRow('count', <span>{RUN_AT_MOST}</span>,
+                `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}
+              {editing === 'count' ? (
+                <div className="start-card-editor">
+                  <span className="start-card-inline">
+                    <NumberInput
+                      className="start-card-count"
+                      min={1}
+                      max={START_MAX_CONCURRENT_TASKS}
+                      precision={0}
+                      value={draft.maxConcurrentTasks}
+                      disabled={!editable}
+                      aria-label={RUN_AT_MOST}
+                      onValueChange={(value) => set({ maxConcurrentTasks: value })}
+                    />
+                    <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : (
         <div className="start-card-settings">
           <div className="start-card-row">
             <div className="start-card-hint">
@@ -750,6 +932,7 @@ export function StartProjectCard({
             ) : null}
           </div>
         </div>
+        )}
         <p className="start-card-note">
           {startHowItRunsNote(asked)}
         </p>
@@ -815,12 +998,20 @@ export function StartProjectCard({
           </CardActionButton>
         </CardActions>
         <p className="start-card-caption">
-          {startBarCaption({
-            opensCoordinator,
-            startsNow: plan.startsNow,
-            criteria: items.length,
-            seal: shortSeal(request.criteriaDigest),
-          })}
+          {(() => {
+            const base = startBarCaption({
+              opensCoordinator,
+              startsNow: plan.startsNow,
+              criteria: items.length,
+              seal: shortSeal(request.criteriaDigest),
+            });
+            return hasLandingPolicy
+              ? base.replace(
+                  /(confirms (?:this criterion|these \d+ criteria))/i,
+                  `$1 ${START_LANDING_POLICY_COPY.SEALS_LANDING_POLICY}`,
+                )
+              : base;
+          })()}
         </p>
       </div>
     </div>

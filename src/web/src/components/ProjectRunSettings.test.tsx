@@ -4,8 +4,12 @@ import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProjectIntegrationView, ProjectPromotionView, PromotionState } from '@orbit/shared';
+import type { ProjectIntegrationView, ProjectLandingPolicyDto, ProjectPromotionView, PromotionState } from '@orbit/shared';
+import { LANDING_POLICY_CHANGE_STALE } from '@orbit/shared';
 import { api, ApiError } from '../api';
+import { LANDING_POLICY_CHANGE_COPY, LANDING_POLICY_SETTINGS_COPY } from '../lib/landingPolicy';
+import { OwnerRequestCard } from './OwnerRequestCard';
+import type { OwnerRequest } from '../lib/ownerRequests';
 import {
   RUN_APPLIES_FROM_NEXT_TASK,
   RUN_COORDINATOR,
@@ -95,10 +99,12 @@ const projectOf = (over: Partial<RunSettingsProject> = {}): RunSettingsProject =
 
 const server: {
   view: ProjectIntegrationView;
+  /** Sealed Agent-First landing policy (`GET /landing-policy`): null for legacy v1 tests. */
+  policy: ProjectLandingPolicyDto | null;
   /** The merge on offer (`GET /promotions/current`): null while none is. */
   promotion: ProjectPromotionView | null;
   door: (method: string, path: string, body: unknown) => Promise<unknown>;
-} = { view: viewOf(), promotion: null, door: async () => ({}) };
+} = { view: viewOf(), policy: null, promotion: null, door: async () => ({}) };
 const writes: Array<{ method: string; path: string; body: unknown }> = [];
 
 let root: Root | null = null;
@@ -107,9 +113,11 @@ let client: QueryClient | null = null;
 
 beforeEach(() => {
   server.view = viewOf();
+  server.policy = null;
   server.promotion = null;
   server.door = async () => ({});
   writes.length = 0;
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: false, media: query, onchange: null,
     addListener: () => {}, removeListener: () => {},
@@ -122,6 +130,10 @@ beforeEach(() => {
       return server.door(method, path, init?.body);
     }
     if (path === `/projects/${PROJECT}/integration`) return server.view;
+    if (path === `/projects/${PROJECT}/landing-policy`) {
+      if (server.policy) return server.policy;
+      throw new Error(`nothing is stubbed at ${path}`);
+    }
     if (path === `/projects/${PROJECT}/promotions/current`) return server.promotion;
     throw new Error(`nothing is stubbed at ${path}`);
   }) as unknown as typeof api);
@@ -932,5 +944,184 @@ describe('How it runs — no Delivers row', () => {
     expect(labels(node)).not.toContain('Delivers');
     expect(node.querySelector('input[value="NOT_CODE"]')).toBeNull();
     expect(node.textContent).not.toContain('Not code');
+  });
+});
+
+describe('Agent-First Landing settings (LANDING)', () => {
+  const policyOf = (over: Partial<ProjectLandingPolicyDto> = {}): ProjectLandingPolicyDto => ({
+    id: 'pol-1',
+    projectId: PROJECT,
+    upstreamRef: 'refs/heads/main',
+    pendingUpstreamRef: null,
+    authority: 'AUTOMATIC',
+    policyText: '- Batch UI tasks on a staging branch.\n- Run web typecheck, affected vitest, copy check, and browser visual check.',
+    hardGuardrails: [],
+    legacyMergeCheckGuardrail: null,
+    policyRevision: 1,
+    confirmedAt: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+    confirmedByUserId: 'user-1',
+    updatedAt: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+    ...over,
+  });
+
+  it('replaces INTEGRATION with LANDING and removes Escalate after and legacy check plumbing', async () => {
+    server.policy = policyOf();
+    const node = await mount();
+    await until(() => node.querySelector('[data-landing-settings="agent-first"]') !== null, 'LANDING section');
+
+    const landingGroup = node.querySelector<HTMLElement>('[data-landing-settings="agent-first"]')!;
+    expect(landingGroup.querySelector('.project-run-settings-group-head')?.textContent).toBe(LANDING_POLICY_SETTINGS_COPY.SECTION);
+    expect(labels(landingGroup)).toEqual(['Target', 'Into main', 'Landing policy', 'Hard guardrails']);
+    expect(landingGroup.textContent).toContain('Direct push · PR fallback');
+    expect(landingGroup.textContent).toContain('Automatic');
+    expect(landingGroup.textContent).toContain('Ask me');
+    expect(landingGroup.textContent).toContain('Your policy');
+    expect(landingGroup.textContent).toContain('Confirmed at start');
+    expect(landingGroup.textContent).toContain('Edit policy');
+    expect(landingGroup.textContent).toContain('None ›');
+    // Retired controls must not appear in LANDING.
+    expect(landingGroup.textContent).not.toContain('Escalate after');
+    expect(landingGroup.textContent).not.toContain('Landing check');
+    expect(landingGroup.textContent).not.toContain('Timeout (seconds)');
+    expect(landingGroup.textContent).not.toContain('Merge check');
+    expect(landingGroup.textContent).not.toContain('Coordinator’s changes');
+  });
+
+  it('edits policy, toggles Into main and Hard guardrails, and writes PATCH /projects/:id/landing-policy', async () => {
+    server.policy = policyOf();
+    const node = await mount();
+    await until(() => node.querySelector('[data-landing-settings="agent-first"]') !== null, 'LANDING section');
+    const landingGroup = node.querySelector<HTMLElement>('[data-landing-settings="agent-first"]')!;
+
+    // Switch Into main -> Ask me
+    const askMeBtn = [...landingGroup.querySelectorAll<HTMLElement>('button, [role="radio"]')]
+      .find((el) => (el.textContent ?? '').trim() === 'Ask me')!;
+    await press(askMeBtn);
+
+    // Open Edit policy and update text
+    await press(button(landingGroup, 'Edit policy'));
+    const textarea = landingGroup.querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+        textarea,
+        'Run web typecheck and visual verification before main.',
+      );
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    // Expand collapsed Hard guardrails and enable Require GitHub PR checks
+    const guardrailsBtn = landingGroup.querySelector<HTMLButtonElement>('.landing-guardrails-toggle')!;
+    await press(guardrailsBtn);
+    const prCheckbox = landingGroup.querySelector<HTMLElement>('.landing-guardrail-pr [role="checkbox"], .landing-guardrail-pr input')!;
+    await press(prCheckbox);
+    expect(landingGroup.textContent).toContain('GitHub PR');
+    expect(landingGroup.textContent).toContain('1 guardrail ⌄');
+
+    await save(node, 1);
+    expect(writes).toEqual([
+      {
+        method: 'PATCH',
+        path: `/projects/${PROJECT}/landing-policy`,
+        body: {
+          authority: 'ASK_OWNER',
+          policyText: 'Run web typecheck and visual verification before main.',
+          hardGuardrails: [{ kind: 'REQUIRE_GITHUB_PR' }],
+        },
+      },
+    ]);
+  });
+});
+
+describe('LANDING_POLICY_CHANGE owner-request confirmation card', () => {
+  const makePolicyChangeRequest = (over: Partial<OwnerRequest> = {}): OwnerRequest => ({
+    id: 'req-pol-1',
+    kind: 'LANDING_POLICY_CHANGE',
+    state: 'PENDING',
+    title: 'Update landing policy for “Agent-First Landing”?',
+    why: 'Add full Postgres API suite whenever prisma/ files change.',
+    blocksTaskIds: [],
+    ifUnanswered: null,
+    options: null,
+    recommendedOption: null,
+    steps: null,
+    secretSpec: null,
+    secretGrant: null,
+    verifyHint: null,
+    payload: {
+      projectId: PROJECT,
+      basePolicyRevision: 1,
+      previousPolicyText: 'Run web typecheck only.',
+      proposedPolicyText: 'Run web typecheck, and full Postgres API suite whenever prisma/ changes.',
+      proposedAuthority: 'ASK_OWNER',
+      reason: 'Add full Postgres API suite whenever prisma/ files change.',
+    },
+    expiresAt: null,
+    askedBySessionId: 'coord-1',
+    projectId: PROJECT,
+    resolvedAt: null,
+    resolvedByUserId: null,
+    resolvedBySessionId: null,
+    resolutionNote: null,
+    answer: null,
+    createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+    ...over,
+  });
+
+  async function mountCard(request: OwnerRequest): Promise<HTMLElement> {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    client = qc;
+    const node = document.createElement('div');
+    document.body.appendChild(node);
+    container = node;
+    const tree = createRoot(node);
+    root = tree;
+    await act(async () => {
+      tree.render(
+        <MemoryRouter>
+          <QueryClientProvider client={qc}>
+            <OwnerRequestCard request={request} />
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+    });
+    return node;
+  }
+
+  it('renders current vs proposed policy and posts apply-landing-policy on Confirm', async () => {
+    const req = makePolicyChangeRequest();
+    server.door = async () => ({ ...req, state: 'DONE' });
+    const node = await mountCard(req);
+
+    expect(node.textContent).toContain('Update landing policy for “Agent-First Landing”?');
+    expect(node.textContent).toContain('Run web typecheck only.');
+    expect(node.textContent).toContain('Run web typecheck, and full Postgres API suite whenever prisma/ changes.');
+    expect(node.textContent).toContain('Ask me');
+
+    const confirmBtn = [...node.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => (b.textContent ?? '').includes(LANDING_POLICY_CHANGE_COPY.PRIMARY))!;
+    await press(confirmBtn);
+    await until(() => writes.length === 1, 'apply-landing-policy POST');
+    expect(writes[0]).toEqual({
+      method: 'POST',
+      path: '/owner-requests/req-pol-1/apply-landing-policy',
+      body: undefined,
+    });
+    await until(() => (node.textContent ?? '').includes(LANDING_POLICY_CHANGE_COPY.APPLIED), 'folded applied line');
+  });
+
+  it('shows stale state when server returns 409 LANDING_POLICY_CHANGE_STALE', async () => {
+    const req = makePolicyChangeRequest();
+    server.door = async () => {
+      throw new ApiError('policy moved', 409, LANDING_POLICY_CHANGE_STALE);
+    };
+    const node = await mountCard(req);
+
+    const confirmBtn = [...node.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => (b.textContent ?? '').includes(LANDING_POLICY_CHANGE_COPY.PRIMARY))!;
+    await press(confirmBtn);
+    await until(() => (node.textContent ?? '').includes(LANDING_POLICY_CHANGE_COPY.STALE), 'stale notice');
   });
 });

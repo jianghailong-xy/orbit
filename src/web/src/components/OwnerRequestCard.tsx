@@ -70,6 +70,7 @@ import { WikiCreateDialog, sameId, useWikiWorkspaceChoices } from './WikiSetUpDi
 import { ScheduleWaitingCard, isScheduleWaitingKind } from './ScheduleWaitingCard';
 import { ConditionWaitingCard, isConditionWaitingKind } from './ConditionWaitingCard';
 import { SettingsChangeCard, SettingsChangeFolded } from './SettingsChangeCard';
+import { LandingPolicyChangeCard, LandingPolicyChangeFolded } from './LandingPolicyChangeCard';
 import { ProjectReopenCard, ProjectReopenFolded } from './ProjectReopenCard';
 import './OwnerRequest.css';
 import { useMachineName } from '../lib/managedRunner';
@@ -118,6 +119,7 @@ const PRIMARY: Readonly<Record<AgentRequestKind, string>> = {
   MANUAL_STEP: 'Mark done',
   CONFIRM: 'Confirm',
   WIKI_CREATE: 'Create wiki',
+  LANDING_POLICY_CHANGE: 'Confirm policy update',
   SETTINGS_CHANGE: 'Save changes',
   PROJECT_REOPEN: 'Reopen',
   BROWSER_SIGN_IN: BROWSER_SIGN_IN_COPY.openBrowser,
@@ -497,6 +499,14 @@ export function OwnerRequestCard(props: {
   // what they point at, so they draw their own body in the same frame.
   // A proposed change to the owner's Settings is drawn as a confirmation card (docs/settings-from-conversation-design.md
   // §8.1); answered, as its own one-line fold. Expired or withdrawn, it reads as any request does.
+  if (props.request.kind === 'LANDING_POLICY_CHANGE') {
+    if (props.request.state === 'PENDING') {
+      return <LandingPolicyChangeCard request={props.request} onChat={props.onChat} />;
+    }
+    if (props.request.state === 'DONE' || props.request.state === 'DECLINED') {
+      return <LandingPolicyChangeFolded request={props.request} />;
+    }
+  }
   if (props.request.kind === 'SETTINGS_CHANGE') {
     if (props.request.state === 'PENDING') return <SettingsChangeCard request={props.request} />;
     if (props.request.state === 'DONE' || props.request.state === 'DECLINED') return <SettingsChangeFolded request={props.request} />;

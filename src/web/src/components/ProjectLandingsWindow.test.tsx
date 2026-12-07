@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   IntegrationTimelineEntry,
+  ProjectLandingCandidateDto,
   ProjectPromotionView,
   SessionLandingAttempt,
   SessionLandingView,
@@ -20,7 +21,12 @@ import { hoverTooltip } from '../test/tooltipHover';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, api: vi.fn(), getSession: vi.fn() };
+  return {
+    ...actual,
+    api: vi.fn(),
+    getSession: vi.fn(),
+    fetchAttachmentObjectUrl: vi.fn().mockRejectedValue(new Error('offline in jsdom')),
+  };
 });
 
 const SESSION = 'landing1';
@@ -1216,4 +1222,218 @@ it('renders landing-check verdicts and historical attribution beside each turn o
     'Landing check skipped · only exempt paths changed',
     'Checked the project branch with main, without this task · also fails',
   ]) expect(lines).toContain(expected);
+});
+
+describe('Agent-First Landing candidate receipts (§11.4)', () => {
+  function candidateOf(over: Partial<ProjectLandingCandidateDto> = {}): ProjectLandingCandidateDto {
+    return {
+      id: 'cand-1',
+      projectId: PROJECT,
+      codebaseId: 'cb-1',
+      landingId: 'land-1',
+      landingSessionId: SESSION,
+      serialKey: 'repo#refs/heads/main',
+      policyRevision: 2,
+      upstreamRef: 'refs/heads/main',
+      sourceTaskIds: ['t1', 't2', 't3', 't4'],
+      sourceCommits: [],
+      baseSha: '9a21d0c111111111111111111111111111111111',
+      candidateCommitSha: '3f1c2a9111111111111111111111111111111111',
+      candidateTreeSha: '5e5bfca111111111111111111111111111111111',
+      candidateRef: 'refs/heads/orbit/candidate/cand-1',
+      state: 'VERIFYING',
+      failureCode: null,
+      catchUpFromId: null,
+      catchUpAttempt: 0,
+      policySessionId: 'pol-sess-1',
+      policyRetryCount: 0,
+      gateVerdict: null,
+      gateSummary: null,
+      pullRequestId: null,
+      pullRequest: null,
+      landedSha: null,
+      quiet: false,
+      quietSeconds: null,
+      createdAt: at(14, 55, 0),
+      settledAt: null,
+      plan: {
+        id: 'plan-1',
+        candidateId: 'cand-1',
+        candidateCommitSha: '3f1c2a9111111111111111111111111111111111',
+        candidateTreeSha: '5e5bfca111111111111111111111111111111111',
+        riskLevel: 'LOW',
+        rationale: '14 files changed in src/web/ and docs/. Running fast frontend build + live browser visual check instead of the 90m backend suite.',
+        staticDiffFindings: [],
+        wikiSourcesUsed: [{ wikiId: 'w1', title: 'Fast web gate', verified: true }],
+        explicitlySkipped: [
+          { checkName: 'Full Postgres / API suite (~75m)', reason: 'no files touched in src/apiserver/ or prisma/.' },
+        ],
+        requiresOwnerNote: null,
+        createdAt: at(14, 55, 9),
+        steps: [
+          {
+            id: 'step-1',
+            planId: 'plan-1',
+            candidateId: 'cand-1',
+            stageIndex: 0,
+            kind: 'SHELL',
+            name: 'Web typecheck & affected vitest',
+            why: 'Verify web types and component tests',
+            spec: { kind: 'SHELL', id: 'step-1', name: 'Web typecheck & affected vitest', command: 'tsc --noEmit && vitest run', why: 'Verify web' },
+            fromHardGuardrail: false,
+            status: 'PASSED',
+            integrationJobId: 'job-shell-1',
+            verifierSessionId: null,
+            verifierRetryCount: 0,
+            reusedStepId: null,
+            originalReceiptBaseSha: null,
+            exitCode: 0,
+            summary: '48/48 passed',
+            evidenceFileIds: [],
+            outputMovedAt: at(14, 55, 43),
+            quiet: false,
+            quietSeconds: null,
+            startedAt: at(14, 55, 9),
+            finishedAt: at(14, 55, 43),
+          },
+          {
+            id: 'step-2',
+            planId: 'plan-1',
+            candidateId: 'cand-1',
+            stageIndex: 1,
+            kind: 'AGENT_CHECK',
+            name: 'Browser visual check · Settings & Start Card',
+            why: 'Check layouts across desktop & mobile',
+            spec: {
+              kind: 'AGENT_CHECK',
+              id: 'step-2',
+              name: 'Browser visual check · Settings & Start Card',
+              mode: 'BROWSER_VISUAL',
+              instructions: 'Verify desktop & mobile layouts',
+              expectedEvidence: '2 screenshots',
+              why: 'Check layouts',
+            },
+            fromHardGuardrail: false,
+            status: 'RUNNING',
+            integrationJobId: null,
+            verifierSessionId: 'ver-sess-1',
+            verifierRetryCount: 0,
+            reusedStepId: null,
+            originalReceiptBaseSha: null,
+            exitCode: null,
+            summary: null,
+            evidenceFileIds: [],
+            outputMovedAt: at(14, 40, 0),
+            quiet: true,
+            quietSeconds: 900,
+            startedAt: at(14, 55, 45),
+            finishedAt: null,
+          },
+        ],
+      },
+      ...over,
+    };
+  }
+
+  it('renders live mixed SHELL/AGENT steps, QUIET liveness, Intentionally skipped, and Policy Agent Turn 1', async () => {
+    view = landing({
+      subject: 'CANDIDATE',
+      taskId: null,
+      candidate: candidateOf({ quiet: true, quietSeconds: 900 }),
+    });
+    await mount();
+
+    const text = page().textContent ?? '';
+    expect(text).toContain('Landing into main · 4 tasks batched');
+    expect(text).toContain('POLICY AGENT · INDEPENDENT GATE');
+    expect(text).toContain('Web typecheck & affected vitest');
+    expect(text).toContain('Browser visual check · Settings & Start Card');
+    expect(text).toContain('QUIET · Quiet for 15m');
+    expect(text).toContain('INTENTIONALLY SKIPPED (DECLARED BY POLICY AGENT)');
+    expect(text).toContain('Full Postgres / API suite (~75m)');
+    expect(text).toContain('Watch ›');
+    expect(text).toContain('Log ›');
+    expect(text).toContain('Transcript ›');
+  });
+
+  it('renders Smart Catch-Up banner, evidence thumbnails, Turn 2 JUDGING summary, and verified tree seal on LANDED receipts', async () => {
+    const landedCandidate = candidateOf({
+      state: 'LANDED',
+      catchUpFromId: 'cand-0',
+      catchUpAttempt: 1,
+      gateVerdict: 'PASS',
+      gateSummary: 'Reviewed all receipts on 5e5bfca; 2 visual screenshots confirmed clean.',
+      landedSha: '3f1c2a9111111111111111111111111111111111',
+      settledAt: at(14, 57, 14),
+      plan: {
+        ...candidateOf().plan!,
+        steps: [
+          { ...candidateOf().plan!.steps[0]!, status: 'REUSED', reusedStepId: 'prev-step-1' },
+          {
+            ...candidateOf().plan!.steps[1]!,
+            status: 'PASSED',
+            summary: 'Verified desktop & mobile layouts; zero clipping or console errors.',
+            evidenceFileIds: ['file-shot-1', 'file-shot-2'],
+            quiet: false,
+            quietSeconds: null,
+            finishedAt: at(14, 57, 4),
+          },
+        ],
+      },
+    });
+    view = landing({
+      subject: 'CANDIDATE',
+      taskId: null,
+      settledAt: at(14, 57, 14),
+      settledAs: 'LANDED',
+      candidate: landedCandidate,
+    });
+    await mount(windowOn(SESSION));
+
+    const text = page().textContent ?? '';
+    expect(text).toContain('Smart Catch-Up');
+    expect(text).toContain('REUSED');
+    expect(text).toContain('POLICY AGENT · TURN 2 SIGN-OFF');
+    expect(text).toContain('Verdict: PASS.');
+    expect(text).toContain('verified tree 5e5bfca == landed tree 5e5bfca');
+    expect(page().querySelectorAll('[data-evidence-file]')).toHaveLength(2);
+  });
+
+  it('posts CAS /approve when clicking Merge into main on an AWAITING_OWNER high-risk candidate', async () => {
+    const awaitingCandidate = candidateOf({
+      state: 'AWAITING_OWNER',
+      gateVerdict: 'PASS',
+      gateSummary: 'Migration dry-run and full API suite passed; awaiting owner approval.',
+      plan: {
+        ...candidateOf().plan!,
+        riskLevel: 'HIGH',
+        rationale: 'Diff adds prisma/migrations/2140_landing_policy. Escalated per verified Repo Wiki trap.',
+      },
+    });
+    view = landing({
+      subject: 'CANDIDATE',
+      taskId: null,
+      candidate: awaitingCandidate,
+    });
+    await mount();
+
+    const text = page().textContent ?? '';
+    expect(text).toContain('High-risk diff');
+    expect(text).toContain('Wiki trap matched');
+    expect(text).toContain('POLICY AGENT · ESCALATED DEPTH');
+
+    const mergeBtn = [...page().querySelectorAll<HTMLButtonElement>('button')]
+      .find((btn) => (btn.textContent ?? '').trim() === 'Merge into main')!;
+    await act(async () => { mergeBtn.click(); });
+    await act(async () => { await Promise.resolve(); });
+
+    const approveCall = calls.find((c) => c.path === `/projects/${PROJECT}/landings/cand-1/approve`);
+    expect(approveCall?.options).toEqual({
+      method: 'POST',
+      body: {
+        candidateTreeSha: '5e5bfca111111111111111111111111111111111',
+        policyRevision: 2,
+      },
+    });
+  });
 });

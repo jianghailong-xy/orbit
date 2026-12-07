@@ -5,8 +5,24 @@ import {
 import { useEffect, useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
-  DeliveryMode, IntegrationLine, ProjectIntegrationView, ProjectPauseState, ProjectSettingChangeView, PromotionState,
+  DeliveryMode,
+  HardGuardrailSpec,
+  IntegrationLine,
+  LandingAuthority,
+  ProjectIntegrationView,
+  ProjectLandingPolicyDto,
+  ProjectPauseState,
+  ProjectSettingChangeView,
+  PromotionState,
+  UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
+import {
+  LANDING_POLICY_SETTINGS_COPY,
+  isAgentFirstLandingPolicy,
+  landingTransportLabel,
+  projectLandingPolicyQuery,
+  updateProjectLandingPolicy,
+} from '../lib/landingPolicy';
 import { api } from '../api';
 import {
   DEFAULT_MAIN_BRANCH,
@@ -71,6 +87,7 @@ import { MainBranchSelect } from './MainBranchSelect';
 import { START_MAX_CONCURRENT_TASKS } from './StartProjectCard';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
+import { Checkbox } from './ui/Checkbox';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Input } from './ui/Input';
 import { NumberInput } from './ui/NumberInput';
@@ -79,8 +96,10 @@ import { Segmented } from './ui/Segmented';
 import { ProjectChangesRow } from './ProjectLandingChanges';
 import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
+import { Textarea } from './ui/Textarea';
 import { useProjectIntegration } from '../lib/pollOwner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import './LandingPolicy.css';
 
 /**
  * "How it runs" — every setting the start card set, in one block on the project page once the
@@ -305,6 +324,66 @@ function runSettingsWrites(
   };
 }
 
+interface LandingPolicyDraft {
+  upstream: string;
+  authority: LandingAuthority;
+  policyText: string;
+  hardGuardrails: HardGuardrailSpec[];
+}
+
+function storedPolicyDraft(policy: ProjectLandingPolicyDto): LandingPolicyDraft {
+  return {
+    upstream: mainBranchName(policy.upstreamRef),
+    authority: policy.authority,
+    policyText: policy.policyText,
+    hardGuardrails: policy.hardGuardrails.map((g) => (g.kind === 'SHELL' ? { ...g } : { kind: 'REQUIRE_GITHUB_PR' })),
+  };
+}
+
+function landingPolicyPatch(
+  policy: ProjectLandingPolicyDto,
+  draft: LandingPolicyDraft,
+): UpdateProjectLandingPolicyBody | null {
+  const stored = storedPolicyDraft(policy);
+  const patch: UpdateProjectLandingPolicyBody = {};
+  if (draft.upstream.trim() && draft.upstream !== stored.upstream) {
+    patch.upstreamRef = mainBranchRef(draft.upstream.trim());
+  }
+  if (draft.authority !== stored.authority) {
+    patch.authority = draft.authority;
+  }
+  if (draft.policyText.trim() !== stored.policyText.trim()) {
+    patch.policyText = draft.policyText.trim();
+  }
+  if (JSON.stringify(draft.hardGuardrails) !== JSON.stringify(stored.hardGuardrails)) {
+    patch.hardGuardrails = draft.hardGuardrails.map((g) =>
+      g.kind === 'SHELL'
+        ? { ...g, name: g.name.trim(), command: g.command.trim() }
+        : { kind: 'REQUIRE_GITHUB_PR' },
+    );
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+function policyGuardrailsComplete(guardrails: readonly HardGuardrailSpec[]): boolean {
+  return guardrails.every((g) => g.kind === 'REQUIRE_GITHUB_PR' || (g.name.trim() !== '' && g.command.trim() !== ''));
+}
+
+function LandingPolicyTextView({ text }: { text: string }): JSX.Element {
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  const allBullets = lines.length > 0 && lines.every((line) => /^[-•*]\s+/.test(line));
+  if (allBullets) {
+    return (
+      <ul className="landing-policy-body landing-policy-bullets">
+        {lines.map((line, idx) => (
+          <li key={idx}>{line.replace(/^[-•*]\s+/, '')}</li>
+        ))}
+      </ul>
+    );
+  }
+  return <div className="landing-policy-body">{text}</div>;
+}
+
 export function ProjectRunSettings({
   projectId,
   project,
@@ -316,6 +395,12 @@ export function ProjectRunSettings({
   // The same read the integration row above makes, by the same key: one request for both.
   const integration = useProjectIntegration(projectId);
   const view = integration.data ?? null;
+  const policyQ = useQuery({
+    ...projectLandingPolicyQuery(projectId),
+    enabled: Boolean(projectId),
+  });
+  const policy = policyQ.isError ? null : (policyQ.data ?? null);
+  const agentFirstLanding = isAgentFirstLandingPolicy(policy);
   // The merge on offer, read only where the Delivery row is drawn: switching to the agent's way while
   // one is live asks first (owner decision 2026-11-10). Same key as the card's own read.
   const promotion = useQuery({
@@ -329,8 +414,13 @@ export function ProjectRunSettings({
   // changed them either: the edits go when anything stored moves, and an unchanged payload
   // re-renders without touching them.
   const [edits, setEdits] = useState<Partial<RunSettingsDraft>>({});
+  const [policyEdits, setPolicyEdits] = useState<Partial<LandingPolicyDraft>>({});
+  const [editingPolicy, setEditingPolicy] = useState(false);
+  const [guardrailsOpen, setGuardrailsOpen] = useState(false);
   const storedKey = view ? JSON.stringify(storedDraft(view, project)) : null;
+  const policyKey = policy ? JSON.stringify(storedPolicyDraft(policy)) : null;
   useEffect(() => setEdits((current) => (Object.keys(current).length > 0 ? {} : current)), [storedKey]);
+  useEffect(() => setPolicyEdits((current) => (Object.keys(current).length > 0 ? {} : current)), [policyKey]);
   // Arrived from the merge card's "Let the agent push instead…" on another page: once the block is
   // drawn, the Delivery row is brought into view.
   const drawn = view !== null;
@@ -338,14 +428,19 @@ export function ProjectRunSettings({
     if (drawn && window.location.hash === `#${RUN_DELIVERY_ANCHOR}`) revealRunDelivery();
   }, [drawn]);
 
-  const reread = () => qc.invalidateQueries({ queryKey: ['project', projectId] });
+  const reread = () => {
+    void qc.invalidateQueries({ queryKey: ['project', projectId] });
+    void qc.invalidateQueries({ queryKey: ['project-landing-policy', projectId] });
+  };
   const save = useMutation({
-    mutationFn: async (writes: ReturnType<typeof runSettingsWrites>) => {
+    mutationFn: async (writes: ReturnType<typeof runSettingsWrites> & { policyPatch: UpdateProjectLandingPolicyBody | null }) => {
       // The line first: it is the one a Save can find locked since the block was drawn, and a
       // refusal there leaves the rest unwritten rather than half of the reader's choice.
       if (writes.integration) await updateProjectIntegration(projectId, writes.integration);
+      if (writes.policyPatch) await updateProjectLandingPolicy(projectId, writes.policyPatch);
       if (writes.authorization) await updateProjectAuthorization(projectId, writes.authorization);
     },
+    onSuccess: () => setEditingPolicy(false),
     onSettled: () => reread(),
   });
   const move = useMutation({
@@ -383,10 +478,20 @@ export function ProjectRunSettings({
   const stored = storedDraft(view, project);
   const draft: RunSettingsDraft = { ...stored, ...edits };
   const set = (patch: Partial<RunSettingsDraft>) => setEdits((current) => ({ ...current, ...patch }));
-  const writes = runSettingsWrites(view, project, draft);
-  const dirty = writes.integration !== null || writes.authorization !== null;
+  const baseWrites = runSettingsWrites(view, project, draft);
+  const policyDraft: LandingPolicyDraft | null = agentFirstLanding ? { ...storedPolicyDraft(policy), ...policyEdits } : null;
+  const setPolicy = (patch: Partial<LandingPolicyDraft>) => setPolicyEdits((current) => ({ ...current, ...patch }));
+  const policyPatch = agentFirstLanding && policyDraft ? landingPolicyPatch(policy, policyDraft) : null;
+  const writes = {
+    integration: agentFirstLanding ? null : baseWrites.integration,
+    authorization: baseWrites.authorization,
+    policyPatch,
+  };
+  const dirty = writes.integration !== null || writes.authorization !== null || writes.policyPatch !== null;
   const complete = draft.maxConcurrentTasks !== null
-    && (draft.landingCheckTimeoutSeconds === null || (Number.isInteger(draft.landingCheckTimeoutSeconds) && draft.landingCheckTimeoutSeconds > 0));
+    && (agentFirstLanding
+      ? (policyDraft !== null && policyGuardrailsComplete(policyDraft.hardGuardrails))
+      : (draft.landingCheckTimeoutSeconds === null || (Number.isInteger(draft.landingCheckTimeoutSeconds) && draft.landingCheckTimeoutSeconds > 0)));
   const missingCheck = draft.line !== null && runMergeCheckMissing({ ...draft, line: draft.line });
   // The server names the project branch, the line's own or the default it would choose; a server
   // that predates `defaultProjectBranch` named it `project/<id>`.
@@ -569,6 +674,187 @@ export function ProjectRunSettings({
           </div>
         </div>
 
+        {agentFirstLanding && policyDraft ? (
+          <div className="project-run-settings-group" data-landing-settings="agent-first">
+            <div className="project-run-settings-group-head">{LANDING_POLICY_SETTINGS_COPY.SECTION}</div>
+
+            <div className="project-integration-setting">
+              <div className="project-integration-setting-label">{LANDING_POLICY_SETTINGS_COPY.TARGET}</div>
+              <div>
+                <div className="landing-target-row">
+                  <MainBranchSelect
+                    value={policyDraft.upstream}
+                    branches={view.branches ?? null}
+                    remembered={view.lastMainBranch?.branch ?? null}
+                    disabled={view.locked}
+                    onChange={(upstream) => setPolicy({ upstream })}
+                  />
+                  <span className="landing-transport-chip">
+                    {landingTransportLabel({ hardGuardrails: policyDraft.hardGuardrails }, view)}
+                  </span>
+                </div>
+                <div className="project-integration-setting-hint">{LANDING_POLICY_SETTINGS_COPY.TARGET_HINT}</div>
+              </div>
+            </div>
+
+            <div className="project-integration-setting">
+              <div className="project-integration-setting-label">
+                {LANDING_POLICY_SETTINGS_COPY.INTO_BRANCH(policyDraft.upstream || DEFAULT_MAIN_BRANCH)}
+              </div>
+              <div>
+                <Segmented<LandingAuthority>
+                  aria-label={LANDING_POLICY_SETTINGS_COPY.INTO_BRANCH(policyDraft.upstream || DEFAULT_MAIN_BRANCH)}
+                  value={policyDraft.authority}
+                  onValueChange={(authority) => setPolicy({ authority })}
+                  options={[
+                    { value: 'AUTOMATIC', label: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC },
+                    { value: 'ASK_OWNER', label: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER },
+                  ]}
+                />
+                <div className="project-integration-setting-hint">
+                  {policyDraft.authority === 'AUTOMATIC'
+                    ? LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC_HINT
+                    : LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER_HINT}
+                </div>
+              </div>
+            </div>
+
+            <div className="project-integration-setting">
+              <div className="project-integration-setting-label">{LANDING_POLICY_SETTINGS_COPY.POLICY_LABEL}</div>
+              <div>
+                <div className="landing-policy-card">
+                  {editingPolicy ? (
+                    <Textarea
+                      value={policyDraft.policyText}
+                      aria-label={LANDING_POLICY_SETTINGS_COPY.POLICY_LABEL}
+                      placeholder={LANDING_POLICY_SETTINGS_COPY.POLICY_PLACEHOLDER}
+                      autoSize={{ minRows: 3, maxRows: 10 }}
+                      onChange={(event) => setPolicy({ policyText: event.target.value })}
+                    />
+                  ) : (
+                    <LandingPolicyTextView
+                      text={policyDraft.policyText || LANDING_POLICY_SETTINGS_COPY.POLICY_PLACEHOLDER}
+                    />
+                  )}
+                  <div className="landing-policy-card-foot">
+                    <span className="landing-policy-provenance">
+                      <span className="landing-policy-badge">{LANDING_POLICY_SETTINGS_COPY.YOUR_POLICY}</span>
+                      <span>
+                        {policy.confirmedAt
+                          ? `${LANDING_POLICY_SETTINGS_COPY.CONFIRMED_AT_START} · ${ago(policy.confirmedAt, now)}`
+                          : LANDING_POLICY_SETTINGS_COPY.UNCONFIRMED_DRAFT}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="landing-policy-edit-btn"
+                      onClick={() => setEditingPolicy((open) => !open)}
+                    >
+                      {editingPolicy
+                        ? LANDING_POLICY_SETTINGS_COPY.DONE_EDITING
+                        : LANDING_POLICY_SETTINGS_COPY.EDIT_POLICY}
+                    </button>
+                  </div>
+                </div>
+                <div className="project-integration-setting-hint">{LANDING_POLICY_SETTINGS_COPY.POLICY_HINT}</div>
+              </div>
+            </div>
+
+            <div className="project-integration-setting" data-hard-guardrails="true">
+              <div className="project-integration-setting-label">{LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS}</div>
+              <div>
+                <button
+                  type="button"
+                  className="landing-guardrails-toggle"
+                  aria-expanded={guardrailsOpen}
+                  onClick={() => setGuardrailsOpen((open) => !open)}
+                >
+                  <span>{LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_HINT}</span>
+                  <span className="landing-guardrails-count">
+                    {policyDraft.hardGuardrails.length === 0
+                      ? `${LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_NONE} ${guardrailsOpen ? '⌄' : '›'}`
+                      : `${LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_COUNT(policyDraft.hardGuardrails.length)} ${guardrailsOpen ? '⌄' : '›'}`}
+                  </span>
+                </button>
+                {guardrailsOpen ? (
+                  <div className="landing-guardrails-panel">
+                    <label className="landing-guardrail-pr">
+                      <Checkbox
+                        checked={policyDraft.hardGuardrails.some((g) => g.kind === 'REQUIRE_GITHUB_PR')}
+                        onCheckedChange={(checked) => {
+                          const withoutPr = policyDraft.hardGuardrails.filter((g) => g.kind !== 'REQUIRE_GITHUB_PR');
+                          setPolicy({
+                            hardGuardrails: checked ? [{ kind: 'REQUIRE_GITHUB_PR' }, ...withoutPr] : withoutPr,
+                          });
+                        }}
+                      />
+                      <span>{LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_REQUIRE_PR}</span>
+                    </label>
+                    {policyDraft.hardGuardrails.map((guardrail, index) => (
+                      guardrail.kind === 'SHELL' ? (
+                        <div key={`shell-${index}`} className="landing-guardrail-shell-row">
+                          <div className="landing-guardrail-shell-head">
+                            <Input
+                              value={guardrail.name}
+                              aria-label="Guardrail name"
+                              placeholder={LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_NAME_PLACEHOLDER}
+                              onChange={(event) => {
+                                const next = policyDraft.hardGuardrails.map((entry, idx) =>
+                                  idx === index && entry.kind === 'SHELL'
+                                    ? { ...entry, name: event.target.value }
+                                    : entry,
+                                );
+                                setPolicy({ hardGuardrails: next });
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="landing-policy-edit-btn"
+                              onClick={() => {
+                                setPolicy({
+                                  hardGuardrails: policyDraft.hardGuardrails.filter((_, idx) => idx !== index),
+                                });
+                              }}
+                            >
+                              {LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_REMOVE}
+                            </button>
+                          </div>
+                          <Input
+                            className="start-card-mono"
+                            value={guardrail.command}
+                            aria-label="Guardrail command"
+                            placeholder={LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_COMMAND_PLACEHOLDER}
+                            onChange={(event) => {
+                              const next = policyDraft.hardGuardrails.map((entry, idx) =>
+                                idx === index && entry.kind === 'SHELL'
+                                  ? { ...entry, command: event.target.value }
+                                  : entry,
+                              );
+                              setPolicy({ hardGuardrails: next });
+                            }}
+                          />
+                        </div>
+                      ) : null
+                    ))}
+                    <div>
+                      <Button
+                        size="small"
+                        onClick={() => setPolicy({
+                          hardGuardrails: [
+                            ...policyDraft.hardGuardrails,
+                            { kind: 'SHELL', name: '', command: '' },
+                          ],
+                        })}
+                      >
+                        {LANDING_POLICY_SETTINGS_COPY.GUARDRAIL_ADD_COMMAND}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="project-run-settings-group">
           <div className="project-run-settings-group-head">{RUN_INTEGRATION}</div>
 
@@ -669,6 +955,7 @@ export function ProjectRunSettings({
             </div>
           </div>
         </div>
+        )}
       </div>
 
       <div className="project-integration-setting-actions">

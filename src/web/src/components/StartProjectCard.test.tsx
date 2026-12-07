@@ -12,6 +12,7 @@ import type {
   StartProjectRequestBody,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
+import { START_LANDING_POLICY_COPY } from '../lib/landingPolicy';
 import { MOBILE_QUERY } from '../lib/useMediaQuery';
 import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/startCardSystem';
 import { meQuery } from '../lib/queries';
@@ -1980,5 +1981,57 @@ describe('the settings, one row each', () => {
       'Merge checkNone›',
       'At most3 tasks at a time›',
     ]);
+  });
+
+  it('renders Agent-First single-row landing policy settings with zero collapsed sub-row badges and Wiki chip strictly inside the open editor', async () => {
+    server.integration = integrationOf({ deliveryMode: 'PLATFORM' });
+    server.row = rowOf('item-1', requestOf({
+      settings: {
+        maxConcurrentTasks: 3,
+        mergeCheckCommand: null,
+        landingPolicy: {
+          upstreamRef: 'refs/heads/main',
+          authority: 'AUTOMATIC',
+          policyText: '- Run web typecheck, vitest, copy check, and browser visual check.',
+          wikiGuidesCount: 2,
+        } as ProjectStartRequest['settings']['landingPolicy'],
+      },
+    }));
+    const { card } = await delivered();
+
+    // Tinted COMES TO YOU block uses Agent-First wording.
+    expect(card().querySelector('.start-card-comes')?.textContent).toContain(START_LANDING_POLICY_COPY.COMES_TO_YOU_POLICY);
+
+    // Strictly one row per setting, zero sub-row hints or Wiki chip when collapsed (start-card-system.md §5).
+    expect(drawn(card())).toEqual([
+      'Lands intomain›',
+      'Into mainAutomatic when policy passes›',
+      'Landing policyProposed›',
+      'At most3 tasks at a time›',
+    ]);
+    expect(card().querySelector('.start-policy-wiki-chip')).toBeNull();
+    expect(card().textContent).not.toContain('Grounded in 2 verified Repo Wiki guides');
+    expect(card().querySelector('.start-card-caption')?.textContent).toContain('& landing policy');
+
+    // Expand in-place Landing policy editor -> editable textarea + verified Repo Wiki chip appear strictly inside.
+    const editor = await editorOf(card(), 'Landing policy');
+    expect(editor.querySelector('.start-policy-wiki-chip')?.textContent).toContain('Grounded in 2 verified Repo Wiki guides');
+    expect(editor.textContent).toContain(START_LANDING_POLICY_COPY.POLICY_EDITOR_HINT);
+
+    await type(editor.querySelector('textarea')!, 'Run web typecheck, copy check, and visual check on touched screens.');
+    expect(valueOf(card(), 'Landing policy')).toBe('Custom');
+
+    await act(async () => {
+      action(card(), START_PROJECT_ACTION).click();
+    });
+    await until(() => bodies.length === 1, 'Agent-First start POST');
+    expect(bodies[0]).toMatchObject({
+      maxConcurrentTasks: 3,
+      landingPolicy: {
+        upstreamRef: 'refs/heads/main',
+        authority: 'AUTOMATIC',
+        policyText: 'Run web typecheck, copy check, and visual check on touched screens.',
+      },
+    });
   });
 });
