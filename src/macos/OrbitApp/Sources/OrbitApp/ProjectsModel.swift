@@ -113,6 +113,9 @@ final class ProjectDetailModel {
     /// A failed first read must not leave the Open items panel spinning or claim there are none.
     private(set) var openItemsUnread = false
     private(set) var coordinator: ProjectCoordinatorStatus?
+    /// Sealed Agent-First Landing policy (`GET /projects/:id/landing-policy`).
+    private(set) var landingPolicy: ProjectLandingPolicy?
+    private(set) var landingPolicyUnread = false
     private(set) var graph: ProjectDependencyGraph?
     private(set) var readyQueue: ProjectReadyToRun?
     private(set) var readyQueueUnread = false
@@ -167,6 +170,7 @@ final class ProjectDetailModel {
         let documentRead = Task { try await api.project(projectID) }
         let panoramaRead = Task { try await api.projectPanorama(projectID) }
         let integrationRead = Task { try await api.projectIntegration(projectID) }
+        let landingPolicyRead = Task { try await api.projectLandingPolicy(projectID) }
         let openItemsRead = Task { try await api.projectOpenItems(projectID: projectID) }
         let coordinatorRead = Task { try await api.projectCoordinatorStatus(projectID) }
         let graphRead: Task<ProjectDependencyGraph, Error>? = refreshGraph
@@ -179,6 +183,7 @@ final class ProjectDetailModel {
             documentRead.cancel()
             panoramaRead.cancel()
             integrationRead.cancel()
+            landingPolicyRead.cancel()
             openItemsRead.cancel()
             coordinatorRead.cancel()
             graphRead?.cancel()
@@ -206,6 +211,12 @@ final class ProjectDetailModel {
         } else {
             integrationUnread = integration == nil
             integrationReadFailed = true
+        }
+        if let policy = try? await landingPolicyRead.value {
+            landingPolicy = policy
+            landingPolicyUnread = false
+        } else {
+            landingPolicyUnread = landingPolicy == nil
         }
         if let items = try? await openItemsRead.value {
             openItems = items
@@ -304,6 +315,14 @@ final class ProjectDetailModel {
         guard let body, !body.isEmpty else { return nil }
         return await runWrite(RunSettings.notSaved) {
             self.integration = try await self.api.updateProjectIntegration(self.projectID, body)
+        }
+    }
+
+    /// Owner-interactive update to the project's sealed landing policy (`PATCH /projects/:id/landing-policy`).
+    func updateLandingPolicy(_ body: UpdateProjectLandingPolicyBody) async -> String? {
+        guard !body.isEmpty else { return nil }
+        return await runWrite(LandingSettingsCopy.policyNotSaved) {
+            self.landingPolicy = try await self.api.updateProjectLandingPolicy(self.projectID, body)
         }
     }
 
