@@ -130,6 +130,8 @@ import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
 import { orbitWrittenTone, parseOrbitWrittenNotice } from '../lib/orbitWrittenNotice';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
+import { InlineLandingCard } from './InlineLandingCard';
+import { isLandingSubmitCandidateTool, parseLandingSubmitCandidateCall } from '../lib/landingPolicy';
 import { parseLandingFixTurn } from '../lib/landingFix';
 import { OrbitExchangeGroup, OrbitExchangeSolo } from './OrbitExchangeFold';
 import { foldsAtLength, parseRunNotice, replyGist, type OrbitExchangeSummary } from '../lib/orbitExchangeFold';
@@ -5480,7 +5482,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // question's record.
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
-  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply;
+  const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
+  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall;
   const hideResult = resultRepeatsBody(node);
   const fullResult = useFullPayload(
     node.result?.seq ?? 0,
@@ -5563,6 +5566,21 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   if (isDriveSyncTool(node.name) && node.result && !node.result.isError) {
     const syncId = driveSyncIdOf(resultText(resultContent));
     if (syncId) return <DriveSyncCard syncId={syncId} />;
+  }
+  if (landingSubmitCall && !node.result?.isError) {
+    if (node.result?.truncated && !fullResult) return null;
+    const parsed = parseLandingSubmitCandidateCall(input, resultContent);
+    if (!node.result || (parsed.candidateId && parsed.projectId)) {
+      return (
+        <InlineLandingCard
+          projectId={parsed.projectId}
+          candidateId={parsed.candidateId}
+          landingSessionId={parsed.landingSessionId}
+          initialTaskCount={parsed.taskCount}
+          initialUpstreamRef={parsed.upstreamRef}
+        />
+      );
+    }
   }
   if (node.name === 'mcp__orbit__session_create' && node.result && !node.result.isError) {
     // Nothing to render until the untrimmed result lands (see needsWholeResult).
