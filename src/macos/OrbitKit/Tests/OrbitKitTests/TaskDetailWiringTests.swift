@@ -176,7 +176,7 @@ final class TaskDetailWiringTests: XCTestCase {
                                    "TaskDetailCopy.startAtLabel"],
                                   in: fieldRows)
         XCTAssertEqual(order, order.sorted(), "the browser's field order")
-        XCTAssertNotNil(details.range(of: "inputsSection(task, addFile: { importingInputInSheet = true })"),
+        XCTAssertNotNil(details.range(of: "inputsSection(task, inSheet: true, addFile: { importingInputInSheet = true })"),
                         "the inputs are listed under the fields")
         XCTAssertTrue(fieldRows.contains("editingSchedule = true"), "Start at opens its sheet")
         XCTAssertTrue(details.contains(".sheet(isPresented: $editingSchedule) {"), "raised from the sheet it is opened in")
@@ -375,5 +375,27 @@ final class TaskDetailWiringTests: XCTestCase {
         let follow = try section(parts, from: "struct TaskFollowSheet: View {", to: "private func follow()")
         XCTAssertTrue(follow.contains("TaskDetailLogic.followConditions"))
         XCTAssertTrue(follow.contains("@State private var idempotencyKey"), "one key per sheet")
+    }
+
+    func testImageInputsOpenThePreviewOnBothThePageAndTheSheet() throws {
+        let view = try source(Self.tasksView)
+        let inputs = try section(view, from: "private func inputsSection(", to: "private func addInputs(")
+        XCTAssertTrue(inputs.contains("if input.isImage {"), "only image inputs are wired to image preview")
+        XCTAssertTrue(inputs.contains(".imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) }"),
+                      "the thumbnail uses the shared zoom-transition tap helper")
+        XCTAssertTrue(inputs.contains(".onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }"),
+                      "tapping the image row opens the preview too")
+        XCTAssertTrue(view.contains(".taskInputImagePreview($inputPreviewTarget, inputs: inputPreviewItems, ns: inputPreviewNS,"),
+                      "the page hosts its own image preview")
+        let sheet = try section(view, from: "private var envelopeSheet: some View {", to: "private func detailRow(")
+        XCTAssertTrue(sheet.contains(".taskInputImagePreview($sheetInputPreviewTarget, inputs: sheetInputPreviewItems,"),
+                      "the Runs with sheet hosts its own image preview rather than fighting the page's")
+        let parts = try source(Self.parts)
+        let thumb = try section(parts, from: "struct TaskInputThumbnail: View {", to: "struct TaskScheduleSheet")
+        XCTAssertTrue(thumb.contains(".loadsAttachmentImage(input.id, from: input.isImage ? store : nil)"),
+                      "the thumbnail shares AttachmentImageStore with the preview viewer")
+        let helper = try section(parts, from: "func taskInputImagePreview(", to: "#if os(macOS)")
+        XCTAssertTrue(helper.contains("self.imagePreview(target,"), "iOS uses the shared ImagePagerView")
+        XCTAssertTrue(helper.contains("TaskInputImageSheet(inputs: inputs"), "macOS opens an in-app preview sheet")
     }
 }
