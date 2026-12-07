@@ -304,6 +304,16 @@ describe("a document's page", () => {
     expect(new Set(docs.doc.marks.map((row) => row.mark))).toEqual(new Set(['unsourced', 'unverified', 'withdrawn']));
   });
 
+  it('reads a withdrawal reason from a newer server and uses the fallback text', () => {
+    const section = doc.sections[0];
+    const sentence = JSON.parse(JSON.stringify({
+      text: 'Withdrawn sentence.', status: 'withdrawn', notes: [], newTokens: [],
+      withdrawn: { reason: 'future_reason', entryId: null, path: null, at: null },
+    }));
+    expect(wikiSentenceMark(sentence)).toBe('withdrawn');
+    expect(wikiMarkNote(sentence, section, doc)?.text).toContain('which left the wiki');
+  });
+
   it('reads each footnote the fixture reads: its kind, verdict, place, the way to its original and what went wrong', () => {
     const github = wikiGithubRepo('github.com/jianghailong-xy/orbit');
     inTimeZone(fixture.timeZone, () => {

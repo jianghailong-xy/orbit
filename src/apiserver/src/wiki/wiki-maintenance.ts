@@ -144,19 +144,35 @@ export interface SpaceScope {
  * The case the rule is for — a project whose tasks are assigned to, and ran in, another workspace — is
  * left out all the same.
  */
-export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId: string): Promise<SpaceScope> {
-  const space = await prisma.wikiSpace.findFirst({
-    where: { id: spaceId, ownerId, deletedAt: null },
-    select: { id: true, repoUrlNorm: true, settings: true },
-  });
-  if (!space) throw new NotFoundException('no such wiki space');
-  const workspaceIds = [...((await wikiWorkspacesOfSpaces(prisma, ownerId, [space])).get(spaceId) ?? [])].sort();
-  // A project is the space's when its work runs here — a task session in one of the space's
-  // workspaces — or when its codebase is the space's repository (contract `space.binding.projects`),
-  // compared through the one normalizer repository identity has.
+/** What `spaceProjectIds` needs from Prisma: either `PrismaService` or an open transaction. */
+export type SpaceProjectsReader = Pick<
+  Prisma.TransactionClient,
+  'wikiSpace' | 'wikiSpaceWorkspace' | 'workspace' | 'projectCodebase' | '$queryRaw'
+>;
+
+/**
+ * The projects that belong to a space (contract `space.binding.projects`, D1a): a project belongs to a
+ * space when one of its codebases' normalized URL is the space's repository (`repo_url_norm`), or one
+ * of its tasks' sessions ran in a workspace bound to the space.
+ *
+ * Used by the plan's materials (`wikiPlanMaterials`), the plan's gate (`WikiPlans.resolve`), and
+ * document section material search (`searchRecords`).
+ *
+ * Why this differs from `spaceScope().projectIds`: `spaceScope()` also counts a project that has a task
+ * merely assigned to a bound workspace (`task.assignee_id`), so maintenance does not treat a project's
+ * coordinator session as foreign before its first task has run. Plan drafting, gating, and material
+ * search enforce D1a alone: a task that has never run in the space's workspaces does not pull that
+ * project into the space's plan or documents.
+ */
+async function spaceProjectIdsFrom(
+  db: SpaceProjectsReader,
+  ownerId: string,
+  space: { id: string; repoUrlNorm: string | null },
+  workspaceIds: readonly string[],
+): Promise<Set<string>> {
   const projectIds = new Set<string>();
   if (space.repoUrlNorm) {
-    const codebases = await prisma.projectCodebase.findMany({
+    const codebases = await db.projectCodebase.findMany({
       where: { ownerId },
       select: { projectId: true, canonicalRepoUrl: true },
     });
@@ -164,24 +180,60 @@ export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId
       if (normalizeRepoUrl(codebase.canonicalRepoUrl) === space.repoUrlNorm) projectIds.add(codebase.projectId);
     }
   }
+  if (workspaceIds.length > 0) {
+    const ran = await db.$queryRaw<Array<{ projectId: string }>>`
+      SELECT DISTINCT t."project_id"::text AS "projectId"
+        FROM "session" s JOIN "task" t ON t."id" = s."task_id"
+       WHERE s."owner_id" = ${ownerId}::uuid AND t."owner_id" = ${ownerId}::uuid
+         AND s."workspace_id" = ANY(${[...workspaceIds]}::uuid[]) AND s."deleted_at" IS NULL
+         AND t."project_id" IS NOT NULL`;
+    for (const row of ran) projectIds.add(row.projectId);
+  }
+  return projectIds;
+}
+
+/**
+ * The ids of the projects that belong to a space under D1a (contract `space.binding.projects`), sorted.
+ * Returns `[]` if the space does not exist or is in Trash.
+ */
+export async function spaceProjectIds(
+  db: SpaceProjectsReader,
+  ownerId: string,
+  spaceId: string,
+): Promise<string[]> {
+  const space = await db.wikiSpace.findFirst({
+    where: { id: spaceId, ownerId, deletedAt: null },
+    select: { id: true, repoUrlNorm: true },
+  });
+  if (!space) return [];
+  const workspaceIds = [...((await wikiWorkspacesOfSpaces(db, ownerId, [space])).get(spaceId) ?? [])].sort();
+  return [...(await spaceProjectIdsFrom(db, ownerId, space, workspaceIds))].sort();
+}
+
+export async function spaceScope(prisma: PrismaService, ownerId: string, spaceId: string): Promise<SpaceScope> {
+  const space = await prisma.wikiSpace.findFirst({
+    where: { id: spaceId, ownerId, deletedAt: null },
+    select: { id: true, repoUrlNorm: true, settings: true },
+  });
+  if (!space) throw new NotFoundException('no such wiki space');
+  const workspaceIds = [...((await wikiWorkspacesOfSpaces(prisma, ownerId, [space])).get(spaceId) ?? [])].sort();
+  // Start from the D1a space projects (codebase URL matches repo_url_norm, or a task session ran in a
+  // bound workspace), then add projects with a task assigned to a bound workspace so maintenance keeps
+  // coordinator sessions whose first task has not run yet (see `spaceProjectIds` above).
+  const projectIds = await spaceProjectIdsFrom(prisma, ownerId, space, workspaceIds);
   let foreignSessionIds: string[] = [];
   if (workspaceIds.length > 0) {
-    const working = await prisma.$queryRaw<Array<{ projectId: string }>>`
-      SELECT t."project_id"::text AS "projectId"
-        FROM "session" s JOIN "task" t ON t."id" = s."task_id"
-       WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[]) AND s."deleted_at" IS NULL
-         AND t."project_id" IS NOT NULL
-      UNION
-      -- Asked per project rather than read off every task: a project's tasks can number 100k (production,
-      -- 2026-11-19: one pipeline's 109k OPEN tasks, all assigned here), and the answer is which projects,
-      -- so the first assigned task of each settles it (task_project_assignee_idx). 114 ms → 31 ms there.
-      SELECT p."id"::text
+    // Asked per project rather than read off every task: a project's tasks can number 100k (production,
+    // 2026-11-19: one pipeline's 109k OPEN tasks, all assigned here), and the answer is which projects,
+    // so the first assigned task of each settles it (task_project_assignee_idx). 114 ms → 31 ms there.
+    const assigned = await prisma.$queryRaw<Array<{ projectId: string }>>`
+      SELECT p."id"::text AS "projectId"
         FROM "project" p
        WHERE EXISTS (
          SELECT 1 FROM "task" t
           WHERE t."project_id" = p."id" AND t."owner_id" = ${ownerId}::uuid
             AND t."assignee_id" = ANY(${workspaceIds}::uuid[]))`;
-    for (const row of working) projectIds.add(row.projectId);
+    for (const row of assigned) projectIds.add(row.projectId);
     const worksHere = new Set(projectIds);
     // Every session of the space's workspaces that speaks for a project, with the projects it speaks for.
     const speaking = await prisma.$queryRaw<Array<{ sessionId: string; projectId: string }>>`

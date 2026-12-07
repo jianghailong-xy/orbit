@@ -726,7 +726,7 @@ export function commandHead(command: string | null | undefined): string {
   if (tokens.length === 0) return '';
   const parts = [basename(tokens[0]!)];
   const multi = ['git', 'npm', 'npx', 'go', 'docker', 'bash', 'sh', 'node', 'python3', 'python', 'swift', 'xcodebuild', 'gh',
-    'orbit', 'systemctl', 'make', 'cargo', 'psql', 'prisma', 'vitest', 'tsc', 'curl'];
+    'orbit', 'systemctl', 'make', 'cargo', 'psql', 'prisma', 'vitest', 'tsc', 'curl', 'mvn', 'gradle', 'gradlew', 'sbt', 'pytest', 'pip', 'java'];
   if (tokens.length > 1 && multi.includes(parts[0]!)) {
     let second = tokens[1]!;
     if (['bash', 'sh', 'node', 'python3', 'python'].includes(parts[0]!)) second = second.replace(/.*\//, '');

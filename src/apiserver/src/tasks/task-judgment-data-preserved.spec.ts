@@ -3874,7 +3874,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
       '2227_grok_engine',
       // 2227 adds the kind, profile and PVC shape constraint only to managed_sandbox.
-      '2227_managed_sandbox_kind'],
+      '2227_managed_sandbox_kind',
+      // 2232 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
+      // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
+      // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
+      // function or DONE fence is named.
+      '2232_wiki_topic_own_categories',
+      // 2233 adds only the default branch to wiki_repo_snapshot.
+      '2233_wiki_snapshot_default_branch',
+      '2234_wiki_isolation_withdrawal'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
