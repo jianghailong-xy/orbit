@@ -663,7 +663,10 @@ PreToolUse hook 能拿到完整问题再接 Orbit 的问答卡；1.2.16 实测 `
 
 ### 10.3 MCP【实测，样本 `mcp-call`】
 
-- 配置在 `<gd>/config/mcp_config.json` 的 `mcpServers`，格式同 Kimi 的 `mcp.json`（`command`、`args`、`env`）。
+- 配置在 `<gd>/config/mcp_config.json` 的 `mcpServers`，格式同 Kimi 的 `mcp.json`（`command`、`args`、`env`），另支持按服务器设 `timeoutSeconds`。
+  agy 默认把每次 MCP 工具调用限制在 3 分钟（超时报 `MCP tool call to server "<name>" timed out after 3m0s: context deadline exceeded`）；
+  Orbit 对自己的 `orbit` 服务器写 `"timeoutSeconds": 600`（10 分钟）并在该服务器的 `env` 里传 `ORBIT_MCP_CALL_TIMEOUT_SECONDS=600`，
+  让 `delegate` 等等待型调用和人工确认移交都在 agy 超时之前完成或安全脱离（`antigravity_home.go`、`TestAntigravityContractOrbitMCPTimeoutSeconds`）。
 - MCP 服务器继承 agy 的环境（`ORBIT_SESSION_ID` 能传到，`GEMINI_API_KEY` 也会传过去），工作目录是 checkout。
 - 握手：agy 先发 `server/discover`（`_meta` 里声明的协议版本是 `2026-07-28`），服务器回 `-32601` 后再走 `initialize`
   （`protocolVersion:"2025-11-25"`），然后 `tools/list`。`orbit mcp`（`mcp.go` 的 `handle`）对带 id 的未知方法正好回 `-32601`，
