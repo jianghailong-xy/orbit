@@ -1230,6 +1230,12 @@ private struct TaskDetailContent: View {
     @State private var planOpen = false
     @State private var importingInputInSheet = false
     @State private var composeTo: ComposeTarget?
+    @Namespace private var inputPreviewNS
+    @State private var inputPreviewTarget: ImagePreviewTarget?
+    @State private var inputPreviewItems: [TaskInput] = []
+    @Namespace private var sheetInputPreviewNS
+    @State private var sheetInputPreviewTarget: ImagePreviewTarget?
+    @State private var sheetInputPreviewItems: [TaskInput] = []
     /// The task card over one of the task's own runs (docs/task-run-sidebar-design.md): the branch that
     /// run works on, what is unfolded, and whether ⤢ asked for the whole page instead.
     @State fileprivate var cardSession: SessionDetail?
@@ -1443,6 +1449,8 @@ private struct TaskDetailContent: View {
             TaskRouteWhySheet(why: why)
         }
         .sheet(isPresented: $editingEnvelope) { envelopeSheet }
+        .taskInputImagePreview($inputPreviewTarget, inputs: inputPreviewItems, ns: inputPreviewNS,
+                               store: model.consoleRegistry?.attachments)
         .fileImporter(isPresented: $importingInput, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task { await addInputs(urls) }
@@ -2236,7 +2244,7 @@ private struct TaskDetailContent: View {
                             if TaskListLogic.isBusy(task) { Text(TaskDetailCopy.changesApplyToNextRun) }
                         }
                     }
-                    inputsSection(task, addFile: { importingInputInSheet = true })
+                    inputsSection(task, inSheet: true, addFile: { importingInputInSheet = true })
                 }
                 .taskPageListStyle()
                 .navigationTitle(TaskDetailCopy.runsWithHeading)
@@ -2265,6 +2273,8 @@ private struct TaskDetailContent: View {
                     })
                 }
             }
+            .taskInputImagePreview($sheetInputPreviewTarget, inputs: sheetInputPreviewItems,
+                                   ns: sheetInputPreviewNS, store: model.consoleRegistry?.attachments)
             .fileImporter(isPresented: $importingInputInSheet, allowedContentTypes: [.item],
                           allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
@@ -2727,20 +2737,29 @@ private struct TaskDetailContent: View {
                 set: { if !$0 { inputToRemove = nil } })
     }
 
-    private func inputsSection(_ task: TaskItem, addFile: @escaping () -> Void) -> some View {
+    private func inputsSection(_ task: TaskItem, inSheet: Bool = false, addFile: @escaping () -> Void) -> some View {
         let inputs = task.attachments ?? []
+        let previewNS = inSheet ? sheetInputPreviewNS : inputPreviewNS
         return Section {
             Text(TaskDetailCopy.inputsHint).font(.orbitSubtext).foregroundStyle(.secondary)
             ForEach(inputs) { input in
                 HStack(spacing: 10) {
-                    TaskInputThumbnail(input: input)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(input.fileName ?? input.mimeType).lineLimit(1).truncationMode(.middle)
-                        Text(TaskDetailLogic.humanSize(input.sizeBytes))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.secondary)
+                    if input.isImage {
+                        HStack(spacing: 10) {
+                            TaskInputThumbnail(input: input)
+                                .imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) },
+                                          sourceID: input.id, ns: previewNS)
+                            inputMeta(input)
+                            Spacer(minLength: 8)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }
+                        .accessibilityAddTraits(.isButton)
+                    } else {
+                        TaskInputThumbnail(input: input)
+                        inputMeta(input)
+                        Spacer(minLength: 8)
                     }
-                    Spacer(minLength: 8)
                     Button { inputToRemove = input } label: {
                         Image(systemName: "trash")
                     }
@@ -2768,6 +2787,28 @@ private struct TaskDetailContent: View {
             .disabled(tasks.isMutating(task.id))
         } header: {
             sectionHeader(TaskDetailCopy.inputsHeading, detail: "\(inputs.count)")
+        }
+    }
+
+    private func inputMeta(_ input: TaskInput) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(input.fileName ?? input.mimeType).lineLimit(1).truncationMode(.middle)
+            Text(TaskDetailLogic.humanSize(input.sizeBytes))
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func openInputPreview(_ input: TaskInput, in inputs: [TaskInput], inSheet: Bool) {
+        let images = inputs.filter(\.isImage)
+        guard let index = images.firstIndex(where: { $0.id == input.id }) else { return }
+        let target = ImagePreviewTarget(index: index, id: input.id)
+        if inSheet {
+            sheetInputPreviewItems = images
+            sheetInputPreviewTarget = target
+        } else {
+            inputPreviewItems = images
+            inputPreviewTarget = target
         }
     }
 

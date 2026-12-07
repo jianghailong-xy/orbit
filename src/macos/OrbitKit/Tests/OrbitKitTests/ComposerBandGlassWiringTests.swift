@@ -60,4 +60,20 @@ final class ComposerBandGlassWiringTests: XCTestCase {
         XCTAssertTrue(fold.contains(".clipShape(Rectangle().inset(by: folded ? 0 : -Self.glassBleed))"),
                       "the cut stands clear of the cards' glass until the stack folds")
     }
+
+    /// Completed-reopen and blocked-send notices dock inside the top of the composer card rather than
+    /// floating between the worktree bar and the box.
+    func testComposerNoticesDockInsideTheCard() throws {
+        let composer = try source(views + "ComposerView.swift")
+        guard let bodyStart = composer.range(of: "var body: some View {"),
+              let cardStart = composer.range(of: "VStack(alignment: .leading, spacing: 0) {", range: bodyStart.upperBound..<composer.endIndex),
+              let attachments = composer.range(of: "ComposerAttachmentsView(", range: cardStart.upperBound..<composer.endIndex)
+        else { return XCTFail("ComposerView card markers not found") }
+        let aboveCard = String(composer[bodyStart.upperBound..<cardStart.lowerBound])
+        let cardHead = String(composer[cardStart.upperBound..<attachments.lowerBound])
+        XCTAssertFalse(aboveCard.contains("showsCompletedResumeNotice"), "completed notice no longer floats above the card")
+        XCTAssertFalse(aboveCard.contains("sendBlockedMessage"), "blocked notice no longer floats above the card")
+        XCTAssertTrue(cardHead.contains("dockedNotice"), "docked notice sits inside the top of the composer card")
+        XCTAssertTrue(composer.contains("UnevenRoundedRectangle("), "docked notice follows the card's top corners")
+    }
 }

@@ -535,32 +535,84 @@ struct ComposerView: View {
         #endif
     }
 
+    /// Docked header strip inside the top of the composer card: Completed reopen and blocked-send
+    /// notices share the card's rounded border instead of floating between the worktree bar and box.
+    @ViewBuilder
+    private var dockedNotice: some View {
+        if let blocked = console.sendBlockedMessage {
+            dockedNoticeStrip(
+                icon: "exclamationmark.circle",
+                text: blocked,
+                accessibilityID: "composer-blocked-notice",
+                actionTitle: console.canRefreshBlockedSend ? "Check Again" : nil
+            ) {
+                Task { await console.refreshCapabilities() }
+            }
+        } else if showsCompletedResumeNotice {
+            dockedNoticeStrip(
+                icon: "checkmark.circle",
+                text: "Completed · Send a message to reopen this session.",
+                accessibilityID: "composer-completed-resume-notice"
+            )
+        }
+    }
+
+    private func dockedNoticeStrip(
+        icon: String,
+        text: String,
+        accessibilityID: String,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                Text(text)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if let actionTitle, let action {
+                    Button(actionTitle, action: action)
+                        .buttonStyle(.plain)
+                        .font(.orbitLabel.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .accessibilityIdentifier("composer-check-again")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: Self.cardRadius,
+                    topTrailingRadius: Self.cardRadius,
+                    style: .continuous
+                )
+                .fill(Color.primary.opacity(0.04))
+            )
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityID)
+    }
+
+    private var showsInterrupt: Bool {
+        ComposerLogic.showsInterrupt(
+            session: app.session(id: console.sessionID),
+            stream: console.state.status,
+            hasText: !console.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            hasAttachments: !console.pendingAttachments.isEmpty,
+            replying: console.replyContext != nil)
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            if showsCompletedResumeNotice {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
-                    Text("Completed · Send a message to reopen this session.")
-                        .font(.orbitLabel).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-            }
-
-            if let blocked = console.sendBlockedMessage {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.circle").foregroundStyle(.secondary)
-                    Text(blocked).font(.orbitLabel).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    if console.canRefreshBlockedSend {
-                        Button("Check Again") { Task { await console.refreshCapabilities() } }
-                            .buttonStyle(.plain)
-                            .font(.orbitLabel.weight(.semibold))
-                    }
-                }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-            }
-
             if let reply = console.replyContext {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(.blue)
@@ -588,13 +640,14 @@ struct ComposerView: View {
             }
             #endif
 
-            // The composer card: staged attachments, the text across the whole width, and a toolbar
-            // pinned to its foot — `+` and the mode on the left; the model control, the usage gauges
-            // and Send on the right (web parity: `.composer-box` / `.composer-toolbar`). The text grows
-            // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however
-            // long the message gets. Shell mode is reached by a `!` prefix (the + menu's Shell item
-            // inserts it), not a toggle.
+            // The composer card: optional docked notice strip, staged attachments, the text across
+            // its whole width, and a toolbar pinned to its foot — `+` and the mode on the left; the
+            // model control, the usage gauges and Send on the right (web parity: `.composer-box` /
+            // `.composer-toolbar`). The text grows upward and the toolbar never moves, so `+` and
+            // Send stay where the thumb left them however long the message gets. Shell mode is
+            // reached by a `!` prefix (the + menu's Shell item inserts it), not a toggle.
             VStack(alignment: .leading, spacing: 0) {
+                dockedNotice
                 ComposerAttachmentsView(console: console, leading: leadingAttachments)
 
                 inputField
@@ -638,6 +691,7 @@ struct ComposerView: View {
                     .padding(.bottom, 8)
 
                 toolbar
+                    .opacity(console.sendBlockedMessage != nil && !showsInterrupt ? 0.55 : 1)
             }
             // Elevated, softly-rounded surface so the card reads as a premium floating surface rather
             // than a hairline box: a `.continuous` (squircle) curve, an own fill, and a soft drop
@@ -940,12 +994,7 @@ struct ComposerView: View {
         // title and status glyph use), not the stream-derived `console.state.status` — that never
         // reaches `.running` on a cold open of an already-running session, so the stop affordance
         // used to never appear.
-        if ComposerLogic.showsInterrupt(
-            session: app.session(id: console.sessionID),
-            stream: console.state.status,
-            hasText: !console.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            hasAttachments: !console.pendingAttachments.isEmpty,
-            replying: console.replyContext != nil) {
+        if showsInterrupt {
             Button { Task { await console.interrupt() } } label: {
                 Image(systemName: "stop.circle.fill")
                     .font(sendGlyphFont)

@@ -701,6 +701,81 @@ internal fun retryIdentityOf(config: JsonObject) =
 internal fun terminal(detail: JsonObject) = detail.text("status") in setOf("ENDED", "FAILED", "CANCELLED", "COMPLETED") ||
     detail.text("runStatus") in setOf("ENDED", "FAILED", "CANCELLED", "COMPLETED")
 
+/** Completed-session resume notice above the composer (iOS `ComposerView`). */
+internal const val COMPLETED_RESUME_NOTICE = "Completed · Send a message to reopen this session."
+
+/** OPEN, COMPLETED or TRASH, matching OrbitKit `Session.effectiveLifecycleState`. */
+internal fun effectiveLifecycleState(detail: JsonObject): String {
+    val explicit = (detail.text("lifecycleState") ?: detail.text("filingState"))?.uppercase()
+    return when {
+        explicit == "ARCHIVED" -> "COMPLETED"
+        explicit == "TRASHED" -> "TRASH"
+        explicit in setOf("OPEN", "COMPLETED", "TRASH") -> explicit!!
+        detail.text("deletedAt") != null -> "TRASH"
+        detail.text("completedAt") != null || detail.text("archivedAt") != null -> "COMPLETED"
+        else -> "OPEN"
+    }
+}
+
+/** The session's capabilities as the composer acts on them (OrbitKit `ManagedRunnerLogic.sendCapabilities`):
+ * a managed runner that accepts work lifts a `RUNNER_OFFLINE` refusal because sending wakes it; every other refusal stands. */
+internal fun effectiveSendCapabilities(detail: JsonObject, managedAcceptsWork: Boolean): JsonObject? {
+    val caps = detail["capabilities"] as? JsonObject ?: return null
+    if (!managedAcceptsWork || caps.text("resumeBlockedReason")?.uppercase() != "RUNNER_OFFLINE") return caps
+    return JsonObject(caps + mapOf(
+        "canSend" to JsonPrimitive(true),
+        "canResume" to JsonPrimitive(true),
+        "resumeBlockedReason" to JsonNull,
+    ))
+}
+
+/** Whether a Completed-session composer should explain that sending returns it to Open (OrbitKit `ComposerLogic.showsCompletedResumeNotice`).
+ * A missing capability keeps the legacy optimistic presentation; an explicit server denial leaves only the blocked reason visible. */
+internal fun showsCompletedResumeNotice(detail: JsonObject, capabilities: JsonObject? = detail["capabilities"] as? JsonObject): Boolean =
+    effectiveLifecycleState(detail) == "COMPLETED" && capabilities?.flag("canResume") != false
+
+private fun isReleasedOrTerminal(detail: JsonObject): Boolean =
+    SessionFacts.released(detail) ?: (
+        detail.text("status") in setOf("SUCCEEDED", "ENDED", "FAILED", "CANCELLED", "COMPLETED") ||
+        detail.text("runStatus") in setOf("SUCCEEDED", "ENDED", "FAILED", "CANCELLED", "COMPLETED")
+    )
+
+/** User-facing explanation when capabilities prohibit sending (OrbitKit `ComposerLogic.blockedMessage`). */
+internal fun composerBlockedMessage(detail: JsonObject, capabilities: JsonObject?): String? {
+    if (capabilities == null || capabilities.flag("canSend") != false) return null
+    val reason = capabilities.text("resumeBlockedReason")?.uppercase()
+    return if (isReleasedOrTerminal(detail)) {
+        resumeBlockedMessage(reason) ?: "This session cannot be resumed right now."
+    } else {
+        sendBlockedMessage(reason)
+    }
+}
+
+/** Detailed explanation for why an existing runner context cannot be resumed (OrbitKit `ComposerLogic.resumeBlockedMessage`). */
+internal fun resumeBlockedMessage(reason: String?): String? = when (reason) {
+    "TRASHED" -> "Move this session to Open before resuming."
+    "ENDING" -> "This session is ending. Try again when it finishes."
+    "NOT_TERMINAL" -> "This session is still active and does not need to be resumed."
+    "NOT_STARTED" -> "This session never started, so there is no context to resume."
+    "MISSING_CONTEXT" -> "The previous session context is no longer available."
+    "NO_RUNNER" -> "No runner is assigned to this session."
+    "RUNNER_OFFLINE" -> "The assigned runner is offline."
+    else -> null
+}
+
+/** Send-specific copy for a live session whose capability temporarily says no (OrbitKit `ComposerLogic.sendBlockedMessage`). */
+internal fun sendBlockedMessage(reason: String?): String = when (reason) {
+    "TRASHED" -> "Move this session to Open before sending a message."
+    "ENDING" -> "This session is ending and cannot accept messages right now."
+    "NO_RUNNER" -> "This session has no assigned runner and cannot accept messages."
+    "RUNNER_OFFLINE" -> "The assigned runner is offline, so this session cannot accept messages."
+    else -> "This session cannot accept messages right now."
+}
+
+/** Heartbeat-derived denials that can clear without the transcript changing (OrbitKit `ConsoleModel.canRefreshBlockedSend`). */
+internal fun canRefreshBlockedSend(capabilities: JsonObject?): Boolean =
+    capabilities?.text("resumeBlockedReason")?.uppercase() in setOf("ENDING", "NO_RUNNER", "RUNNER_OFFLINE")
+
 /** The seven run status words this build knows (`RunStatus`). */
 private val KNOWN_RUN_STATUSES = setOf("PENDING", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED", "AWAITING_INPUT", "INTERRUPTED")
 

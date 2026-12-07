@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,7 +67,6 @@ import io.orbitd.android.management.LocalPromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
-import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.personalPermissions
 import io.orbitd.android.reader.ComposerFold
@@ -260,13 +260,20 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             focusField()
         }
     }
+    val rawCaps = detail["capabilities"] as? JsonObject
+    val sessionRunnerId = detail.text("assignedRunnerId") ?: detail.text("runnerId")
+        ?: (detail["agent"] as? JsonObject)?.text("runnerId")
+    val managedAcceptsWork = ManagedRunner.row(sessionRunnerId, LocalManagedRunnerStatus.current)?.acceptsWork == true
+    val sendCaps = if (target == null) effectiveSendCapabilities(detail, managedAcceptsWork) else null
+    val showsCompletedNotice = target == null && showsCompletedResumeNotice(detail, rawCaps)
+    val blockedMessage = if (target == null) composerBlockedMessage(detail, sendCaps) else null
     // Board docs/mocks/android-composer-parity (iOS ComposerView's card): what the toolbar shows, worked out before it is drawn.
     val hasDraft = draft.text.isNotBlank() || draft.attachments.isNotEmpty()
     // With nothing typed, Send is Stop wherever there is something to stop — a turn running, one the engine started for
     // itself, or work left running under a parked turn (A07-20, iOS 593920cea). Steer and Queue for next turn still ask for
     // a running turn.
     val stop = hasSomethingToStop(detail) && !hasDraft
-    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null)
+    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null && blockedMessage == null)
     // Held while a turn runs, Send offers the other way to send it: queued for the next turn instead of into this one (decided
     // 2026-10-16, docs/mocks/steer-tray; iOS's context menu on Send, the web's ⌥Enter). Only where the engine would otherwise
     // take it into the turn, and never for a `!cmd`, which always waits.
@@ -330,13 +337,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     Button(enabled = !state.busy, onClick = model::retrySend) { Text("Retry saving confirmation") }
                 }
                 selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                // Not for a session a move let go: nothing tells its reader it ended (SessionFacts.releasedByMove).
-                if (target == null && terminal(detail) && !SessionFacts.releasedByMove(detail)) {
-                    Text("Sending a message will resume this session in Open.", style = MaterialTheme.typography.bodySmall)
-                    (detail["capabilities"] as? JsonObject)?.text("resumeBlockedReason")?.let { reason ->
-                        Text(reason); TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check Again") }
-                    }
-                }
                 // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
                 // only a chat's create, which has no bubble,, still says it above the box.
                 draft.pending?.takeIf { !bubbled(it.endpoint) }?.let { pending ->
@@ -347,10 +347,27 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
             }
             refMenu?.let { ComposerRefMenuAbove(it, pickRef) }
-            // The card: staged attachments, the text across its whole width, and the toolbar pinned to its foot. The text grows
-            // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however long the message gets.
+            // The card: optional docked notice strip, staged attachments, the text across its whole width, and the toolbar pinned
+            // to its foot. The text grows upward and the toolbar never moves, so `+` and Send stay where the thumb left them.
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
                 .border(1.dp, composerCardBorder(focused), ComposerCardShape).testTag("composer-card")) {
+                // Docked header strip inside the composer card (shared with iOS `ComposerView`): Completed reopen and blocked-send
+                // notices sit inside the card's top border instead of floating between the worktree bar and composer.
+                if (blockedMessage != null) {
+                    ComposerDockedNotice(
+                        icon = R.drawable.ic_exclamation_circle,
+                        text = blockedMessage,
+                        tag = "composer-blocked-notice",
+                        action = if (canRefreshBlockedSend(sendCaps)) "Check Again" else null,
+                        onAction = { app.realtime.refreshSession() },
+                    )
+                } else if (showsCompletedNotice) {
+                    ComposerDockedNotice(
+                        icon = R.drawable.ic_check_circle,
+                        text = COMPLETED_RESUME_NOTICE,
+                        tag = "composer-completed-resume-notice",
+                    )
+                }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     // Decided 2026-11-19: inside the card, above the text, as iOS draws them.
                     AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
@@ -374,7 +391,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                         .onPreviewKeyEvent {
                                             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
                                                 refDismissed = refMenu.query; true
-                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable) {
+                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable && blockedMessage == null) {
                                                 send(false); true
                                             } else false
                                         }, enabled = state.loaded && !handingOver,
@@ -418,7 +435,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 val measure = rememberToolbarMeasure()
                 val toolbarStyle = toolbarTextStyle()
                 val optimizeStyle = MaterialTheme.typography.labelMedium
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)
+                    .graphicsLayer { alpha = if (blockedMessage != null && !stop) 0.55f else 1f }) {
                     val fixed = TOOLBAR_PLUS + TOOLBAR_SEND + (if (planRow != null) TOOLBAR_CAPSULE else TOOLBAR_RING) +
                         measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_TEXT_PAD
                     val chipWithEffort = measure(chipName, toolbarStyle.copy(fontWeight = FontWeight.SemiBold)) + TOOLBAR_TEXT_PAD +
@@ -557,6 +575,27 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     }
     if (models && session?.accessDenied != true) ModelChoices(model, state, effective, usable, smart, detail.text("taskId"), openTask,
         openRunner, startsNext) { models = false }
+}
+
+/** Docked header strip inside the top of the composer card for completed-session reopen and blocked-send notices (iOS parity). */
+@Composable
+private fun ComposerDockedNotice(icon: Int, text: String, tag: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)).testTag(tag)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (action != null && onAction != null) {
+                Text(action, Modifier.testTag("composer-check-again")
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+    }
 }
 
 /**
