@@ -142,4 +142,66 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
         XCTAssertTrue(rowsList.contains("ZStack(alignment: .leading) {\n                    transcriptRow(row, folds: folded.folds)"),
                       "ConsoleView ForEach(rows) must wrap transcriptRow in a statically unary ZStack")
     }
+
+    func testTaskItemUsesCopyOnWriteStorageWithValueSemantics() throws {
+        XCTAssertEqual(MemoryLayout<TaskItem>.size, MemoryLayout<AnyObject>.size,
+                       "TaskItem must stay an 8-byte CoW handle so ForEach/List diffs never copy ~64 fields")
+        let json = #"{"id":"task-cow-1","title":"Ship perf fix","status":"OPEN","running":true}"#
+        let original = try JSONDecoder().decode(TaskItem.self, from: Data(json.utf8))
+        var copy = original
+        XCTAssertEqual(original, copy)
+
+        copy.landingCheckExempt = true
+        copy.landingCheckExemptReason = "verified manually"
+        XCTAssertNotEqual(original, copy)
+        XCTAssertNil(original.landingCheckExempt)
+        XCTAssertNil(original.landingCheckExemptReason)
+        XCTAssertEqual(copy.landingCheckExempt, true)
+        XCTAssertEqual(copy.landingCheckExemptReason, "verified manually")
+
+        let encoded = try JSONEncoder().encode(copy)
+        let decoded = try JSONDecoder().decode(TaskItem.self, from: encoded)
+        XCTAssertEqual(decoded, copy)
+    }
+
+    func testRelativeTimeAndTranscriptDateHelpersReuseFormatters() throws {
+        let instant = Date(timeIntervalSince1970: 1_765_000_000.25)
+        let whole = RelativeTime.isoString(from: instant)
+        let fractional = RelativeTime.isoString(from: instant, fractionalSeconds: true)
+        XCTAssertNotNil(RelativeTime.parse(whole))
+        XCTAssertEqual(RelativeTime.parse(fractional)?.timeIntervalSince1970 ?? 0,
+                       instant.timeIntervalSince1970, accuracy: 0.002)
+        XCTAssertEqual(ScheduledRunCardCopy.day("2026-12-07"), "Dec 7")
+        XCTAssertFalse(BgJobCard.clock(instant).isEmpty)
+        XCTAssertNotNil(SubagentCardEnd.clock(whole))
+    }
+
+    func testConsoleEnvironmentActionsTasksRowsAndPauseControlsAvoidExtraInvalidations() throws {
+        let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
+        XCTAssertTrue(console.contains("EquatableAction(id: ObjectIdentifier(console))"),
+                      "ConsoleView environment callbacks must use EquatableAction so TranscriptView is not invalidated every render")
+        XCTAssertTrue(console.contains(".environment(\\.turnFeet, console.turnFeet)"),
+                      "ConsoleView must pass cached console.turnFeet rather than recomputing TurnFoot.feet per render")
+        XCTAssertTrue(console.contains("TranscriptRowsMemo"),
+                      "TranscriptView must memoize foldedRows across unrelated body evaluations")
+
+        let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
+        XCTAssertTrue(appModel.contains("private var sessionsByID: [String: Session]"),
+                      "AppModel must keep an O(1) sessionsByID index")
+        let lookup = try slice(appModel, from: "func session(id: String) -> Session? {", to: "\n    }")
+        XCTAssertTrue(lookup.contains("sessionsByID[id]"),
+                      "AppModel.session(id:) must use sessionsByID instead of linear search")
+
+        let tasksView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/TasksView.swift")
+        let rowActions = try slice(tasksView, from: "private func rowActions<V: View>(", to: "\n    }")
+        XCTAssertFalse(rowActions.contains(".orbitConfirmation("),
+                       "TasksView.rowActions must not attach per-row confirmation dialogs")
+        XCTAssertTrue(tasksView.contains("private func macTaskListRow(") && tasksView.contains("return ZStack {"),
+                      "macOS TasksListView rows must be statically unary via macTaskListRow")
+
+        let pauseControls = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AccountPauseControls.swift")
+        XCTAssertFalse(pauseControls.contains("TimelineView(.periodic(from: .now, by: 1))"),
+                       "AccountPauseControls must not tick at 1 Hz unconditionally; use .explicit([until])")
+        XCTAssertTrue(pauseControls.contains("TimelineView(.explicit(["))
+    }
 }
