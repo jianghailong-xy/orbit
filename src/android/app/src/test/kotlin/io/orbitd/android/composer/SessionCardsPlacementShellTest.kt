@@ -1,10 +1,14 @@
 package io.orbitd.android.composer
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.ui.test.*
 import io.orbitd.android.core.net.ApiResponse
+import java.io.File
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Decision and request cards align with iOS `TranscriptRows`:
@@ -13,6 +17,7 @@ import org.junit.Test
  *   Recap.
  * - No legacy "Decisions and requests" heading or "Check status" button renders in the transcript.
  */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SessionCardsPlacementShellTest : ComposerShellTest() {
     private val projectId = "35StartReceiptProject1"
     private val confirmedAt = "2026-10-08T17:14:00Z"
@@ -32,7 +37,7 @@ class SessionCardsPlacementShellTest : ComposerShellTest() {
         ComposerShell.answers["GET projects/$projectId/acceptance/confirmation"] = ok(
             """{"state":"CONFIRMED","confirmed":true,"currentVersion":{"digest":"seal1234567890ab","material":["Merge check passes"]},
                 "confirmation":{"confirmedAt":"$confirmedAt","confirmedBy":"USER","criteriaDigest":"seal1234567890ab",
-                    "criteriaMaterial":["Merge check passes"],"wordingRecorded":true,
+                    "criteriaMaterial":[{"ordinal":1,"text":"Merge check passes"}],"wordingRecorded":true,
                     "criteria":[{"ordinal":1,"key":"c1","text":"Merge check passes"}],
                     "startedWith":{"settings":{"line":"PROJECT_BRANCH","projectBranchName":"project/demo","maxConcurrentTasks":3,"mergeCheckCommand":"npm test"},
                         "differsFromRequest":[]}}}""",
@@ -65,6 +70,15 @@ class SessionCardsPlacementShellTest : ComposerShellTest() {
         val laterBounds = compose.onNodeWithText("Standing by for the next Orbit notification.", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("start receipt sits after 17:10 message ($planBounds vs $receiptBounds)", receiptBounds.top > planBounds.top)
         assertTrue("start receipt sits before 23:10 message ($receiptBounds vs $laterBounds)", receiptBounds.bottom <= laterBounds.top + 1f)
+
+        val root = generateSequence(File(System.getProperty("user.dir") ?: ".").absoluteFile) { it.parentFile }
+            .first { File(it, "src/android/settings.gradle.kts").isFile }
+        val output = File(root, "src/android/build/evidence/decisions-ios-parity").also { it.mkdirs() }
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(output, "transcript-inline-placement.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
     }
 
     @Test fun startReceiptOlderThanLoadedWindowLeadsAtHeadAboveOlderSpinner() {
