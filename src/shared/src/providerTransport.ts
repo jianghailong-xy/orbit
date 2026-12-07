@@ -27,6 +27,7 @@ export const PROVIDER_TRANSPORTS: Record<AgentProvider, ProviderTransport> = {
   // `session/prompt` mid-turn cancels the running turn (docs/cursor-runtime-contract.md §3.2), so it
   // has no mid-turn steer either: Orbit queues the message for the next turn (see MID_TURN_STEER).
   [AgentProvider.CURSOR]: 'json-rpc',
+  [AgentProvider.GROK]: 'json-rpc',
   // One process per turn, carrying that turn's prompt and exiting with it.
   [AgentProvider.OPENCODE]: 'one-shot',
   // One resident `agy acp` process per session, JSON-RPC 2.0 over stdio. A second
@@ -118,6 +119,7 @@ const MID_TURN_STEER: Record<AgentProvider, string | typeof ALWAYS | typeof NEVE
   [AgentProvider.ANTIGRAVITY]: SESSION_ANTIGRAVITY_STEER_V1,
   // A prompt sent mid-turn would cancel the running turn rather than join it (cursor contract §3.2).
   [AgentProvider.CURSOR]: NEVER,
+  [AgentProvider.GROK]: NEVER,
 };
 
 /**

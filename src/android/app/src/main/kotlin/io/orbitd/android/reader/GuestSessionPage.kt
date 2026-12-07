@@ -62,6 +62,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.flow.distinctUntilChanged
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * The guest view (docs/session-guests-design.md §4; boards docs/mocks/share-links/10-session-guests-3 and 11-guest-one-link-2; web
@@ -293,7 +294,7 @@ private fun GuestComposer(model: GuestConversation, owner: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
                 TextButton(enabled = !view.sending, onClick = { menu = true }, modifier = Modifier.testTag("guest-attach")) { Text("+") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                OrbitDropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Image") }, onClick = {
                         menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     })

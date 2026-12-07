@@ -439,6 +439,7 @@ export class QueueService {
     const supportsDsh = (runner.supportedProviders?.includes(AgentProvider.DSH) ?? false) && !runner.dshUnavailable;
     // Cursor CLI: the route keeps it in the request's declaration only when the runner's persisted
     // heartbeat declares it too (RunnerApiController.claim); the statement below asks the heartbeat again.
+    const supportsGrok = runner.supportedProviders?.includes(AgentProvider.GROK) ?? false;
     const supportsCursor = runner.supportedProviders?.includes(AgentProvider.CURSOR) ?? false;
     const paused = await this.pausedPendingSessions(runner.id, runner.dshUnavailable);
     // Atomically claim one PENDING session assigned to this runner. The runner id
@@ -472,7 +473,7 @@ export class QueueService {
         // One more (migration 0414) says this claim reads the session's recorded engine: without it
         // the database refuses to let a transaction claim a session that has one, which is what keeps an
         // older replica — which would derive the engine from the slug — off them (§5.2).
-        await tx.$executeRaw`SELECT set_config('orbit.runner_supports_opencode', ${supportsOpenCode ? '1' : '0'}, true), set_config('orbit.runner_supports_antigravity', ${supportsAntigravity ? '1' : '0'}, true), set_config('orbit.runner_supports_dsh', ${supportsDsh ? '1' : '0'}, true), set_config('orbit.runner_supports_cursor', ${supportsCursor ? '1' : '0'}, true), set_config('orbit.claim_reads_session_engine', '1', true)`;
+        await tx.$executeRaw`SELECT set_config('orbit.runner_supports_opencode', ${supportsOpenCode ? '1' : '0'}, true), set_config('orbit.runner_supports_antigravity', ${supportsAntigravity ? '1' : '0'}, true), set_config('orbit.runner_supports_dsh', ${supportsDsh ? '1' : '0'}, true), set_config('orbit.runner_supports_grok', ${supportsGrok ? '1' : '0'}, true), set_config('orbit.runner_supports_cursor', ${supportsCursor ? '1' : '0'}, true), set_config('orbit.claim_reads_session_engine', '1', true)`;
         // Asked again here, after the waits for a connection and for the lock above (up to 20s
         // under a busy pool): the runner may have hung up during them.
         if (hungUp?.aborted) return [];
@@ -614,7 +615,7 @@ export class QueueService {
             AND (
               (s."engine" IS NOT NULL AND (
                 (s.provider = s."engine" AND (
-                  s.provider IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor')
+                  s.provider IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok')
                   OR (s."provider_builtin" AND s.provider = 'kimi')
                 ))
                 OR (s."engine" = 'dsh' AND s.provider = 'dsh' AND s."provider_builtin")
@@ -629,9 +630,10 @@ export class QueueService {
                         -- Claude Code also runs an OpenAI or OpenAI-compatible key, through /api/gw/anthropic, with the
                         -- deployment flag on.
                         WHEN 'claude' THEN CASE WHEN ${anthropicGatewayEnabled()}
-                          THEN ARRAY['claude', 'dsh', 'codex', 'kimi'] ELSE ARRAY['claude', 'dsh'] END
+                          THEN ARRAY['claude', 'dsh', 'codex', 'kimi', 'grok'] ELSE ARRAY['claude', 'dsh'] END
                         WHEN 'dsh' THEN ARRAY['claude', 'dsh']
-                        WHEN 'opencode' THEN ARRAY['claude', 'codex', 'kimi', 'antigravity', 'dsh']
+                        WHEN 'codex' THEN ARRAY['codex', 'grok']
+                        WHEN 'opencode' THEN ARRAY['claude', 'codex', 'kimi', 'antigravity', 'dsh', 'grok']
                         ELSE ARRAY[s."engine"]
                       END)
                       AND ${usableProviderSql('mp', Prisma.raw('s.owner_id'))}
@@ -652,7 +654,7 @@ export class QueueService {
                 ))
               ))
               OR (s."engine" IS NULL AND (
-                COALESCE(s.provider, 'claude') IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor')
+                COALESCE(s.provider, 'claude') IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok')
                 OR (s."provider_builtin" AND s.provider IN ('kimi', 'dsh'))
                 OR (NOT s."provider_builtin" AND (
                   EXISTS (
@@ -699,6 +701,14 @@ export class QueueService {
                 SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
                   AND r."capabilities_reported_at" IS NOT NULL
                   AND 'provider:cursor' = ANY(r.capabilities)
+              ))
+            )
+            AND (
+              COALESCE(s."engine", s.provider, 'claude') <> 'grok'
+              OR (${supportsGrok} AND EXISTS (
+                SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
+                  AND r."capabilities_reported_at" IS NOT NULL
+                  AND 'provider:grok' = ANY(r.capabilities)
               ))
             )
             -- An Ask (migration 0850) only to a runner whose heartbeat declares help-ask/v1: one that does not would

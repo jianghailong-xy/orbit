@@ -923,7 +923,7 @@ private struct WikiChatConversation: View {
                 .environment(registry.attachments)
                 .environment(console.createdTasks)
                 .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, { target in approvalReview = target })
+                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })
                 .sheet(item: $approvalReview) { target in
                     ApprovalReviewSheet(console: console, target: target)
                         .environment(approvalReviewDrafts)

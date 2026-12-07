@@ -162,17 +162,29 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(AccountSandboxes.chartNumber(0.69), "0.69")
         XCTAssertEqual(AccountSandboxes.chartNumber(3.0), "3")
         XCTAssertEqual(AccountSandboxes.monthLabel("2026-12"), "December 2026")
-        XCTAssertEqual(AccountSandboxes.monthShortLabel("2026-12"), "Dec")
         XCTAssertEqual(AccountSandboxes.dayLabel("2026-12", day: 15), "Dec 15")
         XCTAssertEqual(AccountSandboxes.daysInMonth("2026-12"), 31)
         XCTAssertEqual(AccountSandboxes.daysInMonth("2026-02"), 28)
+        XCTAssertEqual(AccountSandboxes.shiftMonth("2026-12", by: 0), "2026-12")
+        XCTAssertEqual(AccountSandboxes.shiftMonth("2026-12", by: -1), "2026-11")
+        XCTAssertEqual(AccountSandboxes.shiftMonth("2026-01", by: -1), "2025-12")
+        XCTAssertEqual(AccountSandboxes.shiftMonth("2026-12", by: 1), "2027-01")
+        XCTAssertEqual(AccountSandboxes.dayDetailLabel(month: "2026-11", day: 30, today: nil, usage: SandboxDayUsage(day: "2026-11-30", coreHours: 1.5, sandboxes: 1)),
+                       "Nov 30 · 1 sandbox: 1.5 core-hours")
 
-        let slots = AccountSandboxes.monthSlots([
-            SandboxMonthUsage(month: "2026-12", coreHours: 32.51),
-            SandboxMonthUsage(month: "2026-11", coreHours: 35.4),
-            SandboxMonthUsage(month: "2026-10", coreHours: 12.4),
-        ], current: "2026-12")
-        XCTAssertEqual(slots, ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"])
+        let usageWithMonthDays = SandboxUsage(
+            asOf: "2026-12-05T12:05:54.609Z",
+            months: [
+                SandboxMonthUsage(month: "2026-12", coreHours: 2.0),
+                SandboxMonthUsage(month: "2026-11", coreHours: 1.5, days: [SandboxDayUsage(day: "2026-11-30", coreHours: 1.5, sandboxes: 1)]),
+            ],
+            days: [SandboxDayUsage(day: "2026-12-05", coreHours: 2.0, sandboxes: 2)]
+        )
+        XCTAssertEqual(AccountSandboxes.monthDays(usage: usageWithMonthDays, month: "2026-12"),
+                       [SandboxDayUsage(day: "2026-12-05", coreHours: 2.0, sandboxes: 2)])
+        XCTAssertEqual(AccountSandboxes.monthDays(usage: usageWithMonthDays, month: "2026-11"),
+                       [SandboxDayUsage(day: "2026-11-30", coreHours: 1.5, sandboxes: 1)])
+        XCTAssertEqual(AccountSandboxes.monthDays(usage: usageWithMonthDays, month: "2026-09"), [])
 
         // Settings Home trailing value
         let offVal = AccountSandboxes.homeRowValue(enabled: false, rows: [])
@@ -240,7 +252,8 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertTrue(page.contains(AccountSandboxes.heroNote))
         XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.runningAndPendingHeader)\""))
         XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyRunning)'"))
-        XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.byMonthHeader)\""))
+        XCTAssertTrue(page.contains("aria-label=\"\(AccountSandboxes.previousMonth)\""))
+        XCTAssertTrue(page.contains("aria-label=\"\(AccountSandboxes.nextMonth)\""))
         XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.historyHeader)\""))
         XCTAssertTrue(page.contains(">\(AccountSandboxes.allSandboxesLabel)<"))
         XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyHistory)'"))
@@ -262,6 +275,9 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertTrue(view.contains("SettingChangedLineView(key: \"sandboxesEnabled\")"))
         XCTAssertTrue(view.contains(".settingsAnchorScroll()"))
         XCTAssertTrue(view.contains(".orbitConfirmation("))
+        XCTAssertTrue(view.contains("DragGesture(minimumDistance: 24)"), "must support swiping left/right to switch months")
+        XCTAssertTrue(view.contains("value.startLocation.x >= 28"), "must preserve left-edge back-swipe")
+        XCTAssertFalse(view.contains("SandboxMonthChart"), "By month section/chart must be removed")
         XCTAssertFalse(view.contains(".confirmationDialog("), "must use .orbitConfirmation, never .confirmationDialog")
         XCTAssertFalse(view.contains(".system(size:"), "must use Typography.swift semantic font tokens")
 

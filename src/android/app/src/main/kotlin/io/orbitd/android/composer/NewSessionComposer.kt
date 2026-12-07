@@ -39,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 @Composable
 fun NewSessionComposer(
@@ -204,7 +205,7 @@ private fun PlacePill(
             Spacer(Modifier.width(6.dp))
             Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
         }
-        DropdownMenu(open, onDismissRequest = close, modifier = Modifier.testTag("new-session-place-menu").widthIn(min = 240.dp)) {
+        OrbitDropdownMenu(open, onDismissRequest = close, modifier = Modifier.testTag("new-session-place-menu").widthIn(min = 240.dp)) {
             val shown = level?.let { id -> workspaces.firstOrNull { ObjectId.same(it.id, id) } }
             if (shown == null) {
                 (listOfNotNull(workspaces.firstOrNull { ObjectId.same(it.id, workspaceId) }) +

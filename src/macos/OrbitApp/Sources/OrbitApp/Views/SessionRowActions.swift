@@ -234,6 +234,62 @@ extension SessionRow: Equatable {
     }
 }
 
+/// Lazily evaluated context menu for a plain session row, installed as a child `View` inside
+/// `LazyContextMenu` so macOS's unary `SessionListEntryRow` keeps `SessionRow.body` branch-free.
+#if os(macOS)
+struct SessionRowContextMenu: View {
+    @Environment(AppModel.self) private var model
+    let session: Session
+    var scope: SessionView? = nil
+    var onTag: (() -> Void)? = nil
+    var onMove: (() -> Void)? = nil
+    var onSessions: (() -> Void)? = nil
+    private var isCompleted: Bool { scope == .completed }
+    private var isTrash: Bool { scope == .trash }
+    private var canComplete: Bool { session.capabilities?.canComplete ?? true }
+    private var canRestore: Bool { session.capabilities?.canRestore ?? true }
+
+    var body: some View {
+        SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) {
+            if let onSessions {
+                Section {
+                    Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
+                }
+            }
+            if !isTrash {
+                Button { model.requestRenameSession(session) } label: { Label("Rename…", systemImage: "pencil") }
+                SessionRowAction.pin(session, in: model).menuItem
+                if let onTag {
+                    Button { onTag() } label: { Label("Tags…", systemImage: "tag") }
+                }
+            }
+            if isCompleted || isTrash {
+                RowSwipeAction(title: "Move to Open", systemImage: "tray.and.arrow.up", tint: .blue,
+                               isEnabled: canRestore) { model.moveSessionToOpen(session.id) }.menuItem
+            } else {
+                RowSwipeAction(title: SessionCompletionPresentation.actionTitle,
+                               systemImage: "checkmark.circle", tint: .green,
+                               isEnabled: canComplete) {
+                    model.sessionCompletionConfirmation = model.completeSession(session.id)
+                }.menuItem
+            }
+            if !isTrash, let onMove,
+               !(onSessions == nil && session.projectMembership != nil && session.projectMembership?.role != .coordinator) {
+                Button(action: onMove) { Label("Move…", systemImage: "folder") }
+            }
+            Divider()
+            if isTrash {
+                RowSwipeAction(title: "Delete Permanently", systemImage: "trash.slash", tint: .red,
+                               role: .destructive) { model.requestPurgeSession(session.id) }.menuItem
+            } else {
+                RowSwipeAction(title: "Delete", systemImage: "trash", tint: .red,
+                               role: .destructive) { model.deleteSession(session.id) }.menuItem
+            }
+        }
+    }
+}
+#endif
+
 /// Evaluates `SessionPick` lazily inside the context menu so Shift/⌘-clicking rows does not
 /// invalidate every `SessionRow` in the list.
 private struct SessionRowMenu<RowMenu: View>: View {

@@ -203,15 +203,23 @@ public enum ScheduledRunCardCopy {
         components.year = year
         components.month = month
         components.day = day
+        guard let at = utcGregorian.date(from: components) else { return date }
+        return monthDayUTC.string(from: at)
+    }
+
+    private static let utcGregorian: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
-        guard let at = calendar.date(from: components) else { return date }
+        return calendar
+    }()
+
+    private static let monthDayUTC: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US")
-        formatter.timeZone = calendar.timeZone
+        formatter.timeZone = TimeZone(identifier: "UTC")!
         formatter.dateFormat = "MMM d"
-        return formatter.string(from: at)
-    }
+        return formatter
+    }()
 
     /// The newest keys first — the block lists oldest first; the folded card names the newest.
     public static func newestFirst(_ card: ScheduledRunCard) -> [ScheduledRunCard.ReportedKey] {

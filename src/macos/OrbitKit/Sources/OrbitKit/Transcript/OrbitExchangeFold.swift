@@ -164,6 +164,14 @@ public enum OrbitExchangeFold {
         .taskDispatchRefused, .projectBlockerRaised,
     ]
 
+    private static let runNoticeHeadRegex = try? NSRegularExpression(
+        pattern: #"^<orbit-run-notice task="([^"]*)" run-session="[^"]*"[^>]*>\n"#)
+    private static let runNoticeTitleRegex = try? NSRegularExpression(
+        pattern: #"A run of the task “([\s\S]*?)” used notify\."#)
+    private static let mdLinkRegex = try? NSRegularExpression(pattern: #"!?\[([^\]]*)\]\([^)]*\)"#)
+    private static let mdPrefixRegex = try? NSRegularExpression(pattern: #"^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)"#)
+    private static let mdInlineRegex = try? NSRegularExpression(pattern: #"(\*\*|__|`)"#)
+
     /// A task run's `notify` handed to its coordinator because it could not reach the owner (apiserver
     /// sessions/run-notify.ts `<orbit-run-notice>`): the task it is about, by id and title. Recorded as
     /// the turn's control-plane note with no card beside it, so it is read off the words (web
@@ -171,12 +179,12 @@ public enum OrbitExchangeFold {
     public static func parseRunNotice(_ note: String?) -> (taskId: String?, taskTitle: String?)? {
         guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines),
               note.contains("</orbit-run-notice>"),
-              let head = try? NSRegularExpression(pattern: #"^<orbit-run-notice task="([^"]*)" run-session="[^"]*"[^>]*>\n"#),
+              let head = runNoticeHeadRegex,
               let m = head.firstMatch(in: note, range: NSRange(note.startIndex..., in: note)),
               let idRange = Range(m.range(at: 1), in: note) else { return nil }
         let id = String(note[idRange])
         var title: String?
-        if let re = try? NSRegularExpression(pattern: #"A run of the task “([\s\S]*?)” used notify\."#),
+        if let re = runNoticeTitleRegex,
            let t = re.firstMatch(in: note, range: NSRange(note.startIndex..., in: note)),
            let r = Range(t.range(at: 1), in: note) {
             title = String(note[r])
@@ -195,14 +203,14 @@ public enum OrbitExchangeFold {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty && !$0.hasPrefix("```") && !$0.hasPrefix("---") && !$0.hasPrefix("|") } ?? ""
         var out = line
-        out = replacing(#"!?\[([^\]]*)\]\([^)]*\)"#, in: out, with: "$1")
-        out = replacing(#"^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)"#, in: out, with: "")
-        out = replacing(#"(\*\*|__|`)"#, in: out, with: "")
+        out = replacing(mdLinkRegex, in: out, with: "$1")
+        out = replacing(mdPrefixRegex, in: out, with: "")
+        out = replacing(mdInlineRegex, in: out, with: "")
         return out.trimmingCharacters(in: .whitespaces)
     }
 
-    private static func replacing(_ pattern: String, in text: String, with template: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return text }
+    private static func replacing(_ re: NSRegularExpression?, in text: String, with template: String) -> String {
+        guard let re else { return text }
         return re.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
     }
 

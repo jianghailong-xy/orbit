@@ -530,6 +530,9 @@ var catalogRuntimes = []catalogRuntime{
 	// ACP's own list, with each model's parameters, read with the Default account's sign-in: it can
 	// differ by account, and there is none while that account is signed out (cursor_models.go).
 	{providerCursor, cursorCLIAvailable, fetchCursorModelCatalog},
+	// Live Grok Build models probed via ACP `session/new` (configOptions + models.availableModels)
+	// with fallback to `grok models` (grok_models.go).
+	{providerGrok, grokCLIAvailable, fetchGrokModelCatalog},
 }
 
 // models is where c keeps engine's list.
@@ -549,6 +552,8 @@ func (c *ModelCatalog) models(engine string) *[]ModelInfo {
 		return &c.Dsh
 	case providerCursor:
 		return &c.Cursor
+	case providerGrok:
+		return &c.Grok
 	}
 	return nil
 }

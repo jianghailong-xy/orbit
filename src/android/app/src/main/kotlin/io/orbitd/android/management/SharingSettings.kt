@@ -35,6 +35,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 internal fun sharingPath(kind: String, id: String): String = when (kind) {
     "SESSION" -> "sessions"
@@ -251,7 +253,7 @@ fun SharingSettings(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Un
                             }
                             if (sharingCanTurnOff(link)) Box {
                                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $title" }) }
-                                DropdownMenu(menu, { menu = false }) {
+                                OrbitDropdownMenu(menu, { menu = false }) {
                                     if (url != null) {
                                         DropdownMenuItem(text = { Text("Copy Link") }, onClick = { menu = false; copy() })
                                         DropdownMenuItem(text = { Text("Share Link…") }, onClick = {
@@ -259,7 +261,7 @@ fun SharingSettings(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Un
                                             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null))
                                         })
                                         DropdownMenuItem(text = { Text("Settings…") }, onClick = { menu = false; settings() })
-                                        HorizontalDivider()
+                                        OrbitMenuDivider()
                                     }
                                     DropdownMenuItem(text = { Text("Turn off…", color = Ink.red) }, onClick = { menu = false; turnOff = link })
                                 }
@@ -422,7 +424,7 @@ fun ShareResourcePanel(api: ManagementApi, revision: Long, kind: String, id: Str
             var expanded by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { expanded = true }, enabled = writable) { Text(options.firstOrNull { it.first == selection }?.second ?: "Never") }
-                DropdownMenu(expanded, { expanded = false }) {
+                OrbitDropdownMenu(expanded, { expanded = false }) {
                     options.filter { it.first != "until" }.forEach { (value, label) ->
                         DropdownMenuItem(text = { Text(label) }, trailingIcon = if (value == selection) { { Text("✓") } } else null, onClick = {
                             expanded = false

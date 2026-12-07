@@ -57,7 +57,16 @@ final class AppModel {
     private(set) var avatarImage: PlatformImage?
     /// Whose photo, at which version, `avatarImage` is — so a new `user` refetches only on a change.
     private var avatarImageKey: String?
-    var sessions: [Session] = []
+    var sessions: [Session] = [] {
+        didSet {
+            var index: [String: Session] = Dictionary(minimumCapacity: sessions.count)
+            for s in sessions { index[s.id] = s }
+            sessionsByID = index
+        }
+    }
+    /// O(1) lookup mirror of `sessions`, kept in sync by `didSet` so `session(id:)` never scans
+    /// the whole account list repeatedly during a console or list render.
+    @ObservationIgnored private var sessionsByID: [String: Session] = [:]
     /// The owner's session-tag library — the 7 seeded system tags plus any custom ones, fetched from
     /// `GET /session-tags`. Drives the tag picker sheet and the list's tag filter/group chips; empty
     /// on an older server without the endpoint. See `loadSessionTags` / `setSessionTags`.
@@ -330,7 +339,11 @@ final class AppModel {
     /// The cached `Session` for an open console. Fresh list snapshots win; a cold-routed detail is
     /// the fallback when the record lives outside the currently loaded Open / agent list scopes.
     func session(id: String) -> Session? {
-        sessionDetails.resolve(id, preferring: sessions, agents?.agentSessions ?? [])
+        // Touch `sessions` so @Observable callers still invalidate when the Open snapshot updates,
+        // while resolving the lookup in O(1) via `sessionsByID` instead of scanning the array.
+        _ = sessions.isEmpty
+        if let hit = sessionsByID[id] { return hit }
+        return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
             ?? agents?.scheduledRunSession(id: id)
     }
 

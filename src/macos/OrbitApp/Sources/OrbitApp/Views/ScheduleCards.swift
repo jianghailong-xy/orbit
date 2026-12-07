@@ -722,7 +722,7 @@ struct ScheduleWaitingCardView: View {
             let approval = item.approvalId.flatMap { scheduled?.approvals[$0] }
             let rules = approval.flatMap { a in a.toolName.flatMap { tool in a.input.map { Approvals.rememberRules(toolName: tool, input: $0) } } } ?? []
             let deadline = ScheduleDisplay.parse(item.createdAt).map {
-                ISO8601DateFormatter().string(from: $0.addingTimeInterval(ScheduleDisplay.approvalTimeout))
+                RelativeTime.isoString(from: $0.addingTimeInterval(ScheduleDisplay.approvalTimeout))
             } ?? item.createdAt
             let t = ScheduleDisplay.approvalWaiting(title: title, deadline: deadline, nextAt: schedule?.nextDueAt,
                                                     pattern: Approvals.ruleNames(rules).joined(separator: ", "),

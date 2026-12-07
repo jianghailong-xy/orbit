@@ -519,7 +519,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 cloud = onCloud,
                                 disabled = !workspace.enabled,
                                 stateLabel = if (runner?.online == false) ManagedRunner.row(runner.id, managedForLanding.shown?.status)?.label ?: "Offline" else null,
-                                waiting = sessions.sumOf { it.pendingApprovals },
+                                waiting = sessions.needsYouCount(),
                                 running = sessions.count { it.isRunning() || it.isRunningJob() }, live = drawerLive,
                                 diskHeld = sessions.any(QueuedDiskLow::holds),
                                 selected = navigation.section == workspace.id,
@@ -592,15 +592,16 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                     }, actions = {
                         PageBar.Actions(route, this)
-                        // A workspace's new session page has back alone in its bar, as iOS's draft does, and a session page back and
-                        // its own ⋯ (iOS `ConsoleView`'s toolbar): neither carries the drawer or a refresh.
-                        val draftPage = route.destination == Destination.DRAFT && route.workspaceId != null || route.destination == Destination.SESSION ||
-                            // Drive' pages carry their own buttons (board 04-android ② ③): New folder and ⋮, nothing of the shell's.
-                            route.isDrive
-                        if (navigation.canGoBack && !draftPage) IconButton(onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) { NeedsYouMenuIcon(app, "Open navigation") }
-                        val localPage = (route.destination == Destination.SETTINGS && route.id == "about") || route.destination == Destination.BUILD
-                        // iOS: a session list is refreshed by pulling it. Local info pages (About, Build) hold no directory data.
-                        if (route.destination != Destination.WORKSPACES && route.destination != Destination.WORKSPACE && route.destination != Destination.FOLDER && !draftPage && !localPage)
+                        // As on iOS (`CompactShell.drawerToggle`), the drawer button only lives at a section's root (leading, above);
+                        // pushed pages keep Back and their own bar actions without a trailing drawer button.
+                        val noRefresh = route.destination == Destination.WORKSPACES || route.destination == Destination.WORKSPACE ||
+                            route.destination == Destination.FOLDER ||
+                            (route.destination == Destination.DRAFT && route.workspaceId != null) ||
+                            route.destination == Destination.SESSION || route.isDrive ||
+                            (route.destination == Destination.SETTINGS && route.id == "about") ||
+                            route.destination == Destination.BUILD
+                        // iOS: a session list is refreshed by pulling it. Draft, session, Drive and local info pages (About, Build) carry no refresh.
+                        if (!noRefresh)
                             IconButton(onClick = { app.realtime.refreshDirectory() }) { Icon(painterResource(R.drawable.ic_refresh), "Refresh directory") }
                     })
             }) { padding ->

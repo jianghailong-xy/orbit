@@ -39,7 +39,7 @@ describe('runtimeTakesMidTurnSteer', () => {
   });
 
   it('never offers it where a mid-turn message can only queue', () => {
-    for (const runtime of [AgentProvider.OPENCODE, AgentProvider.CURSOR, 'gemini']) {
+    for (const runtime of [AgentProvider.OPENCODE, AgentProvider.CURSOR, AgentProvider.GROK, 'gemini']) {
       expect(runtimeTakesMidTurnSteer(runtime), runtime).toBe(false);
     }
   });

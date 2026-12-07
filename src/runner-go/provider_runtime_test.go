@@ -15,6 +15,8 @@ func TestProviderRuntimesDeclareOneTransportPerEngine(t *testing.T) {
 		providerAntigravity: transportJSONRPC,
 		// One resident `agent acp`, a session/prompt per turn.
 		providerCursor: transportJSONRPC,
+		// One resident `grok agent stdio`, a session/prompt per turn.
+		providerGrok: transportJSONRPC,
 	}
 	if len(providerRuntimes) != len(want) {
 		t.Fatalf("providerRuntimes has %d entries, want %d — a new engine needs a transport here", len(providerRuntimes), len(want))
