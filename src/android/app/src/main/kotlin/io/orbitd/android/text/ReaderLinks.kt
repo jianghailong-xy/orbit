@@ -2,8 +2,10 @@ package io.orbitd.android.text
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,19 +35,144 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URI
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+/** Decodes image bytes into a display bitmap bounded to 1440 × 2560 px. */
+internal fun decodeTranscriptBitmap(bytes: ByteArray): Bitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outWidth > 0 && bounds.outHeight > 0)
+    var sample = 1
+    while (bounds.outWidth / sample > 1_440 || bounds.outHeight / sample > 2_560) sample *= 2
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: error("Unreadable image")
+}
+
+/**
+ * Bounded, login-epoch-scoped in-memory cache of decoded transcript and attachment bitmaps, with in-flight fetch
+ * coalescing (mirroring iOS `AttachmentImageStore`).
+ *
+ * Seeded from the local bytes when the composer finishes uploading an image so the sending, sent, queued, accepted,
+ * and echoed transcript bubbles all render the bitmap synchronously on their first frame without flashing a spinner
+ * or re-downloading `GET /attachments/:id`. Never calls `Bitmap.recycle()` on eviction so any on-screen composable
+ * holding an evicted bitmap remains safe.
+ */
+class ReaderImageCache(maxKiB: Int = defaultMaxKiB()) {
+    private val cache = object : LruCache<String, Bitmap>(maxKiB.coerceAtLeast(1)) {
+        override fun sizeOf(key: String, value: Bitmap): Int = maxOf(1, value.allocationByteCount / 1024)
+    }
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Bitmap>>()
+    private val scopeLock = Any()
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun get(key: String): Bitmap? = cache.get(key)
+
+    fun put(key: String, bitmap: Bitmap) {
+        cache.put(key, bitmap)
+    }
+
+    /** Pre-fills the cache from local bytes already in hand (e.g. a freshly uploaded attachment). */
+    suspend fun seedAttachment(id: String, bytes: ByteArray, guestSessionId: String? = null) {
+        seedAttachmentIfMissing(id, { bytes }, guestSessionId)
+    }
+
+    /** Pre-fills the cache from [loadBytes] only if [id] is not already cached. */
+    suspend fun seedAttachmentIfMissing(id: String, loadBytes: suspend () -> ByteArray?, guestSessionId: String? = null) {
+        val key = attachmentKey(id, guestSessionId) ?: return
+        if (cache.get(key) != null) return
+        val bytes = loadBytes() ?: return
+        val decoded = withContext(Dispatchers.Default) {
+            runCatching { decodeTranscriptBitmap(bytes) }.getOrNull()
+        } ?: return
+        cache.put(key, decoded)
+    }
+
+    /** Returns the cached bitmap or coalesces concurrent fetches for [key] on the cache's own scope so cancelling one
+     * caller (e.g. a LazyColumn item transitioning keys mid-send) does not abort the download for its replacement. */
+    suspend fun getOrLoad(key: String, load: suspend () -> ByteArray): Bitmap {
+        cache.get(key)?.let { return it }
+        val activeScope = synchronized(scopeLock) { scope }
+        var created: CompletableDeferred<Bitmap>? = null
+        val deferred = inFlight.computeIfAbsent(key) {
+            CompletableDeferred<Bitmap>().also { created = it }
+        }
+        val own = created
+        if (own != null) {
+            activeScope.launch {
+                try {
+                    val bytes = load()
+                    val bitmap = withContext(Dispatchers.Default) { decodeTranscriptBitmap(bytes) }
+                    if (isActive) cache.put(key, bitmap)
+                    own.complete(bitmap)
+                } catch (t: Throwable) {
+                    own.completeExceptionally(t)
+                } finally {
+                    inFlight.remove(key, own)
+                }
+            }
+        }
+        return deferred.await()
+    }
+
+    fun clear() {
+        val old = synchronized(scopeLock) {
+            scope.also { scope = CoroutineScope(SupervisorJob() + Dispatchers.IO) }
+        }
+        old.cancel()
+        inFlight.clear()
+        cache.evictAll()
+    }
+
+    companion object {
+        internal fun defaultMaxKiB(): Int =
+            ((Runtime.getRuntime().maxMemory() / 1024L) / 8L).coerceIn(16 * 1024L, 64 * 1024L).toInt()
+
+        internal fun attachmentKey(rawId: String, guestSessionId: String? = null): String? {
+            val id = ObjectId.canonical(rawId) ?: rawId.takeIf { it.isNotBlank() } ?: return null
+            return if (guestSessionId != null) "guest:${ObjectId.canonical(guestSessionId) ?: guestSessionId}:attachment:$id"
+            else "attachment:$id"
+        }
+
+        internal fun sourceKey(source: String, sessionId: String?, guestSessionId: String?): String {
+            if (source.startsWith("orbit-attachment:")) {
+                attachmentKey(source.substringAfter(':'), guestSessionId)?.let { return it }
+            }
+            val scope = guestSessionId?.let { "guest:${ObjectId.canonical(it) ?: it}" }
+                ?: sessionId?.let { "session:${ObjectId.canonical(it) ?: it}" }
+                ?: "global"
+            return "$scope:$source"
+        }
+    }
+}
 
 /** Only API paths can receive credentials. External image requests use a separate, bare client. [guestSessionId] is set on a guest
  * page's: its files are read through the guest door, since the owner's `attachments/:id` answers a guest 404. */
 class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sessionId: String? = null,
     val available: () -> Boolean = { true }, val metadata: (String) -> Pair<String, String>? = { null },
-    val images: () -> List<String> = { emptyList() }, val guestSessionId: String? = null) {
+    val images: () -> List<String> = { emptyList() }, val guestSessionId: String? = null,
+    val imageCache: ReaderImageCache = ReaderImageCache()) {
     /** Reads of the folder route in flight or answered, by attachment id. A bundle's files never
      * change once it is made, so an answered read is kept for the page's life; a failed one is
      * forgotten, so the next link to it asks again (web's `readFolderOnce`). */
-    private val folderReads = java.util.concurrent.ConcurrentHashMap<String, Deferred<FolderAnswer?>>()
+    private val folderReads = ConcurrentHashMap<String, Deferred<FolderAnswer?>>()
     private val folderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private class FolderAnswer(val folder: AttachmentFolder?)
+
+    private fun isCurrent(): Boolean = (auth.state.value as? AuthState.SignedIn)?.handle === handle && available()
+
+    /** Synchronous in-memory cache lookup for [source]; returns null if uncached or if this session is no longer active. */
+    fun cachedBitmap(source: String): Bitmap? {
+        if (!isCurrent()) return null
+        return imageCache.get(ReaderImageCache.sourceKey(source, sessionId, guestSessionId))
+    }
+
+    /** Loads and caches the decoded display bitmap for [source], coalescing concurrent loads for the same image. */
+    suspend fun loadBitmap(source: String): Bitmap {
+        if (!isCurrent()) throw SessionChanged()
+        val key = ReaderImageCache.sourceKey(source, sessionId, guestSessionId)
+        return imageCache.getOrLoad(key) { bytes(source) }
+    }
 
     /** The folder bundle a link to [source] (`orbit-attachment:<id>`) opens, or null when it is one
      * file or the read failed — the link keeps its chip either way. Never asked on a guest page:
@@ -167,34 +294,32 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
     var failed by remember(source, resources) { mutableStateOf(false) }
     // Told its bytes have gone, there is nothing to try again: what is left of it is the placeholder.
     var expired by remember(source, resources) { mutableStateOf<ExpiredRead?>(null) }
-    val bitmap by produceState<android.graphics.Bitmap?>(null, source, resources, retry) {
-        value = null; failed = false
-        try {
-            val bytes = resources?.bytes(source) ?: error("Unavailable image")
-            value = withContext(Dispatchers.Default) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                require(bounds.outWidth > 0 && bounds.outHeight > 0)
-                var sample = 1
-                while (bounds.outWidth / sample > 1_440 || bounds.outHeight / sample > 2_560) sample *= 2
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: error("Unreadable image")
+    // Read cached bitmap synchronously so transitioning across pending/sent/queued/accepted/echo rows never flashes a spinner.
+    var loaded by remember(source, resources, retry) { mutableStateOf(resources?.cachedBitmap(source)) }
+    LaunchedEffect(source, resources, retry) {
+        if (loaded != null) { failed = false; return@LaunchedEffect }
+        withContext(Dispatchers.Main.immediate) {
+            failed = false
+            try {
+                loaded = resources?.loadBitmap(source) ?: error("Unavailable image")
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure)) else failed = true
             }
-        } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) {
-            if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure)) else failed = true
         }
     }
     // Fixed placeholder bounds prevent a late decode from displacing the reader's anchor: a sent image holds its cap's
     // height while it loads, and a prose image holds iOS `MarkdownImageView.placeholder`'s 200 × 140 dp tile.
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-    val loaded = bitmap
+    val bitmap = loaded
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     val gone = expired
     val bounds = when {
         square -> Modifier.size(96.dp)
-        loaded != null && inBubble -> Modifier.widthIn(max = 300.dp).heightIn(max = 360.dp)
-        loaded != null -> {
-            val k = minOf(300f / loaded.width, 460f / loaded.height, 1f)
-            Modifier.widthIn(max = (loaded.width * k).dp).heightIn(max = (loaded.height * k).dp)
+        bitmap != null && inBubble -> Modifier.widthIn(max = 300.dp).heightIn(max = 360.dp)
+        bitmap != null -> {
+            val k = minOf(300f / bitmap.width, 460f / bitmap.height, 1f)
+            Modifier.widthIn(max = (bitmap.width * k).dp).heightIn(max = (bitmap.height * k).dp)
         }
         gone != null || failed -> Modifier
         inBubble -> Modifier.size(200.dp, 360.dp)
@@ -202,10 +327,10 @@ fun TranscriptImage(source: String, alt: String, inBubble: Boolean = false, squa
     }
     Box(bounds, contentAlignment = androidx.compose.ui.Alignment.Center) {
         when {
-            loaded != null -> Image(
-                loaded.asImageBitmap(),
+            bitmap != null && imageBitmap != null -> Image(
+                imageBitmap,
                 alt.ifBlank { "Image" },
-                (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(loaded.width.toFloat() / loaded.height))
+                (if (square) Modifier.fillMaxSize() else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height))
                     .clip(shape)
                     .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), shape)
                     .clickable { zoom = true }

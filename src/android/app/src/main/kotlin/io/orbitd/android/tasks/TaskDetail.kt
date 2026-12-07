@@ -146,7 +146,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
     // Over one of the task's own runs (`from`, the conversation frame under this page) the page is the task card; ⤢ asks for all of it.
     var cardFullPage by rememberSaveable(id) { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<JsonObject?>(null) }
-    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle) }
+    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     val link = rememberReaderLinkHandler(resources, open)
 
     /** The detail and every read beside it; the side reads are optional and keep their last answer. */

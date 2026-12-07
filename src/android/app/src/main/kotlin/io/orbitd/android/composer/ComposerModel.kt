@@ -27,7 +27,9 @@ import java.util.UUID
 
 /** Lives with the login epoch, not an Activity. AuthSession owns all durable bytes and requests. */
 class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessionId: String,
-    parent: CoroutineScope, val target: DraftTarget? = null, private val refresh: () -> Unit = {}) {
+    parent: CoroutineScope, val target: DraftTarget? = null,
+    private val seedImage: suspend (remoteId: String, loadBytes: suspend () -> ByteArray?) -> Unit = { _, _ -> },
+    private val refresh: () -> Unit = {}) {
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
     internal val api = ComposerApi(auth, handle, sessionId, target)
@@ -174,6 +176,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         val remote = api.upload(attachment, bytes) { percent ->
             mutable.update { if (it.draft.attachments.any { a -> a.id == attachment.id }) it.copy(uploads = it.uploads + (attachment.id to percent)) else it }
         }
+        // Seed the shared transcript image cache from the uploaded bytes so sending/sent/queued/accepted/echoed bubbles render immediately.
+        if (attachment.mime.startsWith("image/")) seedImage(remote) { bytes }
         // A removed chip must never be brought back by a delayed successful upload.
         mutable.update { it.copy(draft = it.draft.copy(attachments = it.draft.attachments.map { a ->
             if (a.id == attachment.id) a.copy(remoteId = remote) else a })) }
@@ -274,6 +278,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     putJsonArray("attachmentIds") { draft.attachments.forEach { add(it.remoteId!!) } }
                     door?.turnExtra?.invoke()?.forEach { (k, v) -> put(k, v) }
                 }, optimizedTranslation)
+                // For restored drafts whose upload completed in a prior process, seed the image cache from the local draft bytes before showing PendingSend.
+                draft.attachments.forEach { att ->
+                    val remote = att.remoteId
+                    if (remote != null && att.mime.startsWith("image/")) {
+                        seedImage(remote) { runCatching { attachmentBytes(att.id) }.getOrNull() }
+                    }
+                }
                 val pending = PendingSend(id, endpoint, body, draft.text, draft.attachments, afterSeq = seenSeq)
                 // The words leave the box for their bubble; whatever was typed or attached since the press stays.
                 mutable.update { it.copy(draft = it.draft.afterSend(draft).copy(pending = pending), sending = bubbled(endpoint), notSentReason = null) }
