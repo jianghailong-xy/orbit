@@ -94,6 +94,7 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
     func testEachFunctionSaidOfAnotherBranchNamesIt() {
         let said = [
             ProjectPage.integrationJobWords("master")["LAND_PROMOTION"],
+            ProjectPage.integrationJobWords("master")["LAND_CANDIDATE"],
             ProjectPage.integrationPhaseWords("master")["MAIN_SYNC"],
             OwnerConfirmations.notOn("master"), OwnerConfirmations.noRecordOn("master"),
             OwnerConfirmations.lineThenOwner("master"), OwnerConfirmations.autoMain("master"),
@@ -112,6 +113,7 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
             XCTAssertNil(sentence.range(of: "\\bmain\\b", options: .regularExpression), sentence)
         }
         XCTAssertEqual(ProjectPage.integrationJobWords("master")["LAND_PROMOTION"], "Merge to master")
+        XCTAssertEqual(ProjectPage.integrationJobWords("master")["LAND_CANDIDATE"], "Landing to master")
         XCTAssertEqual(ProjectPage.integrationPhaseWords("master")["MAIN_SYNC"], "syncing master")
         XCTAssertEqual(PromotionCards.mergedAutomaticallyHeading("master"), "✓ Merged into master automatically")
         XCTAssertEqual(ProjectDone.needsCallDetail("master"),
@@ -128,12 +130,12 @@ final class ProjectMainBranchSitesCopyParityTests: XCTestCase {
         let web = try web(Self.panorama)
         let words = ProjectPage.integrationJobWords(Self.branch)
         let phases = ProjectPage.integrationPhaseWords(Self.branch)
-        assertSays(web, "return { ...JOB_WORDS, LAND_PROMOTION: `\(Self.asWeb(words["LAND_PROMOTION"] ?? ""))` };",
+        assertSays(web, "return { ...JOB_WORDS, LAND_PROMOTION: `\(Self.asWeb(words["LAND_PROMOTION"] ?? ""))`, LAND_CANDIDATE: `\(Self.asWeb(words["LAND_CANDIDATE"] ?? ""))` };",
                    in: Self.panorama)
         assertSays(web, "return { ...JOB_PHASES, MAIN_SYNC: `\(Self.asWeb(phases["MAIN_SYNC"] ?? ""))` };",
                    in: Self.panorama)
-        XCTAssertEqual(words.filter { $0.key != "LAND_PROMOTION" },
-                       ProjectPage.integrationJobWords.filter { $0.key != "LAND_PROMOTION" })
+        XCTAssertEqual(words.filter { $0.key != "LAND_PROMOTION" && $0.key != "LAND_CANDIDATE" },
+                       ProjectPage.integrationJobWords.filter { $0.key != "LAND_PROMOTION" && $0.key != "LAND_CANDIDATE" })
         XCTAssertEqual(phases.filter { $0.key != "MAIN_SYNC" },
                        ProjectPage.integrationPhaseWords.filter { $0.key != "MAIN_SYNC" })
         XCTAssertEqual(web.components(separatedBy: "const main = mainBranchName(view.upstreamRef);").count, 3,

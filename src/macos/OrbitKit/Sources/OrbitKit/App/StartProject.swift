@@ -1189,8 +1189,9 @@ public struct StartSettingsDraft: Equatable, Sendable {
         let repository = standing?.repository ?? ""
         let policy = settings.landingPolicy
         let resolvedUpstream: String?
-        if let lpRef = policy?.upstreamRef, !lpRef.isEmpty {
-            resolvedUpstream = StartProject.mainBranch(suggested: lpRef, standing: standing)
+        if let policy {
+            resolvedUpstream = StartProject.mainBranch(suggested: policy.upstreamRef ?? settings.upstreamRef,
+                                                       standing: standing)
         } else {
             resolvedUpstream = repository.isEmpty || settings.line == nil ? nil
                 : StartProject.mainBranch(suggested: settings.upstreamRef, standing: standing)
