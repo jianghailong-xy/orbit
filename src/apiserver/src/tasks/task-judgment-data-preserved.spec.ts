@@ -3870,7 +3870,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (0555) — with 0535's CHECK, after refusing if pg_depend or a `public` function body still
       // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
       // relation, ledger table, trigger, function or DONE fence is named.
-      '2226_project_non_code_drop'],
+      '2226_project_non_code_drop',
+      // 2227 adds the kind, profile and PVC shape constraint only to managed_sandbox.
+      '2227_managed_sandbox_kind'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

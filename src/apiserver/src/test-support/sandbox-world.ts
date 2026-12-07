@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { RunStatus } from '@orbit/shared';
-import { RunnerStatus, type ManagedSandbox, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
+import { RunnerStatus, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
 
 import type { Pod, SandboxKubeClient } from '../managed-runners/kube-client';
 import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
@@ -194,8 +194,12 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
 
   const account = async () => (await db.user.create({ data: { email: `sandbox-sweep-${randomUUID()}@example.invalid`, name: 'sandbox-sweep' } })).id;
   const session = (ownerId: string, runnerId?: string) => parkedSandboxSession(db, ownerId, runnerId);
-  const row = (id: string) => db.managedSandbox.findUniqueOrThrow({ where: { id } });
-  const drive = async (id: string, state: ManagedSandboxState, steps = 10): Promise<ManagedSandbox> => {
+  const row = async (id: string) => {
+    const sandbox = await db.managedSandbox.findUniqueOrThrow({ where: { id } });
+    if (!sandbox.pvcName) throw new Error('The Linux sandbox fixture requires a volume.');
+    return { ...sandbox, pvcName: sandbox.pvcName };
+  };
+  const drive = async (id: string, state: ManagedSandboxState, steps = 10) => {
     for (let i = 0; i < steps; i += 1) {
       const now = await row(id);
       if (now.state === state) return now;
@@ -206,7 +210,7 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     return last;
   };
   /** A sandbox made and RUNNING, for `sessionId` (null: the owner's own, S17). */
-  const running = async (accountId: string, sessionId: string | null, over: Partial<Parameters<SandboxLifecycle['create']>[0]> = {}): Promise<ManagedSandbox> => {
+  const running = async (accountId: string, sessionId: string | null, over: Partial<Parameters<SandboxLifecycle['create']>[0]> = {}) => {
     const made = await lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', ...over });
     await drive(made.id, 'UNPACKING');
     await lifecycle.advance(made.id);

@@ -11651,7 +11651,6 @@ model DriveSync {
   @@map("drive_sync")
 }
 
-/// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
 enum ManagedSandboxKind {
   LINUX
   ANDROID
@@ -11659,6 +11658,7 @@ enum ManagedSandboxKind {
   @@map("managed_sandbox_kind")
 }
 
+/// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
 enum ManagedSandboxState {
   RESOLVING
   PROVISIONING

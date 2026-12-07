@@ -338,7 +338,7 @@ export interface SandboxAdmissionRow extends SandboxPodRow {
   state: ManagedSandboxState;
   /** The state a QUEUED row goes back to (§16.1); absent or null otherwise. */
   queuedFrom?: ManagedSandboxState | null;
-  pvcName: string;
+  pvcName: string | null;
   reservedPods: number;
 }
 
