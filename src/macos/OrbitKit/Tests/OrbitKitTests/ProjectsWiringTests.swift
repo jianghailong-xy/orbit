@@ -479,77 +479,36 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertFalse(coordinator.contains("Toggle("), "Automatic is How it runs', not the coordinator card's")
         XCTAssertFalse(coordinator.contains("Automatic"))
 
-        let block = try slice(view, from: "private func runSettingsSection(", to: "private func lineSetting(")
+        let block = try slice(view, from: "private func runSettingsSection(", to: "private func runSettingsSummary(")
         XCTAssertTrue(block.contains("if RunSettings.shown(started: document.started) {"))
+        XCTAssertTrue(block.contains("sectionHeader(LandingSettingsCopy.sectionTitle, detail: nil)"))
+        XCTAssertTrue(block.contains("ProjectLandingSettingsView("))
         XCTAssertTrue(block.contains("sectionHeader(StartProject.howItRuns, detail: RunSettings.appliesFromNextTask)"))
         XCTAssertTrue(block.contains("Text(RunSettings.notLoaded)"))
-        let order = ["lineSetting(", "mainBranchSetting(", "coordinatorSetting(", "atMostSetting(",
-                     "mergeCheckSetting(", "escalationSetting(", "pauseSetting("]
+        let order = ["ProjectLandingSettingsView(", "atMostSetting(", "pauseSetting("]
         let positions = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the block lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted(),
-                       "the rows read in the web's order (ProjectRunSettingsCopyParityTests holds the web's)")
+                       "LANDING precedes How it runs (At most, Pause) with zero Escalate after in LANDING")
+        XCTAssertFalse(block.contains("escalationSetting("), "Escalate after is retired from LANDING")
 
-        let line = try slice(view, from: "private func lineSetting(", to: "private func lineOption(")
-        XCTAssertTrue(line.contains("if view.locked {"))
-        XCTAssertTrue(line.contains("systemImage: \"lock.fill\")"), "a locked line is drawn locked")
-        XCTAssertTrue(line.contains("RunSettings.lineLocked(since:"), "and says why it can no longer move")
-        XCTAssertTrue(line.contains("if RunSettings.storedMainBranch(view) == nil {"),
-                      "there, only on a project with no Main branch row: one that has the row says it under the row")
-        XCTAssertTrue(line.contains("RunSettings.lineMain(main)"), "Directly into the main branch it stands on")
-        // Main branch (board ③ ⑧ ⑩): under the line, picked on the start card's sheet and written the
-        // moment it is picked, locked with the line, and drawn only for a project with a repository.
-        let branch = try slice(view, from: "private func mainBranchSetting(", to: "private func coordinatorSetting(")
-        XCTAssertTrue(branch.contains("if let main = RunSettings.storedMainBranch(view),"))
-        XCTAssertTrue(branch.contains("let note = RunSettings.mainBranchNote(view, since:"))
-        XCTAssertTrue(branch.contains("if view.locked {"))
-        XCTAssertTrue(branch.contains("Label(main, systemImage: \"lock.fill\")"), "a locked branch is drawn locked")
-        XCTAssertTrue(branch.contains("pageSheet = .mainBranch"))
         let sheet = try slice(view, from: "case .mainBranch:", to: "case .landingJobs:")
-        XCTAssertTrue(sheet.contains("MainBranchPicker(current: main, branches: view.branches,"))
-        XCTAssertTrue(sheet.contains("remembered: view.lastMainBranch?.branch)"))
-        XCTAssertTrue(sheet.contains("notice = await store.updateIntegration(RunSettings.mainBranchWrite(view, to: name))"),
-                      "a pick is written at once, and a refusal says Couldn't do that")
-        let option = try slice(view, from: "private func lineOption(", to: "private func coordinatorSetting(")
-        XCTAssertTrue(option.contains("store.updateIntegration(RunSettings.lineWrite(view, to: line))"))
-        // Every project is Automatic (docs/mocks/all-projects-automatic ①): the Coordinator row is its
-        // sentence, with no switch and nothing to write.
-        let coordinatorRow = try slice(view, from: "private func coordinatorSetting(", to: "private func atMostSetting(")
-        XCTAssertTrue(coordinatorRow.contains("Text(RunSettings.coordinator)"))
-        XCTAssertTrue(coordinatorRow.contains("RunSettings.automaticHint("))
-        XCTAssertFalse(coordinatorRow.contains("Toggle("), "no switch")
-        XCTAssertFalse(coordinatorRow.contains("updateAuthorization"), "and no write")
+        XCTAssertTrue(sheet.contains("MainBranchPicker(current:"))
+        XCTAssertTrue(sheet.contains("store.updateLandingPolicy("))
         let atMost = try slice(view, from: "private func atMostSetting(", to: "private func mergeCheckSetting(")
         XCTAssertTrue(atMost.contains("Stepper(RunSettings.atMost"))
         XCTAssertTrue(atMost.contains("store.stepConcurrency(to: next)"))
-        let check = try slice(view, from: "private func mergeCheckSetting(", to: "private func escalationSetting(")
-        XCTAssertTrue(check.contains("RunSettings.mergeCheckMissing(onLine: view.line,"))
-        XCTAssertTrue(check.contains("pageSheet = .mergeCheck"))
-        // Its editor keeps a refused save on the sheet — the door's words under the command as typed —
-        // and closes only on one that went through: an alert raised on the page while the sheet went
-        // down would be lost with it.
-        let editor = try slice(view, from: "private struct MergeCheckEditor: View {", to: "private extension View {")
-        XCTAssertTrue(editor.contains("if let refused {"))
-        let save = try slice(editor, from: "private func save() {", to: "\n    }\n")
-        XCTAssertTrue(save.contains("if let failure = await store.updateIntegration(write) {"))
-        XCTAssertFalse(try slice(save, from: "if let failure", to: "} else {").contains("dismiss()"),
-                       "a refused save keeps the sheet up")
-        XCTAssertTrue(save.components(separatedBy: "} else {").last?.contains("dismiss()") == true)
-        let escalate = try slice(view, from: "private func escalationSetting(", to: "private func pauseSetting(")
-        XCTAssertTrue(escalate.contains(".pickerStyle(.menu)"))
-        XCTAssertTrue(escalate.contains("RunSettings.escalationOptions(current: seconds)"))
-        XCTAssertTrue(escalate.contains("store.updateIntegration(RunSettings.escalationWrite(view, to: next))"))
         let pause = try slice(view, from: "private func pauseSetting(", to: "private func goalSection(")
         XCTAssertTrue(pause.contains("Button(paused ? RunSettings.resume : RunSettings.pause)"))
         XCTAssertTrue(pause.contains("store.setPaused(!paused)"))
         XCTAssertTrue(pause.contains("RunSettings.pauseFootnote(pausedAt: document.pausedAt, now: now, main: main)"),
                       "and what a pause stops is merges into the main branch the project stands on")
 
-        // The writes: the integration door, now written from this client too, and the project's own
-        // with the concurrency limit only — every project is Automatic.
+        // The writes: landing policy, integration fallback, concurrency limit, and pause/resume.
         let model = code(try appSource("ProjectsModel.swift"))
         XCTAssertTrue(model.contains("api.updateProjectAuthorization("))
         XCTAssertTrue(model.contains("UpdateProjectAuthorizationRequest(maxConcurrentTasks: maxConcurrentTasks,"))
+        XCTAssertTrue(model.contains("api.updateProjectLandingPolicy(self.projectID, body)"))
         XCTAssertTrue(model.contains("api.updateProjectIntegration(self.projectID, body)"))
         XCTAssertTrue(model.contains("api.pauseProject(self.projectID)"))
         XCTAssertTrue(model.contains("api.resumeProject(self.projectID)"))

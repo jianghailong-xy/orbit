@@ -152,7 +152,7 @@ public enum AccountSandboxes {
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     public static let enableTitle = "Enable sandboxes"
     public static let enableDescription =
-        "Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days."
+        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded."
     public static let thisMonthFallback = "This month"
     public static let coreHoursUnit = "core-hours"
     public static let byDayTitle = "By day"
