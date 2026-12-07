@@ -350,7 +350,6 @@ final class AppModel {
         _ = sessions.isEmpty
         if let hit = sessionsByID[id] { return hit }
         return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
-            ?? agents?.scheduledRunSession(id: id)
     }
 
     /// The Open sessions blocked on an approval, and agentID → how many of them each agent holds —
@@ -1345,12 +1344,12 @@ final class AppModel {
         scheduled?.inspectedID = id
     }
 
-    /// Open the session in its workspace, with the list on the Scheduled runs folder.
+    /// Open the scheduled run's session in its workspace.
     func openScheduleRun(sessionID: String) {
         scheduled?.inspectedID = nil
         scheduled?.draftPanel = nil
         scheduled?.changeDraft = nil
-        route(to: .session(sessionID), inScheduledRuns: true)
+        route(to: .session(sessionID))
     }
 
     /// `orbit://terminal-login/<id>`, a terminal's push, and the needs-you line: Settings › Machines
@@ -2461,11 +2460,11 @@ final class AppModel {
         show(.compose(agentID: id, folderID: folder?.folderID), agent: id, folder: folder)
     }
 
-    /// The open user folder for `agentID` when the Agents section is showing it (never Scheduled runs,
-    /// and never while a project's sessions page is over the column).
+    /// The open user folder for `agentID` when the Agents section is showing it (never while a
+    /// project's sessions page is over the column).
     private func activeComposeFolder(for agentID: String) -> SessionFolderAddress? {
         guard selectedSection == .agents, projectSessionsColumn == nil,
-              let folder = folderColumn, folder.agentID == agentID, !folder.isScheduledRuns else { return nil }
+              let folder = folderColumn, folder.agentID == agentID else { return nil }
         return folder
     }
 
@@ -3016,7 +3015,7 @@ final class AppModel {
     /// (`openSessionRow`, and the selection setter the three-column shells write) have already
     /// decided which frame goes up.
     private func focusConsoleOnOwnerItem(_ sessionID: String) {
-        guard let session = sessions.first(where: { $0.id == sessionID }) ?? agents?.scheduledRunSession(id: sessionID),
+        guard let session = sessions.first(where: { $0.id == sessionID }),
               let item = NeedsYouLogic.oldestOwnerItem([session])?.item else { return }
         consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
             .focus(ownerItem: item)
@@ -3249,9 +3248,6 @@ final class AppModel {
         await agents?.reloadCurrentSessions()
         sessionDetails.reconcile(with: agents?.agentSessions ?? [])
         if let address = nav.projectSessionsColumn { await loadProjectSessions(address) }
-        if let address = nav.folderColumn, address.isScheduledRuns {
-            await agents?.loadScheduledRuns(address)
-        }
     }
 
     /// Float a result as a toast. What it asks of you decides how long it stays (`ToastItem.dwell`),
@@ -4556,7 +4552,6 @@ final class AppModel {
         // workspace's list (§3.3 — the folder is gone, so there is no page to be on). Only an
         // answer that landed can say that; a failed read leaves the library as it stands.
         if let open = nav.folderPage ?? nav.folderColumn,
-           !open.isScheduledRuns,
            !folders.contains(where: { $0.id == open.folderID }) {
             nav.leaveFolder(open.folderID)
         }
@@ -4574,15 +4569,6 @@ final class AppModel {
     /// the page on top on a phone and the list's page in a wide shell's column.
     func openFolder(_ address: SessionFolderAddress) {
         nav.enterFolder(address)
-    }
-
-    func pollScheduledRuns(_ address: SessionFolderAddress) async {
-        guard let agents else { return }
-        await agents.loadScheduledRuns(address)
-        // Run creation isn't pushed on the session stream, even when it's connected.
-        await ViewPoll.run(self, every: 30, inFlight: { 30 }) {
-            await agents.loadScheduledRuns(address)
-        }
     }
 
     /// Back out of a folder's page — the wide shell's column back button. A phone's system back
@@ -4924,7 +4910,7 @@ final class AppModel {
     /// menu bar. In-app affordances (a list row, the drawer's Recents and Workspace rows, the
     /// needs-you banner, ⌘N, ⌘1…⌘9) call their entry point directly instead: a `Route` carries
     /// neither an origin nor an agent, and a frame pushed for a drawer row has to say both.
-    func route(to route: Route, inScheduledRuns: Bool = false) {
+    func route(to route: Route) {
         // A terminal's push or link opens Settings › Machines & models on its Needs you section,
         // which is neither a section of its own nor a page the stack can reach by being selected.
         if case .terminalLogin(let id) = route { return openTerminalRequests(id) }
@@ -4938,7 +4924,7 @@ final class AppModel {
         // public-id rewrite), while every list row and detail record spells it base62 — and the
         // console finds its record by `==`. A UUID frame found none, so its header fell back to the
         // agent's name. The frame takes the lists' spelling here, once, for everything downstream.
-        case .session(let id): openSession(PublicID.toPublic(id), inScheduledRuns: inScheduledRuns)
+        case .session(let id): openSession(PublicID.toPublic(id))
         case .task(let id):
             // A deep link or dependency jump may target a task outside the currently selected
             // named list. Aggregate scope guarantees the row and detail can resolve together.
@@ -5021,16 +5007,14 @@ final class AppModel {
     /// the id right away lets the console paint while the agent + lifecycle context resolve in the
     /// background; retaining that response is what lets Completed / Trash headers and composers
     /// render correctly on a cold launch.
-    private func openSession(_ id: String, inScheduledRuns: Bool) {
+    private func openSession(_ id: String) {
         // A route replaces what the detail pane / stack top is showing (a draft included) — the same
         // "select this session" act as a list row, so the three-column shells land exactly where
         // they did when this was a selection write.
         beginOpen(id)
-        let folder = inScheduledRuns
-            ? session(id: id).flatMap(SessionFolderAddress.scheduledRuns(for:))
-            : folderForOpening(id)
+        let folder = folderForOpening(id)
         show(.console(sessionID: id, origin: .deepLink), agent: agentID(for: id), folder: folder)
-        refreshUnlistedSession(id, adoptingAgent: true, inScheduledRuns: inScheduledRuns, opening: true)
+        refreshUnlistedSession(id, adoptingAgent: true, opening: true)
     }
 
     /// Another session's conversation over the one on screen — a link in a conversation, on a phone —
@@ -5126,8 +5110,7 @@ final class AppModel {
     /// filed session's folder page is put up from the detail that just arrived; a refresh driven by
     /// the session stream or a conversation link's push is not, and leaves the stack where the
     /// reader put it.
-    private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, inScheduledRuns: Bool = false,
-                                        opening: Bool = false) {
+    private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, opening: Bool = false) {
         guard !sessions.contains(where: { $0.id == id }), let api else { return }
         let openingPath = nav.path
         // Capture this instance synchronously. Reading `self.api` only after the Task starts could
@@ -5149,12 +5132,7 @@ final class AppModel {
                 // A cold open learns its folder from the detail. Keep any navigation made while it
                 // loaded, and leave it alone when this was a refresh, not an open.
                 guard opening, self.nav.path == openingPath else { return }
-                if inScheduledRuns {
-                    if let folder = SessionFolderAddress.scheduledRuns(for: resolved),
-                       self.nav.folderColumn != folder {
-                        self.nav.path = [.folder(folder)] + openingPath.suffix(1)
-                    }
-                } else if let folder = self.folderForOpening(resolved) {
+                if let folder = self.folderForOpening(resolved) {
                     self.nav.path = [.folder(folder)] + openingPath.suffix(1)
                 }
             } catch APIError.http(let status, _) where status == 404 {

@@ -79,7 +79,6 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
 
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
         XCTAssertTrue(agents.contains(".orbitFolderRow("))
-        XCTAssertTrue(agents.contains("SessionFolderRowView(scheduledRuns: scheduledRuns)"))
         XCTAssertTrue(agents.contains("MacSessionSearchButton"))
         XCTAssertTrue(agents.contains("MacScopeMenuLabel"))
 

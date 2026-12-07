@@ -245,9 +245,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(tags.contains("Label(\"Filter by Tag\", systemImage: \"tag\")"))
         XCTAssertTrue(tags.contains("Text(\"Group by Tag\")"))
         XCTAssertTrue(page.contains("ForEach(SessionTagGrouping.sections(sessions)) { section in"))
-        XCTAssertLessThan(try XCTUnwrap(page.range(of: "ToolbarItem(placement: actionPlacement) { folderMenu }")?.lowerBound),
-                          try XCTUnwrap(page.range(of: "if !address.isScheduledRuns {\n                ToolbarItem")?.lowerBound),
-                          "Scheduled runs gets the menu too, for its view")
+        XCTAssertTrue(page.contains("ToolbarItem(placement: actionPlacement) { folderMenu }"))
         let title = try slice(page, from: "private var title: some View {", to: "\n    }")
         XCTAssertTrue(title.contains("if view != .open {\n                        Text(\"· \\(view.title)\")"))
         XCTAssertEqual(SessionFolderCopy.trashLeaves, "Opens the workspace’s Trash")
@@ -388,7 +386,6 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
         XCTAssertTrue(macHeader.contains("if let folder {\n                macFolderHead(folder)"),
                       "the unified Mac header swaps only its top row for a folder")
-        XCTAssertTrue(macHeader.contains("if folder?.isScheduledRuns != true {"))
         XCTAssertTrue(macHeader.contains("app.startComposingSession(inFolder: folder.folderID, of: agent.id)"),
                       "the shared New session button files into the open folder on macOS")
         XCTAssertTrue(macHeader.contains("app.leaveFolder(folder.folderID)"),
@@ -410,7 +407,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let composeFolder = try slice(app, from: "private func activeComposeFolder(for agentID: String) -> SessionFolderAddress? {",
                                       to: "\n    }")
         XCTAssertTrue(composeFolder.contains("selectedSection == .agents, projectSessionsColumn == nil,"))
-        XCTAssertTrue(composeFolder.contains("let folder = folderColumn, folder.agentID == agentID, !folder.isScheduledRuns"))
+        XCTAssertTrue(composeFolder.contains("let folder = folderColumn, folder.agentID == agentID"))
     }
 
     /// A folder deleted under its page takes the page with it (§3.3) — whether the delete was this
@@ -503,18 +500,18 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(helper.contains("alreadyShowing: nav.folderColumn != nil)"),
                       "a folder already showing is kept, not moved")
 
-        let open = try slice(app, from: "private func openSession(_ id: String, inScheduledRuns: Bool) {",
+        let open = try slice(app, from: "private func openSession(_ id: String) {",
                              to: "\n    }")
         XCTAssertTrue(open.contains("beginOpen(id)"))
-        XCTAssertTrue(open.contains(": folderForOpening(id)"),
+        XCTAssertTrue(open.contains("let folder = folderForOpening(id)"),
                       "an ordinary route no longer passes no folder")
-        XCTAssertTrue(open.contains("refreshUnlistedSession(id, adoptingAgent: true, inScheduledRuns: inScheduledRuns, opening: true)"))
+        XCTAssertTrue(open.contains("refreshUnlistedSession(id, adoptingAgent: true, opening: true)"))
 
-        let refresh = try slice(app, from: "private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, inScheduledRuns: Bool = false,",
+        let refresh = try slice(app, from: "private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, opening: Bool = false) {",
                                 to: "\n    }\n")
         XCTAssertTrue(refresh.contains("guard opening, self.nav.path == openingPath else { return }"),
                       "the detail's folder step keeps the navigation made while it loaded")
-        XCTAssertTrue(refresh.contains("} else if let folder = self.folderForOpening(resolved) {"))
+        XCTAssertTrue(refresh.contains("if let folder = self.folderForOpening(resolved) {"))
         XCTAssertTrue(refresh.contains("self.nav.path = [.folder(folder)] + openingPath.suffix(1)"))
     }
 
