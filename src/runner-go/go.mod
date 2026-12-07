@@ -3,7 +3,7 @@ module orbit
 go 1.26.0
 
 require (
-	github.com/charmbracelet/bubbletea v1.3.10
+	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/x/term v0.2.1
 	github.com/coder/websocket v1.8.15
 	github.com/dop251/goja v0.0.0-20260226184354-913bd86fb70c
