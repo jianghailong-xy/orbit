@@ -388,6 +388,8 @@ class DriveShellTest {
         compose.onNodeWithTag("drive-entry:episode.mp4").performClick()
         await { exists("drive-video-player") }
         assertTrue("top bar is visible before fullscreen", exists("app-bar"))
+        await { exists("drive-video-details") }
+        compose.onNodeWithContentDescription(io.orbitd.android.core.drive.DriveLogic.SEND_A_COPY).assertIsEnabled()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
 
         val playerView = findPlayerView(compose.activity.window.decorView)

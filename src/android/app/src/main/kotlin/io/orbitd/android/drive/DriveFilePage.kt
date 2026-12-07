@@ -96,17 +96,21 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
             store.chat.here = DriveChatHere(file.parentId?.takeIf { file.path?.substringBeforeLast('/')?.isNotEmpty() == true }, folderName, file.id, file.name)
         }
     }
+    // Read `entry` inside the bar's lambda: PageBar keeps the first lambda it is handed (SessionReader), so reading state
+    // directly lets ⓘ, Share, Open with… and Move to Trash update as soon as the entry loads.
     PageBar.Bind(route, name, folds = (store.chat.shown && store.chat.expanded) || fullscreen, fullscreen = fullscreen, actions = {
-        if (video) IconButton(onClick = { details = true }, Modifier.testTag("drive-video-details")) { Icon(painterResource(R.drawable.ic_info), DriveLogic.DETAILS) }
-        IconButton(onClick = { shown?.let { actions.handOff(it, ShareSend) } }, enabled = shown != null) { Icon(painterResource(R.drawable.ic_share), DriveLogic.SEND_A_COPY) }
+        val current = entry
+        val isVideo = current != null && DriveLogic.preview(current.name, current.sizeBytes) == DriveLogic.Preview.VIDEO
+        if (isVideo) IconButton(onClick = { details = true }, Modifier.testTag("drive-video-details")) { Icon(painterResource(R.drawable.ic_info), DriveLogic.DETAILS) }
+        IconButton(onClick = { current?.let { actions.handOff(it, ShareSend) } }, enabled = current != null) { Icon(painterResource(R.drawable.ic_share), DriveLogic.SEND_A_COPY) }
         Box {
             IconButton(onClick = { menu = true }, Modifier.testTag("drive-file-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
             OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(DriveLogic.RENAME) }, onClick = { menu = false; renaming = true })
                 DropdownMenuItem(text = { Text(DriveLogic.MOVE_TO) }, onClick = { menu = false; moving = true })
-                DropdownMenuItem(text = { Text(DriveLogic.OPEN_WITH) }, onClick = { menu = false; shown?.let { actions.handOff(it, ShareView) } })
+                DropdownMenuItem(text = { Text(DriveLogic.OPEN_WITH) }, onClick = { menu = false; current?.let { actions.handOff(it, ShareView) } })
                 DropdownMenuItem(text = { Text(DriveLogic.MOVE_TO_TRASH, color = MaterialTheme.colorScheme.error) },
-                    onClick = { menu = false; shown?.let { actions.trash(it, back) } })
+                    onClick = { menu = false; current?.let { actions.trash(it, back) } })
             }
         }
     })
