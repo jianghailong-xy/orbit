@@ -197,7 +197,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"name": "sandbox_create",
 			"description": "Create an Android emulator for APK testing, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
 				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
-				"session is woken when it is RUNNING (or FAILED). Then run commands in it with bg_run {sandbox: id}, which records " +
+				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux, run commands with bg_run {sandbox: id}, which records " +
 				"the job you cite as evidence. purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
 				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
@@ -260,7 +260,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		},
 		{
 			"name": "sandbox_stop",
-			"description": "Stop a sandbox: every process and service ends, and its files are kept until the purge date the receipt names " +
+			"description": "Stopping Android discards its apps and data. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
 				"(30 days). sandbox_wake brings it back. Stop a sandbox when you are done with it.",
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": sandboxOut,

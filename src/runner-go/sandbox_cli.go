@@ -85,7 +85,7 @@ Flags:
 
 Refused in Plan and Don't Ask modes.
 ` + mountControlHelp + mountDescription + "\n",
-	"wake": `orbit sandbox wake — wake a stopped sandbox as it was
+	"wake": `orbit sandbox wake — wake a stopped Linux sandbox as it was
 
 Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
@@ -123,7 +123,7 @@ Flags:
   --minutes N   Minutes to add; refused past 8 hours for this run.
   --json        Compact JSON.
 `,
-	"stop": `orbit sandbox stop — stop a sandbox, keeping its files until the purge date
+	"stop": `orbit sandbox stop — stop a sandbox. Linux files stay until the purge date. Android apps and data are discarded.
 
 Usage:
   orbit sandbox stop <id> [--json]

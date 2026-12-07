@@ -352,7 +352,7 @@ var guideTopics = []guideTopic{
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
 			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
 			{Op: "sandbox_unmount", Optional: true, Why: "End the mount while the sandbox keeps running."},
-			{Op: "sandbox_stop", Why: "Stop it when you are done; its files are kept until the purge date."},
+			{Op: "sandbox_stop", Why: "Stop it when you are done. Linux files are kept until the purge date. Android apps and data are discarded."},
 			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
 		},
 		Rules: append([]string{
