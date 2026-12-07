@@ -1,3 +1,4 @@
+import { testAndroidProfile } from '../test-support/android-sandbox-profile.fixture';
 /**
  * The sandbox namespace's admission (docs/sandbox-design.md §4.1, §4.3; managed-runner-admission.ts,
  * `decideSandboxPodAdmission` and `decidePodExecAdmission`) and its cluster objects (deploy/managed-runner/sandbox,
@@ -26,6 +27,7 @@ import { ManagedRunnerAdmissionController } from './managed-runner-admission.con
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import {
   SANDBOX_UNPACK_COMMAND,
+  buildAndroidSandboxRunPod, buildAndroidCanaryPod,
   buildSandboxCanaryPod,
   buildSandboxRunPod,
   buildSandboxUnpackPod,
@@ -58,6 +60,7 @@ const policy: SandboxAdmissionPolicy = { sandbox, deploymentId: profile.environm
 
 function row(state: ManagedSandboxState, over: Partial<SandboxAdmissionRow> = {}): SandboxAdmissionRow {
   return {
+    kind: 'LINUX',
     id: ID,
     deploymentId: profile.environmentId,
     imageRef: 'postgres:17',
@@ -345,6 +348,25 @@ test('the controller sends each request to its decision, reads the row by the Po
   assert.equal((await controller.review(review(captured('canary')))).response.allowed, true);
   assert.equal(reads.length, 0, 'the canary has no row');
   assert.equal((await controller.review(review({ ...captured('execInSandboxNamespace'), name: sandboxRunPodName(ID) }))).response.allowed, true);
+  const device = Object.assign(row('STARTING', { kind: 'ANDROID' }), { podName: sandboxRunPodName(ID) });
+  found = device;
+  const execDevice = async (command: string[], options: object = {}) => {
+    const request = { ...captured('execInSandboxNamespace'), name: device.podName, object: {
+      container: 'emulator', stdout: true, stderr: true, command, ...options,
+    } as unknown as Pod };
+    return (await controller.review(review(request))).response.allowed;
+  };
+  const ctl = ['/.orbit/orbit-emu-init', 'ctl'];
+  assert.equal(await execDevice([...ctl, 'status']), true);
+  assert.equal(await execDevice([...ctl, 'status'], { tty: true }), false);
+  assert.equal(await execDevice([...ctl, 'status'], { container: 'sandbox' }), false);
+  assert.equal(await execDevice([...ctl, 'screenshot']), false);
+  device.state = 'RUNNING';
+  assert.equal(await execDevice([...ctl, 'screenshot']), true);
+  assert.equal(await execDevice(['/bin/sh']), false);
+  assert.equal(await execDevice([...ctl, 'screenshot', 'extra']), false);
+  assert.equal(await execDevice([...ctl, 'adb', 'open', 'a'.repeat(32), '0'], { stdin: true }), true);
+  assert.equal(await execDevice([...ctl, 'adb', 'resume', 'a'.repeat(32), '-1'], { stdin: true }), false);
   const outside = await controller.review(review({ ...captured('execInSandboxNamespace'), namespace: profile.kubernetes.namespace }));
   assert.equal(outside.response.allowed, false);
 
@@ -482,4 +504,36 @@ test('the quota, the StorageClass and the RuntimeClass are the ones the profile 
   assert.equal(rc.overhead, undefined, 'the API server would add it to every Pod, and the shape would refuse them');
   assert.equal(rc.scheduling, undefined);
   assert.equal(json(`${SANDBOX_DIR}/namespace.json`).metadata.name, NS);
+});
+
+test('Android run and canary admission binds the KVM Pod to its approved profile and reservation', () => {
+  const android = testAndroidProfile();
+  const sandboxProfile = { ...sandbox, android };
+  const profile = 'api36-tablet';
+  const imageRef = android.profiles[profile].image;
+  const device = row('STARTING', { kind: 'ANDROID', androidProfile: profile, imageRef, imageDigest: imageRef.split('@')[1],
+    pvcName: null, reservedAttachments: 0, reservedDiskGiB: 0, reservedCpu: 2000, reservedMemoryMiB: 8192, reservedEphemeralMiB: 2048 });
+  const defaults = captured('run').object!.spec;
+  for (const [owner, pod] of [[device, buildAndroidSandboxRunPod(device, sandboxProfile)],
+    [null, buildAndroidCanaryPod(CANARY, device.deploymentId, sandboxProfile, android, profile)]] as const) {
+    for (const key of ['schedulerName', 'serviceAccountName', 'serviceAccount', 'priority', 'preemptionPolicy', 'tolerations']) pod.spec[key] = defaults[key];
+    const container = (pod.spec.containers as Record<string, unknown>[])[0];
+    Object.assign(container, { terminationMessagePath: '/dev/termination-log', terminationMessagePolicy: 'File' });
+    const review = (object: Pod) => decideSandboxPodAdmission({ ...captured('run'), object }, owner, { ...policy, sandbox: sandboxProfile });
+    assert.deepEqual(review(pod), { allowed: true, reason: 'AUTHORIZED' });
+    for (const mutate of [
+      (s: any) => { s.containers[0].image += '1'; },
+      (s: any) => { s.containers[0].securityContext.privileged = true; },
+      (s: any) => { s.containers[0].securityContext.capabilities.add = ['SYS_ADMIN']; },
+      (s: any) => { s.volumes.push({ name: 'host', hostPath: { path: '/' } }); },
+      (s: any) => { delete s.containers[0].resources.requests[android.kvmResourceName]; },
+      (s: any) => { s.runtimeClassName = 'gvisor'; },
+      (s: any) => { s.dnsPolicy = 'ClusterFirst'; },
+      (s: any) => { s.containers[0].command = ['/bin/sh']; },
+    ]) {
+      const changed = structuredClone(pod);
+      mutate(changed.spec);
+      assert.equal(review(changed).allowed, false);
+    }
+  }
 });

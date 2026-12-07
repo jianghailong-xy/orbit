@@ -5624,6 +5624,9 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
  */
 export interface SandboxView {
+  /** Absent on apiservers that only knew Linux sandboxes. */
+  kind?: 'LINUX' | 'ANDROID';
+  profile?: string | null;
   id: string;
   state: SandboxState;
   purpose?: string | null;

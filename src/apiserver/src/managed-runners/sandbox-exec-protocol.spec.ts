@@ -138,3 +138,13 @@ test('a kind-4 frame of the largest fragment is cut out of the stream whole, and
   assert.ok(message(KIND_MOUNT, got[0].payload).equals(Buffer.concat([Buffer.from([4]), fragment])), 'to the client: the kind byte, then the fragment as it came');
   assert.throws(() => new FrameReader().push(encodeFrame(KIND_MOUNT, Buffer.alloc(MAX_FRAME + 1))), /a frame of 1048577 bytes/);
 });
+
+test('Android query parameters are unique and resume offsets must be safe integers', () => {
+  const id = 'b'.repeat(32);
+  const parse = (suffix: string) => parseExecQuery(new URLSearchParams('v=1&op=adb&id=' + id + suffix));
+  assert.deepEqual(parse(''), { op: 'adb', id, resume: false, offset: 0 });
+  assert.deepEqual(parse('&resume=1&offset=9'), { op: 'adb', id, resume: true, offset: 9 });
+  for (const suffix of ['&host=localhost', '&offset=0', '&resume=1', '&resume=1&offset=9007199254740992', '&id=' + id]) {
+    assert.throws(() => parse(suffix), ExecQueryRefused);
+  }
+});
