@@ -96,6 +96,7 @@ class GuestConversation(
     private val stream: GuestStream? = null,
     private val reconnect: ReconnectPolicy = ReconnectPolicy(),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val onImageUploaded: suspend (attachmentId: String, bytes: ByteArray) -> Unit = { _, _ -> },
     private val newTurnId: () -> String = { UUID.randomUUID().toString() },
 ) {
     private val mutable = MutableStateFlow(GuestView())
@@ -344,6 +345,7 @@ class GuestConversation(
         val upload = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val attachmentId = api.uploadGuestAttachment(handle, id, name, mime, bytes)
+                onImageUploaded(attachmentId, bytes)
                 staged(image.id) { it.copy(attachmentId = attachmentId) }
             } catch (cancel: CancellationException) { throw cancel }
             catch (failure: Exception) {

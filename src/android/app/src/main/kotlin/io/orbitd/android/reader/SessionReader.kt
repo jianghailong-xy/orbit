@@ -228,7 +228,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 (it.string("name") ?: it.string("fileName") ?: "Attachment") to
                     (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
             }
-        }, images = { galleryImages } ) }
+        }, images = { galleryImages }, imageCache = app.imageCache(handle)) }
     // The task cards the conversation's replies show, read in one batch and again behind each of the session's snapshot reads.
     val taskLinks = remember(handle, route.id) { TaskLinkCards.of(app.session, handle) }
     TaskLinkCardsReads(taskLinks, state.session?.snapshotReads)

@@ -1,7 +1,6 @@
 package io.orbitd.android.text
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -99,29 +98,25 @@ internal data class MarkdownFileRef(val href: String, val label: String, val nam
 internal fun ImageFileRow(ref: MarkdownFileRef, open: (String) -> Unit) {
     val resources = LocalReaderResources.current
     var viewer by remember(ref) { mutableStateOf(false) }
-    var loading by remember(ref) { mutableStateOf(true) }
+    var loaded by remember(ref, resources) { mutableStateOf(resources?.cachedBitmap(ref.href)) }
+    var loading by remember(ref, resources) { mutableStateOf(loaded == null) }
     // Told its bytes have gone, the row says so and opens nothing.
-    var expired by remember(ref) { mutableStateOf<ExpiredRead?>(null) }
-    val bitmap by produceState<Bitmap?>(null, ref, resources) {
-        value = null; loading = true
-        try {
-            val bytes = resources?.bytes(ref.href) ?: error("Unavailable image")
-            value = withContext(Dispatchers.Default) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                require(bounds.outWidth > 0 && bounds.outHeight > 0)
-                var sample = 1
-                while (bounds.outWidth / sample > 1_440 || bounds.outHeight / sample > 2_560) sample *= 2
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    var expired by remember(ref, resources) { mutableStateOf<ExpiredRead?>(null) }
+    LaunchedEffect(ref, resources) {
+        if (loaded != null) { loading = false; return@LaunchedEffect }
+        withContext(Dispatchers.Main.immediate) {
+            loading = true
+            try {
+                loaded = resources?.loadBitmap(ref.href) ?: error("Unavailable image")
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                loaded = null
+                if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure))
             }
-        } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) {
-            value = null
-            if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure))
+            finally { loading = false }
         }
-        finally { loading = false }
     }
-    val image = bitmap
+    val image = loaded
     val label = ref.label.ifEmpty { ref.fileName }
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(if (image == null) 9.dp else 14.dp)

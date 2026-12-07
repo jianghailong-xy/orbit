@@ -43,7 +43,8 @@ fun importAttachment(context: Context, model: ComposerModel, uri: Uri, source: S
     try { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); persisted = true }
     catch (_: SecurityException) { /* Clipboard and some providers grant only temporary read access. */ }
     val id = existing?.id ?: UUID.randomUUID().toString()
-    val placeholder = existing ?: StagedAttachment(id, if (source == "photo") "photo.png" else if (source == "paste") "pasted.png" else "File", "application/octet-stream", uri = uri.toString(), source = source)
+    val placeholder = existing ?: StagedAttachment(id, if (source == "photo") "photo.png" else if (source == "paste") "pasted.png" else "File",
+        if (source == "photo" || source == "paste") "image/png" else "application/octet-stream", uri = uri.toString(), source = source)
     model.importAttachment(placeholder, read = {
         withContext(Dispatchers.IO) {
             var name = placeholder.name

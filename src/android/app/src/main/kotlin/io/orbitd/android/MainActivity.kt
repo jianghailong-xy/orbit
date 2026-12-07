@@ -606,7 +606,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
                     Box(Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
-                        CompositionLocalProvider(LocalReaderResources provides remember(signedIn.handle) { ReaderResources(app.session, signedIn.handle) },
+                        CompositionLocalProvider(LocalReaderResources provides remember(signedIn.handle) {
+                            ReaderResources(app.session, signedIn.handle, imageCache = app.imageCache(signedIn.handle))
+                        },
                             LocalManagedRunnerStatus provides managedForLanding.shown?.status,
                             LocalLandingPullRequest provides LandingPullRequestEnv(
                                 { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.landingMode }, ::open)) {

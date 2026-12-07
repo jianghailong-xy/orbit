@@ -77,8 +77,12 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
     val auth by app.session.state.collectAsState()
     val myName = (auth as? AuthState.SignedIn)?.user?.name
     val scope = rememberCoroutineScope()
-    val model = remember(handle, id, myName) { GuestConversation(app.session, handle, id, myName, scope, initial,
-        stream = app.session.guestStream(handle)) }
+    val model = remember(handle, id, myName) {
+        val cache = app.imageCache(handle)
+        GuestConversation(app.session, handle, id, myName, scope, initial,
+            stream = app.session.guestStream(handle),
+            onImageUploaded = { attachmentId, bytes -> cache.seedAttachment(attachmentId, bytes, guestSessionId = id) })
+    }
     val view by model.state.collectAsState()
     var retry by remember(model) { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -110,7 +114,7 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
                         (it.string("name") ?: it.string("fileName") ?: "Attachment") to
                             (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
                     }
-                }, images = { guestImages })
+                }, images = { guestImages }, imageCache = app.imageCache(handle))
             }) {
                 GuestConversationView(model)
             }

@@ -291,8 +291,10 @@ internal fun AttachmentStrip(attachments: List<StagedAttachment>, uploads: Map<S
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp)
         .testTag("composer-attachments"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
         attachments.forEach { att ->
-            val uploading = att.id in uploads
-            if (att.mime.startsWith("image/")) ImageChip(att, uploading, bytes, open, remove) else FileChip(att, uploading, open, remove)
+            key(att.id) {
+                val uploading = att.id in uploads
+                if (att.mime.startsWith("image/")) ImageChip(att, uploading, bytes, open, remove) else FileChip(att, uploading, open, remove)
+            }
         }
     }
 }

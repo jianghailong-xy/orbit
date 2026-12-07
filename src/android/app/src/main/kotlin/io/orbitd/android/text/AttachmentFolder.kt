@@ -1,7 +1,6 @@
 package io.orbitd.android.text
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -137,20 +136,15 @@ private fun FolderThumb(file: AttachmentFolderFile, folder: AttachmentFolder, mo
     val resources = LocalReaderResources.current
     val href = "orbit-attachment:${file.id}"
     var viewer by remember(file.id) { mutableStateOf(false) }
-    val bitmap by produceState<Bitmap?>(null, file.id, resources) {
-        value = null
-        try {
-            val bytes = resources?.bytes(href) ?: error("Unavailable image")
-            value = withContext(Dispatchers.Default) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                require(bounds.outWidth > 0 && bounds.outHeight > 0)
-                var sample = 1
-                while (bounds.outWidth / sample > 1_440 || bounds.outHeight / sample > 2_560) sample *= 2
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            }
-        } catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { value = null }
+    var bitmap by remember(file.id, resources) { mutableStateOf(resources?.cachedBitmap(href)) }
+    LaunchedEffect(file.id, resources) {
+        if (bitmap != null) return@LaunchedEffect
+        withContext(Dispatchers.Main.immediate) {
+            bitmap = try {
+                resources?.loadBitmap(href)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { null }
+        }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clip(RoundedCornerShape(6.dp))
