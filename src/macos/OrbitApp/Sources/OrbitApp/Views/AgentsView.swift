@@ -821,13 +821,8 @@ struct AgentPanes: View {
     }
 
     /// One folder row at the top of the list; the first drops the hairline the list draws there.
-    @ViewBuilder
     private func folderListRow(_ row: SessionFolderRow, first: Bool) -> some View {
-        if first {
-            folderRow(row).listRowSeparator(.hidden, edges: .top)
-        } else {
-            folderRow(row)
-        }
+        folderRow(row).listRowSeparator(first ? .hidden : .automatic, edges: .top)
     }
 
     /// One recency section: the leading "Today" without its title, the Pinned fold, or an
@@ -837,6 +832,23 @@ struct AgentPanes: View {
     private func timeSection(index: Int, section: SessionTimeSection, foldersEmpty: Bool,
                              projectRows: [String: SessionProjectRow],
                              projectMarks: [String: SessionProjectMark]) -> some View {
+        #if os(macOS)
+        // On macOS `Self.titlesToday` is always true, so every section is a single uniform
+        // `TitledListSection` with an unconditional `ForEach` — avoiding 3-way `_ConditionalContent`
+        // and `Optional<ForEach>` `DynamicViewList` wrappers in `OutlineListCoordinator`.
+        let folded = sectionFold(section.title)
+        TitledListSection {
+            ForEach(folded?.wrappedValue == true ? [] : section.sessions) { session in
+                listRow(session, projects: projectRows, marks: projectMarks)
+            }
+        } title: {
+            if let folded {
+                foldSectionHeader(section.title, folded: folded)
+            } else {
+                Text(section.title).textCase(nil)
+            }
+        }
+        #else
         if index == 0, section.title == "Today", !Self.titlesToday {
             // The list draws a hairline at the top of its first row — the title used to
             // sit over it. With the title gone it reads as a stray rule above the first
@@ -844,12 +856,9 @@ struct AgentPanes: View {
             // simulator: hiding the *section* separator, or giving the Section an empty
             // header, both leave the line; only this removes it).
             ForEach(section.sessions) { session in
-                if session.id == section.sessions.first?.id, foldersEmpty {
-                    listRow(session, projects: projectRows, marks: projectMarks)
-                        .listRowSeparator(.hidden, edges: .top)
-                } else {
-                    listRow(session, projects: projectRows, marks: projectMarks)
-                }
+                listRow(session, projects: projectRows, marks: projectMarks)
+                    .listRowSeparator(session.id == section.sessions.first?.id && foldersEmpty ? .hidden : .automatic,
+                                      edges: .top)
             }
         } else if let folded = sectionFold(section.title) {
             // Pinned and Needs you fold to their header, as Notes' Pinned does: the rows
@@ -857,8 +866,8 @@ struct AgentPanes: View {
             // here rather than through `Section(isExpanded:)`, whose disclosure only draws
             // in the sidebar list style.
             TitledListSection {
-                if !folded.wrappedValue {
-                    ForEach(section.sessions) { listRow($0, projects: projectRows, marks: projectMarks) }
+                ForEach(folded.wrappedValue ? [] : section.sessions) {
+                    listRow($0, projects: projectRows, marks: projectMarks)
                 }
             } title: {
                 foldSectionHeader(section.title, folded: folded)
@@ -870,6 +879,7 @@ struct AgentPanes: View {
                 Text(section.title).textCase(nil)
             }
         }
+        #endif
     }
 
     /// Whether the leading "Today" draws its title. The Mac groups its list under the web's day headers from the
@@ -1397,6 +1407,7 @@ struct AgentPanes: View {
             session: s, project: projects[s.id], mark: marks[s.id], view: view, agentID: agent.id,
             navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
+            .equatable()
     }
 
     /// Whether this list is drawing folder rows: not Trash, and not under a tag filter, Group by
