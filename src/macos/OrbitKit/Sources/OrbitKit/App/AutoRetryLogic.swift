@@ -153,7 +153,7 @@ public enum AutoRetryLogic {
         let needsYou = live && !armed && !firing
         let window = quotaWindow(notice.message)
         let rearmAt: Date? = quota
-            ? EngineErrors.parseQuotaResetAt(notice.message, now: now)
+            ? EngineErrors.parseQuotaResetAt(notice.message, now: notice.ts ?? now).flatMap { $0 > now ? $0 : nil }
             : EngineErrors.apiErrorRetryAt(attempts: attempts, now: now, rand: rand)
         let canArm = live && !armed && !firing && !gaveUp && rearmAt != nil
         // The runner's own connection broke before the provider answered (Antigravity's `request

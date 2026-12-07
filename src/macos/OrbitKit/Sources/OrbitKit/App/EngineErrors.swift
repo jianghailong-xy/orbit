@@ -131,6 +131,8 @@ public enum EngineErrors {
         "hit your 5-hour limit",    // Claude Code 2.1.312+, the same window renamed
         "hit your weekly limit",    // Claude Code, 7-day window
         "limit · resets",           // Claude Code, one model's own limit ("hit your Fable limit · resets …")
+        "individual quota reached", // Antigravity CLI (agy), Google-account individual quota
+        "agent executor error: generating and executing: error 429, message: you exceeded your current quota", // Antigravity CLI (agy), Gemini API-key 429
     ]
 
     /// How far in the quota sentence may begin. Every phrasing leads with "You've " and nothing
@@ -191,8 +193,51 @@ public enum EngineErrors {
         pattern: "resets\\s+(?:([A-Za-z]{3})[a-z]*\\.?\\s+(\\d{1,2}),\\s*)?(\\d{1,2})(?::(\\d{2}))?\\s*([ap])\\.?m\\.?\\s*\\(([^)]+)\\)",
         options: [.caseInsensitive])
 
+    /// Antigravity CLI's relative wait ("Resets in 40m27s.", "Resets in 1d 2h 30m.").
+    private static let resetsIn = try? NSRegularExpression(
+        pattern: "\\bresets\\s+in\\s+((?:\\d+(?:\\.\\d+)?\\s*[dhms]\\s*)+)(?:[^a-zA-Z]|$)",
+        options: [.caseInsensitive])
+    private static let durationPart = try? NSRegularExpression(
+        pattern: "(\\d+(?:\\.\\d+)?)\\s*([dhms])",
+        options: [.caseInsensitive])
+    /// Google RPC RetryInfo delay in agy's API-key 429 error ("retryDelay:40s").
+    private static let retryDelaySeconds = try? NSRegularExpression(
+        pattern: "\\bretryDelay:(\\d+(?:\\.\\d+)?)s\\b",
+        options: [.caseInsensitive])
+
     private static let months = ["jan", "feb", "mar", "apr", "may", "jun",
                                  "jul", "aug", "sep", "oct", "nov", "dec"]
+
+    private static func parseRelativeQuotaResetSeconds(_ text: String) -> TimeInterval? {
+        let range = NSRange(text.startIndex..., in: text)
+        if let re = resetsIn, let partRe = durationPart,
+           let m = re.firstMatch(in: text, range: range),
+           let r = Range(m.range(at: 1), in: text) {
+            let chunk = String(text[r])
+            let chunkRange = NSRange(chunk.startIndex..., in: chunk)
+            var total: Double = 0
+            for part in partRe.matches(in: chunk, range: chunkRange) {
+                guard let vr = Range(part.range(at: 1), in: chunk),
+                      let ur = Range(part.range(at: 2), in: chunk),
+                      let val = Double(chunk[vr]) else { return nil }
+                switch chunk[ur].lowercased() {
+                case "d": total += val * 86_400
+                case "h": total += val * 3_600
+                case "m": total += val * 60
+                case "s": total += val
+                default: break
+                }
+            }
+            return total > 0 ? total : nil
+        }
+        if let re = retryDelaySeconds,
+           let m = re.firstMatch(in: text, range: range),
+           let r = Range(m.range(at: 1), in: text),
+           let seconds = Double(text[r]), seconds > 0 {
+            return seconds
+        }
+        return nil
+    }
 
     /// When the quota comes back, read out of the runtime's own message. Nil when the text carries
     /// no parsable reset time — including every Codex phrasing, which names no time zone
@@ -205,9 +250,14 @@ public enum EngineErrors {
     /// The runtime omits the date when the reset is today, so a bare time already past in its zone
     /// means tomorrow. A dated one already past means next year (the year is never printed).
     public static func parseQuotaResetAt(_ text: String?, now: Date) -> Date? {
-        guard let text, let re = resetsAt else { return nil }
-        let range = NSRange(text.startIndex..., in: text)
-        guard let m = re.firstMatch(in: text, range: range) else { return nil }
+        guard let text else { return nil }
+        guard let re = resetsAt,
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else {
+            if let seconds = parseRelativeQuotaResetSeconds(text) {
+                return now.addingTimeInterval(seconds)
+            }
+            return nil
+        }
         func group(_ i: Int) -> String? {
             guard let r = Range(m.range(at: i), in: text) else { return nil }
             return String(text[r])

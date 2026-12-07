@@ -192,5 +192,10 @@ class AutoRetryLogicTest {
             "more credits or try again at Aug 9th, 2026 1:26 PM.", berlin(2026, 8, 12, 14, 0)))
         assertNull(EngineErrors.parseQuotaResetAt("resets 6:20pm (Mars/Olympus)", now))
         assertNull(EngineErrors.parseQuotaResetAt(null, now))
+        assertEquals(now + (40 * 60 + 27) * 1000L,
+            EngineErrors.parseQuotaResetAt("Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.", now))
+        assertEquals(now + 40_000L,
+            EngineErrors.parseQuotaResetAt("agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, Details: [retryDelay:40s]", now))
+        assertNull(EngineErrors.parseQuotaResetAt("Individual quota reached. Resets in 500ms.", now))
     }
 }
