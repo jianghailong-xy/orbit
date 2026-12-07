@@ -158,11 +158,21 @@ enum MarkdownRenderBlock: Equatable {
     case document(entryID: String, label: String)
 }
 
+private struct OrbitRenderCacheKey: Hashable {
+    let source: String
+    let host: String?
+}
+
+@MainActor private var orbitRenderBlockCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
+
 /// A message's blocks, with every Orbit link that stands for itself replaced by the card drawn in
 /// its place (`OrbitLinkPlacement`), and source-file links replaced by a file card. Shared by the two
 /// things that have to agree about it: this renderer, and the person's bubble, which stretches to
 /// the row when it contains an object card or a file card.
 @MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?) -> [MarkdownRenderBlock] {
+    let key = OrbitRenderCacheKey(source: source, host: cards?.host)
+    if let hit = orbitRenderBlockCache[key] { return hit }
+    if orbitRenderBlockCache.count >= 512 { orbitRenderBlockCache.removeAll(keepingCapacity: true) }
     let blocks = cachedMarkdownBlocks(source)
     let placed: [OrbitRenderBlock]
     if let cards {
@@ -178,7 +188,7 @@ enum MarkdownRenderBlock: Equatable {
         }
     }
     // Two or more task cards in a row are one list (docs/mocks/task-link-card/board.png, B).
-    return OrbitLinkPlacement.taskRuns(split) { block -> OrbitLinkRef? in
+    let result = OrbitLinkPlacement.taskRuns(split) { block -> OrbitLinkRef? in
         if case .card(let ref) = block, ref.kind == .task { return ref }
         return nil
     }.map { run -> MarkdownRenderBlock in
@@ -187,6 +197,8 @@ enum MarkdownRenderBlock: Equatable {
         case .tasks(let refs): return .taskList(refs)
         }
     }
+    orbitRenderBlockCache[key] = result
+    return result
 }
 
 extension Array where Element == MarkdownRenderBlock {
@@ -420,18 +432,20 @@ private struct MarkdownBlockView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
         case .paragraph(let text):
-            (inlineMarkdown(text) + tailText)
-                .proseChipped()
+            let rendered = inlineMarkdownRendered(text)
+            (rendered.text + tailText)
+                .proseChipped(active: rendered.hasChips)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: proseWidth, alignment: .leading)
 
         case .list(let items):
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(items.indices, id: \.self) { i in
+                    let rendered = inlineMarkdownRendered(items[i].text)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         marker(items[i]).foregroundStyle(.secondary)
-                        (inlineMarkdown(items[i].text) + (i == items.count - 1 ? tailText : Text("")))
-                            .proseChipped()
+                        (rendered.text + (i == items.count - 1 ? tailText : Text("")))
+                            .proseChipped(active: rendered.hasChips)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: proseWidth, alignment: .leading)
                     }
@@ -1256,14 +1270,27 @@ struct AttachmentFolderCard: View {
     }
 }
 
-/// Inline-only Markdown (bold/italic/code/links/strikethrough), newlines preserved. Used for the
-/// text inside a single block; block structure is handled by `MarkdownBlockView`.
-func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
+private struct InlineMarkdownCacheKey: Hashable {
+    let source: String
+    let codeBackground: Bool
+}
+
+@MainActor private var inlineMarkdownCache: [InlineMarkdownCacheKey: (text: Text, hasChips: Bool)] = [:]
+
+/// Cached inline-Markdown render for `MarkdownBlockView`: avoids re-parsing CommonMark, re-running
+/// `LinkDetection` and re-building `ProseChips` on repeated SwiftUI passes, and tells `proseChipped`
+/// whether any chip actually exists so plain paragraphs skip the duplicate `TextRenderer` layout.
+@MainActor private func inlineMarkdownRendered(_ s: String, codeBackground: Bool = true) -> (text: Text, hasChips: Bool) {
+    let key = InlineMarkdownCacheKey(source: s, codeBackground: codeBackground)
+    if let hit = inlineMarkdownCache[key] { return hit }
+    if inlineMarkdownCache.count >= 1024 { inlineMarkdownCache.removeAll(keepingCapacity: true) }
     guard var attributed = try? AttributedString(
         markdown: s,
         options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     ) else {
-        return Text(s)
+        let result = (Text(s), false)
+        inlineMarkdownCache[key] = result
+        return result
     }
     // SwiftUI renders the `.code` inline intent as monospace but draws no fill, so inline code
     // blends into prose. Mirror the web `.md code` chip by tinting those runs. Ranges are captured
@@ -1297,10 +1324,18 @@ func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
     }
     #if os(macOS)
     // The Mac draws the web's chips: inline code, and a link to an Orbit object (`ProseChips`).
-    return ProseChips.text(LinkDetection.linkifying(attributed), codeChips: codeBackground)
+    let result = ProseChips.render(LinkDetection.linkifying(attributed), codeChips: codeBackground)
     #else
-    return Text(LinkDetection.linkifying(attributed))
+    let result = (Text(LinkDetection.linkifying(attributed)), false)
     #endif
+    inlineMarkdownCache[key] = result
+    return result
+}
+
+/// Inline-only Markdown (bold/italic/code/links/strikethrough), newlines preserved. Used for the
+/// text inside a single block; block structure is handled by `MarkdownBlockView`.
+@MainActor func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
+    inlineMarkdownRendered(s, codeBackground: codeBackground).text
 }
 
 /// The same inline-Markdown parse as `inlineMarkdown`, but returning the raw `AttributedString` so the
@@ -1348,9 +1383,9 @@ extension Text {
     /// macOS 15: the prose chips (`ProseChips`) — inline code's and an Orbit link's — drawn under these words by an
     /// unselectable copy of them laid out at the same size (`ProseChipUnderlay`): the selectable text the transcript
     /// draws takes no custom renderer. The words themselves stay selectable. As it was elsewhere.
-    @ViewBuilder func proseChipped() -> some View {
+    @ViewBuilder func proseChipped(active: Bool = true) -> some View {
         #if os(macOS)
-        if #available(macOS 15, *) {
+        if active, #available(macOS 15, *) {
             self.background(alignment: .topLeading) {
                 self.textRenderer(ProseChipUnderlay())
                     .fixedSize(horizontal: false, vertical: true)

@@ -9,7 +9,7 @@ import OrbitKit
 // (`BgJobCard.drawsNothing`): the card says it. Web parity: `JobCard.tsx`.
 
 /// Where a Job card asks about its job: the session it runs in. Absent where no console sets it.
-struct JobCardHost {
+struct JobCardHost: Equatable {
     /// The session's bg_run jobs as the Background list holds them, by job id.
     let procs: [String: BackgroundProc]
     /// The wake turns loaded in this transcript, by job id, oldest first (`BgJobCard.wakes`).
@@ -20,10 +20,20 @@ struct JobCardHost {
     let live: Bool
     /// Where the session runs, named on an opened card's metadata line.
     let place: String?
+    var consoleID: ObjectIdentifier? = nil
     /// GET …/background/jobs/:jobId/tail (R2).
     let tail: @MainActor (String) async throws -> BackgroundJobTail
     /// POST …/background/jobs/:jobId/stop (R3).
     let stop: @MainActor (String) async throws -> Void
+
+    static func == (lhs: JobCardHost, rhs: JobCardHost) -> Bool {
+        lhs.consoleID == rhs.consoleID
+            && lhs.live == rhs.live
+            && lhs.place == rhs.place
+            && lhs.procs == rhs.procs
+            && lhs.wakes == rhs.wakes
+            && Set(lhs.dontSend.keys) == Set(rhs.dontSend.keys)
+    }
 }
 
 private struct JobCardHostKey: EnvironmentKey {

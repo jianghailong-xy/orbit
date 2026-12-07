@@ -403,6 +403,9 @@ final class AppModel {
     /// notifications they post — and what it would have read is owed, once per list, until the app
     /// is shown (`VisibilityGate.read`; the Open list's as a hint to `AppPoll`). See `setAppVisible`.
     @ObservationIgnored private(set) var appVisible = true
+    /// Observable twin of `appVisible` for macOS `liveRowCues` so 30Hz row spinners pause while the
+    /// window is hidden, minimized, or occluded.
+    private(set) var windowVisible = true
     /// Open-list reads in a row that failed (offline): what every page poll backs off by (§4 R2).
     var pollFailures: Int { appPoll?.failures ?? 0 }
     /// Bumped when a control event may have moved what a page polls for (§4 R6): a page re-reads on
@@ -1164,6 +1167,7 @@ final class AppModel {
     func setAppVisible(_ visible: Bool) {
         guard visible != appVisible else { return }
         appVisible = visible
+        windowVisible = visible
         // The console, Wiki and sign-in loops pause on this one (`VisibilityGate.pause`).
         VisibilityGate.app.set(visible)
         if visible { pollSleeper?.cancel() }

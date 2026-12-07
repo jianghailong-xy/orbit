@@ -600,7 +600,8 @@ struct ConsoleView: View {
                     retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
                     sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
                     cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
-                    retryReply: { seq in Task { await console.retryReplyTranslation(seq) } }))
+                    retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
+                    consoleID: ObjectIdentifier(console)))
                 // A task link in this conversation — prose on the Mac, a card's own button —
                 // opens over the conversation on a wide shell (owner decision 2026-11-12). With
                 // the flag false (every phone) this is the app's own door, word for word.
@@ -1328,7 +1329,8 @@ struct TranscriptView: View {
         .environment(\.notSentActions, NotSentActions(
             retry: { [console] bubble in Task { await console.retryUnsent(bubble) } },
             putBack: { [console] bubble in console.putBackUnsent(bubble) },
-            retryEnabled: !console.sending))
+            retryEnabled: !console.sending,
+            consoleID: ObjectIdentifier(console)))
         .overlay { runnerUpdatingPage }
         // macOS shows the session state in this band. iOS gave the state up with the nav-bar title,
         // for reading space (see `ConsoleView`'s toolbar), so the band is retired there.
@@ -1738,9 +1740,11 @@ struct TranscriptView: View {
         // conversation, and the owner dropped it (board docs/mocks/macos-web-alignment, ruling 3).
         .animation(.easeOut(duration: 0.15), value: atBottom)
         .animation(.easeOut(duration: 0.15), value: stranded)
+        #if os(iOS)
         // Only fires when the header appears/disappears (not on every text swap), so animating it
         // can't churn during a scroll.
         .animation(.easeOut(duration: 0.15), value: stuckID == nil)
+        #endif
     }
 
     // Which question is "stuck" to the top = the last user turn that sits ABOVE the item currently under
@@ -1758,6 +1762,7 @@ struct TranscriptView: View {
     // Which turns are questions is read once per published state (`StickyQuestions`, kept on the
     // ruler), so a scroll is a lookup rather than a walk re-reading every turn's text.
     private func recomputeStuck() {
+        #if os(iOS)
         // Where the reader is, for the console: the needs-you bar's direction word points at a card
         // and has to say which way it is. Reported here rather than read off the ruler by the bar,
         // which is an inset of the whole console and has no ruler of its own.
@@ -1774,6 +1779,7 @@ struct TranscriptView: View {
             found = questions.last
         }
         if found != stuckID { stuckID = found }
+        #endif
     }
 
     /// A turn the bar may point back at: asked already, and the head of a round rather than a line inside one.

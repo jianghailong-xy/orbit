@@ -24,7 +24,13 @@ enum ProseChips {
 
     /// The prose as one `Text`, its code (when `codeChips`) and its Orbit links marked as chips.
     static func text(_ source: AttributedString, codeChips: Bool) -> Text {
-        guard #available(macOS 15, *) else { return Text(tinted(source, codeChips: codeChips)) }
+        render(source, codeChips: codeChips).text
+    }
+
+    /// The prose plus whether any run actually carries a chip, so `proseChipped(active:)` skips
+    /// duplicating plain paragraphs into a second `TextRenderer` pass.
+    static func render(_ source: AttributedString, codeChips: Bool) -> (text: Text, hasChips: Bool) {
+        guard #available(macOS 15, *) else { return (Text(tinted(source, codeChips: codeChips)), false) }
         var attributed = source
         var chips: [(range: Range<AttributedString.Index>, kind: ProseChipKind)] = []
         for run in attributed.runs {
@@ -34,7 +40,7 @@ enum ProseChips {
                 chips.append((run.range, .reference))
             }
         }
-        guard !chips.isEmpty else { return Text(attributed) }
+        guard !chips.isEmpty else { return (Text(attributed), false) }
         for chip in chips {
             let pad = chip.kind.padding
             if chip.kind == .code { attributed[chip.range].swiftUI.font = .orbitInlineCode }
@@ -59,7 +65,7 @@ enum ProseChips {
         if cursor < attributed.endIndex {
             text = text + Text(AttributedString(attributed[cursor..<attributed.endIndex]))
         }
-        return text
+        return (text, true)
     }
 
     /// Before macOS 15: code keeps a flat tint, the most a run's background can be.
