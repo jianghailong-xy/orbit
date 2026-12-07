@@ -19,7 +19,7 @@ import {
   sessionsQuery,
   setupStatusQuery,
 } from '../lib/queries';
-import { SCHEDULED_RUNS_FOLDER, filedListPage, placedByOwnFiling } from '../lib/sessionFolders';
+import { filedListPage, placedByOwnFiling } from '../lib/sessionFolders';
 import { recordAtOf } from '../lib/transcriptDeepLink';
 import { prefetchSessionSeed } from '../lib/useSessionStream';
 import { workspaceRunnerId, firstOpenableWorkspace } from '../lib/workspaceOrder';
@@ -263,22 +263,18 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const folders = useQuery({ ...sessionFoldersQuery(), enabled: warm });
   const projects = useQuery({ ...openProjectsQuery(), enabled: warm });
   // The page the list opens on: a list's address names it (`?folder=`); a conversation's does not, so the console
-  // puts the list where the session is filed (filedListPage) — its folder's page, or Scheduled runs — and that is
+  // puts the list where the session is filed (filedListPage) — its folder's page — and that is
   // the page to warm. Warming the workspace's own list instead left the folder's rows to load after the splash.
   const [urlPage] = useState(() => new URLSearchParams(loc.search).get('folder'));
   const filed = sessionDetail.data;
   const page = urlPage ??
     (deep?.kind === 'session' && filed && placedByOwnFiling(filed) ? filedListPage(filed) : null);
-  const scheduledRuns = page === SCHEDULED_RUNS_FOLDER;
-  const folderPage = page && !scheduledRuns ? (routeId(page) ?? null) : null;
-  const listing = !!workspaceId && !scheduledRuns && (folderPage !== null ||
+  const folderPage = page ? (routeId(page) ?? null) : null;
+  const listing = !!workspaceId && (folderPage !== null ||
     (folders.data ?? []).some((folder) => folder.workspaceId === workspaceId) || (projects.data?.length ?? 0) > 0);
   const listDecided = warm && !!runnerId && folders.isFetched && projects.isFetched;
-  // Scheduled runs is a flat read of its own, whole (the console's `limit: null` there).
   const scopedPage = useQuery({
-    ...sessionsQuery(scheduledRuns
-      ? { runnerId, workspaceId, view: 'open', limit: null, scheduled: true }
-      : { runnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
+    ...sessionsQuery({ runnerId, workspaceId, view: 'open', limit: SESSION_PAGE_SIZE }),
     enabled: listDecided && !listing,
   });
   const scopedListing = useInfiniteQuery({

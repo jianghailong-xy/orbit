@@ -434,17 +434,16 @@ describe('folders in the session list', { timeout: 60_000 }, () => {
     // its whole list.
     expect(listingCalls.length).toBeGreaterThan(0);
     expect(listingCalls.every((p) => p.includes('limit=40'))).toBe(true);
-    expect(listCalls.filter((p) => !p.includes('scheduled=1') && !p.includes('limit='))).toEqual([]);
+    expect(listCalls.filter((p) => !p.includes('limit='))).toEqual([]);
   });
 
   it('pages the list as before in a workspace without folders', async () => {
     folders = [ELSEWHERE];
     await mount(`/sessions/${LOOSE.id}`, () => expect(sessionTitles()).toHaveLength(4));
     expect(folderRows()).toHaveLength(0);
-    // The Scheduled runs folder's own read is whole: a workspace's runs, not its list.
-    const pagedReads = listCalls.filter((p) => !p.includes('scheduled=1'));
-    expect(pagedReads.length).toBeGreaterThan(0);
-    expect(pagedReads.every((p) => p.includes('limit=40'))).toBe(true);
+    expect(listCalls.length).toBeGreaterThan(0);
+    expect(listCalls.every((p) => p.includes('limit=40'))).toBe(true);
+    expect(listCalls.some((p) => p.includes('scheduled=1'))).toBe(false);
   });
 
   it('opens a folder’s page in place, and its back button returns to the list', async () => {
