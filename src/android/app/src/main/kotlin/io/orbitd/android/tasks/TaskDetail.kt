@@ -2,6 +2,9 @@
 
 package io.orbitd.android.tasks
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,7 +18,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -35,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
@@ -57,10 +65,12 @@ import io.orbitd.android.taskprojects.*
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.util.UUID
 
@@ -594,9 +604,6 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
             } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(TaskDetailCopy.cancel) } })
     }
-    viewing?.let { input -> AttachmentActions(input.text("fileName") ?: "attachment", input.text("mimeType") ?: "application/octet-stream",
-        bytes = { app.session.request(handle, ApiRequest(listOf("attachments", input.text("id").orEmpty()), maxResponseBytes = 25L * 1024 * 1024)).body },
-        close = { viewing = null }) }
     when (val current = sheet) {
         null -> Unit
         "runs-with" -> RunsWithSheet(app, handle, task, data, workspaces, assigneeWorkspace, enabled, close = ::closeSheet, edit = { sheet = it },
@@ -627,6 +634,27 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
         else -> if (current.startsWith("why:")) task.objects("sessions").firstOrNull { it.text("id") == current.removePrefix("why:") }?.let { run ->
             TaskDetailLogic.runRoute(run, LocalSmartSelection.current)?.let { route -> RouteWhySheet(route, { modelName(it, task, data) }) { sheet = null } }
         } ?: run { sheet = null }
+    }
+    // Composed after the sheets so tapping an image input from inside Runs with opens the viewer above the sheet.
+    viewing?.let { input ->
+        val inputId = input.text("id").orEmpty()
+        val mime = input.text("mimeType") ?: "application/octet-stream"
+        val name = input.text("fileName") ?: "attachment"
+        if (mime.startsWith("image/")) {
+            val imageInputs = task.objects("attachments").filter { it.text("mimeType").orEmpty().startsWith("image/") }
+            val pages = (if (imageInputs.isEmpty()) listOf(input) else imageInputs).map { item ->
+                val itemId = item.text("id").orEmpty()
+                ImageViewerPage(itemId, item.text("fileName") ?: "attachment", item.text("mimeType") ?: "image/*") {
+                    app.session.request(handle, ApiRequest(listOf("attachments", itemId), maxResponseBytes = 25L * 1024 * 1024)).body
+                }
+            }
+            val startIndex = pages.indexOfFirst { it.key == inputId }.coerceAtLeast(0)
+            ImageViewer(pages = pages, startIndex = startIndex, close = { viewing = null })
+        } else {
+            AttachmentActions(name, mime,
+                bytes = { app.session.request(handle, ApiRequest(listOf("attachments", inputId), maxResponseBytes = 25L * 1024 * 1024)).body },
+                contentKey = inputId, close = { viewing = null })
+        }
     }
 }
 
@@ -840,18 +868,49 @@ private fun RunsWithSheet(app: OrbitApplication, handle: SessionHandle, task: Js
         confirmButton = { TextButton(onClick = close, modifier = Modifier.testTag("task-runs-with-done")) { Text(TaskDetailCopy.done) } })
 }
 
+/** One input's 36dp rounded thumbnail: image bytes decoded off the main thread, or its kind icon otherwise. */
+@Composable
+private fun TaskInputThumbnail(app: OrbitApplication, handle: SessionHandle, input: JsonObject) {
+    val id = input.text("id").orEmpty()
+    val isImage = input.text("mimeType").orEmpty().startsWith("image/")
+    var bitmap by remember(handle, id, isImage) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(handle, id, isImage) {
+        if (!isImage || id.isEmpty()) return@LaunchedEffect
+        bitmap = runCatching {
+            val bytes = app.session.request(handle, ApiRequest(listOf("attachments", id), maxResponseBytes = 25L * 1024 * 1024)).body
+            withContext(Dispatchers.Default) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 144 || bounds.outHeight / sample > 144) sample *= 2
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        }.getOrNull()
+    }
+    val shape = RoundedCornerShape(7.dp)
+    Box(Modifier.size(36.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(loaded.asImageBitmap(), input.text("fileName") ?: "attachment",
+                Modifier.fillMaxSize().testTag("task-input-thumb:$id"), contentScale = ContentScale.Crop)
+        } else {
+            Text(if (isImage) "🖼" else "📄")
+        }
+    }
+}
+
 /** The task's input files: on the page when there are some, and in the Runs with sheet. */
 @Composable
 private fun InputsSection(app: OrbitApplication, handle: SessionHandle, task: JsonObject, enabled: Boolean, view: (JsonObject) -> Unit,
     remove: (JsonObject) -> Unit, uploaded: (String?) -> Unit) {
     val inputs = task.objects("attachments")
-    Column {
+    Column(Modifier.testTag("task-inputs")) {
         TaskSectionHeader(TaskDetailCopy.inputsHeading, "${inputs.size}")
         Text(TaskDetailCopy.inputsHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         inputs.forEach { input ->
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { view(input) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (input.text("mimeType").orEmpty().startsWith("image/")) "🖼" else "📄")
+                TaskInputThumbnail(app, handle, input)
                 Column(Modifier.weight(1f)) {
                     Text(input.text("fileName") ?: input.text("mimeType").orEmpty(), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     Text(TaskDetailLogic.humanSize((input["sizeBytes"] as? JsonPrimitive)?.longOrNull ?: 0L), style = MaterialTheme.typography.labelMedium,
