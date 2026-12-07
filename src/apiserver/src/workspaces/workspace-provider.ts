@@ -40,9 +40,16 @@ export type SessionOpenedBy =
   | 'MENTION_REPLY'
   /** A scheduled task's run (schedules/schedule-run-sessions.ts, migration 0830). */
   | 'SCHEDULE'
+  /** Independent Policy Agent gate session for a landing candidate (agent-first-landing.md §6.1, migration 2230). */
+  | 'POLICY_GATE'
+  /** Runtime agentic verifier session for a landing plan step (agent-first-landing.md §6.4, migration 2230). */
+  | 'LANDING_VERIFIER'
   | 'ORBIT';
 
 export const SESSION_OPENED_BY_PERSON: SessionOpenedBy = 'PERSON';
+
+/** Internal Agent-First Landing sessions (`kind = 'CONVERSATION'`) excluded from flat session lists and Wiki ingestion. */
+export const LANDING_INTERNAL_OPENED_BY: readonly SessionOpenedBy[] = ['POLICY_GATE', 'LANDING_VERIFIER'];
 
 export interface AgentProviderSeed {
   /** The engine that session ran on: its recorded one, else derived by the old rules (§5.4). Null when

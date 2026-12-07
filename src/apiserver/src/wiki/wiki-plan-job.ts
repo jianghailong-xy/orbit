@@ -589,7 +589,8 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
       SELECT count(*)::int AS "n" FROM "session" s
        WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[])
          AND s."created_at" > ${since} AND s."deleted_at" IS NULL
-         AND s."kind" = 'CONVERSATION'`;
+         AND s."kind" = 'CONVERSATION'
+         AND s."opened_by" NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`;
   const sessions = workspaceIds.length === 0
     ? []
     : await prisma.$queryRaw<Array<{ title: string; month: string; task: boolean; project: string | null; provider: string | null }>>`
@@ -601,6 +602,7 @@ export async function wikiPlanMaterials(prisma: Db, ownerId: string, spaceId: st
        WHERE s."owner_id" = ${ownerId}::uuid AND s."workspace_id" = ANY(${workspaceIds}::uuid[])
          AND s."created_at" > ${since} AND s."deleted_at" IS NULL
          AND s."kind" = 'CONVERSATION'
+         AND s."opened_by" NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')
        ORDER BY s."created_at" DESC, s."id" DESC
        LIMIT ${WIKI_PLAN_JOB_RULES.materialsSessionsMax}`;
   const entries = await prisma.wikiEntry.groupBy({
