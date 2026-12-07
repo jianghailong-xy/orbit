@@ -1441,9 +1441,7 @@ public extension PlanUsageSnapshot {
 /// When a window resets, or nil when it names no time this can read.
 private func planUsageResetDate(_ window: PlanUsageWindow) -> Date? {
     guard let at = window.resetsAt else { return nil }
-    let withFraction = ISO8601DateFormatter()
-    withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return withFraction.date(from: at) ?? ISO8601DateFormatter().date(from: at)
+    return RelativeTime.parse(at)
 }
 
 public extension PlanUsage {

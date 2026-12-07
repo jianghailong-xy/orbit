@@ -366,9 +366,6 @@ public enum CodexAccounts {
 
     private static func resetTime(_ w: PlanUsageWindow) -> Double? {
         guard let at = w.resetsAt else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        return (withFraction.date(from: at) ?? plain.date(from: at))?.timeIntervalSince1970
+        return RelativeTime.parse(at)?.timeIntervalSince1970
     }
 }
