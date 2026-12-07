@@ -1,0 +1,20 @@
+[
+  {
+    "id": "wiki-pat-auth-recipe",
+    "kind": "recipe",
+    "status": "active",
+    "trust": "owner",
+    "title": "PAT service verification gate",
+    "summary": "Changes to src/apiserver/src/auth/pat.service.ts MUST run pat-scope.guard.spec.ts, pat-route-coverage.spec.ts, pat-owner-channel.pg.spec.ts, and tenant-isolation.pg.spec.ts.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "src/apiserver/src/auth/pat.service.ts" }
+    ],
+    "fields": {
+      "triggerPaths": ["src/apiserver/src/auth/"]
+    }
+  }
+]

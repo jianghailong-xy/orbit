@@ -1,0 +1,58 @@
+diff --git a/src/apiserver/src/projects/landing-candidate.controller.ts b/src/apiserver/src/projects/landing-candidate.controller.ts
+index 8e190c4211..54bc091a8d 100644
+--- a/src/apiserver/src/projects/landing-candidate.controller.ts
++++ b/src/apiserver/src/projects/landing-candidate.controller.ts
+@@ -112,4 +112,21 @@ export class LandingCandidateController {
+       reason: body?.reason,
+     });
+   }
++
++  /** Owner interactive retry-after-decline door; strictly HUMAN_ONLY (§9.3). */
++  @PatForbidden('OWNER_INTERACTIVE')
++  @Post(':candidateId/requeue')
++  @HttpCode(200)
++  requeue(
++    @CurrentUser() user: AuthUser,
++    @Param('id', PublicIdPipe) id: string,
++    @Param('candidateId', PublicIdPipe) candidateId: string,
++    @Headers('x-orbit-session-id') actingSessionId: string | undefined,
++  ) {
++    return this.candidates.requeueCandidateForOwner({
++      ownerId: user.userId,
++      projectId: id,
++      candidateId,
++      actingSessionId,
++    });
++  }
+ }
+diff --git a/src/apiserver/src/auth/pat-owner-channel-routes.ts b/src/apiserver/src/auth/pat-owner-channel-routes.ts
+index 91de441002..34fa921177 100644
+--- a/src/apiserver/src/auth/pat-owner-channel-routes.ts
++++ b/src/apiserver/src/auth/pat-owner-channel-routes.ts
+@@ -94,6 +94,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
+   'POST /projects/:id/landings/:candidateId/approve',
+   'POST /projects/:id/landings/:candidateId/decline',
+   'POST /projects/:id/landings/:candidateId/cancel',
++  'POST /projects/:id/landings/:candidateId/requeue',
+   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
+   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
+diff --git a/src/apiserver/src/auth/terminal-refused-routes.ts b/src/apiserver/src/auth/terminal-refused-routes.ts
+index 62ae1108aa..77c1e341bb 100644
+--- a/src/apiserver/src/auth/terminal-refused-routes.ts
++++ b/src/apiserver/src/auth/terminal-refused-routes.ts
+@@ -421,6 +421,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
+   'POST /projects/:id/landings/:candidateId/approve',
+   'POST /projects/:id/landings/:candidateId/decline',
+   'POST /projects/:id/landings/:candidateId/cancel',
++  'POST /projects/:id/landings/:candidateId/requeue',
+   'POST /projects/:id/pause',
+diff --git a/src/apiserver/src/auth/tenant-isolation-cases.ts b/src/apiserver/src/auth/tenant-isolation-cases.ts
+index 13c77e20aa..9a82b174cd 100644
+--- a/src/apiserver/src/auth/tenant-isolation-cases.ts
++++ b/src/apiserver/src/auth/tenant-isolation-cases.ts
+@@ -512,6 +512,7 @@ export const TENANT_ISOLATION_CASES = [
+   { method: 'POST', path: '/projects/:id/landings/:candidateId/approve', status: 404 },
+   { method: 'POST', path: '/projects/:id/landings/:candidateId/decline', status: 404 },
+   { method: 'POST', path: '/projects/:id/landings/:candidateId/cancel', status: 404 },
++  { method: 'POST', path: '/projects/:id/landings/:candidateId/requeue', status: 404 },
+ ];

@@ -1,0 +1,12 @@
+diff --git a/src/apiserver/src/projects/landing-candidate.service.ts b/src/apiserver/src/projects/landing-candidate.service.ts
+index 55c0a122e1..b4a9e33102 100644
+--- a/src/apiserver/src/projects/landing-candidate.service.ts
++++ b/src/apiserver/src/projects/landing-candidate.service.ts
+@@ -214,6 +214,11 @@ export class LandingCandidateService {
+     return this.prisma.projectLandingCandidate.findMany({
+       where: { projectId: params.projectId, ownerId: params.ownerId },
+       orderBy: [{ createdAt: 'desc' }],
++      take: 100,
+     });
+   }
+ }

@@ -1,0 +1,13 @@
+diff --git a/src/web/src/components/LandingLink.tsx b/src/web/src/components/LandingLink.tsx
+index 1d44a20031..78b01e92a5 100644
+--- a/src/web/src/components/LandingLink.tsx
++++ b/src/web/src/components/LandingLink.tsx
+@@ -18,7 +18,7 @@ export function LandingLink({ projectId, candidateId, label }: LandingLinkProps)
+   const href = `/projects/${projectId}/landings/${candidateId}`;
+   return (
+     <a className="landing-link" href={href}>
+-      {label ?? 'Open landing'}
++      {label ?? 'Open Landings'}
+     </a>
+   );
+ }
