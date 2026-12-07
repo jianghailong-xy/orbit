@@ -66,7 +66,6 @@ import io.orbitd.android.management.LocalPromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
-import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.personalPermissions
 import io.orbitd.android.reader.ComposerFold
@@ -260,13 +259,20 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             focusField()
         }
     }
+    val rawCaps = detail["capabilities"] as? JsonObject
+    val sessionRunnerId = detail.text("assignedRunnerId") ?: detail.text("runnerId")
+        ?: (detail["agent"] as? JsonObject)?.text("runnerId")
+    val managedAcceptsWork = ManagedRunner.row(sessionRunnerId, LocalManagedRunnerStatus.current)?.acceptsWork == true
+    val sendCaps = if (target == null) effectiveSendCapabilities(detail, managedAcceptsWork) else null
+    val showsCompletedNotice = target == null && showsCompletedResumeNotice(detail, rawCaps)
+    val blockedMessage = if (target == null) composerBlockedMessage(detail, sendCaps) else null
     // Board docs/mocks/android-composer-parity (iOS ComposerView's card): what the toolbar shows, worked out before it is drawn.
     val hasDraft = draft.text.isNotBlank() || draft.attachments.isNotEmpty()
     // With nothing typed, Send is Stop wherever there is something to stop — a turn running, one the engine started for
     // itself, or work left running under a parked turn (A07-20, iOS 593920cea). Steer and Queue for next turn still ask for
     // a running turn.
     val stop = hasSomethingToStop(detail) && !hasDraft
-    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null)
+    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null && blockedMessage == null)
     // Held while a turn runs, Send offers the other way to send it: queued for the next turn instead of into this one (decided
     // 2026-10-16, docs/mocks/steer-tray; iOS's context menu on Send, the web's ⌥Enter). Only where the engine would otherwise
     // take it into the turn, and never for a `!cmd`, which always waits.
@@ -330,11 +336,31 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     Button(enabled = !state.busy, onClick = model::retrySend) { Text("Retry saving confirmation") }
                 }
                 selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                // Not for a session a move let go: nothing tells its reader it ended (SessionFacts.releasedByMove).
-                if (target == null && terminal(detail) && !SessionFacts.releasedByMove(detail)) {
-                    Text("Sending a message will resume this session in Open.", style = MaterialTheme.typography.bodySmall)
-                    (detail["capabilities"] as? JsonObject)?.text("resumeBlockedReason")?.let { reason ->
-                        Text(reason); TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check Again") }
+                // iOS `ComposerView`: Completed sessions explain that sending returns them to Open, unless an explicit
+                // server capability denies resume — in which case only the blocked reason stays visible.
+                if (showsCompletedNotice) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("composer-completed-resume-notice"),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(COMPLETED_RESUME_NOTICE, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (blockedMessage != null) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("composer-blocked-notice"),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(R.drawable.ic_exclamation_circle), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(blockedMessage, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (canRefreshBlockedSend(sendCaps)) {
+                            Text("Check Again", Modifier.testTag("composer-check-again")
+                                .clickable(role = Role.Button) { app.realtime.refreshSession() }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface)
+                        }
                     }
                 }
                 // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
@@ -374,7 +400,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                         .onPreviewKeyEvent {
                                             if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
                                                 refDismissed = refMenu.query; true
-                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable) {
+                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable && blockedMessage == null) {
                                                 send(false); true
                                             } else false
                                         }, enabled = state.loaded && !handingOver,
