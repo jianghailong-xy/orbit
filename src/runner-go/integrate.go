@@ -298,10 +298,13 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 		}
 		return observeLanding(jobCtx, cmd, repoRoot, reached)
 	}
-	// Every other job that creates commits (LAND_TASK, CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE)
-	// commits as the user: with no identity for git, it is refused before a scratch worktree is staged.
-	// LANDING_STEP_SHELL and LAND_CANDIDATE never author commits.
-	if cmd.Kind != "LANDING_STEP_SHELL" && cmd.Kind != "LAND_CANDIDATE" {
+	// Every other job that creates commits (LAND_TASK, STAGE_TASK onto a project branch,
+	// CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE) commits as the user: with no identity
+	// for git, it is refused before a scratch worktree is staged. LANDING_STEP_SHELL,
+	// LAND_CANDIDATE, and STAGE_TASK pushing directly to a task holding ref never author commits.
+	needsGitIdentity := cmd.Kind != "LANDING_STEP_SHELL" && cmd.Kind != "LAND_CANDIDATE" &&
+		!(cmd.Kind == "STAGE_TASK" && isTaskHoldingRef(cmd.TargetRef))
+	if needsGitIdentity {
 		if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
 			return integrationIdentityResult("FETCH", ie)
 		}
@@ -337,6 +340,14 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 		one = promoteOnce
 		if cmd.Kind == "LAND_PROMOTION" {
 			rounds = promotionRefetchRounds
+		}
+	case "STAGE_TASK":
+		// Phase 2 check-free ~2s staging (agent-first-landing.md §5.1, D4):
+		// merges/rebases onto refs/heads/project/<slug> with zero project checks, or pushes
+		// delivered_sha directly to refs/heads/orbit/task/<taskId> for independent tasks.
+		one = stageTaskOnce
+		if isTaskHoldingRef(cmd.TargetRef) {
+			rounds = 0
 		}
 	case "PREPARE_CANDIDATE":
 		one = prepareCandidateOnce
@@ -411,12 +422,13 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 		// A project branch that does not exist yet starts where upstream is.
 		targetSha = upstreamSha
 	}
-	sourceSha, err := git(repoRoot, "rev-parse", cmd.SourceRef+"^{commit}")
+	sourceSha, err := resolveIntegrationSourceSha(repoRoot, cmd)
 	if err != nil || sourceSha == "" {
 		return errorResult("FETCH", "SOURCE_BRANCH_MISSING", map[string]any{
-			"ref": cmd.SourceRef, "detail": errText(err),
+			"ref": firstNonEmpty(cmd.SourceRef, cmd.SourceSha), "detail": errText(err),
 		})
 	}
+	sourceLabel := firstNonEmpty(cmd.SourceRef, shortSha(sourceSha))
 
 	result := integrationResult{
 		SourceSha: sourceSha, TargetShaBefore: targetSha, UpstreamSha: upstreamSha,
@@ -503,7 +515,7 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 				return result
 			}
 			merged, conflicts, err := integrationMerge(scratch, upstreamSha,
-				fmt.Sprintf("Merge %s into %s", cmd.UpstreamRef, cmd.SourceRef))
+				fmt.Sprintf("Merge %s into %s", cmd.UpstreamRef, sourceLabel))
 			if err != nil {
 				result.State, result.Phase, result.Conflicts = "CONFLICT", "MAIN_SYNC", conflicts
 				return result
@@ -557,7 +569,7 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 		// the merge is exactly the base's tree, the source plus what upstream gained since.
 		report("MERGE", nil)
 		merged, conflicts, err := integrationMerge(scratch, sourceSha,
-			fmt.Sprintf("Merge %s into %s", cmd.SourceRef, cmd.TargetRef))
+			fmt.Sprintf("Merge %s into %s", sourceLabel, cmd.TargetRef))
 		if err != nil {
 			result.State, result.Phase, result.Conflicts = "CONFLICT", "MERGE", conflicts
 			return result
@@ -609,91 +621,95 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 	result.TestedSha = tested
 
 	// ── J-S5 CHECK ────────────────────────────────────────────────────────────────────────────
-	if len(cmd.Checks) > 0 {
-		report("CHECK", nil)
-		// The tree the checks are about to run in gets its own environment recipe first. A tree
-		// that could not be prepared has measured nothing, so it stops the job instead of letting
-		// the checks fail for a reason that is not the work's.
-		if err := prepareIntegrationTree(stop, scratch, progress); err != nil {
-			if stopped, ok := integrationStopResult(err, "CHECK"); ok {
-				return stopped
+	// STAGE_TASK is strictly check-free (agent-first-landing.md §5.1): skip all project checks
+	// and tree preparation so task staging settles in ~2s.
+	if cmd.Kind != "STAGE_TASK" {
+		if len(cmd.Checks) > 0 {
+			report("CHECK", nil)
+			// The tree the checks are about to run in gets its own environment recipe first. A tree
+			// that could not be prepared has measured nothing, so it stops the job instead of letting
+			// the checks fail for a reason that is not the work's.
+			if err := prepareIntegrationTree(stop, scratch, progress); err != nil {
+				if stopped, ok := integrationStopResult(err, "CHECK"); ok {
+					return stopped
+				}
+				markUnprepared(&result, err)
+				return result
 			}
-			markUnprepared(&result, err)
-			return result
 		}
-	}
-	var exemptFiles []string
-	if base == targetSha {
-		exemptFiles = landingCheckExemptFiles(scratch, upstreamSha, base, tested)
-	}
-	for index, spec := range cmd.Checks {
-		if spec.Name == "LANDING_CHECK" && len(exemptFiles) > 0 {
-			result.Checks = append(result.Checks, IntegrationCheckResult{
-				Name: spec.Name, Command: spec.Command, ExpectedExitCode: spec.ExpectedExitCode,
-				Skipped: "PATHS_EXEMPT", Files: exemptFiles,
-			})
-			continue
+		var exemptFiles []string
+		if base == targetSha {
+			exemptFiles = landingCheckExemptFiles(scratch, upstreamSha, base, tested)
 		}
-		outcome, stopErr := runIntegrationCheckTracked(stop, scratch, spec, index+1, len(cmd.Checks), progress)
-		if stopErr != nil {
-			return integrationStepEnded(stopErr, "CHECK")
-		}
-		result.Checks = append(result.Checks, outcome)
-		if outcome.ExitCode == nil || *outcome.ExitCode != spec.ExpectedExitCode {
-			// Nothing is pushed. The branch a person is looking at is untouched, which is what the
-			// item says (§4.2's `branchUnchanged`).
-			result.State, result.Phase = "CHECK_FAILED", "CHECK"
-			// K3 attributes every red landing check, absorb or not: T0 is no proof of a green line. A
-			// fresh line's T0 is upstream's own tip, which no landing check has passed, and a line can
-			// be red without an absorb (a landing check set that the line already fails, §12 P-C1).
-			// Left unattributed, either would read as the task's own CHECK_FAILED and be handed to its
-			// session (§12.3 W4). The baseline is base without the task's commits: M after an absorb,
-			// T0 otherwise. The cost is one more run of the check, on failures only.
-			if spec.Name == "LANDING_CHECK" && outcome.ExitCode != nil && !outcome.TimedOut {
-				// Attribution failures leave the combined CHECK_FAILED verdict intact.
-				// Nest it under this job so scratch sweeping protects both trees together.
-				baseline := filepath.Join(scratch, ".baseline")
-				baselineSha := base
-				if absorbedBySource {
-					baselineSha = targetSha
-				}
-				// A previous attempt killed with its baseline staged leaves the admin entry at
-				// this path — locked, if the kill landed mid-`worktree add` — and removing the
-				// scratch tree around it does not prune a locked entry. Clear the registration
-				// only: anything THIS run put there (a check can write .baseline) stays, for the
-				// add to refuse as before.
-				_, _ = git(repoRoot, "worktree", "unlock", baseline)
-				_, _ = git(repoRoot, "worktree", "prune")
-				if _, err := git(repoRoot, "worktree", "add", "--detach", baseline, baselineSha); err != nil {
-					return result
-				}
-				defer removeIntegrationWorktree(repoRoot, baseline)
-				// Rebuild M from T0 and U: a source-side absorb can contain task commits.
-				if absorbedBySource {
-					if _, _, err := integrationMerge(baseline, upstreamSha, "Baseline upstream merge"); err != nil {
+		for index, spec := range cmd.Checks {
+			if spec.Name == "LANDING_CHECK" && len(exemptFiles) > 0 {
+				result.Checks = append(result.Checks, IntegrationCheckResult{
+					Name: spec.Name, Command: spec.Command, ExpectedExitCode: spec.ExpectedExitCode,
+					Skipped: "PATHS_EXEMPT", Files: exemptFiles,
+				})
+				continue
+			}
+			outcome, stopErr := runIntegrationCheckTracked(stop, scratch, spec, index+1, len(cmd.Checks), progress)
+			if stopErr != nil {
+				return integrationStepEnded(stopErr, "CHECK")
+			}
+			result.Checks = append(result.Checks, outcome)
+			if outcome.ExitCode == nil || *outcome.ExitCode != spec.ExpectedExitCode {
+				// Nothing is pushed. The branch a person is looking at is untouched, which is what the
+				// item says (§4.2's `branchUnchanged`).
+				result.State, result.Phase = "CHECK_FAILED", "CHECK"
+				// K3 attributes every red landing check, absorb or not: T0 is no proof of a green line. A
+				// fresh line's T0 is upstream's own tip, which no landing check has passed, and a line can
+				// be red without an absorb (a landing check set that the line already fails, §12 P-C1).
+				// Left unattributed, either would read as the task's own CHECK_FAILED and be handed to its
+				// session (§12.3 W4). The baseline is base without the task's commits: M after an absorb,
+				// T0 otherwise. The cost is one more run of the check, on failures only.
+				if spec.Name == "LANDING_CHECK" && outcome.ExitCode != nil && !outcome.TimedOut {
+					// Attribution failures leave the combined CHECK_FAILED verdict intact.
+					// Nest it under this job so scratch sweeping protects both trees together.
+					baseline := filepath.Join(scratch, ".baseline")
+					baselineSha := base
+					if absorbedBySource {
+						baselineSha = targetSha
+					}
+					// A previous attempt killed with its baseline staged leaves the admin entry at
+					// this path — locked, if the kill landed mid-`worktree add` — and removing the
+					// scratch tree around it does not prune a locked entry. Clear the registration
+					// only: anything THIS run put there (a check can write .baseline) stays, for the
+					// add to refuse as before.
+					_, _ = git(repoRoot, "worktree", "unlock", baseline)
+					_, _ = git(repoRoot, "worktree", "prune")
+					if _, err := git(repoRoot, "worktree", "add", "--detach", baseline, baselineSha); err != nil {
 						return result
 					}
-				}
-				if err := prepareIntegrationTree(stop, baseline, progress); err != nil {
-					if stopped, ok := integrationStopResult(err, "CHECK"); ok {
-						return stopped
+					defer removeIntegrationWorktree(repoRoot, baseline)
+					// Rebuild M from T0 and U: a source-side absorb can contain task commits.
+					if absorbedBySource {
+						if _, _, err := integrationMerge(baseline, upstreamSha, "Baseline upstream merge"); err != nil {
+							return result
+						}
 					}
-					return result
+					if err := prepareIntegrationTree(stop, baseline, progress); err != nil {
+						if stopped, ok := integrationStopResult(err, "CHECK"); ok {
+							return stopped
+						}
+						return result
+					}
+					baselineTree, err := git(baseline, "rev-parse", "HEAD^{tree}")
+					if err != nil {
+						return result
+					}
+					attribution, err := runIntegrationCheckTracked(stop, baseline, spec, len(result.Checks)+1, len(cmd.Checks)+1, progress)
+					if err != nil {
+						return integrationStepEnded(err, "CHECK")
+					}
+					attribution.Scope = "BASELINE"
+					attribution.TreeSha = strings.TrimSpace(baselineTree)
+					result.Checks = append(result.Checks, attribution)
+					result.BaselineRed = !attribution.TimedOut && attribution.ExitCode != nil && *attribution.ExitCode != spec.ExpectedExitCode
 				}
-				baselineTree, err := git(baseline, "rev-parse", "HEAD^{tree}")
-				if err != nil {
-					return result
-				}
-				attribution, err := runIntegrationCheckTracked(stop, baseline, spec, len(result.Checks)+1, len(cmd.Checks)+1, progress)
-				if err != nil {
-					return integrationStepEnded(err, "CHECK")
-				}
-				attribution.Scope = "BASELINE"
-				attribution.TreeSha = strings.TrimSpace(baselineTree)
-				result.Checks = append(result.Checks, attribution)
-				result.BaselineRed = !attribution.TimedOut && attribution.ExitCode != nil && *attribution.ExitCode != spec.ExpectedExitCode
+				return result
 			}
-			return result
 		}
 	}
 
@@ -825,6 +841,187 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 	}
 	if owner != nil {
 		result.PushedAs, result.BypassedRules = pushedAsOwner, bypassedRulesOf(ownerSaid)
+	}
+	result.State, result.Phase = "LANDED", "VERIFY"
+	return result
+}
+
+func isTaskHoldingRef(ref string) bool {
+	return strings.HasPrefix(ref, taskHoldingRefPrefix) && len(ref) > len(taskHoldingRefPrefix)
+}
+
+// resolveIntegrationSourceSha returns the commit SHA to integrate or stage. STAGE_TASK prefers the
+// frozen delivered_sha (`cmd.SourceSha`) when supplied, falling back to `cmd.SourceRef`.
+func resolveIntegrationSourceSha(repoRoot string, cmd IntegrationJobCommand) (string, error) {
+	if cmd.Kind == "STAGE_TASK" {
+		if sha := strings.ToLower(strings.TrimSpace(cmd.SourceSha)); sha != "" {
+			if !fullSha.MatchString(sha) {
+				return "", fmt.Errorf("source commit %q is not a 40-hex commit SHA", cmd.SourceSha)
+			}
+			out, err := git(repoRoot, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+			return strings.ToLower(strings.TrimSpace(out)), err
+		}
+	}
+	if strings.TrimSpace(cmd.SourceRef) == "" {
+		return "", fmt.Errorf("sourceRef is empty")
+	}
+	out, err := git(repoRoot, "rev-parse", cmd.SourceRef+"^{commit}")
+	return strings.ToLower(strings.TrimSpace(out)), err
+}
+
+// stageTaskOnce executes one Phase 2 check-free STAGE_TASK job (agent-first-landing.md §5.1, D4).
+//
+// Zero project checks ever run:
+//   - Independent tasks targeting `refs/heads/orbit/task/<taskId>` push `delivered_sha` directly
+//     so commits are reachable across runners without creating a scratch worktree or merge commit.
+//   - Project-branch tasks targeting `refs/heads/project/<slug>` fast-merge/rebase onto the staging
+//     branch via `integrateOnce` (preserving clean MAIN_SYNC, conflicting MAIN_SYNC -> rev 45
+//     line-sync hold, task conflict -> author session, and forward-only push verification).
+func stageTaskOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, report integrationReporter, progress *integrationProgress) integrationResult {
+	if strings.TrimSpace(cmd.TargetRef) == "" {
+		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
+			"detail": "STAGE_TASK requires targetRef",
+		})
+	}
+	// Guarantee zero project checks even if a caller populates Checks or LandingCheckExemptReason.
+	cmd.Checks = nil
+	cmd.LandingCheckExemptReason = ""
+	if isTaskHoldingRef(cmd.TargetRef) {
+		return stageTaskHoldingRefOnce(stop, cmd, repoRoot, report, progress)
+	}
+	return integrateOnce(stop, cmd, repoRoot, scratch, report, progress)
+}
+
+// stageTaskHoldingRefOnce pushes `delivered_sha` directly to `refs/heads/orbit/task/<taskId>` so
+// commits authored on one runner are immediately fetchable by any other runner preparing a candidate.
+func stageTaskHoldingRefOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot string, report integrationReporter, progress *integrationProgress) integrationResult {
+	remote := cmd.RemoteName
+	if remote == "" {
+		remote = "origin"
+	}
+	local := cmd.RefAuthority == "RUNNER_LOCAL"
+
+	// ── FETCH ────────────────────────────────────────────────────────────────────────────────
+	report("FETCH", nil)
+	if !local {
+		if strings.TrimSpace(cmd.UpstreamRef) != "" {
+			if err := integrationFetch(repoRoot, remote, cmd.UpstreamRef); err != nil {
+				return fetchRefFailure("FETCH", repoRoot, remote, cmd.UpstreamRef, err, "BASE_REF_NOT_FOUND")
+			}
+		}
+		if err := integrationFetch(repoRoot, remote, cmd.TargetRef); err != nil && isRefLockConflict(err) {
+			return fetchRefFailure("FETCH", repoRoot, remote, cmd.TargetRef, err, "FETCH_FAILED")
+		}
+	}
+	var upstreamSha string
+	if strings.TrimSpace(cmd.UpstreamRef) != "" {
+		var err error
+		upstreamSha, err = integrationTip(repoRoot, remote, cmd.UpstreamRef, local)
+		if err != nil || upstreamSha == "" {
+			return errorResult("FETCH", "BASE_REF_NOT_FOUND", map[string]any{
+				"ref": cmd.UpstreamRef, "detail": errText(err),
+			})
+		}
+	}
+	targetSha, _ := integrationTip(repoRoot, remote, cmd.TargetRef, local)
+	sourceSha, err := resolveIntegrationSourceSha(repoRoot, cmd)
+	if err != nil || sourceSha == "" {
+		return errorResult("FETCH", "SOURCE_BRANCH_MISSING", map[string]any{
+			"ref": firstNonEmpty(cmd.SourceRef, cmd.SourceSha), "detail": errText(err),
+		})
+	}
+
+	result := integrationResult{
+		SourceSha: sourceSha, TargetShaBefore: targetSha, UpstreamSha: upstreamSha,
+	}
+	if targetSha != "" {
+		result.UnknownPushes = checkUnknownPushes(repoRoot, targetSha, cmd.UnknownPushes)
+	}
+
+	// Preserve P-M1 zero-commit skip: a task whose delivered commit equals its base carries nothing.
+	if cmd.SessionBaseSha != "" && sourceSha == cmd.SessionBaseSha {
+		onUpstream := upstreamSha != "" && isAncestor(repoRoot, sourceSha, upstreamSha)
+		if onUpstream || (targetSha != "" && isAncestor(repoRoot, sourceSha, targetSha)) {
+			result.State, result.Phase = "NOTHING_TO_LAND", "REBASE"
+			result.SourceOnUpstream = &onUpstream
+			fullyApplied := false
+			result.SourceFullyApplied = &fullyApplied
+			return result
+		}
+	}
+
+	treeSha, err := git(repoRoot, "rev-parse", sourceSha+"^{tree}")
+	if err != nil || treeSha == "" {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "CHECK_MUTATED_TREE"
+		result.ErrorDetail = map[string]any{"detail": "could not read staged commit tree: " + errText(err)}
+		return result
+	}
+	result.TestedSha = sourceSha
+	result.TestedTreeSha = treeSha
+
+	// ── PUSH ─────────────────────────────────────────────────────────────────────────────────
+	report("PUSH", nil)
+	if stopped, ok := askBeforePush(stop, progress, integrationPushFacts{
+		TestedSha: sourceSha, TestedTreeSha: treeSha,
+		SourceSha: sourceSha, TargetShaBefore: targetSha,
+	}); !ok {
+		return stopped
+	}
+	exclude := firstNonEmpty(targetSha, cmd.SessionBaseSha, upstreamSha)
+	if refusal := secretPushRefusalOf(repoRoot, []string{sourceSha}, exclude); refusal != "" {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
+		result.ErrorDetail = map[string]any{"detail": refusal}
+		return result
+	}
+
+	mergeLock.Lock()
+	unlockCheckout := lockMainCheckout(repoRoot)
+	var pushErr error
+	if local {
+		_, pushErr = git(repoRoot, "update-ref", cmd.TargetRef, sourceSha)
+	} else {
+		// Task holding refs belong exclusively to one task; force-updating lets a reopened task
+		// replace its previous attempt's staged commit cleanly without violating M1 on project/<slug>.
+		_, pushErr = networkGit(repoRoot, networkGitTimeout, "push", "--force", remote, sourceSha+":"+cmd.TargetRef)
+	}
+	if pushErr == nil {
+		advanceLocalRef(repoRoot, cmd.TargetRef, sourceSha)
+	}
+	unlockCheckout()
+	mergeLock.Unlock()
+	if pushErr != nil {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
+		result.ErrorDetail = map[string]any{"detail": clip(gitStderr(pushErr), 2000)}
+		return result
+	}
+
+	// ── VERIFY ───────────────────────────────────────────────────────────────────────────────
+	report("VERIFY", nil)
+	if !local {
+		if err := integrationFetch(repoRoot, remote, cmd.TargetRef); err != nil {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+			result.ErrorDetail = map[string]any{"detail": "could not read holding ref back: " + gitStderr(err)}
+			return result
+		}
+	}
+	landed, _ := integrationTip(repoRoot, remote, cmd.TargetRef, local)
+	landedTree, _ := git(repoRoot, "rev-parse", landed+"^{tree}")
+	if landed != sourceSha || landedTree != treeSha {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+		result.ErrorDetail = map[string]any{
+			"expectedSha": sourceSha, "actualSha": landed,
+			"expectedTree": treeSha, "actualTree": landedTree,
+		}
+		return result
+	}
+	result.LandedSha = landed
+	result.LandedTreeSha = landedTree
+	if upstreamSha != "" {
+		if ahead, err := git(repoRoot, "rev-list", "--count", upstreamSha+".."+landed); err == nil {
+			if n, convErr := strconv.Atoi(strings.TrimSpace(ahead)); convErr == nil {
+				result.AheadOfUpstream = &n
+			}
+		}
 	}
 	result.State, result.Phase = "LANDED", "VERIFY"
 	return result

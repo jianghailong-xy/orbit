@@ -2638,3 +2638,253 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 		})
 	}
 }
+
+// ── Phase 2: Check-free ~2s STAGE_TASK tests (agent-first-landing.md §5.1, D4) ────────────────
+
+func (r *integrationRepo) stageCommand(sourceBranch, sourceSha, targetRef string, checks ...IntegrationCheckSpec) IntegrationJobCommand {
+	cmd := IntegrationJobCommand{
+		JobID:        strings.ReplaceAll(r.t.Name(), "/", "-"),
+		Kind:         "STAGE_TASK",
+		WorkDir:      r.work,
+		RemoteName:   "origin",
+		RefAuthority: "REMOTE",
+		TargetRef:    targetRef,
+		UpstreamRef:  "refs/heads/main",
+		SourceSha:    sourceSha,
+		Checks:       checks,
+		scratchRoot:  r.scratch,
+	}
+	if sourceBranch != "" {
+		cmd.SourceRef = "refs/heads/" + sourceBranch
+	}
+	return cmd
+}
+
+// TestStageTaskProjectBranchCleanAndSkipsChecks verifies STAGE_TASK fast-rebases delivered_sha onto
+// refs/heads/project/<slug> (D4) with zero project checks even if Checks are populated, and makes
+// the staged commit fetchable from origin by another runner.
+func TestStageTaskProjectBranchCleanAndSkipsChecks(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+	r.checkoutNew("orbit/task-a", "main")
+	r.write("a.txt", "from task a\n")
+	deliveredSha := r.commit("task a")
+	r.checkout("main")
+
+	// Even with a failing check attached, STAGE_TASK must skip checks completely (zero CI wait).
+	failingCheck := IntegrationCheckSpec{Name: "LANDING_CHECK", Command: "exit 42", ExpectedExitCode: 0, TimeoutSeconds: 5}
+	cmd := r.stageCommand("orbit/task-a", deliveredSha, "refs/heads/project/demo-12345678", failingCheck)
+	cmd.SessionBaseSha = baseSha
+
+	var phases []string
+	result := runIntegrationJob(cmd, func(phase string, _ *IntegrationUpstreamMoved) {
+		phases = append(phases, phase)
+	})
+	if result.State != "LANDED" || result.Phase != "VERIFY" {
+		t.Fatalf("state=%s phase=%s err=%s detail=%v, want LANDED/VERIFY", result.State, result.Phase, result.ErrorCode, result.ErrorDetail)
+	}
+	if len(result.Checks) != 0 {
+		t.Fatalf("STAGE_TASK must run zero checks, got %+v", result.Checks)
+	}
+	if slices.Contains(phases, "CHECK") {
+		t.Fatalf("STAGE_TASK must not enter CHECK phase, got phases=%v", phases)
+	}
+	if got := r.originRev("refs/heads/project/demo-12345678"); got != result.LandedSha || got == "" {
+		t.Fatalf("origin project branch = %q, want %q", got, result.LandedSha)
+	}
+	if result.LandedTreeSha != result.TestedTreeSha || result.LandedTreeSha == "" {
+		t.Fatalf("tree mismatch: tested=%q landed=%q", result.TestedTreeSha, result.LandedTreeSha)
+	}
+}
+
+// TestStageTaskProjectBranchMainSyncClean verifies STAGE_TASK cleanly absorbs upstream main
+// movement into refs/heads/project/<slug> before rebasing delivered_sha.
+func TestStageTaskProjectBranchMainSyncClean(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+
+	// Seed project/<slug> with an earlier staged task.
+	r.checkoutNew("project/demo-12345678", "main")
+	r.write("first.txt", "first task\n")
+	r.commit("first staged task")
+	r.push("project/demo-12345678")
+
+	// Advance main independently on a disjoint file.
+	r.checkout("main")
+	r.write("upstream.txt", "from main\n")
+	r.commit("main advance")
+	r.push("main")
+
+	// Author a new task off project/<slug> touching its own file.
+	r.checkoutNew("orbit/task-b", "project/demo-12345678")
+	baseSha := r.rev("HEAD")
+	r.write("second.txt", "second task\n")
+	deliveredSha := r.commit("task b")
+	r.checkout("main")
+
+	cmd := r.stageCommand("", deliveredSha, "refs/heads/project/demo-12345678")
+	cmd.SessionBaseSha = baseSha
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "LANDED" {
+		t.Fatalf("state=%s phase=%s err=%s conflicts=%v, want LANDED", result.State, result.Phase, result.ErrorCode, result.Conflicts)
+	}
+	if result.MainSyncSha == "" {
+		t.Fatalf("expected clean MAIN_SYNC to record MainSyncSha, got empty: %+v", result)
+	}
+	// Verify all three files exist on the staged project branch tip on origin.
+	for _, path := range []string{"first.txt", "upstream.txt", "second.txt"} {
+		if _, err := git(r.origin, "cat-file", "-e", result.LandedSha+":"+path); err != nil {
+			t.Fatalf("staged project branch missing %s: %v", path, err)
+		}
+	}
+}
+
+// TestStageTaskProjectBranchMainSyncConflict verifies conflicting MAIN_SYNC reports
+// State=CONFLICT, Phase=MAIN_SYNC with conflicting file paths so rev 45 line-sync hold engages.
+func TestStageTaskProjectBranchMainSyncConflict(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+
+	r.checkoutNew("project/demo-12345678", "main")
+	r.write("shared.txt", "project branch line\n")
+	r.commit("project change")
+	r.push("project/demo-12345678")
+
+	r.checkout("main")
+	r.write("shared.txt", "main conflicting line\n")
+	r.commit("main conflicting change")
+	r.push("main")
+
+	r.checkoutNew("orbit/task-c", "project/demo-12345678")
+	baseSha := r.rev("HEAD")
+	r.write("unrelated.txt", "task c work\n")
+	deliveredSha := r.commit("task c")
+	r.checkout("main")
+
+	cmd := r.stageCommand("orbit/task-c", deliveredSha, "refs/heads/project/demo-12345678")
+	cmd.SessionBaseSha = baseSha
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "CONFLICT" || result.Phase != "MAIN_SYNC" {
+		t.Fatalf("state=%s phase=%s err=%s, want CONFLICT/MAIN_SYNC", result.State, result.Phase, result.ErrorCode)
+	}
+	if !slices.Contains(result.Conflicts, "shared.txt") {
+		t.Fatalf("conflicts=%v, want shared.txt", result.Conflicts)
+	}
+}
+
+// TestStageTaskProjectBranchTaskConflict verifies a task conflict against refs/heads/project/<slug>
+// reports State=CONFLICT, Phase=REBASE with conflicting paths for author-session routing.
+func TestStageTaskProjectBranchTaskConflict(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+
+	// Task 1 stages cleanly onto project/<slug> touching conflict.txt.
+	r.checkoutNew("project/demo-12345678", "main")
+	r.write("conflict.txt", "task 1 content\n")
+	r.commit("task 1")
+	r.push("project/demo-12345678")
+
+	// Task 2 forked from main and edits conflict.txt differently.
+	r.checkoutNew("orbit/task-2", "main")
+	r.write("conflict.txt", "task 2 conflicting content\n")
+	deliveredSha := r.commit("task 2")
+	r.checkout("main")
+
+	cmd := r.stageCommand("orbit/task-2", deliveredSha, "refs/heads/project/demo-12345678")
+	cmd.SessionBaseSha = baseSha
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "CONFLICT" || result.Phase != "REBASE" {
+		t.Fatalf("state=%s phase=%s err=%s, want CONFLICT/REBASE", result.State, result.Phase, result.ErrorCode)
+	}
+	if !slices.Contains(result.Conflicts, "conflict.txt") {
+		t.Fatalf("conflicts=%v, want conflict.txt", result.Conflicts)
+	}
+}
+
+// TestStageTaskHoldingRefDirectPush verifies independent STAGE_TASK pushes delivered_sha directly
+// to refs/heads/orbit/task/<taskId> (without rebase/merge or checks), making it fetchable across
+// runners and allowing re-staging after a task reopen.
+func TestStageTaskHoldingRefDirectPush(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+
+	// Advance main on origin so a rebase would have rewritten the SHA; holding-ref staging must
+	// push delivered_sha verbatim without rebasing.
+	r.write("main-only.txt", "main moved\n")
+	r.commit("main moved")
+	r.push("main")
+
+	// Author task off the older baseSha without pushing its local branch to origin.
+	r.checkoutNew("orbit/local-only", baseSha)
+	r.write("feature.txt", "attempt 1\n")
+	attempt1Sha := r.commit("attempt 1")
+	r.checkout("main")
+
+	holdingRef := "refs/heads/orbit/task/task-independent-1"
+	failingCheck := IntegrationCheckSpec{Name: "LANDING_CHECK", Command: "exit 1", ExpectedExitCode: 0, TimeoutSeconds: 5}
+	cmd := r.stageCommand("orbit/local-only", attempt1Sha, holdingRef, failingCheck)
+	cmd.SessionBaseSha = baseSha
+
+	result := runIntegrationJob(cmd, silent)
+	if result.State != "LANDED" || result.Phase != "VERIFY" {
+		t.Fatalf("attempt 1: state=%s phase=%s err=%s detail=%v, want LANDED/VERIFY", result.State, result.Phase, result.ErrorCode, result.ErrorDetail)
+	}
+	if len(result.Checks) != 0 {
+		t.Fatalf("STAGE_TASK holding ref must run zero checks, got %+v", result.Checks)
+	}
+	if result.LandedSha != attempt1Sha {
+		t.Fatalf("holding ref landedSha=%s, want verbatim delivered_sha %s", result.LandedSha, attempt1Sha)
+	}
+	if got := r.originRev(holdingRef); got != attempt1Sha {
+		t.Fatalf("origin %s = %q, want %q", holdingRef, got, attempt1Sha)
+	}
+
+	// Simulate a second runner cloning origin and fetching the holding ref by name.
+	secondRunner := filepath.Join(t.TempDir(), "runner-b")
+	mustRun(t, filepath.Dir(secondRunner), "git", "clone", "--quiet", r.origin, secondRunner)
+	mustRun(t, secondRunner, "git", "fetch", "--quiet", "origin", holdingRef)
+	fetched, err := git(secondRunner, "rev-parse", "FETCH_HEAD")
+	if err != nil || strings.TrimSpace(fetched) != attempt1Sha {
+		t.Fatalf("second runner fetch got %q (err=%v), want %s", fetched, err, attempt1Sha)
+	}
+
+	// Simulate task reopen + reworked non-FF commit: re-staging replaces the task's holding ref.
+	r.checkoutNew("orbit/local-rework", baseSha)
+	r.write("feature.txt", "attempt 2 rework\n")
+	attempt2Sha := r.commit("attempt 2")
+	r.checkout("main")
+
+	cmd2 := r.stageCommand("", attempt2Sha, holdingRef)
+	cmd2.SessionBaseSha = baseSha
+	result2 := runIntegrationJob(cmd2, silent)
+	if result2.State != "LANDED" || result2.LandedSha != attempt2Sha {
+		t.Fatalf("attempt 2: state=%s landed=%s err=%s detail=%v, want LANDED/%s",
+			result2.State, result2.LandedSha, result2.ErrorCode, result2.ErrorDetail, attempt2Sha)
+	}
+	if got := r.originRev(holdingRef); got != attempt2Sha {
+		t.Fatalf("origin %s after rework = %q, want %q", holdingRef, got, attempt2Sha)
+	}
+}
+
+// TestStageTaskEmptyBranchNothingToLand verifies P-M1 zero-commit skip works for both
+// refs/heads/project/<slug> and refs/heads/orbit/task/<taskId>.
+func TestStageTaskEmptyBranchNothingToLand(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	baseSha := r.rev("main")
+
+	for _, targetRef := range []string{"refs/heads/project/empty-12345678", "refs/heads/orbit/task/task-empty-1"} {
+		cmd := r.stageCommand("main", baseSha, targetRef)
+		cmd.SessionBaseSha = baseSha
+		result := runIntegrationJob(cmd, silent)
+		if result.State != "NOTHING_TO_LAND" {
+			t.Fatalf("target=%s: state=%s err=%s, want NOTHING_TO_LAND", targetRef, result.State, result.ErrorCode)
+		}
+		if got := r.originRev(targetRef); got != "" {
+			t.Fatalf("target=%s: empty branch must not push ref, got %s", targetRef, got)
+		}
+	}
+}
