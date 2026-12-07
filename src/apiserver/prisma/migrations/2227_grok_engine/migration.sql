@@ -12,8 +12,15 @@ BEGIN
     -- between the checks and the updates. Session before task, the canonical order
     -- (common/lock-order.ts). The other tables rewritten below take only their own row locks, as in
     -- 0367: a claim resolves a session's provider from `session` alone.
+    --
+    -- ACCESS EXCLUSIVE, not SHARE ROW EXCLUSIVE: sections 2 and 3 below ALTER "session", "task" and
+    -- "model_provider", which needs ACCESS EXCLUSIVE on each. Taking a weaker lock here and upgrading it
+    -- there deadlocked on production (2026-12-07 14:43Z): the ALTER of "session" waited on a running
+    -- apiserver transaction's lock on "session", while that transaction waited on a lock this one already
+    -- held. Every lock the migration will need is taken once, here, so it never holds one lock while
+    -- asking for a stronger one.
     LOCK TABLE "model_provider", "provider_pool", "provider_slug_alias", "session", "task"
-        IN SHARE ROW EXCLUSIVE MODE;
+        IN ACCESS EXCLUSIVE MODE;
 
     WHILE EXISTS (SELECT 1 FROM "model_provider" WHERE "slug" = candidate)
        OR EXISTS (SELECT 1 FROM "provider_pool" WHERE "slug" = candidate)
