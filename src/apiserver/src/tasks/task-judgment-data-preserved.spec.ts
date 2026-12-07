@@ -3877,7 +3877,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // function or DONE fence is named.
       '2227_wiki_topic_own_categories',
       // 2228 adds only the default branch to wiki_repo_snapshot.
-      '2228_wiki_snapshot_default_branch'],
+      '2228_wiki_snapshot_default_branch',
+      '2229_wiki_isolation_withdrawal'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
