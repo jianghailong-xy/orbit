@@ -31,6 +31,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { readSessionProjectMembership } from '../sessions/session-project-membership';
 import { SessionsService } from '../sessions/sessions.service';
 import {
+  MAX_SMART_CATCH_UP_ATTEMPTS,
   assertLandTreePreconditions,
   assertValidCandidateTransition,
   candidateHoldingRef,
@@ -43,7 +44,9 @@ import {
   type CandidateFailureCode,
 } from './landing-candidate';
 import { writeCandidateLandedReceiptsInTx } from './landing-candidate-receipts';
+import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { openCandidateLanding, settleCandidateLanding } from './landing-session';
+import { appendIntegrationJobEvent } from './project-integration-event';
 import {
   LandingVerifierService,
   type VerifierStepReportOutcome,
@@ -902,7 +905,12 @@ export class LandingCandidateService {
           data: { state: 'CONFLICT', settledAt: now },
           select: { id: true },
         });
-        const openItemId = await this.policyGate.openCandidateExceptionItemInTx(tx, {
+        const prepareJob = await tx.projectIntegrationJob.findFirst({
+          where: { landingId: candidate.landingId, kind: 'PREPARE_CANDIDATE' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true },
+        });
+        const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: candidate.ownerId,
           projectId: candidate.projectId,
           candidateId: candidate.id,
@@ -910,6 +918,8 @@ export class LandingCandidateService {
           failureCode: 'CONFLICT',
           title: 'Landing candidate conflicted during prepare_candidate',
           detail: (input.conflicts ?? []).join(', ') || 'Merge/rebase conflict preparing candidate.',
+          conflicts: input.conflicts ?? [],
+          retryAnchorJobId: prepareJob?.id ?? null,
           now,
         });
         return {
@@ -917,7 +927,7 @@ export class LandingCandidateService {
           candidate,
           state: 'CONFLICT' as const,
           policySessionId: null,
-          openItemId,
+          openItemId: opened.itemId,
         };
       }
 
@@ -1245,6 +1255,19 @@ export class LandingCandidateService {
           idempotencyKey: `ij:v1:LAND_CANDIDATE:${candidate.id}:${generation}`,
         },
         select: { id: true },
+      });
+
+      await appendIntegrationJobEvent(tx, {
+        jobId: landJobId,
+        key: 'owner-approved',
+        kind: 'ENQUEUED',
+        actor: { type: 'OWNER', userId: input.ownerId },
+        data: {
+          cause: 'OWNER_APPROVED',
+          candidateId: candidate.id,
+          policyRevision: candidate.policyRevision,
+        },
+        text: 'Owner approved landing candidate.',
       });
 
       return {
@@ -1884,6 +1907,265 @@ export class LandingCandidateService {
   }
 
   /**
+   * Smart Catch-Up on `upstreamRef` move (docs/design/agent-first-landing.md §7.4, D3):
+   *
+   *   - When `LANDING` or `PULL_REQUEST` (J-T17) observes `upstreamRef` moved
+   *     (`oldBaseSha -> newBaseSha`) and `catchUpAttempt < 3`: atomically transitions the parent
+   *     candidate terminally to `SUPERSEDED` (releasing J1 immediately while keeping parent
+   *     receipts 100% immutable) and in the same transaction creates a child
+   *     `ProjectLandingCandidate` (`catchUpFromId = parent.id`, `catchUpAttempt = parent.catchUpAttempt + 1`)
+   *     + `PREPARE_CANDIDATE` job.
+   *   - On cycle 4 (`catchUpAttempt == 3` moved again): transitions terminally to
+   *     `FAILED (TARGET_MOVED_EXHAUSTED)` and opens a Coordinator exception item with full step
+   *     receipts.
+   */
+  async handleUpstreamMoved(input: {
+    ownerId: string;
+    candidateId: string;
+    oldBaseSha?: string | null;
+    newBaseSha?: string | null;
+    pullRequestId?: string | null;
+    reason?: string;
+  }): Promise<{
+    action: 'SPAWNED_CHILD' | 'EXHAUSTED' | 'ALREADY_TERMINAL';
+    parentCandidateId: string;
+    parentState: ProjectLandingCandidateState;
+    failureCode: CandidateFailureCode | null;
+    childCandidateId: string | null;
+    childLandingId: string | null;
+    childPrepareJobId: string | null;
+    catchUpAttempt: number;
+    openItemId: string | null;
+  }> {
+    const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const [parent] = await tx.$queryRaw<Array<{
+        id: string;
+        projectId: string;
+        ownerId: string;
+        codebaseId: string;
+        landingId: string;
+        serialKey: string;
+        policyRevision: number;
+        upstreamRef: string;
+        sourceTaskIds: string[];
+        sourceCommits: Prisma.JsonValue;
+        baseSha: string | null;
+        candidateRef: string | null;
+        state: string;
+        failureCode: string | null;
+        catchUpAttempt: number;
+      }>>`
+        SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
+               "landing_id" AS "landingId", "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
+               "upstream_ref" AS "upstreamRef", "source_task_ids" AS "sourceTaskIds",
+               "source_commits" AS "sourceCommits", "base_sha" AS "baseSha",
+               "candidate_ref" AS "candidateRef", "state", "failure_code" AS "failureCode",
+               "catch_up_attempt" AS "catchUpAttempt"
+          FROM "project_landing_candidate"
+         WHERE "id" = ${input.candidateId}::uuid
+           AND "owner_id" = ${input.ownerId}::uuid
+           FOR UPDATE`;
+      if (!parent) throw new NotFoundException('landing candidate not found');
+
+      if (isTerminalCandidateState(parent.state)) {
+        const existingChild = parent.state === 'SUPERSEDED'
+          ? await tx.projectLandingCandidate.findFirst({
+              where: { catchUpFromId: parent.id, ownerId: input.ownerId },
+              orderBy: { createdAt: 'desc' },
+              select: { id: true, landingId: true, catchUpAttempt: true },
+            })
+          : null;
+        return {
+          action: 'ALREADY_TERMINAL' as const,
+          parent,
+          parentState: parent.state as ProjectLandingCandidateState,
+          failureCode: (parent.failureCode as CandidateFailureCode | null) ?? null,
+          childCandidateId: existingChild?.id ?? null,
+          childLandingId: existingChild?.landingId ?? null,
+          childPrepareJobId: null as string | null,
+          catchUpAttempt: existingChild?.catchUpAttempt ?? parent.catchUpAttempt,
+          openItemId: null as string | null,
+          wakeRunnerId: null as string | null,
+        };
+      }
+
+      if (parent.state !== 'LANDING' && parent.state !== 'PULL_REQUEST') {
+        throw new ConflictException({
+          code: 'CANDIDATE_INVALID_TRANSITION',
+          message: `Smart Catch-Up applies only in LANDING or PULL_REQUEST state (got ${parent.state}).`,
+        });
+      }
+
+      const now = new Date();
+      const oldSha = input.oldBaseSha ?? parent.baseSha ?? null;
+      const newSha = input.newBaseSha && SHA40_RE.test(input.newBaseSha.trim())
+        ? input.newBaseSha.trim().toLowerCase()
+        : null;
+
+      // Cycle 4 (catchUpAttempt >= 3 moved again): terminal FAILED (TARGET_MOVED_EXHAUSTED) + Coordinator item.
+      if (parent.catchUpAttempt >= MAX_SMART_CATCH_UP_ATTEMPTS) {
+        assertValidCandidateTransition(parent.state, 'FAILED');
+        await tx.projectLandingCandidate.update({
+          where: { id: parent.id },
+          data: {
+            state: 'FAILED',
+            failureCode: 'TARGET_MOVED_EXHAUSTED',
+            settledAt: now,
+          },
+          select: { id: true },
+        });
+        const opened = await openCandidateFailureItemInTx(tx, {
+          ownerId: parent.ownerId,
+          projectId: parent.projectId,
+          candidateId: parent.id,
+          kind: 'INTEGRATION_ERROR',
+          failureCode: 'TARGET_MOVED_EXHAUSTED',
+          title: `Landing candidate exhausted ${MAX_SMART_CATCH_UP_ATTEMPTS} Smart Catch-Up cycles (TARGET_MOVED_EXHAUSTED)`,
+          detail:
+            input.reason
+            ?? `Upstream ${parent.upstreamRef} moved again (${oldSha ? oldSha.slice(0, 12) : 'unknown'} -> ${newSha ? newSha.slice(0, 12) : 'new tip'}) after ${parent.catchUpAttempt} Smart Catch-Up cycles.`,
+          now,
+        });
+        return {
+          action: 'EXHAUSTED' as const,
+          parent,
+          parentState: 'FAILED' as const,
+          failureCode: 'TARGET_MOVED_EXHAUSTED' as const,
+          childCandidateId: null,
+          childLandingId: null,
+          childPrepareJobId: null,
+          catchUpAttempt: parent.catchUpAttempt,
+          openItemId: opened.itemId,
+          wakeRunnerId: null as string | null,
+        };
+      }
+
+      // Cycles 1..3 (catchUpAttempt < 3): atomically supersede parent (releasing J1 immediately,
+      // keeping parent receipts untouched) and create child candidate + PREPARE_CANDIDATE in one tx.
+      assertValidCandidateTransition(parent.state, 'SUPERSEDED');
+      await tx.projectLandingCandidate.update({
+        where: { id: parent.id },
+        data: { state: 'SUPERSEDED', settledAt: now },
+        select: { id: true },
+      });
+
+      // Cancel any queued jobs on the parent landing so nothing else claims on the superseded parent.
+      await tx.projectIntegrationJob.updateMany({
+        where: { landingId: parent.landingId, state: 'QUEUED' },
+        data: { state: 'CANCELLED', finishedAt: now, updatedAt: now },
+      });
+
+      const [policy, project] = await Promise.all([
+        tx.projectLandingPolicy.findUnique({
+          where: { projectId: parent.projectId },
+          select: { policyRevision: true },
+        }),
+        tx.project.findFirst({
+          where: { id: parent.projectId, ownerId: parent.ownerId },
+          select: {
+            coordinatorSessionId: true,
+            coordinatorWorkspace: { select: { runnerId: true } },
+          },
+        }),
+      ]);
+
+      const openedChildLanding = await openCandidateLanding(tx, {
+        ownerId: parent.ownerId,
+        projectId: parent.projectId,
+        codebaseId: parent.codebaseId,
+      });
+
+      const childCandidateId = randomUUID();
+      const childCandidateRef = candidateHoldingRef(childCandidateId);
+      const nextAttempt = parent.catchUpAttempt + 1;
+      const childPolicyRevision = policy?.policyRevision ?? parent.policyRevision;
+
+      await tx.projectLandingCandidate.create({
+        data: {
+          id: childCandidateId,
+          projectId: parent.projectId,
+          ownerId: parent.ownerId,
+          codebaseId: parent.codebaseId,
+          landingId: openedChildLanding.id,
+          serialKey: parent.serialKey,
+          policyRevision: childPolicyRevision,
+          upstreamRef: parent.upstreamRef,
+          sourceTaskIds: parent.sourceTaskIds,
+          sourceCommits: parent.sourceCommits as Prisma.InputJsonValue,
+          baseSha: newSha,
+          candidateRef: childCandidateRef,
+          state: 'PREPARING',
+          catchUpFromId: parent.id,
+          catchUpAttempt: nextAttempt,
+        },
+        select: { id: true },
+      });
+
+      const childPrepareJobId = randomUUID();
+      await tx.projectIntegrationJob.create({
+        data: {
+          id: childPrepareJobId,
+          projectId: parent.projectId,
+          ownerId: parent.ownerId,
+          codebaseId: parent.codebaseId,
+          kind: 'PREPARE_CANDIDATE',
+          generation: 1,
+          sessionId: project?.coordinatorSessionId ?? null,
+          landingId: openedChildLanding.id,
+          serialKey: candidatePrepareSerialKey(childCandidateId),
+          targetRef: childCandidateRef,
+          upstreamRef: parent.upstreamRef,
+          upstreamSha: newSha,
+          sourceRef: childCandidateRef,
+          state: 'QUEUED',
+          idempotencyKey: `ij:v1:PREPARE_CANDIDATE:${childCandidateId}:1`,
+        },
+        select: { id: true },
+      });
+
+      return {
+        action: 'SPAWNED_CHILD' as const,
+        parent,
+        parentState: 'SUPERSEDED' as const,
+        failureCode: null,
+        childCandidateId,
+        childLandingId: openedChildLanding.id,
+        childPrepareJobId,
+        catchUpAttempt: nextAttempt,
+        openItemId: null,
+        wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
+      };
+    }, loggedRetry(this.logger, 'landingCandidate.handleUpstreamMoved'));
+
+    if (committed.action !== 'ALREADY_TERMINAL') {
+      await this.settleAndCleanHoldingRefPostCommit(
+        committed.parent,
+        committed.action === 'SPAWNED_CHILD'
+          ? `smart-catchup:cycle-${committed.catchUpAttempt}`
+          : 'smart-catchup:TARGET_MOVED_EXHAUSTED',
+      );
+      if (committed.wakeRunnerId) {
+        this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
+      }
+      if (committed.openItemId) {
+        await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+      }
+    }
+
+    return {
+      action: committed.action,
+      parentCandidateId: committed.parent.id,
+      parentState: committed.parentState,
+      failureCode: committed.failureCode,
+      childCandidateId: committed.childCandidateId,
+      childLandingId: committed.childLandingId,
+      childPrepareJobId: committed.childPrepareJobId,
+      catchUpAttempt: committed.catchUpAttempt,
+      openItemId: committed.openItemId,
+    };
+  }
+
+  /**
    * Post-commit hook invoked by `IntegrationJobRelay` / `deliverIntegrationAftermath` whenever
    * a `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, or `LAND_CANDIDATE` job commits a result.
    */
@@ -1953,6 +2235,7 @@ export class LandingCandidateService {
           projectId: true,
           codebaseId: true,
           landingId: true,
+          baseSha: true,
           candidateRef: true,
           state: true,
         },
@@ -1999,18 +2282,61 @@ export class LandingCandidateService {
           targetState: 'CANCELLED',
           reason: 'LAND_CANDIDATE job cancelled',
         });
-      } else if (event.state === 'ERROR' || event.state === 'CHECK_FAILED' || event.state === 'CONFLICT') {
-        await this.transitionCandidateState({
+      } else if (event.errorCode === 'TARGET_MOVED') {
+        // Smart Catch-Up (D3, §7.4) triggered from either direct LANDING or PULL_REQUEST (J-T17).
+        const detailObj = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
+          ? (event.errorDetail as { newBaseSha?: unknown; message?: unknown })
+          : null;
+        const explicitNewBase = typeof detailObj?.newBaseSha === 'string' && SHA40_RE.test(detailObj.newBaseSha.trim())
+          ? detailObj.newBaseSha.trim().toLowerCase()
+          : null;
+        const reportedUpstream = event.upstreamSha && SHA40_RE.test(event.upstreamSha.trim())
+          ? event.upstreamSha.trim().toLowerCase()
+          : null;
+        const newBaseSha = explicitNewBase
+          ?? (reportedUpstream && reportedUpstream !== fullCandidate.baseSha?.toLowerCase() ? reportedUpstream : null);
+        await this.handleUpstreamMoved({
           ownerId: event.ownerId,
           candidateId: fullCandidate.id,
-          to: 'FAILED',
-          failureCode: event.errorCode === 'PULL_REQUEST_CLOSED'
-            ? 'PULL_REQUEST_CLOSED'
-            : event.errorCode === 'PULL_REQUEST_HEAD_CHANGED'
-              ? 'PULL_REQUEST_HEAD_CHANGED'
-              : event.errorCode === 'CHECK_FAILED' || event.state === 'CHECK_FAILED'
-                ? 'CHECK_FAILED'
-                : 'LAND_ERROR',
+          oldBaseSha: fullCandidate.baseSha,
+          newBaseSha,
+          pullRequestId: event.pullRequestId ?? null,
+          reason: typeof detailObj?.message === 'string' ? detailObj.message : undefined,
+        });
+      } else if (event.state === 'ERROR' || event.state === 'CHECK_FAILED' || event.state === 'CONFLICT') {
+        const failureCode: CandidateFailureCode = event.errorCode === 'PULL_REQUEST_CLOSED'
+          ? 'PULL_REQUEST_CLOSED'
+          : event.errorCode === 'PULL_REQUEST_HEAD_CHANGED'
+            ? 'PULL_REQUEST_HEAD_CHANGED'
+            : event.errorCode === 'CHECK_FAILED' || event.state === 'CHECK_FAILED'
+              ? 'CHECK_FAILED'
+              : 'LAND_ERROR';
+        const checks = Array.isArray(event.checks)
+          ? (event.checks as Array<{ command?: unknown; outputTail?: unknown }>)
+          : [];
+        const checkTail = checks
+          .map((c) => (typeof c?.outputTail === 'string' ? c.outputTail : ''))
+          .filter(Boolean)
+          .join('\n')
+          .slice(-2_000) || null;
+        const detailObj = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
+          ? (event.errorDetail as { message?: unknown })
+          : null;
+        const detail = typeof detailObj?.message === 'string' && detailObj.message.trim()
+          ? detailObj.message.trim()
+          : `LAND_CANDIDATE failed (${failureCode}).`;
+        await this.failCandidateWithRouting({
+          ownerId: event.ownerId,
+          candidateId: fullCandidate.id,
+          failureCode,
+          kind: failureCode === 'CHECK_FAILED' ? 'INTEGRATION_CHECK_FAILED' : 'INTEGRATION_ERROR',
+          title: failureCode === 'CHECK_FAILED'
+            ? 'Landing candidate check failed on target'
+            : `Landing candidate failed (${failureCode})`,
+          detail,
+          conflicts: event.conflicts ?? [],
+          retryAnchorJobId: event.jobId,
+          extraCheckOutputTail: checkTail,
         });
       }
     }
@@ -2044,6 +2370,62 @@ export class LandingCandidateService {
   }
 
   // ── Post-commit helpers ────────────────────────────────────────────────────────────────────────
+
+  private async failCandidateWithRouting(input: {
+    ownerId: string;
+    candidateId: string;
+    failureCode: CandidateFailureCode;
+    kind: 'INTEGRATION_CONFLICT' | 'INTEGRATION_CHECK_FAILED' | 'INTEGRATION_ERROR';
+    title: string;
+    detail: string;
+    conflicts?: readonly string[];
+    retryAnchorJobId?: string | null;
+    extraCheckOutputTail?: string | null;
+  }): Promise<void> {
+    const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{
+        id: string;
+        ownerId: string;
+        projectId: string;
+        codebaseId: string;
+        landingId: string;
+        candidateRef: string | null;
+        state: string;
+      }>>`
+        SELECT "id", "owner_id" AS "ownerId", "project_id" AS "projectId", "codebase_id" AS "codebaseId",
+               "landing_id" AS "landingId", "candidate_ref" AS "candidateRef", "state"
+          FROM "project_landing_candidate"
+         WHERE "id" = ${input.candidateId}::uuid
+           AND "owner_id" = ${input.ownerId}::uuid
+           FOR UPDATE`;
+      if (!candidate || isTerminalCandidateState(candidate.state)) return null;
+      assertValidCandidateTransition(candidate.state, 'FAILED');
+      const now = new Date();
+      await tx.projectLandingCandidate.update({
+        where: { id: candidate.id },
+        data: { state: 'FAILED', failureCode: input.failureCode, settledAt: now },
+        select: { id: true },
+      });
+      const opened = await openCandidateFailureItemInTx(tx, {
+        ownerId: candidate.ownerId,
+        projectId: candidate.projectId,
+        candidateId: candidate.id,
+        kind: input.kind,
+        failureCode: input.failureCode,
+        title: input.title,
+        detail: input.detail,
+        conflicts: input.conflicts,
+        retryAnchorJobId: input.retryAnchorJobId,
+        extraCheckOutputTail: input.extraCheckOutputTail,
+        now,
+      });
+      return { candidate, openItemId: opened.itemId };
+    }, loggedRetry(this.logger, 'landingCandidate.failWithRouting'));
+
+    if (!committed) return;
+    await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `failed:${input.failureCode}`);
+    await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+  }
 
   private async teardownLandingSessionPostCommit(ownerId: string, sessionId: string): Promise<boolean> {
     const existing = await this.prisma.session.findFirst({

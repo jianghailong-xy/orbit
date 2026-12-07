@@ -13,6 +13,7 @@ import {
   WIKI_VOUCHED_TRUST,
   type AgentInspectionStep,
   type GateVerdict,
+  type LandingPlanRiskLevel,
   type ShellInspectionStep,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -22,13 +23,17 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import {
+  MAX_SMART_CATCH_UP_ATTEMPTS,
   assertLandTreePreconditions,
+  canInheritOwnerApprovalForCatchUp,
   candidateHoldingRef,
   candidateStepSerialKey,
   deterministicLandingSessionId,
   isLandingJ1Conflict,
 } from './landing-candidate';
+import { openCandidateFailureItemInTx } from './landing-fix-handoff';
 import { settleCandidateLanding } from './landing-session';
+import { appendIntegrationJobEvent } from './project-integration-event';
 import {
   LandingVerifierService,
   type SpawnVerifierInput,
@@ -45,16 +50,14 @@ import {
   resolvePolicyGateModelSeed,
   validateGateVerdictInput,
   validateSubmittedInspectionPlan,
+  type PolicyGateCatchUpContext,
   type PolicyGateContextBundle,
   type PolicyGateDiffMetadata,
   type PolicyGatePriorReceipt,
+  type PolicyGateTransitiveDelta,
   type StepJudgingReceipt,
 } from './policy-gate';
 import { effectiveHardGuardrails, readProjectLandingPolicy } from './project-landing-policy';
-import {
-  SESSION_ENDING_SELECT,
-  conversationIsOver,
-} from './project-open-item';
 import { ProjectOpenItemService } from './project-open-item.service';
 import type { SourceCodebaseInput } from './source-selector';
 
@@ -99,6 +102,10 @@ export interface PolicyGateRecordVerdictResult {
   candidateState: 'AWAITING_OWNER' | 'LANDING' | 'FAILED';
   openItemId: string | null;
   landJobId?: string | null;
+  inheritedOwnerApproval?: boolean;
+  routedTo?: 'AUTHOR_SESSION' | 'COORDINATOR' | 'OWNER';
+  workSessionId?: string | null;
+  roundsExhausted?: boolean;
 }
 
 export interface PolicyGateSessionEndedResult {
@@ -210,11 +217,20 @@ export class PolicyGateService {
       { includeUnverifiedFenced: true },
     );
 
-    // Collect prior platform-executed PASSED receipts for reuse / Smart Catch-Up context.
-    const priorReceipts = await this.loadPriorReceipts(ownerId, candidate.projectId, candidate.id, candidate.catchUpFromId);
+    // Collect prior platform-executed PASSED receipts and Smart Catch-Up transitive deltas (§6.5, §7.4, D3).
+    const newBaseSha = diffOverride?.baseSha ?? candidate.baseSha ?? null;
+    const { priorReceipts, catchUp } = await this.loadPriorReceiptsAndCatchUp({
+      ownerId,
+      projectId: candidate.projectId,
+      excludeCandidateId: candidate.id,
+      catchUpFromId: candidate.catchUpFromId,
+      catchUpAttempt: candidate.catchUpAttempt,
+      newBaseSha,
+      overrideDeltas: diffOverride?.transitiveDeltas,
+    });
 
     const diff: PolicyGateDiffMetadata = {
-      baseSha: diffOverride?.baseSha ?? candidate.baseSha ?? null,
+      baseSha: newBaseSha,
       candidateCommitSha: diffOverride?.candidateCommitSha ?? candidate.candidateCommitSha ?? '0'.repeat(40),
       candidateTreeSha: diffOverride?.candidateTreeSha ?? candidate.candidateTreeSha ?? '0'.repeat(40),
       changedPaths,
@@ -222,6 +238,7 @@ export class PolicyGateService {
       ...(diffOverride?.diffNameStatus ? { diffNameStatus: diffOverride.diffNameStatus } : {}),
       ...(diffOverride?.diffText ? { diffText: diffOverride.diffText } : {}),
       ...(diffOverride?.commitMessages ? { commitMessages: diffOverride.commitMessages } : {}),
+      ...(diffOverride?.transitiveDeltas ? { transitiveDeltas: diffOverride.transitiveDeltas } : {}),
     };
 
     const effectiveGuardrails = effectiveHardGuardrails(policy);
@@ -237,6 +254,7 @@ export class PolicyGateService {
       trustedWikiEntries: trustedEntries,
       unverifiedAgentNotes,
       priorReceipts,
+      catchUp,
       attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
     };
     const prompt = renderPolicyGatePlanningPrompt(partialBundle);
@@ -494,6 +512,10 @@ export class PolicyGateService {
         for (const r of priorRows) priorStepMap.set(r.id, r);
       }
 
+      const catchUpAncestorIds = candidate.catchUpFromId && candidate.catchUpAttempt > 0
+        ? await this.loadCatchUpAncestorIdsInTx(tx, input.ownerId, candidate.catchUpFromId)
+        : new Set<string>();
+
       for (const { step } of allSteps) {
         if (!step.reusedStepId) continue;
         const prior = priorStepMap.get(step.reusedStepId);
@@ -507,12 +529,13 @@ export class PolicyGateService {
         const validCatchUpReuse =
           candidate.catchUpFromId !== null
           && candidate.catchUpAttempt > 0
+          && catchUpAncestorIds.has(prior.candidateId)
           && Boolean(step.originalReceiptBaseSha)
           && (prior.candidateBaseSha === null || step.originalReceiptBaseSha === prior.candidateBaseSha);
         if (!exactTreeMatch && !validCatchUpReuse) {
           throw new BadRequestException({
             code: 'REUSED_STEP_INVALID',
-            message: `REUSED step "${step.name}" cites receipt ${step.reusedStepId} for tree ${prior.planTreeSha}, which does not match candidateTreeSha ${candidate.candidateTreeSha} (and candidate is not a valid Smart Catch-Up child).`,
+            message: `REUSED step "${step.name}" cites receipt ${step.reusedStepId} for tree ${prior.planTreeSha} (original base ${prior.candidateBaseSha ?? 'unknown'}), which does not match candidateTreeSha ${candidate.candidateTreeSha} or non-drifted Smart Catch-Up ancestor originalReceiptBaseSha.`,
           });
         }
       }
@@ -1108,7 +1131,7 @@ export class PolicyGateService {
       });
     }
 
-    const { verdict, summary } = validateGateVerdictInput(input.rawVerdict);
+    const { verdict, summary, attributedTaskId, baselineFailure } = validateGateVerdictInput(input.rawVerdict);
 
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
       const [candidate] = await tx.$queryRaw<Array<{
@@ -1125,6 +1148,8 @@ export class PolicyGateService {
         candidateTreeSha: string | null;
         candidateRef: string | null;
         state: string;
+        catchUpFromId: string | null;
+        catchUpAttempt: number;
         policySessionId: string | null;
         gateVerdict: string | null;
       }>>`
@@ -1132,8 +1157,9 @@ export class PolicyGateService {
                "landing_id" AS "landingId", "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
                "upstream_ref" AS "upstreamRef", "base_sha" AS "baseSha",
                "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
-               "candidate_ref" AS "candidateRef", "state", "policy_session_id" AS "policySessionId",
-               "gate_verdict" AS "gateVerdict"
+               "candidate_ref" AS "candidateRef", "state",
+               "catch_up_from_id" AS "catchUpFromId", "catch_up_attempt" AS "catchUpAttempt",
+               "policy_session_id" AS "policySessionId", "gate_verdict" AS "gateVerdict"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "project_id" = ${input.projectId}::uuid
@@ -1156,11 +1182,11 @@ export class PolicyGateService {
       const [plan, steps, policyRow] = await Promise.all([
         tx.projectLandingPlan.findUnique({
           where: { candidateId: candidate.id },
-          select: { id: true, candidateTreeSha: true, requiresOwnerNote: true },
+          select: { id: true, candidateTreeSha: true, riskLevel: true, requiresOwnerNote: true },
         }),
         tx.projectLandingPlanStep.findMany({
           where: { candidateId: candidate.id },
-          select: { id: true, name: true, status: true },
+          select: { id: true, name: true, status: true, integrationJobId: true },
         }),
         tx.projectLandingPolicy.findUnique({
           where: { projectId: candidate.projectId },
@@ -1171,25 +1197,32 @@ export class PolicyGateService {
       const now = new Date();
 
       if (verdict === 'FAIL') {
+        const failureCode = baselineFailure ? 'BASELINE_FAILED' : 'VERDICT_FAIL';
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
           data: {
             state: 'FAILED',
             gateVerdict: 'FAIL',
             gateSummary: summary,
-            failureCode: 'VERDICT_FAIL',
+            failureCode,
             settledAt: now,
           },
           select: { id: true },
         });
-        const openItemId = await this.openCandidateExceptionItemInTx(tx, {
+        const firstFailedShellJobId = steps.find((s) => s.status === 'FAILED' && s.integrationJobId)?.integrationJobId ?? null;
+        const opened = await openCandidateFailureItemInTx(tx, {
           ownerId: candidate.ownerId,
           projectId: candidate.projectId,
           candidateId: candidate.id,
           kind: 'INTEGRATION_CHECK_FAILED',
-          failureCode: 'VERDICT_FAIL',
-          title: 'Policy Gate rejected landing candidate',
+          failureCode,
+          title: baselineFailure
+            ? 'Landing candidate failed on baseline verification'
+            : 'Policy Gate rejected landing candidate',
           detail: summary,
+          attributedTaskId,
+          baselineFailure,
+          retryAnchorJobId: firstFailedShellJobId,
           now,
         });
         return {
@@ -1198,8 +1231,12 @@ export class PolicyGateService {
           verdict,
           summary,
           candidateState: 'FAILED' as const,
-          openItemId,
+          openItemId: opened.itemId,
+          routedTo: opened.routedTo,
+          workSessionId: opened.workSessionId,
+          roundsExhausted: opened.roundsExhausted,
           landJobId: null as string | null,
+          inheritedOwnerApproval: false,
           wakeRunnerId: null as string | null,
         };
       }
@@ -1222,6 +1259,7 @@ export class PolicyGateService {
           candidateState: 'AWAITING_OWNER' as const,
           openItemId: null,
           landJobId: null as string | null,
+          inheritedOwnerApproval: false,
           wakeRunnerId: null as string | null,
         };
       }
@@ -1239,7 +1277,35 @@ export class PolicyGateService {
         && candidate.candidateTreeSha !== null
         && plan.candidateTreeSha === candidate.candidateTreeSha;
 
-      if (!canAutoLand) {
+      // D3 / M7 guard for Smart Catch-Up children under ASK_OWNER (§7.4): inherit approval ONLY if
+      // the parent chain was owner-approved, riskLevel did not increase, requiresOwnerReview is unset,
+      // and policyRevision is unchanged; otherwise return to AWAITING_OWNER.
+      let inheritedOwnerApproval = false;
+      let approvedAncestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }> = [];
+      if (
+        !canAutoLand
+        && policyRow !== null
+        && policyRow.authority === 'ASK_OWNER'
+        && candidate.catchUpFromId !== null
+        && candidate.catchUpAttempt > 0
+        && plan !== null
+        && candidate.candidateTreeSha !== null
+        && plan.candidateTreeSha === candidate.candidateTreeSha
+      ) {
+        approvedAncestors = await this.loadApprovedCatchUpAncestorsInTx(
+          tx,
+          candidate.ownerId,
+          candidate.catchUpFromId,
+        );
+        inheritedOwnerApproval = canInheritOwnerApprovalForCatchUp({
+          policy: policyRow,
+          childPolicyRevision: candidate.policyRevision,
+          childPlan: { riskLevel: plan.riskLevel, requiresOwnerNote: plan.requiresOwnerNote },
+          approvedAncestors,
+        });
+      }
+
+      if (!canAutoLand && !inheritedOwnerApproval) {
         await tx.projectLandingCandidate.update({
           where: { id: candidate.id },
           data: {
@@ -1257,6 +1323,7 @@ export class PolicyGateService {
           candidateState: 'AWAITING_OWNER' as const,
           openItemId: null,
           landJobId: null as string | null,
+          inheritedOwnerApproval: false,
           wakeRunnerId: null as string | null,
         };
       }
@@ -1267,7 +1334,13 @@ export class PolicyGateService {
         policy: policyRow,
         plan,
         steps,
-        mode: { kind: 'AUTOMATIC' },
+        mode: inheritedOwnerApproval
+          ? {
+              kind: 'INHERITED_OWNER_APPROVAL',
+              approvedAncestors,
+              childRiskLevel: plan!.riskLevel,
+            }
+          : { kind: 'AUTOMATIC' },
         effectiveGateVerdict: 'PASS',
       });
 
@@ -1326,6 +1399,22 @@ export class PolicyGateService {
         select: { id: true },
       });
 
+      if (inheritedOwnerApproval) {
+        await appendIntegrationJobEvent(tx, {
+          jobId: landJobId,
+          key: 'owner-approved',
+          kind: 'ENQUEUED',
+          actor: { type: 'OWNER', userId: candidate.ownerId },
+          data: {
+            cause: 'INHERITED_OWNER_APPROVAL',
+            candidateId: candidate.id,
+            parentCandidateId: candidate.catchUpFromId,
+            policyRevision: candidate.policyRevision,
+          },
+          text: 'Inherited owner approval for Smart Catch-Up child candidate.',
+        });
+      }
+
       return {
         candidateId: candidate.id,
         landingId: candidate.landingId,
@@ -1334,6 +1423,7 @@ export class PolicyGateService {
         candidateState: 'LANDING' as const,
         openItemId: null,
         landJobId,
+        inheritedOwnerApproval,
         wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'policyGate.recordVerdict'));
@@ -1358,6 +1448,10 @@ export class PolicyGateService {
       candidateState: committed.candidateState,
       openItemId: committed.openItemId,
       landJobId: committed.landJobId,
+      ...(committed.inheritedOwnerApproval ? { inheritedOwnerApproval: true } : {}),
+      ...(committed.routedTo ? { routedTo: committed.routedTo } : {}),
+      ...(committed.workSessionId !== undefined ? { workSessionId: committed.workSessionId } : {}),
+      ...(committed.roundsExhausted !== undefined ? { roundsExhausted: committed.roundsExhausted } : {}),
     };
   }
 
@@ -1726,13 +1820,262 @@ export class PolicyGateService {
     }
   }
 
-  private async loadPriorReceipts(
+  private async loadCatchUpAncestorIdsInTx(
+    tx: Prisma.TransactionClient,
     ownerId: string,
-    projectId: string,
-    excludeCandidateId: string,
-    catchUpFromId: string | null,
-  ): Promise<PolicyGatePriorReceipt[]> {
-    const rows = await this.prisma.$queryRaw<Array<{
+    catchUpFromId: string,
+  ): Promise<Set<string>> {
+    const visited = new Set<string>();
+    let cursor: string | null = catchUpFromId;
+    for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+      if (visited.has(cursor)) break;
+      const row: { id: string; catchUpFromId: string | null } | null =
+        await tx.projectLandingCandidate.findFirst({
+          where: { id: cursor, ownerId },
+          select: { id: true, catchUpFromId: true },
+        });
+      if (!row) break;
+      visited.add(row.id);
+      cursor = row.catchUpFromId;
+    }
+    return visited;
+  }
+
+  private async loadApprovedCatchUpAncestorsInTx(
+    tx: Prisma.TransactionClient,
+    ownerId: string,
+    catchUpFromId: string,
+  ): Promise<Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }>> {
+    const ancestors: Array<{ policyRevision: number; riskLevel: string | null; ownerApproved: boolean }> = [];
+    const seen = new Set<string>();
+    let cursor: string | null = catchUpFromId;
+    for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+      if (seen.has(cursor)) break;
+      seen.add(cursor);
+      const row: {
+        id: string;
+        landingId: string;
+        state: string;
+        gateVerdict: string | null;
+        policyRevision: number;
+        catchUpFromId: string | null;
+      } | null = await tx.projectLandingCandidate.findFirst({
+        where: { id: cursor, ownerId },
+        select: {
+          id: true,
+          landingId: true,
+          state: true,
+          gateVerdict: true,
+          policyRevision: true,
+          catchUpFromId: true,
+        },
+      });
+      if (!row) break;
+      const [plan, ownerApprovedRows] = await Promise.all([
+        tx.projectLandingPlan.findUnique({
+          where: { candidateId: row.id },
+          select: { riskLevel: true },
+        }),
+        tx.$queryRaw<Array<{ id: string }>>`
+          SELECT e."id"
+            FROM "project_integration_job_event" e
+            JOIN "project_integration_job" j ON j."id" = e."job_id"
+           WHERE j."landing_id" = ${row.landingId}::uuid
+             AND j."kind" = 'LAND_CANDIDATE'
+             AND e."key" = 'owner-approved'
+             AND e."actor_type" = 'OWNER'
+           LIMIT 1`,
+      ]);
+      ancestors.push({
+        policyRevision: row.policyRevision,
+        riskLevel: plan?.riskLevel ?? null,
+        ownerApproved:
+          row.state === 'SUPERSEDED'
+          && row.gateVerdict === 'PASS'
+          && ownerApprovedRows.length > 0,
+      });
+      cursor = row.catchUpFromId;
+    }
+    return ancestors;
+  }
+
+  private async loadPriorReceiptsAndCatchUp(input: {
+    ownerId: string;
+    projectId: string;
+    excludeCandidateId: string;
+    catchUpFromId: string | null;
+    catchUpAttempt: number;
+    newBaseSha: string | null;
+    overrideDeltas?: ReadonlyArray<Partial<PolicyGateTransitiveDelta> & { originalReceiptBaseSha: string }>;
+  }): Promise<{
+    priorReceipts: PolicyGatePriorReceipt[];
+    catchUp: PolicyGateCatchUpContext | null;
+  }> {
+    const ancestorIds: string[] = [];
+    let parentBaseSha: string | null = null;
+    let parentRiskLevel: LandingPlanRiskLevel | null = null;
+    let parentOwnerApproved = false;
+
+    if (input.catchUpFromId && input.catchUpAttempt > 0) {
+      const seen = new Set<string>();
+      let cursor: string | null = input.catchUpFromId;
+      for (let depth = 0; depth < MAX_SMART_CATCH_UP_ATTEMPTS + 2 && cursor; depth += 1) {
+        if (seen.has(cursor)) break;
+        seen.add(cursor);
+        const row: {
+          id: string;
+          landingId: string;
+          baseSha: string | null;
+          state: string;
+          gateVerdict: string | null;
+          catchUpFromId: string | null;
+        } | null = await this.prisma.projectLandingCandidate.findFirst({
+          where: { id: cursor, ownerId: input.ownerId },
+          select: {
+            id: true,
+            landingId: true,
+            baseSha: true,
+            state: true,
+            gateVerdict: true,
+            catchUpFromId: true,
+          },
+        });
+        if (!row) break;
+        ancestorIds.push(row.id);
+        if (depth === 0) {
+          parentBaseSha = row.baseSha;
+          const [parentPlan, approvedRows] = await Promise.all([
+            this.prisma.projectLandingPlan.findUnique({
+              where: { candidateId: row.id },
+              select: { riskLevel: true },
+            }),
+            this.prisma.$queryRaw<Array<{ id: string }>>`
+              SELECT e."id"
+                FROM "project_integration_job_event" e
+                JOIN "project_integration_job" j ON j."id" = e."job_id"
+               WHERE j."landing_id" = ${row.landingId}::uuid
+                 AND j."kind" = 'LAND_CANDIDATE'
+                 AND e."key" = 'owner-approved'
+                 AND e."actor_type" = 'OWNER'
+               LIMIT 1`,
+          ]);
+          parentRiskLevel = (parentPlan?.riskLevel as LandingPlanRiskLevel | null) ?? null;
+          parentOwnerApproved =
+            row.state === 'SUPERSEDED' && row.gateVerdict === 'PASS' && approvedRows.length > 0;
+        }
+        cursor = row.catchUpFromId;
+      }
+    }
+
+    const ancestorSet = new Set(ancestorIds);
+    const parentGreenReceipts: PolicyGatePriorReceipt[] = [];
+    const seenStepIds = new Set<string>();
+
+    // For Smart Catch-Up children (D3): walk the immediate parent's green steps (PASSED + REUSED)
+    // and resolve every REUSED step back to its original platform-executed PASSED receipt and true
+    // `originalReceiptBaseSha` (preventing drift across cycles 1 -> 2 -> 3).
+    if (input.catchUpFromId && ancestorIds.length > 0) {
+      const parentSteps = await this.prisma.$queryRaw<Array<{
+        stepId: string;
+        name: string;
+        kind: string;
+        status: string;
+        candidateTreeSha: string;
+        baseSha: string | null;
+        reusedStepId: string | null;
+        originalReceiptBaseSha: string | null;
+        spec: Prisma.JsonValue;
+        summary: string | null;
+      }>>`
+        SELECT s."id" AS "stepId", s."name", s."kind", s."status",
+               p."candidate_tree_sha" AS "candidateTreeSha",
+               c."base_sha" AS "baseSha",
+               s."reused_step_id" AS "reusedStepId",
+               s."original_receipt_base_sha" AS "originalReceiptBaseSha",
+               s."spec", s."summary"
+          FROM "project_landing_plan_step" s
+          JOIN "project_landing_plan" p ON p."id" = s."plan_id"
+          JOIN "project_landing_candidate" c ON c."id" = s."candidate_id"
+         WHERE s."owner_id" = ${input.ownerId}::uuid
+           AND s."candidate_id" = ${input.catchUpFromId}::uuid
+           AND s."status" IN ('PASSED', 'REUSED')
+         ORDER BY s."stage_index" ASC, s."id" ASC`;
+
+      const underlyingIds = [...new Set(
+        parentSteps
+          .filter((s) => s.status === 'REUSED' && s.reusedStepId)
+          .map((s) => s.reusedStepId!),
+      )];
+      const underlyingById = new Map<string, {
+        stepId: string;
+        name: string;
+        kind: string;
+        status: string;
+        candidateTreeSha: string;
+        baseSha: string | null;
+        spec: Prisma.JsonValue;
+        summary: string | null;
+      }>();
+      if (underlyingIds.length > 0) {
+        const origRows = await this.prisma.$queryRaw<Array<{
+          stepId: string;
+          name: string;
+          kind: string;
+          status: string;
+          candidateTreeSha: string;
+          baseSha: string | null;
+          spec: Prisma.JsonValue;
+          summary: string | null;
+        }>>`
+          SELECT s."id" AS "stepId", s."name", s."kind", s."status",
+                 p."candidate_tree_sha" AS "candidateTreeSha",
+                 c."base_sha" AS "baseSha",
+                 s."spec", s."summary"
+            FROM "project_landing_plan_step" s
+            JOIN "project_landing_plan" p ON p."id" = s."plan_id"
+            JOIN "project_landing_candidate" c ON c."id" = s."candidate_id"
+           WHERE s."id" = ANY(${underlyingIds}::uuid[])
+             AND s."owner_id" = ${input.ownerId}::uuid
+             AND s."status" = 'PASSED'`;
+        for (const r of origRows) underlyingById.set(r.stepId, r);
+      }
+
+      for (const s of parentSteps) {
+        const resolved = s.status === 'REUSED' && s.reusedStepId
+          ? underlyingById.get(s.reusedStepId)
+          : {
+              stepId: s.stepId,
+              name: s.name,
+              kind: s.kind,
+              status: s.status,
+              candidateTreeSha: s.candidateTreeSha,
+              baseSha: s.baseSha,
+              spec: s.spec,
+              summary: s.summary,
+            };
+        if (!resolved || seenStepIds.has(resolved.stepId)) continue;
+        seenStepIds.add(resolved.stepId);
+        const origBase = resolved.baseSha ?? s.originalReceiptBaseSha ?? null;
+        const range = origBase && input.newBaseSha ? `${origBase}..${input.newBaseSha}` : null;
+        parentGreenReceipts.push({
+          stepId: resolved.stepId,
+          name: resolved.name,
+          kind: resolved.kind as 'SHELL' | 'AGENT_CHECK',
+          status: resolved.status,
+          candidateTreeSha: resolved.candidateTreeSha,
+          originalReceiptBaseSha: origBase,
+          ...(resolved.kind === 'SHELL' && resolved.spec && typeof resolved.spec === 'object' && 'command' in resolved.spec
+            ? { command: String((resolved.spec as { command?: unknown }).command ?? '') }
+            : {}),
+          summary: resolved.summary,
+          fromParentChain: true,
+          transitiveDiffRange: range,
+          transitiveDiffCommand: range ? `git diff ${range}` : null,
+        });
+      }
+    }
+
+    const otherRows = await this.prisma.$queryRaw<Array<{
       stepId: string;
       name: string;
       kind: string;
@@ -1750,26 +2093,79 @@ export class PolicyGateService {
         FROM "project_landing_plan_step" s
         JOIN "project_landing_plan" p ON p."id" = s."plan_id"
         JOIN "project_landing_candidate" c ON c."id" = s."candidate_id"
-       WHERE s."owner_id" = ${ownerId}::uuid
-         AND c."project_id" = ${projectId}::uuid
-         AND s."candidate_id" <> ${excludeCandidateId}::uuid
+       WHERE s."owner_id" = ${input.ownerId}::uuid
+         AND c."project_id" = ${input.projectId}::uuid
+         AND s."candidate_id" <> ${input.excludeCandidateId}::uuid
          AND s."status" = 'PASSED'
-       ORDER BY (CASE WHEN s."candidate_id" = ${catchUpFromId ?? '00000000-0000-0000-0000-000000000000'}::uuid THEN 0 ELSE 1 END),
+       ORDER BY (CASE WHEN s."candidate_id" = ${input.catchUpFromId ?? '00000000-0000-0000-0000-000000000000'}::uuid THEN 0 ELSE 1 END),
                 s."finished_at" DESC NULLS LAST,
                 s."id" ASC
        LIMIT 30`;
-    return rows.map((r) => ({
-      stepId: r.stepId,
-      name: r.name,
-      kind: r.kind as 'SHELL' | 'AGENT_CHECK',
-      status: r.status,
-      candidateTreeSha: r.candidateTreeSha,
-      originalReceiptBaseSha: r.baseSha,
-      ...(r.kind === 'SHELL' && r.spec && typeof r.spec === 'object' && 'command' in r.spec
-        ? { command: String((r.spec as { command?: unknown }).command ?? '') }
-        : {}),
-      summary: r.summary,
-    }));
+
+    const priorReceipts: PolicyGatePriorReceipt[] = [...parentGreenReceipts];
+    for (const r of otherRows) {
+      if (seenStepIds.has(r.stepId)) continue;
+      seenStepIds.add(r.stepId);
+      const fromParentChain = ancestorSet.has(r.candidateId);
+      const range = fromParentChain && r.baseSha && input.newBaseSha ? `${r.baseSha}..${input.newBaseSha}` : null;
+      priorReceipts.push({
+        stepId: r.stepId,
+        name: r.name,
+        kind: r.kind as 'SHELL' | 'AGENT_CHECK',
+        status: r.status,
+        candidateTreeSha: r.candidateTreeSha,
+        originalReceiptBaseSha: r.baseSha,
+        ...(r.kind === 'SHELL' && r.spec && typeof r.spec === 'object' && 'command' in r.spec
+          ? { command: String((r.spec as { command?: unknown }).command ?? '') }
+          : {}),
+        summary: r.summary,
+        fromParentChain,
+        transitiveDiffRange: range,
+        transitiveDiffCommand: range ? `git diff ${range}` : null,
+      });
+    }
+
+    let catchUp: PolicyGateCatchUpContext | null = null;
+    if (input.catchUpFromId && input.catchUpAttempt > 0) {
+      const overrideByBase = new Map(
+        (input.overrideDeltas ?? []).map((d) => [d.originalReceiptBaseSha.toLowerCase(), d]),
+      );
+      const uniqueOrigBases = [...new Set(
+        priorReceipts
+          .filter((r) => r.fromParentChain && r.originalReceiptBaseSha)
+          .map((r) => r.originalReceiptBaseSha!.toLowerCase()),
+      )];
+      if (uniqueOrigBases.length === 0 && parentBaseSha) {
+        uniqueOrigBases.push(parentBaseSha.toLowerCase());
+      }
+      const transitiveDeltas: PolicyGateTransitiveDelta[] = [];
+      if (input.newBaseSha) {
+        for (const origBase of uniqueOrigBases) {
+          const supplied = overrideByBase.get(origBase);
+          transitiveDeltas.push({
+            originalReceiptBaseSha: origBase,
+            newBaseSha: input.newBaseSha,
+            gitDiffCommand: `git diff ${origBase}..${input.newBaseSha}`,
+            ...(supplied?.changedPaths ? { changedPaths: supplied.changedPaths } : {}),
+            ...(supplied?.diffNameStatus ? { diffNameStatus: supplied.diffNameStatus } : {}),
+            ...(supplied?.diffStat ? { diffStat: supplied.diffStat } : {}),
+            ...(supplied?.diffText ? { diffText: supplied.diffText } : {}),
+          });
+        }
+      }
+      catchUp = {
+        catchUpFromId: input.catchUpFromId,
+        catchUpAttempt: input.catchUpAttempt,
+        maxCatchUpAttempts: MAX_SMART_CATCH_UP_ATTEMPTS,
+        parentBaseSha,
+        newBaseSha: input.newBaseSha,
+        parentRiskLevel,
+        parentOwnerApproved,
+        transitiveDeltas,
+      };
+    }
+
+    return { priorReceipts, catchUp };
   }
 
   private async buildStepJudgingReceipts(
@@ -1845,8 +2241,10 @@ export class PolicyGateService {
   }
 
   /**
-   * Open an idempotent exception item inside a rank-60 transaction, routing to `COORDINATOR`
-   * when the project has an active coordinator or `OWNER` when the coordinator is absent/over (§7.2, §8.1).
+   * Open an idempotent exception item inside a rank-60 transaction with full frozen step receipts,
+   * routing single-task attributable failures (`CONFLICT`, `SHELL`, `AGENT_CHECK`) to the author's
+   * `task_done` session (W4–W8) and multi-task/baseline/gate/exhausted failures to `COORDINATOR`
+   * (or `OWNER` if coordinator is absent/over) (§7.2, §7.4, §8.1).
    */
   async openCandidateExceptionItemInTx(
     tx: Prisma.TransactionClient,
@@ -1858,52 +2256,15 @@ export class PolicyGateService {
       failureCode: string;
       title: string;
       detail: string;
+      conflicts?: readonly string[];
+      attributedTaskId?: string | null;
+      baselineFailure?: boolean;
+      retryAnchorJobId?: string | null;
+      extraCheckOutputTail?: string | null;
       now: Date;
     },
   ): Promise<string | null> {
-    const project = await tx.project.findFirst({
-      where: { id: input.projectId, ownerId: input.ownerId },
-      select: {
-        coordinatorSessionId: true,
-        coordinatorSession: { select: SESSION_ENDING_SELECT },
-      },
-    });
-    const coordinatorAvailable =
-      project?.coordinatorSession != null && !conversationIsOver(project.coordinatorSession);
-    const assignee = coordinatorAvailable ? 'COORDINATOR' : 'OWNER';
-    const assigneeReason = coordinatorAvailable
-      ? 'DEFAULT'
-      : project?.coordinatorSessionId
-        ? 'COORDINATOR_ENDED'
-        : 'NO_COORDINATOR';
-
-    const dedupeKey = `IE:candidate:${input.candidateId}:${input.failureCode}`;
-    const existing = await tx.projectOpenItem.findFirst({
-      where: { projectId: input.projectId, dedupeKey, state: 'OPEN' },
-      select: { id: true },
-    });
-    if (existing) return existing.id;
-
-    const created = await tx.projectOpenItem.create({
-      data: {
-        projectId: input.projectId,
-        ownerId: input.ownerId,
-        kind: input.kind,
-        state: 'OPEN',
-        assignee,
-        assigneeReason,
-        dedupeKey,
-        title: input.title.slice(0, 160),
-        payload: {
-          candidateId: input.candidateId,
-          failureCode: input.failureCode,
-          detail: input.detail,
-        },
-        waitingSince: input.now,
-        assignedAt: input.now,
-      },
-      select: { id: true },
-    });
-    return created.id;
+    const opened = await openCandidateFailureItemInTx(tx, input);
+    return opened.itemId;
   }
 }

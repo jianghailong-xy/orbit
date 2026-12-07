@@ -278,6 +278,10 @@ import { readWikiChatContext, sameWikiChatContext, wikiContextOutsideChat } from
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { chatFiledItsOpening } from './chat-opening';
+import {
+  LANDING_FIX_TURN_KEY_PREFIX,
+  deterministicTurnAttachmentCopyId,
+} from './landing-fix-turn-key';
 import { branchName } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { INTEGRATION_ITEM_KINDS, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
@@ -780,11 +784,7 @@ function resumeRequestFingerprint(dto: SessionResumeDto): string {
  * re-send read as a different payload.
  */
 function resentAttachmentId(sessionId: string, clientTurnId: string, sourceId: string): string {
-  const b = createHash('sha256').update(`resend:${sessionId}:${clientTurnId}:${sourceId}`).digest();
-  b[6] = (b[6] & 0x0f) | 0x80; // RFC 9562 version 8, "custom"
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = b.subarray(0, 16).toString('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  return deterministicTurnAttachmentCopyId(sessionId, clientTurnId, sourceId);
 }
 
 /** The ids a turn written for this request holds, sorted: each one it named, except that a file an
@@ -8348,25 +8348,64 @@ export class SessionsService {
       where: { id: { in: ids }, ownerId, sessionId, expiredAt: null },
       select: { id: true, turnId: true },
     });
-    if (found.length !== ids.length) {
+    const foundById = new Map(found.map((a) => [a.id, a]));
+    const missingIds = ids.filter((id) => !foundById.has(id));
+
+    // Agent-First Landing §8.1 (W7 verifier evidence handoff): a `landing-fix:v1:` turn may attach
+    // owner-scoped `LANDING_VERIFIER` evidence files (screenshots/reports uploaded in the verifier's
+    // own session). Copy each into `sessionId` under deterministic `resentAttachmentId` so the author
+    // session can read them (`readableInSession`) while keeping the verifier's receipts immutable and
+    // G6 replay byte-for-byte identical.
+    const verifierSourceIds = new Set<string>();
+    if (missingIds.length > 0 && clientTurnId.startsWith(LANDING_FIX_TURN_KEY_PREFIX)) {
+      const verifierAttachments = await tx.attachment.findMany({
+        where: {
+          id: { in: missingIds },
+          ownerId,
+          expiredAt: null,
+          OR: [
+            { session: { openedBy: 'LANDING_VERIFIER' } },
+            { sessionId: null, taskId: null },
+          ],
+        },
+        select: { id: true },
+      });
+      for (const a of verifierAttachments) verifierSourceIds.add(a.id);
+    }
+
+    if (found.length + verifierSourceIds.size !== ids.length) {
       throw new BadRequestException('one or more attachments are unknown or not yours');
     }
-    const copyOf = new Map(
+    const sameSessionCopyOf = new Map(
       found
         .filter((a) => a.turnId != null)
         .map((a) => [a.id, resentAttachmentId(sessionId, clientTurnId, a.id)] as const),
     );
-    if (copyOf.size === 0) return ids;
+    const verifierCopyOf = new Map(
+      [...verifierSourceIds].map((sourceId) => [sourceId, resentAttachmentId(sessionId, clientTurnId, sourceId)] as const),
+    );
+    if (sameSessionCopyOf.size === 0 && verifierCopyOf.size === 0) return ids;
     // In the database, so the bytes are not carried through this process under the session lock. The
     // copy names the same stored bytes (sha256) as the row it copies, or carries `data` for a row from
     // before Drive.
-    await tx.$executeRaw`
-      INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
-      SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
-        FROM unnest(ARRAY[${Prisma.join([...copyOf.keys()])}]::uuid[],
-                    ARRAY[${Prisma.join([...copyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
-        JOIN "attachment" a ON a.id = c.source_id`;
-    return ids.map((id) => copyOf.get(id) ?? id);
+    if (sameSessionCopyOf.size > 0) {
+      await tx.$executeRaw`
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
+        SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
+          FROM unnest(ARRAY[${Prisma.join([...sameSessionCopyOf.keys()])}]::uuid[],
+                      ARRAY[${Prisma.join([...sameSessionCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
+          JOIN "attachment" a ON a.id = c.source_id`;
+    }
+    if (verifierCopyOf.size > 0) {
+      await tx.$executeRaw`
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, label, sha256, data)
+        SELECT c.copy_id, a.owner_id, ${sessionId}::uuid, a.mime_type, a.size_bytes, a.file_name, a.label, a.sha256, a.data
+          FROM unnest(ARRAY[${Prisma.join([...verifierCopyOf.keys()])}]::uuid[],
+                      ARRAY[${Prisma.join([...verifierCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
+          JOIN "attachment" a ON a.id = c.source_id
+        ON CONFLICT (id) DO NOTHING`;
+    }
+    return ids.map((id) => sameSessionCopyOf.get(id) ?? verifierCopyOf.get(id) ?? id);
   }
 
   /**

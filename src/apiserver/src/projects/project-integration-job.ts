@@ -4,6 +4,10 @@ import { INTEGRATION_CLAIM_STALE_MS, type IntegrationGithubCheck } from '@orbit/
 import { RELEASE_WORK_SELECT, releaseFinishedTheWork } from '../common/session-release';
 import { LANDING_FIX_TURN_KEY_PREFIX } from '../sessions/landing-fix-turn-key';
 import { notifyRunnerWakeOnCommit } from '../realtime/runner-wake';
+import {
+  candidateFailurePayloadOf,
+  candidateIdOfOpenItem,
+} from './landing-fix-handoff';
 import { LANDING_SESSION_CANDIDATES, LANDING_WORK_SESSION_SELECT, landingWorkSession } from './landing-source-branch';
 import {
   discardOpenedLanding,
@@ -1242,6 +1246,8 @@ export async function queueLandingRetry(
     /** Which door queued it, when it is neither a recorded rerun nor a skip: the rerun of a MAIN_SYNC
      *  conflict whose branch moved carries no retry columns (§3.1 M3) and is still the RETRY door's. */
     cause?: EnqueueCause;
+    /** Force check-free `STAGE_TASK` (Phase 2 W7 candidate re-entry even if policy confirmation or ref differs). */
+    forceStageTask?: boolean;
   },
 ): Promise<{ jobId: string; generation: number; sourceRef: string; landingSessionId: string } | null> {
   const task = await tx.task.findFirst({
@@ -1255,9 +1261,9 @@ export async function queueLandingRetry(
     select: { id: true, canonicalRepoUrl: true, integrationRef: true, upstreamRef: true },
   });
   if (!codebase) return null;
-  const sealedPolicy = await hasSealedLandingPolicy(tx, input.projectId);
-  if (!sealedPolicy && codebase.integrationRef === codebase.upstreamRef) return null;
-  const queued = sealedPolicy
+  const useStageTask = input.forceStageTask === true || await hasSealedLandingPolicy(tx, input.projectId);
+  if (!useStageTask && codebase.integrationRef === codebase.upstreamRef) return null;
+  const queued = useStageTask
     ? await queueStageTask(tx, {
         ownerId: input.ownerId,
         projectId: input.projectId,
@@ -1425,9 +1431,56 @@ async function landAgainAfterLandingFix(
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 1,
-    select: { id: true, integrationJobId: true },
+    select: { id: true, integrationJobId: true, payload: true },
   });
-  if (!held?.integrationJobId) return false;
+  if (!held) return false;
+
+  // Agent-First Landing Phase 2 (§8.1 W7 re-entry): a candidate failure item has `integrationJobId = null`
+  // and `payload.candidateId` set, keyed under `landing-fix:v1:<candidateId>`.
+  const candidateId = held.integrationJobId ? null : candidateIdOfOpenItem(held.payload);
+  if (!held.integrationJobId && candidateId) {
+    const candidatePayload = candidateFailurePayloadOf(held.payload);
+    const finished = await tx.session.findUniqueOrThrow({
+      where: { id: input.sessionId },
+      select: { ...RELEASE_WORK_SELECT, deletedAt: true },
+    });
+    const failedSourceSha = candidatePayload?.failedSourceSha ?? null;
+    const fixTurn = await tx.conversationTurn.findUnique({
+      where: { sessionId_clientTurnId: { sessionId: input.sessionId, clientTurnId: landingFixTurnKey(candidateId) } },
+      select: { outcome: true },
+    });
+    if (fixTurn) {
+      const reason = landingFixReturnAtFinish(
+        finished, fixTurn, input.deliveredSha !== null && failedSourceSha !== null && input.deliveredSha === failedSourceSha,
+      );
+      if (reason) {
+        await handBackLandingFix(tx, { itemId: held.id, reason });
+        return true;
+      }
+    } else {
+      if (!releaseFinishedTheWork(finished)) return true;
+      if (input.deliveredSha !== null && failedSourceSha !== null && input.deliveredSha === failedSourceSha) return true;
+    }
+
+    const retry: LandingRetryRequest = {
+      ofJobId: candidatePayload?.retryAnchorJobId ?? candidateId,
+      failureClass: candidatePayload?.failureMode === 'CONFLICT' ? 'CONFLICT' : 'CHECK_FAILED',
+      reason: LANDING_FIX_RETRY_REASON,
+      requestedBySessionId: input.sessionId,
+    };
+    const handling = { sessionId: input.sessionId, reason: LANDING_FIX_RETRY_REASON };
+    const queued = await queueLandingRetry(tx, {
+      ownerId: input.ownerId,
+      projectId: input.projectId,
+      taskId: input.taskId,
+      retry,
+      forceStageTask: true,
+    });
+    if (queued) await markOpenItemsHandling(tx, [held.id], { ...handling, jobId: queued.jobId });
+    return true;
+  }
+
+  if (!held.integrationJobId) return false;
   const finished = await tx.session.findUniqueOrThrow({
     where: { id: input.sessionId },
     select: { ...RELEASE_WORK_SELECT, deletedAt: true },

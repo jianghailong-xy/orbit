@@ -115,6 +115,10 @@ import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-ev
 import { canonicalJson } from './canonical-json';
 import { mainBranchOf, taskLandingSql } from './project-criterion-landing';
 import { landingFixMessage, landingFixTurnId, readLandingFixFacts } from './landing-fix-turn';
+import {
+  candidateFailurePayloadOf,
+  candidateLandingFixMessage,
+} from './landing-fix-handoff';
 import { platformTurnRevives } from '../sessions/platform-turn-revival';
 import {
   DELIVERED_IDENTITY_CLEARED,
@@ -969,7 +973,8 @@ export class ProjectOpenItemService {
       },
     });
     if (!item || item.state !== 'OPEN' || !inWorkSessionHands(item)) return;
-    if (!item.workSessionId || !item.integrationJobId) return;
+    const candidatePayload = item.integrationJobId ? null : candidateFailurePayloadOf(item.payload);
+    if (!item.workSessionId || (!item.integrationJobId && !candidatePayload)) return;
     const sessionId = item.workSessionId;
     // W7: a task reopened, cancelled, replaced or moved to another project since is TASK_MOVED_ON, whichever door
     // moved it — the task-update transaction hands back what it sees, and this read is the backstop for the rest.
@@ -977,17 +982,36 @@ export class ProjectOpenItemService {
       await this.returnLandingFix(item.id, 'TASK_MOVED_ON');
       return;
     }
-    const clientTurnId = landingFixTurnId(item.integrationJobId);
+    const resolveJobTurnId = () => {
+      if (!item.integrationJobId) return null;
+      const clientTurnId = landingFixTurnId(item.integrationJobId);
+      return clientTurnId;
+    };
+    const clientTurnId = resolveJobTurnId() ?? landingFixTurnId(candidatePayload!.candidateId);
     const delivered = await this.prisma.conversationTurn.findUnique({
       where: { sessionId_clientTurnId: { sessionId, clientTurnId } },
       select: { id: true },
     });
     if (delivered) return;
-    const facts = await readLandingFixFacts(this.prisma, {
-      integrationJobId: item.integrationJobId, title: item.title, payload: item.payload,
-    });
-    if (!facts) return;
-    const content = landingFixMessage(facts);
+    let content: string;
+    let attachmentIds: string[] = [];
+    if (item.integrationJobId) {
+      const facts = await readLandingFixFacts(this.prisma, {
+        integrationJobId: item.integrationJobId, title: item.title, payload: item.payload,
+      });
+      if (!facts) return;
+      content = landingFixMessage(facts);
+    } else {
+      content = candidateLandingFixMessage({
+        payload: candidatePayload!,
+        authorSessionId: sessionId,
+        clientTurnId,
+      });
+      // Frozen verifier evidence attachment IDs: SessionsService.assertLinkableAttachments copies each
+      // owner-scoped LANDING_VERIFIER attachment into `sessionId` under deterministic copy UUIDs
+      // (`resentAttachmentId`), keeping the verifier's original receipts immutable for G6 replay.
+      attachmentIds = candidatePayload!.evidenceFiles.map((file) => file.sourceId);
+    }
 
     // The task is the work session's (W4 held it to the job's), which a MAIN line's candidate item names
     // only through its candidate.
@@ -1009,7 +1033,12 @@ export class ProjectOpenItemService {
       await this.returnLandingFix(item.id, 'SESSION_ENDED');
       return;
     }
-    const turn = { clientTurnId, content, intent: 'NEXT_TURN' as const };
+    const turn = {
+      clientTurnId,
+      content,
+      intent: 'NEXT_TURN' as const,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+    };
     const participateSendTransaction = (tx: Prisma.TransactionClient) =>
       this.acceptLandingFix(tx, { itemId: item.id, sessionId, taskId, clientTurnId });
     try {

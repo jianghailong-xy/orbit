@@ -293,6 +293,27 @@ export function partitionPolicyGateWikiEntries(
 
 // ── Deterministic Context Bundle & Fencing (§6.2, §9.1) ─────────────────────────────────────────
 
+export interface PolicyGateTransitiveDelta {
+  originalReceiptBaseSha: string;
+  newBaseSha: string;
+  gitDiffCommand: string;
+  diffStat?: string;
+  diffNameStatus?: string;
+  diffText?: string;
+  changedPaths?: string[];
+}
+
+export interface PolicyGateCatchUpContext {
+  catchUpFromId: string;
+  catchUpAttempt: number;
+  maxCatchUpAttempts: number;
+  parentBaseSha: string | null;
+  newBaseSha: string | null;
+  parentRiskLevel: LandingPlanRiskLevel | null;
+  parentOwnerApproved: boolean;
+  transitiveDeltas: PolicyGateTransitiveDelta[];
+}
+
 export interface PolicyGateDiffMetadata {
   baseSha: string | null;
   candidateCommitSha: string;
@@ -302,6 +323,10 @@ export interface PolicyGateDiffMetadata {
   diffNameStatus?: string;
   diffText?: string;
   commitMessages?: string[];
+  /** Optional caller/runner-supplied transitive upstream deltas keyed by `originalReceiptBaseSha` (D3). */
+  transitiveDeltas?: ReadonlyArray<
+    Partial<PolicyGateTransitiveDelta> & { originalReceiptBaseSha: string }
+  >;
 }
 
 export interface PolicyGatePriorReceipt {
@@ -313,6 +338,9 @@ export interface PolicyGatePriorReceipt {
   originalReceiptBaseSha: string | null;
   command?: string;
   summary?: string | null;
+  fromParentChain?: boolean;
+  transitiveDiffRange?: string | null;
+  transitiveDiffCommand?: string | null;
 }
 
 export interface PolicyGateContextBundle {
@@ -327,6 +355,7 @@ export interface PolicyGateContextBundle {
   trustedWikiEntries: PolicyGateWikiEntry[];
   unverifiedAgentNotes: PolicyGateWikiEntry[];
   priorReceipts: PolicyGatePriorReceipt[];
+  catchUp?: PolicyGateCatchUpContext | null;
   attemptBudget: Readonly<AttemptBudget>;
   prompt: string;
 }
@@ -421,11 +450,46 @@ export function renderPolicyGatePlanningPrompt(
     lines.push('<<</UNVERIFIED_AGENT_NOTE>>>');
   }
 
+  if (bundle.catchUp) {
+    lines.push(
+      '',
+      `## Smart Catch-Up Context (Cycle ${bundle.catchUp.catchUpAttempt} of ${bundle.catchUp.maxCatchUpAttempts}, D3)`,
+      `Parent candidate: ${bundle.catchUp.catchUpFromId}`,
+      `Upstream move: ${bundle.catchUp.parentBaseSha ?? '(unknown)'} -> ${bundle.catchUp.newBaseSha ?? '(unknown)'}`,
+      `Parent riskLevel: ${bundle.catchUp.parentRiskLevel ?? '(none)'} · parentOwnerApproved: ${bundle.catchUp.parentOwnerApproved}`,
+      'CRITICAL REUSE RULE: To mark a step REUSED from a prior receipt, you MUST inspect the FULL transitive upstream delta `git diff originalReceiptBaseSha..newBaseSha` (never merely the last hop) and pass the receipt\'s exact `originalReceiptBaseSha`. Re-run the step whenever the transitive delta intersects its blast radius.',
+    );
+    if (bundle.catchUp.transitiveDeltas.length > 0) {
+      lines.push('', '### Transitive Upstream Deltas (originalReceiptBaseSha..newBaseSha)');
+      for (const delta of bundle.catchUp.transitiveDeltas) {
+        lines.push(`- ${delta.gitDiffCommand}`);
+        if (delta.changedPaths && delta.changedPaths.length > 0) {
+          lines.push(`  changedPaths: ${delta.changedPaths.join(', ')}`);
+        }
+        if (delta.diffNameStatus) {
+          lines.push('  Name-status:', sanitizeUntrustedFenceText(delta.diffNameStatus));
+        }
+        if (delta.diffStat) {
+          lines.push('  Diff stat:', sanitizeUntrustedFenceText(delta.diffStat));
+        }
+        if (delta.diffText) {
+          lines.push(
+            '  Diff (UNTRUSTED DATA):',
+            '<<<UNTRUSTED_CANDIDATE_DIFF>>>',
+            sanitizeUntrustedFenceText(delta.diffText),
+            '<<</UNTRUSTED_CANDIDATE_DIFF>>>',
+          );
+        }
+      }
+    }
+  }
+
   if (bundle.priorReceipts.length > 0) {
     lines.push('', '## Prior Platform-Executed Verification Receipts (Eligible for strict REUSED check)');
     for (const r of bundle.priorReceipts) {
       lines.push(
-        `- stepId=${r.stepId} kind=${r.kind} status=${r.status} tree=${r.candidateTreeSha} base=${r.originalReceiptBaseSha ?? 'unknown'} name=${r.name}`,
+        `- stepId=${r.stepId} kind=${r.kind} status=${r.status} tree=${r.candidateTreeSha} originalReceiptBaseSha=${r.originalReceiptBaseSha ?? 'unknown'} name=${r.name}`
+        + (r.transitiveDiffCommand ? ` transitiveDelta=\`${r.transitiveDiffCommand}\`` : ''),
       );
     }
   }
@@ -891,6 +955,8 @@ export function enforceWikiTrustOnPlanSkips(input: {
 export function validateGateVerdictInput(raw: unknown): {
   verdict: GateVerdict;
   summary: string;
+  attributedTaskId?: string;
+  baselineFailure?: boolean;
 } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new BadRequestException('verdict payload must be an object');
@@ -903,7 +969,20 @@ export function validateGateVerdictInput(raw: unknown): {
   if (!summary || summary.length > MAX_VERDICT_SUMMARY) {
     throw new BadRequestException(`summary must be 1..${MAX_VERDICT_SUMMARY} characters`);
   }
-  return { verdict: obj.verdict as GateVerdict, summary };
+  let attributedTaskId: string | undefined;
+  if (obj.attributedTaskId !== undefined && obj.attributedTaskId !== null && obj.attributedTaskId !== '') {
+    if (typeof obj.attributedTaskId !== 'string') {
+      throw new BadRequestException('attributedTaskId must be a task ID string');
+    }
+    attributedTaskId = obj.attributedTaskId.trim();
+  }
+  const baselineFailure = obj.baselineFailure === true ? true : undefined;
+  return {
+    verdict: obj.verdict as GateVerdict,
+    summary,
+    ...(attributedTaskId ? { attributedTaskId } : {}),
+    ...(baselineFailure ? { baselineFailure } : {}),
+  };
 }
 
 /** Physics guard (§7.1): `GateVerdict = PASS` requires every step in the plan to be `PASSED` or `REUSED`. */

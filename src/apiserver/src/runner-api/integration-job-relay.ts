@@ -23,6 +23,10 @@ import {
   PUSH_AS_ME_CAPABILITY,
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  candidateIdOfOpenItem,
+  createNextCandidateGenerationAfterStageInTx,
+} from '../projects/landing-fix-handoff';
 import { baselineHoldSql } from '../projects/baseline-hold';
 import { lineSyncDedupeKey, lineSyncHoldSql } from '../projects/line-sync-hold';
 import {
@@ -2305,6 +2309,13 @@ export interface IntegrationResultAftermath {
    * wrote a staging `SessionMergeReceipt`, unblocking J9 dependents immediately.
    */
   stagedBranchTaskId?: string | null;
+  /**
+   * Agent-First Landing §8.1 W7 re-entry: when a `STAGE_TASK` triggered by an author landing-fix
+   * landed cleanly and atomically created the next `ProjectLandingCandidate` generation, the
+   * candidate id and runner to wake for its queued `PREPARE_CANDIDATE` job.
+   */
+  w7ReentryCandidateId?: string | null;
+  w7ReentryWakeRunnerId?: string | null;
   considerPromotionProjectId: string | null;
 }
 
@@ -3856,7 +3867,45 @@ export async function applyIntegrationJobResult(
     // a generation of the work is owed only one (§2.3 J-T1e, `landingBehindTheWorkKey`). A fully
     // applied answer that speaks for the work (its receipt state is set) is that landing too: the work
     // is on the target, and nothing was pushed because nothing was missing.
+    let w7ReentryCandidateId: string | null = null;
+    let w7ReentryWakeRunnerId: string | null = null;
     if ((jobLanded(effectiveState) || (fullyApplied && receiptState !== null)) && job.taskId && !leftWorkBehind) {
+      // Agent-First Landing §8.1 W7 re-entry: if this STAGE_TASK was queued by an author session
+      // fixing a failed ProjectLandingCandidate, atomically create the next candidate generation
+      // (PREPARING + PREPARE_CANDIDATE) before resolving the handled open item and before
+      // LANDING_WORK_READY runs post-commit.
+      if (job.kind === 'STAGE_TASK') {
+        const handledItems = await tx.projectOpenItem.findMany({
+          where: {
+            projectId: job.projectId,
+            state: 'OPEN',
+            handlingJobId: job.id,
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, payload: true },
+        });
+        for (const handled of handledItems) {
+          const priorCandidateId = candidateIdOfOpenItem(handled.payload);
+          if (!priorCandidateId) continue;
+          const fixedSha = body.landedSha ?? body.sourceSha ?? null;
+          const created = await createNextCandidateGenerationAfterStageInTx(tx, {
+            ownerId: job.ownerId,
+            projectId: job.projectId,
+            codebaseId: job.codebaseId,
+            priorCandidateId,
+            fixedTaskId: job.taskId,
+            fixedSha,
+            fixedRef: job.targetRef,
+            stageJobId: job.id,
+            hostSessionId: job.sessionId,
+          });
+          if (created) {
+            w7ReentryCandidateId = created.candidateId;
+            w7ReentryWakeRunnerId = created.wakeRunnerId;
+          }
+          break;
+        }
+      }
       // §4.7 H2 first: the items the coordinator's rerun was handling are HANDLED in its name, and
       // only then does the landing answer whatever else is open about the task (LANDED, by the
       // platform) — including an item the clock gave the owner while the rerun ran.
@@ -3990,6 +4039,7 @@ export async function applyIntegrationJobResult(
               ...(!isTaskHoldingRef(job.targetRef) && job.taskId ? { stagedBranchTaskId: job.taskId } : {}),
             }
           : {}),
+        ...(w7ReentryCandidateId ? { w7ReentryCandidateId, w7ReentryWakeRunnerId } : {}),
         receiptIds: [...receiptIds, ...promotionReceiptIds, ...recoveredReceiptIds],
         ...(promotion?.state === 'MERGED' ? { mergedPromotionId: promotion.promotionId } : {}),
       },

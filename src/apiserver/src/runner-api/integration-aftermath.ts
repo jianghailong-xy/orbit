@@ -5,6 +5,7 @@ import type { LandingWorkReadyProducer } from '../projects/landing-work-ready.pr
 import type { ProjectOpenItemService } from '../projects/project-open-item.service';
 import type { ProjectPromotionService } from '../projects/project-promotion.service';
 import type { PushService } from '../push/push.service';
+import type { RealtimeService } from '../realtime/realtime.service';
 import type { MergeReceiptService } from '../sessions/merge-receipt.service';
 import type { TasksService } from '../tasks/tasks.service';
 import { followWikiDocsAfterReceipts } from '../wiki/wiki-docs-follow';
@@ -21,6 +22,7 @@ export interface IntegrationAftermathDoors {
   landingCandidates?: Pick<LandingCandidateService, 'onIntegrationJobSettled'>;
   tasks?: Pick<TasksService, 'dispatchDependentsAfterCompletion'>;
   landingWorkReady?: Pick<LandingWorkReadyProducer, 'afterCommit'>;
+  realtime?: Pick<RealtimeService, 'notifyRunnerWake'>;
 }
 
 /**
@@ -93,6 +95,9 @@ export async function deliverIntegrationAftermath(
   // exception items opened above — still the coordinator's — answer null there and send nothing.
   if (openItemId) {
     void doors.push?.notifyOwnerItem(openItemId);
+  }
+  if (after.w7ReentryWakeRunnerId) {
+    doors.realtime?.notifyRunnerWake(after.w7ReentryWakeRunnerId);
   }
   if (after.candidateJobResult) {
     await doors.landingCandidates

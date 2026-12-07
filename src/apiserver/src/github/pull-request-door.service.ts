@@ -895,8 +895,19 @@ function jobFailureCode(
       return {
         errorCode: 'TARGET_MOVED',
         errorDetail: failure.counted
-          ? { pullRequest, pullRequestMergeRefused: true, message: `GitHub refused to merge pull request #${pullRequest.number}: ${branchOf(row.baseRef)} moved since Orbit read it.` }
-          : { pullRequest, pullRequestCatchUp: true, condition: failure.condition, message: `${branchOf(row.baseRef)} moved since pull request #${pullRequest.number} was built. Orbit is catching up.` },
+          ? {
+              pullRequest,
+              pullRequestMergeRefused: true,
+              ...(reading.baseSha ? { newBaseSha: reading.baseSha } : {}),
+              message: `GitHub refused to merge pull request #${pullRequest.number}: ${branchOf(row.baseRef)} moved since Orbit read it.`,
+            }
+          : {
+              pullRequest,
+              pullRequestCatchUp: true,
+              condition: failure.condition,
+              ...(reading.baseSha ? { newBaseSha: reading.baseSha } : {}),
+              message: `${branchOf(row.baseRef)} moved since pull request #${pullRequest.number} was built. Orbit is catching up.`,
+            },
       };
     case 'CLOSED':
       return {

@@ -31,6 +31,7 @@ export const CANDIDATE_FAILURE_CODES = [
   'GATE_SESSION_FAILED',
   'STEP_OUTPUT_STALLED',
   'TARGET_MOVED_EXHAUSTED',
+  'BASELINE_FAILED',
   'CHECK_FAILED',
   'CHECK_MUTATED_TREE',
   'VERIFIER_FAILED',
@@ -41,6 +42,59 @@ export const CANDIDATE_FAILURE_CODES = [
   'PULL_REQUEST_HEAD_CHANGED',
 ] as const;
 export type CandidateFailureCode = (typeof CANDIDATE_FAILURE_CODES)[number];
+
+/** Maximum Smart Catch-Up child cycles before `TARGET_MOVED_EXHAUSTED` (§7.4, D3). */
+export const MAX_SMART_CATCH_UP_ATTEMPTS = 3;
+
+const RISK_LEVEL_RANK: Readonly<Record<string, number>> = {
+  LOW: 0,
+  MEDIUM: 1,
+  HIGH: 2,
+};
+
+/** Ordered risk rank (`LOW < MEDIUM < HIGH`) for D3 Smart Catch-Up M7 approval inheritance. */
+export function riskLevelRank(level: string | null | undefined): number {
+  if (!level) return Number.POSITIVE_INFINITY;
+  return RISK_LEVEL_RANK[level] ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * D3 / M7 guard for inheriting owner `/approve` across Smart Catch-Up child candidates (§7.4):
+ * An `ASK_OWNER`-approved parent's approval carries forward ONLY when:
+ *   1. The parent (and its approved chain) was explicitly owner-approved under `ASK_OWNER`,
+ *   2. `policy.confirmedAt !== null`,
+ *   3. `policyRevision` did not change (`child.policyRevision === policy.policyRevision` AND every
+ *      approved ancestor's `policyRevision === policy.policyRevision`),
+ *   4. `childPlan.requiresOwnerNote === null` (`requiresOwnerReview` is unset), and
+ *   5. `riskLevel` did not increase (`riskLevelRank(child) <= riskLevelRank(parent)` and does not
+ *      exceed any approved ancestor's `riskLevel`).
+ */
+export function canInheritOwnerApprovalForCatchUp(input: {
+  policy: { confirmedAt: Date | null; policyRevision: number; authority: string } | null;
+  childPolicyRevision: number;
+  childPlan: { riskLevel: string; requiresOwnerNote: string | null } | null;
+  approvedAncestors: ReadonlyArray<{
+    policyRevision: number;
+    riskLevel: string | null;
+    ownerApproved: boolean;
+  }>;
+}): boolean {
+  if (!input.policy || input.policy.confirmedAt === null) return false;
+  if (!input.childPlan || input.childPlan.requiresOwnerNote !== null) return false;
+  if (input.childPolicyRevision !== input.policy.policyRevision) return false;
+  if (input.approvedAncestors.length === 0) return false;
+
+  const childRank = riskLevelRank(input.childPlan.riskLevel);
+  if (!Number.isFinite(childRank)) return false;
+
+  for (const ancestor of input.approvedAncestors) {
+    if (!ancestor.ownerApproved) return false;
+    if (ancestor.policyRevision !== input.policy.policyRevision) return false;
+    const ancestorRank = riskLevelRank(ancestor.riskLevel);
+    if (!Number.isFinite(ancestorRank) || childRank > ancestorRank) return false;
+  }
+  return true;
+}
 
 /** Legal directed transitions in the closed candidate state machine (§7.2). */
 export const CANDIDATE_TRANSITIONS: Readonly<
@@ -215,7 +269,16 @@ export interface LandTreeGatePreconditions {
   }>;
   mode:
     | { kind: 'AUTOMATIC' }
-    | { kind: 'OWNER_APPROVE'; candidateTreeSha: string; policyRevision: number };
+    | { kind: 'OWNER_APPROVE'; candidateTreeSha: string; policyRevision: number }
+    | {
+        kind: 'INHERITED_OWNER_APPROVAL';
+        approvedAncestors: ReadonlyArray<{
+          policyRevision: number;
+          riskLevel: string | null;
+          ownerApproved: boolean;
+        }>;
+        childRiskLevel: string;
+      };
   /** Overrides `candidate.gateVerdict` when called inside `recordVerdict` as `'PASS'` is being written. */
   effectiveGateVerdict?: string | null;
 }
@@ -282,6 +345,21 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
       throw new ConflictException({
         code: 'LANDING_OWNER_APPROVAL_REQUIRED',
         message: 'Cannot land automatically: policy requires owner approval or the plan flagged requiresOwnerReview.',
+      });
+    }
+    return;
+  }
+
+  if (mode.kind === 'INHERITED_OWNER_APPROVAL') {
+    if (!canInheritOwnerApprovalForCatchUp({
+      policy,
+      childPolicyRevision: candidate.policyRevision,
+      childPlan: { riskLevel: mode.childRiskLevel, requiresOwnerNote: plan.requiresOwnerNote },
+      approvedAncestors: mode.approvedAncestors,
+    })) {
+      throw new ConflictException({
+        code: 'LANDING_OWNER_APPROVAL_REQUIRED',
+        message: 'Cannot inherit owner approval on Smart Catch-Up child: riskLevel increased, requiresOwnerReview is set, or policyRevision changed (M7).',
       });
     }
     return;
