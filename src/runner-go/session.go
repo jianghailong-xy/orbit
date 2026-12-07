@@ -380,7 +380,7 @@ func runtimeProvider(job *ClaimedSession) string {
 		p = strings.ToLower(strings.TrimSpace(job.Agent.Provider))
 	}
 	switch p {
-	case providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerDsh, providerCursor:
+	case providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerDsh, providerCursor, providerGrok:
 		return p
 	}
 	return providerClaude
