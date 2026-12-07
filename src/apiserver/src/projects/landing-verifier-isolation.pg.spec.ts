@@ -755,22 +755,12 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
       rawVerdict: { verdict: 'PASS', summary: 'All clear.' },
     });
     assert.equal(verdictPass.candidateState, 'LANDING');
+    assert.ok(verdictPass.landJobId, 'P1d recordVerdict atomically enqueues LAND_CANDIDATE on AUTOMATIC PASS');
 
-    // Insert a RUNNING LAND_CANDIDATE job that has already crossed the synchronous PUSH boundary!
-    await prisma.projectIntegrationJob.create({
+    // Advance the queued LAND_CANDIDATE job past the synchronous PUSH boundary!
+    await prisma.projectIntegrationJob.update({
+      where: { id: verdictPass.landJobId },
       data: {
-        id: randomUUID(),
-        projectId,
-        ownerId,
-        codebaseId,
-        kind: 'LAND_CANDIDATE',
-        generation: 1,
-        sessionId: coordinatorSessionId,
-        landingId: cLand.landingId,
-        serialKey: `${repoUrl}#refs/heads/main`,
-        targetRef: 'refs/heads/main',
-        upstreamRef: 'refs/heads/main',
-        sourceRef: cLand.candidateRef,
         state: 'RUNNING',
         phase: 'PUSH',
         claimGeneration: 2n,
@@ -779,7 +769,6 @@ test('Agent-First Landing P1c: LANDING_VERIFIER isolation, MCP allowlist, git-cr
         runnerId: runner.id,
         claimedAt: new Date(),
         heartbeatAt: new Date(),
-        idempotencyKey: `ij:v1:LAND_CANDIDATE:${cLand.candidateId}:1`,
       },
     });
 
