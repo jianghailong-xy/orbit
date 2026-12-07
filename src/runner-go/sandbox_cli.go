@@ -31,7 +31,7 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--kind linux|android] [--profile PROFILE] [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
@@ -56,7 +56,7 @@ var sandboxActionHelp = map[string]string{
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--kind linux|android] [--profile PROFILE] [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
 Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
 Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
@@ -172,7 +172,7 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Usage: "orbit sandbox create --purpose TEXT [--kind linux|android] [--profile PROFILE] [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
 		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
@@ -288,6 +288,8 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	fs := newCLIFlagSet("orbit sandbox " + action)
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	purpose := fs.String("purpose", "", "")
+	kind := fs.String("kind", "", "")
+	profile := fs.String("profile", "", "")
 	image := fs.String("image", "", "")
 	seed := fs.String("seed", "", "")
 	cpu := fs.Float64("cpu", 0, "")
@@ -302,7 +304,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	fs.Var(&locals, "mount-local", "")
 	allowed := map[string][]string{
 		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
-		"create": {"json", "purpose", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
+		"create": {"json", "purpose", "kind", "profile", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
 		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
 		"list":   {"json"},
 		"extend": {"json", "minutes"},
@@ -370,6 +372,12 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 			return errors.New("orbit sandbox create needs --purpose: " + sandboxPurposeAdvice)
 		}
 		toolArgs["purpose"] = *purpose
+		if flagWasSet(fs, "kind") {
+			toolArgs["kind"] = *kind
+		}
+		if flagWasSet(fs, "profile") {
+			toolArgs["profile"] = *profile
+		}
 	}
 	if flagWasSet(fs, "image") {
 		toolArgs["image"] = *image
