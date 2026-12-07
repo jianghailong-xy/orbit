@@ -169,6 +169,12 @@ final class OwnerRequestsModel {
         adopt(try await api.reopenProjectFromOwnerRequest(request.id))
     }
 
+    /// A LANDING_POLICY_CHANGE card's Apply policy (§9.3, §10.3): applies the proposed landing policy edit,
+    /// bumps policyRevision, and settles the card DONE.
+    func applyLandingPolicy(_ request: OwnerRequest) async throws {
+        adopt(try await api.applyOwnerRequestLandingPolicy(request.id))
+    }
+
     func decline(_ request: OwnerRequest, reason: String, sendAsWritten: Bool = false) async throws {
         adopt(try await api.declineOwnerRequest(request.id, reason: reason, sendAsWritten: sendAsWritten))
     }
