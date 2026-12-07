@@ -14,7 +14,7 @@ import {
 import { readWaitingOwnerConfirmations } from '../tasks/owner-confirmation-read';
 import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
-import { mainBranchOf } from './project-criterion-landing';
+import { branchName, mainBranchOf } from './project-criterion-landing';
 import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
@@ -477,6 +477,67 @@ async function readOwnerItemSignals(
     });
     bySession.set(sessionId, signal);
   }
+
+  // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
+  // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session.
+  const awaitingCandidates = tx.projectLandingCandidate
+    ? await tx.projectLandingCandidate.findMany({
+        where: {
+          ownerId,
+          state: 'AWAITING_OWNER',
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          projectId: true,
+          upstreamRef: true,
+          sourceTaskIds: true,
+          gateVerdict: true,
+          createdAt: true,
+        },
+      })
+    : [];
+  if (awaitingCandidates.length > 0) {
+    const candidateProjectIds = [...new Set(awaitingCandidates.map((c) => c.projectId))];
+    const candidateProjects = await tx.project.findMany({
+      where: {
+        id: { in: candidateProjectIds },
+        ownerId,
+        coordinatorSessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+        coordinatorSession: { completedAt: null, archivedAt: null, deletedAt: null },
+      },
+      select: { id: true, title: true, coordinatorSessionId: true },
+    });
+    const projectById = new Map(candidateProjects.map((p) => [p.id, p]));
+    for (const candidate of awaitingCandidates) {
+      const project = projectById.get(candidate.projectId);
+      const sessionId = project?.coordinatorSessionId;
+      if (!project || !sessionId) continue;
+      const targetBranch = branchName(candidate.upstreamRef);
+      const taskCount = candidate.sourceTaskIds.length;
+      const title = candidate.gateVerdict === 'NEEDS_OWNER'
+        ? `Policy Gate flagged landing into ${targetBranch} for owner review`
+        : `Approve landing into ${targetBranch}${taskCount > 0 ? ` (${taskCount} task${taskCount === 1 ? '' : 's'})` : ''}`;
+      const signal = bySession.get(sessionId) ?? {
+        sessionId,
+        projectId: candidate.projectId,
+        count: 0,
+        kind: 'OWNER_ITEM' as const,
+        items: [],
+      };
+      signal.count += 1;
+      signal.items?.push({
+        itemId: candidate.id,
+        kind: 'PROMOTION_APPROVAL',
+        title,
+        since: candidate.createdAt,
+        need: ownerItemNeed('PROMOTION_APPROVAL'),
+        mainBranch: targetBranch,
+      });
+      bySession.set(sessionId, signal);
+    }
+  }
+
   return [...bySession.values()];
 }
 

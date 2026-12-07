@@ -160,6 +160,7 @@ const FEISHU_EVENT_KINDS: Readonly<Record<string, string>> = {
   'wiki-maintenance-failing': 'Wiki maintenance needs attention',
   'project-orphan': 'Nobody has this',
   'held-message': 'Message not sent',
+  'landing-awaiting-owner': 'Merge approval needed',
   schedule: 'Scheduled task',
   condition: 'Condition',
 };
@@ -1206,6 +1207,72 @@ export class PushService {
       await this.deliver(tokens, body, 'alert', '10', `owner-item-${itemId}`);
     } catch (err) {
       this.log.warn(`owner item notify failed: ${(err as Error).message}`);
+    }
+  }
+
+  /**
+   * Agent-First Landing §7.2, §12 Phase 1: notify the owner when a `ProjectLandingCandidate`
+   * enters `AWAITING_OWNER` (`ASK_OWNER`, `requiresOwnerReview`, or `gateVerdict === 'NEEDS_OWNER'`),
+   * carrying the authoritative `needsYouSessions` badge count.
+   */
+  async notifyLandingCandidateAwaitingOwner(candidateId: string): Promise<void> {
+    if (!this.enabled) return;
+    try {
+      const candidate = await this.prisma.projectLandingCandidate.findUnique({
+        where: { id: candidateId },
+        select: {
+          id: true,
+          ownerId: true,
+          projectId: true,
+          state: true,
+          upstreamRef: true,
+          gateVerdict: true,
+          gateSummary: true,
+          sourceTaskIds: true,
+        },
+      });
+      if (!candidate || candidate.state !== 'AWAITING_OWNER') return;
+      const project = await this.prisma.project.findFirst({
+        where: { id: candidate.projectId, ownerId: candidate.ownerId },
+        select: { title: true, coordinatorSessionId: true },
+      });
+      if (!project) return;
+      const { tokens, feishu } = await this.channels(candidate.ownerId);
+      if (tokens.length === 0 && !feishu) return;
+
+      const ids = await this.needsYouSessions(candidate.ownerId);
+      this.badgeState.set(candidate.ownerId, { badge: ids.length, sessions: new Set(ids) });
+      const targetBranch = candidate.upstreamRef.startsWith('refs/heads/')
+        ? candidate.upstreamRef.slice('refs/heads/'.length)
+        : candidate.upstreamRef;
+      const title = project.title || 'Orbit';
+      const bodyText = candidate.gateVerdict === 'NEEDS_OWNER'
+        ? `Policy Gate flagged a landing into ${targetBranch} for your review`
+        : `Ready to approve landing into ${targetBranch} (${candidate.sourceTaskIds.length} task${candidate.sourceTaskIds.length === 1 ? '' : 's'})`;
+      const payload = JSON.stringify({
+        aps: {
+          alert: { title, body: bodyText },
+          sound: 'default',
+          badge: ids.length,
+          category: 'ORBIT_OWNER_ITEM',
+          'thread-id': candidate.projectId,
+        },
+        kind: 'landing-awaiting-owner',
+        ...(project.coordinatorSessionId ? { sessionID: project.coordinatorSessionId } : {}),
+        projectID: candidate.projectId,
+        candidateID: candidate.id,
+      });
+      this.background(this.feishuOther(feishu, {
+        kind: 'landing-awaiting-owner',
+        title,
+        body: candidate.gateSummary ? `${bodyText}\n\n${candidate.gateSummary}` : bodyText,
+        collapseId: `landing-candidate-${candidate.id}`,
+        sessionId: project.coordinatorSessionId ?? null,
+        projectId: candidate.projectId,
+      }));
+      await this.deliver(tokens, payload, 'alert', '10', `landing-candidate-${candidate.id}`);
+    } catch (err) {
+      this.log.warn(`landing candidate notify failed: ${(err as Error).message}`);
     }
   }
 

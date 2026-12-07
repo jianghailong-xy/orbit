@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
 import { SETTLED_TASK_STATUSES, type CoordinatorWakeEvent } from './coordinator-wake';
-import { IN_FLIGHT_JOB_STATES, LANDING_JOB_KINDS } from './criterion-landing-reason';
+import { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES, LANDING_JOB_KINDS } from './criterion-landing-reason';
 import { landingDeferredSql } from './project-criterion-landing';
 import {
   readDerivedProjectDoneReading,
@@ -64,18 +64,30 @@ export type ProjectFinish =
  * judgment alike: while it is, the work is still moving towards the upstream. One statement.
  */
 export async function landingInFlight(
-  prisma: Pick<PrismaService, 'projectIntegrationJob' | '$queryRaw'>,
+  prisma: Pick<PrismaService, 'projectIntegrationJob' | '$queryRaw'>
+    & Partial<Pick<PrismaService, 'projectLandingCandidate'>>,
   projectId: string,
 ): Promise<boolean> {
-  const job = await prisma.projectIntegrationJob.findFirst({
-    where: {
-      projectId,
-      kind: { in: [...LANDING_JOB_KINDS] },
-      state: { in: [...IN_FLIGHT_JOB_STATES] },
-    },
-    select: { id: true },
-  });
-  return job !== null || landingDeferred(prisma, projectId);
+  const [job, candidate] = await Promise.all([
+    prisma.projectIntegrationJob.findFirst({
+      where: {
+        projectId,
+        kind: { in: [...LANDING_JOB_KINDS] },
+        state: { in: [...IN_FLIGHT_JOB_STATES] },
+      },
+      select: { id: true },
+    }),
+    prisma.projectLandingCandidate
+      ? prisma.projectLandingCandidate.findFirst({
+          where: {
+            projectId,
+            state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
+  return job !== null || candidate !== null || landingDeferred(prisma, projectId);
 }
 
 /**

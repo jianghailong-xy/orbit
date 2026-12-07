@@ -42,10 +42,13 @@ import { WakeFact } from './coordinator-wake';
 import { WakeAuthorization, WakeAuthorizer, WakeClaim } from './coordinator-wake.service';
 
 /**
- * §3's "sessions opened": Orbit's two tools that open a session, under both names runners file
- * them as — `mcp__orbit__task_start` from Claude's MCP client, `orbit__task_start` from Codex's.
+ * §3's "sessions opened" (plus Agent-First Landing §9.4 F1 spend fuse): Orbit's tools that open
+ * sessions or spawn Policy Gate / Verifier work, under both names runners file them as —
+ * `mcp__orbit__task_start` from Claude's MCP client, `orbit__task_start` from Codex's.
+ * Metering `landing_submit_candidate` here ensures a runaway Coordinator loop trips the project
+ * fuse instead of burning unbounded Policy Gate / Verifier / sandbox spend.
  */
-const SESSION_OPENING_TOOL = '^(mcp__)?orbit__(task_start|session_create)$';
+const SESSION_OPENING_TOOL = '^(mcp__)?orbit__(task_start|session_create|landing_submit_candidate)$';
 
 /**
  * `[T4]`: the durable half — the wake ledger, and the reading the coordinator fuse decides on.

@@ -94,6 +94,7 @@ function leaseLimitSeconds(alias: string): Prisma.Sql {
                   ELSE 0 END
            + CASE WHEN cb."merge_check_command" IS NOT NULL
                    AND NOT (${job}."kind" = 'LAND_TASK' AND ${job}."skip_merge_check")
+                   AND ${job}."kind" NOT IN ('PREPARE_CANDIDATE', 'LANDING_STEP_SHELL', 'LAND_CANDIDATE')
                   THEN COALESCE(cb."merge_check_timeout_seconds",
                                 ${DEFAULT_CHECK_TIMEOUT_SECONDS})::int
                   ELSE 0 END
@@ -546,6 +547,9 @@ export class ProjectOpenItemEscalationService implements OnModuleInit, OnModuleD
              'No word from the runner: ' || CASE j."kind"
                WHEN 'CHECK_PROMOTION' THEN 'Merge check'
                WHEN 'LAND_PROMOTION' THEN 'Merge to main'
+               WHEN 'PREPARE_CANDIDATE' THEN 'Prepare candidate'
+               WHEN 'LANDING_STEP_SHELL' THEN 'Verification step'
+               WHEN 'LAND_CANDIDATE' THEN 'Land to main'
                ELSE COALESCE(live_task."title", 'a task') END,
              jsonb_build_object(
                'jobId', j."id"::text,

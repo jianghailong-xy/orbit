@@ -111,6 +111,9 @@ type TimelineJob = Prisma.ProjectIntegrationJobGetPayload<{ select: typeof TIMEL
 export function sectionTitle(kind: string, ordinal: number): string {
   if (kind === 'CHECK_PROMOTION') return `Merge check · ${ordinal}`;
   if (kind === 'LAND_PROMOTION') return `Merge to main · ${ordinal}`;
+  if (kind === 'PREPARE_CANDIDATE') return `Prepare candidate · ${ordinal}`;
+  if (kind === 'LANDING_STEP_SHELL') return `Verification step · ${ordinal}`;
+  if (kind === 'LAND_CANDIDATE') return `Land to main · ${ordinal}`;
   return `Generation ${ordinal}`;
 }
 
@@ -120,7 +123,8 @@ export function sectionTitle(kind: string, ordinal: number): string {
  */
 export async function readLandingTimeline(
   prisma: Pick<PrismaService, '$queryRaw' | 'projectIntegrationJob' | 'projectOpenItem'
-    | 'projectPromotion' | 'task' | 'runner'>,
+    | 'projectPromotion' | 'task' | 'runner'>
+    & Partial<Pick<PrismaService, 'projectLandingCandidate'>>,
   subject: LandingTimelineSubject,
 ): Promise<SessionLandingTimeline<Date>> {
   const all = await prisma.projectIntegrationJob.findMany({
@@ -140,7 +144,7 @@ export async function readLandingTimeline(
     subject.promotionId,
   ].filter((id): id is string => id != null))];
 
-  const [events, handledItems, promotions, task, offeredItems] = await Promise.all([
+  const [events, handledItems, promotions, task, offeredItems, landingCandidate] = await Promise.all([
     readSubjectEvents(prisma, jobIds, MAX_ENTRIES_PER_SECTION),
     jobIds.length > 0
       ? prisma.projectOpenItem.findMany({
@@ -179,6 +183,13 @@ export async function readLandingTimeline(
         orderBy: [{ workSessionOfferedAt: 'asc' }, { id: 'asc' }],
       })
       : Promise.resolve([]),
+    subject.subject === 'CANDIDATE' && prisma.projectLandingCandidate
+      ? prisma.projectLandingCandidate.findFirst({
+          where: { landingId: subject.id, ownerId: subject.ownerId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, state: true, candidateCommitSha: true, landedSha: true },
+        })
+      : Promise.resolve(null),
   ]);
   const offeredByJob = new Map<string, typeof offeredItems>();
   for (const item of offeredItems) {
@@ -242,7 +253,9 @@ export async function readLandingTimeline(
     // yet — the commit the task delivered.
     const newestTaskAttempt = job.kind === 'LAND_TASK' && job.id === jobs.at(-1)?.id;
     const sourceSha = job.sourceSha
-      ?? (job.kind === 'LAND_TASK' ? (newestTaskAttempt ? task?.deliveredSha ?? null : null) : promotion?.sourceSha ?? null);
+      ?? (job.kind === 'LAND_TASK'
+        ? (newestTaskAttempt ? task?.deliveredSha ?? null : null)
+        : promotion?.sourceSha ?? landingCandidate?.candidateCommitSha ?? null);
     // Revision 42 (W7): the task's own work session fixed the failure on its branch, and this is its fix landing again.
     const fixedBySession = job.retryOfJobId != null && job.retryRequestedBySessionId != null
       && fixingSessions.has(job.retryRequestedBySessionId);

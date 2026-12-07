@@ -67,7 +67,11 @@ import {
   type RunnerWait,
   readProjectLandTaskViews,
 } from './project-task-integration';
-import { IN_FLIGHT_JOB_STATES, IN_FLIGHT_JOB_STATES_SQL } from './in-flight-job-states';
+import {
+  IN_FLIGHT_CANDIDATE_STATES_SQL,
+  IN_FLIGHT_JOB_STATES,
+  IN_FLIGHT_JOB_STATES_SQL,
+} from './in-flight-job-states';
 import { pullRequestBlockingCode, pullRequestViewOf, pullRequestWaitSummary } from './pull-request-landing';
 
 // SR36 and §1.1's repository condition live beside their SQL spellings, in the landing module; they
@@ -281,18 +285,23 @@ export async function readProjectListBindings(
   // so the two rows cannot state one job differently. The title travels with it: `task_id` is a
   // history reference with no foreign key (0423), so a job still in flight may name a task that was
   // deleted under it — and its line then says "a landing" rather than refusing to be drawn.
-  const inFlight = await readInFlightJobsForProjects(prisma, rows.map((row) => row.projectId));
+  const boundProjectIds = rows.map((row) => row.projectId);
+  const { jobs: inFlight, uncoveredCandidates: activeCandidates } =
+    await readInFlightJobsForProjects(prisma, boundProjectIds);
   const bindings = new Map<string, ProjectListBinding>();
   for (const row of rows) {
     const binding: ProjectListBinding = { integration: null, mainBranch: branchName(row.upstreamRef) };
     bindings.set(row.projectId, binding);
-    const line = decidedLine(row);
+    const extraCandidates = activeCandidates.get(row.projectId) ?? 0;
+    const line = decidedLine(row) ?? (extraCandidates > 0
+      ? (row.integrationRef === row.upstreamRef ? 'MAIN' : 'PROJECT_BRANCH')
+      : null);
     if (!line) continue;
     const lead = inFlight.get(row.projectId)?.[0];
     binding.integration = {
       line,
       ref: branchName(row.integrationRef),
-      activeJobCount: row._count.integrationJobs,
+      activeJobCount: row._count.integrationJobs + extraCandidates,
       ...(lead ? { inFlight: inFlightOf(lead) } : {}),
     };
   }
@@ -440,7 +449,9 @@ export async function readProjectIntegrationView(
      LIMIT 1`);
   // The Landings window's jobs: an observation is not an integration attempt (§10.6, A-Q23), so it is
   // left out here and on the project list, while the line's own queue still holds it.
-  const jobs = (await readInFlightJobsForProjects(prisma, [projectId])).get(projectId) ?? [];
+  const inFlightWork = await readInFlightJobsForProjects(prisma, [projectId]);
+  const jobs = inFlightWork.jobs.get(projectId) ?? [];
+  const uncoveredCandidates = inFlightWork.uncoveredCandidates.get(projectId) ?? 0;
   // Each current LAND_TASK through the task read model, so this page and the task's own describe
   // one landing in the same words (§2.7a).
   const landTasks = await readProjectLandTaskViews(prisma, projectId);
@@ -456,7 +467,7 @@ export async function readProjectIntegrationView(
     commitsAheadOfUpstreamAbsentReason: ahead === null ? 'NO_LANDING_YET' : null,
     lastUpstreamSyncAt: synced?.at ?? null,
     lastUpstreamSyncAbsentReason: synced ? null : 'NEVER_SYNCED',
-    integratingCount: jobs.filter((job) => job.state === 'RUNNING').length,
+    integratingCount: jobs.filter((job) => job.state === 'RUNNING').length + uncoveredCandidates,
     queuedCount: jobs.filter((job) => job.state === 'QUEUED').length,
     mergeCheckOnTip: lastLandingCheck(newest?.checks),
     landTasks,
@@ -1038,11 +1049,20 @@ async function readInFlightJobsForProjects(
    *  attempt (§10.6, A-Q23), so the Landings window and the project list leave it out; the queue's own
    *  readers — its timeouts (J-T9), its doors and the integration line's queue — read every job. */
   observations: 'INCLUDE' | 'EXCLUDE' = 'EXCLUDE',
-): Promise<Map<string, ProjectIntegrationJob<Date>[]>> {
-  if (projectIds.length === 0) return new Map();
+): Promise<{
+  jobs: Map<string, ProjectIntegrationJob<Date>[]>;
+  uncoveredCandidates: Map<string, number>;
+}> {
+  if (projectIds.length === 0) return { jobs: new Map(), uncoveredCandidates: new Map() };
   const ids = Prisma.join(projectIds.map((id) => Prisma.sql`${id}::uuid`));
-  const rows = await prisma.$queryRaw<InFlightJobRow[]>(Prisma.sql`
-    SELECT j."project_id" AS "projectId", j."owner_id" AS "ownerId",
+  type InFlightWorkRow = Omit<InFlightJobRow, 'id' | 'projectId'> & {
+    id: string | null;
+    projectId: string;
+    uncoveredCandidateCount?: number | null;
+  };
+  const rows = await prisma.$queryRaw<InFlightWorkRow[]>(Prisma.sql`
+    WITH in_flight_jobs AS (
+    SELECT j."project_id" AS "jobProjectId", j."owner_id" AS "ownerId",
            j."id", j."state", j."kind", j."phase", j."generation",
            j."task_id" AS "taskId", t."title" AS "taskTitle",
            j."promotion_id" AS "promotionId",
@@ -1203,20 +1223,47 @@ async function readInFlightJobsForProjects(
        AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
        ${observations === 'EXCLUDE' ? Prisma.sql`AND j."kind" <> 'OBSERVE_LANDING'` : Prisma.empty}
        ${jobId ? Prisma.sql`AND j."id" = ${jobId}::uuid` : Prisma.empty}
-     ORDER BY j."project_id" ASC,
+    ),
+    uncovered_candidates AS (
+      SELECT plc."project_id" AS "candidateProjectId", count(*)::int AS "uncoveredCandidateCount"
+        FROM "project_landing_candidate" plc
+       WHERE ${jobId ? Prisma.sql`false` : Prisma.sql`plc."project_id" IN (${ids})`}
+         AND plc."state" IN ${IN_FLIGHT_CANDIDATE_STATES_SQL}
+         AND NOT EXISTS (
+           SELECT 1 FROM "project_integration_job" j
+            WHERE j."landing_id" = plc."landing_id"
+              AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
+         )
+       GROUP BY plc."project_id"
+    )
+    SELECT j.*,
+           COALESCE(j."jobProjectId", uc."candidateProjectId") AS "projectId",
+           COALESCE(uc."uncoveredCandidateCount", 0)::int AS "uncoveredCandidateCount"
+      FROM in_flight_jobs j
+      FULL OUTER JOIN uncovered_candidates uc ON false
+     ORDER BY (j."id" IS NULL) ASC,
+              j."jobProjectId" ASC,
               (j."state" = 'RUNNING') DESC,
-              COALESCE(j."claimed_at", j."created_at") ASC, j."id" ASC`);
-  const typical = await readTypicalCheckMs(prisma, [...new Set(rows
+              COALESCE(j."claimedAt", j."createdAt") ASC,
+              j."id" ASC`);
+  const jobRows = rows.filter((row): row is InFlightJobRow => row.id != null);
+  const uncoveredCandidates = new Map<string, number>();
+  for (const row of rows) {
+    if (row.id == null && row.projectId && (row.uncoveredCandidateCount ?? 0) > 0) {
+      uncoveredCandidates.set(row.projectId, row.uncoveredCandidateCount!);
+    }
+  }
+  const typical = await readTypicalCheckMs(prisma, [...new Set(jobRows
     .filter((row) => row.state === 'RUNNING'
       && ['MERGE_CHECK', 'LANDING_CHECK'].includes(currentCheckOf(row.currentCheck)?.name ?? ''))
     .map((row) => row.projectId))]);
   const byProject = new Map<string, ProjectIntegrationJob<Date>[]>();
-  for (const row of rows) {
+  for (const row of jobRows) {
     const list = byProject.get(row.projectId) ?? [];
     list.push(inFlightJobOf(row, typical));
     byProject.set(row.projectId, list);
   }
-  return byProject;
+  return { jobs: byProject, uncoveredCandidates };
 }
 
 /** Every job this project has RUNNING and QUEUED, in `inFlight`'s order (§1.6 `inFlightJobs`), its
@@ -1228,7 +1275,7 @@ export async function readInFlightJobs(
   /** Read just this job — how the retry door judges a timeout by the rule the page shows. */
   jobId?: string,
 ): Promise<ProjectIntegrationJob<Date>[]> {
-  return (await readInFlightJobsForProjects(prisma, [projectId], jobId, 'INCLUDE')).get(projectId) ?? [];
+  return (await readInFlightJobsForProjects(prisma, [projectId], jobId, 'INCLUDE')).jobs.get(projectId) ?? [];
 }
 
 /** The page selectors `GET /runner/projects/:id/integration` reserves for the timeline and log
