@@ -372,7 +372,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 if (consumed.y > 0f) follow = false
                 dragging = true
                 recordHeld = null
-                latestRelease()
             }
             return Offset.Zero
         }
