@@ -279,6 +279,15 @@ export class SandboxReadiness extends SandboxCanary {
     return reason && { code: 'ANDROID_READINESS_UNPROVEN', message: name + ': ' + reason.message };
   }
 
+  androidCanaryPending(name: AndroidProfileName): boolean {
+    const check = this.androidChecks.get(name);
+    if (check?.canaryIsDueForQueue()) {
+      void this.refreshAndroid();
+      return true;
+    }
+    return !!check?.canaryRun();
+  }
+
   androidWaitingForRoom(name: AndroidProfileName): boolean {
     return this.androidChecks.get(name)?.waitingForRoom() ?? false;
   }

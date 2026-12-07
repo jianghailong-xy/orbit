@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, ForbiddenException, Logger, NotImplementedException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type {
   ManagedSandbox,
   ManagedSandboxExecState,
@@ -18,7 +18,7 @@ import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './manage
 import { sandboxSizes } from './sandbox-sizes';
 import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_KEPT_CAP, wakeSandbox } from './managed-sandbox-capacity';
 import {
-  buildSandboxRunPod,
+  buildSandboxRunPod, buildAndroidSandboxRunPod,
   buildSandboxUnpackPod,
   SANDBOX_APP_LABEL_VALUE,
   SANDBOX_DEPLOYMENT_LABEL,
@@ -233,6 +233,8 @@ export interface SupervisorStatus {
  * canary's part in the queue (§16.6), which a readiness without a canary leaves out.
  */
 export interface SandboxLifecycleReadiness {
+  androidCanaryPending?(profile: 'api36-phone' | 'api36-tablet'): boolean;
+  androidWaitingForRoom?(profile: 'api36-phone' | 'api36-tablet'): boolean;
   androidRefusal?(profile?: string): Promise<AndroidRefusal | null>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
@@ -298,18 +300,28 @@ export class SandboxLifecycle {
    * same transaction (§5), and its volume is deleted here, as a delete's is.
    */
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
-    if (request.kind === 'ANDROID') {
+    const android = request.kind === 'ANDROID';
+    let imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
+    let noRoom: boolean;
+    const profile = request.profile ?? 'api36-phone';
+    if (android) {
+      if (request.seed) throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
+      if ([request.imageRef, request.cpuMillis, request.memoryMiB, request.diskGiB].some(value => value !== undefined)) {
+        throw new BadRequestException({ code: 'ANDROID_PROFILE_FIXED', message: 'The Android profile fixes the image and size.' });
+      }
       if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
       const refusal = this.readiness?.androidRefusal ? await this.readiness.androidRefusal(request.profile)
         : { code: 'ANDROID_SANDBOX_DISABLED', message: 'Android sandboxes are disabled.' };
       if (refusal?.code === 'ANDROID_SANDBOX_DISABLED') throw new ForbiddenException(refusal);
       if (refusal?.code === 'ANDROID_PROFILE_UNKNOWN') throw new BadRequestException(refusal);
       if (refusal) throw new ServiceUnavailableException(refusal);
-      throw new NotImplementedException('Android provisioning is unavailable on this server.');
+      if (!this.sandbox.android?.enabled || (profile !== 'api36-phone' && profile !== 'api36-tablet')) throw new BadRequestException('Unavailable Android profile.');
+      imageRef = this.sandbox.android.profiles[profile].image;
+      noRoom = this.readiness?.androidWaitingForRoom?.(profile) ?? false;
+    } else {
+      if (request.profile !== undefined) throw new BadRequestException('Only Android creates accept a profile.');
+      noRoom = (await this.mayStart()).noRoom;
     }
-    if (request.profile !== undefined) throw new BadRequestException('Only Android creates accept a profile.');
-    const { noRoom } = await this.mayStart();
-    const imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     try {
       parseImageReference(imageRef);
     } catch (error) {
@@ -328,8 +340,9 @@ export class SandboxLifecycle {
       deploymentId: this.deploymentId,
       purpose: request.purpose,
       imageRef,
-      pvcName: sandboxPvcName(id),
-      stateDeadlineAt: deadlineOf(this.deadlines, 'RESOLVING', now),
+      ...(android && { kind: 'ANDROID', androidProfile: profile, imageDigest: imageRef.split('@')[1], podName: sandboxRunPodName(id) }),
+      pvcName: android ? null : sandboxPvcName(id),
+      stateDeadlineAt: deadlineOf(this.deadlines, android ? 'STARTING' : 'RESOLVING', now),
       seedRequested: request.seed === true,
       ttlMinutes,
       cpuMillis: request.cpuMillis,
@@ -348,6 +361,8 @@ export class SandboxLifecycle {
    * is QUEUED at the call instead when it may not pass an earlier queued request, or the canary waits for room (§16.1).
    */
   async wake(request: SandboxWakeRequest): Promise<ManagedSandbox> {
+    const device = await this.prisma.managedSandbox.findFirst({ where: { id: request.sandboxId, accountId: request.accountId, deploymentId: this.deploymentId, kind: 'ANDROID' }, select: { id: true } });
+    if (device) throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'wake', message: 'Android devices are discarded on stop. Create a new Android sandbox.' });
     const { noRoom } = await this.mayStart();
     const now = this.now();
     const row = await wakeSandbox(this.prisma, {
@@ -376,7 +391,7 @@ export class SandboxLifecycle {
     const row = await inSandboxAccount(this.prisma, accountId, async (tx) => {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
-      if (WITH_RUN_POD.includes(found.state)) {
+      if (WITH_RUN_POD.includes(found.state) || (found.kind === 'ANDROID' && (['QUEUED', 'STARTING'].includes(found.state) || (found.state === 'STOPPING' && !found.stopReason)))) {
         await this.stopIn(tx, found, reason, now);
       } else if (BEFORE_RUN.includes(found.state) || (found.state === 'QUEUED' && found.queuedFrom !== 'WAKING')) {
         await this.failIn(tx, found, `${found.state}: stopped (${reason}) before it first ran.`, now);
@@ -552,6 +567,7 @@ export class SandboxLifecycle {
       case 'RUNNING':
         return this.watch(row);
       case 'STOPPING':
+        if (row.kind === 'ANDROID' && row.stopReason === null) return this.finishReset(row, now);
         return this.finishStop(row, now);
       case 'FAILED':
       case 'PURGED':
@@ -681,16 +697,20 @@ export class SandboxLifecycle {
    * STARTING and WAKING: the run Pod of §4.3 on the volume, and the end of the state when its supervisor first
    * accepts commands, its egress proven (§4.3 step 2). A wake first waits out the volume's previous attachment (§4.2).
    */
+  private runPod(row: ManagedSandbox): Pod {
+    return row.kind === 'ANDROID' ? buildAndroidSandboxRunPod(row, this.sandbox) : buildSandboxRunPod(row, this.sandbox);
+  }
+
   private async start(row: ManagedSandbox): Promise<boolean> {
     // The unpack Pod is done with the volume before the run Pod mounts it.
-    const unpackPod = await this.kube.pods.get(sandboxUnpackPodName(row.id));
+    const unpackPod = row.kind === 'ANDROID' ? null : await this.kube.pods.get(sandboxUnpackPodName(row.id));
     if (unpackPod) {
       await this.deletePod(unpackPod, 0);
       this.waiting.set(row.id, 'waiting for the unpack Pod to go');
       return true;
     }
     const runName = sandboxRunPodName(row.id);
-    const expected = buildSandboxRunPod(row, this.sandbox);
+    const expected = this.runPod(row);
     let pod = await this.kube.pods.get(runName);
     if (pod && (pod.metadata.deletionTimestamp || !sameResources(pod, expected))) {
       // A run Pod of an earlier run, going or of another size: not this run's.
@@ -721,18 +741,21 @@ export class SandboxLifecycle {
     }
     const seen = sandboxPodState(pod);
     if (seen.state === 'ENDED') {
-      await this.fail(row, `${row.state}: ${podFailure(pod, "the sandbox's supervisor")}`);
+      const detail = podFailure(pod, "the sandbox's supervisor");
+      if (row.kind === 'ANDROID' && detail.includes('NETWORK_UNCONFINED')) await this.note(row, { networkBreachAt: this.now() });
+      await this.fail(row, `${row.state}: ${detail}`);
       return true;
     }
     if (seen.state !== 'RUNNING') {
       this.waiting.set(row.id, `waiting for its run Pod (${describePod(pod)})`);
       return true;
     }
-    const status = await this.supervisorState(runName);
+    const status = await this.supervisorState(runName, row.kind);
     if (status !== 'confined') {
       this.waiting.set(row.id, `waiting for its supervisor to accept commands (${status})`);
       return true;
     }
+    if (row.kind === 'ANDROID' && (!pod.metadata.uid || (await this.kube.pods.get(runName))?.metadata.uid !== pod.metadata.uid)) return true;
     const now = this.now();
     const seeding = row.state === 'STARTING' && row.seedRequested;
     const moved = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
@@ -761,12 +784,71 @@ export class SandboxLifecycle {
     if (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN') return row.state === 'SEEDING';
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
-    const reason: ManagedSandboxStopReason = pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
+    const detail = row.kind === 'ANDROID' && pod ? podFailure(pod, 'Android supervisor') : null;
+    const breach = detail?.includes('NETWORK_UNCONFINED');
+    const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
-    const moved = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.stopIn(tx, row, reason, now));
+    const moved = await inSandboxAccount(this.prisma, row.accountId, async tx => {
+      if (!(await this.stopIn(tx, row, reason, now))) return false;
+      if (detail) await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: detail.slice(0, 4000), ...(breach && { networkBreachAt: now }) } });
+      return true;
+    });
     if (moved) this.waiting.delete(row.id);
     if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
     if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
+    return true;
+  }
+
+  async beginAndroidReset(accountId: string, sandboxId: string, sessionId: string | null, resetId: string) {
+    if (!/^[0-9a-f]{32}$/.test(resetId)) throw new BadRequestException('Invalid Android reset ID.');
+    const commandId = 'reset-' + resetId;
+    const operation = await inSandboxAccount(this.prisma, accountId, async tx => {
+      const row = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
+      if (!row) throw new NotFoundException('sandbox not found');
+      if (row.kind !== 'ANDROID') throw new BadRequestException({ code: 'SANDBOX_ANDROID_REQUIRED', message: 'Reset requires an Android sandbox.' });
+      const prior = await tx.managedSandboxExec.findUnique({ where: { sandboxId_commandId: { sandboxId, commandId } } });
+      if (prior) {
+        if (prior.sessionId !== sessionId) throw new NotFoundException('reset not found');
+        return prior;
+      }
+      if (row.state === 'STOPPING' && !row.stopReason) throw new ConflictException({ code: 'ANDROID_RESET_IN_PROGRESS', message: 'The device is already resetting.' });
+      if (row.state !== 'RUNNING') throw new ConflictException('Only a running Android device can reset.');
+      const seconds = this.sandbox.android?.enabled ? this.sandbox.android.canary.bootTimeoutSeconds : 120;
+      const now = this.now();
+      await this.move(tx, row, { state: 'STOPPING', stopReason: null, stateDeadlineAt: new Date(now.getTime() + seconds * 1000) });
+      return tx.managedSandboxExec.create({ data: { sandboxId, sessionId, commandId, startedAt: now } });
+    });
+    this.onChange(sandboxId);
+    return operation;
+  }
+
+  /** Resume the same reset after a handover. PID 1 deduplicates its ID. A terminal stop wins under the account lock. */
+  private async finishReset(row: ManagedSandbox, now: Date): Promise<boolean> {
+    const pending = await this.prisma.managedSandboxExec.findFirst({
+      where: { sandboxId: row.id, state: 'RUNNING', commandId: { startsWith: 'reset-' } },
+    });
+    const reset = pending?.commandId?.slice(6);
+    const pod = row.podName ? await this.kube.pods.get(row.podName) : null;
+    let ready = false;
+    if (reset && /^[0-9a-f]{32}$/.test(reset) && pod?.metadata.uid && sandboxPodState(pod).state === 'RUNNING'
+        && row.stateDeadlineAt && now < row.stateDeadlineAt) {
+      const exec = await this.kube.exec(pod.metadata.name, { container: 'emulator', command: ['/.orbit/orbit-emu-init', 'ctl', 'reset', reset] });
+      const timer = setTimeout(() => exec.close(), row.stateDeadlineAt.getTime() - now.getTime());
+      timer.unref();
+      try {
+        const result = await exec.done;
+        ready = result.exitCode === 0 && await this.supervisorState(pod.metadata.name, 'ANDROID') === 'confined'
+          && (await this.kube.pods.get(pod.metadata.name))?.metadata.uid === pod.metadata.uid;
+      } finally { clearTimeout(timer); exec.close(); }
+    }
+    await inSandboxAccount(this.prisma, row.accountId, async tx => {
+      const current = await tx.managedSandbox.findUniqueOrThrow({ where: { id: row.id } });
+      if (current.state !== 'STOPPING' || current.stopReason !== null) return;
+      if (pending && !(await tx.managedSandboxExec.updateMany({ where: { id: pending.id, state: 'RUNNING' },
+        data: { state: 'EXITED', endedAt: this.now(), exitCode: ready ? 0 : 1, attachedCount: 0 } })).count) return;
+      if (ready) await this.move(tx, current, { state: 'RUNNING', stateDeadlineAt: null });
+      else await this.stopIn(tx, current, 'LOST', this.now());
+    });
     return true;
   }
 
@@ -782,20 +864,22 @@ export class SandboxLifecycle {
     }
     const stopped = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
       const moved = await this.move(tx, row, {
-        state: 'STOPPED',
+        state: row.kind === 'ANDROID' ? 'PURGED' : 'STOPPED',
+        ...(row.kind === 'ANDROID' && { purgedAt: now }),
         stoppedAt: now,
-        purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS),
+        purgeAt: row.kind === 'ANDROID' ? null : new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS),
         podName: null,
         stateDeadlineAt: null,
       });
       if (!moved) return false;
+      if (row.kind === 'ANDROID') await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'PURGED', at: now, purgeReason: row.purgeReason ?? undefined });
       await releaseSandboxCompute(tx, row.id, now);
       await this.endExecs(tx, row.id, execEndOf(row.stopReason), now);
       return true;
     });
     if (stopped) {
       this.waiting.delete(row.id);
-      this.log.log(`sandbox ${row.id} stopped (${row.stopReason}); its volume is kept until the purge`);
+      this.log.log(`sandbox ${row.id} stopped (${row.stopReason})`);
     }
     return false;
   }
@@ -825,6 +909,10 @@ export class SandboxLifecycle {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
       if (found.state === 'PURGED') return found;
+      if (found.kind === 'ANDROID' && found.reservedPods > 0 && reason !== 'EXPIRED') {
+        if (found.state !== 'STOPPING' || found.stopReason === null) await this.stopIn(tx, found, stopReasonOfPurge(reason), now);
+        return tx.managedSandbox.update({ where: { id: found.id }, data: { purgeReason: reason } });
+      }
       const kept = found.state === 'STOPPED' || (found.state === 'FAILED' && found.hasRun);
       // The clock takes only what is still kept and due: a sandbox woken in the meantime is not purged (§6).
       if (reason === 'EXPIRED' && !(kept && found.purgeAt && found.purgeAt <= now)) return found;
@@ -848,6 +936,7 @@ export class SandboxLifecycle {
       }
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
+    if (row.state === 'STOPPING') this.onChange(row.id);
     if (row.state === 'PURGED') {
       this.waiting.delete(row.id);
       // At once: its Pods (a running one has no grace to wait out) and its volume, which takes the RBD image with it.
@@ -931,6 +1020,7 @@ export class SandboxLifecycle {
     // A queued wake that is stopped left the queue (§16.4); STOPPING then finds no run Pod, or deletes the one a pass made.
     if (queued) await this.queueEndedIn(tx, row, 'CANCELLED', now);
     await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: reason, at: now });
+    if (row.kind === 'ANDROID') await this.endExecs(tx, row.id, execEndOf(reason), now);
     await closeSandboxRun(tx, row.id, now);
     return true;
   }
@@ -1105,16 +1195,21 @@ export class SandboxLifecycle {
   async queuePass(): Promise<SandboxQueuePass> {
     const pass: SandboxQueuePass = { outcome: 'idle', tried: [], moved: [] };
     if (!this.enabled) return pass;
-    if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, state: 'QUEUED' }, select: { id: true } }))) return pass;
-    const canaryDue = () => this.readiness?.canaryIsDueForQueue?.() ?? false;
-    if (!canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
+    const kinds = await this.prisma.managedSandbox.findMany({ distinct: ['kind'], select: { kind: true }, where: { deploymentId: this.deploymentId, state: 'QUEUED' } });
+    if (!kinds.length) return pass;
+    const hasAndroid = kinds.some(row => row.kind === 'ANDROID');
+    const hasLinux = kinds.some(row => row.kind === 'LINUX');
+    const canaryDue = () => hasLinux && (this.readiness?.canaryIsDueForQueue?.() ?? false);
+    if (!hasAndroid && !canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
     if (!(await this.takePassLease())) return { ...pass, outcome: 'not-due' };
     let retryNow = false;
     try {
-      const canary = canaryDue() ? this.readiness!.startCanary?.() : this.readiness?.canaryRun?.();
+      const canary = canaryDue() ? this.readiness!.startCanary?.() : hasLinux && this.readiness?.canaryRun?.();
       if (canary) await this.holdingPassLease(canary);
-      if (this.readiness?.waitingForRoom?.()) return { ...pass, outcome: 'no-room' };
-      if (await this.readiness?.refusal()) {
+      const linuxWaiting = this.readiness?.waitingForRoom?.();
+      if (!hasAndroid && linuxWaiting) return { ...pass, outcome: 'no-room' };
+      const linuxRefused = hasLinux && await this.readiness?.refusal();
+      if (!hasAndroid && linuxRefused) {
         retryNow = true;
         return { ...pass, outcome: 'refused' };
       }
@@ -1124,9 +1219,15 @@ export class SandboxLifecycle {
         orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
       });
       // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
-      const waiting: Record<SandboxRoom, SandboxAsk[]> = { compute: [], volume: [] };
+      const waiting: Record<SandboxRoom | 'kvm', SandboxAsk[]> = { compute: [], volume: [], kvm: [] };
       for (const row of queued) {
+        if (row.kind === 'ANDROID') {
+          const profile = row.androidProfile;
+          if ((profile !== 'api36-phone' && profile !== 'api36-tablet') || !this.readiness?.androidRefusal
+              || this.readiness.androidCanaryPending?.(profile) || await this.readiness.androidRefusal(profile) || this.readiness.androidWaitingForRoom?.(profile)) continue;
+        } else if (linuxWaiting || linuxRefused) continue;
         const room = roomQueuedFor(row.queuedFrom);
+        if (row.kind === 'ANDROID' && waiting.kvm.length > 0) continue;
         if (waiting[room].some((earlier) => noSmaller(room, row, earlier))) continue;
         if (!(await this.renewPassLease())) break;
         pass.tried.push(row.id);
@@ -1141,7 +1242,7 @@ export class SandboxLifecycle {
         // One that was not given room is not passed by a later one that is no smaller; nor is one that went back to
         // RESOLVING, which holds its place and has not asked for its room yet; nor, in this pass, one the scheduler
         // refused before, which is presumed refused again once given its Pod: the scheduler answers 30 s later (§16.11).
-        if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[room].push(row);
+        if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[row.kind === 'ANDROID' && row.queueCause === 'SCHEDULER' ? 'kvm' : room].push(row);
       }
       return pass;
     } finally {
@@ -1174,7 +1275,7 @@ export class SandboxLifecycle {
     }
     const unpacking = from === 'UNPACKING';
     const name = unpacking ? sandboxUnpackPodName(row.id) : sandboxRunPodName(row.id);
-    const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : buildSandboxRunPod(row, this.sandbox);
+    const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : this.runPod(row);
     let pod = await this.kube.pods.get(name);
     // The handover case (§16.3): a Pod already there moves the row only if the scheduler has not been refusing it
     // for 30 seconds; if it has, it is deleted as a step deletes one, the row stays queued, and it is a refusal (§16.11).
@@ -1187,7 +1288,7 @@ export class SandboxLifecycle {
     if (!unpacking) {
       // As `start` does before it makes a run Pod: the unpack Pod is done with the volume, an earlier run Pod is gone,
       // and a wake's old attachment has been released. Until then there is nothing to ask for.
-      const unpackPod = await this.kube.pods.get(sandboxUnpackPodName(row.id));
+      const unpackPod = row.kind === 'ANDROID' ? null : await this.kube.pods.get(sandboxUnpackPodName(row.id));
       if (unpackPod) {
         await this.deletePod(unpackPod, 0);
         return 'none';
@@ -1434,8 +1535,8 @@ export class SandboxLifecycle {
   }
 
   /** The supervisor's own state, from `ctl status` (T4): `confined` once it accepts commands. */
-  private async supervisorState(podName: string): Promise<string> {
-    const status = await this.supervisorStatus(podName);
+  private async supervisorState(podName: string, kind: ManagedSandbox['kind']): Promise<string> {
+    const status = await this.supervisorStatus(podName, kind);
     return typeof status === 'string' ? status : status.state;
   }
 
@@ -1443,11 +1544,11 @@ export class SandboxLifecycle {
    * What the run Pod's supervisor says of itself (`ctl status`, T4): its state and the probe targets its re-probes
    * reached. A string: why it could not be read, which proves nothing either way.
    */
-  async supervisorStatus(podName: string): Promise<SupervisorStatus | string> {
+  async supervisorStatus(podName: string, kind: ManagedSandbox['kind'] = 'LINUX'): Promise<SupervisorStatus | string> {
     const out: Buffer[] = [];
     let exec: KubeExec;
     try {
-      exec = await this.kube.exec(podName, { command: [SANDBOX_INIT, 'ctl', 'status'], onStdout: (chunk) => out.push(chunk) });
+      exec = await this.kube.exec(podName, { ...(kind === 'ANDROID' && { container: 'emulator' }), command: [kind === 'ANDROID' ? '/.orbit/orbit-emu-init' : SANDBOX_INIT, 'ctl', 'status'], onStdout: (chunk) => out.push(chunk) });
     } catch (error) {
       return `ctl status could not be run: ${(error as Error).message}`;
     }
@@ -1456,7 +1557,8 @@ export class SandboxLifecycle {
     try {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return `ctl status exited ${exitCode}`;
-      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { ready?: unknown; state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
+      if (kind === 'ANDROID') status.state = status.ready === true ? 'confined' : 'booting';
       if (typeof status.state !== 'string') return 'ctl status named no state';
       const breaches = Array.isArray(status.breaches)
         ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
@@ -1509,8 +1611,8 @@ export class SandboxLifecycle {
   private async deadlineClause(row: ManagedSandbox): Promise<string | null> {
     if (row.state !== 'UNPACKING' && row.state !== 'STARTING' && row.state !== 'WAKING') return null;
     const unpacking = row.state === 'UNPACKING';
-    if (!unpacking && (await this.kube.pods.get(sandboxUnpackPodName(row.id)))) return 'it was waiting for the unpack Pod to go';
-    const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : buildSandboxRunPod(row, this.sandbox);
+    if (!unpacking && row.kind !== 'ANDROID' && (await this.kube.pods.get(sandboxUnpackPodName(row.id)))) return 'it was waiting for the unpack Pod to go';
+    const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : this.runPod(row);
     const pod = await this.kube.pods.get(expected.metadata.name);
     if (pod && (pod.metadata.deletionTimestamp || (!unpacking && !sameResources(pod, expected)))) {
       return unpacking ? 'it was waiting for its unpack Pod to go' : 'it was waiting for an earlier run Pod to go';

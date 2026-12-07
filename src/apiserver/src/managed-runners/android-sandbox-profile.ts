@@ -3,8 +3,8 @@ import { parseImageReference } from './sandbox-registry';
 export const androidProfiles = ['api36-phone', 'api36-tablet'] as const;
 export type AndroidProfileName = typeof androidProfiles[number];
 
-const size = { cpuMillis: 2000, cpuLimitMillis: 4000, memoryMiB: 8192, ephemeralMiB: 2048 } as const;
-type AndroidImage = typeof size & { image: string; adbKeySecret: string };
+export const androidSandboxSize = { cpuMillis: 2000, cpuLimitMillis: 4000, memoryMiB: 8192, ephemeralMiB: 2048 } as const;
+type AndroidImage = typeof androidSandboxSize & { image: string; adbKeySecret: string };
 export interface AndroidConfig {
   enabled: true;
   kvmGid: number;
@@ -41,10 +41,10 @@ function imageProfile(value: unknown, name: AndroidProfileName): AndroidImage {
   try { parseImageReference(image); } catch { invalid(path + '.image', 'must be a valid image reference'); }
   const secret = item.adbKeySecret;
   if (typeof secret !== 'string' || !domain(secret)) invalid(path + '.adbKeySecret', 'must be a Secret name');
-  for (const [key, expected] of Object.entries(size)) {
+  for (const [key, expected] of Object.entries(androidSandboxSize)) {
     if (item[key] !== expected) invalid(path + '.' + key, 'must be ' + expected);
   }
-  return { ...size, image, adbKeySecret: secret };
+  return { ...androidSandboxSize, image, adbKeySecret: secret };
 }
 
 export function parseAndroidSection(raw: unknown): AndroidSection {

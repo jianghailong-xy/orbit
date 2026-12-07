@@ -1,3 +1,4 @@
+import { androidSandboxSize } from './android-sandbox-profile';
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ManagedSandbox } from '@prisma/client';
 import { PERSONAL_SETTINGS, SANDBOX_LARGEST_CPU_DEFAULT, settingLink } from '@orbit/shared';
@@ -36,7 +37,7 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  * Every create, wake, stop and delete of one account runs in `inSandboxAccount`, which takes a transaction advisory
  * lock on the account first. That order (account, then the sandbox row) is the only one.
  *
- * There is no per-account running cap: user submissions are lenient and queue for cluster room when the namespace's
+ * Linux creates have no per-account running cap: their submissions are lenient and queue for cluster room when the namespace's
  * ResourceQuota is full. The kept limit does not refuse while any stopped sandbox can be recycled (the owner's decision
  * of 2026-12-04): a create at it recycles the account's oldest stopped sandbox, in the create's own transaction
  * (`recycleAtKeptLimit`), and refuses `SANDBOX_KEPT_LIMIT` only when every kept sandbox holds compute. A wake takes no
@@ -198,7 +199,7 @@ function diskOfCpu(cpuMillis: number, diskGiB: number | undefined, sizes: Sandbo
 export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
   | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'purpose' | 'imageRef' | 'pvcName'
-  | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
+  | 'kind' | 'imageDigest' | 'androidProfile' | 'podName' | 'stateDeadlineAt' | 'seedRequested' | 'ttlMinutes'
 > & Partial<Pick<SandboxSize, 'cpuMillis'>> & {
   /** What a runner from before memory followed CPU may still send: accepted only when it is what the CPU gives. */
   memoryMiB?: number;
@@ -287,25 +288,31 @@ export async function createSandbox(
   const { cpuMillis, memoryMiB, diskGiB, at, queue, ...row } = input;
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
     await refuseWhileTurnedOff(tx, row.accountId);
-    const compute = computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
-    const size: SandboxSize = { ...compute, diskGiB: diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
+    const android = row.kind === 'ANDROID';
+    if (android && await tx.managedSandbox.count({ where: { accountId: row.accountId, reservedPods: { gt: 0 } } }) >= 2) {
+      refuse('SANDBOX_RUNNING_LIMIT', 'Stop a sandbox before starting another Android device. The account already holds two compute reservations.');
+    }
+    const compute = android ? androidSandboxSize : computeOfCpu(cpuMillis ?? sizes.defaults.cpuMillis, memoryMiB, sizes);
+    const size: SandboxSize = { ...compute, diskGiB: android ? 0 : diskOfCpu(compute.cpuMillis, diskGiB, sizes) };
     await refuseOverLargest(tx, size.cpuMillis);
-    const recycled = await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
-    const held = computeOfSize(size, sizes.ephemeralMiB);
+    const recycled = android ? null : await recycleAtKeptLimit(tx, row, keptLimit, at ?? new Date());
+    const held = computeOfSize(size, android ? androidSandboxSize.ephemeralMiB : sizes.ephemeralMiB);
+    if (android) held.reservedAttachments = 0;
+    const state = android ? 'STARTING' : 'RESOLVING';
     // The compute gate, at the call (§16.2): behind an earlier queued request that is no larger, or while the canary
     // waits for room, it is written QUEUED and has asked Kubernetes for nothing.
     const queued = queue !== undefined
-      && (queue.noRoom || await queuedAheadNoLarger(tx, row.deploymentId, 'compute', { ...held, diskGiB: size.diskGiB }));
+      && (queue.noRoom || await queuedAheadNoLarger(tx, row.deploymentId, 'compute', { ...held, kind: row.kind, diskGiB: size.diskGiB }));
     const created = await tx.managedSandbox.create({
       data: {
-        ...row,
+        ...row, state,
         ...(at ? { createdAt: at, requestedAt: at } : {}),
         cpu: size.cpuMillis,
         memoryMiB: size.memoryMiB,
         diskGiB: size.diskGiB,
         ...held,
         reservedDiskGiB: size.diskGiB,
-        ...(queued ? { state: 'QUEUED' as const, queuedFrom: 'RESOLVING' as const, queuedAt: at ?? new Date(), queueCause: 'BEHIND' as const, stateDeadlineAt: null } : {}),
+        ...(queued ? { state: 'QUEUED' as const, queuedFrom: state, queuedAt: at ?? new Date(), queueCause: 'BEHIND' as const, stateDeadlineAt: null } : {}),
       },
     });
     await recordSandboxEvent(tx, { sandboxId: created.id, kind: 'CREATED', at: at ?? created.createdAt, sessionId: created.createdBySessionId });

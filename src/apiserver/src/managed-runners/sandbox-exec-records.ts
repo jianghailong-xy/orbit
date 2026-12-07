@@ -181,7 +181,7 @@ export async function unheldExecs(prisma: Db, deploymentId: string, now: Date, l
   return prisma.managedSandboxExec.findMany({
     where: {
       state: 'RUNNING',
-      sandbox: { deploymentId, state: { in: [...EXEC_SANDBOX_STATES] }, podName: { not: null } },
+      sandbox: { deploymentId, kind: 'LINUX', state: { in: [...EXEC_SANDBOX_STATES] }, podName: { not: null } },
       NOT: { attachedCount: { gt: 0 }, heartbeatAt: { gt: fresh } },
     },
     select: { id: true, sandboxId: true, commandId: true, attachedCount: true, heartbeatAt: true, mountMode: true, sandbox: { select: { podName: true } } },
