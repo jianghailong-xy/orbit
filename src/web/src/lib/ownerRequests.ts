@@ -20,6 +20,8 @@ import { routeId } from './idCodec';
 
 export type OwnerRequestKind =
   | 'DECISION' | 'SECRET' | 'MANUAL_STEP' | 'CONFIRM' | 'WIKI_CREATE'
+  // A change to a project's sealed landing policy, proposed by its coordinator (agent-first-landing.md §9.3).
+  | 'LANDING_POLICY_CHANGE'
   // A change to the owner's own Settings, proposed by a session (docs/settings-from-conversation-design.md §5.1).
   | 'SETTINGS_CHANGE'
   // A session asking the owner to reopen a DONE or CANCELLED project (docs/project-reopen-request-design.md).
@@ -140,6 +142,7 @@ export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
   MANUAL_STEP: 'STEPS',
   CONFIRM: 'CONFIRM',
   WIKI_CREATE: 'WIKI',
+  LANDING_POLICY_CHANGE: 'LANDING POLICY',
   SETTINGS_CHANGE: 'SETTINGS',
   PROJECT_REOPEN: 'REOPEN',
   BROWSER_SIGN_IN: 'SIGN IN',
