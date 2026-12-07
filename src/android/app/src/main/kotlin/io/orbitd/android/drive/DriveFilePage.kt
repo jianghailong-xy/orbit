@@ -1,6 +1,7 @@
 package io.orbitd.android.drive
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -82,7 +84,10 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
     var sharing by remember { mutableStateOf(false) }
     // A video's details, behind ⓘ (board drive-video-player 02): the player has the whole page.
     var details by remember { mutableStateOf(false) }
+    var fullscreen by rememberSaveable(fileId) { mutableStateOf(false) }
     val video = shown != null && DriveLogic.preview(shown.name, shown.sizeBytes) == DriveLogic.Preview.VIDEO
+    LaunchedEffect(shown?.id, video) { if (shown != null && !video && fullscreen) fullscreen = false }
+    BackHandler(enabled = fullscreen) { fullscreen = false }
     DisposableEffect(video) { store.videoOpen = video; onDispose { store.videoOpen = false } }
     // The chat's scope line: the file's folder and the file (board ① note: a file's page adds it).
     LaunchedEffect(shown?.id, shown?.path) {
@@ -91,17 +96,21 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
             store.chat.here = DriveChatHere(file.parentId?.takeIf { file.path?.substringBeforeLast('/')?.isNotEmpty() == true }, folderName, file.id, file.name)
         }
     }
-    PageBar.Bind(route, name, folds = store.chat.shown && store.chat.expanded, actions = {
-        if (video) IconButton(onClick = { details = true }, Modifier.testTag("drive-video-details")) { Icon(painterResource(R.drawable.ic_info), DriveLogic.DETAILS) }
-        IconButton(onClick = { shown?.let { actions.handOff(it, ShareSend) } }, enabled = shown != null) { Icon(painterResource(R.drawable.ic_share), DriveLogic.SEND_A_COPY) }
+    // Read `entry` inside the bar's lambda: PageBar keeps the first lambda it is handed (SessionReader), so reading state
+    // directly lets ⓘ, Share, Open with… and Move to Trash update as soon as the entry loads.
+    PageBar.Bind(route, name, folds = (store.chat.shown && store.chat.expanded) || fullscreen, fullscreen = fullscreen, actions = {
+        val current = entry
+        val isVideo = current != null && DriveLogic.preview(current.name, current.sizeBytes) == DriveLogic.Preview.VIDEO
+        if (isVideo) IconButton(onClick = { details = true }, Modifier.testTag("drive-video-details")) { Icon(painterResource(R.drawable.ic_info), DriveLogic.DETAILS) }
+        IconButton(onClick = { current?.let { actions.handOff(it, ShareSend) } }, enabled = current != null) { Icon(painterResource(R.drawable.ic_share), DriveLogic.SEND_A_COPY) }
         Box {
             IconButton(onClick = { menu = true }, Modifier.testTag("drive-file-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
             OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(DriveLogic.RENAME) }, onClick = { menu = false; renaming = true })
                 DropdownMenuItem(text = { Text(DriveLogic.MOVE_TO) }, onClick = { menu = false; moving = true })
-                DropdownMenuItem(text = { Text(DriveLogic.OPEN_WITH) }, onClick = { menu = false; shown?.let { actions.handOff(it, ShareView) } })
+                DropdownMenuItem(text = { Text(DriveLogic.OPEN_WITH) }, onClick = { menu = false; current?.let { actions.handOff(it, ShareView) } })
                 DropdownMenuItem(text = { Text(DriveLogic.MOVE_TO_TRASH, color = MaterialTheme.colorScheme.error) },
-                    onClick = { menu = false; shown?.let { actions.trash(it, back) } })
+                    onClick = { menu = false; current?.let { actions.trash(it, back) } })
             }
         }
     })
@@ -111,7 +120,8 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
         } else if (video) {
             // The chat's round button stays off a video (owner 12-03), so the player runs to the foot.
             Box(Modifier.fillMaxSize().background(Color.Black)) {
-                DriveVideo(store, shown, download = { actions.download(shown) }, modifier = Modifier.fillMaxSize())
+                DriveVideo(store, shown, download = { actions.download(shown) }, modifier = Modifier.fillMaxSize(),
+                    fullscreen = fullscreen, onFullscreenChange = { fullscreen = it })
             }
             if (details) VideoDetails(store, shown, earlier, openSession, { open(OrbitRoute(Destination.DRIVE_TRASH)) }, actions,
                 share = { details = false; sharing = true }) { details = false }

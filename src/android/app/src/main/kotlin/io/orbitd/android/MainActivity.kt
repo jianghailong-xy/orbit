@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -467,7 +468,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         // iOS `NavigationDrawer(live: progress > 0)`: the drawer's animated marks move only while any of it is on screen. The closed
         // drawer stays composed behind the page, where a spinner would redraw every frame.
         val drawerLive by remember { derivedStateOf { drawer.progress > 0f } }
-        OrbitDrawerShell(drawer,
+        val fullscreen = PageBar.fullscreen(route)
+        OrbitDrawerShell(drawer, gesturesEnabled = !fullscreen,
             drawer = {
                 val projects = rememberDrawerProjects(app, signedIn.handle, api)
                 DrawerPanel(
@@ -563,7 +565,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             }) { key, root -> select(key, root) }
                 }
             }) {
-            Scaffold(topBar = {
+            Scaffold(
+                containerColor = if (fullscreen) Color.Black else MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                topBar = {
                 // iOS `ConsoleView.foldsChrome`: a phone's page folds the bar away while its own composer holds the
                 // keyboard — back, title and the page's buttons come back when the keyboard goes.
                 val machineName = if (route.destination == Destination.DRAFT && route.workspaceId == null && route.id != null) {
@@ -571,7 +576,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         ?: data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }
                 } else null
                 val floatingBar = PageBar.floats(route)
-                if (!PageBar.folds(route) && !floatingBar) TopAppBar(modifier = Modifier.testTag("app-bar"),
+                if (!PageBar.folds(route) && !floatingBar && !fullscreen) TopAppBar(modifier = Modifier.testTag("app-bar"),
                     title = {
                         PageBar.Title(route) {
                             if (machineName != null) {
@@ -606,7 +611,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                     })
             }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
+                    Box(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
                         CompositionLocalProvider(LocalReaderResources provides remember(signedIn.handle) {
                             ReaderResources(app.session, signedIn.handle, imageCache = app.imageCache(signedIn.handle))
                         },
@@ -685,7 +690,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                     }
                     // Floating iOS-style session header overlaid on top of the transcript (no opaque TopAppBar slab).
-                    if (PageBar.floats(route) && !PageBar.folds(route)) {
+                    if (PageBar.floats(route) && !PageBar.folds(route) && !fullscreen) {
                         SessionFloatingHeaderBar(
                             modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).testTag("app-bar"),
                             leading = {
