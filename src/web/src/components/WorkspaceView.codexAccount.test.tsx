@@ -417,6 +417,7 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
       'Kimi Code',
       'OpenCode',
       'DeepSeek Harness',
+      'Grok Build',
       'Connect a provider…',
     ]);
     await click([...document.querySelectorAll('.np-list .np-row')].find((row) => row.textContent?.startsWith('Claude Code')));

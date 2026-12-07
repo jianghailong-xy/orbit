@@ -127,6 +127,7 @@ describe('DeepSeek Harness on a machine’s card', () => {
       'codex',
       'antigravity',
       'kimi',
+      'grok',
       'opencode',
       'dsh',
     ]);
