@@ -342,24 +342,25 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
-                if (words.isNotBlank() || time != null || (delivered && foot != null) || overLimit != null) UserTurnMetaLine(lead = {
+                if (words.isNotBlank() || time != null || row.steer != null || (delivered && foot != null) || overLimit != null) UserTurnMetaLine(lead = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (words.isNotBlank()) UserTurnCopy { loadFull(copy = true, reveal = false) }
-                        time?.let { UserTurnMetaText(it) }
+                        if (row.steer != null) {
+                            val personWords = shown.personWords().trim()
+                            val composer = console?.composer?.takeIf { row.steer.delivery == "failed" && personWords.isNotEmpty() }
+                            val loaded = composer?.state?.collectAsState()?.value?.loaded == true
+                            SteerStateLine(row.steer, putBack = composer?.takeIf { loaded }?.let { box -> { box.putBack(personWords) } })
+                        } else {
+                            time?.let { UserTurnMetaText(it) }
+                        }
                         // A turn started over its runner's limit ends its message's own line, as on web and iOS, not a line under it.
                         if (overLimit != null) {
-                            if (time != null) UserTurnMetaText("·")
+                            if (time != null || row.steer != null) UserTurnMetaText("·")
                             RunningOverLimitFoot(overLimit)
                         }
                     }
-                }, foot = if (delivered) foot else null, dotted = time != null)
+                }, foot = if (delivered) foot else null, dotted = time != null || row.steer != null)
                 if (!delivered) foot?.invoke()
-                row.steer?.let { steer ->
-                    val personWords = shown.personWords().trim()
-                    val composer = console?.composer?.takeIf { steer.delivery == "failed" && personWords.isNotEmpty() }
-                    val loaded = composer?.state?.collectAsState()?.value?.loaded == true
-                    SteerStateLine(steer, putBack = composer?.takeIf { loaded }?.let { box -> { box.putBack(personWords) } })
-                }
             }
             return@Column
         }
@@ -547,11 +548,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
 @Composable
 internal fun SteerStateLine(steer: SteerOutcome, why: String? = null, putBack: (() -> Unit)? = null) {
     val undelivered = SteerDelivery.undelivered(steer.delivery)
-    val tone = if (undelivered) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant
+    val tone = if (undelivered) LocalOrbitColors.current.needsYou else userMetaColor()
     Column(Modifier.testTag("steer-state")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val label = @Composable {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (undelivered) Text("⚠", Modifier.clearAndSetSemantics { }, color = tone, style = MaterialTheme.typography.labelSmall)
                     Text(SteerDelivery.label(steer.delivery), color = tone, style = MaterialTheme.typography.labelSmall)
                 }
@@ -560,9 +561,11 @@ internal fun SteerStateLine(steer: SteerOutcome, why: String? = null, putBack: (
             if (reason == null) label()
             else TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above), tooltip = { PlainTooltip { Text(reason) } },
                 state = rememberTooltipState()) { label() }
-            putBack?.let { TextButton(onClick = it, Modifier.testTag("steer-state:put-back")) {
-                Text(SteerDelivery.PUT_BACK, style = MaterialTheme.typography.labelSmall)
-            } }
+            putBack?.let {
+                Text(SteerDelivery.PUT_BACK, Modifier.testTag("steer-state:put-back").padding(start = 2.dp)
+                    .clickable(role = Role.Button, onClick = it), color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall)
+            }
         }
         why?.takeIf { it.isNotBlank() }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
     }

@@ -9,6 +9,7 @@ import io.orbitd.android.composer.ComposerShellApplication
 import io.orbitd.android.composer.ComposerShellTest
 import io.orbitd.android.core.net.ApiResponse
 import java.io.File
+import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -30,9 +31,11 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [29], application = ComposerShellApplication::class, qualifiers = "w393dp-h852dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LoadEarlierShellTest : ComposerShellTest() {
+    private val now = Instant.now()
     private fun event(seq: Int) = buildJsonObject {
         put("type", if (seq % 2 == 1) "user" else "assistant")
         put("seq", seq)
+        put("ts", now.minusSeconds(120L + (80 - seq) * 30L).toString())
         put("payload", buildJsonObject { put("text", "History message $seq\n\nLong enough to take vertical space in the transcript list.") })
     }
 

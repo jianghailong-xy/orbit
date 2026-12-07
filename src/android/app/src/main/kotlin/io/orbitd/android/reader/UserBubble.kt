@@ -19,6 +19,8 @@ import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,14 +122,25 @@ private fun FileKindIcon(kind: FileKind) {
     }
 }
 
-/** The copy glyph of the meta line, a check for a moment once pressed (iOS `doc.on.doc` → `checkmark`). */
+/** Soft secondary ink for the meta row under a person's bubble (iOS `.foregroundStyle(.secondary)`). */
+@Composable
+internal fun userMetaColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+
+/** The copy glyph of the meta line, a check for a moment once pressed (iOS `doc.on.doc` → `checkmark` at `.orbitMeta`
+ *  in a 28 pt trailing-aligned hit target so the extra touch area falls to its left without shifting the row). */
 @Composable
 internal fun UserTurnCopy(copy: () -> Unit) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
-    Icon(painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy), "Copy message",
-        Modifier.testTag("user-turn-copy").size(16.dp).clickable(role = Role.Button, onClickLabel = "Copy message") { copy(); copied = true },
-        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(
+        Modifier.testTag("user-turn-copy").width(28.dp).heightIn(min = 16.dp)
+            .semantics { contentDescription = "Copy message" }
+            .clickable(role = Role.Button, onClickLabel = "Copy message") { copy(); copied = true },
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Icon(painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy), null,
+            Modifier.size(12.dp), tint = userMetaColor())
+    }
 }
 
 /**
@@ -142,6 +155,7 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
         val (leadPart, dotPart, footPart) = parts
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val gap = 6.dp.roundToPx()
+        val minHeight = 16.dp.roundToPx()
         val l = leadPart.firstOrNull()?.measure(loose)
         val d = dotPart.firstOrNull()?.measure(loose)
         val f = footPart.firstOrNull()?.measure(loose)
@@ -151,7 +165,7 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
         val widths = listOf(lw, dw, fw).filter { it > 0 }
         val inline = widths.sum() + gap * (widths.size - 1).coerceAtLeast(0)
         if (inline <= constraints.maxWidth) {
-            val height = maxOf(l?.height ?: 0, d?.height ?: 0, f?.height ?: 0)
+            val height = maxOf(minHeight, l?.height ?: 0, d?.height ?: 0, f?.height ?: 0)
             layout(inline, height) {
                 var x = 0
                 listOfNotNull(l, d.takeIf { dw > 0 }, f).filter { it.width > 0 }.forEach { part ->
@@ -160,10 +174,10 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
             }
         } else {
             val width = maxOf(lw, fw)
-            val top = l?.height ?: 0
+            val top = maxOf(minHeight, l?.height ?: 0)
             val between = 2.dp.roundToPx()
             layout(width, top + between + (f?.height ?: 0)) {
-                l?.place(width - lw, 0)
+                l?.place(width - lw, (top - l.height) / 2)
                 f?.place(width - fw, top + between)
             }
         }
@@ -173,7 +187,7 @@ internal fun UserTurnMetaLine(lead: @Composable () -> Unit, foot: (@Composable (
 /** The meta line's muted words: the send time, or the state that stands in for it. */
 @Composable
 internal fun UserTurnMetaText(text: String) =
-    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    Text(text, color = userMetaColor(), style = MaterialTheme.typography.labelSmall)
 
 /** `⊕ Orbit attached: Folder · Scans` under the owner's message: what Orbit told the agent beside their words (a page chat's note). */
 @Composable
