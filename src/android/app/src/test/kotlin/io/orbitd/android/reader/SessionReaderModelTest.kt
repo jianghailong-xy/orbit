@@ -183,4 +183,29 @@ class SessionReaderModelTest {
         assertNull(reader.state.value.targetSeq)
         assertEquals(tickBefore, reader.state.value.targetTick)
     }
+    @Test fun showWithoutHighlightJumpsWithoutHighlightingAndClearsPriorHighlight() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.show(950)
+        assertEquals(950L, reader.state.value.targetSeq)
+        assertEquals(950L, reader.state.value.highlightSeq)
+        reader.show(900, highlight = false)
+        assertEquals(900L, reader.state.value.targetSeq)
+        assertNull(reader.state.value.highlightSeq)
+    }
+    @Test fun showAndOpenRecordHighlightsClearAfterDuration() = runTest {
+        val rig = Rig(this); val reader = rig.start()
+        reader.show(950)
+        assertEquals(950L, reader.state.value.highlightSeq)
+        advanceTimeBy(SessionReaderModel.HIGHLIGHT_DURATION_MS - 1); runCurrent()
+        assertEquals(950L, reader.state.value.highlightSeq)
+        advanceTimeBy(1); runCurrent()
+        assertNull(reader.state.value.highlightSeq)
+
+        reader.openRecord("record"); runCurrent()
+        assertEquals(180L, reader.state.value.highlightSeq)
+        advanceTimeBy(SessionReaderModel.HIGHLIGHT_DURATION_MS - 1); runCurrent()
+        assertEquals(180L, reader.state.value.highlightSeq)
+        advanceTimeBy(1); runCurrent()
+        assertNull(reader.state.value.highlightSeq)
+    }
 }

@@ -192,6 +192,22 @@ class UserBubbleShotTest {
         }
     }
 
+    @Test fun highlightingAUserBubbleDoesNotChangeItsRowHeight() {
+        val row = transcriptRows(listOf(RunEvent("user", 1, buildJsonObject { put("text", "Keep the row height stable.") }, "turn-1", ago))).single()
+        fun height(highlighted: Boolean): Float {
+            compose.runOnUiThread { compose.activity.setContent { OrbitTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        TranscriptRowView(row, { error("no full read") }, null, {}, highlighted = highlighted)
+                    }
+                }
+            } } }
+            compose.waitForIdle()
+            return compose.onNodeWithTag("event:1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+        }
+        assertEquals("transient highlight leaves row height unchanged", height(false), height(true), 0.5f)
+    }
+
     private fun shot(name: String) {
         compose.waitForIdle()
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }

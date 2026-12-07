@@ -913,7 +913,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             }, label = "header-capsule") { (handing, waitingNow) ->
                 if (handing) HandingOverCapsule()
                 else if (waitingNow && here != null) WaitingCapsule(here) { showWaiting(here.rowId) }
-                else if (offTail) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq) } }
+                else if (offTail) question.value?.let { QuestionCapsule(it) { row -> model.show(row.event.seq, highlight = false) } }
             }
         }, actions = {
             if (projectId != null) ProjectSessionsButton(projectButton.count ?: sheetCount, projectButton.active) { projectSheet = true }

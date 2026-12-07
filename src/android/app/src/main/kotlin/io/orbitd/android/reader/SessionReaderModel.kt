@@ -42,6 +42,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
     private var bookmark = ReadingBookmark()
     private var pageJob: Job? = null
     private var saveJob: Job? = null
+    private var highlightJob: Job? = null
     private var generation = 0L
     private val canonicalId = ObjectId.canonical(id) ?: id
     private val cacheKey = "reader-$canonicalId" + (record?.let { "-${ObjectId.canonical(it) ?: it}" } ?: "")
@@ -153,7 +154,20 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
                 targetOffset = bookmark.offset, targetTick = old.targetTick + 1)
         }
     }
-    fun show(seq: Long) { following = false; mutable.update { it.copy(targetSeq = seq, targetOffset = 0, targetTick = it.targetTick + 1, highlightSeq = seq) } }
+    fun show(seq: Long, highlight: Boolean = true) {
+        following = false
+        val mark = seq.takeIf { highlight }
+        mutable.update { it.copy(targetSeq = seq, targetOffset = 0, targetTick = it.targetTick + 1, highlightSeq = mark) }
+        scheduleHighlightClear(mark)
+    }
+    private fun scheduleHighlightClear(seq: Long?) {
+        highlightJob?.cancel()
+        if (seq == null) return
+        highlightJob = owner.launch {
+            delay(HIGHLIGHT_DURATION_MS)
+            mutable.update { if (it.highlightSeq == seq) it.copy(highlightSeq = null) else it }
+        }
+    }
     override suspend fun full(seq: Long): RunEvent {
         val version = generation
         val event = read(recordScoped = true) { api.full(seq) }
@@ -200,10 +214,13 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
                 val old = mutable.value
                 val loaded = load(old)
                 ensureActive()
-                if (version == generation) mutable.update {
-                    val window = it.session?.transcript?.let { tail -> loaded.window.live(tail, following) } ?: loaded.window
-                    loaded.copy(session = it.session, loading = false, window = window,
-                        firstSeed = it.firstSeed ?: ReadingSource.NETWORK.takeIf { window.seeded })
+                if (version == generation) {
+                    mutable.update {
+                        val window = it.session?.transcript?.let { tail -> loaded.window.live(tail, following) } ?: loaded.window
+                        loaded.copy(session = it.session, loading = false, window = window,
+                            firstSeed = it.firstSeed ?: ReadingSource.NETWORK.takeIf { window.seeded })
+                    }
+                    if (replace) scheduleHighlightClear(loaded.highlightSeq)
                 }
                 save()
             } catch (cancel: CancellationException) { throw cancel }
@@ -213,7 +230,7 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         }
     }
     private suspend fun withdraw(session: SessionState?) {
-        generation++; pageJob?.cancel(); saveJob?.cancel()
+        generation++; pageJob?.cancel(); saveJob?.cancel(); highlightJob?.cancel()
         mutable.value = ReadingState(session = session, ready = true, denied = true)
         bookmark = ReadingBookmark()
         // Finishing a denial must survive removal of the row/route that initiated the request.
@@ -236,5 +253,9 @@ internal class SessionReaderModel(private val auth: AuthSession, private val han
         }
     }
     override fun close() { generation++; owner.cancel(); scope.launch { save() } }
-    companion object { private const val CACHE_LIMIT = 1024 * 1024 }
+    companion object {
+        private const val CACHE_LIMIT = 1024 * 1024
+        /** How long a jumped-to record stays tinted before clearing (iOS `ConsoleModel.recordRequestFollowed`, web `.record-flash`). */
+        internal const val HIGHLIGHT_DURATION_MS = 2_400L
+    }
 }
