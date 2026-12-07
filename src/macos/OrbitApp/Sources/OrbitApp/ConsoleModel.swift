@@ -505,8 +505,8 @@ final class ConsoleModel {
     }
     /// Copy + timestamp footers for each finished turn's last reply, cached per `stateRevision` so
     /// scroll/selection/unrelated-session updates never rescan `state.items`.
-    @ObservationIgnored private var turnFeetCache: (revision: Int, feet: [String: TurnFoot])?
-    var turnFeet: [String: TurnFoot] {
+    @ObservationIgnored private var turnFeetCache: (revision: Int, feet: [String: String])?
+    var turnFeet: [String: String] {
         if let cached = turnFeetCache, cached.revision == stateRevision { return cached.feet }
         let feet = TurnFoot.feet(state.items, ends: state.turnEnds)
         turnFeetCache = (stateRevision, feet)
