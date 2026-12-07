@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +35,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,6 +64,7 @@ import java.util.Date
 @Composable
 fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier) {
     val state by updates.state.collectAsState()
+    val includeBeta by updates.includeBeta.collectAsState()
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
     val message = updateMessage(context, state)
@@ -158,8 +161,32 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier) {
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(enabled = idle, role = Role.Button, onClick = updates::checkNow),
                 )
+                HorizontalDivider()
+                val toggleTint = if (idle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.receive_beta_updates), color = toggleTint) },
+                    leadingContent = {
+                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_rocket), null, Modifier.size(20.dp), tint = toggleTint)
+                        }
+                    },
+                    trailingContent = { Switch(checked = includeBeta, onCheckedChange = null, enabled = idle) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.toggleable(
+                        value = includeBeta,
+                        enabled = idle,
+                        role = Role.Switch,
+                        onValueChange = updates::setIncludeBeta,
+                    ),
+                )
             }
         }
+        Text(
+            stringResource(R.string.receive_beta_updates_hint),
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
