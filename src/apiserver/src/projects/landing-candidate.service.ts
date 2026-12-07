@@ -1263,7 +1263,8 @@ export class LandingCandidateService {
         kind: 'ENQUEUED',
         actor: { type: 'OWNER', userId: input.ownerId },
         data: {
-          cause: 'OWNER_APPROVED',
+          cause: 'DECISION',
+          approvalSource: 'OWNER_APPROVED',
           candidateId: candidate.id,
           policyRevision: candidate.policyRevision,
         },

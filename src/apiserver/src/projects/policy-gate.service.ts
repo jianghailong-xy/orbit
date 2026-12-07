@@ -971,6 +971,7 @@ export class PolicyGateService {
   async launchPolicyGateForJudging(
     ownerId: string,
     candidateId: string,
+    plannedRetrySessionId?: string,
   ): Promise<{ mode: 'RESUMED' | 'SPAWNED_FRESH'; sessionId: string; prompt: string }> {
     const candidate = await this.prisma.projectLandingCandidate.findFirst({
       where: { id: candidateId, ownerId },
@@ -1019,8 +1020,9 @@ export class PolicyGateService {
       receipts,
     });
 
-    // Attempt 1: resume the existing POLICY_GATE session (D2 primary path).
-    if (candidate.policySessionId && this.sessions) {
+    // Attempt 1: resume the existing POLICY_GATE session (D2 primary path), unless a fresh
+    // retry session ID was already pre-allocated by handlePolicyGateSessionEnded.
+    if (!plannedRetrySessionId && candidate.policySessionId && this.sessions) {
       const existing = await this.prisma.session.findFirst({
         where: { id: candidate.policySessionId, ownerId, deletedAt: null },
         select: { id: true, assignedRunnerId: true },
@@ -1054,25 +1056,30 @@ export class PolicyGateService {
     }
 
     // Fallback: runner or prior session unavailable -> pre-allocate fresh deterministic session ID
-    // in a rank-60 tx and spawn a fresh POLICY_GATE session with full receipts post-commit.
-    const freshSessionId = deterministicLandingSessionId(
-      'POLICY_GATE',
-      candidate.id,
-      candidate.policyRetryCount,
-      'judging-fresh',
-    );
-    await withTransactionRetry(this.prisma, async (tx) => {
-      const [locked] = await tx.$queryRaw<Array<{ id: string; state: string }>>`
-        SELECT "id", "state" FROM "project_landing_candidate"
-         WHERE "id" = ${candidate.id}::uuid AND "owner_id" = ${ownerId}::uuid
-           FOR UPDATE`;
-      if (!locked || locked.state !== 'JUDGING') return;
-      await tx.projectLandingCandidate.update({
-        where: { id: locked.id },
-        data: { policySessionId: freshSessionId },
-        select: { id: true },
-      });
-    }, loggedRetry(this.logger, 'policyGate.allocateFreshJudgingSession'));
+    // in a rank-60 tx (unless retry already pre-allocated it) and spawn a fresh POLICY_GATE session
+    // with full receipts post-commit.
+    const freshSessionId =
+      plannedRetrySessionId
+      ?? deterministicLandingSessionId(
+        'POLICY_GATE',
+        candidate.id,
+        candidate.policyRetryCount,
+        'judging-fresh',
+      );
+    if (!plannedRetrySessionId) {
+      await withTransactionRetry(this.prisma, async (tx) => {
+        const [locked] = await tx.$queryRaw<Array<{ id: string; state: string }>>`
+          SELECT "id", "state" FROM "project_landing_candidate"
+           WHERE "id" = ${candidate.id}::uuid AND "owner_id" = ${ownerId}::uuid
+             FOR UPDATE`;
+        if (!locked || locked.state !== 'JUDGING') return;
+        await tx.projectLandingCandidate.update({
+          where: { id: locked.id },
+          data: { policySessionId: freshSessionId },
+          select: { id: true },
+        });
+      }, loggedRetry(this.logger, 'policyGate.allocateFreshJudgingSession'));
+    }
 
     if (this.sessions && project?.coordinatorWorkspaceId && codebase && candidate.candidateCommitSha) {
       const modelSeed = await resolvePolicyGateModelSeed(this.prisma, project.id, project.coordinatorWorkspaceId);
@@ -1406,7 +1413,8 @@ export class PolicyGateService {
           kind: 'ENQUEUED',
           actor: { type: 'OWNER', userId: candidate.ownerId },
           data: {
-            cause: 'INHERITED_OWNER_APPROVAL',
+            cause: 'DECISION',
+            approvalSource: 'INHERITED_OWNER_APPROVAL',
             candidateId: candidate.id,
             parentCandidateId: candidate.catchUpFromId,
             policyRevision: candidate.policyRevision,
@@ -1570,7 +1578,11 @@ export class PolicyGateService {
           );
         });
       } else {
-        await this.launchPolicyGateForJudging(committed.ownerId, committed.candidateId).catch((error) => {
+        await this.launchPolicyGateForJudging(
+          committed.ownerId,
+          committed.candidateId,
+          committed.nextPolicySessionId,
+        ).catch((error) => {
           this.logger.warn(
             `failed to spawn retry POLICY_GATE JUDGING session ${committed.nextPolicySessionId}: ${(error as Error)?.message ?? error}`,
           );
