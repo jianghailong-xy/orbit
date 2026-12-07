@@ -2413,7 +2413,7 @@ export interface CodexRateLimitResetResultRefusal {
  * `agent login` (docs/cursor-runtime-contract.md §9); the relay that starts one on a runner is not
  * offered for it yet, so a runner is never sent one.
  */
-export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor';
+export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor' | 'grok';
 
 /**
  * Kimi Code's two sign-in sites, as `kimi login --region` names them: `mainland-cn` is kimi.com,

@@ -231,6 +231,7 @@ public enum RunnerAttention {
         ("dsh", "DeepSeek Harness"),
         // Only ever reported by a runner that knows it, which is when the web draws it too.
         (CursorRuntime.engine, CursorRuntime.name),
+        ("grok", LoginEngine.grok.displayName),
     ]
 
     /// The login a built-in engine runs on, as a sign-in or a quota sentence names it.
@@ -241,6 +242,7 @@ public enum RunnerAttention {
         case .kimi: return RunnerPageCopy.RUNNER_LOGIN_KIMI
         case .antigravity: return "Antigravity"
         case .cursor: return CursorRuntime.name
+        case .grok: return LoginEngine.grok.displayName
         }
     }
 

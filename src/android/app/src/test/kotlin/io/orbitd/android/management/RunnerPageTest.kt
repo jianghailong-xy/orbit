@@ -292,7 +292,7 @@ class RunnerPageTest {
         assertEquals("Nothing can run on this machine until one is. Codex is installed here.", RunnerPage.noCliSignedInDetail(listOf("codex")))
         assertEquals("Nothing can run on this machine until one is. Claude Code, Kimi Code and Antigravity are installed here.",
             RunnerPage.noCliSignedInDetail(listOf("claude", "kimi", "antigravity")))
-        assertEquals("Nothing can run on this machine until one is. Claude Code, Codex, Kimi Code, Antigravity and Cursor CLI are installed here.",
+        assertEquals("Nothing can run on this machine until one is. Claude Code, Codex, Kimi Code, Antigravity, Cursor CLI and Grok Build are installed here.",
             RunnerPage.noCliSignedInDetail(RunnerPage.loginEngines))
 
         fun runner(engines: String) = Json.parseToJsonElement("""{"id":"r","name":"lab","engines":$engines}""").jsonObject

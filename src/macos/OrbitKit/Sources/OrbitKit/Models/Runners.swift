@@ -139,11 +139,12 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     /// Cursor CLI's ACP catalogue (`cursor/list_available_models`, docs/cursor-runtime-contract.md §10):
     /// Auto is `default`, and each other model carries its effort as `reasoningLevels`.
     public let cursor: [RunnerModelInfo]?
+    public let grok: [RunnerModelInfo]?
 
     public init(claude: [RunnerModelInfo]? = nil, codex: [RunnerModelInfo]? = nil,
                 kimi: [RunnerModelInfo]? = nil, opencode: [RunnerModelInfo]? = nil,
                 antigravity: [RunnerModelInfo]? = nil, dsh: [RunnerModelInfo]? = nil,
-                cursor: [RunnerModelInfo]? = nil) {
+                cursor: [RunnerModelInfo]? = nil, grok: [RunnerModelInfo]? = nil) {
         self.claude = claude
         self.codex = codex
         self.kimi = kimi
@@ -151,6 +152,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         self.antigravity = antigravity
         self.dsh = dsh
         self.cursor = cursor
+        self.grok = grok
     }
 
     public func models(for provider: String) -> [ModelOption]? {
@@ -162,6 +164,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "antigravity": rows = antigravity
         case "dsh":      rows = dsh
         case "cursor":   rows = cursor
+        case "grok":     rows = grok
         default:         rows = claude
         }
         guard let rows, !rows.isEmpty else { return nil }
@@ -171,7 +174,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
     public func contextWindow(for id: String) -> Int? {
         // A list rather than one `(rows ?? []) + …` chain: at five runtimes that expression is past
         // what the Swift type-checker resolves in reasonable time, and it fails the build outright.
-        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor]
+        let runtimes: [[RunnerModelInfo]?] = [claude, codex, kimi, opencode, antigravity, dsh, cursor, grok]
         let all = runtimes.flatMap { $0 ?? [] }
         return all.first { $0.value == id }?.contextWindow
     }
@@ -188,6 +191,7 @@ public struct RunnerModelCatalog: Codable, Equatable, Sendable {
         case "antigravity": rows = antigravity
         case "dsh": rows = dsh
         case "cursor": rows = cursor
+        case "grok": rows = grok
         default: rows = claude
         }
         if let row = rows?.first(where: { $0.value == model }) { return row }

@@ -12,6 +12,8 @@ import (
 // or changing an engine is one entry here instead of a branch in the session loop — and
 // so callers can ask what a provider's transport IS without knowing which one it is.
 
+const providerGrok = "grok"
+
 // providerTransport is how an engine process is driven across a session's turns.
 type providerTransport string
 
@@ -52,6 +54,7 @@ type sessionProcessArgs struct {
 	onLeaseLost       leaseLossHandler
 	dshLaunchSpec     *DshLaunchSpec
 	cursorLaunchSpec  *CursorLaunchSpec
+	grokLaunchSpec    *GrokLaunchSpec
 }
 
 type providerRuntime struct {
@@ -141,6 +144,13 @@ var providerRuntimes = map[string]providerRuntime{
 		// for the next turn (docs/cursor-runtime-contract.md §3.2).
 		transport: transportJSONRPC,
 		run:       runCursorSessionProcess,
+	},
+	providerGrok: {
+		// One resident `grok agent stdio` per session (grok_acp.go). A second `session/prompt`
+		// sent mid-turn queues behind the running turn (`_x.ai/queue/changed`) rather than steering
+		// it (docs/grok-build-runtime-contract.md), so mid-turn messages wait in Orbit's queue.
+		transport: transportJSONRPC,
+		run:       runGrokSessionProcess,
 	},
 }
 

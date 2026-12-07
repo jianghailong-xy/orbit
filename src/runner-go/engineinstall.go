@@ -555,6 +555,9 @@ func hasInjectedCredentials(bin string, agentEnv map[string]string) bool {
 		// CLI runs on (cursor_launch.go cursorLaunchCredential) — the control plane's sign-in preflight
 		// counts the same two.
 		keys = []string{cursorAPIKeyVar, "CURSOR_API_KEY", "CURSOR_AUTH_TOKEN"}
+	case providerGrok:
+		// An xAI API key injected by a configured provider or workspace environment bypasses local OAuth login.
+		keys = []string{"XAI_API_KEY", "GROK_CODE_XAI_API_KEY"}
 	}
 	for _, k := range keys {
 		if strings.TrimSpace(agentEnv[k]) != "" {

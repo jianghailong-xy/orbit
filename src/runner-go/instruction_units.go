@@ -321,6 +321,17 @@ var (
 		OrbitTools:         "the `orbit_*` tools", // OpenCode names a server's tools <server>_<tool>
 		ToolSearchNotes:    true,
 	}
+	grokProfile = EngineProfile{
+		Engine:             providerGrok,
+		MCPInstructions:    mcpInstructionsUnknown,
+		ToolDescriptions:   toolDescriptionsUnknown,
+		AlwaysLoad:         probeUnknown,
+		Carrier:            carrierFirstPrompt, // grokAgentInstructions
+		SurvivesCompaction: probeNo,            // context reset note armed after compaction/resume
+		ResetNote:          true,
+		OrbitTools:         "the tools of the `orbit` MCP server",
+		ToolSearchNotes:    false,
+	}
 	// unknownEngineProfile is for a reader that cannot tell which engine it serves: `orbit mcp`.
 	unknownEngineProfile = EngineProfile{
 		Engine:             "",
@@ -335,7 +346,7 @@ var (
 )
 
 // engineProfiles is every engine's profile, one per engine carrier.
-var engineProfiles = []EngineProfile{claudeCodeProfile, codexProfile, kimiProfile, cursorProfile, antigravityProfile, dshProfile, openCodeProfile}
+var engineProfiles = []EngineProfile{claudeCodeProfile, codexProfile, kimiProfile, cursorProfile, antigravityProfile, dshProfile, openCodeProfile, grokProfile}
 
 // orbitSession is every shape but a help-center Ask's, which is served the help reads and nothing else.
 func orbitSession(s SessionShape) bool { return s.Role != roleHelpAsk }

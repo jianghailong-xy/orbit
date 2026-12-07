@@ -69,6 +69,8 @@ func modelContextWindow(runtime, model string) int {
 		// Cursor CLI reports no context usage and no window over ACP (docs/cursor-runtime-contract.md
 		// §4.1): no reading, so no denominator either, and the gauge reads unavailable.
 		return 0
+	case providerGrok:
+		models = catalog.Grok
 	default:
 		models = catalog.Claude
 	}

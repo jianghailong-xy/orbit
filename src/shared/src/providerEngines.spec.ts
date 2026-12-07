@@ -32,6 +32,7 @@ describe('engines', () => {
       opencode: 'OpenCode',
       dsh: 'DeepSeek Harness',
       cursor: 'Cursor CLI',
+      grok: 'Grok Build',
     });
     for (const engine of ALL_ENGINES) expect(isEngine(engine)).toBe(true);
     expect(isEngine('deepseek-harness')).toBe(false);

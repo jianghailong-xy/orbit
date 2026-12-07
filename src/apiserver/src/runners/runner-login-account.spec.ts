@@ -99,11 +99,12 @@ function harness() {
     code: (code: string) => runners.submitLoginCode(USER, RUNNER_ID, { code }),
     /** What the runner is told to do: the `loginRequest` of its next heartbeat. `null` is a
      *  runner that sends no capability header at all. */
-    async beat(capabilities: string | null = ACCOUNT_CAPABLE): Promise<LoginCommand | undefined> {
+    async beat(capabilities: string | null = ACCOUNT_CAPABLE, providers?: string): Promise<LoginCommand | undefined> {
       const response = await runnerApi.heartbeat(
         { id: RUNNER_ID, version: null },
         { status: RunnerStatus.ONLINE, idleCapacity: 1 },
         capabilities ?? undefined,
+        providers,
       );
       return response.loginRequest;
     },
@@ -118,6 +119,18 @@ function harness() {
 }
 
 const attemptOf = (row: Row) => (row.loginAt as Date).toISOString();
+
+test('Grok device sign-in is handed only to a process that advertises Grok', async () => {
+  const h = harness();
+  await assert.rejects(h.post({ engine: 'grok' }), /update this runner/i);
+  await h.beat(null, 'grok');
+  assert.equal((await h.post({ engine: 'grok' })).status, 'pending');
+  assert.equal(await h.beat(null, 'claude'), undefined);
+  assert.deepEqual(await h.beat(null, 'grok'), { action: 'start', engine: 'grok', attempt: attemptOf(h.row) });
+  const url = 'https://cursor.com/api/auth/login?challenge=fixture';
+  await h.report({ status: 'awaiting_approval', url, attempt: attemptOf(h.row) });
+  assert.equal((await h.state()).url, url);
+});
 
 test('the account the body names is the account in the start the runner is handed', async () => {
   const h = harness();
