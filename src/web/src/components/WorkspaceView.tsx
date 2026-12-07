@@ -16101,11 +16101,11 @@ export function composerModelMenuItems({
       className: 'composer-engine-title',
       label: (
         <span className="composer-engine-title-row">
-          {/* In the brand's colour — except Cursor's, which is black and would vanish on a dark menu:
-              the text's own colour carries its cube. */}
+          {/* In the brand's colour — except Cursor's and xAI's, which are black and would vanish on a dark menu:
+              the text's own colour carries its mark. */}
           <span
             className="composer-engine-title-glyph"
-            style={{ color: shownEngine === AgentProvider.CURSOR ? 'var(--text-1)' : engineTitle.brand.from }}
+            style={{ color: shownEngine === AgentProvider.CURSOR || shownEngine === AgentProvider.GROK ? 'var(--text-1)' : engineTitle.brand.from }}
           >
             {engineTitleGlyph ? (
               <svg

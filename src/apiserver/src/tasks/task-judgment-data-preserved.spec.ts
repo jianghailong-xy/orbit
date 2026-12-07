@@ -3871,6 +3871,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
       // relation, ledger table, trigger, function or DONE fence is named.
       '2226_project_non_code_drop',
+      // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
+      '2227_grok_engine',
       // 2227 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
       // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
       // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,

@@ -418,7 +418,7 @@ public enum OwnerRequests {
 
     /// "Reminder 11:58" on a folded card.
     public static func reminderLine(_ until: Date, now: Date = Date()) -> String {
-        "Reminder \(EvidenceDecisions.receiptTime(ISO8601DateFormatter().string(from: until), now: now))"
+        "Reminder \(EvidenceDecisions.receiptTime(RelativeTime.isoString(from: until), now: now))"
     }
 }
 

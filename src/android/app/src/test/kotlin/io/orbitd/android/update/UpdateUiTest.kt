@@ -67,8 +67,26 @@ class UpdateUiTest {
             Dispatchers.setMain(UnconfinedTestDispatcher())
             UpdateUiFixture.github.releases.clear()
             UpdateUiFixture.github.files.clear()
+            val detailLines = List(8) { i ->
+                "- Detail line ${i + 1} describing verification and rollback behavior for commit `abc1234$i`."
+            }.joinToString("\n")
+            val markdownNotes = """
+                # Orbit 9.0.0
+
+                ## Summary
+
+                This release fixes `canSend: false` on resumable sessions and renders release notes properly.
+
+                - **Web**: no user-visible changes.
+                - **Android**:
+                  - Renders Markdown headings, lists and `inline code` in update notes.
+                  - Keeps long release notes folded in Settings until expanded.
+
+                ## Details
+            """.trimIndent() + "\n\n" + detailLines
             UpdateUiFixture.github.publish("9.0.0", code, ByteArray(70_000) { it.toByte() }, UpdateUiFixture.SIGNER,
-                applicationId = BuildConfig.APPLICATION_ID)
+                applicationId = BuildConfig.APPLICATION_ID,
+                notes = if (description.methodName == "rendersMarkdownReleaseNotesInPromptAndAbout") markdownNotes else "Notes for 9.0.0")
             UpdateUiFixture.inspector.archive = { ArchiveIdentity(BuildConfig.APPLICATION_ID, code, setOf(UpdateUiFixture.SIGNER)) }
             UpdateUiFixture.inspector.canInstall = false
         }
@@ -184,5 +202,40 @@ class UpdateUiTest {
         compose.onNodeWithText("Receive beta updates").performScrollTo().performClick()
         compose.onNodeWithText("Receive beta updates").assertIsOff()
         compose.onAllNodesWithText("Download and install").assertCountEquals(0)
+    }
+
+    @Test
+    fun rendersMarkdownReleaseNotesInPromptAndAbout() {
+        // Automatic update dialog renders Markdown instead of raw syntax.
+        waitForText("Update available")
+        compose.onNodeWithText("Orbit 9.0.0").assertIsDisplayed()
+        compose.onNodeWithText("Summary").assertIsDisplayed()
+        compose.onNodeWithText("Web: no user-visible changes.").assertIsDisplayed()
+        compose.onAllNodesWithText("# Orbit 9.0.0", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("## Summary", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("**Web**", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("`canSend: false`", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Later").performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Update available").fetchSemanticsNodes().isEmpty() }
+
+        compose.signIn("https://example.test", "fixture@example.test", "fixture-password")
+        val app = compose.activity.application as OrbitApplication
+        compose.waitUntil(60_000) { app.session.state.value is AuthState.SignedIn }
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        compose.onNodeWithTag("drawer:settings").performClick()
+        compose.onNodeWithText("About").performScrollTo().performClick()
+
+        // Settings → About renders Markdown and folds long notes behind Show more / Show less.
+        compose.onNodeWithText("Orbit 9.0.0").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Summary").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("# Orbit 9.0.0", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("## Summary", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("**Android**", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("`inline code`", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Show more").performScrollTo().performClick()
+        compose.onNodeWithText("Show less").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Show less").performScrollTo().performClick()
+        compose.onNodeWithText("Show more").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Download and install").performScrollTo().assertIsDisplayed()
     }
 }

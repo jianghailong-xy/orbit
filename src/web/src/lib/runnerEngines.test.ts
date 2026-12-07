@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AgentProvider, ALL_ENGINES, type RunnerEngineHealth, type RunnerEngineUpdate } from '@orbit/shared';
 import { ENGINE_BROKEN_BY_UPDATE, ENGINE_CLI_NAME, engineUpdateDismissedFor, updateNoteOf, webShowsEngine } from './runnerEngines';
 
-const { CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR } = AgentProvider;
+const { CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR, GROK } = AgentProvider;
 
 const health = (engine: RunnerEngineHealth['engine'], over: Partial<RunnerEngineHealth> = {}): RunnerEngineHealth => ({
   engine,
@@ -25,7 +25,7 @@ describe('the engines the web draws', () => {
   it('leaves Cursor CLI out until a runner of the account knows it, and draws every other engine as before', () => {
     expect(ALL_ENGINES).toContain(CURSOR);
     for (const runners of [null, undefined, [], [older]]) {
-      expect(ALL_ENGINES.filter((engine) => webShowsEngine(engine, runners))).toEqual([CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH]);
+      expect(ALL_ENGINES.filter((engine) => webShowsEngine(engine, runners))).toEqual([CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, GROK]);
     }
     // Named like every engine, so a report of it never reads as a blank, though none is drawn.
     expect(ENGINE_CLI_NAME.cursor).toBe('Cursor CLI');
@@ -41,6 +41,7 @@ describe('the engines the web draws', () => {
         OPENCODE,
         DSH,
         CURSOR,
+        GROK,
       ]);
     }
   });

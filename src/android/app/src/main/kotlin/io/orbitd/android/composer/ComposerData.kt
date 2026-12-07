@@ -257,6 +257,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             "codex" -> all.takeIf { it.text("provider") == "codex" || it["primary"] is JsonObject || it["secondary"] is JsonObject || it.objects("rateLimits").isNotEmpty() }
             "claude" -> all.takeIf { it.text("provider") in listOf(null, "claude") }
             "kimi" -> all.takeIf { it.text("provider") == "kimi" }
+            ProviderEngines.GROK -> all.takeIf { it.text("provider") == ProviderEngines.GROK }
             else -> null
         } ?: return null
         val account = detail.text("account") ?: detail.text("${provider}Account") ?: "default"
@@ -288,7 +289,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     fun slashItems(engine: String, agentId: String?): List<JsonObject> =
         (runner.objects("commands") + runner.objects("skills")).filter { item ->
             (item.text("agentId").isNullOrEmpty() || item.text("agentId") == agentId) && when (engine) {
-                ProviderEngines.CODEX, ProviderEngines.OPENCODE, ProviderEngines.ANTIGRAVITY, ProviderEngines.DSH -> false
+                ProviderEngines.CODEX, ProviderEngines.OPENCODE, ProviderEngines.ANTIGRAVITY, ProviderEngines.DSH, ProviderEngines.GROK -> false
                 ProviderEngines.KIMI, ProviderEngines.CURSOR -> item.text("provider") == engine
                 else -> item.text("provider") in listOf(null, "claude")
             }
@@ -330,6 +331,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
                 reported(ProviderEngines.nativeEngine(row.text("runtime"))) ?: first
                 else row.text("defaultModel")?.takeIf { it.isNotEmpty() } ?: first
             engine == ProviderEngines.OPENCODE -> reported(ProviderEngines.OPENCODE)
+            engine == ProviderEngines.GROK -> reported(ProviderEngines.GROK) ?: first ?: "default"
             else -> reported(engine) ?: first
         }.orEmpty()
     }

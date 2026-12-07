@@ -304,6 +304,12 @@ export const CURSOR_PERMISSION_MODES: readonly PermissionMode[] = [
  *  Cursor CLI refuses: its own default allowlist. */
 export const CURSOR_DEFAULT_PERMISSION_MODE = PermissionMode.ACCEPT_EDITS;
 
+/** Grok accepts the five launch permission modes and exposes Plan through ACP session/set_mode. */
+export const GROK_PERMISSION_MODES: readonly PermissionMode[] = [
+  PermissionMode.DEFAULT, PermissionMode.ACCEPT_EDITS, PermissionMode.AUTO,
+  PermissionMode.DONT_ASK, PermissionMode.BYPASS, PermissionMode.PLAN,
+];
+
 /** Normalized run-event types streamed from runner → control plane → UI. */
 export enum RunEventType {
   SYSTEM = 'system',
@@ -525,4 +531,5 @@ export enum AgentProvider {
   /** Cursor CLI, driven through its own ACP server (`agent acp`); see docs/cursor-runtime-contract.md.
    *  Migration 0426 moved any configured provider, pool or retired name that held the slug aside. */
   CURSOR = 'cursor',
+  GROK = 'grok',
 }

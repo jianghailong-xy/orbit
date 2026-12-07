@@ -519,7 +519,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 cloud = onCloud,
                                 disabled = !workspace.enabled,
                                 stateLabel = if (runner?.online == false) ManagedRunner.row(runner.id, managedForLanding.shown?.status)?.label ?: "Offline" else null,
-                                waiting = sessions.sumOf { it.pendingApprovals },
+                                waiting = sessions.needsYouCount(),
                                 running = sessions.count { it.isRunning() || it.isRunningJob() }, live = drawerLive,
                                 diskHeld = sessions.any(QueuedDiskLow::holds),
                                 selected = navigation.section == workspace.id,

@@ -76,10 +76,7 @@ public enum DriveLogic {
 
     /// An ISO-8601 time as the server writes it, with or without fractional seconds.
     public static func date(_ iso: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: iso) { return date }
-        return ISO8601DateFormatter().date(from: iso)
+        RelativeTime.parse(iso)
     }
 
     private static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {

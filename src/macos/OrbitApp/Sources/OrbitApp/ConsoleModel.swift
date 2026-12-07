@@ -273,7 +273,7 @@ final class ConsoleModel {
             statusMessage = "\(ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED) — \(APIClient.failureReason(error))."
             return
         }
-        let askedAt = asked.requestedAt ?? ISO8601DateFormatter().string(from: Date())
+        let askedAt = asked.requestedAt ?? RelativeTime.isoString(from: Date())
         let started = Date()
         while !Task.isCancelled, Date().timeIntervalSince(started) < ClaudeRegion.checkWait {
             await VisibilityGate.app.pause(ClaudeRegion.checkPollInterval)   // not while hidden (§4 R3)
@@ -502,6 +502,15 @@ final class ConsoleModel {
         let settlement = TranscriptSettlement(state.items)
         settlementCache = (stateRevision, settlement)
         return settlement
+    }
+    /// Copy + timestamp footers for each finished turn's last reply, cached per `stateRevision` so
+    /// scroll/selection/unrelated-session updates never rescan `state.items`.
+    @ObservationIgnored private var turnFeetCache: (revision: Int, feet: [String: String])?
+    var turnFeet: [String: String] {
+        if let cached = turnFeetCache, cached.revision == stateRevision { return cached.feet }
+        let feet = TurnFoot.feet(state.items, ends: state.turnEnds)
+        turnFeetCache = (stateRevision, feet)
+        return feet
     }
     /// Bumped whenever the LOCAL user sends a message from this console. The transcript observes it
     /// to force a scroll to the live tail on send — even when the user had scrolled up to read
@@ -886,12 +895,7 @@ final class ConsoleModel {
     }
 
     private static func codexResetDate(_ value: String) -> Date? {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return parser.date(from: value) ?? {
-            parser.formatOptions = [.withInternetDateTime]
-            return parser.date(from: value)
-        }()
+        RelativeTime.parse(value)
     }
 
     private static func isCodexResetFingerprint(_ value: String) -> Bool {
@@ -3742,7 +3746,7 @@ final class ConsoleModel {
                                             steer: SteerDelivery.isSteerKind(accepted.kind),
                                             translation: accepted.turnTranslation,
                                             placement: accepted.placement,
-                                            acceptedAt: ISO8601DateFormatter().string(from: Date()))
+                                            acceptedAt: RelativeTime.isoString(from: Date()))
                 publishStateNow()
             }
         } catch {
