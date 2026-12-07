@@ -5201,8 +5201,16 @@ export interface EventSearchResponse {
 
 /** What a job is putting where. Only LAND_TASK has a producer today; promotions are §3.
  *  `OBSERVE_LANDING` puts nothing anywhere: it reads whether delivered commits are already on the
- *  line (§10.6, 0453). */
-export type IntegrationJobKind = 'LAND_TASK' | 'CHECK_PROMOTION' | 'LAND_PROMOTION' | 'OBSERVE_LANDING';
+ *  line (§10.6, 0453). `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, and `LAND_CANDIDATE` are
+ *  Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1, 2230). */
+export type IntegrationJobKind =
+  | 'LAND_TASK'
+  | 'CHECK_PROMOTION'
+  | 'LAND_PROMOTION'
+  | 'OBSERVE_LANDING'
+  | 'PREPARE_CANDIDATE'
+  | 'LANDING_STEP_SHELL'
+  | 'LAND_CANDIDATE';
 
 /** Where a job is, or stopped. The three failures differ because they need different people.
  *  `NOTHING_TO_LAND` is neither: the branch the line was handed carried nothing of the task's, so
@@ -5348,6 +5356,25 @@ export interface IntegrationJobCommand {
   /** The landing subject already has an open Orbit pull request: push only the landing branch, never the target
    *  (§3, §9 item 2). */
   pullRequestOpen?: true;
+  /** PREPARE_CANDIDATE / LANDING_STEP_SHELL / LAND_CANDIDATE: candidate UUID (agent-first-landing.md §7.1). */
+  candidateId?: string;
+  /** PREPARE_CANDIDATE / LANDING_STEP_SHELL / LAND_CANDIDATE: holding ref `refs/heads/orbit/candidate/<candidateId>`. */
+  candidateRef?: string;
+  /** PREPARE_CANDIDATE: ordered source commits/refs to merge or rebase onto upstreamRef. */
+  candidateSourceCommits?: Array<{ taskId?: string; sha: string; ref?: string }>;
+  /** LANDING_STEP_SHELL / LAND_CANDIDATE: exact candidate commit SHA and tree SHA to verify or land (J2). */
+  candidateCommitSha?: string;
+  candidateTreeSha?: string;
+  /** LANDING_STEP_SHELL: plan step UUID and shell execution specification. */
+  planStepId?: string;
+  shellStep?: {
+    name: string;
+    command: string;
+    cwd?: string;
+    expectedExitCode?: number;
+  };
+  /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
+  requireGithubPr?: boolean;
 }
 
 /** One task an OBSERVE_LANDING looks for (§10.6 O-S2): its frozen delivered identity (O-L4). */
@@ -5805,5 +5832,185 @@ export interface FreeTrialCreateRefusal {
   code: FreeTrialCreateRefusalCode;
   message: string;
   /** FREE_TRIAL_NOT_ELIGIBLE only. */
-  reason?: FreeModelTrialReason;
+  reason?: FreeTrialCreateReasonCompat;
+}
+
+type FreeTrialCreateReasonCompat = FreeModelTrialReason;
+
+// ── Agent-First Landing DTOs (docs/design/agent-first-landing.md §6, §7, §10.1–10.3) ──────────
+
+export type {
+  AgentInspectionStepMode,
+  GateVerdict,
+  LandingAuthority,
+  LandingPlanRiskLevel,
+  LandingPlanStepKind,
+  LandingPlanStepStatus,
+  ProjectLandingCandidateState,
+  ProjectLandingCandidateTerminalState,
+} from './enums';
+
+/** Optional non-negotiable floor check on a project's landing policy (D1). */
+export type HardGuardrailSpec =
+  | {
+      kind: 'SHELL';
+      name: string;
+      command: string;
+      cwd?: string;
+      expectedExitCode?: number;
+    }
+  | {
+      kind: 'REQUIRE_GITHUB_PR';
+    };
+
+/** Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3). */
+export interface ProjectLandingPolicyInput {
+  upstreamRef?: string;
+  authority?: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails?: HardGuardrailSpec[];
+}
+
+/** Body of `PATCH /projects/:id/landing-policy` (owner-interactive only, §9.3, §10.3). */
+export interface UpdateProjectLandingPolicyBody {
+  upstreamRef?: string;
+  authority?: import('./enums').LandingAuthority;
+  policyText?: string;
+  hardGuardrails?: HardGuardrailSpec[];
+}
+
+/** Owner-confirmed landing ruler for a project (`GET` / `PATCH /projects/:id/landing-policy`). */
+export interface ProjectLandingPolicyDto {
+  id: string | null;
+  projectId: string;
+  /** Effective upstream ref (`ProjectCodebase.upstreamRef` once bound, else `pendingUpstreamRef` or `refs/heads/main`). */
+  upstreamRef: string;
+  pendingUpstreamRef: string | null;
+  authority: import('./enums').LandingAuthority;
+  policyText: string;
+  hardGuardrails: HardGuardrailSpec[];
+  /** Read-only synthesized guardrail from legacy `ProjectCodebase.mergeCheckCommand` on unmigrated v1 projects (§12 D6). */
+  legacyMergeCheckGuardrail: HardGuardrailSpec | null;
+  policyRevision: number;
+  confirmedAt: string | null;
+  confirmedByUserId: string | null;
+  updatedAt: string | null;
+}
+
+/** Deterministic runner shell step inside an `InspectionPlan` (§6.4). */
+export interface ShellInspectionStep {
+  kind: 'SHELL';
+  id: string;
+  name: string;
+  command: string;
+  cwd?: string;
+  expectedExitCode?: number;
+  why: string;
+  fromHardGuardrail?: boolean;
+}
+
+/** Runtime agentic verifier step inside an `InspectionPlan` (§6.4). */
+export interface AgentInspectionStep {
+  kind: 'AGENT_CHECK';
+  id: string;
+  name: string;
+  mode: import('./enums').AgentInspectionStepMode;
+  instructions: string;
+  focusPaths?: string[];
+  expectedEvidence: string;
+  why: string;
+}
+
+export type InspectionStep = ShellInspectionStep | AgentInspectionStep;
+
+export interface InspectionPlanStage {
+  stageIndex: number;
+  steps: InspectionStep[];
+}
+
+/** Structured verification plan emitted by Policy Agent Turn 1 (`PLANNING`, §6.3). */
+export interface InspectionPlan {
+  riskLevel: import('./enums').LandingPlanRiskLevel;
+  rationale: string;
+  staticDiffFindings: string[];
+  wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
+  stages: InspectionPlanStage[];
+  explicitlySkipped: Array<{
+    checkName: string;
+    reason: string;
+  }>;
+  requiresOwnerReview?: {
+    reason: string;
+  };
+}
+
+/** One persisted plan step and its immutable verification receipt (`project_landing_plan_step`). */
+export interface ProjectLandingPlanStepDto {
+  id: string;
+  planId: string;
+  candidateId: string;
+  stageIndex: number;
+  kind: import('./enums').LandingPlanStepKind;
+  name: string;
+  why: string;
+  spec: ShellInspectionStep | AgentInspectionStep;
+  fromHardGuardrail: boolean;
+  status: import('./enums').LandingPlanStepStatus;
+  integrationJobId: string | null;
+  verifierSessionId: string | null;
+  verifierRetryCount: number;
+  reusedStepId: string | null;
+  originalReceiptBaseSha: string | null;
+  exitCode: number | null;
+  summary: string | null;
+  evidenceFileIds: string[];
+  outputMovedAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
+export interface ProjectLandingPlanDto {
+  id: string;
+  candidateId: string;
+  candidateCommitSha: string;
+  candidateTreeSha: string;
+  riskLevel: import('./enums').LandingPlanRiskLevel;
+  rationale: string;
+  staticDiffFindings: string[];
+  wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
+  explicitlySkipped: Array<{ checkName: string; reason: string }>;
+  requiresOwnerNote: string | null;
+  createdAt: string;
+  steps: ProjectLandingPlanStepDto[];
+}
+
+/** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
+export interface ProjectLandingCandidateDto {
+  id: string;
+  projectId: string;
+  codebaseId: string;
+  landingId: string;
+  serialKey: string;
+  policyRevision: number;
+  upstreamRef: string;
+  sourceTaskIds: string[];
+  sourceCommits: Array<{ taskId?: string; sha: string; ref?: string }>;
+  baseSha: string | null;
+  candidateCommitSha: string | null;
+  candidateTreeSha: string | null;
+  candidateRef: string | null;
+  state: import('./enums').ProjectLandingCandidateState;
+  failureCode: string | null;
+  catchUpFromId: string | null;
+  catchUpAttempt: number;
+  policySessionId: string | null;
+  policyRetryCount: number;
+  gateVerdict: import('./enums').GateVerdict | null;
+  gateSummary: string | null;
+  pullRequestId: string | null;
+  landedSha: string | null;
+  createdAt: string;
+  settledAt: string | null;
+  plan?: ProjectLandingPlanDto | null;
 }
