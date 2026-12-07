@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Unpack only on the build host. Docker receives the three verified SDK packages.
 set -euo pipefail
+# This child extracts only public SDK files. The Pod UID must traverse their
+# directories even when the publisher uses mode 0700 for its key storage.
+umask 022
 cache=${ORBIT_ANDROID_DOWNLOAD_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/orbit-android}
 dest=${1:?usage: fetch-sdk.sh EMPTY_SDK_DIRECTORY}
 lock=$(dirname "$0")/sdk.lock

@@ -21,5 +21,7 @@ RUN sha256sum /.orbit/orbit-emu-init /opt/orbit/base/seed/avd/orbit.avd/config.i
  && dpkg-query -W > /opt/orbit/packages.tsv
 USER 10001:10001
 WORKDIR /scratch
+RUN test -x /.orbit/launch && test -r /opt/orbit/base/seed/avd/orbit.avd/config.ini \
+ && test -r "$ANDROID_SDK_ROOT/system-images/android-36/google_apis_playstore/x86_64/system.img"
 ENTRYPOINT ["/.orbit/orbit-emu-init"]
 CMD ["serve"]
