@@ -174,6 +174,9 @@ struct DriveSyncCardView: View {
 private struct SyncBar: View {
     let fraction: Double?
     let tint: Color
+    private let frameInterval: Double = 1.0 / 30.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.liveRowCues) private var liveRowCues
 
     var body: some View {
         GeometryReader { geometry in
@@ -181,8 +184,12 @@ private struct SyncBar: View {
                 Capsule().fill(Color.primary.opacity(0.08))
                 if let fraction {
                     Capsule().fill(tint).frame(width: geometry.size.width * min(1, max(0, fraction)))
+                } else if reduceMotion || !liveRowCues {
+                    Capsule().fill(tint.opacity(0.8))
+                        .frame(width: geometry.size.width * 0.3)
+                        .offset(x: geometry.size.width * 0.35)
                 } else {
-                    TimelineView(.animation) { context in
+                    TimelineView(.animation(minimumInterval: frameInterval)) { context in
                         let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
                         Capsule().fill(tint.opacity(0.8))
                             .frame(width: geometry.size.width * 0.3)

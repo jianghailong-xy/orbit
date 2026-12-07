@@ -121,14 +121,33 @@ class StickyQuestionHeaderTest : ComposerShellTest() {
         await { has(hasTestTag("app-bar")) && names("Second question") }
     }
 
-    /** The band it replaced moved the list by its height and scrolled it back; the capsule's coming leaves the line read where it was. */
-    @Test fun theCapsuleComingLeavesTheReadLineInPlace() {
+    /** Tapping the transcript at the live tail does not unpin the reader or pop up the jump disc or question capsule (iOS parity). */
+    @Test fun aPlainTapAtTheTailKeepsFollowingAndShowsNoJumpOrCapsule() {
         session()
         val line = top("event:30")
-        // A touch on the transcript stops following the tail without moving it.
         compose.onNodeWithTag("transcript-list").performTouchInput { click(Offset(4.dp.toPx(), centerY)) }
-        await { names("Second question") }
+        compose.waitForIdle()
+        assertFalse("no jump disc on a plain tap at the tail", has(hasTestTag("transcript-jump")))
+        assertFalse("no capsule on a plain tap at the tail", has(capsule))
         assertEquals(line, top("event:30"), 1f)
+    }
+
+    /** An empty session shows neither "No messages yet" nor the jump disc, even while running or after tapping/swiping (iOS parity). */
+    @Test fun anEmptyRunningSessionShowsWorkingIndicatorOnlyAndNeverEmptyTextOrJumpDisc() {
+        ComposerShell.events = emptyList()
+        ComposerShell.session = mapOf("status" to JsonPrimitive("PENDING"), "phase" to JsonPrimitive("RUNNING"), "released" to JsonPrimitive(false))
+        signIn(); openSession()
+        await { has(hasTestTag("working-indicator")) }
+        compose.waitForIdle()
+        assertFalse("no empty-state text matching iOS", shows("No messages yet"))
+        assertFalse("no jump disc on an empty transcript", has(hasTestTag("transcript-jump")))
+        assertTrue("running session offers Stop alongside the working indicator", has(hasContentDescription("Stop")))
+
+        compose.onNodeWithTag("transcript-list").performTouchInput { click(center) }
+        compose.onNodeWithTag("transcript-list").performTouchInput { swipeDown() }
+        compose.waitForIdle()
+        assertFalse("tapping or swiping an empty transcript never shows the jump disc", has(hasTestTag("transcript-jump")))
+        assertFalse("still no empty-state text", shows("No messages yet"))
     }
 
     /** Board 04 (A, the owner 2026-11-15): a coordinator handing itself over says so in the capsule off the tail too, over the question;

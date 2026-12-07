@@ -144,6 +144,7 @@ struct RootView: View {
                     .wikiCreateHost(model)
                     .enrollSheet(model)
                     .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
+                    .sessionRowModals(model)
             } else {
                 LoginView()
             }

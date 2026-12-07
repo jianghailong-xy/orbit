@@ -9,7 +9,7 @@ import OrbitKit
 
 /// What the open conversation can do about a translation, provided by `ConsoleView`. `on` is the
 /// account's switch with the server able to translate: a reply streaming then is greyed (2A).
-struct TranslationActions {
+struct TranslationActions: Equatable {
     var on: Bool
     /// "Show both languages" (02-bilingual.png): a translated message also shows its English, and its
     /// foot loses the flip. Off is today's UI.
@@ -21,6 +21,16 @@ struct TranslationActions {
     /// Withdraw a held message that failed to translate; its words and files go back to the composer.
     var cancelTurn: (UserBubble) -> Void
     var retryReply: (Int) -> Void
+    /// Identity of the console that owns these closures so SwiftUI's environment diff does not
+    /// invalidate every visible bubble on every streaming publish.
+    var consoleID: ObjectIdentifier? = nil
+
+    static func == (lhs: TranslationActions, rhs: TranslationActions) -> Bool {
+        lhs.consoleID == rhs.consoleID
+            && lhs.on == rhs.on
+            && lhs.bilingual == rhs.bilingual
+            && lhs.agentLanguage == rhs.agentLanguage
+    }
 }
 
 private struct TranslationActionsKey: EnvironmentKey {

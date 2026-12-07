@@ -11,9 +11,6 @@ struct SessionListRow<Content: View, Menu: View>: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #else
-    /// The rows picked with Shift/⌘-click, when there are several (`SessionPick`).
-    @Environment(\.sessionPick) private var pick
     #endif
     /// The session behind the row: the session itself, or a project's coordinator. Its id is the
     /// row's selection tag and what a drag carries.
@@ -23,8 +20,8 @@ struct SessionListRow<Content: View, Menu: View>: View {
     /// three-column shell, through `AppModel.openSessionRow` in the compact one. A project row passes
     /// its own target — the project's sessions page, or the member waiting on you.
     let onOpen: (() -> Void)?
-    let leading: [RowSwipeAction]
-    let trailing: [RowSwipeAction]
+    let leading: () -> [RowSwipeAction]
+    let trailing: () -> [RowSwipeAction]
     /// Whether a full swipe runs the first leading action.
     let leadingFullSwipe: Bool
     /// Whether the row may be picked up and dropped on a folder (the Mac only).
@@ -33,12 +30,14 @@ struct SessionListRow<Content: View, Menu: View>: View {
     /// The title the drag's preview card shows.
     let dragTitle: String
     let content: Content
-    let menu: Menu
+    let menu: () -> Menu
 
     init(subject: Session, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
-         leading: [RowSwipeAction] = [], trailing: [RowSwipeAction] = [], leadingFullSwipe: Bool = false,
+         leading: @autoclosure @escaping () -> [RowSwipeAction] = [],
+         trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
+         leadingFullSwipe: Bool = false,
          draggable: Bool = false, drag: SessionDragState? = nil, dragTitle: String,
-         @ViewBuilder content: () -> Content, @ViewBuilder menu: () -> Menu) {
+         @ViewBuilder content: () -> Content, @ViewBuilder menu: @escaping () -> Menu) {
         self.subject = subject
         self.navigation = navigation
         self.onOpen = onOpen
@@ -49,7 +48,7 @@ struct SessionListRow<Content: View, Menu: View>: View {
         self.drag = drag
         self.dragTitle = dragTitle
         self.content = content()
-        self.menu = menu()
+        self.menu = menu
     }
 
     var body: some View {
@@ -58,10 +57,10 @@ struct SessionListRow<Content: View, Menu: View>: View {
             // the `Button` where the compact shape has one, never to its label (see `wrapped`).
             .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
             #if os(macOS)
-            // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open. While rows are
-            // picked, the tint says which, as on web: the open row is not one unless it is picked.
-            .orbitListRow(selected: pick.map { $0.ids.contains(subject.id) } ?? (app.selectedAgentSessionID == subject.id),
-                          minHeight: OrbitTokens.ListRow.sessionHeight)
+            // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open.
+            // Isolated in its own modifier so changing the selected row never re-evaluates the row's
+            // content or menu.
+            .modifier(MacSessionRowHighlight(sessionID: subject.id))
             #endif
     }
 
@@ -98,34 +97,63 @@ struct SessionListRow<Content: View, Menu: View>: View {
 
     /// The compact list's rows draw their own circles on iOS 26. The regular-width list keeps the
     /// system's buttons: its rows are selected in place, and the circles draw the row's separators
-    /// themselves, which a selected row's would need to follow.
+    /// themselves, which a selected row's would need to follow. macOS uses the right-click context
+    /// menu only (skipping eager swipe-action construction per row).
     @ViewBuilder private func swipeable<Row: View>(_ row: Row) -> some View {
         #if os(iOS)
         if #available(iOS 26.0, *),
            SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact) == .compact {
+            let leading = self.leading()
+            let trailing = self.trailing()
             row
-                .contextMenu { menu }
+                .contextMenu { LazyContextMenu(build: menu) }
                 .circleSwipeActions(id: subject.id, leading: leading, trailing: trailing,
                                     leadingFullSwipe: leadingFullSwipe)
         } else {
             systemSwipeActions(row)
         }
         #else
-        systemSwipeActions(row)
+        row.contextMenu { LazyContextMenu(build: menu) }
         #endif
     }
 
     private func systemSwipeActions<Row: View>(_ row: Row) -> some View {
-        row
+        let leading = self.leading()
+        let trailing = self.trailing()
+        return row
             .swipeActions(edge: .leading, allowsFullSwipe: leadingFullSwipe) {
                 ForEach(leading) { $0.menuItem }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 ForEach(trailing) { $0.menuItem }
             }
-            .contextMenu { menu }
+            .contextMenu { LazyContextMenu(build: menu) }
     }
 }
+
+/// Defers evaluating the row's menu builder until the context menu actually opens. SwiftUI's
+/// `.contextMenu(menuItems:)` invokes its `@ViewBuilder` closure eagerly during row layout, so
+/// wrapping the builder in a child `View` avoids building every row's menu items upfront.
+private struct LazyContextMenu<Content: View>: View {
+    let build: () -> Content
+    var body: some View { build() }
+}
+
+#if os(macOS)
+/// Applies the macOS brand-tint row highlight in its own modifier so changing the selected session
+/// or picked rows only re-evaluates the background chrome instead of the row's content or menu.
+private struct MacSessionRowHighlight: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(\.sessionPick) private var pick
+    let sessionID: String
+
+    func body(content: Content) -> some View {
+        content.orbitListRow(
+            selected: pick.map { $0.ids.contains(sessionID) } ?? (app.selectedAgentSessionID == sessionID),
+            minHeight: OrbitTokens.ListRow.sessionHeight)
+    }
+}
+#endif
 
 /// One entry of a session list: a project's row (backed by its coordinator), or a plain session's,
 /// both through `SessionListRow`. The workspace list and a folder's page draw every entry through
@@ -166,6 +194,7 @@ struct SessionListEntryRow: View {
                 draggable: SessionFolderDrag.draggable(session, view: view, hasProjectMark: mark != nil,
                                                        dropTargets: dropTargets),
                 drag: drag)
+                .equatable()
         }
     }
 }

@@ -1064,6 +1064,7 @@ struct SessionProjectPage: View {
                    onTag: { taggingSession = session },
                    onShare: { sharingSession = session }, onMove: moveAction(session),
                    onOpen: open)
+            .equatable()
     }
 
     /// Move: the Move panel for this row, on every platform.

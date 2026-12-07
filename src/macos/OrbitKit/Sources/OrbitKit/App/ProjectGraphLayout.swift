@@ -377,6 +377,39 @@ public enum ProjectGraph {
             guard width > 0 else { return 1 }
             return min(1, available / width)
         }
+
+        /// How an inline card frames this layout: scaled down to fit `availableWidth` and
+        /// `maxHeight` (never below `minScale`), with the viewport bounded to the column so a wide
+        /// plan cannot push its card or header controls off screen, and flags for which axes
+        /// overflow and need scrolling.
+        public struct InlineFrame: Equatable, Sendable {
+            public let scale: Double
+            public let contentWidth: Double
+            public let contentHeight: Double
+            public let viewportWidth: Double
+            public let viewportHeight: Double
+            public let scrollsHorizontally: Bool
+            public let scrollsVertically: Bool
+        }
+
+        public func inlineFrame(availableWidth: Double, maxHeight: Double, minScale: Double = 0.5) -> InlineFrame {
+            let widthFit = fit(width: availableWidth)
+            let tall = height > 0 ? maxHeight / height : 1
+            let scale = max(minScale, min(widthFit, tall))
+            let contentWidth = width * scale
+            let contentHeight = height * scale
+            let viewportWidth = min(availableWidth, contentWidth)
+            let viewportHeight = min(maxHeight, contentHeight)
+            return InlineFrame(
+                scale: scale,
+                contentWidth: contentWidth,
+                contentHeight: contentHeight,
+                viewportWidth: viewportWidth,
+                viewportHeight: viewportHeight,
+                scrollsHorizontally: contentWidth > availableWidth + 0.5,
+                scrollsVertically: contentHeight > maxHeight + 0.5
+            )
+        }
     }
 
     /// The layout that fits `availableWidth` best, left to right when both fit.

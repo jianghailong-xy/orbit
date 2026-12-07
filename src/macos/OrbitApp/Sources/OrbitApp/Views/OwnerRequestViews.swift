@@ -845,9 +845,14 @@ struct TerminalApproveCard: View {
 
 /// Where this conversation's requests' ending turns stand, and the Send now that sends one into the
 /// running turn (`ConsoleModel.resolutionTurns`). Nil where no console sets it.
-struct ResolutionTurnsHost {
+struct ResolutionTurnsHost: Equatable {
     let progress: [String: ResolutionProgress]
+    var consoleID: ObjectIdentifier? = nil
     let sendNow: @MainActor (String) -> Void
+
+    static func == (lhs: ResolutionTurnsHost, rhs: ResolutionTurnsHost) -> Bool {
+        lhs.consoleID == rhs.consoleID && lhs.progress == rhs.progress
+    }
 }
 
 private struct ResolutionTurnsKey: EnvironmentKey {

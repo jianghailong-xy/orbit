@@ -345,6 +345,7 @@ struct SessionFolderPage: View {
         // 2026-11-12, docs/mocks/ios-header-soft-edge/04-board.html).
         .softTopEdgeEffect()
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
+        .sessionDragScrollHost(drag)
         #if os(iOS)
         .rowSwipeList(rowSwipe)
         // A regular iPad draws the view as the workspace list does, a segmented control over the

@@ -306,7 +306,7 @@ final class SessionFolderPageWiringTests: XCTestCase {
                      "SessionListRow(",
                      "onOpen: onOpen",
                      "leading: leadingActions, trailing: trailingActions",
-                     "menu: { menu }"] {
+                     "SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) { menu }"] {
             XCTAssertTrue(session.contains(part), "the shared session row draws `\(part)`")
         }
         let shell = code(try appSource("Views/SessionListRow.swift"))

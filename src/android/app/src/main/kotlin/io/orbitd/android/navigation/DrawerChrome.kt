@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -197,12 +198,18 @@ fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
     }
 }
 
-/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one. */
+/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one
+ * (`drawerRaisedChip`: white in light, a lighter step above the drawer in dark). */
 @Composable
 private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val fill = when {
+        !raised -> colors.onSurface.copy(alpha = 0.08f)
+        colors.surface.luminance() < 0.5f -> colors.surfaceVariant
+        else -> Color.White
+    }
     Surface(onClick = onClick, modifier = modifier.size(44.dp), shape = CircleShape,
-        color = if (raised) colors.surface else colors.onSurface.copy(alpha = 0.08f), contentColor = colors.onSurface,
+        color = fill, contentColor = colors.onSurface,
         shadowElevation = if (raised) 4.dp else 0.dp) {
         Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
     }

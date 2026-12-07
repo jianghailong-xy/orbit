@@ -96,6 +96,8 @@ struct MainView: View {
                 model.settingsPageAsked = nil
             }
             .orbitWebWindowChrome()
+            // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
+            .environment(\.liveRowCues, model.windowVisible)
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
             .tint(OrbitTokens.Palette.brand)
             #endif

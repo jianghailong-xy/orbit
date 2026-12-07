@@ -137,7 +137,20 @@ extension View {
     /// under its last row, so the fade only covers rows on their way out of view. The trailing 16pt
     /// — the rows' own inset, where the scroller runs — stays out of it, so a scroller resting at
     /// the bottom keeps its whole knob (web keeps its scrollbar gutter out the same way).
-    func fadesIntoComposerBand() -> some View {
+    @ViewBuilder func fadesIntoComposerBand() -> some View {
+        #if os(macOS)
+        // Overlay a 20pt fade onto the panel's own backdrop instead of `.mask`ing the whole
+        // scrolling `List`: masking an `NSTableView` forces full-viewport offscreen alpha
+        // compositing on every scroll frame and streaming publish. Leave the trailing 16pt clear
+        // so the scrollbar knob stays unobscured.
+        overlay(alignment: .bottom) {
+            LinearGradient(colors: [OrbitTokens.Palette.bgBase.opacity(0), OrbitTokens.Palette.bgBase],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: .composerBandFade)
+                .padding(.trailing, 16)
+                .allowsHitTesting(false)
+        }
+        #else
         mask {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -147,15 +160,14 @@ extension View {
                 }
                 Color.black.frame(width: 16)
             }
-            #if os(iOS)
             // On up behind the nav bar. The scroll view runs on up there — its frame starts at the top
             // of the screen, its content inset by the bar — and what passes behind the bar is the
             // bar's to soften (iOS 26's scroll-edge effect), not this mask's to cut. Sized to the
             // layout frame alone, which stops at the bar, it sliced every row off at the bar's lower
             // edge and left a blank strip behind the glass (the owner, 2026-10-16).
             .ignoresSafeArea(.container, edges: .top)
-            #endif
         }
+        #endif
     }
 
     /// The surface of a card that stands in the composer band: the tray, the git bar, Tasks created

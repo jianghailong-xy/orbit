@@ -36,6 +36,9 @@ class ComposerResumeNoticeTest {
         val resumable = detail("""{"status":"SUCCEEDED","released":true,"capabilities":{"canSend":true,"canResume":true}}""")
         assertNull(composerBlockedMessage(resumable, resumable["capabilities"]?.jsonObject))
 
+        val resumeOnly = detail("""{"status":"ENDED","capabilities":{"canSend":false,"canResume":true}}""")
+        assertNull(composerBlockedMessage(resumeOnly, resumeOnly["capabilities"]?.jsonObject))
+
         val stillLive = detail("""{"status":"FAILED","capabilities":{"canSend":true,"canResume":false,"resumeBlockedReason":"NOT_TERMINAL"}}""")
         assertNull(composerBlockedMessage(stillLive, stillLive["capabilities"]?.jsonObject))
 

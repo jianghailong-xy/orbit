@@ -74,7 +74,7 @@ private const val DETAIL_IN_FLIGHT_MS = 15_000L
 /** Projects keep the host's object stack, the A03 handle and A04's account stream. */
 @Composable
 fun ProjectsScreen(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, open: (OrbitRoute) -> Unit, back: () -> Unit = {}) {
-    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle) }
+    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     CompositionLocalProvider(LocalReaderResources provides resources) {
         val id = route.id
         if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back)
@@ -287,7 +287,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     val auth by app.session.state.collectAsState()
     val connected = writable(live, handle, (auth as? AuthState.SignedIn)?.handle)
     val clipboard = LocalClipboardManager.current
-    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle) }
+    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     val link = rememberReaderLinkHandler(resources, open)
     var dialog by remember { mutableStateOf<ProjectDialog?>(null) }
     // The crossing whose second press is showing, and the answer it would give (true: approve) — one at a time — and the door's

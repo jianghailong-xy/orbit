@@ -403,6 +403,9 @@ final class AppModel {
     /// notifications they post — and what it would have read is owed, once per list, until the app
     /// is shown (`VisibilityGate.read`; the Open list's as a hint to `AppPoll`). See `setAppVisible`.
     @ObservationIgnored private(set) var appVisible = true
+    /// Observable twin of `appVisible` for macOS `liveRowCues` so 30Hz row spinners pause while the
+    /// window is hidden, minimized, or occluded.
+    private(set) var windowVisible = true
     /// Open-list reads in a row that failed (offline): what every page poll backs off by (§4 R2).
     var pollFailures: Int { appPoll?.failures ?? 0 }
     /// Bumped when a control event may have moved what a page polls for (§4 R6): a page re-reads on
@@ -1040,6 +1043,9 @@ final class AppModel {
     func logout() {
         apiGeneration &+= 1
         sessionCompletionConfirmation = nil
+        renamingSessionID = nil
+        renameSessionDraft = ""
+        purgingSessionID = nil
         #if os(iOS)
         needsYouSeen = nil
         needsYouToasts = []
@@ -1161,6 +1167,7 @@ final class AppModel {
     func setAppVisible(_ visible: Bool) {
         guard visible != appVisible else { return }
         appVisible = visible
+        windowVisible = visible
         // The console, Wiki and sign-in loops pause on this one (`VisibilityGate.pause`).
         VisibilityGate.app.set(visible)
         if visible { pollSleeper?.cancel() }
@@ -3329,6 +3336,23 @@ final class AppModel {
     }
 
     var sessionCompletionConfirmation: SessionCompletionConfirmation?
+    /// The session a list row's Rename… menu item is renaming, and its alert draft. Hosted once at
+    /// the app root instead of per `SessionRow` so SwiftUI's `GraphHost.preferenceValues()` does not
+    /// eagerly materialize and re-evaluate every row in the session `List` on macOS.
+    var renamingSessionID: String?
+    var renameSessionDraft = ""
+    /// The trashed session a list row's "Delete Permanently" is asking to confirm. Hosted once at
+    /// the app root for the same reason as `renamingSessionID`.
+    var purgingSessionID: String?
+
+    func requestRenameSession(_ session: Session) {
+        renameSessionDraft = session.title ?? ""
+        renamingSessionID = session.id
+    }
+
+    func requestPurgeSession(_ sessionID: String) {
+        purgingSessionID = sessionID
+    }
 
     /// Complete immediately when the session has no open questions. Otherwise the action waits
     /// for the confirmation in the view that raised it.
