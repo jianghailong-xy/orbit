@@ -38,11 +38,16 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
-import { RunStatus } from '@orbit/shared';
+import { RunStatus, uuidToBase62 } from '@orbit/shared';
 import { RunnerStatus, type ManagedSandbox, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
+import { call, startApiserver } from '../auth/pat-test-apiserver';
+import { hashPassword } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -267,19 +272,65 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
 
   const resourcesOf = (pod: Pod) => [...((pod.spec.initContainers as Array<{ resources: unknown }> | undefined) ?? []), ...(pod.spec.containers as Array<{ resources: unknown }>)].map((c) => c.resources);
 
-  await t.test('Android queues for quota, meters only ready devices, and discards them on idle or TTL', async () => {
+  await t.test('Android queues for quota, meters only ready devices, and discards them on idle or TTL', async (androidTest) => {
     const w = await environment({ android: true });
     const accountId = await w.account();
-    const create = (ttlMinutes: number) => w.lifecycle.create({ kind: 'ANDROID', accountId, ttlMinutes,
-      createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null });
-    const device = await create(1);
+    const sessionId = await w.session(accountId);
+    // Keep captured core-hours in the current month and finish the synthetic runs before the HTTP clock.
+    w.clock.now = new Date(Date.now() - 20 * 60_000);
+    const create = (ttlMinutes: number, runsForSessionId: string | null) => w.lifecycle.create({ kind: 'ANDROID', accountId, ttlMinutes,
+      purpose: 'Check the app on Android', createdBySessionId: runsForSessionId, runsForSessionId, createdByRunnerId: null });
+
+    // Read the lifecycle's actual rows through the production authenticated HTTP routes. The child
+    // uses the same deployment and DB, but does not start a second worker or talk to Kubernetes.
+    const scratch = mkdtempSync(path.join(tmpdir(), 'sandbox-android-wire-'));
+    androidTest.after(() => rmSync(scratch, { recursive: true, force: true }));
+    const preload = path.join(scratch, 'sandbox.cjs');
+    writeFileSync(preload, String.raw`const Module = require('node:module');
+const load = Module._load;
+Module._load = function (request) {
+  const exported = load.apply(this, arguments);
+  if (request.endsWith('/sandbox-worker') && exported.createSandboxRuntime) {
+    exported.createSandboxRuntime = (deps) => {
+      const { SandboxLifecycle } = require(process.env.SPEC_BUILD_DIR + '/managed-runners/sandbox-lifecycle.js');
+      const { testManagedRunnerProfile } = require(process.env.SPEC_BUILD_DIR + '/test-support/managed-runner-profile.fixture.js');
+      const profile = testManagedRunnerProfile({ sandbox: true });
+      profile.environmentId = process.env.SPEC_ENVIRONMENT_ID;
+      const lifecycle = new SandboxLifecycle(deps.prisma, {}, profile, {});
+      return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
+    };
+  }
+  return exported;
+};
+`);
+    const password = randomUUID();
+    const { email } = await db.user.update({ where: { id: accountId }, data: { passwordHash: hashPassword(password) } });
+    const api = await startApiserver(url, randomUUID(), {
+      NODE_OPTIONS: `--require ${preload}`,
+      SPEC_BUILD_DIR: path.resolve(__dirname, '..'),
+      SPEC_ENVIRONMENT_ID: w.lifecycle.deploymentId,
+    });
+    androidTest.after(() => api.stop());
+    const login = await call(api, 'POST', '/api/auth/login', undefined, { email, password });
+    assert.equal(login.status, 201, login.text);
+    const read = async (route: string) => {
+      const response = await call(api, 'GET', `/api/sandboxes${route}`, login.json.accessToken);
+      assert.equal(response.status, 200, response.text);
+      return response.json;
+    };
+    const list = async () => read(`?runsForSessionId=${uuidToBase62(sessionId)}`);
+    const capture = async () => ({ session: await list(), account: await read('/account/page') });
+    const device = await create(1, sessionId);
     assert.deepEqual([device.kind, device.androidProfile, device.state, device.pvcName, device.reservedAttachments, device.reservedDiskGiB],
       ['ANDROID', 'api36-phone', 'STARTING', null, 0, 0]);
     w.cluster.resourceQuota = { name: 'sandbox', hard: { pods: 0 } };
     await w.drive(device.id, 'QUEUED');
-    const second = await create(120);
+    const second = await create(120, null);
     assert.deepEqual([second.state, second.queuedFrom], ['QUEUED', 'STARTING']);
-    await assert.rejects(create(30), /two compute reservations/);
+    await assert.rejects(create(30, null), /two compute reservations/);
+    const queued = await capture();
+    assert.deepEqual(queued.session.map((row: { kind: string; profile: string; state: string }) => [row.kind, row.profile, row.state]),
+      [['ANDROID', 'api36-phone', 'QUEUED']]);
     w.cluster.resourceQuota = undefined;
     w.setSupervisor('booting');
     w.later(30_000);
@@ -290,6 +341,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     w.setSupervisor('confined');
     await w.drive(device.id, 'RUNNING');
     const live = await w.drive(second.id, 'RUNNING');
+    const running = await capture();
     const reset = await w.lifecycle.beginAndroidReset(accountId, second.id, null, 'a'.repeat(32));
     assert.equal((await w.row(second.id)).state, 'STOPPING');
     const restored = await w.drive(second.id, 'RUNNING');
@@ -310,6 +362,14 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       await assert.rejects(w.lifecycle.wake({ accountId, sandboxId: row.id, runsForSessionId: null }), /discarded on stop/);
     }
     assert.equal(w.cluster.count('create', 'persistentvolumeclaims'), 0);
+    const purged = await capture();
+    const usage = await read('/usage');
+    const history = await read(`/${uuidToBase62(device.id)}/history`);
+    assert.ok(purged.session.every((row: { state: string; purgeAt: string | null }) => row.state === 'PURGED' && row.purgeAt === null));
+    assert.deepEqual(history.slice(-2).map((event: { kind: string }) => event.kind), ['STOPPED', 'PURGED']);
+    // Regenerate the committed web fixture with SANDBOX_ANDROID_WIRE_OUT=/absolute/path/sandboxAndroidPayloads.json.
+    const out = process.env.SANDBOX_ANDROID_WIRE_OUT;
+    if (out) writeFileSync(out, `${JSON.stringify({ sessionId: uuidToBase62(sessionId), queued, running, purged, usage, history }, null, 2)}\n`);
   });
 
   await t.test('KVM contention leaves Linux admission open and an explicit delete wins during Android reset', async () => {
