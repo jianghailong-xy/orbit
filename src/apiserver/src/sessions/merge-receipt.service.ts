@@ -322,7 +322,7 @@ export class MergeReceiptService {
     // Agent-First Landing §5.1: when a STAGE_TASK settles (or a candidate lands a partial batch),
     // wake the standing Coordinator via deduped LANDING_WORK_READY if uncovered staged tasks await.
     if (options.staged || options.mergedCandidateId) {
-      await this.completionInputs?.routeLandingWorkReady([projectId]).catch((e) =>
+      await this.completionInputs?.routeLandingWorkReady?.([projectId]).catch((e) =>
         this.logger.warn(`landing-work-ready delivery failed after staging/landing: ${e?.message ?? e}`),
       );
     }
