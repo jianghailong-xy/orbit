@@ -6,6 +6,7 @@ import {
   ANTIGRAVITY_RUNNER_UPGRADE_ERROR,
   CURSOR_RUNNER_UPGRADE_ERROR,
   DSH_RUNNER_UPGRADE_ERROR,
+  GROK_RUNNER_UPGRADE_ERROR,
   OPENCODE_RUNNER_UPGRADE_ERROR,
   advertisedRunnerProviders,
   runnerAdvertisesProvider,
@@ -43,6 +44,7 @@ test('the gated runtimes are exactly the runtimes a legacy runner would start as
     { provider: AgentProvider.OPENCODE, upgradeError: OPENCODE_RUNNER_UPGRADE_ERROR },
     { provider: AgentProvider.ANTIGRAVITY, upgradeError: ANTIGRAVITY_RUNNER_UPGRADE_ERROR },
     { provider: AgentProvider.DSH, upgradeError: DSH_RUNNER_UPGRADE_ERROR },
+    { provider: AgentProvider.GROK, upgradeError: GROK_RUNNER_UPGRADE_ERROR },
     { provider: AgentProvider.CURSOR, upgradeError: CURSOR_RUNNER_UPGRADE_ERROR },
   ]);
   // The stalled row says which runtime it is waiting for and what to do about it.

@@ -662,11 +662,12 @@ internal object RunnerPage {
     val KEEP_FREE_TIERS = listOf<Pair<Int?, String>>(null to "Off", 10_240 to "10 GB", 20_480 to "20 GB", 51_200 to "50 GB")
     /** The engines a runner reports on, in the page's order, with each CLI's own name. Cursor CLI's row comes after them all
      * ([engines]), where a machine draws it at all. */
-    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh")
+    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh", ProviderEngines.GROK)
     /** The engines Orbit signs in on a runner (LoginEngine), in the Engines list's order. */
-    val loginEngines = listOf("claude", "codex", "kimi", "antigravity", ProviderEngines.CURSOR)
+    val loginEngines = listOf("claude", "codex", "kimi", "antigravity", ProviderEngines.CURSOR, ProviderEngines.GROK)
     private val loginNames = mapOf("claude" to "Claude", "codex" to "Codex", "kimi" to "Kimi", "antigravity" to "Antigravity",
-        ProviderEngines.CURSOR to ProviderEngines.cliName(ProviderEngines.CURSOR))
+        ProviderEngines.CURSOR to ProviderEngines.cliName(ProviderEngines.CURSOR),
+        ProviderEngines.GROK to ProviderEngines.cliName(ProviderEngines.GROK))
     /** A login CLI as the item for a machine with none signed in lists it (OrbitKit LoginEngine.displayName): by its own name, but
      * Antigravity's as the sign-in sentences say it. */
     private val loginCliNames = loginEngines.associateWith { if (it == "antigravity") loginNames.getValue(it) else ProviderEngines.cliName(it) }
@@ -1945,13 +1946,14 @@ internal object RunnerPage {
  * its `accounts`: its own windows are Default's, every other account's snapshot sits beside them (web planUsageSnapshotForProvider). */
 internal fun planUsageSnapshot(usage: JsonObject?, provider: String): JsonObject? {
     usage ?: return null
-    val flat = JsonObject(usage.filterKeys { it !in setOf("claude", "codex", "kimi", ProviderEngines.CURSOR) })
+    val flat = JsonObject(usage.filterKeys { it !in setOf("claude", "codex", "kimi", ProviderEngines.CURSOR, ProviderEngines.GROK) })
     return when (provider) {
         "codex" -> usage.obj("codex") ?: flat.takeIf { it.str("provider") == "codex" || it.obj("primary") != null || it.obj("secondary") != null || it.list("rateLimits").isNotEmpty() }
         "kimi" -> usage.obj("kimi") ?: flat.takeIf { it.str("provider") == "kimi" }
         "claude" -> usage.obj("claude") ?: flat.takeIf { it.str("provider") == null || it.str("provider") == "claude" }
         // Cursor CLI's is only ever nested (PlanUsage.cursor); a flat one names itself.
         ProviderEngines.CURSOR -> usage.obj(ProviderEngines.CURSOR) ?: flat.takeIf { it.str("provider") == ProviderEngines.CURSOR }
+        ProviderEngines.GROK -> usage.obj(ProviderEngines.GROK) ?: flat.takeIf { it.str("provider") == ProviderEngines.GROK }
         else -> null
     }
 }

@@ -444,7 +444,7 @@ func isLeaseOwnershipError(err error) bool {
 // It states protocol support only: whether dsh is installed on this machine is its health report's
 // (dsh_health.go), and a session started without it fails with that report's repair, not as Claude.
 // Cursor CLI is added to it only while this runner can run its sessions (supportedProvidersHeader).
-const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh"
+const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh,grok"
 
 func NewTransport(baseURL, token string) *Transport {
 	leaseOwner, err := newLeaseGeneration()

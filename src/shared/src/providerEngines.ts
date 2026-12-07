@@ -26,6 +26,7 @@ export const ALL_ENGINES: readonly AgentProvider[] = [
   AgentProvider.OPENCODE,
   AgentProvider.DSH,
   AgentProvider.CURSOR,
+  AgentProvider.GROK,
 ];
 
 /** Each engine's CLI by its own product name, as the web already shows it (runnerEngines.ts). Cursor
@@ -38,6 +39,7 @@ export const ENGINE_CLI_NAMES: Readonly<Record<AgentProvider, string>> = {
   [AgentProvider.OPENCODE]: 'OpenCode',
   [AgentProvider.DSH]: 'DeepSeek Harness',
   [AgentProvider.CURSOR]: 'Cursor CLI',
+  [AgentProvider.GROK]: 'Grok Build',
 };
 
 export function isEngine(value: unknown): value is AgentProvider {
@@ -134,7 +136,7 @@ function keyEngines(key: Extract<EngineCredential, { kind: 'key' }>, options: En
   if (dialect === 'cursor') return [AgentProvider.CURSOR];
   // A row still on the retired `dsh` runtime ran on DeepSeek Harness, and keeps doing so by default.
   const legacyDsh = key.runtime === AgentProvider.DSH;
-  const native = legacyDsh ? AgentProvider.DSH : NATIVE_ENGINE[dialect];
+  const native = legacyDsh ? AgentProvider.DSH : key.runtime === AgentProvider.GROK ? AgentProvider.GROK : NATIVE_ENGINE[dialect];
   const runs = new Set<AgentProvider>([NATIVE_ENGINE[dialect], AgentProvider.OPENCODE]);
   if (dialect === 'anthropic' && (legacyDsh || isDeepSeekKey(key))) runs.add(AgentProvider.DSH);
   // Claude Code on an OpenAI or OpenAI-compatible key through Orbit's own gateway, which holds the key

@@ -241,6 +241,7 @@ public enum MachinesAndModels {
             ($0 != .antigravity || runner.antigravity?.googleLogin == .available)
                 && ($0 != .cursor || (RunnerPageFormat.showsCursor(runner)
                                       && cursor != .updateRunner && cursor != .unsupportedPlatform))
+                && ($0 != .grok || reported.contains(where: { $0.engine == "grok" }))
         }
         let shown = reported.filter { health in engines.contains { $0.rawValue == health.engine } }
         let nowMs = RunnerPageFormat.nowMs(now)

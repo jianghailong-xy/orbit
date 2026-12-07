@@ -218,7 +218,8 @@ internal object MachinesAndModels {
         val engines = RunnerPage.loginEngines.filter {
             (it != ProviderEngines.ANTIGRAVITY || runner.obj("antigravity")?.str("googleLogin") == "available") &&
                 (it != ProviderEngines.CURSOR || (ProviderEngines.androidShowsEngine(it, listOf(runner)) &&
-                    cursor != CursorRuntime.RunnerState.UPDATE_RUNNER && cursor != CursorRuntime.RunnerState.UNSUPPORTED_PLATFORM))
+                    cursor != CursorRuntime.RunnerState.UPDATE_RUNNER && cursor != CursorRuntime.RunnerState.UNSUPPORTED_PLATFORM)) &&
+                (it != ProviderEngines.GROK || reported.any { health -> health.str("engine") == ProviderEngines.GROK })
         }
         val shown = reported.filter { it.str("engine") in engines }
         val stale = shown.count { it.bool("installed") == true && RunnerPage.updateNoteOf(it.obj("update"), nowMs,

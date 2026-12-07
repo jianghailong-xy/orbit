@@ -24,6 +24,7 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<AgentProvider, string> = {
   // `default[]`) that only the runner's live catalogue lists. Blank leaves a new session on Auto
   // (docs/cursor-runtime-contract.md §10, §16.3).
   [AgentProvider.CURSOR]: '',
+  [AgentProvider.GROK]: 'default',
 };
 
 /**
@@ -208,7 +209,7 @@ export function modelForProvider(
   // Harness configOptions values are opaque tokens, not ids that can be rebuilt or validated
   // using another runtime's prefixes. Admission checks them against that runtime's live list.
   // Cursor CLI's are too, and it runs other vendors' models: a `claude-…` or `gpt-…` id is its own.
-  if (provider === AgentProvider.DSH || provider === AgentProvider.CURSOR) return model;
+  if (provider === AgentProvider.DSH || provider === AgentProvider.CURSOR || provider === AgentProvider.GROK) return model;
   // OpenCode's selector is always `provider/model`. A provider-only API patch from an older
   // client can leave the prior runtime's model on the agent; omit that invalid bare id instead
   // of passing it to the CLI. A namespaced id is opaque here — it may legitimately name any

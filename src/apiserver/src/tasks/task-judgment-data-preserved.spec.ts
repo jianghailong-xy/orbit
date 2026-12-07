@@ -3871,6 +3871,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // names them. Only `project`'s catalog changes; no row is written, and no task, preserved
       // relation, ledger table, trigger, function or DONE fence is named.
       '2226_project_non_code_drop',
+      // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
+      '2227_grok_engine',
       // 2230 adds Agent-First Landing Phase 1 tables (project_landing_policy, project_landing_candidate,
       // project_landing_plan, project_landing_plan_step) with FK-free UUID history references, J1 partial unique index,
       // J4 project_landing_candidate_terminal_guard trigger, and widens CHECK constraints on session (NOT VALID for

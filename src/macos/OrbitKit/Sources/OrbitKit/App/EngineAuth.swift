@@ -8,6 +8,7 @@ public enum LoginEngine: String, Codable, Equatable, Sendable, CaseIterable, Ide
     case kimi
     case antigravity
     case cursor
+    case grok
 
     public var id: String { rawValue }
 
@@ -20,6 +21,7 @@ public enum LoginEngine: String, Codable, Equatable, Sendable, CaseIterable, Ide
         case .kimi:   return "Kimi Code"
         case .antigravity: return "Antigravity"
         case .cursor: return CursorRuntime.name
+        case .grok: return ProviderEngines.cliName("grok")
         }
     }
 }

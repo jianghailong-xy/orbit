@@ -23,6 +23,7 @@ public enum ProviderEngines {
         ("opencode", "OpenCode"),
         ("dsh", "DeepSeek Harness"),
         ("cursor", "Cursor CLI"),
+        ("grok", "Grok Build"),
     ]
 
     /// Every engine, in the order a picker lists them (shared `ALL_ENGINES`).
@@ -36,7 +37,16 @@ public enum ProviderEngines {
     /// (project P9). Until then the new-session hero's engines, a task's Engine field, Machines & models'
     /// engine cards and a machine's Engines rows leave it out, and the apps read as they did before it.
     public static func appleShowsEngine(_ engine: String, runners: [Runner]?) -> Bool {
-        engine != "cursor" || (runners ?? []).contains(where: CursorRuntime.runnerKnows)
+        if engine == "cursor" {
+            return (runners ?? []).contains(where: CursorRuntime.runnerKnows)
+        }
+        if engine == "grok" {
+            return (runners ?? []).contains {
+                $0.capabilities?.contains("provider:grok") == true
+                    || $0.engines?.contains(where: { $0.engine == "grok" }) == true
+            }
+        }
+        return true
     }
 
     /// "Antigravity CLI" for `antigravity`; an engine this build doesn't know, by the name it came as.
@@ -97,7 +107,7 @@ public enum ProviderEngines {
             if dialect == .cursor { return ["cursor"] }
             // A row still on the retired `dsh` runtime ran on DeepSeek Harness, and keeps doing so by default.
             let legacyDsh = runtime == "dsh"
-            let first = legacyDsh ? "dsh" : native
+            let first = legacyDsh ? "dsh" : runtime == "grok" ? "grok" : native
             var runs: Set<String> = [native, "opencode"]
             if dialect == .anthropic && (legacyDsh || isDeepSeekKey(presetSlug: presetSlug, baseUrl: baseUrl)) {
                 runs.insert("dsh")
@@ -119,7 +129,7 @@ public enum ProviderEngines {
 
     /// The engines whose own sign-in on the runner is a credential: the provider slug is the engine's
     /// name, and only that engine runs it.
-    public static let loginEngines = ["claude", "codex", "kimi", "antigravity", "cursor"]
+    public static let loginEngines = ["claude", "codex", "kimi", "antigravity", "cursor", "grok"]
 
     /// Whether `provider` is an engine's own sign-in on the runner (its slug is the engine's name).
     public static func isLoginProvider(_ provider: String?) -> Bool {
@@ -132,7 +142,7 @@ public enum ProviderEngines {
     public static func of(_ key: ConfiguredProvider) -> [String] {
         if let engines = key.engines { return engines.filter(isEngine) }
         guard let dialect = OpenCodeKeys.dialect(key.runtime), let native = nativeEngine[dialect] else { return [] }
-        let first = key.runtime == "dsh" ? "dsh" : native
+        let first = key.runtime == "dsh" ? "dsh" : key.runtime == "grok" ? "grok" : native
         return key.runsOnOpenCode == true && dialect != .cursor ? [first, "opencode"] : [first]
     }
 

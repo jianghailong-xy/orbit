@@ -89,7 +89,7 @@ internal object KeyEngines {
 
     /** The protocol a key's endpoint speaks, its row's `runtime` — not an engine: a key runs on several. */
     fun protocol(runtime: String?) = when (runtime) {
-        ProviderEngines.CODEX -> "OpenAI-compatible"; ProviderEngines.KIMI -> "Moonshot API"; ProviderEngines.ANTIGRAVITY -> "Gemini API"
+        ProviderEngines.CODEX, ProviderEngines.GROK -> "OpenAI-compatible"; ProviderEngines.KIMI -> "Moonshot API"; ProviderEngines.ANTIGRAVITY -> "Gemini API"
         ProviderEngines.CURSOR -> CursorCopy.PROTOCOL
         else -> "Anthropic-compatible"
     }

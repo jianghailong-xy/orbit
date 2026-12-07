@@ -5,6 +5,7 @@ import {
   CURSOR_PERMISSION_MODES,
   decodeCursorModel,
   DSH_PERMISSION_MODES,
+  GROK_PERMISSION_MODES,
   isEngine,
   isOpenCodeFreeModelId,
   isRetiredModel,
@@ -80,6 +81,7 @@ const LOGIN_ENGINES: readonly string[] = [
   AgentProvider.KIMI,
   AgentProvider.ANTIGRAVITY,
   AgentProvider.CURSOR,
+  AgentProvider.GROK,
 ];
 
 /** Whether `provider` is an engine's own sign-in on the runner (its slug is the engine's name). */
@@ -108,7 +110,9 @@ const nativeEngine = (runtime?: string | null): AgentProvider =>
         ? AgentProvider.ANTIGRAVITY
         : runtime === AgentProvider.CURSOR
           ? AgentProvider.CURSOR
-          : AgentProvider.CLAUDE;
+          : runtime === AgentProvider.GROK
+            ? AgentProvider.GROK
+            : AgentProvider.CLAUDE;
 
 /**
  * The engines `provider` runs on, the one a session naming only it gets first (the compatibility
@@ -345,6 +349,7 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
   dsh: '',
   // Cursor CLI's are its catalogue's too; naming none runs Auto.
   cursor: '',
+  grok: 'default',
 };
 
 /** A key's (or pool's) own model table, the same on every engine that runs it: what the runner's CLI
@@ -677,7 +682,7 @@ const effortWithinDeclaredLevels = (effort: string, levels: string[]): string =>
 const dshEffortOptions = (
   model?: string | null,
   modelCatalog?: RunnerModelCatalog | null,
-  engine: AgentProvider.DSH | AgentProvider.CURSOR = AgentProvider.DSH,
+  engine: AgentProvider.DSH | AgentProvider.CURSOR | AgentProvider.GROK = AgentProvider.DSH,
 ) => {
   const row =
     engine === AgentProvider.CURSOR
@@ -698,7 +703,9 @@ export const effortOptionsFor = (
   modelCatalog?: RunnerModelCatalog | null,
   configured?: ConfiguredProvider[] | null,
 ) => {
-  if (engine === AgentProvider.DSH || engine === AgentProvider.CURSOR) return dshEffortOptions(model, modelCatalog, engine);
+  if (engine === AgentProvider.DSH || engine === AgentProvider.CURSOR || engine === AgentProvider.GROK) {
+    return dshEffortOptions(model, modelCatalog, engine);
+  }
   const declared = declaredEffortLevels(engine, provider, model, configured);
   if (declared) {
     return CLAUDE_EFFORT_OPTIONS.filter(
@@ -733,7 +740,7 @@ export const normalizeEffortFor = (
   modelCatalog?: RunnerModelCatalog | null,
   configured?: ConfiguredProvider[] | null,
 ): string => {
-  if (engine === AgentProvider.DSH || engine === AgentProvider.CURSOR) {
+  if (engine === AgentProvider.DSH || engine === AgentProvider.CURSOR || engine === AgentProvider.GROK) {
     return dshEffortOptions(model, modelCatalog, engine).some((option) => option.value === effort) ? effort : '';
   }
   // A level the declaring model lacks is not dropped but moved, exactly as dispatch moves it, so
@@ -820,7 +827,9 @@ export const supportsAuto = (
 export const permissionModeSupported = (mode: string, engine: AgentProvider): boolean =>
   engine === AgentProvider.DSH
     ? (DSH_PERMISSION_MODES as readonly string[]).includes(mode)
-    : engine !== AgentProvider.CURSOR || (CURSOR_PERMISSION_MODES as readonly string[]).includes(mode);
+    : engine === AgentProvider.CURSOR
+      ? (CURSOR_PERMISSION_MODES as readonly string[]).includes(mode)
+      : engine !== AgentProvider.GROK || (GROK_PERMISSION_MODES as readonly string[]).includes(mode);
 
 /** The mode a session falls back to when its own can't run on `engine`: Default, except on Cursor CLI,
  *  which has none and starts a session in Accept Edits (CURSOR_DEFAULT_PERMISSION_MODE, as the server

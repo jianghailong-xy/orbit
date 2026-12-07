@@ -834,8 +834,8 @@ private fun RunsWithSheet(app: OrbitApplication, handle: SessionHandle, task: Js
                 enabled, picks.map { it.value to it.label }, details = picks.associate { it.value to it.detail }, tag = "task-suggested") { patch(TaskDetailLogic.modelHintRequest(it)) }
             PickerRow(EngineCopy.ENGINE, pins.engineValue, enabled,
                 listOf<Pair<String?, String>>(null to EngineCopy.ASSIGNEES) +
-                    // Cursor CLI once a runner of the account knows it, as every list of engines offers it.
-                    ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, data.runners + listOfNotNull(data.runner)) }
+                    // Cursor CLI and Grok Build once a runner of the account knows them, plus any engine already pinned on this task.
+                    ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, data.runners + listOfNotNull(data.runner)) || it == pins.pinnedEngine }
                         .map { it to ProviderEngines.cliName(it) },
                 details = mapOf(null to ProviderEngines.cliName(pins.assigneeEngine)), tag = "task-engine") { engine ->
                 TaskPins.engine(engine, pins.pinnedEngine, pins.pinnedProvider, ProviderEngines.providerEngines(pins.pinnedProvider, data.providers))?.let(pin)
