@@ -668,6 +668,12 @@ func TestAntigravityGeminiDirIsTheSessionsOwn(t *testing.T) {
 		!reflect.DeepEqual(mcp.MCPServers["orbit"]["args"], []interface{}{"mcp"}) || mcp.MCPServers["docs"]["command"] != "docs-mcp" {
 		t.Fatalf("mcpServers = %v (Orbit's own server wins its name; a remote server is not passed)", mcp.MCPServers)
 	}
+	if got := mcp.MCPServers["orbit"]["timeoutSeconds"]; got != float64(600) {
+		t.Fatalf("orbit timeoutSeconds = %v, want 600", got)
+	}
+	if env := mapValue(mcp.MCPServers["orbit"]["env"]); env[envMCPCallTimeout] != "600" {
+		t.Fatalf("orbit env = %v, want %s=600", env, envMCPCallTimeout)
+	}
 	rules, err := os.ReadFile(filepath.Join(dir, "GEMINI.md"))
 	if err != nil || !strings.HasPrefix(string(rules), "Answer in haiku.") || !strings.Contains(string(rules), "call_mcp_tool") ||
 		strings.Contains(string(rules), "mcp__orbit__*") {
