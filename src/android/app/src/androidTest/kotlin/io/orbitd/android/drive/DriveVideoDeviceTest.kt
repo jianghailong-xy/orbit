@@ -1,9 +1,13 @@
 package io.orbitd.android.drive
 
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -60,6 +64,19 @@ class DriveVideoDeviceTest {
             assertTrue("the page asked for a play link", played)
             assertFalse("the chat's round button stays off a video (owner 12-03)", exists("chat-fab"))
 
+            // Fullscreen button is shown on PlayerView, hides the app bar in landscape, and Back restores portrait.
+            val fullscreenButton = findFullscreenButton()
+            assertEquals("fullscreen button is visible", View.VISIBLE, fullscreenButton.visibility)
+            compose.runOnUiThread { fullscreenButton.performClick() }
+            await { !exists("app-bar") }
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
+            SystemClock.sleep(800)
+            capture("v-fullscreen")
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            await { exists("app-bar") }
+            assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+            SystemClock.sleep(800)
+
             compose.onNodeWithTag("drive-video-details").performClick()
             await { exists("drive-video-sheet") }
             SystemClock.sleep(800)
@@ -94,6 +111,18 @@ class DriveVideoDeviceTest {
         SystemClock.sleep(4000)
     }
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private fun findFullscreenButton(): View {
+        var button: View? = null
+        compose.runOnUiThread {
+            fun walk(view: View): PlayerView? = when {
+                view is PlayerView -> view
+                view is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { walk(view.getChildAt(it)) }
+                else -> null
+            }
+            button = walk(compose.activity.window.decorView)?.findViewById(androidx.media3.ui.R.id.exo_fullscreen)
+        }
+        return requireNotNull(button) { "PlayerView has no exo_fullscreen button" }
+    }
     private fun await(timeout: Long = 20_000, condition: () -> Boolean) = compose.waitUntil(timeout, condition)
     private fun drawerRow(text: String) = hasText(text) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
     private fun login() {

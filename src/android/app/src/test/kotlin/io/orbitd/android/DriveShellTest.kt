@@ -1,9 +1,13 @@
 package io.orbitd.android
 
+import android.content.pm.ActivityInfo
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.media3.ui.PlayerView
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiResponse
@@ -111,6 +115,7 @@ internal object DriveFake {
                 ok(entry(n))
             }
             rest.size == 3 && rest[2] == "versions" -> ok("""{"entry":${entry(nodes.first { it.id == rest[1] })},"versions":[]}""")
+            rest.size == 3 && rest[2] == "download-link" && method == "POST" -> ok("""{"path":"/api/drive/dl/${rest[1]}","expiresAt":"2026-12-08T00:00:00Z"}""")
             rest.size == 3 && rest[2] == "share-check" -> ok(if (rest[1] == "checklist")
                 """{"versionId":"v","warnings":[{"kind":"a private key","line":9},{"kind":"an AWS access key id","line":14}],"checkedBytes":2000,"partial":false}"""
                 else """{"versionId":"v","warnings":[],"checkedBytes":10,"partial":false}""")
@@ -374,6 +379,54 @@ class DriveShellTest {
         compose.onNodeWithTag("drive-file-info").assertTextContains("MD · 4 KB", substring = true)
         compose.onNodeWithTag("drive-file-download").assertExists()
         compose.onNodeWithTag("drive-file-share").assertExists()
+    }
+
+    @Test fun aVideoFileShowsAFullscreenButtonThatTogglesChromeOrientationAndBack() {
+        DriveFake.nodes += DriveFake.Node("clip", "root", "FILE", "episode.mp4", 12_000_000)
+        openDrive()
+        await { exists("drive-entry:episode.mp4") }
+        compose.onNodeWithTag("drive-entry:episode.mp4").performClick()
+        await { exists("drive-video-player") }
+        assertTrue("top bar is visible before fullscreen", exists("app-bar"))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+
+        val playerView = findPlayerView(compose.activity.window.decorView)
+        assertNotNull("PlayerView is mounted", playerView)
+        val fullscreenButton = playerView!!.findViewById<View>(androidx.media3.ui.R.id.exo_fullscreen)
+        assertNotNull("PlayerView has a fullscreen button", fullscreenButton)
+        assertEquals("fullscreen button is visible", View.VISIBLE, fullscreenButton.visibility)
+
+        // Enter fullscreen via the player's button.
+        compose.runOnUiThread { fullscreenButton.performClick() }
+        await { !exists("app-bar") }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, compose.activity.requestedOrientation)
+
+        // Exit fullscreen via the same button.
+        compose.runOnUiThread { fullscreenButton.performClick() }
+        await { exists("app-bar") }
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+
+        // Re-enter fullscreen, then exit with Back: stays on the video page and syncs the button state.
+        compose.runOnUiThread { fullscreenButton.performClick() }
+        await { !exists("app-bar") }
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        await { exists("app-bar") }
+        assertTrue("Back exits fullscreen without leaving the video page", exists("drive-file"))
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, compose.activity.requestedOrientation)
+
+        // Because Back synced Media3's button state, a single tap enters fullscreen again.
+        compose.runOnUiThread { fullscreenButton.performClick() }
+        await { !exists("app-bar") }
+    }
+
+    private fun findPlayerView(root: View): PlayerView? {
+        if (root is PlayerView) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                findPlayerView(root.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
     }
 
     @Test fun theUploadsSheetShowsAnAgentsSyncAndItsDetails() {
