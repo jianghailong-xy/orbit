@@ -768,12 +768,12 @@ export function accountToStartOn(
   accounts: readonly RunnerEngineAccount[] | null | undefined,
   usage: PlanUsage | null | undefined,
   now: Date,
-  options: { defaultRemoved?: boolean } = {},
+  options: { defaultRemoved?: boolean; model?: string | null } = {},
 ): string | null {
   const removed = options.defaultRemoved === true;
   const pool = removed ? accounts?.filter((account) => account.id !== CODEX_DEFAULT_ACCOUNT) : accounts;
   if (!pool || pool.length < (removed ? 1 : 2)) return null;
-  const candidates = rankAccounts(engine, pool, usage, now);
+  const candidates = rankAccounts(engine, pool, usage, now, options.model);
   const usable = candidates.filter((c) => c.spentUntil === null);
   const share = accountShare(candidates, now, 1);
   const within = usable.find((c) => !c.nearLimit && withinShare(c, share));
@@ -811,10 +811,10 @@ export function accountToMoveTo(
   usage: PlanUsage | null | undefined,
   now: Date,
   from: string,
-  options: { beyondShare?: boolean } = {},
+  options: { beyondShare?: boolean; model?: string | null } = {},
 ): string | null {
   if (!accounts || accounts.length < 2) return null;
-  const ranked = rankAccounts(engine, accounts, usage, now);
+  const ranked = rankAccounts(engine, accounts, usage, now, options.model);
   const share = accountShare(ranked, now, 0);
   const room = ranked.filter((c) => c.id !== from && c.spentUntil === null);
   return (room.find((c) => withinShare(c, share)) ?? (options.beyondShare ? room[0] : undefined))?.id ?? null;
@@ -844,9 +844,10 @@ export function accountToMoveToAt(
   usage: PlanUsage | null | undefined,
   now: Date,
   from: string,
+  model?: string | null,
 ): Date | null {
   if (!accounts || accounts.length < 2) return null;
-  const ranked = rankAccounts(engine, accounts, usage, now);
+  const ranked = rankAccounts(engine, accounts, usage, now, model);
   const share = accountShare(ranked, now, 0);
   const others = ranked.filter((c) => c.id !== from && withinShare(c, share));
   if (others.some((c) => c.spentUntil === null)) return now;
@@ -911,12 +912,17 @@ function rankAccounts(
   accounts: readonly RunnerEngineAccount[],
   usage: PlanUsage | null | undefined,
   now: Date,
+  model?: string | null,
 ): Array<{ id: string; spentUntil: number | null; nearLimit: boolean; activeSessions?: number }> {
   const reported = usage ? snapshotFor(usage, engine) : undefined;
   return accounts
     .filter((account) => account.auth !== 'no')
     .map((account) => {
-      const snapshot = reported ? codexAccountSnapshot(reported, account.id) : undefined;
+      const rawSnapshot = reported ? codexAccountSnapshot(reported, account.id) : undefined;
+      const snapshot =
+        rawSnapshot && engine === AgentProvider.ANTIGRAVITY && model?.trim() && rawSnapshot.buckets
+          ? { ...rawSnapshot, buckets: antigravitySpentBuckets(rawSnapshot.buckets, model) }
+          : rawSnapshot;
       const windows = snapshot ? windowsOf(snapshot) : [];
       const spent = windows.filter(
         (w) => w.utilization >= EXHAUSTED_UTILIZATION && !(Date.parse(w.resetsAt ?? '') <= now.getTime()),
