@@ -38,7 +38,7 @@ Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
-  orbit sandbox list [--json]
+  orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--json]
   orbit sandbox extend <id> --minutes N [--json]
   orbit sandbox stop <id> [--json]
   orbit sandbox delete <id> [--json]
@@ -106,13 +106,20 @@ Refused in Plan and Don't Ask modes.
 	"list": `orbit sandbox list — this account's sandboxes, running and stopped, each with its purpose
 
 Usage:
-  orbit sandbox list [--json]
+  orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--json]
 
-A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and "waiting since" the time it
-joined the queue where a running sandbox shows its stop time. It waits until room frees unless it is stopped. --json prints the server's fields as they are.
+Lists this session's sandboxes first, then other active/queued, then stopped (wakeable), then failed, newest first
+within each group. A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and "waiting since"
+the time it joined the queue where a running sandbox shows its stop time. It waits until room frees unless it is stopped.
+--json prints the server's fields as they are.
 
 Flags:
-  --json   Compact JSON.
+  --query TEXT     Filter by purpose, image, or exact sandbox id.
+  --state STATE    Filter by state: active, wakeable, or a specific state (RUNNING, STOPPED, QUEUED, FAILED, ...).
+  --mine           Only sandboxes running for this session.
+  --limit N        Maximum sandboxes to return (default 20, max 100).
+  --cursor TOKEN   Opaque cursor from a previous page's nextCursor.
+  --json           Compact JSON.
 `,
 	"extend": `orbit sandbox extend — add minutes to a running sandbox's time to live
 
@@ -197,8 +204,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:      "sandbox_list",
 		Argv:      []string{"orbit", "sandbox", "list"},
-		Usage:     "orbit sandbox list [--json]",
-		Arguments: []string{"--json"},
+		Usage:     "orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--json]",
+		Arguments: []string{"--query <text>", "--state <state>", "--mine", "--limit <n>", "--cursor <token>", "--json"},
 	},
 	{
 		Tool:      "sandbox_extend",
@@ -305,6 +312,11 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	cpu := fs.Float64("cpu", 0, "")
 	ttl := fs.Int("ttl-minutes", 0, "")
 	minutes := fs.Int("minutes", 0, "")
+	query := fs.String("query", "", "")
+	state := fs.String("state", "", "")
+	mine := fs.Bool("mine", false, "")
+	limit := fs.Int("limit", 0, "")
+	cursor := fs.String("cursor", "", "")
 	mount := fs.String("mount", "", "")
 	ro := fs.Bool("read-only", false, "")
 	var excludes, locals stringList
@@ -316,7 +328,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
 		"create": {"json", "purpose", "kind", "profile", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
 		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
-		"list":   {"json"},
+		"list":   {"json", "query", "state", "mine", "limit", "cursor"},
 		"extend": {"json", "minutes"},
 		"stop":   {"json"},
 		"delete": {"json"},
@@ -406,6 +418,21 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	}
 	if flagWasSet(fs, "minutes") {
 		toolArgs["minutes"] = *minutes
+	}
+	if flagWasSet(fs, "query") {
+		toolArgs["query"] = *query
+	}
+	if flagWasSet(fs, "state") {
+		toolArgs["state"] = *state
+	}
+	if flagWasSet(fs, "mine") {
+		toolArgs["mine"] = *mine
+	}
+	if flagWasSet(fs, "limit") {
+		toolArgs["limit"] = *limit
+	}
+	if flagWasSet(fs, "cursor") {
+		toolArgs["cursor"] = *cursor
 	}
 	t, err := cliTransport()
 	if err != nil {
@@ -650,7 +677,7 @@ func newSandboxExecClientFor(t *Transport, id, session string, in io.Reader, out
 		return conn, nil
 	}
 	c.stopReason = func(ctx context.Context) string {
-		data, err := runSandboxTool(t, session, "sandbox_list", map[string]interface{}{})
+		data, err := runSandboxTool(t, session, "sandbox_list", map[string]interface{}{"query": id, "limit": 1})
 		if err != nil {
 			return ""
 		}
