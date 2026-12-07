@@ -243,7 +243,7 @@ class SandboxCanary {
   /** One log line when a check changes: an operator reads why sandboxes stopped or started being accepted. */
   protected say(before: Check, after: Check, what: string, code: string): void {
     if (after.ok && !before.ok) this.log.log(`sandbox readiness: ${what} is ready`);
-    if (!after.ok && (before.ok || before.why !== after.why)) this.log.warn(`sandbox readiness: ${code}: ${what}: ${after.why}`);
+    if (!after.ok && (before.ok || before.why !== after.why)) this.log.warn(`sandbox readiness: ${code}: ${this.androidProbe ? this.androidProbe.name + ': ' : ''}${after.why}`);
   }
 }
 
