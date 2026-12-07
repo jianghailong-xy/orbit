@@ -1398,8 +1398,10 @@ func agyACPChunkText(upd map[string]interface{}) string {
 func extractAgyACPInlineError(chunk string) (string, bool) {
 	trimmed := strings.TrimSpace(chunk)
 	if rest, ok := strings.CutPrefix(trimmed, "⚠"); ok {
-		rest = strings.TrimSpace(rest)
-		if strings.HasPrefix(rest, "agent executor error:") || strings.Contains(rest, "Error 400") ||
+		rest = strings.TrimSpace(strings.TrimPrefix(rest, "\ufe0f"))
+		if strings.HasPrefix(rest, "agent executor error:") ||
+			strings.HasPrefix(strings.ToLower(rest), "individual quota reached") ||
+			strings.Contains(rest, "Error 400") ||
 			strings.Contains(rest, "Error 401") || strings.Contains(rest, "Error 402") ||
 			strings.Contains(rest, "Error 403") || strings.Contains(rest, "Error 429") ||
 			strings.Contains(rest, "API key not valid") {
