@@ -100,7 +100,9 @@ struct MainView: View {
                         CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
                     }
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
-                                 taskSidebarRoomy: $macTaskSidebarRoomy)
+                                 taskSidebarRoomy: $macTaskSidebarRoomy,
+                                 sidebarVisible: columnVisibility == .all,
+                                 showsCollapsedRail: columnVisibility != .all && !inSettings)
                 }
             }
             .onChange(of: model.selectedSection) { old, now in
@@ -1102,6 +1104,10 @@ struct MacPagePanel: View {
     var settingsNav: SettingsMacNav? = nil
     /// Reports whether this panel currently has room to dock a task right sidebar beside the conversation.
     @Binding var taskSidebarRoomy: Bool
+    /// Whether the left sidebar is open; when collapsed, the panel drops below the window's traffic lights and toggle.
+    var sidebarVisible: Bool = true
+    /// Whether the collapsed icon rail sits to the left of this panel (when true, no extra leading gap is needed).
+    var showsCollapsedRail: Bool = false
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
     /// Measured total width available to the main panel and an optional docked right sidebar.
@@ -1158,9 +1164,9 @@ struct MacPagePanel: View {
                     .clipped()
                 }
             }
-            // The rows scroll under the panel's bottom corners, not past them.
-            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
-                                              bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
+            // Content and column dividers clip cleanly inside all four corners of the panel, including the top corners
+            // now that the whole panel extends into the top titlebar band to 8pt below the window's top.
+            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
             .background { panelSurface }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -1168,14 +1174,17 @@ struct MacPagePanel: View {
                 TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
                     .frame(width: CGFloat(dockedSidebarWidth))
                     .frame(maxHeight: .infinity)
-                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
-                                                      bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
                     .background { panelSurface }
             }
         }
+        .padding(.top, sidebarVisible ? OrbitTokens.Space.panelGap : OrbitTokens.Sidebar.brandHeight)
+        .padding(.leading, (sidebarVisible || showsCollapsedRail) ? 0 : OrbitTokens.Space.panelGap)
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
+        .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+        .orbitDetailTopChrome()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         .onChange(of: dockedSidebarWidth != nil, initial: true) { _, roomy in
             taskSidebarRoomy = roomy
@@ -1192,9 +1201,9 @@ struct MacPagePanel: View {
         return model.drive?.selection.count == 1 ? 280 : 0
     }
 
-    /// `.app-shell .app-main > .app-view` (and its docked right sidebar sibling): white, a 1pt
-    /// `--border-subtle` edge, 12pt corners, a faint shadow, running up under the window's
-    /// see-through toolbar to 8pt below the window's top, as the web's panels start.
+    /// `.app-shell .app-main > .app-view` (and its docked right sidebar sibling): white, a 1pt `--border-subtle` edge,
+    /// 12pt corners, a faint shadow. Drawn behind each clipped panel so the shadow hugs the card without re-rasterizing
+    /// scrolling content.
     private var panelSurface: some View {
         RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
             .fill(OrbitTokens.Palette.bgBase)
@@ -1203,8 +1212,6 @@ struct MacPagePanel: View {
                     .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
-            .padding(.top, OrbitTokens.Space.panelGap)
-            .ignoresSafeArea(.container, edges: .top)
     }
 
     /// Whether the section has something selected to show beside its list — what its detail view would otherwise
@@ -1270,7 +1277,7 @@ private struct MacPageHeader: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
-            .padding(.top, 4)
+            .padding(.top, 20)
             .padding(.bottom, 8)
             .accessibilityAddTraits(.isHeader)
         }

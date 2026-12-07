@@ -315,8 +315,20 @@ extension View {
     @ViewBuilder func orbitWebWindowChrome() -> some View {
         #if os(macOS)
         self.background(WebWindowChrome())
-            .toolbarBackground(.hidden, for: .windowToolbar)
+            .modifier(WindowToolbarHidden())
+            .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: keeps the detail column free of a system toolbar backdrop or top scroll-edge pocket so the inset panel
+    /// extends cleanly up to 8pt below the window's top on both macOS 15 and macOS 26+. No-op on iOS.
+    @ViewBuilder func orbitDetailTopChrome() -> some View {
+        #if os(macOS)
+        self.modifier(WindowToolbarHidden())
+            .modifier(DetailTopScrollEdgeHidden())
         #else
         self
         #endif
@@ -430,6 +442,7 @@ private struct WebWindowChrome: NSViewRepresentable {
 
         func apply() {
             guard let window else { return }
+            if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
             if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
@@ -468,6 +481,46 @@ enum SplitDividerHiding {
     static func apply(to split: NSSplitView) {
         for view in split.subviews where NSStringFromClass(type(of: view)).hasSuffix("SplitDividerView") {
             if view.alphaValue != 0 { view.alphaValue = 0 }
+        }
+        if let controller = split.delegate as? NSSplitViewController {
+            for item in controller.splitViewItems where item.titlebarSeparatorStyle != .none {
+                item.titlebarSeparatorStyle = .none
+            }
+        }
+    }
+}
+
+/// Hides the window toolbar's own background so the panel and canvas run seamlessly behind it.
+private struct WindowToolbarHidden: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content.toolbarBackground(.hidden, for: .windowToolbar)
+        }
+    }
+}
+
+/// Paints the window's SwiftUI container backdrop with the canvas grey so no default white titlebar strip shows
+/// behind the inset panel on macOS 15+.
+private struct WindowContainerCanvas: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.containerBackground(OrbitTokens.Palette.canvas, for: .window)
+        } else {
+            content
+        }
+    }
+}
+
+/// Suppresses macOS 26's top scroll-edge pocket over the detail column so scrolling content inside the panel
+/// does not trigger a translucent/white band across the top of the right half.
+private struct DetailTopScrollEdgeHidden: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
         }
     }
 }

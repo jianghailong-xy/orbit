@@ -38,6 +38,7 @@ struct WikiContentsColumn: View {
             .softTopEdgeEffect()
             #if os(macOS)
             // The web's column: no system row separators or striping, a foot of Settings and Share under it.
+            .padding(.top, 12)
             .scrollContentBackground(.hidden)
             .safeAreaInset(edge: .bottom, spacing: 0) { macFoot }
             .sheet(isPresented: $sharing) {
