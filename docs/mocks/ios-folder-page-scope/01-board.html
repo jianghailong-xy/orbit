@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>iOS folder page: Open / Completed / Trash — board 01</title>
+<style>
+:root {
+  --brand: #3b6cf6; --brand-tint: #eef2fe; --text-1: #1d1f24; --text-2: #4b5160; --text-3: #8a90a0;
+  --sep: #e3e5ea; --danger: #e5483d; --orange: #f08a24; --note: #8a5200; --note-bg: #fff6e8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9ebef; font: 14px/1.45 -apple-system, "SF Pro Text", Inter, "PingFang SC", "Noto Sans SC", sans-serif; color: var(--text-1); }
+.board { width: 2260px; padding: 36px 40px 44px; background: #e9ebef; }
+h1 { font-size: 26px; margin: 0 0 6px; }
+.lede { color: var(--text-2); margin: 0 0 26px; max-width: 1500px; font-size: 15px; }
+.row { display: flex; gap: 30px; align-items: flex-start; margin-bottom: 34px; }
+.frame { width: 345px; flex: none; }
+.flabel { font-weight: 700; font-size: 15px; margin-bottom: 3px; }
+.tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 4px; margin-right: 6px; vertical-align: 2px; font-weight: 600; }
+.tag.now { background: #fde8e8; color: #c0392b; }
+.tag.built { background: #eceff4; color: #5b6475; }
+.tag.rec { background: #e3f4e8; color: #1f8a3d; }
+.tag.alt { background: #fff1dc; color: #a35f00; }
+.fsub { color: var(--text-2); font-size: 12.5px; min-height: 54px; margin-bottom: 8px; }
+
+/* ---- phone ---- */
+.phone { width: 345px; height: 690px; background: #fff; border-radius: 38px; border: 7px solid #15171b; position: relative; overflow: hidden; }
+.p-status { height: 40px; display: flex; justify-content: space-between; align-items: center; padding: 0 26px 0 30px; font-weight: 600; font-size: 14px; }
+.p-island { width: 96px; height: 26px; background: #000; border-radius: 14px; }
+.p-bar { height: 58px; display: flex; align-items: center; padding: 0 12px; position: relative; }
+.p-circle { width: 40px; height: 40px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.13); display: flex; align-items: center; justify-content: center; }
+.p-titles { position: absolute; left: 0; right: 0; text-align: center; pointer-events: none; }
+.p-title { font-weight: 600; font-size: 16px; }
+.p-ws { color: var(--text-3); font-size: 11.5px; }
+.p-ws b { color: var(--text-2); font-weight: 600; }
+.p-caps { margin-left: auto; height: 40px; border-radius: 20px; background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.13); display: flex; align-items: center; gap: 18px; padding: 0 13px; }
+.p-caps .on { color: var(--brand); }
+.p-sec { color: var(--text-3); font-size: 17px; font-weight: 600; margin: 16px 18px 4px; display: flex; justify-content: space-between; align-items: center; }
+.p-row { margin: 0 18px; padding: 9px 0 10px; border-bottom: 1px solid var(--sep); }
+.p-r1 { display: flex; align-items: center; gap: 8px; }
+.p-t { flex: 1; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-when { color: var(--text-3); font-size: 12px; flex: none; }
+.p-sub { color: var(--text-3); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.p-sub.or { color: var(--orange); }
+.p-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--orange); }
+.p-prog { display: inline-flex; align-items: center; gap: 6px; background: #f1f2f5; border-radius: 6px; padding: 1px 7px; font-size: 11.5px; color: var(--text-2); margin-right: 6px; }
+.p-prog i { display: inline-block; width: 34px; height: 3px; border-radius: 2px; background: #cfd3db; }
+.p-folder { display: flex; align-items: center; gap: 10px; }
+.p-folder .n { margin-left: auto; color: var(--text-3); font-size: 13px; }
+.dim { position: absolute; inset: 0; background: rgba(0,0,0,.08); }
+.menu { position: absolute; right: 12px; top: 104px; width: 236px; background: #fbfbfc; border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.22); padding: 5px 0; font-size: 15px; z-index: 3; }
+.mi { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
+.mi .ic { width: 18px; display: flex; justify-content: center; color: var(--text-1); }
+.mi .r { margin-left: auto; color: var(--text-3); font-size: 13px; }
+.mi.danger, .mi.danger .ic { color: var(--danger); }
+.mi.hl { background: #eef0f4; }
+.msep { height: 7px; background: #f0f1f4; margin: 4px 0; }
+.mnote { font-size: 11px; color: var(--text-3); padding: 0 14px 4px 42px; margin-top: -5px; }
+
+/* ---- marks & notes ---- */
+.mark { position: absolute; width: 22px; height: 22px; border-radius: 50%; background: #e5483d; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; z-index: 6; box-shadow: 0 0 0 2px #fff; }
+.ring { position: absolute; border: 2.5px solid #e5483d; border-radius: 12px; z-index: 5; }
+.ring.g { border-color: #1f9d55; }
+.mark.g { background: #1f9d55; }
+.notes { margin-top: 10px; font-size: 12.5px; color: var(--text-2); }
+.notes li { margin-bottom: 3px; }
+.notes { padding-left: 18px; }
+
+/* ---- side panels ---- */
+.panel { background: #fff; border-radius: 14px; padding: 18px 22px; flex: 1; min-width: 0; }
+.panel h2 { font-size: 17px; margin: 0 0 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #eceef2; vertical-align: top; }
+th { color: var(--text-3); font-weight: 600; font-size: 12px; }
+td.y { color: #1f8a3d; } td.n { color: #c0392b; }
+.q { background: var(--note-bg); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; color: var(--note); font-size: 13.5px; }
+.q b { color: #5c3700; }
+code { font: 12px "JetBrains Mono", ui-monospace, monospace; background: #f2f3f6; padding: 0 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="7.5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="16.5" cy="12" r="1.5" fill="currentColor"/></symbol>
+    <symbol id="compose" viewBox="0 0 24 24"><path d="M11 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M17.5 3.5a2 2 0 0 1 3 3L12 15l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+    <symbol id="filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="filterfill" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M6.5 8.5h11M8.5 12h7M10.5 15.5h3" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="pencil" viewBox="0 0 24 24"><path d="M16 4.5a2.1 2.1 0 0 1 3 3L8 18.5l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="tag" viewBox="0 0 24 24"><path d="M3.5 12.5V4.5h8l9 9-8 8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8" cy="9" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="group" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="14" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.5l2 2.2h8.5A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l-3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="spin" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="board">
+  <h1>iOS 文件夹页：切换 Open / Completed / Trash — 设计板 01</h1>
+  <p class="lede">
+    问题（你的截图，"Orbit iOS" 文件夹）：文件夹页只显示打开它时列表所在的视图，页面上没有任何地方能切到 Completed，也看不出当前是哪个视图。
+    Web 的文件夹头部早已有视图菜单（设计板 <code>session-folder-page-filter</code>，11-22），规则是：<b>文件夹是"工作区列表限定到一个文件夹"，能收窄列表的控件在文件夹里照样能用</b>。
+    本板把同一规则搬到 iPhone（Mac / iPad 同一份 <code>SessionFolderPage</code>，Android 同样缺，需另出板）。
+  </p>
+
+  <!-- ============ ROW 1 ============ -->
+  <div class="row">
+
+    <!-- ① today -->
+    <div class="frame">
+      <div class="flabel"><span class="tag now">现在 · main</span>① ⋯ 只有改名 / 删除</div>
+      <div class="fsub">视图跟着进入时的列表走，页面里改不了。想看已完成：返回 → 切 Completed → 再进文件夹（文件夹里没有已完成会话时，Completed 列表根本不画这个文件夹）。</div>
+      <div class="phone">
+        <div class="p-status"><span>5:38</span><span class="p-island"></span><span>4G</span></div>
+        <div class="p-bar">
+          <div class="p-circle"><svg width="20" height="20"><use href="#back"/></svg></div>
+          <div class="p-titles"><div class="p-title">Orbit iOS</div><div class="p-ws">orbit-ws01</div></div>
+          <div class="p-caps"><svg width="22" height="22"><use href="#more"/></svg><svg width="21" height="21"><use href="#compose"/></svg></div>
+        </div>
+        <div class="p-sec">Needs you</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Guests can Retry or Send as written…</span><span class="p-dot"></span><span class="p-when">7h ago</span></div><div class="p-sub or"><span class="p-prog"><i></i>0/6</span>Ready to start</div></div>
+        <div class="p-sec">Working</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Think through the UI design</span><svg width="15" height="15" style="color:#8a90a0"><use href="#clock"/></svg><span class="p-when">8m ago</span></div><div class="p-sub">Waiting for a free slot</div></div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">macOS client matches the web</span><svg width="15" height="15" style="color:#8a90a0"><use href="#spin"/></svg><span class="p-when">34m ago</span></div><div class="p-sub">Drawers task resumed with option A…</div></div>
+        <div class="p-sec">Today</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">iOS pre-release review</span><span class="p-when">4h ago</span></div><div class="p-sub">Diagram now shows subagent calls…</div></div>
+        <div class="dim"></div>
+        <div class="menu">
+          <div class="mi"><span class="ic"><svg width="17" height="17"><use href="#pencil"/></svg></span>Rename…</div>
+          <div class="mi danger"><span class="ic"><svg width="17" height="17"><use href="#trash"/></svg></span>Delete Folder…</div>
+        </div>
+        <div class="ring" style="right:6px;top:96px;width:248px;height:96px"></div>
+        <div class="mark" style="right:244px;top:88px">1</div>
+      </div>
+      <ul class="notes"><li><b>1</b> 菜单里没有视图；标题下也不写当前视图。</li></ul>
+    </div>
+
+    <!-- ② built -->
+    <div class="frame">
+      <div class="flabel"><span class="tag built">方案 C · 已提交 57ffcf8cee</span>② 视图塞进 ⋯</div>
+      <div class="fsub">能切了，但：页面仍不说自己在哪个视图（<b>2</b>）；切换只管这一页，返回后列表还在 Open（<b>3</b>，与 Web 不一致）；Trash 留在文件夹里（Web 是去工作区 Trash）。</div>
+      <div class="phone">
+        <div class="p-status"><span>5:38</span><span class="p-island"></span><span>4G</span></div>
+        <div class="p-bar">
+          <div class="p-circle"><svg width="20" height="20"><use href="#back"/></svg></div>
+          <div class="p-titles"><div class="p-title">Orbit iOS</div><div class="p-ws">orbit-ws01</div></div>
+          <div class="p-caps"><svg width="22" height="22"><use href="#more"/></svg><svg width="21" height="21"><use href="#compose"/></svg></div>
+        </div>
+        <div class="p-sec">Today</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">iOS pre-release review</span><span class="p-when">4h ago</span></div><div class="p-sub">Diagram now shows subagent calls…</div></div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Merge-to-main interaction</span><span class="p-when">7h ago</span></div><div class="p-sub">Mockup 3c99733 pushed: merge card…</div></div>
+        <div class="p-sec">Yesterday</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">TestFlight build 141 notes</span><span class="p-when">Tue</span></div><div class="p-sub">Release notes posted to the beta…</div></div>
+        <div class="dim"></div>
+        <div class="menu">
+          <div class="mi"><span class="ic"></span>Open</div>
+          <div class="mi"><span class="ic"><svg width="16" height="16"><use href="#check"/></svg></span>Completed</div>
+          <div class="mi"><span class="ic"></span>Trash</div>
+          <div class="msep"></div>
+          <div class="mi"><span class="ic"><svg width="17" height="17"><use href="#pencil"/></svg></span>Rename…</div>
+          <div class="mi danger"><span class="ic"><svg width="17" height="17"><use href="#trash"/></svg></span>Delete Folder…</div>
+        </div>
+        <div class="ring" style="left:60px;top:76px;width:210px;height:44px"></div>
+        <div class="mark" style="left:50px;top:68px">2</div>
+      </div>
+      <ul class="notes"><li><b>2</b> 页面看起来和 Open 一样，只是少了 Needs you / Working。</li><li><b>3</b> 视图存在页面自己的状态里，不回写工作区列表。</li></ul>
+    </div>
+
+    <!-- ③ A menu -->
+    <div class="frame">
+      <div class="flabel"><span class="tag rec">方案 A · 推荐</span>③ 和工作区列表同一个 ≡ 菜单</div>
+      <div class="fsub">把文件夹页的 ⋯ 换成工作区列表那个 ≡（同一图标、同一位置、同一顺序），文件夹自己的两项排在最后。Trash 带 ↗：去工作区的 Trash（没有文件夹），与 Web 一致。</div>
+      <div class="phone">
+        <div class="p-status"><span>5:38</span><span class="p-island"></span><span>4G</span></div>
+        <div class="p-bar">
+          <div class="p-circle"><svg width="20" height="20"><use href="#back"/></svg></div>
+          <div class="p-titles"><div class="p-title">Orbit iOS</div><div class="p-ws">orbit-ws01</div></div>
+          <div class="p-caps"><svg width="22" height="22"><use href="#filter"/></svg><svg width="21" height="21"><use href="#compose"/></svg></div>
+        </div>
+        <div class="p-sec">Needs you</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Guests can Retry or Send as written…</span><span class="p-dot"></span><span class="p-when">7h ago</span></div><div class="p-sub or"><span class="p-prog"><i></i>0/6</span>Ready to start</div></div>
+        <div class="p-sec">Working</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Think through the UI design</span><span class="p-when">8m ago</span></div><div class="p-sub">Waiting for a free slot</div></div>
+        <div class="dim"></div>
+        <div class="menu">
+          <div class="mi"><span class="ic"><svg width="16" height="16"><use href="#check"/></svg></span>Open</div>
+          <div class="mi hl"><span class="ic"></span>Completed</div>
+          <div class="mi"><span class="ic"></span>Trash<span class="r"><svg width="13" height="13"><use href="#out"/></svg></span></div>
+          <div class="msep"></div>
+          <div class="mi"><span class="ic"><svg width="17" height="17"><use href="#tag"/></svg></span>Filter by Tag<span class="r">All <svg width="11" height="11"><use href="#chev"/></svg></span></div>
+          <div class="mi"><span class="ic"><svg width="17" height="17"><use href="#group"/></svg></span>Group by Tag</div>
+          <div class="msep"></div>
+          <div class="mi"><span class="ic"><svg width="17" height="17"><use href="#pencil"/></svg></span>Rename…</div>
+          <div class="mi danger"><span class="ic"><svg width="17" height="17"><use href="#trash"/></svg></span>Delete Folder…</div>
+        </div>
+        <div class="ring g" style="right:10px;top:50px;width:86px;height:48px"></div>
+        <div class="mark g" style="right:88px;top:42px">4</div>
+        <div class="ring g" style="right:6px;top:100px;width:248px;height:118px"></div>
+        <div class="mark g" style="right:244px;top:126px">5</div>
+      </div>
+      <ul class="notes"><li><b>4</b> 图标与工作区列表一致（≡）；不是 Open 或有标签筛选时变实心（列表已有这条规则）。</li><li><b>5</b> 视图 → 标签 → 文件夹操作，三组。新建文件夹不出现（文件夹里没有子文件夹）。</li></ul>
+    </div>
+
+    <!-- ④ A completed -->
+    <div class="frame">
+      <div class="flabel"><span class="tag rec">方案 A · 推荐</span>④ 选了 Completed 之后</div>
+      <div class="fsub">仍在这个文件夹页，列出文件夹里已完成的会话。标题下的副标题写出视图（<b>6</b>），≡ 变实心（<b>7</b>），一眼看出"这不是 Open"。</div>
+      <div class="phone">
+        <div class="p-status"><span>5:38</span><span class="p-island"></span><span>4G</span></div>
+        <div class="p-bar">
+          <div class="p-circle"><svg width="20" height="20"><use href="#back"/></svg></div>
+          <div class="p-titles"><div class="p-title">Orbit iOS</div><div class="p-ws">orbit-ws01 · <b>Completed</b></div></div>
+          <div class="p-caps"><span class="on"><svg width="22" height="22"><use href="#filterfill"/></svg></span><svg width="21" height="21"><use href="#compose"/></svg></div>
+        </div>
+        <div class="p-sec">Today</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Folder row reports one number</span><span class="p-when">2h ago</span></div><div class="p-sub">Landed on main; web and iOS show…</div></div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Share sheet title on iPad</span><span class="p-when">5h ago</span></div><div class="p-sub">Fixed the popover anchor; TestFlight…</div></div>
+        <div class="p-sec">Yesterday</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">TestFlight build 141 notes</span><span class="p-when">Tue</span></div><div class="p-sub">Release notes posted to the beta…</div></div>
+        <div class="p-sec">2–7 days ago</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Soft top edge on the folder page</span><span class="p-when">Sat</span></div><div class="p-sub">Board 04 option A applied to every…</div></div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Needs you folds like Pinned</span><span class="p-when">Fri</span></div><div class="p-sub">The fold is shared with the workspace…</div></div>
+        <div class="ring g" style="left:90px;top:72px;width:156px;height:22px;border-radius:8px"></div>
+        <div class="mark g" style="left:62px;top:78px">6</div>
+        <div class="ring g" style="right:58px;top:53px;width:36px;height:36px;border-radius:50%"></div>
+        <div class="mark g" style="right:96px;top:44px">7</div>
+      </div>
+      <ul class="notes"><li><b>6</b> Open 时副标题仍只有工作区名，和今天一样；只有偏离默认时才多一个词。</li><li><b>7</b> ✎ 新会话照旧建在这个文件夹里。</li></ul>
+    </div>
+
+    <!-- ⑤ A back -->
+    <div class="frame">
+      <div class="flabel"><span class="tag rec">方案 A · 推荐</span>⑤ 返回工作区列表</div>
+      <div class="fsub">Open / Completed 是工作区列表和文件夹页<b>共用</b>的一个选择（Web 的规则）：在文件夹里选了 Completed，返回后列表也是 Completed，再进别的文件夹也是。标签筛选只属于文件夹页，返回时丢掉，免得文件夹行被藏起来。</div>
+      <div class="phone">
+        <div class="p-status"><span>5:38</span><span class="p-island"></span><span>4G</span></div>
+        <div class="p-bar">
+          <div class="p-circle"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+          <div style="margin-left:12px"><div class="p-title">orbit-ws01</div><div class="p-ws"><b>Completed</b></div></div>
+          <div class="p-caps"><span class="on"><svg width="22" height="22"><use href="#filterfill"/></svg></span><svg width="21" height="21"><use href="#compose"/></svg></div>
+        </div>
+        <div class="p-row" style="margin-top:8px"><div class="p-folder"><svg width="20" height="20" style="color:#8a90a0"><use href="#folder"/></svg><span class="p-t">Orbit iOS</span><span class="n">5</span></div></div>
+        <div class="p-row"><div class="p-folder"><svg width="20" height="20" style="color:#8a90a0"><use href="#folder"/></svg><span class="p-t">Android parity</span><span class="n">3</span></div></div>
+        <div class="p-sec">Today</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Plan usage accounts board</span><span class="p-when">1h ago</span></div><div class="p-sub">All recommendations taken; web live…</div></div>
+        <div class="p-sec">Yesterday</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Prod standby moved to k3s</span><span class="p-when">Tue</span></div><div class="p-sub">Streaming on the new slot; old pair…</div></div>
+        <div class="ring" style="left:58px;top:64px;width:110px;height:38px;border-radius:8px;border-color:#a35f00;border-style:dashed"></div>
+        <div class="mark" style="left:176px;top:72px;background:#a35f00">8</div>
+      </div>
+      <ul class="notes"><li><b>8</b> 待你定 Q3：iPhone 工作区列表今天也不写当前视图（只有菜单里的勾）。顺手加上同一个副标题？</li></ul>
+    </div>
+  </div>
+
+  <!-- ============ ROW 2 ============ -->
+  <div class="row">
+    <!-- ⑥ B -->
+    <div class="frame">
+      <div class="flabel"><span class="tag alt">方案 B · 备选</span>⑥ ≡ 和 ⋯ 分开放</div>
+      <div class="fsub">≡ 管视图和标签，⋯ 管改名 / 删除，职责更清楚；代价是右上角三个按钮，比工作区列表多一个，长文件夹名更早被截断。</div>
+      <div class="phone" style="height:300px">
+        <div class="p-status"><span>5:38</span><span class="p-island"></span><span>4G</span></div>
+        <div class="p-bar">
+          <div class="p-circle"><svg width="20" height="20"><use href="#back"/></svg></div>
+          <div class="p-titles" style="right:70px"><div class="p-title">Orbit iOS</div><div class="p-ws">orbit-ws01</div></div>
+          <div class="p-caps"><svg width="22" height="22"><use href="#filter"/></svg><svg width="22" height="22"><use href="#more"/></svg><svg width="21" height="21"><use href="#compose"/></svg></div>
+        </div>
+        <div class="p-sec">Needs you</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Guests can Retry or Send as written…</span><span class="p-dot"></span><span class="p-when">7h ago</span></div><div class="p-sub or"><span class="p-prog"><i></i>0/6</span>Ready to start</div></div>
+        <div class="p-sec">Working</div>
+        <div class="p-row"><div class="p-r1"><span class="p-t">Think through the UI design</span><span class="p-when">8m ago</span></div><div class="p-sub">Waiting for a free slot</div></div>
+      </div>
+    </div>
+
+    <div class="panel" style="flex:1.25">
+      <h2>规则（方案 A）</h2>
+      <table>
+        <tr><th>控件</th><th>工作区列表</th><th>文件夹页（现在）</th><th>文件夹页（A）</th><th>两页之间</th></tr>
+        <tr><td>Open / Completed</td><td class="y">✓ ≡ 菜单</td><td class="n">✕ 固定为进入时的</td><td class="y">✓ ≡ 菜单</td><td>共用：双向带过去（同 Web）</td></tr>
+        <tr><td>Trash</td><td class="y">✓ 平铺，无文件夹</td><td class="n">✕</td><td>菜单项 ↗ 离开文件夹，到工作区 Trash</td><td>—</td></tr>
+        <tr><td>Filter by Tag</td><td class="y">✓（藏起文件夹行）</td><td class="n">✕</td><td class="y">✓ 只筛这个文件夹</td><td>文件夹页自己的：返回即清</td></tr>
+        <tr><td>Group by Tag</td><td class="y">✓</td><td class="n">✕</td><td class="y">✓ 文件夹内分组</td><td>同上</td></tr>
+        <tr><td>New Folder…</td><td class="y">✓</td><td>—</td><td>—（无子文件夹）</td><td>—</td></tr>
+        <tr><td>Rename… / Delete Folder…</td><td>文件夹行长按</td><td>⋯</td><td>≡ 菜单最后一组</td><td>—</td></tr>
+        <tr><td>标题下写视图</td><td class="n">✕（Q3）</td><td class="n">✕</td><td class="y">非 Open 时 "· Completed"</td><td>—</td></tr>
+        <tr><td>✎ 新会话</td><td>不进文件夹</td><td>进这个文件夹</td><td>不变</td><td>—</td></tr>
+        <tr><td>Scheduled runs 页</td><td>—</td><td>无菜单</td><td>同一个 ≡，只有视图组</td><td>同上规则</td></tr>
+        <tr><td>iPad 宽屏 / Mac</td><td>分段控件 / "Open ⌄" 菜单</td><td class="n">✕</td><td>文件夹页也画同一控件</td><td>共用</td></tr>
+      </table>
+      <p style="font-size:12.5px;color:var(--text-2);margin:12px 0 0">
+        要动的文件：<code>SessionFolderPage.swift</code>（菜单、副标题）、<code>AgentsView.swift</code>（把 <code>view</code> 从列表的 @State 提到两页共用的地方；菜单抽成共用）、
+        <code>Navigation.swift</code>（<code>SessionFolderAddress.view</code> 改为跟随共用视图）、<code>SessionFolderPageWiringTests</code>。
+        已提交的 57ffcf8cee（方案 C）按你的选择改写或撤回。Android 文件夹页同样缺，另出一张板。
+      </p>
+    </div>
+
+    <div class="panel" style="flex:1">
+      <h2>待你定</h2>
+      <div class="q"><b>Q1 菜单放哪。</b> A（推荐）：⋯ 换成工作区列表的 ≡，一个菜单装下视图、标签、文件夹操作，与列表长得一样。B：≡ 和 ⋯ 分开，三个按钮。C：保持已提交的做法（视图塞进 ⋯）。</div>
+      <div class="q"><b>Q2 视图是否和工作区列表共用。</b> 推荐共用（Web 就是这样，也是"文件夹 = 列表的一部分"的意思）。否则返回后列表和刚才看的不一致。</div>
+      <div class="q"><b>Q3 iPhone 工作区列表也写出视图吗。</b> 今天 Completed 列表除了少几个分区，和 Open 看不出区别。推荐一起加 "Completed" 副标题，规则相同：只在非 Open 时出现。</div>
+      <div class="q"><b>Q4 文件夹里要不要标签筛选。</b> 推荐要（Web 已有）。若想先小步，可以第一版只上视图，标签下一步。</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

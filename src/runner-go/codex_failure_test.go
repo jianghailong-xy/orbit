@@ -33,7 +33,7 @@ var codexFailureSamples = []failureSample{
 	{
 		// events.ts RETRYABLE_ENGINE_ERROR_PREFIXES: the task run it killed on 2026-09-29; codex_capacity_retry_test.go.
 		where: "events.ts RETRYABLE_ENGINE_ERROR_PREFIXES (2026-09-29)",
-		said:  codexCapacityMessage, kind: failureCapacity, text: codexCapacityMessage,
+		said:  codexCapacityMessage, kind: failureCapacity, scope: failureScopeModel, text: codexCapacityMessage,
 	},
 	{
 		// Verbatim from session 33yiyd1Su3ZPLjIzJCuOz (engineinstall_test.go realCodex401).

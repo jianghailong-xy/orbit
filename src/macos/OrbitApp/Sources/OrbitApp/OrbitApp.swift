@@ -142,7 +142,9 @@ struct RootView: View {
                 MainView()
                     .sessionSearchSheet(model)
                     .wikiCreateHost(model)
+                    .enrollSheet(model)
                     .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
+                    .sessionRowModals(model)
             } else {
                 LoginView()
             }

@@ -27,3 +27,11 @@ The owner confirmed the board on 2026-11-23 with the recommended option on all t
 1. **Setting: A.** A "Landing" section in workspace settings with both choices visible: Pull request (Default badge) and Push as me (Faster badge).
 2. **Label: keep "Pull request"** with the Default badge. Its description says Orbit pushes when GitHub allows it and opens a pull request when main requires one.
 3. **Tip: 1.** "Faster next time: Push as me" sits inside the waiting-for-review landing card, is dismissible, and is not shown once Push as me is on.
+
+## Push as me becomes the default (owner 2026-12-01)
+
+`04-push-as-me-default-web.png` is rendered from the real `WorkspaceLandingSetting` and the app's CSS after the change.
+New workspaces store PUSH_AS_ME and show it selected. Migration 1870 pins every earlier workspace to PULL_REQUEST, so
+none of them changes. Push as me is listed first with the Default badge, and the Faster badge goes because the Mac and Android rows
+hold one badge. Edge case: a new workspace whose GitHub connection lapses keeps Push as me selected but disabled, and
+its landings open a pull request until GitHub is connected again.

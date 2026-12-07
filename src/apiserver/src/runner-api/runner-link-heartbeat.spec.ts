@@ -90,7 +90,8 @@ test('a heartbeat the gateway forwarded is answered with what waits, and recorde
   assert.match(sql, /JOIN "approval" a ON a\."session_id" = s\.id AND a\.status IN \('ALLOWED', 'DENIED'\)/);
   assert.match(sql, /WHEN a\."background_job_id" IS NOT NULL THEN a\."background_job_id" = ANY \(s\."running_bg_shells"\)/);
   assert.match(sql, /t\.id = a\."turn_id" AND t\.status <> 'ANSWERED'/);
-  assert.match(sql, /c\."tool_use_id" = a\."tool_use_id" AND c\."finished_at" IS NOT NULL/);
+  assert.match(sql, /tc_r\."type" = 'tool_result'\s+AND tc_r\."payload"->>'toolUseId' = a\."tool_use_id"/);
+  assert.match(sql, /tc_u\."type" = 'tool_use'\s+AND tc_u\."payload"->>'id' = a\."tool_use_id"/);
   assert.equal(w.presenceWrites[0].update.gatewayId, 'orbit-link-gateway-1');
   assert.equal(w.presenceWrites[0].update.linkState, 'LINK');
 });

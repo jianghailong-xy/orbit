@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, authedFetch } from '../api';
 import { sha256Hex } from './sha256';
+import { DRIVE_STORAGE_FULL, driveFullMessage } from './drive';
 
 /**
  * Resumable uploads into the drive (docs/drive-technical-design.md §4.1, board 02-web frame 3): each file is
@@ -237,9 +238,12 @@ class Offline extends Error {}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Whether a failure is the network's (try again) rather than the server's answer (stop and say it). */
+/** Whether a failure is the network's (try again) rather than the server's answer (stop and say it). A full Drive's 507
+ *  is the server's answer: trying again would only be refused again. */
 const transient = (error: unknown) =>
-  error instanceof TypeError || error instanceof Offline || (error instanceof ApiError && error.status >= 500);
+  error instanceof TypeError
+  || error instanceof Offline
+  || (error instanceof ApiError && error.status >= 500 && error.code !== DRIVE_STORAGE_FULL);
 
 async function pump(): Promise<void> {
   if (running) return;
@@ -272,6 +276,8 @@ async function send(key: string, signal: AbortSignal): Promise<void> {
         rate: null,
         error: 'Connection lost.',
       });
+    } else if (error instanceof ApiError && error.code === DRIVE_STORAGE_FULL) {
+      patch(key, { status: 'failed', rate: null, error: driveFullMessage(error.body ?? {}, upload.name, upload.size) });
     } else {
       patch(key, { status: 'failed', rate: null, error: error instanceof Error ? error.message : String(error) });
     }

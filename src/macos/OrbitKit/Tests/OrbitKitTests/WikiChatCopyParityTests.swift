@@ -222,7 +222,7 @@ final class WikiChatCopyParityTests: XCTestCase {
         let model = try String(contentsOf: find("src/macos/OrbitApp/Sources/OrbitApp/WikiChatModel.swift"), encoding: .utf8)
         let pairs: [(web: String, native: String, rule: String)] = [
             ("<SessionComposer", "ComposerView(console: console,", "the session page's composer"),
-            ("attachmentsBefore={wikiChatChips(attachments, dispatch)}", "AnyView(WikiChatChips(chat: chat))",
+            ("attachmentsBefore={origin.quiet ? null : wikiChatChips(attachments, dispatch)}", "AnyView(WikiChatChips(chat: chat))",
              "the page and the selection lead the attachment row"),
             ("aria-label={wikiChatRemove(page.label)} onClick={() => dispatch({ type: 'crossPage' })}",
              "chip(remove: WikiChatCopy.remove(page.label), cross: { chat.crossPage() })", "the page's cross"),

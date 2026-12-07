@@ -157,6 +157,12 @@ final class OwnerRequestsModel {
         adopt(try await api.applyOwnerRequestChange(request.id, OwnerRequestApplyBody(maxConcurrent: maxConcurrent)))
     }
 
+    /// A GIT_IDENTITY card's Save and continue: the server writes the identity to the repository and answers with the card,
+    /// DONE. It waits for the runner, so a refusal (400, 409, 422) is thrown with the server's sentence.
+    func answerGitIdentity(_ request: OwnerRequest, _ body: OwnerRequestGitIdentityBody) async throws {
+        adopt(try await api.answerOwnerRequestGitIdentity(request.id, body))
+    }
+
     /// A PROJECT_REOPEN card's Reopen: the server reopens the project as the project page's press does, settles every
     /// pending reopen request of it, and answers with this card, DONE.
     func reopenProject(_ request: OwnerRequest) async throws {

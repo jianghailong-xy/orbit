@@ -6,9 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -593,20 +591,13 @@ func TestTaskCLICommentReadsStdinAndAuthorsAsAgentInSession(t *testing.T) {
 }
 
 func TestTaskCLIRefusesInsecureCredentialStorageWithoutMutatingIt(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows does not expose Unix credential permission bits")
-	}
 	home := t.TempDir()
 	t.Setenv("ORBIT_HOME", home)
 	if err := saveConfig(&RunnerConfig{ServerURL: "https://example.invalid", RunnerToken: "secret"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(configPath(), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	loosen(t, home, 0o755)
+	loosen(t, configPath(), 0o644)
 
 	var out bytes.Buffer
 	err := cmdTaskCLI([]string{"list", "--json"}, strings.NewReader(""), &out)

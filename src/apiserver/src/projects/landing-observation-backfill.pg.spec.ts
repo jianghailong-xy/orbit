@@ -278,7 +278,7 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`, goal: 'what reached main before revision 29 is seen there',
-      coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
+      coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
       ...(options.started ? { startedAt: new Date() } : {}),
     },
   });

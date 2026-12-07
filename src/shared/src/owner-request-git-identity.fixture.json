@@ -1,0 +1,234 @@
+{
+  "card": {
+    "tag": "GIT",
+    "primary": "Save and continue",
+    "nameLabel": "Name",
+    "emailLabel": "Email",
+    "where": "Saved to /root/ClickHouse-on-Ceph/.git/config on wikova. Your global git config is not changed.",
+    "paused": [
+      "1 paused write will run again.",
+      "2 paused writes will run again."
+    ],
+    "saved": "Saved Ada Lovelace <ada@example.invalid>; the paused work is running again."
+  },
+  "answerPath": "owner-requests/2zwl9P860anNnsZ471im9/git-identity",
+  "answerBody": {
+    "name": "Ada Lovelace",
+    "email": "ada@example.invalid"
+  },
+  "pending": {
+    "id": "2zwl9P860anNnsZ471im9",
+    "kind": "GIT_IDENTITY",
+    "state": "PENDING",
+    "title": "Git on wikova needs a name and email for ClickHouse-on-Ceph",
+    "why": "Git on wikova has no name or email for /root/ClickHouse-on-Ceph, so Orbit paused a write there instead of committing under an invented identity. Orbit will save your answer to that repository's .git/config only (user.name and user.email), never your global git config, and then run the paused work again. Nothing was committed yet.",
+    "blocksTaskIds": [],
+    "ifUnanswered": null,
+    "options": null,
+    "recommendedOption": null,
+    "steps": null,
+    "secretSpec": null,
+    "verifyHint": null,
+    "repoUrlNorm": null,
+    "workspaceId": "2zwl9P860anNnsZ471imC",
+    "scheduleId": null,
+    "scheduleRunId": null,
+    "approvalId": null,
+    "scheduleChangeRequestId": null,
+    "conditionId": null,
+    "payload": {
+      "root": "/root/ClickHouse-on-Ceph",
+      "paused": [
+        {
+          "kind": "COMMIT",
+          "taskId": null,
+          "pausedAt": "2026-12-01T09:00:00.000Z",
+          "projectId": null,
+          "sessionId": "2zwl9P860anNnsZ471imD",
+          "sessionPublicId": "2zwl9P860anNnsZ471imD",
+          "taskPublicId": null,
+          "projectPublicId": null
+        },
+        {
+          "kind": "MERGE",
+          "taskId": null,
+          "pausedAt": "2026-12-01T09:00:00.000Z",
+          "projectId": null,
+          "sessionId": "2zwl9P860anNnsZ471imE",
+          "mergeTarget": "main",
+          "requestedBy": "USER",
+          "sessionPublicId": "2zwl9P860anNnsZ471imE",
+          "taskPublicId": null,
+          "projectPublicId": null
+        }
+      ],
+      "runnerId": "2zwl9P860anNnsZ471imB",
+      "runnerName": "wikova",
+      "workspaceId": "2zwl9P860anNnsZ471imC",
+      "workspacePublicId": "2zwl9P860anNnsZ471imC",
+      "runnerPublicId": "2zwl9P860anNnsZ471imB"
+    },
+    "browserSite": null,
+    "browserRunnerId": null,
+    "changeSpec": null,
+    "expiresAt": null,
+    "clientRequestId": null,
+    "askedBySessionId": "2zwl9P860anNnsZ471imD",
+    "projectId": null,
+    "resolvedAt": null,
+    "resolvedByUserId": null,
+    "resolvedBySessionId": null,
+    "resolvedClient": null,
+    "resolutionNote": null,
+    "answer": null,
+    "translation": null,
+    "createdAt": "2026-12-01T09:00:00.000Z",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "conditionPublicId": null,
+    "publicId": "2zwl9P860anNnsZ471im9",
+    "schedulePublicId": null,
+    "scheduleRunPublicId": null,
+    "scheduleChangeRequestPublicId": null,
+    "askedBySessionPublicId": "2zwl9P860anNnsZ471imD",
+    "resolvedBySessionPublicId": null,
+    "workspacePublicId": "2zwl9P860anNnsZ471imC",
+    "browserRunnerPublicId": null,
+    "resolvedByUserPublicId": null,
+    "projectPublicId": null,
+    "approvalPublicId": null,
+    "blocksTaskPublicIds": []
+  },
+  "refusals": [
+    {
+      "name": "  ",
+      "email": "ada@example.invalid",
+      "status": 400,
+      "body": {
+        "code": "GIT_IDENTITY_INVALID",
+        "message": "The git name is blank. Enter one. Nothing was saved."
+      }
+    },
+    {
+      "name": "Ada Lovelace",
+      "email": "",
+      "status": 400,
+      "body": {
+        "code": "GIT_IDENTITY_INVALID",
+        "message": "The git email is blank. Enter one. Nothing was saved."
+      }
+    },
+    {
+      "name": "Ada\nLovelace",
+      "email": "ada@example.invalid",
+      "status": 400,
+      "body": {
+        "code": "GIT_IDENTITY_INVALID",
+        "message": "The git name must be one line. Nothing was saved."
+      }
+    },
+    {
+      "name": "Ada Lovelace",
+      "email": "ada@example.invalid\n[core]",
+      "status": 400,
+      "body": {
+        "code": "GIT_IDENTITY_INVALID",
+        "message": "The git email must be one line. Nothing was saved."
+      }
+    }
+  ],
+  "answered": {
+    "id": "2zwl9P860anNnsZ471im9",
+    "kind": "GIT_IDENTITY",
+    "state": "DONE",
+    "title": "Git on wikova needs a name and email for ClickHouse-on-Ceph",
+    "why": "Git on wikova has no name or email for /root/ClickHouse-on-Ceph, so Orbit paused a write there instead of committing under an invented identity. Orbit will save your answer to that repository's .git/config only (user.name and user.email), never your global git config, and then run the paused work again. Nothing was committed yet.",
+    "blocksTaskIds": [],
+    "ifUnanswered": null,
+    "options": null,
+    "recommendedOption": null,
+    "steps": null,
+    "secretSpec": null,
+    "verifyHint": null,
+    "repoUrlNorm": null,
+    "workspaceId": "2zwl9P860anNnsZ471imC",
+    "scheduleId": null,
+    "scheduleRunId": null,
+    "approvalId": null,
+    "scheduleChangeRequestId": null,
+    "conditionId": null,
+    "payload": {
+      "root": "/root/ClickHouse-on-Ceph",
+      "paused": [
+        {
+          "kind": "COMMIT",
+          "taskId": null,
+          "resumed": {
+            "at": "2026-12-01T09:00:00.000Z",
+            "outcome": "QUEUED",
+            "attempts": 1
+          },
+          "pausedAt": "2026-12-01T09:00:00.000Z",
+          "projectId": null,
+          "sessionId": "2zwl9P860anNnsZ471imD",
+          "sessionPublicId": "2zwl9P860anNnsZ471imD",
+          "taskPublicId": null,
+          "projectPublicId": null
+        },
+        {
+          "kind": "MERGE",
+          "taskId": null,
+          "resumed": {
+            "at": "2026-12-01T09:00:00.000Z",
+            "outcome": "QUEUED",
+            "attempts": 1
+          },
+          "pausedAt": "2026-12-01T09:00:00.000Z",
+          "projectId": null,
+          "sessionId": "2zwl9P860anNnsZ471imE",
+          "mergeTarget": "main",
+          "requestedBy": "USER",
+          "sessionPublicId": "2zwl9P860anNnsZ471imE",
+          "taskPublicId": null,
+          "projectPublicId": null
+        }
+      ],
+      "runnerId": "2zwl9P860anNnsZ471imB",
+      "runnerName": "wikova",
+      "workspaceId": "2zwl9P860anNnsZ471imC",
+      "workspacePublicId": "2zwl9P860anNnsZ471imC",
+      "runnerPublicId": "2zwl9P860anNnsZ471imB"
+    },
+    "browserSite": null,
+    "browserRunnerId": null,
+    "changeSpec": null,
+    "expiresAt": null,
+    "clientRequestId": null,
+    "askedBySessionId": "2zwl9P860anNnsZ471imD",
+    "projectId": null,
+    "resolvedAt": "2026-12-01T09:00:00.000Z",
+    "resolvedByUserId": "2zwl9P860anNnsZ471imA",
+    "resolvedBySessionId": null,
+    "resolvedClient": "web",
+    "resolutionNote": null,
+    "answer": {
+      "name": "Ada Lovelace",
+      "email": "ada@example.invalid"
+    },
+    "translation": null,
+    "createdAt": "2026-12-01T09:00:00.000Z",
+    "updatedAt": "2026-12-01T09:00:00.000Z",
+    "conditionPublicId": null,
+    "publicId": "2zwl9P860anNnsZ471im9",
+    "schedulePublicId": null,
+    "scheduleRunPublicId": null,
+    "scheduleChangeRequestPublicId": null,
+    "askedBySessionPublicId": "2zwl9P860anNnsZ471imD",
+    "resolvedBySessionPublicId": null,
+    "workspacePublicId": "2zwl9P860anNnsZ471imC",
+    "browserRunnerPublicId": null,
+    "resolvedByUserPublicId": "2zwl9P860anNnsZ471imA",
+    "projectPublicId": null,
+    "approvalPublicId": null,
+    "blocksTaskPublicIds": []
+  }
+}

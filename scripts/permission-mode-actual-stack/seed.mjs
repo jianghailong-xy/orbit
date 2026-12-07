@@ -168,6 +168,8 @@ const ownerSays = async (s, text) => {
   const { s, turnId } = await startSession('noAuto', { title: 'Tidy the changelog', prompt: Q1, model: 'claude-opus-5-5', permissionMode: 'auto' });
   await exchange(s, turnId, Q1, A1, [() => report(s, 'auto', turnId)]);
   await ownerPicks(s, { model: 'claude-haiku-4-5' }, 'web');
+  // The engine re-spawned on Haiku 4.5 takes Default, and the runner has no Auto to switch it back to: the gap lasts.
+  await events(s, ['system', { subtype: 'resumed' }], ['system', { subtype: 'agent_tools', agentTools: agentToolsReport('default') }]);
 }
 
 // ② A claim-time substitution: Bypass asked for on a runner deployed as root, which Claude Code refuses; the claim hands Auto.

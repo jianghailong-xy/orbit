@@ -35,7 +35,7 @@ class WikiDocsContractTest {
         "owner_decision", "merge_receipt", "note")
     private val verdicts = listOf("verified", "not_found", "no_quote", "unresolved")
     private val checkers = setOf("server", "runner")
-    private val withdrawReasons = setOf("rejected", "retired", "superseded", "anchor_changed", "anchor_missing")
+    private val withdrawReasons = setOf("rejected", "retired", "superseded", "anchor_changed", "anchor_missing", "out_of_scope")
     private val blockKinds = setOf("paragraph", "item", "heading", "code", "diagram")
     /** OrbitKit `WikiPlanSectionKind`'s cases. */
     private val sectionKinds = setOf("overview", "concepts", "flow", "interface", "data", "ops", "pitfalls", "decisions", "conventions", "other")
@@ -144,6 +144,9 @@ class WikiDocsContractTest {
         // A sentence citing a repository file gone from origin/main names the file, and no entry.
         val byPath = """{"text":"见设计文档。","status":"withdrawn","notes":[1],"newTokens":[],"withdrawn":{"reason":"anchor_missing","entryId":null,"path":"docs/old.md","at":"2026-09-30T03:00:00.000Z"}}"""
             .decodeAs(WikiDocSentence.serializer())
+        val laterReason = """{"text":"Withdrawn sentence.","status":"withdrawn","withdrawn":{"reason":"future_reason"}}"""
+            .decodeAs(WikiDocSentence.serializer())
+        assertEquals("future_reason", laterReason.withdrawn?.reason)
         assertEquals("anchor_missing", byPath.withdrawn?.reason)
         assertEquals("docs/old.md", byPath.withdrawn?.path)
         assertNull(byPath.withdrawn?.entryId)

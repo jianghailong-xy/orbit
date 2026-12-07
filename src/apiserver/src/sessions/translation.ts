@@ -108,9 +108,42 @@ function systemPrompt(from: LanguageCode, to: LanguageCode): string {
     'file paths, file names, URLs, shell commands, code identifiers, flags, version numbers and error ' +
     'messages quoted from tools. Keep the markdown structure exactly: headings, lists and their ' +
     'numbering, block quotes, tables, emphasis, images (an `![alt](…)` stays one picture: translate ' +
-    'the alt text, keep the brackets and their contents) and line breaks. Text that is already in ' +
-    `${languageName(to)} stays as it is.`
+    'the alt text, keep the brackets and their contents) and line breaks. ' +
+    // An agent sometimes writes in the owner's language already. "Text that is already in X stays as it is" was
+    // not enough: a short label with code words in it was translated the other way (leftTargetLanguage).
+    `Your reply is always in ${languageName(to)}: a message, or a part of one, that is already in ` +
+    `${languageName(to)} is repeated exactly as it is, and never translated into ${languageName(from)} ` +
+    'or any other language.'
   );
+}
+
+/** The letters of the languages that are not written in Latin ones. */
+const OWN_SCRIPT: Partial<Record<LanguageCode, RegExp>> = {
+  'zh-Hans': /\p{Script=Han}/u,
+  'zh-Hant': /\p{Script=Han}/u,
+  ja: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u,
+  ko: /\p{Script=Hangul}/u,
+  ru: /\p{Script=Cyrillic}/u,
+  uk: /\p{Script=Cyrillic}/u,
+  ar: /\p{Script=Arabic}/u,
+  hi: /\p{Script=Devanagari}/u,
+  th: /\p{Script=Thai}/u,
+  he: /\p{Script=Hebrew}/u,
+  el: /\p{Script=Greek}/u,
+  bn: /\p{Script=Bengali}/u,
+};
+
+/**
+ * Whether the translator took `source` OUT of the language it was to translate into: the text carried that
+ * language's letters and the reply has none left. It happens when the text was already in that language — an
+ * agent that wrote to the owner in the owner's language — and the model, told it was reading the other one,
+ * went the other way: production, 2026-12-04, a coordinator question written in Chinese came back with one
+ * option label, `加 seccomp 封住并加 spec`, as `Add seccomp confinement and add a spec`, and the card was shown
+ * "Translated" with that one label in English. Says nothing for a language written in Latin letters.
+ */
+export function leftTargetLanguage(source: string, reply: string, to: LanguageCode): boolean {
+  const script = OWN_SCRIPT[to];
+  return script !== undefined && script.test(source) && !script.test(reply);
 }
 
 /** Room for the answer: a translation is about as long as its source, and CJK tokenizes densely. */
@@ -216,7 +249,8 @@ const RETRY_DELAYS_MS = [500, 1500];
 /**
  * Translate `text` from `from` into `to`. Resolves with the translation; rejects with
  * TranslationFailed on anything else — no key, a non-2xx answer, a reply cut off by its token limit,
- * a reply with no text, one that mangled the protected spans, or the timeout (20 s by default,
+ * a reply with no text, one that mangled the protected spans or left the language it was to be in
+ * (leftTargetLanguage), or the timeout (20 s by default,
  * decision 4A). A network failure or a 429/5xx answer is tried up to three times in all, within that
  * same timeout. The race is a hard outer bound even if a fetch implementation ignores abort. While the circuit
  * breaker above is open it rejects at once with UNAVAILABLE and asks nothing.
@@ -272,6 +306,9 @@ export async function translate(
     }
     const content = typeof choice?.message?.content === 'string' ? choice.message.content.trim() : '';
     if (!content) throw new TranslationFailed('EMPTY', 'The translator returned nothing.');
+    if (leftTargetLanguage(masked, content, to)) {
+      throw new TranslationFailed('MANGLED', 'The translation came back in the wrong language.');
+    }
     return restoreVerbatim(content, spans);
   };
   // Transient failures are tried again after a short pause, all inside the one timeout below.

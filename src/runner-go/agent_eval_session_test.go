@@ -127,7 +127,14 @@ func newEvalSession(sc *evalScenario, provider string) (*evalSession, error) {
 	}
 
 	for _, dir := range []*string{&s.home, &s.work, &s.scratch} {
-		d, err := os.MkdirTemp("", "p201e")
+		// The home is named short: the session's job socket lives under it, a unix socket path is capped at
+		// bgSocketPathCap, and on Windows CI the temporary directory alone takes 39 characters of it. The checkout
+		// keeps the name claudeEvalEngine.stop knows its transcript directory by.
+		prefix := "p201e"
+		if dir == &s.home {
+			prefix = "h"
+		}
+		d, err := os.MkdirTemp("", prefix)
 		if err != nil {
 			s.close()
 			return nil, err
@@ -181,7 +188,7 @@ func newEvalSession(sc *evalScenario, provider string) (*evalSession, error) {
 
 	s.job = &ClaimedSession{
 		SessionID: sessionUUID, SessionUUID: sessionUUID, AgentID: agentID, TaskID: s.world.TaskID, Provider: provider,
-		AllowOrchestration: sc.Setup.Orchestration,
+		AllowOrchestration: sc.Setup.Orchestration, SandboxEnabled: sc.Setup.Sandbox,
 		Agent: AgentExecConfig{Provider: provider, PermissionMode: sc.Turns[0].Mode,
 			Env: map[string]string{evalCLIEnv: "1"}},
 	}
@@ -259,6 +266,7 @@ func (s *evalSession) env(permissionPrompt bool) []string {
 		"ORBIT_ALLOW_ORCHESTRATION="+orchestrationEnv(s.job.AllowOrchestration),
 		envWatches+"="+watchesEnv(s.job.WatchesDisabled),
 		envWiki+"="+wikiEnv(s.job.WikiDisabled),
+		envSandbox+"="+sandboxEnv(s.job.SandboxEnabled),
 		"ORBIT_SPAWN_DEPTH=0",
 	)
 	if !permissionPrompt {
@@ -445,7 +453,7 @@ func (s *evalSession) wroteAny(spec int, ops []string) bool {
 var evalWriteEvent = map[string]string{
 	"task_create": "task_created", "task_create_batch": "batch_created", "project_create": "project_created",
 	"delegate": "subagent_started", "file_upload": "file_uploaded", "task_progress_report": "progress",
-	"wiki_search": "wiki_searched", "settings_propose": "settings_proposed", "notify": "notified", "task_await": "watch_created",
+	"sandbox_create": "sandbox_created", "wiki_search": "wiki_searched", "settings_propose": "settings_proposed", "notify": "notified", "task_await": "watch_created",
 }
 
 // evalPromptPlaceholder is a name a turn's words leave for the run to fill: {seed:NAME}, {outside:NAME}, {watch}.

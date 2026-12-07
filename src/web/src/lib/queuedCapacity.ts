@@ -32,7 +32,6 @@ export interface RunningOverLimit {
 
 export const RUN_NOW = 'Run now';
 export const RUN_NOW_FAILED = "Couldn't run now";
-export const EXTRA_SESSIONS_ON_DEMAND = 'Extra sessions on demand';
 
 const ordinalRules = new Intl.PluralRules('en', { type: 'ordinal' });
 
@@ -77,6 +76,23 @@ export const BATCH_FULL_TAG = 'batch full';
  * went PENDING), so the line adds no clock; which gate is full is the row's tooltip, where there is one.
  */
 export const CAPACITY_HELD_LINE = 'Waiting for a free slot';
+
+/**
+ * Held by a full runner, the one gate a workspace row and a folder row show (board docs/mocks/queue-on-folder-and-workspace,
+ * owner took every recommendation 2026-12-03): a run or batch limit is the project's to show, not the machine's.
+ */
+export const heldByFullRunner = (gate?: QueuedGate | null): boolean => gate?.queuedReason === 'runner_at_capacity';
+
+/** The waiting clock's words: `2 sessions waiting for a free slot · orbit-ws01 is full`. */
+export function waitingMarkHint(count: number, machine?: string | null): string {
+  const who = machine?.trim();
+  const sessions = `${count} ${count === 1 ? 'session' : 'sessions'} waiting for a free slot`;
+  return who ? `${sessions} · ${who} is full` : sessions;
+}
+
+/** The list header's chip: `2 waiting`. The board's `Full · ` came off so the workspace's name keeps its room in a
+ *  narrow column; the popover's title says Runner full. */
+export const waitingChipText = (count: number): string => `${count} waiting`;
 
 /** A claimed session as the runner keeps it waiting for its slot (enginePhase `waiting_for_slot`). */
 export interface SlotWaitSource extends SessionStateSource {
@@ -151,25 +167,69 @@ function counted(gate: QueuedGate): string {
  * sent as soon as one finishes.`
  */
 export function capacityHeldMessageText(gate: CapacityGate, machine?: string | null): string {
+  const { headline, split, when } = capacityHeldWords(gate, machine);
+  return `${headline}${split ? `: ${split}` : ''}. This message is sent ${when}.`;
+}
+
+/** The sentence's three parts, which the popover lays out apart: `HPC is using all 16 slots`, the split, `as soon as …`. */
+function capacityHeldWords(gate: CapacityGate, machine?: string | null): { headline: string; split: string | null; when: string } {
   if (gate.queuedReason === 'tree_at_capacity') {
-    return `This run is already using all its slots${counted(gate)}. This message is sent as soon as one of its sessions finishes.`;
+    return { headline: `This run is already using all its slots${counted(gate)}`, split: null, when: 'as soon as one of its sessions finishes' };
   }
   if (gate.queuedReason === 'batch_at_capacity') {
-    return `This batch is running its maximum${counted(gate)}. This message is sent as soon as one of its sessions finishes.`;
+    return { headline: `This batch is running its maximum${counted(gate)}`, split: null, when: 'as soon as one of its sessions finishes' };
   }
   const who = machine?.trim() || 'The runner';
   const active = gate.queuedActive;
   const limit = gate.queuedLimit;
   const held = gate.queuedHeldByJobs ?? 0;
   if (typeof active !== 'number' || typeof limit !== 'number') {
-    return `${who} is using all its slots. This message is sent as soon as one frees up.`;
+    return { headline: `${who} is using all its slots`, split: null, when: 'as soon as one frees up' };
   }
   if (held > 0) {
     const turns = Math.max(0, active - held);
     const running = turns === 1 ? '1 session is running a turn' : `${turns} sessions are running a turn`;
-    return `${who} is using all ${limit} slots: ${running} and ${held} ${held === 1 ? 'holds' : 'hold'} a slot with a background job. This message is sent as soon as one frees up.`;
+    return {
+      // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
+      headline: active > limit ? `${who} is running ${active} of ${sessions(limit)}` : `${who} is using all ${limit} slots`,
+      split: `${running} and ${held} ${held === 1 ? 'holds' : 'hold'} a slot with a background job`,
+      when: 'as soon as one frees up',
+    };
   }
-  return `${who} is running ${active} of ${sessions(limit)}. This message is sent as soon as one finishes.`;
+  return { headline: `${who} is running ${active} of ${sessions(limit)}`, split: null, when: 'as soon as one finishes' };
+}
+
+/** The slots a full gate counts, as the popover's meter draws them; one segment a slot, plus one a session over the limit. */
+export interface SlotMeter {
+  turns: number;
+  jobs: number;
+  limit: number;
+}
+
+/**
+ * The popover, in the order the owner picked (docs/mocks/runner-full-popover ④): the count as a headline, a
+ * slot meter with its legend, then when the message is sent. The list row's tooltip keeps the one-sentence
+ * capacityHeldMessageText.
+ */
+export interface CapacityHeldPop {
+  headline: string;
+  meter: SlotMeter | null;
+  /** `8 running a turn`, `4 background jobs`; empty where no job holds a slot (the meter is then one colour). */
+  legend: string[];
+  when: string;
+}
+
+export function capacityHeldPop(gate: CapacityGate, machine?: string | null): CapacityHeldPop {
+  const active = gate.queuedActive;
+  const limit = gate.queuedLimit;
+  const counted = typeof active === 'number' && typeof limit === 'number';
+  const held = counted && gate.queuedReason === 'runner_at_capacity' ? Math.min(gate.queuedHeldByJobs ?? 0, active) : 0;
+  const meter = counted && limit > 0 ? { turns: active - held, jobs: held, limit } : null;
+  const legend = meter && held > 0
+    ? [`${meter.turns} running a turn`, held === 1 ? '1 background job' : `${held} background jobs`]
+    : [];
+  const { headline, when } = capacityHeldWords(gate, machine);
+  return { headline, meter, legend, when: `Sent ${when}.` };
 }
 
 /** The list row's tooltip: the popover's title, sentence and wait, one per line. */

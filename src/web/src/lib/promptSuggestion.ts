@@ -43,7 +43,8 @@ export interface PromptSuggestionGate {
    *  summary counts. The card is what to answer, so nothing is guessed beside it. */
   pendingApprovals: number;
   waitingKind?: string | null;
-  /** The conversation is Open (not Completed or in the Trash) and a message can reach it. */
+  /** A message can reach the conversation: not in the Trash. Completed counts — a message sent there
+   *  brings it back to Open. */
   sendable: boolean;
   /** The run failed: its own card says what to do next. */
   failed: boolean;

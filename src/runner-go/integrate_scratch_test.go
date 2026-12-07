@@ -160,6 +160,28 @@ func TestAJobClearsItsLegacyScratchBeforeStagingTheNewOne(t *testing.T) {
 	}
 }
 
+// TestRemoveIntegrationWorktreeClearsALockedLeftover is the restart case: a runner killed between
+// `worktree add` writing the admin entry and the tree becoming usable leaves the path locked
+// ("initializing") with its directory never finished. A single --force does not remove a locked
+// worktree and prune skips one, so unless removeIntegrationWorktree clears the lock the re-claimed
+// job's `worktree add` at the same path fails on its own leftover.
+func TestRemoveIntegrationWorktreeClearsALockedLeftover(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	scratch := r.scratchPath("job-restarted")
+	mustGit(t, r.work, "worktree", "add", "-q", "--detach", scratch, "main")
+	mustGit(t, r.work, "worktree", "lock", "--reason", "initializing", scratch)
+	if err := os.RemoveAll(scratch); err != nil {
+		t.Fatalf("delete the scratch directory: %v", err)
+	}
+
+	removeIntegrationWorktree(r.work, scratch)
+
+	if _, err := git(r.work, "worktree", "add", "--detach", scratch, "main"); err != nil {
+		t.Fatalf("a fresh worktree add at the cleared path failed: %v", err)
+	}
+}
+
 func mustMkdir(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {

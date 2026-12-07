@@ -1,15 +1,19 @@
 import SwiftUI
 import OrbitKit
+#if os(macOS)
+import AppKit
+import QuartzCore
+#endif
 
 /// An agent's `documents_sync` call as its sync's card (board docs/mocks/drive-sync-card): the same live numbers as
-/// the Drive popover, kept current after the agent's turn ends, since the sync runs in the background. A sync that
-/// ends cleanly folds to one line; failures, a stop and a failed sync stay open. The words are `DriveSyncCard`'s.
+/// the Drive popover, kept current after the agent's turn ends, since the sync runs in the background. The card stays
+/// open when the sync ends; Hide folds a clean one to one line. The words are `DriveSyncCard`'s.
 ///
 /// Web parity: `src/web/src/components/drive/DriveSyncCard.tsx`.
 struct DriveSyncCardView: View {
     let syncID: String
     @Environment(AppModel.self) private var app
-    @State private var open: Bool?
+    @State private var open = true
     @State private var allFailed = false
 
     private var drive: DriveModel? { app.drive }
@@ -18,7 +22,7 @@ struct DriveSyncCardView: View {
     var body: some View {
         Group {
             if let sync {
-                if DriveSyncCard.folds(sync) && !(open ?? false) {
+                if DriveSyncCard.folds(sync) && !open {
                     folded(sync)
                 } else {
                     card(sync)
@@ -174,6 +178,11 @@ struct DriveSyncCardView: View {
 private struct SyncBar: View {
     let fraction: Double?
     let tint: Color
+    #if !os(macOS)
+    private let frameInterval: Double = 1.0 / 30.0
+    #endif
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.liveRowCues) private var liveRowCues
 
     var body: some View {
         GeometryReader { geometry in
@@ -181,13 +190,21 @@ private struct SyncBar: View {
                 Capsule().fill(Color.primary.opacity(0.08))
                 if let fraction {
                     Capsule().fill(tint).frame(width: geometry.size.width * min(1, max(0, fraction)))
+                } else if reduceMotion || !liveRowCues {
+                    Capsule().fill(tint.opacity(0.8))
+                        .frame(width: geometry.size.width * 0.3)
+                        .offset(x: geometry.size.width * 0.35)
                 } else {
-                    TimelineView(.animation) { context in
+                    #if os(macOS)
+                    MacIndeterminateBarView(tint: tint, period: 1.4)
+                    #else
+                    TimelineView(.animation(minimumInterval: frameInterval)) { context in
                         let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
                         Capsule().fill(tint.opacity(0.8))
                             .frame(width: geometry.size.width * 0.3)
                             .offset(x: geometry.size.width * (phase * 1.3 - 0.3))
                     }
+                    #endif
                 }
             }
             .clipShape(Capsule())
@@ -198,3 +215,92 @@ private struct SyncBar: View {
         .accessibilityValue(fraction.map { "\(Int(($0 * 100).rounded())) percent" } ?? "")
     }
 }
+
+#if os(macOS)
+private struct MacIndeterminateBarView: NSViewRepresentable {
+    let tint: Color
+    let period: Double
+
+    func makeNSView(context: Context) -> BarNSView {
+        BarNSView(tint: tint, period: period)
+    }
+
+    func updateNSView(_ view: BarNSView, context: Context) {
+        view.update(tint: tint, period: period)
+    }
+
+    final class BarNSView: NSView {
+        private let bar = CALayer()
+        private var currentTint: Color
+        private var currentNSColor: NSColor
+        private var period: Double
+        private var lastWidth: CGFloat = 0
+
+        init(tint: Color, period: Double) {
+            self.currentTint = tint
+            self.currentNSColor = NSColor(tint.opacity(0.8))
+            self.period = period
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.masksToBounds = true
+            layer?.addSublayer(bar)
+            applyColor()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layout() {
+            super.layout()
+            let width = bounds.width
+            let height = bounds.height
+            guard width > 0, height > 0 else { return }
+            let barWidth = width * 0.3
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            bar.bounds = CGRect(x: 0, y: 0, width: barWidth, height: height)
+            bar.cornerRadius = height / 2
+            bar.position = CGPoint(x: -barWidth / 2, y: height / 2)
+            CATransaction.commit()
+            if abs(width - lastWidth) > 0.5 || bar.animation(forKey: "sweep") == nil {
+                lastWidth = width
+                bar.removeAnimation(forKey: "sweep")
+                let anim = CABasicAnimation(keyPath: "position.x")
+                anim.fromValue = -barWidth / 2
+                anim.toValue = width + barWidth / 2
+                anim.duration = period
+                anim.repeatCount = .infinity
+                anim.isRemovedOnCompletion = false
+                bar.add(anim, forKey: "sweep")
+            }
+        }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            applyColor()
+        }
+
+        func update(tint: Color, period: Double) {
+            if tint != currentTint {
+                currentTint = tint
+                currentNSColor = NSColor(tint.opacity(0.8))
+                applyColor()
+            }
+            if period != self.period {
+                self.period = period
+                lastWidth = 0
+                needsLayout = true
+            }
+        }
+
+        private func applyColor() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.bar.backgroundColor = self.currentNSColor.cgColor
+                CATransaction.commit()
+            }
+        }
+    }
+}
+#endif

@@ -13,6 +13,8 @@
  *     only where the read shows tool output — with no key beyond an event's;
  *   - a `head` frame holds exactly the fields of the read's `events?after=` header;
  *   - approvals, queued_turns_changed, translation, task_progress, tombstone, status, session_updated: never;
+ *   - `guest_turns_changed` (@orbit/shared GUEST_TURNS_CHANGED_FRAME) only on a guest's stream, and then empty: seq 0,
+ *     no payload field, no other key. A link's stream never carries it;
  *   - and the red line (share-red-line.ts): no planted value in any frame's text, no red-line field in any envelope.
  */
 import { isDeepStrictEqual } from 'node:util';
@@ -27,6 +29,8 @@ export const NEVER_ON_A_VIEWER_STREAM: readonly string[] = [
   'status', 'session_updated',
 ];
 
+/** The guest's own signal: their messages changed, re-read them (GuestSessionsController.stream). */
+const GUEST_TURNS_CHANGED = 'guest_turns_changed';
 const LIVE_ALWAYS = new Set(['text_delta', 'thinking_delta', 'resync', 'ping']);
 const LIVE_TOOL_OUTPUT = new Set(['tool_output', 'background_output']);
 /** The keys a stream frame may have: a paged read's event's (`truncated` only when trimmed; `turnPublicId` the twin
@@ -45,6 +49,9 @@ export interface ViewerDoor {
   texts: string[];
   /** Values that must reach neither the read nor the stream. */
   neverShown: readonly string[];
+  /** Whether this is a guest's door, whose stream may say its own messages changed (`guest_turns_changed`). A link's
+   *  is not: leave it out. */
+  guest?: boolean;
 }
 
 /** Every way the stream crosses its read: empty when it holds. */
@@ -63,6 +70,13 @@ export function viewerStreamCrossings(door: ViewerDoor): string[] {
       if (!isDeepStrictEqual(got, headerKeys)) problems.push(`${at}: head fields ${got.join(',')} ≠ the read's header ${headerKeys.join(',')}`);
       const red = RED_LINE_FIELDS.filter((f) => keysOf(frame.payload).has(f));
       if (red.length) problems.push(`${at}: red-line fields ${red.join(', ')}`);
+      return;
+    }
+    if (frame.type === GUEST_TURNS_CHANGED) {
+      if (!door.guest) problems.push(`${at}: a guest's own signal on a link's stream`);
+      if (!isDeepStrictEqual(frame, { seq: 0, type: GUEST_TURNS_CHANGED, payload: {} })) {
+        problems.push(`${at}: carries ${JSON.stringify(frame).slice(0, 200)}, not an empty signal`);
+      }
       return;
     }
     const extra = keys.filter((k) => !EVENT_KEYS.has(k));

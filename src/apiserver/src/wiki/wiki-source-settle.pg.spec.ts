@@ -10,7 +10,7 @@
  *
  *   1. a quote the draft's redaction masked — a value beside a name with TOKEN in it, and a workspace.env value — is
  *      applied: the card's Apply finds it in the record redacted the same way, and so does Review's Accept of an ordinary
- *      session's op; what is stored is the redacted quote, unverified, on the call's row id;
+ *      session's op; what is stored is the redacted quote, unverified, on the call's tool_use id;
  *   2. a fabricated quote is still refused: a value the record does not hold (both would read [redacted]), words it does
  *      not hold around a [redacted], and a [redacted] where the redactor took nothing out, at the draft; a card's or an
  *      op's stored quote that is not in the record, at the press and at the Accept; and a quote of a call cited before it
@@ -19,7 +19,7 @@
  *      (the engine generating for it, as when it calls wiki_propose): the card is made, and
  *      the op waits for the owner in Manual, Tiered and Automatic alike, a reinforce too, with nothing stored for the
  *      source; a press or an Accept before the call is stored is refused; once it is, the press and the Accept resolve it
- *      to the call's row, its quote verified;
+ *      to the call (its tool_use id), its quote verified;
  *   4. another session's call or one never made is still refused: a tool_use_id no session ever carries, or that turns up
  *      in another of the owner's sessions or in another account's, at the press and at the Accept; one that two sessions
  *      carry, a row id that names no call, a challenge's call not stored yet, and any call no session carries cited by a
@@ -48,6 +48,7 @@ import { hashPassword } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { wordSql } from '../test-support/session-word';
+import { recordToolCall, recordToolResult } from './wiki-tool-call-fixture';
 import '../test-support/daemon-routes-over-http';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
@@ -170,16 +171,31 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     api('POST', `/api/wiki/chat-drafts/${pub(draftId)}/${what}`, ownerToken, body);
   const accept = (changesetId: string, opId: string) => api('POST', `/api/wiki/changesets/${pub(changesetId)}/decide`, ownerToken,
     { decisions: [{ opId: pub(opId), action: 'accept' }] });
-  /** A call the runner delivered: stored as the event ingestion stores one, a uuid(7) row of the session's, its result in. */
-  const storeCall = (sessionId: string, toolUseId: string, output: string, command = 'cat src/runner/enroll.ts') =>
-    prisma.toolCall.create({ data: { sessionId, name: 'Bash', toolUseId, input: { command }, output, isError: false, finishedAt: new Date() }, select: { id: true } });
-  /** A call whose tool_use the runner delivered and whose tool_result it has not yet: the row with its input, no output. */
-  const startCall = (sessionId: string, toolUseId: string, command = 'cat lease.conf') =>
-    prisma.toolCall.create({ data: { sessionId, name: 'Bash', toolUseId, input: { command }, isError: false }, select: { id: true } });
-  /** Its tool_result delivered, as writeToolCalls stores one: output, is_error and finished_at on the call's rows. */
+  /**
+   * A call the runner delivered, as ingestion stores one: its tool_use and tool_result events (uuid(7) rows of the
+   * session's). `id` is its tool_use id, what a `tool_call` source names.
+   */
+  const storeCall = async (sessionId: string, toolUseId: string, output: string, command = 'cat src/runner/enroll.ts') => {
+    const call = await recordToolCall(sql, { sessionId, name: 'Bash', toolUseId, input: { command }, output });
+    return { id: toolUseId, sessionId };
+  };
+  /** A call whose tool_use the runner delivered and whose tool_result it has not yet: the event, the row with no output. */
+  const startCall = async (sessionId: string, toolUseId: string, command = 'cat lease.conf') => {
+    const call = await recordToolCall(sql, { sessionId, name: 'Bash', toolUseId, input: { command }, result: false });
+    return { id: toolUseId, sessionId };
+  };
+  /**
+   * The run_event a `tool_call` source of this call is stored as: its latest result, or its tool_use when it was stored
+   * while the call had none (`use`).
+   */
+  const storedAs = async (call: { id: string; sessionId: string }, which: 'result' | 'use' = 'result') => (await sql.query(
+    which === 'result'
+      ? `SELECT "id" FROM "run_event" WHERE "session_id" = $1 AND "type" = 'tool_result' AND "payload"->>'toolUseId' = $2 ORDER BY "seq" DESC LIMIT 1`
+      : `SELECT "id" FROM "run_event" WHERE "session_id" = $1 AND "type" = 'tool_use' AND "payload"->>'id' = $2 ORDER BY "seq" LIMIT 1`,
+    [call.sessionId, call.id])).rows[0].id as string;
+  /** Its tool_result delivered in a later batch, as ingestion stores one: the event, and output, is_error and finished_at on the row. */
   const finishCall = async (sessionId: string, toolUseId: string, output: string) => {
-    const filled = await prisma.toolCall.updateMany({ where: { sessionId, toolUseId }, data: { output, isError: false, finishedAt: new Date() } });
-    assert.equal(filled.count, 1, `${toolUseId}: its one row filled`);
+    await recordToolResult(sql, { sessionId, toolUseId, output });
   };
   const add = (title: string, sources: unknown[]) => ({
     op: 'add',
@@ -254,8 +270,8 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const [entryId] = await appliedEntries(draftId);
     assert.deepEqual([(await entryRow(entryId!)).status, (await entryRow(entryId!)).trust], ['active', 'confirmed']);
     assert.deepEqual(await sourcesOf(entryId!), [
-      { kind: 'tool_call', ref: call.id, quote: TTL_STORED, verified: false },
-      { kind: 'tool_call', ref: call.id, quote: DEPLOY_STORED, verified: false },
+      { kind: 'event', ref: await storedAs(call), quote: TTL_STORED, verified: false },
+      { kind: 'event', ref: await storedAs(call), quote: DEPLOY_STORED, verified: false },
     ], "the call's row, each quote as stored — redacted, so not the record's words verbatim");
 
     // An ordinary session's op of the same quotes, in Review: its Accept reads the stored op back the same way.
@@ -272,8 +288,8 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const plainEntry = toUuid(proposed.json.ops[0].entryId);
     assert.deepEqual([(await entryRow(plainEntry)).status, (await entryRow(plainEntry)).trust], ['active', 'confirmed']);
     assert.deepEqual(await sourcesOf(plainEntry), [
-      { kind: 'tool_call', ref: plainCall.id, quote: TTL_STORED, verified: false },
-      { kind: 'tool_call', ref: plainCall.id, quote: DEPLOY_STORED, verified: false },
+      { kind: 'event', ref: await storedAs(plainCall), quote: TTL_STORED, verified: false },
+      { kind: 'event', ref: await storedAs(plainCall), quote: DEPLOY_STORED, verified: false },
     ], 'stored once, when it was proposed: the Accept adds nothing');
   });
 
@@ -341,8 +357,8 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const applied = await press(draftId);
     assert.equal(applied.status, 200, `once it is stored, the press resolves it: ${applied.text}`);
     const [chatEntry] = await appliedEntries(draftId);
-    assert.deepEqual(await sourcesOf(chatEntry!), [{ kind: 'tool_call', ref: chatCall.id, quote: LEASE_QUOTE, verified: true }],
-      "the call's row id, not the tool_use_id it was cited by, and its quote verified");
+    assert.deepEqual(await sourcesOf(chatEntry!), [{ kind: 'event', ref: await storedAs(chatCall), quote: LEASE_QUOTE, verified: true }],
+      "the call's tool_use_id it was cited by, read from its events, and its quote verified");
 
     // An ordinary session in Manual: the op waits, nothing is stored for the source, and the Accept settles it.
     const plain = await ordinarySession();
@@ -363,8 +379,8 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     assert.equal(accepted.status, 200, `once it is stored, the Accept resolves it: ${accepted.text}`);
     const entry = await entryRow(plainEntry);
     assert.deepEqual([entry.status, entry.trust, entry.unsupported], ['active', 'confirmed', false], 'live, and resting on its source');
-    assert.deepEqual(await sourcesOf(plainEntry), [{ kind: 'tool_call', ref: plainCall.id, quote: LEASE_QUOTE, verified: true }],
-      'revision 1 holds it now: the row id, its quote verified');
+    assert.deepEqual(await sourcesOf(plainEntry), [{ kind: 'event', ref: await storedAs(plainCall), quote: LEASE_QUOTE, verified: true }],
+      'revision 1 holds it now: the tool_use id, its quote verified');
 
     // A reinforce the effect policy applies at once waits too: what it would add rests on a call not stored yet.
     const leaseEntry = await ownerAdd('Turn lease');
@@ -374,7 +390,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const reinforceCall = await storeCall(plain, `${plainLate}-again`, LEASE_OUTPUT, 'cat lease.conf');
     const reinforced = await accept(toUuid(reinforce.json.changesetId), toUuid(reinforce.json.ops[0].opId));
     assert.equal(reinforced.status, 200, reinforced.text);
-    assert.deepEqual(await sourcesOf(leaseEntry), [{ kind: 'tool_call', ref: reinforceCall.id, quote: LEASE_QUOTE, verified: true }]);
+    assert.deepEqual(await sourcesOf(leaseEntry), [{ kind: 'event', ref: await storedAs(reinforceCall), quote: LEASE_QUOTE, verified: true }]);
 
     // Tiered and Automatic: what the mode takes of a stored call's op, and the owner's wait for one not stored yet.
     for (const mode of MODES.slice(1)) {
@@ -393,7 +409,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
       const heldCall = await storeCall(session, `toolu_late_${mode}_${RUN}`, LEASE_OUTPUT, 'cat lease.conf');
       const settled = await accept(toUuid(held.json.changesetId), toUuid(held.json.ops[0].opId));
       assert.equal(settled.status, 200, `${mode}: ${settled.text}`);
-      assert.deepEqual(await sourcesOf(toUuid(held.json.ops[0].entryId)), [{ kind: 'tool_call', ref: heldCall.id, quote: LEASE_QUOTE, verified: true }]);
+      assert.deepEqual(await sourcesOf(toUuid(held.json.ops[0].entryId)), [{ kind: 'event', ref: await storedAs(heldCall), quote: LEASE_QUOTE, verified: true }]);
     }
   });
 
@@ -462,7 +478,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const applied = await press(control);
     assert.equal(applied.status, 200, applied.text);
     const [entryId] = await appliedEntries(control);
-    assert.deepEqual(await sourcesOf(entryId!), [{ kind: 'tool_call', ref: stored.id, quote: LEASE_QUOTE, verified: true }]);
+    assert.deepEqual(await sourcesOf(entryId!), [{ kind: 'event', ref: await storedAs(stored), quote: LEASE_QUOTE, verified: true }]);
   });
 
   // ── 5 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -471,12 +487,11 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const decide = (changesetId: string, decision: Record<string, unknown>) =>
       api('POST', `/api/wiki/changesets/${pub(changesetId)}/decide`, ownerToken, { decisions: [decision] });
     const FABRICATED = 'lease_seconds = 999';
-    /** What the ingestion's first batch left: a uuid(7) row with the call's input, and no result. */
+    /** What the ingestion's first batch left: a tool_use event with the call's input, and no result. */
     const started = async (sessionId: string, ref: string) => {
       const row = await startCall(sessionId, ref);
-      assert.match(row.id, /^[0-9a-f]{8}-[0-9a-f]{4}-7/u, 'a uuid(7) id, as the ingestion writes one');
-      const stored = (await sql.query(`SELECT "output", "finished_at" FROM "tool_call" WHERE "id" = $1::uuid`, [row.id])).rows[0];
-      assert.deepEqual(stored, { output: null, finished_at: null }, 'no result stored yet');
+      assert.ok(await storedAs(row, 'use'), 'its tool_use event is stored');
+      assert.equal((await sql.query(`SELECT 1 FROM "run_event" WHERE "session_id" = $1 AND "type" = 'tool_result' AND "payload"->>'toolUseId' = $2`, [sessionId, ref])).rowCount, 0, 'no result stored yet');
       return row;
     };
 
@@ -497,8 +512,8 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const applied = await press(draftId);
     assert.equal(applied.status, 200, `once the result is stored, the press verifies the quote: ${applied.text}`);
     const [chatEntry] = await appliedEntries(draftId);
-    assert.deepEqual(await sourcesOf(chatEntry!), [{ kind: 'tool_call', ref: chatCall.id, quote: LEASE_QUOTE, verified: true }],
-      "the call's row id, and its quote verified against the whole record");
+    assert.deepEqual(await sourcesOf(chatEntry!), [{ kind: 'event', ref: await storedAs(chatCall), quote: LEASE_QUOTE, verified: true }],
+      "the call's tool_use id, and its quote verified against the whole record");
 
     // The card's Edit settles it the same way: the owner's revision rests on the call, its quote verified.
     const editRef = `toolu_result_edit_${RUN}`;
@@ -509,7 +524,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     assert.equal(edited.status, 200, edited.text);
     assert.deepEqual([edited.json.draft.state, edited.json.draft.decision], ['applied', 'edited']);
     const [editEntry] = await appliedEntries(editCard);
-    assert.deepEqual(await sourcesOf(editEntry!, 2), [{ kind: 'tool_call', ref: editCall.id, quote: LEASE_QUOTE, verified: true }]);
+    assert.deepEqual(await sourcesOf(editEntry!, 2), [{ kind: 'event', ref: await storedAs(editCall), quote: LEASE_QUOTE, verified: true }]);
 
     // A quote the result does not hold: the card is made, and its press and its Edit refuse it once the result is in.
     const fabRef = `toolu_result_fab_chat_${RUN}`;
@@ -544,8 +559,8 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     assert.equal(accepted.status, 200, `once the result is stored, the Accept verifies the quote: ${accepted.text}`);
     const entry = await entryRow(plainEntry);
     assert.deepEqual([entry.status, entry.trust, entry.unsupported], ['active', 'confirmed', false], 'live, and resting on its source');
-    assert.deepEqual(await sourcesOf(plainEntry), [{ kind: 'tool_call', ref: plainCall.id, quote: LEASE_QUOTE, verified: true }],
-      'revision 1 holds it now: the row id, its quote verified');
+    assert.deepEqual(await sourcesOf(plainEntry), [{ kind: 'event', ref: await storedAs(plainCall), quote: LEASE_QUOTE, verified: true }],
+      'revision 1 holds it now: the tool_use id, its quote verified');
 
     // Review's Edit settles it as the Accept does.
     const reviewRef = `toolu_result_review_edit_${RUN}`;
@@ -556,7 +571,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     await finishCall(plain, reviewRef, LEASE_OUTPUT);
     const reviewEdited = await decide(toUuid(toEdit.json.changesetId), { opId: toEdit.json.ops[0].opId, action: 'edit', edited: { title: 'Reclaim comes after one lease' } });
     assert.equal(reviewEdited.status, 200, reviewEdited.text);
-    assert.deepEqual(await sourcesOf(toUuid(toEdit.json.ops[0].entryId), 2), [{ kind: 'tool_call', ref: reviewCall.id, quote: LEASE_QUOTE, verified: true }],
+    assert.deepEqual(await sourcesOf(toUuid(toEdit.json.ops[0].entryId), 2), [{ kind: 'event', ref: await storedAs(reviewCall), quote: LEASE_QUOTE, verified: true }],
       "the owner's revision rests on the call, its quote verified");
 
     // A quote the result does not hold, in Review: refused at the Accept and at the Edit once the result is in.
@@ -585,7 +600,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     await finishCall(plain, reinforceRef, LEASE_OUTPUT);
     const reinforced = await accept(toUuid(reinforce.json.changesetId), toUuid(reinforce.json.ops[0].opId));
     assert.equal(reinforced.status, 200, reinforced.text);
-    assert.deepEqual(await sourcesOf(leaseEntry), [{ kind: 'tool_call', ref: reinforceCall.id, quote: LEASE_QUOTE, verified: true }]);
+    assert.deepEqual(await sourcesOf(leaseEntry), [{ kind: 'event', ref: await storedAs(reinforceCall), quote: LEASE_QUOTE, verified: true }]);
 
     // Tiered and Automatic: a quote of what is stored — the command — is verified at once and the op is the mode's; one of
     // the output waits for the owner, with nothing applied by the mode, beside it or alone.
@@ -599,7 +614,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
       assert.equal(asEver.status, 200, asEver.text);
       assert.deepEqual([asEver.json.ops[0].status, asEver.json.ops[0].waitsFor], mode === 'tiered' ? ['applied', undefined] : ['pending', 'verification'],
         `${mode}: a quote of its command is the mode's, as a stored call's`);
-      assert.deepEqual(await sourcesOf(toUuid(asEver.json.ops[0].entryId)), [{ kind: 'tool_call', ref: call.id, quote: 'cat lease.conf', verified: true }],
+      assert.deepEqual(await sourcesOf(toUuid(asEver.json.ops[0].entryId)), [{ kind: 'event', ref: await storedAs(call, 'use'), quote: 'cat lease.conf', verified: true }],
         `${mode}: verified and stored at once`);
       const held = await propose(session, [add(`Lease seconds in ${mode}`, [commandQuote, { kind: 'tool_call', ref, quote: LEASE_QUOTE }])], `result-output-${mode}`);
       assert.equal(held.status, 200, held.text);
@@ -607,14 +622,14 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
       const heldOp = await opRow(toUuid(held.json.ops[0].opId));
       assert.deepEqual([heldOp.decision, heldOp.applied_by_mode], ['pending', null], `${mode}: nothing applied by the mode`);
       const heldEntry = toUuid(held.json.ops[0].entryId);
-      assert.deepEqual(await sourcesOf(heldEntry), [{ kind: 'tool_call', ref: call.id, quote: 'cat lease.conf', verified: true }],
+      assert.deepEqual(await sourcesOf(heldEntry), [{ kind: 'event', ref: await storedAs(call, 'use'), quote: 'cat lease.conf', verified: true }],
         `${mode}: the command's quote stored, the output's not yet`);
       await finishCall(session, ref, LEASE_OUTPUT);
       const settled = await accept(toUuid(held.json.changesetId), toUuid(held.json.ops[0].opId));
       assert.equal(settled.status, 200, `${mode}: ${settled.text}`);
       assert.deepEqual(await sourcesOf(heldEntry), [
-        { kind: 'tool_call', ref: call.id, quote: 'cat lease.conf', verified: true },
-        { kind: 'tool_call', ref: call.id, quote: LEASE_QUOTE, verified: true },
+        { kind: 'event', ref: await storedAs(call, 'use'), quote: 'cat lease.conf', verified: true },
+        { kind: 'event', ref: await storedAs(call), quote: LEASE_QUOTE, verified: true },
       ], `${mode}: the output's quote added at the Accept, verified`);
     }
 
@@ -632,9 +647,6 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     await started(other, `toolu_result_elsewhere_${RUN}`);
     refusedAtOnce(await propose(plain, cite('Leases, as another session read them', `toolu_result_elsewhere_${RUN}`, LEASE_QUOTE), 'result-elsewhere'),
       'WIKI_QUOTE_NOT_FOUND', "another session's call without its result");
-    const byRow = await started(plain, `toolu_result_by_row_${RUN}`);
-    refusedAtOnce(await propose(plain, cite('Leases, by the row', byRow.id, LEASE_QUOTE), 'result-by-row'),
-      'WIKI_QUOTE_NOT_FOUND', 'its own call named by its row id');
     for (const [sessionId, what] of [[await newChat(true), 'chat'], [await ordinarySession(ownerToken, wsPlain, true), 'plain']] as const) {
       await started(sessionId, `toolu_result_idle_${what}_${RUN}`);
       refusedAtOnce(await propose(sessionId, cite(`Leases, idle ${what}`, `toolu_result_idle_${what}_${RUN}`, LEASE_QUOTE), `result-idle-${what}`),
@@ -643,7 +655,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
   });
 
   // ── 6 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-  await t.test('6. a call that reads the wiki is no source: as a tool_call, as its tool_use or tool_result event, or a Bash `orbit wiki read`; any other call resolves', async () => {
+  await t.test('6. a call that reads the wiki is no source: by its tool_use id, as its tool_use or tool_result event, or a Bash `orbit wiki read`; any other call resolves', async () => {
     await setMode('manual');
     const plain = await ordinarySession();
     const READ_WORDS = 'the wiki says leases last 90 seconds';
@@ -653,8 +665,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
       const seq = Number((await sql.query(`SELECT COALESCE(MAX("seq"), 0)::int + 1 AS n FROM "run_event" WHERE "session_id" = $1::uuid`, [plain])).rows[0].n);
       const use = await prisma.runEvent.create({ data: { sessionId: plain, seq, type: 'tool_use', payload: { id: toolUseId, name, input } }, select: { id: true } });
       const result = await prisma.runEvent.create({ data: { sessionId: plain, seq: seq + 1, type: 'tool_result', payload: { toolUseId, content: READ_WORDS, isError: false } }, select: { id: true } });
-      const callRow = await prisma.toolCall.create({ data: { sessionId: plain, name, toolUseId, input, output: READ_WORDS, isError: false, finishedAt: new Date() }, select: { id: true } });
-      return { toolUseId, use: use.id, result: result.id, row: callRow.id };
+      return { toolUseId, use: use.id, result: result.id };
     };
     const before = await writes();
     for (const [name, input, id] of [
@@ -666,7 +677,6 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
       const call = await stored(name, input, id);
       for (const [what, source] of [
         ['tool_call by its tool_use_id', { kind: 'tool_call', ref: call.toolUseId, quote: READ_WORDS }],
-        ['tool_call by its row', { kind: 'tool_call', ref: call.row, quote: READ_WORDS }],
         ['its tool_use event', { kind: 'event', ref: call.use }],
         ['its tool_result event', { kind: 'event', ref: call.result }],
       ] as const) {

@@ -166,7 +166,12 @@ final class FileHandoffWiringTests: XCTestCase {
         }
         // The third is the Share extension's (OrbitShare, its own target): it opens Orbit's own handoff
         // link, ShareHandoffLink, to tell the app a share arrived. It hands no file to the system.
-        XCTAssertEqual(doors, ["FileHandoff.swift": 1, "OrbitLinkCards.swift": 1, "ShareModel.swift": 1])
+        // The fourth is Drive's Open in… for a video the Mac can't play (board drive-video-player 02): it hands a
+        // player app the video's play URL, which it streams, and never a file.
+        XCTAssertEqual(doors, ["DriveViews.swift": 1, "FileHandoff.swift": 1, "OrbitLinkCards.swift": 1, "ShareModel.swift": 1])
+        let drive = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/DriveViews.swift")
+        XCTAssertTrue(drive.contains("NSWorkspace.shared.open([url], withApplicationAt: app,"))
+        XCTAssertTrue(drive.contains("url = await model.playURL(entry)"))
         // And that one call opens the handoff link alone, so the extension's door cannot become a file's.
         let share = try source("src/macos/OrbitApp/Sources/OrbitShare/ShareModel.swift")
         XCTAssertTrue(share.contains("NSWorkspace.shared.open(ShareHandoffLink.url(target:"))

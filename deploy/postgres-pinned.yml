@@ -1,7 +1,7 @@
 # Pins postgres, pgbackup and the monitoring profile's pg-monitor-role to PostgreSQL 16.14 by digest. The tag
 # docker-compose.yml names, postgres:16-alpine, has moved on to 16.16, so a host that pulls it, or has never pulled it, would
 # start another minor version on the same data. With ORBIT_REGISTRY set, the image comes from that
-# registry (production's is 10.66.0.1:5000, which holds this index by the same digest); unset, from
+# registry (production's is 10.66.0.3:30500, which holds this index by the same digest); unset, from
 # Docker Hub. A deployment opts in from its .env, which every Compose command in the directory reads:
 #
 #   COMPOSE_FILE=docker-compose.yml:deploy/postgres-pinned.yml

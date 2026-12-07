@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OwnerRequestCard,
   OwnerRequestResolved,
+  ResolutionTurnsCtx,
   WaitingOnYouTaskBadge,
   useSessionOwnerRequestInserts,
 } from './OwnerRequestCard';
@@ -15,6 +16,7 @@ import {
   snoozeRequest,
   type OwnerRequest,
   type OwnerRequestSecretGrant,
+  type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 
 vi.mock('../api', () => ({ api: vi.fn() }));
@@ -519,6 +521,50 @@ describe('the resolved summary', () => {
     expect(host.textContent).toContain(outcome);
     if (by) expect(host.textContent).toContain(by);
     else expect(host.textContent).not.toContain('by ');
+  });
+});
+
+describe('the resolved summary, while the agent is told', () => {
+  const ended = { resolvedAt: new Date(NOW - MINUTE).toISOString(), resolvedByUserId: 'me', resolvedClient: 'web' };
+  const shown = (progress: ResolutionTurnProgress) => {
+    const done = request({ ...ended, state: 'DONE', kind: 'MANUAL_STEP' });
+    return (
+      <ResolutionTurnsCtx.Provider value={new Map([[done.id, progress]])}>
+        <OwnerRequestResolved now={NOW} request={done} />
+      </ResolutionTurnsCtx.Provider>
+    );
+  };
+
+  it('says the agent reads it next turn, and Send now sends it into this one', async () => {
+    const sendNow = vi.fn();
+    await mount(shown({ stage: 'queued', sendNow }));
+    const text = host.textContent ?? '';
+    expect(text).toContain('Agent reads it next turn');
+    // The device leaves the column for the line, into the tip.
+    expect(text).not.toContain('via Web');
+    const press = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Send now');
+    expect(press).toBeDefined();
+    await act(async () => press!.click());
+    expect(sendNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no Send now where nothing running can take it', async () => {
+    await mount(shown({ stage: 'queued' }));
+    expect(host.textContent).toContain('Agent reads it next turn');
+    expect(host.textContent).not.toContain('Send now');
+  });
+
+  it('says it was sent in, then that the agent has it and when', async () => {
+    await mount(shown({ stage: 'steered' }));
+    expect(host.textContent).toContain('Sent into this turn');
+    await mount(shown({ stage: 'read', at: new Date(NOW).toISOString() }));
+    expect(host.textContent).toMatch(/Agent has it · \d/);
+  });
+
+  it('keeps the device line where no turn is known', async () => {
+    await mount(<OwnerRequestResolved now={NOW} request={request({ ...ended, state: 'DONE' })} />);
+    expect(host.textContent).toContain('via Web');
+    expect(host.textContent).not.toContain('Agent');
   });
 });
 

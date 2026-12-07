@@ -458,9 +458,7 @@ public enum TaskDetailLogic {
 
     /// The instant a picked date is sent as.
     public static func runAtISO(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
+        RelativeTime.isoString(from: date, fractionalSeconds: true)
     }
 
     /// The browser's `toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric',

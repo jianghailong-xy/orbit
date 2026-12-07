@@ -9,7 +9,7 @@ import (
 // The repos root is a convention under the user's home, not a setting.
 func TestReposRootIsUnderTheUsersHome(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestUserHome(t, home)
 	if got, want := reposRoot(), filepath.Join(home, "orbit-repos"); got != want {
 		t.Errorf("reposRoot() = %q, want %q", got, want)
 	}

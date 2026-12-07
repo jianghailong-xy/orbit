@@ -33,12 +33,16 @@ class ComposerModelTest {
         var rejectionStatus = 409
         /** Holds each POST of a turn, after the server took it, until completed: an answer on its way, or (never completed) none. */
         var turnHeld: CompletableDeferred<Unit>? = null
+        /** Optional custom JSON returned for a turn POST or session create POST. */
+        var turnAnswer: ((String) -> String)? = null
+        var createAnswer: String = """{"id":"created-session","status":"PENDING"}"""
         /** How many held POSTs were ended by the device before an answer came. */
         var turnsEnded = 0
         var failCreateAckSave = false
         /** GET /providers, and how many reads of the runners fail before one answers. */
         var providers = "[]"
         var failRunners = 0
+        var interruptAnswers: MutableList<ApiResponse> = mutableListOf()
         var runners = """[{"id":"r","modelCatalog":{"codex":[{"value":"live-model","label":"Live","reasoningLevels":["low","high"]}]},"engines":[{"engine":"codex","installed":true,"auth":"yes","accounts":[{"id":"default","auth":"yes"},{"id":"expired","auth":"no"}]}]}]"""
         fun auth() = AuthSession(HttpTransport { request ->
             val call = request.api; calls += call
@@ -51,7 +55,7 @@ class ComposerModelTest {
                     if (createLost) throw NetworkException()
                     createHeld?.let { held -> try { held.await() } catch (ended: CancellationException) { createsEnded++; throw ended } }
                     if (failCreateAckSave) failSave = true
-                    """{"id":"created-session"}"""
+                    createAnswer
                 }
                 call.path.first() == "attachments" -> {
                     uploadStarts.send(Unit)
@@ -69,7 +73,11 @@ class ComposerModelTest {
                     if (prior != null) assertEquals(prior, raw)
                     if (failPosts-- > 0) throw NetworkException() // Accepted, then response lost.
                     turnHeld?.let { held -> try { held.await() } catch (ended: CancellationException) { turnsEnded++; throw ended } }
-                    """{"turnId":"turn-$id","kind":"message","status":"PENDING"}"""
+                    turnAnswer?.invoke(id) ?: """{"turnId":"turn-$id","kind":"message","status":"PENDING"}"""
+                }
+                call.path.last() == "interrupt" && call.method == HttpMethod.POST -> {
+                    if (interruptAnswers.isNotEmpty()) return@HttpTransport interruptAnswers.removeAt(0)
+                    "{}"
                 }
                 call.path == listOf("runners") -> if (failRunners-- > 0) throw NetworkException() else runners
                 call.path == listOf("providers") -> providers
@@ -994,5 +1002,68 @@ class ComposerModelTest {
         assertNull(model.state.value.draft.pending)
         assertTrue(turnPosts(rig).all { clientTurnId(it) == pending.clientTurnId })
         assertEquals(setOf(pending.clientTurnId), rig.sends.keys)
+    }
+
+    /** Accepted sends never leave a "Message queued." / "Message accepted." / "Sent to the current turn." line above the box
+     * (iOS `ConsoleModel` / `ConsoleView`): the transcript bubble, the pending tray, or the opened session says where it went. */
+    @Test fun acceptedSendsLeaveNoQueuedNoticeAboveTheComposer() = runTest {
+        val rig = Rig(this); val model = rig.start()
+        // Regular accepted turn (status PENDING): bubble in transcript, no notice.
+        model.edit("first", 0, 0); model.send(); runCurrent()
+        assertNull(model.state.value.notice)
+        assertNotNull(model.state.value.sent)
+        model.settle(emptyList(), listOf(buildJsonObject { put("turnId", model.state.value.sent!!.turnId) }))
+
+        // Queued for next turn (placement queued): drawn by the pending tray, no notice and no transcript bubble.
+        rig.turnAnswer = { id -> """{"turnId":"turn-$id","kind":"message","placement":"queued","status":"PENDING"}""" }
+        model.edit("queued follow-up", 0, 0); model.send(queueForNextTurn = true); runCurrent()
+        assertNull(model.state.value.notice)
+        assertNull("queued follow-up belongs in the tray, not as an accepted transcript bubble", model.state.value.sent)
+
+        // Steer into current turn: drawn by the pending tray, no notice.
+        rig.turnAnswer = { id -> """{"turnId":"turn-$id","kind":"steer","placement":"steer","status":"PENDING"}""" }
+        model.edit("steer", 0, 0); model.send(); runCurrent()
+        assertNull(model.state.value.notice)
+        assertNull(model.state.value.sent)
+
+        // Routed to another session: still says where it went.
+        rig.turnAnswer = { id -> """{"turnId":"turn-$id","kind":"message","routedToSessionId":"other-run"}""" }
+        model.edit("routed", 0, 0); model.send(); runCurrent()
+        assertEquals("Sent to session other-run.", model.state.value.notice)
+        assertNull(model.state.value.sent)
+
+        // New session create (server returns status PENDING): no "Message queued." left behind when returning to the draft.
+        val target = DraftTarget("w")
+        val draft = ComposerModel(rig.session, rig.handle, target.key, backgroundScope, target); runCurrent()
+        draft.edit("open a new session", 0, 0); draft.send(); runCurrent()
+        assertEquals("created-session", draft.state.value.draft.createdSessionId)
+        assertNull(draft.state.value.notice)
+        draft.consumeCreated(); runCurrent()
+        assertNull(draft.state.value.draft.createdSessionId)
+        assertNull(draft.state.value.notice)
+    }
+
+    /** A Stop that hits `SESSION_NEXT_TURN_STARTING` (409) retries after `retryAfterSeconds` instead of surfacing
+     * "the next turn is already starting" above the composer (web `lib/stopAnswer.ts`). */
+    @Test fun stopRetriesWhenNextTurnIsAlreadyStartingWithoutShowingError() = runTest {
+        val rig = Rig(this); val model = rig.start()
+        val starting = ApiResponse(409, """{"statusCode":409,"code":"SESSION_NEXT_TURN_STARTING","message":"the next turn is already starting","retryAfterSeconds":2}""".toByteArray())
+        rig.interruptAnswers.addAll(listOf(starting, starting, ApiResponse(200, "{}".toByteArray())))
+
+        model.stop(); runCurrent()
+        assertTrue("stop stays busy while waiting to retry", model.state.value.busy)
+        assertNull("must not expose 'the next turn is already starting'", model.state.value.error)
+
+        advanceTimeBy(2_000); runCurrent()
+        assertTrue(model.state.value.busy)
+        assertNull(model.state.value.error)
+
+        advanceTimeBy(2_000); runCurrent()
+        assertFalse(model.state.value.busy)
+        assertNull(model.state.value.error)
+        assertEquals("Stop requested.", model.state.value.notice)
+        val interrupts = rig.calls.filter { it.method == HttpMethod.POST && it.path == listOf("sessions", "s", "interrupt") }
+        assertEquals(3, interrupts.size)
+        assertTrue(interrupts.all { it.body?.decodeToString() == """{"stopBackgroundWork":true}""" })
     }
 }

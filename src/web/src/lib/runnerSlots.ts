@@ -246,6 +246,16 @@ export const CLONE_FAILED_WAIT = 'This session starts once the repository is clo
 export function cloneWaitTitle(state: 'PENDING' | 'CLONING', repository: string): string {
   return `${state === 'CLONING' ? 'Cloning' : 'Waiting to clone'} ${repository}`;
 }
+/**
+ * The stage beside the waiting card's bar. Before git's first percentage the runner has not started (Queued) or
+ * GitHub is still packing the repository; git's receiving is the bar's first nine tenths and resolving deltas the
+ * last (runner-go cloneOutput).
+ */
+export function cloneStage(state: 'PENDING' | 'CLONING', progress: number | null): string {
+  if (state === 'PENDING') return 'Queued';
+  if (progress === null) return 'Preparing on GitHub…';
+  return progress < 90 ? 'Downloading' : 'Unpacking';
+}
 /** The waiting card's sentence under it: where, and when this session starts. */
 export const CLONE_WAIT_STARTS = 'This session starts when the clone is done.';
 /** A held session's list line once git has reported a percentage (board ④). */

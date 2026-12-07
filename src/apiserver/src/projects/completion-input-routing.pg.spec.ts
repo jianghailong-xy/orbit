@@ -30,6 +30,7 @@ import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import { wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -134,7 +135,6 @@ suite('OPEN work and AWAITING_INPUT do not gate evidence/request/decision input 
         id: projectId,
         ownerId,
         title: 'N7 fact-driven completion',
-        coordinatorEnabled: true,
         coordinatorSessionId,
       },
     });
@@ -180,15 +180,13 @@ suite('OPEN work and AWAITING_INPUT do not gate evidence/request/decision input 
     });
 
     // The envelope needs a row of this task's own to cite; this is the one the evidence is about.
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: sourceSessionId,
         name: 'Bash',
         toolUseId: 'toolu_n7_build',
         input: { command: 'npm test', description: 'the command this evidence is about' },
         isError: false,
-      },
-    });
+      });
     const n7Envelope = (claim: string, gaps: string[]) => ({
       claim,
       criterion: { key: 'n7-routing', text: 'the evidence revision reaches the router exactly once' },

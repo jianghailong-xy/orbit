@@ -215,14 +215,13 @@ export function memberQuota(member: PoolMember): PlanUsageDisplayRow | null {
   );
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** When a window resets, as the page says it: `14:05` today, `Fri 14:05` on any other day — a weekly
- *  limit usually lands days out, and even tomorrow's bare time would read as today's, already past. */
+/** When a window resets, on the phones' clock (RunnerPageFormat.resetsWhen on Apple, RunnerPage.resetsWhen
+ *  on Android): `11:59 PM` today, `Thu, Dec 3 at 12:59 AM` on any other day — a weekly limit usually lands
+ *  days out, and even tomorrow's bare time would read as today's, already past. */
 export function formatResetTime(iso: string, now: number = Date.now()): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '';
-  const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+  const time = `${at.getHours() % 12 || 12}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
   const today = new Date(now);
   if (
     at.getFullYear() === today.getFullYear() &&
@@ -231,7 +230,7 @@ export function formatResetTime(iso: string, now: number = Date.now()): string {
   ) {
     return time;
   }
-  return `${at.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
+  return `${at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} at ${time}`;
 }
 
 /** A member's status tag: its words and its colour. `refusal` is why the pool would no longer admit it

@@ -62,8 +62,11 @@ internal object NavShell {
     /** Every request's method, path and body, in the order they were sent. */
     val bodies = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
 
+    /** The engine every session here runs on (an older Drive chat on another workspace may be on Codex). */
+    @Volatile var sessionEngine = "claude"
+
     fun reset() {
-        bodies.clear(); calls.clear(); muted = false; refuse = null; mergeAnswer = "merged"; mergeStatus = null
+        sessionEngine = "claude"; bodies.clear(); calls.clear(); muted = false; refuse = null; mergeAnswer = "merged"; mergeStatus = null
         lifecycle = mapOf(SESSION to "OPEN", PLAIN to "OPEN"); running = emptySet(); ended = emptySet()
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state
         // and post its toast here.
@@ -101,7 +104,7 @@ internal object NavShell {
             "runState":"$run","lifecycleState":"$state",
             "agent":{"id":"$ALPHA","name":"Alpha"},"agentId":"$ALPHA","createdAt":"2026-10-08T08:00:00Z","lastTurnAt":"2026-10-09T01:00:00Z",
             "capabilities":{"canComplete":${state == "OPEN"},"canRestore":${state != "OPEN"}},"tags":[],"pendingApprovals":0$linked${filedIn[id]?.let { ""","folderId":"$it"""" } ?: ""},
-            "engine":"claude","engineVersion":"2.4.1","settings":${settings()},
+            "engine":"$sessionEngine",${if (sessionEngine != "claude") """"provider":"$sessionEngine","assignedRunnerId":"r1",""" else ""}"engineVersion":"2.4.1","settings":${settings()},
             "usage":{"inputTokens":190000,"outputTokens":108000,"cacheReadTokens":1520000,"cacheCreationTokens":0,"costUsd":4.37,"numTurns":23}}"""
     }
     /** The session's Settings (`settings` on its detail, and what PATCH /sessions/:id/settings answers): a variable of its own,

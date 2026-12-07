@@ -18,6 +18,7 @@ final class OrbitCardSideWiringTests: XCTestCase {
     private static let cards: [(file: String, view: String)] = [
         ("OpenItemDeliveryCardView.swift", "struct OpenItemDeliveryCardView"),
         ("TaskStartCardView.swift", "struct TaskStartCardView"),
+        ("ScheduledRunCardView.swift", "struct ScheduledRunCardView"),
         ("ProjectStartedCardView.swift", "struct ProjectStartedCardView"),
         ("ConfirmationReviewTurnCardViews.swift", "struct ReviewRequestedCardView"),
         ("ConfirmationReviewTurnCardViews.swift", "struct SentBackByReviewerCardView"),

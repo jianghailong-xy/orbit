@@ -12,6 +12,7 @@ import {
 import { workspaceCloneReason } from '../common/workspace-clone-gate';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors } from '../workspaces/start-anchor';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { PushService } from '../push/push.service';
 import { ProjectOrphanSweepService } from '../projects/project-orphan-sweep.service';
 import {
@@ -59,7 +60,8 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
-import { modelRoutingEnabledSql } from '../common/model-routing-switch';
+import { modelRoutingEnabled, modelRoutingEnabledSql, optimizeForOf } from '../common/model-routing-switch';
+import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import type { AuthCredential } from '../common/current-user.decorator';
 import {
   DEFAULT_AGENT_PROVIDER,
@@ -114,10 +116,12 @@ import { EvidenceReviewService } from './evidence-review.service';
 import { OwnerConfirmationReviewService } from './owner-confirmation-review.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { FilesService } from '../files/files.service';
 import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { endIdleWorkOfDoneTask } from '../realtime/parked-session-end';
+import { reclaimFailedTaskSessions } from './reclaim-failed-task-sessions';
 import { ConditionsService, type ConditionFiring } from '../conditions/conditions.service';
 import {
   START_WHEN_VIEW_SELECT,
@@ -141,7 +145,7 @@ import {
   isEngineSignedOut,
   signedOutEngineRefusal,
 } from '../sessions/engine-signin-preflight';
-import { RUNNER_BEATS } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerOfflineSql } from '../runners/runner-presence';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import {
   LEGACY_STATUS_SELECT,
@@ -151,11 +155,13 @@ import {
   withoutWordFacts,
 } from '../sessions/session-legacy-words';
 import { sessionTurnStateSql, turnStateFilter } from '../sessions/session-turn-state';
+import { heldForLostRunnerSql } from '../sessions/lost-runner-run';
 import { withSessionState } from '../sessions/session-state';
 import {
   readSessionBackgroundFields,
   readTaskWorkCarriers,
   sessionCarriesTaskSql,
+  taskCarriedSql,
   taskRunOverlay,
   type TaskRunOverlay,
 } from '../sessions/task-work-carrier';
@@ -299,6 +305,10 @@ import {
   recordForkDispatchRefusal,
 } from './task-dispatch-refusal';
 import {
+  deliverDispatchRefusalToCreator,
+  deliverTaskMarkedFailedToCreator,
+} from './task-failure-to-creator';
+import {
   TASK_RUN_ACTION,
   TASK_RUN_LEASE_MS,
   readBatchPlan,
@@ -337,7 +347,7 @@ import {
   type TaskRouteSubject,
 } from './task-route-decision';
 import { claimTrialByKey } from '../providers/account-health.service';
-import type { ModelRoutingHold } from './model-routing';
+import { MODEL_ROUTING_LEVELS, startingTier, type ModelRoutingHold } from './model-routing';
 import {
   TASK_MODEL_HAS_NO_AUTO,
   autoModelForUnpinnedRun,
@@ -981,11 +991,18 @@ export type TaskRunAnswer =
         | 'model-has-no-auto'
         /**
          * Nothing can run it now: every account that could has been set aside by account health
-         * (docs/routing-account-health-design.md §7.5). Automatic callers only; a person's start is
-         * refused with ACCOUNT_NEEDS_ACTION. Released, not frozen: the hold lifts when the first of those
-         * accounts' trials is due, and the same moment then starts the task.
+         * (docs/routing-account-health-design.md §7.5). Automatic callers only; a person's start is refused
+         * ACCOUNT_NEEDS_ACTION. Released, not frozen: the hold lifts when the first of those accounts' trials
+         * is due, and the same moment then starts the task.
          */
         | 'account-needs-action'
+        /**
+         * The only models that can run are more than one tier below the tier it asks
+         * (docs/model-routing-design.md §3.6). Automatic callers only; a person's start is refused
+         * MODEL_TIER_UNAVAILABLE. Released, not frozen: the same moment starts the task once a model in reach
+         * can run.
+         */
+        | 'model-tier-unavailable'
         /**
          * The moment this request names has passed: `task_dispatch_epoch` has moved since the scan
          * that produced this delivery. Terminal, and the one automatic stand-down that is — the
@@ -1367,7 +1384,7 @@ const DEPENDENCY_TOKEN_TASK_SQL = Prisma.sql`
  * `dispatch_authority` was deliberately NOT read here, nor in SCHEDULED_DUE_SQL, nor at execute()'s
  * automatic door. It named the Coordinator's dispatch pass as the starter for a coordinated
  * Project's tasks, and that pass was removed with the control loop — so the column stopped naming a
- * second starter and started naming none at all: every task in a `coordinator_enabled` Project
+ * second starter and started naming none at all: every task in a coordinated Project
  * (0122's `task_dispatch_authority_derive` gave them COORDINATOR at birth) fell out of this
  * candidate set and never ran, with nothing else scanning for it. Whether a task runs by itself is
  * now answered by the task's own auto-run opt-in and its prerequisites — and, for a task filed under
@@ -1600,6 +1617,9 @@ interface EndedAutoRunMoment {
   deletedAt: Date | null;
   /** The run's own automatic retry (AutoRetryService), when one is armed. */
   retryAt: Date | null;
+  /** When the auto-retry sweep claimed that retry and began resuming the run (migration 0354): `retry_at` is NULL then,
+   *  and the retry is still the run's. A claim older than RETRY_CLAIM_WINDOW_MS is given up by the sweep itself. */
+  retryClaimedAt: Date | null;
   /** The task's engine and provider pins and whether smart selection is on for it (its account's
    *  switch; there is no per-Agent one): what a re-run would start on, and so which quota holds it (dispatchEngines). */
   taskEngine: string | null;
@@ -1781,6 +1801,8 @@ export function parseLabelsQuery(raw: string | string[] | undefined): string[] {
 // reconcileReadyTasks). This is only a backstop — the instant path is triggerDependents,
 // fired the moment a prerequisite reaches DONE — so a coarse cadence is enough.
 const RECONCILE_INTERVAL_MS = 60_000;
+/** How many runs held for their lost runner one reconcile pass replaces at most (replaceLostRuns); the rest wait a pass. */
+const LOST_RUN_REPLACEMENTS_PER_PASS = 50;
 
 // Brake on the reconciler's re-dispatch. A task it auto-runs can land straight back in
 // the candidate set: when a run dies before its workspace ever moved the task to IN_PROGRESS,
@@ -2738,9 +2760,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * on the task whatever this delivery comes to.
    */
   async deliverDispatchRefusalAfterCommit(taskId: string): Promise<void> {
-    if (!this.completionInputs) return;
-    await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
-      this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+    if (this.completionInputs) {
+      await this.completionInputs.routeDispatchRefusals([taskId]).catch((e) =>
+        this.logger.warn(`dispatch-refusal delivery failed: ${e?.message ?? e}`),
+      );
+    }
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((e) =>
+      this.logger.warn(`dispatch-refusal creator delivery failed: ${e?.message ?? e}`),
     );
   }
 
@@ -2886,7 +2912,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // ended up running twice a minute (TasksService was provided by two modules), and the
     // symptom — duplicate dispatch — took a production incident to spot. Sequential, not
     // concurrent, so the foreman sees the dispatch decisions this same tick already made.
-    return this.reconcileReadyTasks()
+    //
+    // The runs held for their lost runner whose own retry is spent are replaced first (replaceLostRuns): each
+    // replacement takes the held run's place, so the scans after it find its task occupied, as they should. Failing
+    // there costs this tick those replacements and nothing else; the next tick finds them again.
+    return this.replaceLostRuns()
+      .catch((e) =>
+        this.logger.error(`lost-run replacement sweep failed: ${e instanceof Error ? e.message : e}`),
+      )
+      .then(() => this.reconcileReadyTasks())
       .catch((e) =>
         this.logger.error(`reconcile sweep failed: ${e instanceof Error ? e.message : e}`),
       )
@@ -2964,8 +2998,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async assertOwnedWorkspace(ownerId: string, workspaceId?: string | null): Promise<void> {
     if (!workspaceId) return;
+    // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
     const workspace = await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, ownerId, deletedAt: null },
+      where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE },
       select: { id: true },
     });
     if (!workspace) throw new ForbiddenException('workspace not found');
@@ -4537,8 +4572,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       ownerId, [{ projectId: scopedProjectId, criterionKey: dto.criterionKey }],
     )).get(0) ?? null;
     // Against the same project and the criterion that declaration resolved to, still before the
-    // transaction: an agent cannot hand this task to the owner in an Automatic project unless that
-    // criterion asks for them, nor anywhere else without saying why only the owner can settle it.
+    // transaction: an agent cannot hand this task to the owner in a project unless that criterion
+    // asks for them, nor in no project without saying why only the owner can settle it.
     await this.assertOwnerConfirmationDelegated(ownerId, creatorSessionId, [{
       itemIndex: null,
       completionCriterion: dto.completionCriterion,
@@ -4757,6 +4792,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         this.transientWriteRetry('tasks.create'),
       );
       task = committed;
+      // The input files copied onto it are rows of the account's stored usage (drive/drive-usage-sql.ts).
+      if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     } catch (e) {
       {
         // §13.1 AG6's activation guard, FIRST, because it is the one refusal here that is not about
@@ -6096,6 +6133,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // here on an attempt that has another one coming.
       throw await this.translateProjectFk(e, ownerId, items.map((item) => item.projectId));
     });
+    // As create: the input files copied onto the new tasks are rows of the account's stored usage.
+    if (items.some((item) => item.attachmentIds?.length)) await flagDriveUsage(this.prisma, [ownerId]);
     // Same as create: rows arriving under a parent, or pointed at one, are a change to what that
     // parent's status is allowed to claim. Seeded from the links rather than from the new rows —
     // the parents and subjects are what get recomputed, and half of them are in this batch.
@@ -6643,9 +6682,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * `owner-confirmed-automatic-delegation.ts` and `owner-confirmation-reason.ts`, over the rows
-   * these writes would leave: a session does not declare OWNER_CONFIRMED on work in an Automatic
-   * project unless the criterion that work serves asks for the owner, nor on work anywhere else
-   * without naming why only the owner can settle it.
+   * these writes would leave: a session does not declare OWNER_CONFIRMED on work in a project
+   * unless the criterion that work serves asks for the owner, nor on work in no project without
+   * naming why only the owner can settle it.
    *
    * Asked by all three write doors after every declaration check and before the transaction, so a
    * refused write leaves no row and a refused batch none of its items. `criterionDefinitionId` is
@@ -6672,29 +6711,27 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const filedIn = [...new Set(declared
       .map((item) => item.projectId)
       .filter((id): id is string => !!id))];
-    const automatic = filedIn.length === 0 ? [] : await this.prisma.project.findMany({
-      where: { id: { in: filedIn }, ownerId, coordinatorEnabled: true },
+    const projects = filedIn.length === 0 ? [] : await this.prisma.project.findMany({
+      where: { id: { in: filedIn }, ownerId },
       select: { id: true },
     });
-    const automaticIds = automatic.map((project) => project.id);
+    const projectIds = projects.map((project) => project.id);
     const isGoverned = (item: { projectId: string | null | undefined }) =>
-      !!item.projectId && automaticIds.includes(item.projectId);
+      !!item.projectId && projectIds.includes(item.projectId);
     const definitionIds = [...new Set(declared
       .filter(isGoverned)
       .map((item) => item.criterionDefinitionId)
       .filter((id): id is string => !!id))];
     const served = definitionIds.length === 0 ? [] : await this.prisma
       .projectAcceptanceCriterionDefinition.findMany({
-        where: { id: { in: definitionIds }, projectId: { in: automaticIds } },
+        where: { id: { in: definitionIds }, projectId: { in: projectIds } },
         select: { id: true, projectId: true, verificationMethod: true },
       });
     for (const item of declared) {
       if (!isGoverned(item)) {
-        // In no project, or in one whose Automatic is off: the agent names the owner's reason.
+        // In no project: the agent names the owner's reason.
         if (item.ownerConfirmationReason !== null) continue;
-        throw new ConflictException(
-          ownerConfirmationReasonRequiredBody(item.itemIndex, !!item.projectId),
-        );
+        throw new ConflictException(ownerConfirmationReasonRequiredBody(item.itemIndex));
       }
       const criterion = served.find((definition) =>
         definition.id === item.criterionDefinitionId && definition.projectId === item.projectId);
@@ -7520,8 +7557,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * A revision the decision door would take in the target is routed through the evidence door again,
    * keyed with the target (`completionEvidenceRevisedFact`'s `movedFromProjectId`). One it would
    * refuse takes the shared undecidable path (`tellEvidenceUndecidable`): each live run of the task
-   * is steered with the standard it is held to now, and an Automatic target's live coordinator is
-   * told the task arrived owing a new revision. Each message is keyed by the revision and the
+   * is steered with the standard it is held to now, and the target's live coordinator is told the
+   * task arrived owing a new revision. Each message is keyed by the revision and the
    * standard, so a repeat says nothing twice; neither revives a conversation that has ended.
    *
    * Like every delivery on this edge, a failure is logged and never reported as a failed move: the
@@ -7584,8 +7621,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
 
       // Not decidable there: the one shared path every undecidable revision takes
-      // (`undecidable-evidence.ts`) — the live runs are steered, an Automatic target's coordinator
-      // is told, each once per revision and standard.
+      // (`undecidable-evidence.ts`) — the live runs are steered, the target's live coordinator is
+      // told, each once per revision and standard.
       const from = await this.prisma.project.findFirst({
         where: { id: move.fromProjectId, ownerId },
         select: { id: true, title: true },
@@ -7723,7 +7760,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         : Promise.resolve([]),
       assigneeIds.length
         ? this.prisma.workspace.findMany({
-            where: { id: { in: assigneeIds }, ownerId, deletedAt: null },
+            where: { id: { in: assigneeIds }, ownerId, ...VISIBLE_WORKSPACE },
             select: { id: true, runnerId: true },
           })
         : Promise.resolve([]),
@@ -7993,7 +8030,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }
     if (snapshot.workspaceIds.length) {
       const rows = await tx.workspace.findMany({
-        where: { id: { in: snapshot.workspaceIds }, ownerId, deletedAt: null },
+        where: { id: { in: snapshot.workspaceIds }, ownerId, ...VISIBLE_WORKSPACE },
         select: { id: true },
       });
       if (rows.length !== snapshot.workspaceIds.length) drift('an assignee workspace');
@@ -11602,6 +11639,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (fenced) throw new ConflictException(fenced);
       throw await this.translateProjectFk(e, ownerId, [dto.projectId]);
     });
+    if (dto.status === TaskStatus.CANCELLED && updated.status === TaskStatus.CANCELLED) {
+      await this.reclaimFailedRuns({ ownerId, taskIds: [id], settledStatus: TaskStatus.CANCELLED });
+    }
     // The other direction: something whose criterion derived DONE has been put back. That is the
     // verifier's rejection path (it has no verdict API — it just moves the task, deliberately),
     // but a human does it the same way and `update` carries no actor, so the note states the
@@ -11685,6 +11725,20 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // this door just filed is handed to whoever is responsible for it (contract §4.2, §4.4).
     await this.openItems?.resolveByFact([id]);
     await this.openItems?.deliverForTasks([id]);
+    if (
+      updated.status === TaskStatus.FAILED
+      && before.status !== TaskStatus.FAILED
+      && actingSessionId
+      && updated.projectId === null
+      && before.creatorSessionId
+      && before.creatorSessionId !== actingSessionId
+    ) {
+      await deliverTaskMarkedFailedToCreator(
+        this.prisma, this.sessions, id, actingSessionId, updated.updatedAt,
+      ).catch((error) => this.logger.warn(
+        `task failure of ${id} not handed to its creating session: ${(error as Error)?.message ?? error}`,
+      ));
+    }
     // §2.9 LS3 rule 2: a task written CANCELLED settles its open segment. FAILED, a reopen and
     // every retry are deliberately not settlement facts (they keep the segment open for the next
     // generation). Own transaction, after the write committed.
@@ -11743,6 +11797,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // dependents, at that session's finish — which the DONE requests here, rather than leaving it
     // to the reaper's next sweep. Every DONE door comes through this edge after its commit. The
     // finish arrives through the runner's finalize (`dispatchDependentsOfSettledWork`).
+    await this.reclaimFailedRuns({ ownerId, taskIds: [doneTaskId], settledStatus: TaskStatus.DONE });
     await this.requestEndOfIdleWork(ownerId, doneTaskId);
     let undecided: string[] = [];
     try {
@@ -11799,6 +11854,19 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     await endIdleWorkOfDoneTask(this.prisma, this.realtime, this.logger, { ownerId, taskId }).catch((error) =>
       this.logger.warn(`the end of task ${taskId}'s idle work was not requested: ${
         error instanceof Error ? error.message : error}`));
+  }
+
+  // Start and settlement have committed. Take the session locks in a separate transaction so
+  // neither edge acquires rank 30 under task locks. A filing failure cannot undo the resolution.
+  private async reclaimFailedRuns(input: Parameters<typeof reclaimFailedTaskSessions>[1]): Promise<void> {
+    try {
+      const filed = await withTransactionRetry(this.prisma,
+        (tx) => reclaimFailedTaskSessions(tx, input),
+        this.transientWriteRetry('tasks.reclaimFailedRuns'));
+      for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
+    } catch (error) {
+      this.logger.warn(`could not file failed runs for ${input.taskIds.join(', ')}: ${error instanceof Error ? error.message : error}`);
+    }
   }
 
   /**
@@ -12122,9 +12190,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * same goal, which is the only relation they have.
    *
    * Three things decide. Whether the Project moves by itself is the switch: started by its owner
-   * and not paused (projectMovesSql). It used to be `coordinator_enabled`, the Automatic setting,
-   * when Automatic doubled as the project's on switch; Automatic now says who decides for the owner,
-   * and a started, unpaused project releases its next independent task whichever way it is set.
+   * and not paused (projectMovesSql). It used to be the Automatic setting, while that doubled as
+   * the project's on switch; there is no such setting since every project is Automatic.
    * `max_concurrent_tasks` is the Project's own budget, counted over the Project's outstanding tasks
    * that a work session carries (PROJECT_OCCUPIED_SQL), and it bounds what one completion may start.
    * Everything about the candidate itself is PROJECT_INDEPENDENT_READY_SQL, which is the sweep's
@@ -12288,6 +12355,88 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         `re-armed auto-run task ${moment.id} past dispatch moment ${moment.dispatchEpoch}: its run ` +
           `${moment.sessionId} ended ${moment.sessionStatus}`,
       );
+    }
+  }
+
+  /**
+   * The replacement of an auto-run task's run held for its lost runner, once that run's own retry is spent
+   * (sessions/lost-runner-run.ts; project "Runner disconnects keep their work", plan step 4).
+   *
+   * The reaper keeps such a run HELD at the silence deadline and arms its retry, so the task keeps its one execution
+   * claim and every scan above stands aside: each asks that nothing hold the task. That is the stand-aside the retry
+   * policy names RUN_RETRY_ARMED, and it holds for as long as the retry is armed or a claim of it is in flight — a run
+   * whose `retry_at` or `retry_claimed_at` is set is not selected here. The auto-retry resumes the same session if its
+   * runner comes back; once it has given up (the runner silent for its 30-minute wait), or somebody turned it off,
+   * this starts the task again: an automatic run at the task's current moment, under a request named after the held run
+   * (TASK_RUN_TRIGGER.lostRunner), so every pass that finds that run is one request and it is replaced once. The plan
+   * that request makes is a CREATE that names the held run (planWorkspaceRun), and the run is released in the
+   * transaction that inserts the replacement's session (SessionsService.create `releasesLostRun`): the task has one live
+   * session before, during and after, and the old run is released by nothing else.
+   *
+   * Every stand-down an automatic door takes applies to it (execute), and the scan below asks the standing ones first,
+   * as the candidate scans do: a held list, a cancelled or paused project, a retired task. The quota gate, the failure
+   * backoff and the project's budget are not asked: the replacement takes the held run's place rather than adding one,
+   * and the 30 minutes the run waited for its runner bound it to one start per lost run.
+   *
+   * The runner coming back first still wins after the retry gave up: a held run whose runner is present again when this
+   * pass reaches it (runnerOfflineSql's negation, presence read as every reader reads it) is not replaced. Its retry is
+   * armed again instead, due at once, so the auto-retry's next sweep resumes the same session in the same worktree.
+   */
+  private async replaceLostRuns(): Promise<void> {
+    const lost = await this.prisma.$queryRaw<Array<{
+      sessionId: string; ownerId: string; taskId: string; epoch: bigint; runSource: string; runnerAway: boolean;
+    }>>(Prisma.sql`
+      SELECT s."id" AS "sessionId", s."owner_id" AS "ownerId", s."task_id" AS "taskId",
+             moment."epoch" AS "epoch", s."run_source"::text AS "runSource",
+             (r."id" IS NULL OR ${runnerOfflineSql('r')}) AS "runnerAway"
+        FROM "session" s
+        JOIN "task" t ON t."id" = s."task_id"
+        JOIN "task_dispatch_epoch" moment ON moment."task_id" = t."id"
+        LEFT JOIN "runner" r ON r."id" = s."assigned_runner_id"
+       WHERE ${heldForLostRunnerSql('s')}
+         AND s."starts_task_work" = true
+         AND s."deleted_at" IS NULL AND s."completed_at" IS NULL AND s."archived_at" IS NULL
+         AND s."cancel_requested_at" IS NULL
+         -- RUN_RETRY_ARMED: the run's own retry goes first, armed or claimed.
+         AND s."retry_at" IS NULL
+         AND s."retry_claimed_at" IS NULL
+         AND t."status" IN ('OPEN'::task_status, 'IN_PROGRESS'::task_status)
+         AND t."auto_run_when_ready" = true
+         AND t."dispatch_hold" = false
+         AND ${Prisma.raw(projectNotCancelledSql('t'))}
+         AND ${Prisma.raw(projectMovesForTaskSql('t'))}
+         AND ${Prisma.raw(taskNotObsoleteSql('t'))}
+       ORDER BY s."runner_lost_at"
+       LIMIT ${LOST_RUN_REPLACEMENTS_PER_PASS}`);
+    for (const run of lost) {
+      try {
+        if (!run.runnerAway) {
+          // Its runner is back before its replacement: the same session resumes. Armed again only while it still
+          // stands where this read found it, so a turn queued or a retry armed meanwhile is left as it is.
+          const rearmed = await this.prisma.$executeRaw`
+            UPDATE "session" s SET "retry_at" = now()
+             WHERE s."id" = ${run.sessionId}::uuid AND ${heldForLostRunnerSql('s')}
+               AND s."retry_at" IS NULL AND s."retry_claimed_at" IS NULL`;
+          if (rearmed > 0) {
+            this.logger.log(`task ${run.taskId}: run ${run.sessionId}, held for its lost runner, has its runner back `
+              + 'before a replacement; its retry is armed again, to resume the same session');
+          }
+          continue;
+        }
+        const answer = await this.execute(
+          run.ownerId,
+          run.taskId,
+          { observedEpoch: BigInt(run.epoch), continuesManualStart: run.runSource === SessionRunSource.MANUAL },
+          TASK_RUN_TRIGGER.lostRunner(run.taskId, run.sessionId),
+        );
+        if (answer.ok) {
+          this.logger.log(`task ${run.taskId}: run ${run.sessionId} waited for its runner past its retry; `
+            + `replaced by ${answer.sessionId}, which released it`);
+        }
+      } catch (e) {
+        this.logger.warn(`task ${run.taskId}: run ${run.sessionId}, held for its lost runner, was not replaced: ${
+          e instanceof Error ? e.message : e}`);
+      }
     }
   }
 
@@ -12485,6 +12634,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     let projectFull = 0;
     let overtaken = 0;
     let noAuto = 0;
+    let tierHeld = 0;
     let resumesAt: Date | undefined;
     // Per list as well as in total. The aggregate below answers "is the fleet moving"; a list's
     // own console needs "is MY campaign moving", and one spent provider quota holds back every
@@ -12571,7 +12721,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         else if (res.skipped === 'model-has-no-auto') {
           noAuto += 1;
           returnBudget(budget, projectRoom, { runnerId: t.assignee.runnerId!, listId: t.listId, projectId: t.projectId });
-        } else overtaken += 1;
+        } else if (res.skipped === 'model-tier-unavailable') tierHeld += 1;
+        else overtaken += 1;
       } catch (e) {
         this.logger.warn(
           `reconcile auto-run of task ${t.id} failed: ${e instanceof Error ? e.message : e}`,
@@ -12621,6 +12772,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         `auto-run: ${overtaken} ready task(s) were overtaken mid-sweep — the moment they were ` +
           'selected under has passed',
       );
+    }
+    if (tierHeld > 0) {
+      this.logger.log(`auto-run: ${tierHeld} ready task(s) held — no model in their tier or one below can run`);
     }
     if (noAuto > 0) {
       this.logger.log(
@@ -12713,6 +12867,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     let atCapacity = 0;
     let overtaken = 0;
     let noAuto = 0;
+    let tierHeld = 0;
     // Longest-overdue first across lists, as ordered above; within a list, the one it raised
     // (orderWithinLists — the same dealing the ready sweep does, and the identity while nothing is).
     for (const t of orderWithinLists(due)) {
@@ -12745,7 +12900,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         else if (res.skipped === 'model-has-no-auto') {
           noAuto += 1;
           returnBudget(budget, projectRoom, t);
-        } else overtaken += 1;
+        } else if (res.skipped === 'model-tier-unavailable') tierHeld += 1;
+        else overtaken += 1;
       } catch (e) {
         // The schedule is untouched on this path (execute consumes it only after a run is away),
         // so the next sweep tries again. Warn rather than error: a task whose runner went offline
@@ -12763,6 +12919,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         `scheduled: ${overtaken} due task(s) were overtaken mid-sweep — the appointment they were ` +
           'selected under has been replaced',
       );
+    }
+    if (tierHeld > 0) {
+      this.logger.log(`scheduled: ${tierHeld} due task(s) held — no model in their tier or one below can run`);
     }
     if (noAuto > 0) {
       this.logger.log(
@@ -13236,6 +13395,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     tasks: Array<{
       id: string;
       ownerId: string;
+      model?: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string } | null;
     }>,
   ): Promise<{ blocked: Map<string, Date>; blind: Set<string> }> {
@@ -13249,7 +13409,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (runnerIds.length === 0) return { blocked, blind };
     const runners = await this.prisma.runner.findMany({
       where: { id: { in: runnerIds } },
-      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true },
+      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true, runtimeDefaultModels: true },
     });
     const runnerById = new Map(runners.map((r) => [r.id, r]));
     // Which Codex or Claude account a run spends is its workspace's to say, so only those tasks' are
@@ -13268,7 +13428,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             await this.prisma.workspace.findMany({
               where: { id: { in: accountWorkspaceIds } },
               select: {
-                id: true, env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true,
+                id: true, env: true, model: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true,
                 cursorAccount: true,
               },
             })
@@ -13331,7 +13491,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         now,
       );
       if (!planUsageReported(usage, assignee.provider, account)) blind.add(t.id);
-      const until = planUsageBlockedUntil(usage, assignee.provider, now, account);
+      const model = t.model ?? workspace?.model ?? sanitizeRuntimeDefaultModels(reported?.runtimeDefaultModels)?.antigravity ?? null;
+      const until = planUsageBlockedUntil(usage, assignee.provider, now, account, model);
       if (until) blocked.set(t.id, until);
     }
     return { blocked, blind };
@@ -13397,8 +13558,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // own" is how they come to disagree, and the flags they read are on the task itself.
     //
     // The project join is both the gate and the entry point. Whether the project moves by itself is
-    // the switch — started by its owner and not paused (projectMovesSql); it was `coordinator_enabled`
-    // while the Automatic setting doubled as the project's on switch — and it is also the only
+    // the switch — started by its owner and not paused (projectMovesSql); it was the Automatic
+    // setting while that doubled as the project's on switch — and it is also the only
     // SELECTIVE thing this scan has, standing where AUTO_RUN_READY_SQL puts its dependency anchor: a
     // candidate has to belong to one of the few projects that move, rather than be any OPEN task in
     // the deployment. The condition is on the project row (77 of them on 2026-09-29), so the plan is
@@ -13771,7 +13932,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              run.finished_at AS "finishedAt", run.kind AS "sessionKind", run.end_reason AS "endReason",
              run.completed_at AS "completedAt",
              run.archived_at AS "archivedAt", run.deleted_at AS "deletedAt",
-             run.retry_at AS "retryAt", t.engine AS "taskEngine", t.provider AS "taskProvider",
+             run.retry_at AS "retryAt", run.retry_claimed_at AS "retryClaimedAt",
+             t.engine AS "taskEngine", t.provider AS "taskProvider",
              ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
         FROM task t
         JOIN workspace a ON a.id = t.assignee_id
@@ -13808,10 +13970,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         decisions.set(moment.id, { code: 'STOPPED_ON_REQUEST', retryAt: null });
       } else if (ended === 'FINISHED') {
         decisions.set(moment.id, { code: 'MOMENT_ALREADY_DISPATCHED', retryAt: null });
-      } else if (moment.retryAt) {
+      } else if (moment.retryAt || moment.retryClaimedAt) {
         // AutoRetryService is going to resume this very Session. Two schedulers reviving one task
-        // is how it gets two runs, so this one waits until that retry is spent or turned off.
-        decisions.set(moment.id, { code: 'RUN_RETRY_ARMED', retryAt: moment.retryAt });
+        // is how it gets two runs, so this one waits until that retry is spent or turned off —
+        // and while the sweep's claim of it is in flight too: the claim clears `retry_at` before
+        // the resume revives the Session, and a re-arm read in that gap would start a second run
+        // beside the revive (realtime/lost-runner-replacement.pg.spec.ts).
+        decisions.set(moment.id, { code: 'RUN_RETRY_ARMED', retryAt: moment.retryAt ?? moment.retryClaimedAt });
       } else {
         retryable.push(moment);
       }
@@ -14284,7 +14449,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // `lock_not_available`, which `classifyTransactionError` deliberately does not call transient —
     // it is a decision, not a fault. Retrying it would spend the attempts re-earning the same
     // correct refusal; untranslated it reaches the caller as a 500 with a SQLSTATE in it.
-    const { deleted, runs, links, projectIds, deletedTaskIds } = await this.runTaskWorkTranslatingFences(
+    const { deleted, runs, links, projectIds, deletedTaskIds, filed } = await this.runTaskWorkTranslatingFences(
       () => withTransactionRetry(
         this.prisma,
       async (tx) => {
@@ -14372,10 +14537,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           where: { ownerId, taskId: { in: doomed }, ...heldFilter() },
           select: { id: true },
         });
+        // The failed runs these tasks have already released go to Completed, while `task_id` still says
+        // whose they were: after the DELETE sets it NULL nothing can tell them from an ordinary chat.
+        // Their rows are among the rank-30 ones taken above.
+        const filed = await reclaimFailedTaskSessions(tx, { ownerId, taskIds: doomed });
         const res = await tx.task.deleteMany({ where: { ownerId, id: { in: ids } } });
         return {
           deleted: res.count,
           runs: occupying.map((s) => s.id),
+          filed,
           links: locked,
           // Every task the DELETE removed, cascaded verifiers included: a landing segment about
           // one of them settles DELETED after the commit (§2.9 LS3, rule 2).
@@ -14398,6 +14568,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         }),
       ),
     );
+    for (const sessionId of filed) this.realtime.publishSessionUpdated(sessionId);
+    // The tasks' input files went with them (`Attachment.task`, ON DELETE CASCADE).
+    if (deleted > 0) await flagDriveUsage(this.prisma, [ownerId]);
     for (const sessionId of runs) {
       // Each end is its own transaction, and one that fails must not take the delete with it:
       // the task is already gone either way, and an end nobody honors is force-finalized by
@@ -14510,7 +14683,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (!ids?.length) return [];
     const unique = [...new Set(ids)];
     return this.prisma.workspace.findMany({
-      where: { id: { in: unique }, ownerId },
+      // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
+      where: { id: { in: unique }, ownerId, systemPurpose: null },
       select: { id: true, runnerId: true },
     });
   }
@@ -14648,7 +14822,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // of them these bytes were adopted by nothing, and the session that WAS returned already has
       // its own copies from the request that made it — so leaving them would add a set of the
       // task's design mocks per losing delivery, attached to nothing and deleted by nothing.
-      if (!landed) await this.discardTaskAttachmentCopies(copies);
+      if (!landed) await this.discardTaskAttachmentCopies(ownerId, copies);
     }
   }
 
@@ -14739,15 +14913,17 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       });
       copies.push(copy.id);
     }
+    await flagDriveUsage(this.prisma, [...new Set(inputs.map((a) => a.ownerId))]);
     return copies;
   }
 
   /** Drop copies made for a dispatch that did not happen. `turnId: null` is the whole guard: one
    *  that did reach a turn is that turn's image now, not this dispatch's to delete. */
-  private async discardTaskAttachmentCopies(ids: string[]): Promise<void> {
+  private async discardTaskAttachmentCopies(ownerId: string, ids: string[]): Promise<void> {
     if (ids.length === 0) return;
     try {
       await this.prisma.attachment.deleteMany({ where: { id: { in: ids }, turnId: null } });
+      await flagDriveUsage(this.prisma, [ownerId]);
     } catch {
       // Bytes nobody will ever see, in the failure path of a dispatch that has its own answer to
       // give. Losing the cleanup must not replace that answer; the session's deletion collects
@@ -15730,9 +15906,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // A workspace holds no provider column (migration 0088): the seed is derived from that
         // agent's own last session, which is exactly what the New Session screen shows for it — the
         // engine it ran on and the credential it spent, both carried.
-        engine: resolved.engine,
-        provider: resolved.provider,
-        ...(model != null ? { model } : {}),
+        // A trial seed (trial-default.ts) is asked for as one, which pins its free model and marks the session.
+        ...(seed.freeTrial
+          ? { freeTrial: true }
+          : { engine: resolved.engine, provider: resolved.provider, ...(model != null ? { model } : {}) }),
       } as never,
       {
         source: 'user',
@@ -15933,14 +16110,23 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // carrying the task, and is never handed the prompt: it is excluded here by the same predicate
     // the read above refuses on, so a wake source that appeared between the two reads cannot turn
     // that refusal into a delivery.
+    //
+    // ...and never an auto-run task's run held for its lost runner (sessions/lost-runner-run.ts), which this read finds
+    // too and says so (`lostRunner`): its prompt would wait for a machine that may never come back. With its retry
+    // armed it carries the task and was refused just above, which is the scheduler standing aside (RUN_RETRY_ARMED).
+    // Otherwise this request replaces it, wherever it ran: a fresh Session, and the held run released in the
+    // transaction that inserts it (`releasesLostRunId`). One claimed by the auto-retry meanwhile is not released, and
+    // the insert meets it at the execution claim index. A task has one held session at most (the claim index), so
+    // the one row this reads is either kind, never both.
     const [latest] = await this.prisma.$queryRaw<Array<{
       id: string; engine: string | null; provider: string; providerBuiltin: boolean; ownerId: string;
+      lostRunner: boolean | null;
     }>>(Prisma.sql`
       SELECT s."id", s."engine", s."provider", s."provider_builtin" AS "providerBuiltin",
-             s."owner_id"::text AS "ownerId"
+             s."owner_id"::text AS "ownerId", ${heldForLostRunnerSql('s')} AS "lostRunner"
         FROM "session" s
        WHERE s."task_id" = ${task.id}::uuid
-         AND s."workspace_id" = ${workspace.id}::uuid
+         AND (s."workspace_id" = ${workspace.id}::uuid OR ${heldForLostRunnerSql('s')})
          AND s."owner_id" = ${ownerId}::uuid
          AND s."deleted_at" IS NULL
          -- Paused: held, and parked or its turn abandoned (plan §2.1: AI).
@@ -15963,6 +16149,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // for a turn that is already on the row.
     if (latest && await this.hasDeliveredResumeTurn(requestToken, latest.id)) {
       return { kind: 'ADOPT', sessionId: latest.id };
+    }
+    // The run held for its lost runner is replaced, not continued (above): whatever the task is pinned to now, the
+    // replacement is created on it.
+    if (latest?.lostRunner) {
+      return { kind: 'CREATE', sessionId: desiredSessionId, releasesLostRunId: latest.id };
     }
     // A session's provider is fixed for its lifetime — its runtime thread belongs to the CLI that
     // created it — so a task re-pinned to a different provider can't be continued on the old
@@ -16072,7 +16263,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // The turn never landed, so these are not a message's pictures — just bytes. Dropped on
         // every way out of here (this path both rethrows and is retried by callers), which is what
         // keeps a refused dispatch from leaving a copy of every design mock behind each time.
-        await this.discardTaskAttachmentCopies(resumeAttachments);
+        await this.discardTaskAttachmentCopies(ownerId, resumeAttachments);
         throw error;
       }
       await this.clearStaleDispatchRefusal(task.id, plan.sessionId);
@@ -16121,8 +16312,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // Unpinned and unrouted, a project's task runs on its coordinator's pair, not the
         // workspace's newest conversation (docs/workspace-default-model-design.md §2.1).
         anchor: () => taskRunAnchor(this.prisma, task.id),
+        // The run held for its lost runner this one replaces, released in the insert's own transaction
+        // (sessions/lost-runner-run.ts).
+        ...(plan.releasesLostRunId ? { releasesLostRun: plan.releasesLostRunId } : {}),
       },
     );
+    await this.reclaimFailedRuns({ ownerId, taskIds: [task.id], excludeSessionId: session.id });
     await this.clearStaleDispatchRefusal(task.id, session.id);
     return session.id;
   }
@@ -16278,6 +16473,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       this.prisma, taskId, { code: body.code, message: String(body.message ?? '') }, new Date(),
     ).catch((err) =>
       this.logger.warn(`fork refusal of task ${taskId} not recorded: ${err?.message ?? err}`));
+    await deliverDispatchRefusalToCreator(this.prisma, this.sessions, taskId).catch((err) =>
+      this.logger.warn(`fork refusal of task ${taskId} not handed to its creating session: ${err?.message ?? err}`));
   }
 
   /**
@@ -16684,16 +16881,20 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       )
       : null;
     // Nothing can run it (docs/routing-account-health-design.md §7.5): no run is started on an account that cannot run,
-    // and the task waits for the first trial due. An automatic start stands down, released, so the same moment starts
-    // it then; a person's start is told why and when.
+    // and the task waits for the first trial due. Nor more than one tier below the tier it asks
+    // (docs/model-routing-design.md §3.6): the task waits for a model in reach. An automatic start stands down,
+    // released, so the same moment starts it then; a person's start is told why and when.
     if (plannedRoute?.hold) {
       const hold = plannedRoute.hold;
       if (auto) {
-        return this.standDownReleasing(lease, { ok: false as const, skipped: 'account-needs-action' as const });
+        return this.standDownReleasing(lease, {
+          ok: false as const,
+          skipped: hold.kind === 'MODEL_TIER_UNAVAILABLE' ? 'model-tier-unavailable' as const : 'account-needs-action' as const,
+        });
       }
       throw new ConflictException({
         statusCode: 409,
-        code: 'ACCOUNT_NEEDS_ACTION',
+        code: hold.kind,
         message: hold.reason,
         taskId: task.id,
         hold,
@@ -16825,6 +17026,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const settled = await this.resolveAppliedArtifact(ownerId, task, target.plan);
       if (settled.kind === 'TRANSIENT') throw e;
       if (settled.kind === 'DONE') {
+        if (target.plan.kind === 'CREATE') {
+          await this.reclaimFailedRuns({ ownerId, taskIds: [target.taskId], excludeSessionId: settled.sessionId });
+        }
         this.logger.log(
           `task ${uuidToBase62(target.taskId)}: the planned effect was already on the row; ` +
             'answering from it rather than from the failure',
@@ -16872,31 +17076,28 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The hold a dispatch of this task would meet now (§7.5), routed as the dispatch routes it but claiming nothing.
-   * Asked only while the owner has an account health sets aside, so an owner whose accounts are all healthy pays one
-   * indexed read. A decoration: a failure reads as no hold, logged.
+   * The hold a dispatch of this task would meet now, routed as the dispatch routes it but claiming nothing: for an
+   * account health set aside (§7.5), or for a model tier out of reach (docs/model-routing-design.md §3.6), which no
+   * account's health says anything about, so the route is planned whatever health holds. One task's read pays that
+   * plan; a list plans only the tasks that could be held (accountHoldsFor), sharing `reads` between them. A
+   * decoration: a failure reads as no hold, logged.
    */
   private async accountHold(
     ownerId: string,
     task: TaskRouteSubject & { title: string; description?: string | null; assigneeId?: string | null },
+    reads: TaskRouteReads = taskRouteReads(this.prisma, ownerId, this.now()),
   ): Promise<ModelRoutingHold | null> {
     try {
-      const reads = taskRouteReads(this.prisma, ownerId, this.now());
       const health = await reads.health();
-      if (![...health.values()].some((entries) => entries.some((entry) => entry.state !== 'suspect' && entry.state !== 'trial-due'))) {
-        return null;
-      }
       // The task's own run is an account's trial now: it is not waiting, it is taking the trial (§7.5).
       const [ownTrial] = await this.prisma.$queryRaw<Array<{ one: number }>>`
         SELECT 1 AS "one" FROM "account_health" h JOIN "session" s ON s."id" = h."trial_session_id"
          WHERE h."owner_id" = ${ownerId}::uuid AND h."cleared_at" IS NULL AND s."task_id" = ${task.id}::uuid
          LIMIT 1`;
       if (ownTrial) return null;
-      const workspace = task.assigneeId
-        ? await this.prisma.workspace.findFirst({ where: { id: task.assigneeId, ownerId }, select: { id: true, runnerId: true } })
-        : null;
+      const workspace = task.assigneeId ? await reads.workspace(task.assigneeId) : null;
       if (!workspace?.runnerId) return null;
-      const route = await planTaskRunRoute(reads, task, { id: workspace.id, runnerId: workspace.runnerId },
+      const route = await planTaskRunRoute(reads, task, { id: task.assigneeId!, runnerId: workspace.runnerId },
         `${task.title}\n\n${task.description ?? ''}`, health);
       return route?.hold ?? null;
     } catch (e) {
@@ -16906,7 +17107,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * The account holds among a project's open auto-run tasks (§8 item 3), for the project's Needs you row.
+   * The holds among a project's open auto-run tasks (§8 item 3), for the project's Needs you row.
    */
   async accountHolds(ownerId: string, projectId: string): Promise<Map<string, ModelRoutingHold>> {
     const tasks = await this.prisma.task.findMany({
@@ -16919,26 +17120,65 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * What `accountHold` says of each of these tasks (§7.5), for a list page or a project's tasks: the row's own account
-   * hold, by the same read as the task view. Nothing at all while the owner has no blocked account, which is one
-   * indexed read; at most 50 tasks are asked.
+   * What `accountHold` says of each of these tasks, for a list page or a project's tasks; at most 50 are asked.
+   *
+   * What it costs. Planning a route is a dozen or so reads, so a row is planned only when it could be held. While the
+   * owner has a blocked account, every row could (§7.5). Otherwise only a tier wait can stand
+   * (docs/model-routing-design.md §3.6), which takes smart model selection on, no model pin, no run carrying the task,
+   * and a tier of L or higher: asked now, or reachable because an earlier run can raise it. Finding those rows is four
+   * reads whatever the page holds (the blocked-account probe, the owner, the tasks, their runs), and a page with none
+   * of them pays nothing more. Among the planned rows, those that have never run and ask the same tier of the same
+   * workspace, project and pins share one plan, since nothing else about them changes whether a hold stands.
    */
   async accountHoldsFor(ownerId: string, taskIds: readonly string[]): Promise<Map<string, ModelRoutingHold>> {
     const held = new Map<string, ModelRoutingHold>();
     if (taskIds.length === 0) return held;
+    const reads = taskRouteReads(this.prisma, ownerId, this.now());
     const [blocked] = await this.prisma.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "account_health" WHERE "owner_id" = ${ownerId}::uuid AND "cleared_at" IS NULL AND "state" = 'BLOCKED' LIMIT 1`;
-    if (!blocked) return held;
+    const owner = await reads.owner();
+    const routing = modelRoutingEnabled(owner);
+    if (!blocked && !routing) return held;
+    const ids = [...taskIds].slice(0, 50);
     const tasks = await this.prisma.task.findMany({
-      where: { ownerId, id: { in: [...taskIds].slice(0, 50) }, status: TaskStatus.OPEN, autoRunWhenReady: true, assigneeId: { not: null } },
+      where: {
+        ownerId, id: { in: ids }, status: TaskStatus.OPEN, autoRunWhenReady: true, assigneeId: { not: null },
+        ...(blocked ? {} : { model: null }),
+      },
       select: {
-        id: true, title: true, description: true, assigneeId: true, engine: true, provider: true, model: true, modelHint: true,
-        modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true, isForeman: true,
+        id: true, title: true, description: true, assigneeId: true, projectId: true, engine: true, provider: true, model: true,
+        modelHint: true, modelHintReason: true, completionCriterion: true, acceptanceCommand: true, verifiesTaskId: true,
+        isForeman: true, _count: { select: { dependedOnBy: true } },
       },
     });
+    if (tasks.length === 0) return held;
+    const runs = await this.prisma.$queryRaw<Array<{ id: string; carried: boolean }>>(Prisma.sql`
+      SELECT t."id", ${Prisma.raw(taskCarriedSql('t'))} AS "carried"
+        FROM "task" t
+       WHERE t."owner_id" = ${ownerId}::uuid AND t."id" = ANY(${tasks.map((t) => t.id)}::uuid[])
+         AND EXISTS (SELECT 1 FROM "session" s WHERE s."task_id" = t."id" AND s."starts_task_work" = true)`);
+    const ran = new Map(runs.map((run) => [run.id, run.carried]));
+    const plans = new Map<string, Promise<ModelRoutingHold | null>>();
     for (const task of tasks) {
-      const hold = await this.accountHold(ownerId, task);
-      if (hold) held.set(task.id, hold);
+      const asked = startingTier(MODEL_ROUTING_LEVELS.find((level) => level === task.modelHint), {
+        completionCriterion: task.completionCriterion,
+        hasAcceptanceCommand: task.acceptanceCommand != null,
+        verifiesTask: task.verifiesTaskId != null,
+        isForeman: task.isForeman,
+        dependents: task._count.dependedOnBy,
+        promptChars: `${task.title}\n\n${task.description ?? ''}`.length,
+      }, optimizeForOf(owner)).level;
+      const hasRun = ran.has(task.id);
+      // A run carrying the task is not waiting for a tier.
+      const carried = ran.get(task.id) === true;
+      if (!blocked && (carried || (!hasRun && asked !== 'L' && asked !== 'XL'))) continue;
+      const key = hasRun
+        ? task.id
+        : JSON.stringify([task.assigneeId, task.projectId, task.engine, task.provider, task.model, routing ? asked : null]);
+      let plan = plans.get(key);
+      if (!plan) plans.set(key, (plan = this.accountHold(ownerId, task, reads)));
+      const hold = await plan;
+      if (hold && !(carried && hold.kind === 'MODEL_TIER_UNAVAILABLE')) held.set(task.id, hold);
     }
     return held;
   }

@@ -238,11 +238,14 @@ public enum ComposerLogic {
     /// flight. That last one reads the AUTHORITATIVE record where it is loaded, as `showsInterrupt`
     /// does — `generating` included, for a turn the engine started on its own while parked — and the
     /// stream only until it is. Not after a run that failed either: its own card says what next.
+    /// Nor while a message already sent waits in the tail (`heldTurns`: the accepted head or the
+    /// queue): one held for a full runner leaves the session parked and lands no `user` event yet.
     public static func offeredPromptSuggestion(_ suggestion: String?, session: SessionRunState?,
                                                generating: Bool, stream: RunStatus,
                                                hasText: Bool, hasAttachments: Bool, replying: Bool,
-                                               waitingOnReader: Bool, sendable: Bool) -> String? {
-        guard let suggestion, !suggestion.isEmpty, !generating,
+                                               waitingOnReader: Bool, sendable: Bool,
+                                               heldTurns: Bool) -> String? {
+        guard let suggestion, !suggestion.isEmpty, !generating, !heldTurns,
               !hasText, !hasAttachments, !replying, !waitingOnReader, sendable else { return nil }
         let parked: Bool
         if let session {
@@ -435,7 +438,8 @@ public enum ComposerLogic {
               bubble.sessionMessage == nil,
               WatchWakeText.parse(bubble.text) == nil,
               BackgroundWakeText.parse(bubble.text) == nil,
-              SubagentFinishedText.parse(bubble.text) == nil else { return nil }
+              SubagentFinishedText.parse(bubble.text) == nil,
+              OwnerRequests.resolutionTurnRequestId(bubble.text) == nil else { return nil }
         let body = bubble.text.trimmingCharacters(in: .whitespacesAndNewlines)
         return body.isEmpty ? nil : body
     }

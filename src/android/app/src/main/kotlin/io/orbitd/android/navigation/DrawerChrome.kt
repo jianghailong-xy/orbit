@@ -3,8 +3,10 @@ package io.orbitd.android.navigation
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -38,12 +42,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
 import io.orbitd.android.directory.QueuedDiskLow
@@ -99,13 +106,14 @@ fun rememberOrbitDrawerState(): OrbitDrawerState = remember { OrbitDrawerState()
  * a horizontal drag anywhere opens it, past halfway or with a fling. Closed, the drawer is moved one width off screen, where
  * Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
 @Composable
-fun OrbitDrawerShell(state: OrbitDrawerState, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val surface = LocalOrbitColors.current.drawer
     val page = MaterialTheme.colorScheme.background
     val fling = with(density) { 400.dp.toPx() }
     BoxWithConstraints(Modifier.fillMaxSize().background(surface).draggable(state.drag, Orientation.Horizontal,
+        enabled = gesturesEnabled,
         onDragStopped = { velocity ->
             state.settle(when {
                 velocity > fling -> true
@@ -135,6 +143,12 @@ fun OrbitDrawerShell(state: OrbitDrawerState, drawer: @Composable () -> Unit, co
             if (shown) Box(Modifier.fillMaxSize().testTag("drawer-scrim")
                 .semantics { contentDescription = "Close navigation"; onClick { scope.launch { state.close() }; true } }
                 .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } })
+        }
+        // Closed, the left edge's swipe opens the drawer instead of going Back. Android honours at most 200 dp of exclusion per
+        // edge, so a 200 dp strip mid-height takes it; the edge above and below still goes Back.
+        if (!shown) {
+            val edge = max(with(density) { WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr).toDp() }, 24.dp)
+            Box(Modifier.align(Alignment.CenterStart).width(edge).height(200.dp).testTag("drawer-edge").systemGestureExclusion())
         }
     }
 }
@@ -185,26 +199,38 @@ fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
     }
 }
 
-/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one. */
+/** iOS `DrawerCircleGlyph`: a 44 dp disc — the header's search a flat grey chip, the action bar's Settings a raised one
+ * (`drawerRaisedChip`: white in light, a lighter step above the drawer in dark). */
 @Composable
 private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val fill = when {
+        !raised -> colors.onSurface.copy(alpha = 0.08f)
+        colors.surface.luminance() < 0.5f -> colors.surfaceVariant
+        else -> Color.White
+    }
     Surface(onClick = onClick, modifier = modifier.size(44.dp), shape = CircleShape,
-        color = if (raised) colors.surface else colors.onSurface.copy(alpha = 0.08f), contentColor = colors.onSurface,
+        color = fill, contentColor = colors.onSurface,
         shadowElevation = if (raised) 4.dp else 0.dp) {
         Box(contentAlignment = Alignment.Center) { Icon(painterResource(icon), description, Modifier.size(22.dp)) }
     }
 }
 
 /** iOS `pill` + `drawerRow`: one drawer row — an optional 24 dp icon, its label, and one trailing slot — with the selected row on a
- * rounded tint. Said as a tab, selected or not, as Material's drawer item was. */
+ * rounded tint. Said as a tab, selected or not, as Material's drawer item was. With [onLongClick], a long press is the row's too
+ * (its menu), said as [longClickLabel]. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DrawerRow(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null, iconTint: Color? = null,
-    iconBadge: (@Composable BoxScope.() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, label: @Composable () -> Unit) {
+    iconBadge: (@Composable BoxScope.() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null, longClickLabel: String? = null, label: @Composable () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val press = if (onLongClick == null) Modifier.selectable(selected, onClick = onClick, role = Role.Tab)
+        else Modifier.semantics { this.selected = selected }
+            .combinedClickable(role = Role.Tab, onLongClickLabel = longClickLabel, onLongClick = onLongClick, onClick = onClick)
     Row(modifier.padding(horizontal = DrawerMetrics.hInset, vertical = 1.dp).fillMaxWidth()
         .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(DrawerMetrics.corner))
-        .selectable(selected, onClick = onClick, role = Role.Tab)
+        .then(press)
         .padding(horizontal = DrawerMetrics.padH, vertical = DrawerMetrics.padV),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) Box {

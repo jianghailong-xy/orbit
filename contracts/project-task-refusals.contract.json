@@ -725,7 +725,7 @@
       "endpoints": [
         "POST /runner/tasks/:id/execute"
       ],
-      "when": "The task's project is paused by its owner.",
+      "when": "The task's project is paused: by its owner, or by Orbit because its coordinator conversation ended while evidence waits for it.",
       "recovery": {
         "effect": "NONE",
         "userConfirmation": "NOT_REQUIRED",

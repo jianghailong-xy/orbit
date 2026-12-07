@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { uuidToBase62 } from '@orbit/shared';
 import { modelLabels, subagentRunView, subagentWhyLine } from './subagent-run';
 
 const base = {
@@ -129,4 +130,10 @@ test('the Why line: the tier, the pick with its provider once and why, each move
     tierSource: 'named-model', tierNote: 'Model named by the caller', optimizeFor: 'cost', engine: 'codex',
     provider: 'codex', model: 'gpt-5.5', effort: null, candidates: [],
   } as never), 'Model named by the caller · gpt-5.5 on codex');
+});
+
+test('a row with a UUID id exposes its base62 runId for matching fallback toolUseIds', () => {
+  const id = '01a24b15-03e4-771b-9b99-192828884345';
+  const view = subagentRunView({ ...base, id, decision: { applied: true, reasons: [] } });
+  assert.equal(view.runId, uuidToBase62(id));
 });

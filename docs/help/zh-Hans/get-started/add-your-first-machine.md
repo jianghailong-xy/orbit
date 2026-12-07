@@ -1,24 +1,24 @@
 ---
 title: 添加你的第一台机器
-summary: 在你希望 Agent 工作的那台电脑上运行一条命令，Orbit 会自动进入下一步。
+summary: 让那台电脑上的 Agent 帮你设置，或在那里运行一条命令，Orbit 会自动进入下一步。
 ---
 
 Agent 会在你连接的一台机器上运行：Mac、Linux 主机或服务器。在一台机器上线之前，Orbit 无处运行任何东西，所以新账户会从欢迎卡片开始。
 
 ## 连接机器
 
-1. 在欢迎卡片上找到 **A computer to work on**。（之后也可以在设置里使用 [Register a machine](orbit:/settings/machines/new)，它会打开 **Add a runner**。）
-2. 选择机器的操作系统：**macOS**、**Linux** 或 **Windows**。
-3. 按 **Copy**，然后在那台机器上运行命令。在 macOS 和 Linux 上它看起来像：
+1. 在欢迎卡片上找到 **A computer to work on**。（之后也可以在设置里使用 [Add a machine](orbit:/settings/machines/new)。）
+2. 如果那台机器上有 Claude Code、Codex 或 Kimi，按 **Copy prompt**，把它粘贴给那里的 Agent。它会安装 Runner、让它在后台运行，并在需要你批准这台机器时告诉你。
+3. 或者自己动手：在 **Or run this there yourself:** 下选择机器的操作系统（**macOS**、**Linux** 或 **Windows**），按 **Copy**，然后在那台机器上运行命令。在 macOS 和 Linux 上它看起来像：
 
    ```bash
    curl -fsSL https://your-orbit-server/install.sh | bash
    ```
 
-4. 安装程序会把 `orbit` CLI 放到机器上，并打开浏览器确认这台机器属于你。请在登录同一个 Orbit 账户的状态下批准。
-5. 保持终端打开，直到它显示服务已安装。它会在 Linux 上建立 systemd 服务、在 macOS 上建立 launchd 服务，所以关闭终端后 Runner 仍会继续运行。
+   保持终端打开，直到它显示服务已安装。它会在 Linux 上建立 systemd 服务、在 macOS 上建立 launchd 服务，所以关闭终端后 Runner 仍会继续运行。
+4. 无论哪种方式，浏览器都会打开以确认这台机器属于你。请在登录同一个 Orbit 账户的状态下批准。如果那台机器没有浏览器，就在任意设备上打开它打印的链接，或者在卡片上按 **No browser on that machine? Enter its code**，在那里批准。
 
-页面会显示 **Waiting for it to connect… this page moves on by itself.** 你不需要刷新。
+卡片会显示 **Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.** 你不需要刷新。如果出了问题，按 **Having trouble?**，拿到一段可以交给那台机器上 Agent 的提示。
 
 ## 在机器上检查
 

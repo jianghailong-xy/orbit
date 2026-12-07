@@ -1,11 +1,12 @@
-# The words of a phone alert (ntfy's title and message, and the Orbit app's). Plain text: both show it as it is.
+# The words of a phone alert (ntfy's title and message, and the Orbit app's). Plain text: both show it as it is. A group
+# of one rule is titled by its name; a group of several about one address (policies.yml) by the machine.
 apiVersion: 1
 templates:
   - orgId: 1
     name: orbit
     template: |
       {{ define "orbit.title" -}}
-      [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}
+      [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ if .CommonLabels.alertname }}{{ .CommonLabels.alertname }}{{ else }}Machine {{ .CommonLabels.address }}{{ end }}
       {{- end }}
       {{ define "orbit.message" -}}
       {{ range $i, $a := .Alerts }}{{ if $i }}

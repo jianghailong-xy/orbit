@@ -66,12 +66,14 @@ import { ACCOUNT_MOVE_CAPABILITY } from '../providers/account-move-capability';
 import { engineBaseEnv, isBuiltinProvider } from '../providers/custom-provider';
 import { recordedEngine } from '../providers/session-engine';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import {
   classifyTransactionError,
   loggedRetry,
   withTransactionRetry,
 } from '../common/transaction-retry';
-import { RUNNER_BEATS } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
+import { isHeldForLostRunner } from './lost-runner-run';
 import {
   RELEASE_FAILURE_SELECT,
   releaseWasFailure,
@@ -370,6 +372,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         engine: true,
         provider: true,
         providerBuiltin: true,
+        model: true,
         retryAt: true,
         retryAttempts: true,
         ...RELEASE_FAILURE_SELECT,
@@ -411,7 +414,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       const column = ACCOUNT_CHOICE[engine];
       const account = runAccount(engine, engineBaseEnv(session.workspace?.env as Record<string, string> | null, session.env), { [column]: session[column] ?? session.workspace?.[column] }, runner, now);
       const usage = withEnginePlanUsage(runner.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner.engines));
-      if (!planUsageBlockedUntil(usage, engine, now, account)) continue;
+      if (!planUsageBlockedUntil(usage, engine, now, account, session.model)) continue;
       // An account that account health takes out has no room for it, as a paused one has none (§7.6): the dispatch
       // would not move the session there (accountBeforeDispatch).
       const elsewhere = accountAfterUsageLimitAt(
@@ -462,6 +465,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         ownerId: true,
         engine: true,
         provider: true,
+        model: true,
         prompt: true,
         numTurns: true,
         retryAttempts: true,
@@ -491,8 +495,11 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
             verifies: { select: { terminalReason: true, supersededByTaskId: true } },
           },
         },
-        // When the reaper gave up on this session — the clock MAX_OFFLINE_WAIT_MS runs on.
+        // When the reaper gave up on this session — the clock MAX_OFFLINE_WAIT_MS runs on — or, for an auto-run task's
+        // run the reaper kept held for its runner, when it did (sessions/lost-runner-run.ts), and whether it still is.
         finishedAt: true,
+        runnerLostAt: true,
+        inboxLeaseOwner: true,
         // The rest of what deriveSessionCapabilities reads, so the runner-liveness question
         // is answered by the same function that gates resume() rather than by a fourth
         // hand-rolled heartbeat comparison that can drift from it.
@@ -646,10 +653,22 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
             continue;
           }
         }
-        if (capabilities.resumeBlockedReason === 'RUNNER_OFFLINE') {
-          const waited = session.finishedAt ? now.getTime() - session.finishedAt.getTime() : 0;
+        // An auto-run task's run the reaper kept HELD for its runner (sessions/lost-runner-run.ts) waits for that runner
+        // the same way, on its own clock: held, it is never RUNNER_OFFLINE to the capabilities above (a held row's next
+        // message waits queued for its runner instead), and a re-send queued now would wait for a machine that may never
+        // return, with nothing left to give up on it. Spent, the retry is over and the task's scheduler starts a
+        // replacement (TasksService.replaceLostRuns), releasing this run as it does.
+        const heldForRunner = isHeldForLostRunner(session);
+        const runnerAway = heldForRunner
+          ? !runnerIsOnline(session.assignedRunner, now.getTime())
+          : capabilities.resumeBlockedReason === 'RUNNER_OFFLINE';
+        if (runnerAway) {
+          const lostAt = heldForRunner ? session.runnerLostAt : session.finishedAt;
+          const waited = lostAt ? now.getTime() - lostAt.getTime() : 0;
           if (waited > MAX_OFFLINE_WAIT_MS) {
-            await this.disarm(session.id, session, session.retryAt, 'runner never came back');
+            await this.disarm(session.id, session, session.retryAt, heldForRunner
+              ? 'runner never came back; the task\'s scheduler starts a replacement'
+              : 'runner never came back');
           } else {
             await this.rearm(
               session.id,
@@ -704,6 +723,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                 session.assignedRunner,
                 now,
               ),
+              session.model,
             );
         // A session on Automatic is not held by its own account alone, on a runner that carries its
         // conversation to another: room on another of the runner's accounts re-sends it now — its
@@ -872,7 +892,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           // Nothing was re-sent, so the copies made for it are not history — just bytes. Dropped
           // before anything else in this catch, which has paths that rethrow and paths that end
           // the retry, and would leak a copy of every image on each of them otherwise.
-          await this.discardCopies(attachmentIds);
+          await this.discardCopies(session.ownerId, attachmentIds);
           // The claim was taken back before the re-send could be written: the owner turned the
           // retry off or re-armed it, a message of their own took its place, or the claim outlived
           // its lease and was given up. Whoever took it has already said what becomes of this retry,
@@ -1622,17 +1642,19 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       });
       copies.push(copy.id);
     }
+    await flagDriveUsage(this.prisma, [...new Set(sent.map((a) => a.ownerId))]);
     return copies;
   }
 
   /** Drop copies made for a re-send that did not happen. `turnId: null` is the whole guard:
    *  one that did reach a turn is that turn's image now, not this sweep's to delete. */
-  private async discardCopies(ids: string[]): Promise<void> {
+  private async discardCopies(ownerId: string, ids: string[]): Promise<void> {
     if (ids.length === 0) return;
     try {
       await this.prisma.attachment.deleteMany({
         where: { id: { in: ids }, turnId: null },
       });
+      await flagDriveUsage(this.prisma, [ownerId]);
     } catch {
       // Bytes nobody will ever see, in the failure path of a retry that still has a backoff to
       // arm. Losing the cleanup must not lose that too; the session's deletion collects them.

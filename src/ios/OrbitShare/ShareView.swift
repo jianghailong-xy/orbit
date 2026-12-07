@@ -1,14 +1,27 @@
 import SwiftUI
 import OrbitKit
 
-/// "Add to Orbit" (board docs/mocks/share-to-orbit/board-1.png, panels 2 and 3): Cancel / Add, the
-/// shared items as chips, search, New session in the default workspace, Recent sessions from the
-/// app's snapshot, an optional note; then the done state. SwiftUI only: the macOS Share-menu
-/// extension hosts it too, laid out as board-3 panel 9 (title on top, Cancel / Add at the bottom).
+/// The pages past the sheet's first: the workspace list and one workspace's sessions.
+enum SharePage: Hashable {
+    case workspaces
+    case sessions
+}
+
+/// "Add to Orbit" (board docs/mocks/share-to-orbit-new-session-first/01-board.html, panels A, C and D):
+/// the shared items, then the workspace, then what to do in it: New session or one of its sessions.
+/// Nothing is selected: each row hands off at once, and the person writes in the composer Orbit
+/// opens on. The workspace and All sessions rows push their pages. SwiftUI only: the macOS Share-menu
+/// extension hosts it too, with the title on top, Cancel at the bottom and pages switched in place.
 struct ShareView: View {
     @Bindable var model: ShareModel
     var onCancel: () -> Void
     var onDone: () -> Void
+
+    #if os(macOS)
+    @State private var macPage: SharePage?
+    #else
+    @State private var path: [SharePage] = []
+    #endif
 
     var body: some View {
         #if os(macOS)
@@ -19,26 +32,31 @@ struct ShareView: View {
     }
 
     #if os(macOS)
-    /// A Share-menu popover has no navigation bar. Add opens Orbit on the entry, so a hand-off that
-    /// reached the app closes the popover at once; only one that did not shows the done state.
+    /// A Share-menu popover has no navigation bar: a page shows in place under a Back button. A
+    /// hand-off that reached the app closes the popover at once; only one that did not shows the done state.
     private var macBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !isDone {
-                Text(ShareCopy.title).font(.headline).padding([.horizontal, .top], 16).padding(.bottom, 4)
+                HStack(spacing: 6) {
+                    if macPage != nil {
+                        Button { leave() } label: { Image(systemName: "chevron.left") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(ShareCopy.back)
+                    }
+                    Text(macPage.map(title) ?? ShareCopy.title).font(.headline)
+                }
+                .padding([.horizontal, .top], 16).padding(.bottom, 4)
             }
-            content
+            if let macPage, !isDone {
+                page(macPage)
+            } else {
+                content
+            }
             if !isDone {
                 Divider()
                 HStack {
                     Spacer()
                     Button(ShareCopy.cancel, action: onCancel).keyboardShortcut(.cancelAction)
-                    if model.phase == .adding {
-                        ProgressView().controlSize(.small).frame(width: 52)
-                    } else {
-                        Button(ShareCopy.add) { Task { await model.add() } }
-                            .keyboardShortcut(.defaultAction)
-                            .disabled(!model.canAdd)
-                    }
                 }
                 .padding(12)
             }
@@ -50,38 +68,58 @@ struct ShareView: View {
     }
     #endif
 
+    #if !os(macOS)
     private var phoneBody: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
                 .navigationTitle(ShareCopy.title)
-                #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
                 .toolbar {
                     if !isDone {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(ShareCopy.cancel, action: onCancel)
                         }
-                        ToolbarItem(placement: .confirmationAction) {
-                            if model.phase == .adding {
-                                ProgressView()
-                            } else {
-                                Button(ShareCopy.add) { Task { await model.add() } }
-                                    .fontWeight(.semibold)
-                                    .disabled(!model.canAdd)
-                            }
-                        }
                     }
+                }
+                .navigationDestination(for: SharePage.self) { p in
+                    page(p)
+                        .navigationTitle(title(p))
+                        .navigationBarTitleDisplayMode(.inline)
                 }
         }
         .onChange(of: model.phase) { _, phase in
             if phase == .opened { onDone() }
         }
     }
+    #endif
 
     private var isDone: Bool {
         if case .done = model.phase { return true }
         return false
+    }
+
+    private func push(_ p: SharePage) {
+        #if os(macOS)
+        macPage = p
+        #else
+        path.append(p)
+        #endif
+    }
+
+    private func leave() {
+        model.workspaceQuery = ""
+        #if os(macOS)
+        macPage = nil
+        #else
+        if !path.isEmpty { path.removeLast() }
+        #endif
+    }
+
+    private func title(_ p: SharePage) -> String {
+        switch p {
+        case .workspaces: return ShareCopy.workspace
+        case .sessions: return model.workspace?.name ?? ShareCopy.title
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -99,6 +137,19 @@ struct ShareView: View {
         }
     }
 
+    @ViewBuilder private func page(_ p: SharePage) -> some View {
+        switch p {
+        case .workspaces: workspacesPage
+        case .sessions: sessionsPage
+        }
+    }
+
+    private func go(_ destination: ShareModel.Destination) {
+        Task { await model.add(to: destination) }
+    }
+
+    // MARK: the sheet (board panel A)
+
     private var picker: some View {
         List {
             Section {
@@ -110,33 +161,220 @@ struct ShareView: View {
                     Text(ShareCopy.nothingToAdd).font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Section {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField(ShareCopy.searchPlaceholder, text: $model.query)
-                        .autocorrectionDisabled()
-                }
-            }
             if let workspace = model.workspace {
                 Section {
-                    NewSessionRow(model: model, workspace: workspace)
+                    WorkspaceRow(workspace: workspace, opens: model.workspaces.count > 1) { push(.workspaces) }
+                        .disabled(model.adding != nil)
+                }
+                Section(ShareCopy.inWorkspace(workspace.name)) {
+                    let newSession = ShareModel.Destination.newSession(workspace)
+                    DestinationRow(title: ShareCopy.newSession, subtitle: nil, isNew: true,
+                                   busy: model.adding == newSession) { go(newSession) }
+                        .disabled(!model.canGo)
+                    let sessions = model.sessions()
+                    ForEach(sessions.prefix(SharePicker.inlineSessions), id: \.id) { row in
+                        sessionRow(row)
+                    }
+                    if sessions.count > SharePicker.inlineSessions {
+                        Button { push(.sessions) } label: {
+                            HStack {
+                                Label(ShareCopy.allSessions(in: workspace.name), systemImage: "magnifyingglass")
+                                    .foregroundStyle(Color.accentColor)
+                                Spacer(minLength: 8)
+                                PushChevron()
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(model.adding != nil)
+                    }
+                }
+            } else {
+                Section {
+                    Text(ShareCopy.noWorkspaces).foregroundStyle(.secondary)
                 }
             }
-            Section(ShareCopy.recent) {
-                if model.rows.isEmpty {
-                    Text(ShareCopy.noMatches).foregroundStyle(.secondary)
+        }
+    }
+
+    private func sessionRow(_ row: RecentSessionsSnapshot.Row) -> some View {
+        let destination = ShareModel.Destination.session(row)
+        return DestinationRow(title: row.title, subtitle: ShareCopy.sessionSubtitle(row), isNew: false,
+                              busy: model.adding == destination) { go(destination) }
+            .disabled(!model.canGo)
+    }
+
+    // MARK: the workspace page (board panel C)
+
+    private var workspacesPage: some View {
+        let groups = model.workspaceGroups
+        return List {
+            if model.workspaces.count >= SharePicker.workspaceSearchFrom {
+                Section {
+                    SearchField(prompt: ShareCopy.searchWorkspaces(model.workspaces.count), text: $model.workspaceQuery)
                 }
-                ForEach(model.rows, id: \.id) { row in
-                    SessionRow(row: row, selected: model.destination == .session(row)) {
-                        model.choose(.session(row))
-                    }
+            }
+            if !groups.recent.isEmpty {
+                Section(ShareCopy.recent) {
+                    ForEach(groups.recent, id: \.id) { workspaceChoice($0) }
                 }
             }
             Section {
-                TextField(ShareCopy.notePlaceholder, text: $model.note, axis: .vertical)
-                    .lineLimit(1...3)
+                if groups.recent.isEmpty && groups.all.isEmpty {
+                    Text(ShareCopy.noWorkspacesMatch).foregroundStyle(.secondary)
+                }
+                ForEach(groups.all, id: \.id) { workspaceChoice($0) }
+            } header: {
+                // A search lists its matches alone, without the Recent / All split.
+                if !groups.all.isEmpty && model.workspaceQuery.isEmpty { Text(ShareCopy.allWorkspaces) }
             }
         }
+    }
+
+    private func workspaceChoice(_ w: RecentSessionsSnapshot.Workspace) -> some View {
+        Button {
+            model.chooseWorkspace(w)
+            leave()
+        } label: {
+            HStack(spacing: 10) {
+                OnlineDot(offline: w.offline)
+                Text(w.name).foregroundStyle(w.offline ? .secondary : .primary).lineLimit(1)
+                Spacer(minLength: 8)
+                if w.offline {
+                    Text(ShareCopy.offline).font(.footnote).foregroundStyle(.secondary)
+                }
+                if w.id == model.workspace?.id {
+                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(w.id == model.workspace?.id ? .isSelected : [])
+    }
+
+    // MARK: one workspace's sessions (board panel D)
+
+    private var sessionsPage: some View {
+        let groups = model.sessionGroups(query: model.sessionQuery)
+        return List {
+            Section {
+                SearchField(prompt: ShareCopy.searchSessions(in: model.workspace?.name ?? ""), text: $model.sessionQuery)
+            }
+            if groups.sent.isEmpty && groups.others.isEmpty {
+                Section {
+                    Text(ShareCopy.noMatches).foregroundStyle(.secondary)
+                }
+            }
+            if !groups.sent.isEmpty {
+                Section(ShareCopy.youSentRecently) {
+                    ForEach(groups.sent, id: \.id) { sessionRow($0) }
+                }
+            }
+            if !groups.others.isEmpty {
+                Section(ShareCopy.otherOpenSessions) {
+                    ForEach(groups.others, id: \.id) { sessionRow($0) }
+                }
+            }
+        }
+    }
+}
+
+/// The trailing mark of a row that goes somewhere or opens a page.
+private struct PushChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
+    }
+}
+
+/// Green when the workspace's machine was online, grey when it was known to be offline.
+private struct OnlineDot: View {
+    let offline: Bool
+
+    var body: some View {
+        Circle()
+            .fill(offline ? Color.secondary : Color.green)
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(prompt, text: $text)
+                .autocorrectionDisabled()
+        }
+    }
+}
+
+/// Workspace · its name and a push chevron: it opens the workspace page, not a menu in place. With
+/// one workspace there is nothing to choose, so the row has no chevron and does nothing.
+private struct WorkspaceRow: View {
+    let workspace: RecentSessionsSnapshot.Workspace
+    let opens: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 8) {
+                Text(ShareCopy.workspace).foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                OnlineDot(offline: workspace.offline)
+                Text(workspace.name).foregroundStyle(.secondary).lineLimit(1)
+                if opens { PushChevron() }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(opens)
+    }
+}
+
+/// New session or one session: an action, not a choice. A tap hands off at once; the tapped row
+/// spins in place of its chevron until Orbit opens.
+private struct DestinationRow: View {
+    let title: String
+    let subtitle: String?
+    let isNew: Bool
+    let busy: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if isNew {
+                    Image(systemName: "plus")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 7))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundStyle(isNew ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+                        .fontWeight(isNew ? .semibold : .regular)
+                        .lineLimit(1)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    PushChevron()
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -226,82 +464,6 @@ private struct Chip: View {
     private var label: String {
         if let size = item.sizeLabel { return "\(item.name) · \(size)" }
         return item.name
-    }
-}
-
-private struct NewSessionRow: View {
-    @Bindable var model: ShareModel
-    let workspace: RecentSessionsSnapshot.Workspace
-
-    var body: some View {
-        let selected = model.destination == .newSession(workspace)
-        HStack {
-            Button { model.chooseWorkspace(workspace) } label: {
-                // No "+": the row is a destination like the Recent rows below, not an action.
-                HStack {
-                    Text(ShareCopy.newSession).foregroundStyle(.primary)
-                    Spacer(minLength: 8)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            let workspaces = model.snapshot?.workspaces ?? []
-            if workspaces.count > 1 {
-                Menu {
-                    ForEach(workspaces, id: \.id) { w in
-                        Button(w.name) { model.chooseWorkspace(w) }
-                    }
-                } label: {
-                    // Up-down chevrons: this opens a menu in place, it does not push a page.
-                    Label(workspace.name, systemImage: "chevron.up.chevron.down")
-                        .labelStyle(TrailingIconLabelStyle())
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            } else {
-                Text(workspace.name).font(.footnote).foregroundStyle(.secondary)
-            }
-            if selected {
-                Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
-            }
-        }
-    }
-}
-
-private struct TrailingIconLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 2) {
-            configuration.title
-            configuration.icon.imageScale(.small)
-        }
-    }
-}
-
-private struct SessionRow: View {
-    let row: RecentSessionsSnapshot.Row
-    let selected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).foregroundStyle(.primary).lineLimit(1)
-                    Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if selected {
-                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var subtitle: String {
-        let iso = ISO8601DateFormatter().string(from: row.updatedAt)
-        return [row.workspaceName, RelativeTime.format(iso) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 

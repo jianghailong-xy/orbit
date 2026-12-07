@@ -31,6 +31,7 @@ var cursorFailureSamples = []failureSample{
 		where: "cursor-runtime-contract.md §12 provider-refusal-after-crash",
 		said:  "Request blocked We are unable to complete this request because it was blocked under the model provider's usage guidelines. Try a less sensitive prompt.",
 		kind:  failureRequestRefused,
+		scope: failureScopeRequest,
 		text:  "Cursor's model provider refused this request: Request blocked We are unable to complete this request because it was blocked under the model provider's usage guidelines. Try a less sensitive prompt.",
 	},
 	{

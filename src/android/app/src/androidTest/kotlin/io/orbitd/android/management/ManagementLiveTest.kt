@@ -241,8 +241,8 @@ class ManagementLiveTest {
     @Test fun step3ARunnerIsApprovedFromThePhoneByItsCode() {
         val owner = account("owner")
         signIn(owner); settings()
-        click(hasText("Machines & models") and hasClickAction()); await("Add Runner")
-        click(hasText("Add Runner") and hasClickAction())
+        click(hasText("Machines & models") and hasClickAction()); await(RunnerCopy.ADD)
+        click(hasText(RunnerCopy.ADD) and hasClickAction())
         await("No browser on that machine?")
         field("Code").performScrollTo().performTextInput(arg("a13DeviceCode"))
         await("a13-box")

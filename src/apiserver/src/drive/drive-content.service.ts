@@ -4,6 +4,7 @@ import { findCredentialInReads } from '../files/file-secret-scan';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DRIVE_ENTRY_NOT_FOUND, DRIVE_NOT_A_FILE, DRIVE_VERSION_NOT_FOUND } from './drive.service';
+import { videoTypeOf } from './drive-video-types';
 
 /** What the download route answers: the status, the headers and the bytes of the requested range. */
 export interface DriveContent {
@@ -73,11 +74,17 @@ export class DriveContentService {
     return this.serve(ownerId, entry.currentVersionId, `"${entry.currentVersionId}.${entry.seq}"`, entry.name, request);
   }
 
-  /** One version of `ownerId`'s, current or replaced. */
-  async ofVersion(ownerId: string, versionId: string, request: { range?: string; ifRange?: string; ifNoneMatch?: string }) {
+  /** One version of `ownerId`'s, current or replaced; `asVideo` answers with its video type, for a play URL. */
+  async ofVersion(
+    ownerId: string,
+    versionId: string,
+    request: { range?: string; ifRange?: string; ifNoneMatch?: string },
+    { asVideo = false }: { asVideo?: boolean } = {},
+  ) {
     const version = await this.prisma.driveVersion.findFirst({ where: { id: versionId, ownerId }, include: { entry: { select: { name: true } } } });
     if (!version) throw new HttpException({ code: DRIVE_VERSION_NOT_FOUND, message: 'No such version.' }, HttpStatus.NOT_FOUND);
-    return this.serve(ownerId, version.id, `"${version.id}"`, version.entry.name, request, version);
+    const type = asVideo ? videoTypeOf(version.entry.name) ?? undefined : undefined;
+    return this.serve(ownerId, version.id, `"${version.id}"`, version.entry.name, request, version, type);
   }
 
   private async serve(
@@ -87,13 +94,14 @@ export class DriveContentService {
     name: string,
     request: { range?: string; ifRange?: string; ifNoneMatch?: string },
     loaded?: { sizeBytes: bigint },
+    type = 'application/octet-stream',
   ): Promise<DriveContent> {
     const version = loaded ?? (await this.prisma.driveVersion.findFirstOrThrow({ where: { id: versionId, ownerId } }));
     const size = Number(version.sizeBytes);
     const base = {
       'Accept-Ranges': 'bytes',
       ETag: etag,
-      'Content-Type': 'application/octet-stream',
+      'Content-Type': type,
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
       'Cache-Control': 'private, no-cache',
     };

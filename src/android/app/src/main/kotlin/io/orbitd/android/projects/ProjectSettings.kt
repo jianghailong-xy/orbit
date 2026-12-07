@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 // How it runs on the project page, the merge check's own sheet and the owner's own Start… —
 // ProjectsView.swift's `runSettingsSection`, `MergeCheckEditor` and `OwnerStartProjectSheet` (whose card is
@@ -44,8 +45,8 @@ import java.time.Instant
 /** Each control writes as it is changed; a write the door refuses says so over its own words (`runSettingsSection`). */
 @Composable
 internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, editMergeCheck: () -> Unit,
-    integration: (JsonObject?) -> Unit, automatic: (Boolean) -> Unit, stepConcurrency: (Int) -> Unit, pause: (Boolean) -> Unit,
-    nonCode: (Boolean) -> Unit = {}, mergeLive: suspend () -> Boolean = { false },
+    integration: (JsonObject?) -> Unit, stepConcurrency: (Int) -> Unit, pause: (Boolean) -> Unit,
+    mergeLive: suspend () -> Boolean = { false },
     revertChange: suspend (ProjectSettingChanges.Change) -> String? = { null }, openTask: ((String) -> Unit)? = null) {
     // The coordinator's changes (board docs/mocks/landing-measured ⑤, D6): a row here, the list a page of its own over this one.
     var changesOpen by remember { mutableStateOf(false) }
@@ -59,29 +60,21 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
                 // every sentence about where work goes names: that one, or main.
                 val stored = ProjectMainBranch.stored(view)
                 val main = stored ?: RunSettings.defaultMainBranch
-                // What the project delivers (board 01 A–C), first: it decides whether the landing settings under it mean anything. A
-                // server that predates the mark sends none, and draws no row.
-                val marked = doc.flag("nonCode")
-                if (doc["nonCode"] is JsonPrimitive) { DeliversSetting(doc, view, enabled, main, nonCode); HorizontalDivider() }
-                if (marked) { LandingOff(); HorizontalDivider() } else {
-                    LineSetting(view, doc, now, enabled, stored != null, main, integration)
-                    // A server that predates the delivery mode reports none, and draws no row. Under the line: it only means something
-                    // for a project that lands directly on main.
-                    if (view.text("deliveryMode") != null) { HorizontalDivider(); DeliverySetting(view, enabled, main, integration, mergeLive) }
-                    stored?.let { HorizontalDivider(); MainBranchSetting(view, it, now, enabled, integration) }
-                    HorizontalDivider()
-                }
-                AutomaticSetting(view, doc, enabled, main, automatic)
+                LineSetting(view, doc, now, enabled, stored != null, main, integration)
+                // A server that predates the delivery mode reports none, and draws no row. Under the line: it only means something
+                // for a project that lands directly on main.
+                if (view.text("deliveryMode") != null) { HorizontalDivider(); DeliverySetting(view, enabled, main, integration, mergeLive) }
+                stored?.let { HorizontalDivider(); MainBranchSetting(view, it, now, enabled, integration) }
+                HorizontalDivider()
+                CoordinatorSetting(view, main)
                 HorizontalDivider()
                 AtMostSetting(state, doc, enabled, stepConcurrency)
-                if (!marked) {
-                    HorizontalDivider()
-                    LandingCheckSetting(view, enabled, now, changes != null, integration)
-                    // A server that predates the record sends no list, and draws no row.
-                    changes?.let { HorizontalDivider(); CoordinatorChangesRow(it.size) { changesOpen = true } }
-                    HorizontalDivider()
-                    MergeCheckSetting(view, doc, enabled, main, editMergeCheck)
-                }
+                HorizontalDivider()
+                LandingCheckSetting(view, enabled, now, changes != null, integration)
+                // A server that predates the record sends no list, and draws no row.
+                changes?.let { HorizontalDivider(); CoordinatorChangesRow(it.size) { changesOpen = true } }
+                HorizontalDivider()
+                MergeCheckSetting(view, enabled, main, editMergeCheck)
                 view.number("escalationSeconds")?.let { seconds -> HorizontalDivider(); EscalationSetting(view, seconds, enabled, integration) }
                 HorizontalDivider()
                 val paused = doc.text("pausedAt") != null
@@ -197,47 +190,6 @@ private fun DeliverySetting(view: JsonObject, enabled: Boolean, main: String, wr
     }
 }
 
-/** Delivers (board 01 ②③): Code or Not code, with who set the mark and when, and its reason. iOS writes it at the press, so a
- * change asks first, saying what it does — the web says the same above its Save. */
-@Composable
-private fun DeliversSetting(doc: JsonObject, view: JsonObject, enabled: Boolean, main: String, write: (Boolean) -> Unit) {
-    val marked = doc.flag("nonCode")
-    var asking by remember { mutableStateOf<Boolean?>(null) }
-    val branch = view.text("ref")?.takeIf { view.text("line") == "PROJECT_BRANCH" } ?: view.text("defaultProjectBranch") ?: "project/${doc.text("id").orEmpty()}"
-    Column(Modifier.testTag("project-delivers"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(DoneCopy.RUN_DELIVERS)
-        DeliveryOption(!marked, DoneCopy.RUN_DELIVERS_CODE, DoneCopy.RUN_DELIVERS_CODE_HINT, enabled, offered = true,
-            "project-delivers:CODE") { if (marked) asking = false }
-        DeliveryOption(marked, DoneCopy.RUN_DELIVERS_NOT_CODE, DoneCopy.RUN_DELIVERS_NOT_CODE_HINT, enabled, offered = true,
-            "project-delivers:NOT_CODE") { if (!marked) asking = true }
-        DoneFollowUps.provenance(doc) { ProjectDone.dateTime(it) }?.let { provenance ->
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f), RoundedCornerShape(8.dp)).padding(10.dp)
-                .testTag("project-delivers-by"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Note(provenance)
-                DoneFollowUps.reasonLine(doc)?.let { Note(it) }
-            }
-        }
-    }
-    asking?.let { next ->
-        AlertDialog(onDismissRequest = { asking = null }, modifier = Modifier.testTag("project-delivers-confirm"),
-            title = { Text(if (next) DoneCopy.RUN_TO_NOT_CODE_TITLE else DoneCopy.RUN_TO_CODE_TITLE) },
-            text = { Text(if (next) DoneCopy.RUN_TO_NOT_CODE.replace("{branch}", RunSettings.shortBranch(branch)) else DoneCopy.RUN_TO_CODE) },
-            confirmButton = { TextButton(onClick = { asking = null; write(next) }, modifier = Modifier.testTag("project-delivers-confirm:yes")) {
-                Text(if (next) DoneCopy.RUN_TO_NOT_CODE_ACTION else DoneCopy.RUN_TO_CODE_ACTION, fontWeight = FontWeight.Bold) } },
-            dismissButton = { TextButton(onClick = { asking = null }, modifier = Modifier.testTag("project-delivers-confirm:cancel")) { Text("Cancel") } })
-    }
-}
-
-/** Landing · Off (board 01 C): the four landing settings folded into one line while the project is marked non-code. */
-@Composable
-private fun LandingOff() = Column(Modifier.testTag("project-landing-off"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(DoneCopy.RUN_LANDING, Modifier.weight(1f))
-        Text(DoneCopy.RUN_SWITCH_OFF, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Note(DoneCopy.RUN_LANDING_OFF_HINT)
-}
-
 /** One of the two ways, ticked when it is the one; a way not [offered] here is drawn dimmed, its line saying why. */
 @Composable
 private fun DeliveryOption(chosen: Boolean, title: String, hint: String, enabled: Boolean, offered: Boolean, tag: String, choose: () -> Unit) {
@@ -251,17 +203,13 @@ private fun DeliveryOption(chosen: Boolean, title: String, hint: String, enabled
     }
 }
 
-/** Automatic writes `automatic` and nothing else: switching it off no longer stops the project. */
+/** Coordinator: what the coordinator does, with nothing to switch — every project is Automatic (board
+ * docs/mocks/all-projects-automatic ①: the row the switch was in, its sentence unchanged). */
 @Composable
-private fun AutomaticSetting(view: JsonObject, doc: JsonObject, enabled: Boolean, main: String, write: (Boolean) -> Unit) {
-    val known = doc["coordinatorEnabled"] is JsonPrimitive && doc.text("configRevision") != null
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.automatic, Modifier.weight(1f))
-            Switch(doc.flag("coordinatorEnabled"), { write(it) }, enabled = enabled && known, modifier = Modifier.testTag("project-automatic")
-                .semantics { contentDescription = RunSettings.automatic })
-        }
-        // What Automatic does with a merge into main depends on the line, and on who delivers the work.
+private fun CoordinatorSetting(view: JsonObject, main: String) {
+    Column(Modifier.testTag("project-coordinator"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(RunSettings.coordinator)
+        // What the coordinator does with a merge into main depends on the line, and on who delivers the work.
         Note(if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH") RunSettings.automaticHintAgentPush(main)
             else RunSettings.automaticHint(if (view.text("line") == "MAIN") "MAIN" else "PROJECT_BRANCH", main, view.text("deliveryMode") != null))
     }
@@ -291,10 +239,10 @@ internal fun Stepper(value: Int, range: IntRange, enabled: Boolean, tag: String,
     }
 }
 
-/** The merge check: the command or that there is none — amber while Automatic would merge with nothing run. Edited on its own sheet. */
+/** The merge check: the command or that there is none — amber while a project branch would merge with nothing run. Edited on its own sheet. */
 @Composable
-private fun MergeCheckSetting(view: JsonObject, doc: JsonObject, enabled: Boolean, main: String, edit: () -> Unit) {
-    val missing = RunSettings.mergeCheckMissing(view.text("line"), doc.flag("coordinatorEnabled"), view.text("mergeCheckCommand"))
+private fun MergeCheckSetting(view: JsonObject, enabled: Boolean, main: String, edit: () -> Unit) {
+    val missing = RunSettings.mergeCheckMissing(view.text("line"), view.text("mergeCheckCommand"))
     val warning = LocalOrbitColors.current.needsYou
     Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = edit).testTag("project-merge-check"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -319,7 +267,7 @@ private fun EscalationSetting(view: JsonObject, seconds: Int, enabled: Boolean, 
             Text(RunSettings.escalateAfter, Modifier.weight(1f))
             Box {
                 TextButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("project-escalation")) { Text("${RunSettings.escalationLabel(seconds)} ▾") }
-                DropdownMenu(open, { open = false }) {
+                OrbitDropdownMenu(open, { open = false }) {
                     RunSettings.escalationOptions(seconds).forEach { (value, label) ->
                         DropdownMenuItem(text = { Text(if (value == seconds) "✓ $label" else label) }, onClick = { open = false; write(RunSettings.escalationWrite(view, value)) })
                     }
@@ -332,13 +280,13 @@ private fun EscalationSetting(view: JsonObject, seconds: Int, enabled: Boolean, 
 
 /** The merge check where a command has room. A refused save keeps the sheet up, the command as typed, the door's words under it. */
 @Composable
-internal fun MergeCheckEditor(view: JsonObject, automatic: Boolean, enabled: Boolean, close: () -> Unit, save: suspend (JsonObject?) -> String?) {
+internal fun MergeCheckEditor(view: JsonObject, enabled: Boolean, close: () -> Unit, save: suspend (JsonObject?) -> String?) {
     // The draft lives and dies with this editor.
     var command by remember { mutableStateOf(view.text("mergeCheckCommand").orEmpty()) }
     var refused by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val missing = RunSettings.mergeCheckMissing(view.text("line"), automatic, command)
+    val missing = RunSettings.mergeCheckMissing(view.text("line"), command)
     val main = ProjectMainBranch.stored(view) ?: RunSettings.defaultMainBranch
     AlertDialog(onDismissRequest = { if (!saving) close() }, modifier = Modifier.testTag("merge-check-editor"), title = { Text(RunSettings.mergeCheck) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -386,27 +334,20 @@ internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageStat
         confirmation = StartSheetLoad.read { api.confirmation(id) }
         unread = confirmation == null
     }
-    Dialog(onDismissRequest = { if (!starting) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).testTag("project-start-sheet"), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val cancel: @Composable () -> Unit = { TextButton(onClick = close, enabled = !starting, modifier = Modifier.testTag("project-start-cancel")) { Text("Cancel") } }
-                val doc = state.document
-                val digest = confirmation?.obj("currentVersion")?.text("digest")
-                // Drawn once the document, the seal and the line the project may already be on have answered: a card set before
-                // the line was read would suggest one over it.
-                if (doc != null && digest != null && state.integration != null) OwnerStartCard(doc, digest, state, enabled, starting, { starting = it },
-                    viewTasks, start, close, cancel)
-                else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("▶ ${StartProjectCopy.title}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
-                        cancel()
-                    }
-                    when {
-                        doc == null && failure != null -> StatusMessage(StartSheetLoad.couldNotLoad, failure, retry)
-                        unread || state.integrationReadFailed -> Note(StartProjectCopy.unreadSeal)
-                        else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    }
+    StartReviewSheet("project-start-sheet", dismissible = !starting, close = close) {
+        val doc = state.document
+        val digest = confirmation?.obj("currentVersion")?.text("digest")
+        // Drawn once the document, the seal and the line the project may already be on have answered: a card set before
+        // the line was read would suggest one over it.
+        if (doc != null && digest != null && state.integration != null) OwnerStartCard(doc, digest, state, enabled, starting, { starting = it },
+            viewTasks, start, close)
+        else {
+            StartReviewTitleBar(close, "project-start-cancel", closeEnabled = !starting)
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    doc == null && failure != null -> StatusMessage(StartSheetLoad.couldNotLoad, failure, retry)
+                    unread || state.integrationReadFailed -> Note(StartProjectCopy.unreadSeal)
+                    else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                 }
             }
         }
@@ -415,7 +356,7 @@ internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageStat
 
 @Composable
 private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageState, enabled: Boolean, starting: Boolean, setStarting: (Boolean) -> Unit,
-    viewTasks: () -> Unit, start: suspend (JsonObject) -> String?, close: () -> Unit, cancel: @Composable () -> Unit) {
+    viewTasks: () -> Unit, start: suspend (JsonObject) -> String?, close: () -> Unit) {
     val graph = state.graph?.let(DependencyGraph::of)
     val settings = StartProjectCopy.defaultSettings(state.integration, doc.number("maxConcurrentTasks"), graph)
     val request = StartProjectCopy.ownerRequest(settings, digest, state.integration?.text("defaultProjectBranch")?.let { "refs/heads/$it" })
@@ -428,7 +369,7 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
     val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }.map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
     StartProjectCard(doc.text("id").orEmpty(), doc.text("title").orEmpty(), asked = false, askedAgo = null, request = request, criteria = criteria,
         plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)),
-        // A project nobody coordinates yet gets its first coordinator from a start with Automatic on, and the card says so.
+        // A project nobody coordinates yet gets its first coordinator from its start, and the card says so.
         hasCoordinator = doc.text("coordinatorSessionId") != null,
         escalationSeconds = state.integration?.number("escalationSeconds") ?: doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
         draft = draft, onDraft = { edited = it },
@@ -443,7 +384,7 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
                 }
             }
         }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(state.integration), lastChoice = ProjectMainBranch.lastChoice(state.integration),
-        graph = graph, trailing = cancel)
+        graph = graph, close = close, closeTag = "project-start-cancel")
 }
 
 /** "Review and start" — the coordinator's request to start, over the project's sessions page (`RequestedStartProjectSheet`, A05-7):
@@ -490,55 +431,46 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
             if (document == null || openItems == null || confirmation == null) delay(4_000)
         }
     }
-    Dialog(onDismissRequest = { if (!starting) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).testTag("project-start-request-sheet"), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val cancel: @Composable () -> Unit = { TextButton(onClick = close, enabled = !starting, modifier = Modifier.testTag("project-start-request-cancel")) { Text("Cancel") } }
-                val doc = document
-                val row = doc?.let { StartProjectCopy.live(openItems, ProjectDoc.started(it)) } ?: held
-                val owner = LocalTranslation.current.cardLanguage
-                val translated = row?.let { OwnerCardTranslation.openItem(it, owner) }
-                val request = StartProjectCopy.request(if (translated != null && !showOriginal) translated else row)
-                if (doc != null && confirmation != null && row != null && request != null && integrationAnswered) {
-                    LaunchedEffect(row) { if (held == null) held = row }
-                    val draft = edited ?: StartProjectCopy.Draft.of(request.settings, integration)
-                    val itemId = row.text("itemId").orEmpty()
-                    val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
-                        .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
-                    val parsed = graph?.let(DependencyGraph::of)
-                    StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
-                        request = request, criteria = criteria, plan = StartProjectCopy.planView(parsed, ProjectDoc.taskCount(doc)),
-                        hasCoordinator = true, escalationSeconds = doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
-                        draft = draft, onDraft = { edited = it },
-                        standing = if (starting) StartProjectCopy.Standing.LIVE else StartProjectCopy.standing(itemId, request, openItems, confirmation, ProjectDoc.started(doc)),
-                        enabled = enabled, starting = starting, error = error, tag = "project-start-request", startTag = "project-start-request-confirm",
-                        onStart = {
-                            if (draft.complete && !starting) {
-                                starting = true; error = null
-                                scope.launch {
-                                    try { val failure = start(StartProjectCopy.body(request, draft, requestId = itemId)); if (failure == null) close() else error = failure }
-                                    finally { starting = false }
-                                }
-                            }
-                        }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration),
-                        graph = parsed, trailing = cancel, translationFoot = if (translated != null) ({
-                            CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
-                        }) else null)
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("▶ ${StartProjectCopy.title}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
-                        cancel()
+    StartReviewSheet("project-start-request-sheet", dismissible = !starting, close = close) {
+        val doc = document
+        val row = doc?.let { StartProjectCopy.live(openItems, ProjectDoc.started(it)) } ?: held
+        val owner = LocalTranslation.current.cardLanguage
+        val translated = row?.let { OwnerCardTranslation.openItem(it, owner) }
+        val request = StartProjectCopy.request(if (translated != null && !showOriginal) translated else row)
+        if (doc != null && confirmation != null && row != null && request != null && integrationAnswered) {
+            LaunchedEffect(row) { if (held == null) held = row }
+            val draft = edited ?: StartProjectCopy.Draft.of(request.settings, integration)
+            val itemId = row.text("itemId").orEmpty()
+            val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
+                .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
+            val parsed = graph?.let(DependencyGraph::of)
+            StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
+                request = request, criteria = criteria, plan = StartProjectCopy.planView(parsed, ProjectDoc.taskCount(doc)),
+                hasCoordinator = true, escalationSeconds = doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
+                draft = draft, onDraft = { edited = it },
+                standing = if (starting) StartProjectCopy.Standing.LIVE else StartProjectCopy.standing(itemId, request, openItems, confirmation, ProjectDoc.started(doc)),
+                enabled = enabled, starting = starting, error = error, tag = "project-start-request", startTag = "project-start-request-confirm",
+                onStart = {
+                    if (draft.complete && !starting) {
+                        starting = true; error = null
+                        scope.launch {
+                            try { val failure = start(StartProjectCopy.body(request, draft, requestId = itemId)); if (failure == null) close() else error = failure }
+                            finally { starting = false }
+                        }
                     }
-                    val failed = failure
-                    when {
-                        doc != null && confirmation != null && openItems != null && integrationAnswered -> Note(StartProjectCopy.requestGone)
-                        failed != null -> StatusMessage(StartSheetLoad.couldNotLoad, failed) { retries++ }
-                        unread -> Note(StartProjectCopy.unreadSeal)
-                        else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    }
-                }
-            }
+                }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration),
+                graph = parsed, close = close, closeTag = "project-start-request-cancel", translationFoot = if (translated != null) ({
+                    CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
+                }) else null)
+        } else {
+            StartReviewTitleBar(close, "project-start-request-cancel", closeEnabled = !starting)
+            val failed = failure
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { when {
+                doc != null && confirmation != null && openItems != null && integrationAnswered -> Note(StartProjectCopy.requestGone)
+                failed != null -> StatusMessage(StartSheetLoad.couldNotLoad, failed) { retries++ }
+                unread -> Note(StartProjectCopy.unreadSeal)
+                else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            } }
         }
     }
 }

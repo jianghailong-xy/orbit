@@ -79,7 +79,10 @@ type liveSession struct {
 	// epoch. detaching distinguishes that no-finalize handoff from a real UI cancel.
 	detaching bool
 	detach    context.CancelFunc
-	doneOnce  sync.Once
+	// released: this detach is the control plane's release of the session for a replacement run
+	// (detachExpectedForRelease), not a takeover, so the supervisor WIP-commits its checkout before it returns.
+	released bool
+	doneOnce sync.Once
 
 	active        bool // owns a turn permit
 	permitPending bool // server claim is installed but still waiting for local capacity
@@ -1498,6 +1501,40 @@ func (p *sessionPool) detachExpectedForTakeover(expected *liveSession) (<-chan s
 	return done, true
 }
 
+// detachExpectedForRelease is detachExpectedForTakeover for a session the heartbeat names released
+// (releasedSessionIds, session-released-v1): the control plane released it because a replacement run took its place,
+// and no newer process takes its checkout over. The supervisor still detaches without finalizing (the control plane
+// has already settled the session), but it is marked released, and on its way out it WIP-commits what its checkout
+// holds onto its branch (saveReleasedWork) before pool.finish lowers its worktree fence. A supervisor already
+// detaching for a takeover is left to that takeover: it commits nothing, as before.
+func (p *sessionPool) detachExpectedForRelease(expected *liveSession) (<-chan struct{}, bool) {
+	if expected == nil {
+		return nil, false
+	}
+	p.mu.Lock()
+	if p.sessions[expected.id] != expected {
+		p.mu.Unlock()
+		return nil, false
+	}
+	if !expected.detaching {
+		expected.released = true
+	}
+	done, cancel := p.startDetachLocked(expected)
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return done, true
+}
+
+// releasedOnDetach is whether this supervisor is detaching because the control plane released its session
+// (detachExpectedForRelease), and so is to WIP-commit its checkout before it returns.
+func (p *sessionPool) releasedOnDetach(s *liveSession) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return s.detaching && s.released
+}
+
 func (p *sessionPool) isDetaching(s *liveSession) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1554,6 +1591,11 @@ func (p *sessionPool) activatePrepared(job *ClaimedSession, prepare func()) (*li
 	// engine is spawned (runSessionProcess). Asked before the lock, since the check can go to the
 	// network, and only of a session with an idle engine to reuse.
 	regionRefused := p.idleEngineFor(job.SessionID) && claudeRegionRefusal(context.Background(), job) != ""
+	// Nor a Drive chat's warm engine standing on a drive that was mounted again since it started, or on a connection
+	// that died (drive_chat_cwd.go, S7b): it is recycled the same way, and the cold start that takes its place resumes
+	// the conversation in a fresh process in the drive as it is now, or refuses the turn while it is not mounted.
+	remounted := isDriveChat(job) && p.idleEngineFor(job.SessionID) &&
+		driveEngineCwdStale(sessionEnginePID(job.SessionID), expandTilde(job.WorkDir))
 	p.mu.Lock()
 	s := p.sessions[job.SessionID]
 	if s == nil || s.detaching {
@@ -1585,7 +1627,7 @@ func (p *sessionPool) activatePrepared(job *ClaimedSession, prepare func()) (*li
 	}
 	s.job = job
 	var cancels []context.CancelFunc
-	if regionRefused {
+	if regionRefused || remounted {
 		// Before the permit below: an engine that holds one is not recycled.
 		cancels = append(cancels, p.requestEvictLocked(s))
 	}

@@ -1,0 +1,525 @@
+diff --git a/src/web/src/components/settings/Settings.css b/src/web/src/components/settings/Settings.css
+index a1a47a6..b91af34 100644
+--- a/src/web/src/components/settings/Settings.css
++++ b/src/web/src/components/settings/Settings.css
+@@ -1392,3 +1392,99 @@
+   color: inherit;
+   text-decoration: underline;
+ }
++
++/* Settings → Sandboxes, proposal revision 2 (docs/mocks/sandboxes-page-rethink 02): usage first, as a figure; this
++   month's share per sandbox; earlier months folded; every sandbox and its history folded under Troubleshooting. */
++.sandbox-hero { padding: 20px 0 18px; }
++.sandbox-hero-label { font-size: 13px; color: var(--text-2); }
++.sandbox-hero-figure {
++  margin-top: 2px;
++  font-size: 34px;
++  font-weight: 600;
++  line-height: 1.15;
++  letter-spacing: -0.01em;
++  color: var(--text-1);
++  font-variant-numeric: tabular-nums;
++}
++.sandbox-hero-unit { margin-left: 8px; font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--text-2); }
++.sandbox-hero-now {
++  display: flex;
++  flex-wrap: wrap;
++  justify-content: space-between;
++  gap: 4px 16px;
++  margin-top: 12px;
++  font-size: 13px;
++  color: var(--text-1);
++}
++.sandbox-hero-now .sandbox-state-mark { display: inline-block; margin: 0 8px 1px 0; vertical-align: middle; }
++.sandbox-hero-last { color: var(--text-2); font-variant-numeric: tabular-nums; }
++.sandbox-hero-note {
++  margin-top: 12px;
++  padding-top: 12px;
++  border-top: 1px solid var(--border-subtle);
++  font-size: 12px;
++  color: var(--text-3);
++}
++.sandbox-account-row { align-items: flex-start; gap: 12px; }
++.sandbox-state-mark {
++  flex: none;
++  width: 8px;
++  height: 8px;
++  margin-top: 7px;
++  border-radius: 50%;
++  box-sizing: border-box;
++  border: 1.5px solid var(--text-3);
++}
++.sandbox-state-mark[data-state='RUNNING'] { background: var(--success-solid); border-color: var(--success-solid); }
++.sandbox-state-mark[data-state='FAILED'] { background: var(--error); border-color: var(--error); }
++.sandbox-state-mark[data-state='PURGED'] { border-style: dashed; opacity: 0.6; }
++.sandbox-account-facts { max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.sandbox-account-failure { color: var(--error); }
++.sandbox-account-facts a, .sandbox-month-share a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); }
++.sandbox-account-facts a:hover { text-decoration-color: currentColor; }
++.sandbox-account-side { display: flex; align-items: center; gap: 4px; margin-top: -3px; }
++.sandbox-bill-hours {
++  min-width: 110px;
++  text-align: right;
++  font-size: 13px;
++  color: var(--text-1);
++  font-variant-numeric: tabular-nums;
++  white-space: nowrap;
++}
++.sandbox-account-stop { display: inline-flex; min-width: 60px; justify-content: flex-end; }
++.sandbox-bill-row[data-sandbox-state='PURGED'] .sandbox-account-name { color: var(--text-2); }
++.sandbox-bill-total { justify-content: space-between; font-size: 14px; font-weight: 600; padding-right: 64px; }
++.sandbox-bill-total .sandbox-bill-hours { font-size: 14px; }
++.sandbox-fold {
++  width: 100%;
++  gap: 8px;
++  border: 0;
++  background: none;
++  font: inherit;
++  font-size: 13px;
++  color: var(--text-2);
++  cursor: pointer;
++  text-align: left;
++}
++.sandbox-fold + .settings-row, .settings-row + .sandbox-fold, .sandbox-month + .sandbox-month { border-top: 1px solid var(--border-subtle); }
++.sandbox-fold:hover { color: var(--text-1); }
++.sandbox-fold-chevron { font-size: 10px; transition: transform 0.15s; }
++.sandbox-fold-chevron[data-open] { transform: rotate(90deg); }
++.sandbox-fold-hours { margin-left: auto; margin-right: 64px; color: var(--text-2); }
++.sandbox-fold-count { margin-left: auto; color: var(--text-3); font-variant-numeric: tabular-nums; }
++.sandbox-month-row { color: var(--text-1); font-size: 14px; padding-right: 64px; }
++.sandbox-month-name { flex: 1; }
++.sandbox-month-shares { padding: 0 64px 12px 18px; }
++.sandbox-month-share { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; font-size: 12.5px; color: var(--text-2); }
++.sandbox-month-share .sandbox-bill-hours { color: var(--text-2); font-size: 12.5px; }
++.sandbox-month-share-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++@media (max-width: 600px) {
++  .sandbox-account-row { flex-wrap: wrap; row-gap: 4px; }
++  .sandbox-account-row > .settings-row-text { flex-basis: calc(100% - 20px); }
++  .sandbox-account-facts { white-space: normal; }
++  .sandbox-account-row > .sandbox-account-side { width: calc(100% - 20px); margin: 0 0 -4px 20px; }
++  .sandbox-account-row .sandbox-bill-hours { min-width: 0; margin-right: auto; text-align: left; }
++  .sandbox-bill-total, .sandbox-month-row { padding-right: 0; }
++  .sandbox-fold-hours { margin-right: 0; }
++  .sandbox-month-shares { padding-right: 0; }
++}
+diff --git a/src/web/src/lib/sandboxRows.ts b/src/web/src/lib/sandboxRows.ts
+index 652e921..e02ffc0 100644
+--- a/src/web/src/lib/sandboxRows.ts
++++ b/src/web/src/lib/sandboxRows.ts
+@@ -188,3 +188,17 @@ export function turnOffQuestion(running: number): { title: string; description:
+     description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
+   };
+ }
++
++/** Settings → Sandboxes' order: running and on their way first, then stopped, then failed, deleted last. */
++export function groupRank(row: Pick<SandboxView, 'state'>): number {
++  if (row.state === 'PURGED') return 3;
++  if (row.state === 'FAILED') return 2;
++  if (row.state === 'STOPPED') return 1;
++  return 0;
++}
++
++/** A failed sandbox's own line: "Failed: <its failure, without the state it failed in>". */
++export function failureLine(row: SandboxView): string {
++  const why = (row.failure ?? row.seedFailure ?? '').replace(/^[A-Z_]+: /, '').trim();
++  return why ? `Failed: ${why.replace(/\.$/, '')}` : 'Failed';
++}
+diff --git a/src/web/src/pages/settings/SandboxesPage.tsx b/src/web/src/pages/settings/SandboxesPage.tsx
+index 0ce1252..ad99a51 100644
+--- a/src/web/src/pages/settings/SandboxesPage.tsx
++++ b/src/web/src/pages/settings/SandboxesPage.tsx
+@@ -1,21 +1,25 @@
+ import { useRef, useState } from 'react';
++import { EllipsisOutlined, RightOutlined } from '@ant-design/icons';
+ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+ import type { AccountSandboxView, SandboxEventView } from '@orbit/shared';
+ import { deleteSandbox, listAccountSandboxes, sandboxHistory, sandboxUsage, stopSandbox } from '../../api';
+ import { AppLink } from '../../components/AppLink';
+ import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
+ import { Button } from '../../components/ui/Button';
++import { Menu } from '../../components/ui/Menu';
+ import { Popconfirm } from '../../components/ui/Popconfirm';
+ import { Switch } from '../../components/ui/Switch';
+ import { useNow } from '../../components/WatchParts';
+ import {
+   accountDiskLine,
+   coreHoursLine,
++  failureLine,
+   deleteQuestion,
+   deletedLine,
+   historyLine,
+   historyTime,
+   imageLine,
++  groupRank,
+   monthLabel,
+   purposeLine,
+   stateLine,
+@@ -37,9 +41,6 @@ function SessionLink({ id, title }: { id: string; title: string }) {
+   return <AppLink to={`/sessions/${linkId(id)}`}>{title || 'Untitled conversation'}</AppLink>;
+ }
+ 
+-/** What a sandbox is called on this page: its purpose, or its image for one made before create asked for a purpose. */
+-const nameOf = (row: AccountSandboxView): string => purposeLine(row) ?? imageLine(row).image;
+-
+ /**
+  * Settings → Sandboxes (docs/sandbox-design.md §9): the account's own switch, its core-hours by calendar month, and
+  * every sandbox it has had, a deleted one included, each with its history. The switch is the preference
+@@ -52,6 +53,9 @@ export function SandboxesSettingsPage() {
+   const now = useNow(30_000);
+   const switchRef = useRef<HTMLDivElement>(null);
+   const [asking, setAsking] = useState(false);
++  const [allShown, setAllShown] = useState(false);
++  const [troubleOpen, setTroubleOpen] = useState(false);
++  const [openMonth, setOpenMonth] = useState<string | null>(null);
+   const enabled = prefs.sandboxesEnabled ?? true;
+ 
+   const list = useQuery({
+@@ -74,13 +78,112 @@ export function SandboxesSettingsPage() {
+   });
+ 
+   const rows = list.data ?? [];
+-  const names = new Map(rows.map((row) => [row.id, nameOf(row)]));
+-  const totals = new Map((usage.data?.sandboxes ?? []).map((row) => [row.sandboxId, row.coreHours]));
++  const byId = new Map(rows.map((row) => [row.id, row]));
+   const question = turnOffQuestion(stoppedByTurningOff(rows).length);
++  const [current, ...earlier] = usage.data?.months ?? [];
++  const running = rows.filter((row) => row.state === 'RUNNING');
++  const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
++  // This month's bill, by sandbox: running ones first (they are still adding), then the largest share first.
++  const shares = [...(current?.sandboxes ?? [])].sort(
++    (a, b) => Number(byId.get(b.sandboxId)?.state === 'RUNNING') - Number(byId.get(a.sandboxId)?.state === 'RUNNING') || b.coreHours - a.coreHours,
++  );
++  const SHOWN = 5;
++  const shownShares = allShown ? shares : shares.slice(0, SHOWN);
++  const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index).map(({ row }) => row);
+ 
+   return (
+     <div className="settings-page sandboxes-page">
+       <SettingsHeader title="Sandboxes" description="Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service." />
++
++      <SettingsCard>
++        <div className="sandbox-hero" data-usage-month={current?.month}>
++          <div className="sandbox-hero-label">{current ? `${monthLabel(current.month)} so far` : 'This month'}</div>
++          <div className="sandbox-hero-figure">
++            {current ? coreHoursNumber(current.coreHours) : '…'}
++            <span className="sandbox-hero-unit">core-hours</span>
++          </div>
++          <div className="sandbox-hero-now">
++            {running.length === 0 ? (
++              <span>Nothing running now</span>
++            ) : (
++              <span>
++                <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />
++                {`${running.length} running now · ${cores} ${cores === 1 ? 'core' : 'cores'} · adds ${cores} core-hour${cores === 1 ? '' : 's'} an hour`}
++              </span>
++            )}
++            {earlier[0] && <span className="sandbox-hero-last">{`${monthLabel(earlier[0].month)}: ${coreHoursLine(earlier[0].coreHours)}`}</span>}
++          </div>
++          <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Calendar months in UTC.</div>
++        </div>
++      </SettingsCard>
++
++      <SettingsSection title="This month by sandbox">
++        <SettingsCard>
++          {shares.length === 0 ? (
++            <div className="settings-row settings-empty">{usage.isFetched ? 'No sandbox has run this month.' : 'Loading…'}</div>
++          ) : (
++            <>
++              {shownShares.map((share) => {
++                const row = byId.get(share.sandboxId);
++                return row ? (
++                  <BillRow key={share.sandboxId} row={row} now={now} coreHours={share.coreHours} onStop={() => stop.mutateAsync(row.id)} />
++                ) : null;
++              })}
++              {shares.length > SHOWN && (
++                <button type="button" className="settings-row sandbox-fold" aria-expanded={allShown} onClick={() => setAllShown((o) => !o)}>
++                  <RightOutlined className="sandbox-fold-chevron" data-open={allShown || undefined} />
++                  <span>{allShown ? 'Show fewer' : `${shares.length - SHOWN} more`}</span>
++                  {!allShown && (
++                    <span className="sandbox-bill-hours sandbox-fold-hours">
++                      {coreHoursLine(shares.slice(SHOWN).reduce((sum, share) => sum + share.coreHours, 0))}
++                    </span>
++                  )}
++                </button>
++              )}
++              <div className="settings-row sandbox-bill-total">
++                <span>Total</span>
++                <span className="sandbox-bill-hours">{coreHoursLine(current?.coreHours ?? 0)}</span>
++              </div>
++            </>
++          )}
++        </SettingsCard>
++      </SettingsSection>
++
++      {earlier.length > 0 && (
++        <SettingsSection title="Earlier months">
++          <SettingsCard>
++            {earlier.map((month) => (
++              <div key={month.month} className="sandbox-month">
++                <button
++                  type="button"
++                  className="settings-row sandbox-fold sandbox-month-row"
++                  aria-expanded={openMonth === month.month}
++                  onClick={() => setOpenMonth((m) => (m === month.month ? null : month.month))}
++                >
++                  <RightOutlined className="sandbox-fold-chevron" data-open={openMonth === month.month || undefined} />
++                  <span className="sandbox-month-name">{monthLabel(month.month)}</span>
++                  <span className="sandbox-bill-hours">{coreHoursLine(month.coreHours)}</span>
++                </button>
++                {openMonth === month.month && (
++                  <div className="sandbox-month-shares">
++                    {month.sandboxes.map((share) => {
++                      const row = byId.get(share.sandboxId);
++                      return (
++                        <div key={share.sandboxId} className="sandbox-month-share">
++                          <span className="sandbox-month-share-name">{row ? billName(row) : 'A sandbox'}</span>
++                          <span className="sandbox-bill-hours">{coreHoursLine(share.coreHours)}</span>
++                        </div>
++                      );
++                    })}
++                  </div>
++                )}
++              </div>
++            ))}
++          </SettingsCard>
++        </SettingsSection>
++      )}
++
++      <SettingsSection title="Access">
+       <SettingsCard>
+         <SettingsRow
+           anchor={S.sandboxesEnabled.anchor}
+@@ -99,6 +202,7 @@ export function SandboxesSettingsPage() {
+           }
+         />
+       </SettingsCard>
++      </SettingsSection>
+       <Popconfirm
+         anchor={switchRef}
+         open={asking}
+@@ -112,134 +216,95 @@ export function SandboxesSettingsPage() {
+         onConfirm={() => save.mutateAsync({ sandboxesEnabled: false }).then(refresh)}
+       />
+ 
+-      <SettingsSection
+-        title="Usage"
+-        description="Core-hours: CPU cores a sandbox asked for, times the hours it ran. A running sandbox counts up to now. Months are calendar months in UTC."
+-      >
+-        <SettingsCard>
+-          {(usage.data?.months ?? []).map((month, index) => (
+-            <div className="settings-row sandbox-usage-month" key={month.month} data-usage-month={month.month}>
+-              <div className="settings-row-text">
+-                <div className="settings-row-title">{index === 0 ? `${monthLabel(month.month)} (this month)` : monthLabel(month.month)}</div>
+-                {month.sandboxes.map((share) => (
+-                  <div className="settings-row-description sandbox-usage-share" key={share.sandboxId}>
+-                    <span className="sandbox-usage-name">{names.get(share.sandboxId) ?? 'A sandbox'}</span>
+-                    <span>{coreHoursLine(share.coreHours)}</span>
+-                  </div>
+-                ))}
+-              </div>
+-              <div className="settings-row-control sandbox-usage-total">{coreHoursLine(month.coreHours)}</div>
+-            </div>
+-          ))}
+-        </SettingsCard>
+-      </SettingsSection>
+-
+-      <SettingsSection title="All sandboxes" description="Every sandbox this account has had, newest first. A deleted one stays here with its history.">
++      <SettingsSection title="Troubleshooting">
+         <SettingsCard>
+-          {rows.length === 0 ? (
+-            <div className="settings-row settings-empty">{list.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
+-          ) : (
+-            rows.map((row) => (
+-              <SandboxRow
+-                key={row.id}
+-                row={row}
+-                now={now}
+-                coreHours={totals.get(row.id) ?? 0}
+-                onStop={() => stop.mutateAsync(row.id)}
+-                onDelete={() => remove.mutateAsync(row.id)}
+-              />
+-            ))
+-          )}
++          <button type="button" className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
++            <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
++            <span>Every sandbox and its history</span>
++            <span className="sandbox-fold-count">{rows.length}</span>
++          </button>
++          {troubleOpen &&
++            ordered.map((row) => <SandboxRow key={row.id} row={row} now={now} onDelete={() => remove.mutateAsync(row.id)} />)}
+         </SettingsCard>
+       </SettingsSection>
+     </div>
+   );
+ }
+ 
+-function SandboxRow({
+-  row,
+-  now,
+-  coreHours,
+-  onStop,
+-  onDelete,
+-}: {
+-  row: AccountSandboxView;
+-  now: number;
+-  coreHours: number;
+-  onStop: () => Promise<unknown>;
+-  onDelete: () => Promise<unknown>;
+-}) {
+-  const [open, setOpen] = useState(false);
+-  const history = useQuery({ queryKey: [QUERY_KEY, 'history', row.id], queryFn: () => sandboxHistory(row.id), enabled: open });
+-  const { image, digest } = imageLine(row);
++/** A sandbox's name on the bill: its purpose, or its image and the day it was made, for one from before purposes. */
++function billName(row: AccountSandboxView): string {
+   const purpose = purposeLine(row);
+-  const question = deleteQuestion(row);
+-  const gone = row.state === 'PURGED';
+-  const when = deletedLine(row) ?? timeLine(row, now);
++  if (purpose) return purpose;
++  const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
++  return `${imageLine(row).image}, made ${day}`;
++}
++
++/** "7.23" for the large figure: the number of coreHoursLine without its unit. */
++function coreHoursNumber(coreHours: number): string {
++  return (Math.round(coreHours * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
++}
++
++/** One sandbox's share of this month: what it is, what it is doing now, the session it worked for; Stop while it runs. */
++function BillRow({ row, now, coreHours, onStop }: { row: AccountSandboxView; now: number; coreHours: number; onStop: () => Promise<unknown> }) {
++  const live = row.state === 'RUNNING';
++  const state = live ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ') : row.state === 'PURGED' ? 'Deleted' : STATE_SHORT[row.state] ?? stateLine(row);
+   return (
+-    <div className="settings-row sandbox-account-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
++    <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
++      <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
+       <div className="settings-row-text">
+-        <div className="sandbox-account-head">
+-          <div className="settings-row-title sandbox-account-name" title={purpose ?? undefined}>
+-            {purpose ?? image}
+-          </div>
+-          <span className="sandbox-account-state">{gone ? 'Deleted' : stateLine(row)}</span>
+-        </div>
++        <div className="settings-row-title sandbox-account-name">{billName(row)}</div>
+         <div className="settings-row-description sandbox-account-facts">
+-          <span className="sandbox-account-image">
+-            {image}
+-            {digest && ` @${digest}`}
+-          </span>
+-          {' · '}
+-          {accountDiskLine(row)}
+-          {' · '}
+-          {coreHoursLine(coreHours)}
+-          {when && ` · ${when}`}
+-        </div>
+-        <div className="settings-row-description sandbox-account-session">
++          {state}
+           {row.runsForSessionId === null ? (
+-            'Runs for your own terminal'
+-          ) : row.runsForSessionTitle === null ? (
+-            'Runs for a session that is gone'
+-          ) : (
++            ' · for your own terminal'
++          ) : row.runsForSessionTitle === null ? null : (
+             <>
+-              {'Runs for '}
++              {' · for '}
+               <SessionLink id={row.runsForSessionId} title={row.runsForSessionTitle} />
+             </>
+           )}
+         </div>
+-        <div className="sandbox-account-actions">
+-          <Button size="small" variant="text" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+-            {open ? 'Hide history' : 'History'}
+-          </Button>
+-          {row.state === 'RUNNING' && (
++      </div>
++      <div className="settings-row-control sandbox-account-side">
++        <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
++        <span className="sandbox-account-stop">
++          {live && (
+             <Popconfirm
+               title="Stop this sandbox?"
+-              description="Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
++              description="It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."
+               confirmText="Stop"
+               danger
+               onConfirm={onStop}
+-              trigger={
+-                <Button size="small" variant="text">
+-                  Stop
+-                </Button>
+-              }
+-            />
+-          )}
+-          {!gone && (
+-            <Popconfirm
+-              title={question.title}
+-              description={question.description}
+-              confirmText="Delete"
+-              danger
+-              onConfirm={onDelete}
+-              trigger={
+-                <Button size="small" variant="text" danger>
+-                  Delete
+-                </Button>
+-              }
++              trigger={<Button size="small">Stop</Button>}
+             />
+           )}
++        </span>
++      </div>
++    </div>
++  );
++}
++
++const STATE_SHORT: Partial<Record<AccountSandboxView['state'], string>> = { STOPPED: 'Stopped', FAILED: 'Failed' };
++
++function SandboxRow({ row, now, onDelete }: { row: AccountSandboxView; now: number; onDelete: () => Promise<unknown> }) {
++  const [open, setOpen] = useState(false);
++  const [asking, setAsking] = useState(false);
++  const moreRef = useRef<HTMLSpanElement>(null);
++  const history = useQuery({ queryKey: [QUERY_KEY, 'history', row.id], queryFn: () => sandboxHistory(row.id), enabled: open });
++  const { image, digest } = imageLine(row);
++  const purpose = purposeLine(row);
++  const question = deleteQuestion(row);
++  const gone = row.state === 'PURGED';
++  const failed = row.state === 'FAILED' ? failureLine(row) : null;
++  const facts = failed ? null : [gone ? deletedLine(row) : stateLine(row), gone ? null : timeLine(row, now), accountDiskLine(row)].filter(Boolean).join(' · ');
++  return (
++    <div className="settings-row sandbox-account-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
++      <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
++      <div className="settings-row-text">
++        <div className="settings-row-title sandbox-account-name">{purpose ?? image}</div>
++        <div className="settings-row-description sandbox-account-facts">
++          {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
++          {` · ${image}${digest ? ` @${digest}` : ''}`}
+         </div>
+         {open && (
+           <ol className="sandbox-history" aria-label={`History of ${purpose ?? image}`}>
+@@ -253,6 +318,25 @@ function SandboxRow({
+           </ol>
+         )}
+       </div>
++      <div className="settings-row-control sandbox-account-side">
++        <Button size="small" variant="text" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
++          {open ? 'Hide history' : 'History'}
++        </Button>
++        <span ref={moreRef}>
++          {gone ? (
++            <Button size="small" variant="text" icon={<EllipsisOutlined />} aria-hidden tabIndex={-1} style={{ visibility: 'hidden' }} />
++          ) : (
++            <Menu
++              side="bottom"
++              align="end"
++              trigger={<Button size="small" variant="text" icon={<EllipsisOutlined />} aria-label={`More for ${purpose ?? image}`} />}
++              items={[{ key: 'delete', label: 'Delete…', danger: true, onSelect: () => setAsking(true) }]}
++            />
++          )}
++        </span>
++        <Popconfirm anchor={moreRef} open={asking} onOpenChange={setAsking} title={question.title} description={question.description}
++          confirmText="Delete" danger side="bottom" align="end" onConfirm={onDelete} />
++      </div>
+     </div>
+   );
+ }

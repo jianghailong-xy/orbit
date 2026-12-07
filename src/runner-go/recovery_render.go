@@ -467,6 +467,9 @@ func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 		// browser_request_sign_in is the Orbit Cloud runner's sessions' only (browser_tools.go).
 		tools = withoutBrowserSignIn(tools)
 	}
+	if !s.sandboxOn {
+		tools = withoutSandboxTools(tools)
+	}
 	// schedule_run_report is a scheduled run's own (schedule_tools.go).
 	if !s.scheduleRun {
 		tools = withoutScheduleRunReport(tools)
@@ -475,7 +478,7 @@ func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 	// workflow (subagent_workflow.go); delegate does not depend on that switch.
 	if !subagent {
 		cwd, _ := os.Getwd()
-		tools = append(tools, delegateToolDescriptor(schemaObject, sessionSubagentDefinitions(cwd)))
+		tools = append(tools, delegateToolDescriptor(schemaObject, sessionSubagentDefinitions(cwd)), subagentSendToolDescriptor(schemaObject))
 		if !s.workflowsOff {
 			tools = append(tools, workflowToolDescriptor(schemaObject))
 		}
@@ -659,7 +662,7 @@ var recoveryUtilityCLI = []cliCapabilitySpec{
 }
 
 func recoveryCLISpecGroups() [][]cliCapabilitySpec {
-	return [][]cliCapabilitySpec{baseCLICapabilities, projectCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, providerCLICapabilities, notifyCLICapabilities, ownerRequestCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, settingsCLICapabilities, browserCLICapabilities, userCLICapabilities, mergeReceiptCLICapabilities, guideCLICapabilities, recoveryUtilityCLI}
+	return [][]cliCapabilitySpec{baseCLICapabilities, projectCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, providerCLICapabilities, notifyCLICapabilities, ownerRequestCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, settingsCLICapabilities, browserCLICapabilities, sandboxCLICapabilities, userCLICapabilities, mergeReceiptCLICapabilities, guideCLICapabilities, recoveryUtilityCLI}
 }
 
 func recoveryCLIOptions(argv []string) (map[string]bool, int, int) {
@@ -789,7 +792,7 @@ func writeCLIFailure(prefix string, err error, mark transportMark, argv []string
 		_, _ = io.WriteString(errOut, text+"\n")
 		return
 	}
-	executable := orbitCLIExecutable()
+	executable := orbitCLIArgvExecutable(orbitCLIExecutable())
 	var capabilities []cliCapability
 	if executable != "" {
 		capabilities = buildCLICapabilities(executable).Capabilities

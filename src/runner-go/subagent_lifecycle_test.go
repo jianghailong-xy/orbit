@@ -53,9 +53,15 @@ type subagentRig struct {
 // anything but a child engine to the fake.
 func installSubagentChild(t *testing.T, s *supervisedSession) *subagentRig {
 	t.Helper()
+	return installSubagentChildScript(t, s, subagentChildScript)
+}
+
+// installSubagentChildScript is installSubagentChild with another child engine.
+func installSubagentChildScript(t *testing.T, s *supervisedSession, script string) *subagentRig {
+	t.Helper()
 	bin, marks := t.TempDir(), t.TempDir()
 	child := filepath.Join(bin, "subagent-child.sh")
-	if err := os.WriteFile(child, []byte(subagentChildScript), 0o755); err != nil {
+	if err := os.WriteFile(child, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	wrapper := "#!/bin/sh\nif [ -n \"$" + envSubagentRunID + "\" ]; then exec /bin/sh " + child + " \"$@\"; fi\nexec " +
@@ -317,7 +323,8 @@ func TestSubagentStoppedBeforeFinalizeAndItsFileNotCommitted(t *testing.T) {
 // subagentOpenCodeChildScript is an OpenCode child (`opencode run`): it writes the first half of half.txt, says
 // so, and waits for $SUBAGENT_MARKS/finish. It notes the stop's SIGINT and goes on, so only the kill after the grace
 // ends it.
-const subagentOpenCodeChildScript = `trap 'touch "$SUBAGENT_MARKS/sigint"' INT
+const subagentOpenCodeChildScript = `case "$1" in --version) echo "1.19.6"; exit 0 ;; esac
+trap 'touch "$SUBAGENT_MARKS/sigint"' INT
 cat > /dev/null
 echo "$$" > "$SUBAGENT_MARKS/pid"
 printf '%s\n' '{"type":"step_start","sessionID":"ses_child","part":{"type":"step-start"}}'
@@ -345,7 +352,12 @@ func TestSubagentNonClaudeChildStoppedBeforeFinalize(t *testing.T) {
 	s.subagentProvider = providerOpenCode
 	s.mu.Unlock()
 	r.delegate(true)
-
+	// The child must be at its run before the session ends: a stop that arrives first is the kill
+	// without the SIGINT, and this case is about the SIGINT the OpenCode child gets.
+	waitUntil(t, func() bool {
+		_, err := os.Stat(filepath.Join(r.marks, "started"))
+		return err == nil
+	}, "the OpenCode child never started")
 	s.live.cancel() // the session ends
 	stopped := r.awaitReport(subagentStatusStopped)
 	if _, err := os.Stat(filepath.Join(r.marks, "sigint")); err != nil {

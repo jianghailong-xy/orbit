@@ -409,7 +409,7 @@ test('every footnote gets its verbatim quote; one missing is asked for once more
   }
   // The write prompt asks for the quotes, sentence by sentence, and for an abbreviation explained first.
   for (const prompt of h.model.prompts.filter((p) => p.includes('# Task: write the document') && !p.includes('(the overview, about'))) {
-    for (const rule of ['Every id that appears in the body must have a line of quote', 'never only once at the end of the paragraph', 'SR50',
+    for (const rule of ['Every id that appears in the body must have a line of quote', 'never only once at the end of the paragraph', 'RFC-7',
       'is explained in half a sentence where it first appears']) assert.ok(prompt.includes(rule), `the write prompt does not say ${rule}`);
   }
 });

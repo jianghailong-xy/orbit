@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -192,7 +193,8 @@ func TestOtherEnginesUsageIsReadWhileClaudeIsBlocked(t *testing.T) {
 }
 
 // fakeSignInCLIs puts on PATH, alone, a `claude` and the `script` its sign-in runs under, each recording every run,
-// so a test can tell whether a Claude sign-in started anything at all.
+// so a test can tell whether a Claude sign-in started anything at all. The relay finds no other claude either: on
+// Windows it starts the one it looks up, in a terminal of its own.
 func fakeSignInCLIs(t *testing.T) func() []string {
 	t.Helper()
 	dir := t.TempDir()
@@ -201,6 +203,9 @@ func fakeSignInCLIs(t *testing.T) func() []string {
 		writeFakeBin(t, dir, name, `echo "`+name+` $*" >> '`+log+`'`)
 	}
 	t.Setenv("PATH", dir)
+	lookup := lookLoginEngine
+	lookLoginEngine = func(name string) (string, bool) { return lookPathIn(name, dir) }
+	t.Cleanup(func() { lookLoginEngine = lookup })
 	return func() []string {
 		b, err := os.ReadFile(log)
 		if os.IsNotExist(err) {
@@ -262,10 +267,18 @@ func TestClaudeSignInStartsNothingWhileBlocked(t *testing.T) {
 	clock.Advance(claudeRegionFreshFor)
 	done := make(chan LoginResultRequest, 1)
 	r.start(LoginCommand{Action: "start", Engine: providerClaude, Attempt: "D"}, func(res LoginResultRequest) { done <- res })
+	var allowed LoginResultRequest
 	select {
-	case <-done:
+	case allowed = <-done:
 	case <-time.After(fakeClaudeTimeout):
 		t.Fatal("an allowed sign-in reported nothing")
+	}
+	if runtime.GOOS == "windows" {
+		// Windows has no `script`: the sign-in runs in a terminal the runner hosts (pty_host_windows.go).
+		if got := runs(); len(got) != 1 || got[0] != "claude auth login" {
+			t.Fatalf("an allowed sign-in on Windows ran %q (%+v), want `claude auth login`", got, allowed)
+		}
+		return
 	}
 	if got := runs(); len(got) != 1 || !strings.HasPrefix(got[0], "script ") || !strings.Contains(got[0], "claude auth login") {
 		t.Fatalf("an allowed sign-in ran %q, want `claude auth login` under script", got)

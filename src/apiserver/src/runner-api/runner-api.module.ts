@@ -23,6 +23,7 @@ import { RunnerEngineInstallController } from './runner-engine-install.controlle
 import { RunnerDeleteController } from './runner-delete.controller';
 import { RunnerProvidersController } from './runner-providers.controller';
 import { RunnerNotifyController } from './runner-notify.controller';
+import { RunnerModelTiersController } from './runner-model-tiers.controller';
 import { RunnerServiceTokensController } from './runner-service-tokens.controller';
 import { RunnerWatchesController } from './runner-watches.controller';
 import { RunnerOwnerRequestsController } from './runner-owner-requests.controller';
@@ -142,6 +143,8 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     RunnerDeleteController,
     RunnerProvidersController,
     RunnerNotifyController,
+    // A session's model_tier_add (runner-model-tiers.controller.ts).
+    RunnerModelTiersController,
     // What `file_list`, `file_fetch` and a folder's `file_upload` call (runner-files.controller.ts).
     RunnerFilesController,
     RunnerProjectsController,

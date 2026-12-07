@@ -72,7 +72,6 @@ public enum TaskRunCardCopy {
     public static let failed = "Failed"
     public static let needsYou = "Needs you"
     public static func needsYouEvidence(_ revision: String) -> String { "Needs you · evidence r\(revision)" }
-    public static func soFar(_ cost: String) -> String { "\(cost) so far" }
 
     public static let reviewTheEvidence = "Review the evidence"
     public static let accept = "Accept"
@@ -207,14 +206,9 @@ public enum TaskRunCardLogic {
         }
     }
 
-    /// The line beside the pill: what the run going now has cost, or the run's date and the task's cost.
-    public static func meta(_ task: TaskItem, state: TaskRunCardState?, run: SessionRef?,
-                            day: (String?) -> String?) -> String? {
-        if state == .running {
-            return TaskDetailLogic.costLabel(TaskDetailLogic.liveRun(task)?.costUsd).map(TaskRunCardCopy.soFar)
-        }
-        let parts = [run.flatMap { day($0.createdAt) }, TaskDetailLogic.totalCost(task)].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    /// The line beside the pill: the run's date. A running task's pill already carries its elapsed time.
+    public static func meta(state: TaskRunCardState?, run: SessionRef?, day: (String?) -> String?) -> String? {
+        state == .running ? nil : run.flatMap { day($0.createdAt) }
     }
 
     /// The round that judges the command row: this run's newest, else the newest any run ran.

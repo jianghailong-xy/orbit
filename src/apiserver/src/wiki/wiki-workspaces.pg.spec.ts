@@ -6,6 +6,8 @@
  *     its URL arrived, and whichever came first, the workspace or the space;
  *   - the owner leaves one out: it reads nothing, feeds nothing, is refused the wiki tools, and stays out;
  *   - the owner turns it back on, or adds one with no repository; one on another repository is refused;
+ *   - a session writes and reads the wiki its workspace is in and no other, whatever spaceId it names; a headless call
+ *     writes to the one it names;
  *   - all of it is the owner's to say: a session header is refused, and nothing is written.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-workspaces.pg.spec.ts
@@ -385,6 +387,62 @@ test('a wiki with no repository has the workspaces added to it and no others', {
   expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spaceId}/workspaces`, { workspaceId: added }), 200, 'the owner adds one');
   assert.deepEqual(await scoped(h, owner, spaceId), [added]);
   expectStatus(await call(h, { bearer: owner.bearer }, 'POST', `/wiki/spaces/${spaceId}/workspaces`, { workspaceId: repo }), 400, 'one on a repository has its own wiki');
+});
+
+test('a session reaches the wiki its workspace is in and no other, whatever spaceId it names; a headless call reaches the one it names', { skip }, async () => {
+  const h = await boot();
+  const owner = await account(h);
+  const machine = await runner(h, owner.id);
+  const url = repository();
+  const named = await space(h, owner, url);
+  const mineUrl = repository();
+  const own = await space(h, owner, mineUrl);
+  const written = await h.prisma.session.create({
+    data: { ownerId: owner.id, creatorId: owner.id, title: 'what was said', prompt: 'p' },
+    select: { id: true },
+  });
+  const turn = await h.prisma.conversationTurn.create({
+    data: { sessionId: written.id, seq: 1, clientTurnId: `message:${randomUUID()}`, kind: 'message', content: 'Retry delivery from the stored row.', status: 'ANSWERED' },
+    select: { id: true },
+  });
+  const proposal = (spaceId: string | null, title: string) => ({
+    ...(spaceId ? { spaceId: uuidToBase62(spaceId) } : {}),
+    rationale: 'what was learned',
+    ops: [{
+      op: 'add',
+      entry: { kind: 'convention', title, summary: 'A failed delivery is retried from the stored turn.', fields: { rule: 'Store the turn, then deliver it.', scope: ['**'] } },
+      sources: [{ kind: 'turn', ref: turn.id, quote: 'Retry delivery from the stored row.' }],
+    }],
+  });
+  const changesets = (spaceId: string) => h.prisma.wikiChangeset.count({ where: { ownerId: owner.id, spaceId } });
+
+  // Workspaces in no wiki: no repository, and a repository with none.
+  for (const [what, repoUrl] of [['no repository', null], ['a repository with no wiki', repository()]] as const) {
+    const unbound = await workspace(h, owner.id, what, repoUrl, machine.id);
+    const talk = await session(h, owner.id, unbound, machine.id);
+    const as = { runner: machine.token, session: talk };
+    const refused = await call(h, as, 'POST', '/runner/wiki/changesets', proposal(named, `From ${what}`));
+    expectStatus(refused, 409, `a session in ${what} names another wiki's id`);
+    assert.equal(refused.body.code, 'WIKI_SPACE_UNBOUND');
+    const search = await call(h, as, 'GET', `/runner/wiki/search?q=delivery&spaceId=${uuidToBase62(named)}`);
+    expectStatus(search, 200, 'and its search');
+    assert.deepEqual([search.body.hits, search.body.unavailable], [[], 'no_wiki'], 'reads nothing of it');
+    assert.equal(await rowOf(h, unbound), null, 'and nothing bound it');
+  }
+  assert.equal(await changesets(named), 0, 'nothing was written');
+
+  // A session of a bound workspace: its own wiki, whether it names it or another.
+  const inside = await workspace(h, owner.id, 'inside', mineUrl, machine.id);
+  const talk = await session(h, owner.id, inside, machine.id);
+  const as = { runner: machine.token, session: talk };
+  expectStatus(await call(h, as, 'POST', '/runner/wiki/changesets', proposal(own, 'Naming its own wiki')), 200, 'naming its own');
+  expectStatus(await call(h, as, 'POST', '/runner/wiki/changesets', proposal(named, 'Naming another wiki')), 200, 'naming another');
+  assert.deepEqual([await changesets(own), await changesets(named)], [2, 0], 'both went to its own');
+
+  // A headless call has no workspace, and names the wiki it writes to.
+  const headless = await call(h, { runner: machine.token }, 'POST', '/runner/wiki/changesets', proposal(named, 'A headless call'));
+  expectStatus(headless, 200, 'a headless call that names a wiki');
+  assert.deepEqual([await changesets(own), await changesets(named)], [2, 1]);
 });
 
 test('who is in a wiki is the owner\'s to say', { skip }, async () => {

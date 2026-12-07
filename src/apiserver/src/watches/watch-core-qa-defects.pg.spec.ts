@@ -330,7 +330,9 @@ defect('D2b', 'contract §0.6/§3, runner lost: the reaper finalizes a RUNNING o
 
   // The runner stops heartbeating past the offline window — a restart that outlasts it, a partition,
   // a crash — and the production reaper sweeps.
-  await sql.query(`UPDATE "runner" SET "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [runner]);
+  // It signs off as it goes: a plain conversation whose runner only went quiet is kept rather than reaped
+  // (realtime/unreachable-conversation.ts), and the reap's drain is what this exercises.
+  await sql.query(`UPDATE "runner" SET "status" = 'OFFLINE', "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [runner]);
   const reaper = new ReaperService(prisma as unknown as PrismaService, hub);
   await (reaper as unknown as { sweep(): Promise<void> }).sweep();
 

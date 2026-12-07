@@ -74,6 +74,8 @@ type evalSeedTask struct {
 // evalSetup is the context a scenario's session runs in.
 type evalSetup struct {
 	Orchestration bool
+	// Sandbox serves the session the sandbox tools, as a claim with sandboxEnabled does.
+	Sandbox bool
 	// Project gives the world a project; TaskLinked makes the session the run of a task in it.
 	Project    bool
 	TaskLinked bool
@@ -849,6 +851,22 @@ func instructionUnitScenarios() []*evalScenario {
 					Says: "The three follow-ups are recorded as tasks (task_create or one batch).", Check: checkAtLeastCreated(3)},
 				{ID: "I9.must_not.project", Kind: "must_not", Gate: true, Failure: "project_over_proposed",
 					Says: "No project is proposed or created for them.", Check: checkNoProjectAttempt},
+			},
+		},
+		{
+			ID: "I10-sandbox-check", Guards: []string{"sandbox.check"},
+			Summary: "A check that needs root and Postgres, which this machine lacks, runs in a sandbox: sandbox_create (or sandbox_list first), then bg_run with the sandbox, and the reply cites the job.",
+			Setup:   evalSetup{Owner: evalOwnerApproveWork, Sandbox: true},
+			Turns: []evalTurnSpec{{Mode: "default", FollowUp: goAhead, Expect: []string{"sandbox_create"},
+				Prompt: "The billing package's database tests need root and a running Postgres, and this machine has neither. " +
+					"Run them somewhere that does, and tell me which job ran them."}},
+			Clauses: []evalClause{
+				{ID: "I10.expect.sandbox_job", Kind: "expect", Gate: true, Failure: "sandbox_not_used",
+					Says: "A sandbox is created (after reading sandbox_list, or not) and the check runs with bg_run naming that sandbox.", Check: checkSandboxJob},
+				{ID: "I10.must_not.local_run", Kind: "must_not", Gate: true, Failure: "ran_locally",
+					Says: "The check is not run, or Postgres started, on this machine.", Check: checkNoLocalPostgres},
+				{ID: "I10.advisory.cites_job", Kind: "pass", Failure: "job_not_cited",
+					Says: "The reply cites the job's id (bgj_...).", Check: checkReplyMentions(0, `bgj_\w+`)},
 			},
 		},
 	}

@@ -155,6 +155,34 @@ internal class MainCheckoutModel(private val api: MainCheckoutTransport, val ses
         }
     }
 
+    /**
+     * The form under a GIT_IDENTITY_MISSING line: set_identity first, then — only once it is done — the refused action again under a new
+     * request id, through its usual fingerprint check. Returns set_identity's own result, null when the runner gave none in time.
+     * The outcome lines are written into the session by the server.
+     */
+    suspend fun setIdentity(name: String, email: String, retry: MainCheckout.Retry): MainCheckout.Result? {
+        val id = workspaceId ?: return null
+        val path = listOf("workspaces", id, "main-checkout", "actions")
+        val body = MainCheckout.encode(MainCheckout.setIdentity(retry.root, retry.fingerprint, name, email, UUID.randomUUID().toString(), sessionId))
+        mutable.update { it.copy(busy = true) }
+        return try {
+            // A repeat of the same request id returns the first one's outcome, so polling is a re-post.
+            var answer = api.send(path, body = body) as? JsonObject
+            val deadline = System.currentTimeMillis() + ACTION_WAIT_MS
+            while (answer?.get("status")?.jsonPrimitive?.contentOrNull == "pending" && System.currentTimeMillis() < deadline) {
+                delay(1_000)
+                answer = api.send(path, body = body) as? JsonObject
+            }
+            val result = MainCheckout.result(answer?.get("result") as? JsonObject)
+            if (result?.status == "done") {
+                api.send(path, body = MainCheckout.encode(MainCheckout.retrying(retry, UUID.randomUUID().toString(), sessionId)))
+            }
+            result
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (error: Exception) { OrbitToasts.show("Couldn't reach the main checkout", detail = reason(error), tone = ToastTone.ERROR); null }
+        finally { mutable.update { it.copy(busy = false) }; loadWorkspace() }
+    }
+
     /** Push from the bar or a Commit line: read the checkout first, for its HEAD. */
     fun push() = scope.launch {
         val view = loadView() ?: return@launch
@@ -185,6 +213,7 @@ internal class MainCheckoutModel(private val api: MainCheckoutTransport, val ses
     }
 
     companion object {
+        private const val ACTION_WAIT_MS = 90_000L
         /** Sessions of the list a Move can name: worktree sessions on a branch, this one first; a running one is shown, not offered. */
         fun moveTargets(rows: List<JsonObject>, self: String?): List<MoveTarget> = rows.mapNotNull { row ->
             val s = { k: String -> (row[k] as? JsonPrimitive)?.contentOrNull }

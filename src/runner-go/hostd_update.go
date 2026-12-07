@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -454,11 +453,11 @@ func checkMachineBinary(path, top string, rootUID uint32) error {
 
 // fileOwnerUID is the uid that owns fi's file.
 func fileOwnerUID(fi os.FileInfo) (uint32, bool) {
-	st, ok := fi.Sys().(*syscall.Stat_t)
+	st, ok := unixStatOf(fi)
 	if !ok {
 		return 0, false
 	}
-	return st.Uid, true
+	return st.uid, true
 }
 
 // installedVersion asks the binary on disk what it is. Not this process's own `version`: hostd

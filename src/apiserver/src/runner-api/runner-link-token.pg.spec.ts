@@ -148,7 +148,8 @@ test('runner link tokens: issued for an hour, revoked with the credential that m
       'id int8 NOT NULL',
       'credential text NOT NULL',
       'runner_id uuid NOT NULL',
-      'owner_id uuid NOT NULL',
+      // 1951 (account purge): NULL once the account that owned the runner was purged.
+      'owner_id uuid NULL',
       'reason text NOT NULL',
       'revoked_at timestamptz NOT NULL',
     ]);

@@ -65,8 +65,8 @@ public struct ProjectCriterion: Codable, Equatable, Sendable, Identifiable {
     /// decides a met criterion's landing half-sentence in the Done card's words (owner decision D2 A).
     /// Nil with `landingReasonRead` true is on main by work of its own.
     public var landingReason: CriterionLandingReason?
-    /// Whether a landing reason was read for it at all: absent — a public page, an older server, a
-    /// non-code project — the row keeps the half-sentence `landing` gives it.
+    /// Whether a landing reason was read for it at all: absent — a public page, an older server —
+    /// the row keeps the half-sentence `landing` gives it.
     public var landingReasonRead: Bool
     /// How the owner said anybody would know this criterion holds.
     public let verificationMethod: String?
@@ -137,11 +137,10 @@ public struct ProjectCriterion: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// Each criterion with its `landingReason` from the done read, matched by id — the items do not
-    /// carry it. A non-code project's reasons are all null by design (it reads no landing), so it
-    /// keeps the rows it always drew. Web's `withLandingReasons`.
+    /// carry it. Web's `withLandingReasons`.
     public static func withLandingReasons(_ criteria: [ProjectCriterion],
                                           derivedDone: ProjectDerivedDone?) -> [ProjectCriterion] {
-        guard let derivedDone, !derivedDone.nonCode, !derivedDone.criteria.isEmpty else { return criteria }
+        guard let derivedDone, !derivedDone.criteria.isEmpty else { return criteria }
         let byId = Dictionary(derivedDone.criteria.map { ($0.definitionId, $0.landingReason) },
                               uniquingKeysWith: { first, _ in first })
         return criteria.map { criterion in
@@ -207,9 +206,9 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     public let instructions: String?
     public let createdAt: String
     public let updatedAt: String?
-    /// The Automatic switch. Nil when the read did not say, which is never a "no".
-    public let coordinatorEnabled: Bool?
-    /// The revision the switch's write is fenced against — a decimal string, compared as text.
+    /// The revision How it runs' writes are fenced against — a decimal string, compared as text. A
+    /// read may still carry `coordinatorEnabled` for installed clients; every project is Automatic,
+    /// so nothing here reads it.
     public let configRevision: String?
     public let coordinatorSessionId: String?
     /// The workspace the coordinator's conversation runs in — the one whose Wiki space the Wiki opens
@@ -244,7 +243,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     public let doneAt: String?
     /// The gaps the owner accepted when they recorded it done.
     public let acceptedGaps: [AcceptedGap]
-    /// The non-code mark and the criteria moved out (`ProjectDoneFollowUps.swift`).
+    /// The criteria moved out (`ProjectDoneFollowUps.swift`).
     public let followUps: ProjectDoneFollowUpFields
     /// The coordinator's cardless landing-check changes and the owner's own, newest first (§12.15
     /// P-R1). Nil from a server that predates them, which draws no Coordinator's changes row.
@@ -253,16 +252,13 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     /// draw (`ProjectDoneSubject.shown`). Nil with translation off and from an older server.
     public var translation: ProjectTextTranslation? = nil
 
-    /// The explicit non-code mark: the page names it where it would name the branch.
-    public var nonCode: Bool { followUps.nonCodeMark != nil }
-
     /// What the done cards and rows read off this document.
     public var doneSubject: ProjectDoneSubject {
         ProjectDoneSubject(title: title, status: status.rawValue,
                            criteria: acceptanceCriteriaItems.map(\.doneCriterion),
                            derivedDone: derivedDone, doneBy: doneBy, doneAt: doneAt,
                            acceptedGaps: acceptedGaps, upstreamRef: integration?.upstreamRef,
-                           projectID: id, nonCodeMark: followUps.nonCodeMark,
+                           projectID: id,
                            criteriaMovedOut: followUps.criteriaMovedOut, translation: translation)
     }
 
@@ -276,7 +272,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
 
     public init(id: String, title: String, status: ProjectStatus = .open, goal: String? = nil,
                 instructions: String? = nil, createdAt: String = "", updatedAt: String? = nil,
-                coordinatorEnabled: Bool? = nil, configRevision: String? = nil,
+                configRevision: String? = nil,
                 coordinatorSessionId: String? = nil, coordinatorWorkspaceId: String? = nil, taskCount: Int = 0,
                 acceptanceCriteriaItems: [ProjectCriterion] = [],
                 integration: ProjectIntegrationSettings? = nil,
@@ -292,7 +288,6 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         self.instructions = instructions
         self.createdAt = createdAt
         self.updatedAt = updatedAt
-        self.coordinatorEnabled = coordinatorEnabled
         self.configRevision = configRevision
         self.coordinatorSessionId = coordinatorSessionId
         self.coordinatorWorkspaceId = coordinatorWorkspaceId
@@ -318,7 +313,7 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, status, goal, instructions, createdAt, updatedAt, coordinatorEnabled,
+        case id, title, status, goal, instructions, createdAt, updatedAt,
              configRevision, coordinatorSessionId, coordinatorWorkspaceId, acceptanceCriteriaItems, integration, tasksByStatus,
              blockers, startedAt, pausedAt, maxConcurrentTasks, derivedDone, doneBy, doneAt,
              acceptedGaps, settingChanges, translation
@@ -334,7 +329,6 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         instructions = try c.decodeIfPresent(String.self, forKey: .instructions)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
-        coordinatorEnabled = try c.decodeIfPresent(Bool.self, forKey: .coordinatorEnabled)
         configRevision = decodeDecimal(c, .configRevision)
         coordinatorSessionId = try c.decodeIfPresent(String.self, forKey: .coordinatorSessionId)
         coordinatorWorkspaceId = try? c.decodeIfPresent(String.self, forKey: .coordinatorWorkspaceId)
@@ -372,7 +366,6 @@ public struct ProjectDocument: Codable, Equatable, Sendable, Identifiable {
         try c.encodeIfPresent(instructions, forKey: .instructions)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
-        try c.encodeIfPresent(coordinatorEnabled, forKey: .coordinatorEnabled)
         try c.encodeIfPresent(configRevision, forKey: .configRevision)
         try c.encodeIfPresent(coordinatorSessionId, forKey: .coordinatorSessionId)
         try c.encodeIfPresent(coordinatorWorkspaceId, forKey: .coordinatorWorkspaceId)
@@ -1447,30 +1440,24 @@ public struct UpdateProjectStatusRequest: Codable, Equatable, Sendable {
     }
 }
 
-/// `PATCH /projects/:id` writing How it runs' half of the authorization set — Automatic and the
-/// concurrency limit — fenced on the revision it was read at. Only what changed is sent.
-///
-/// `automatic`, never `coordinatorEnabled`: both write the same column, and the server reads an
-/// older client's `coordinatorEnabled: false` as a pause too — the compatibility an older build is
-/// owed — which a newer client that means only "stop running it for me" must not ask for.
+/// `PATCH /projects/:id` writing How it runs' half of the authorization set — the concurrency
+/// limit — fenced on the revision it was read at. Every project is Automatic, so no `automatic` or
+/// `coordinatorEnabled` is ever sent.
 public struct UpdateProjectAuthorizationRequest: Encodable, Equatable, Sendable {
-    public let automatic: Bool?
     public let maxConcurrentTasks: Int?
     public let expectedConfigRevision: String
 
-    public init(automatic: Bool? = nil, maxConcurrentTasks: Int? = nil, expectedConfigRevision: String) {
-        self.automatic = automatic
+    public init(maxConcurrentTasks: Int? = nil, expectedConfigRevision: String) {
         self.maxConcurrentTasks = maxConcurrentTasks
         self.expectedConfigRevision = expectedConfigRevision
     }
 
     enum CodingKeys: String, CodingKey {
-        case automatic, maxConcurrentTasks, expectedConfigRevision
+        case maxConcurrentTasks, expectedConfigRevision
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encodeIfPresent(automatic, forKey: .automatic)
         try c.encodeIfPresent(maxConcurrentTasks, forKey: .maxConcurrentTasks)
         try c.encode(expectedConfigRevision, forKey: .expectedConfigRevision)
     }

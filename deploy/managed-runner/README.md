@@ -22,8 +22,8 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.172.0, Claude Code 2.1.332 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.8.1, Antigravity CLI 1.5.20,
+package snapshot and every engine Orbit runs: Codex 0.174.0, Claude Code 2.1.337 (which also runs
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.9.0, Antigravity CLI 1.5.25,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -206,6 +206,29 @@ runner, which owns signaling/draining its engine children; do not broadcast a si
 process group and prematurely kill active turns. Budget expiry or uncertain old-node status requires
 operator reconciliation/fencing, not a second writer. Keep the original PVC on sleep or failure.
 
+### Isolation model
+
+The Pod is the sandbox for everything a session runs. The runner container is non-root (uid 10001),
+with no capabilities, `allowPrivilegeEscalation: false`, a read-only root filesystem and seccomp
+`RuntimeDefault`; the host firewall limits where it can connect. Under those settings an engine's own
+sandbox cannot start, because bubblewrap cannot create a user namespace, and the Pod's settings are not
+relaxed to let it: that would loosen the boundary between tenants on a shared kernel to keep one inside
+a session. So on Orbit Cloud:
+
+- Codex Auto runs with `danger-full-access` (Auto's approval policy and reviewer unchanged), and
+  app-server starts with that default, so Codex does not look for bubblewrap. Codex has no file or
+  network boundary of its own here; the Pod is the only one (`src/runner-go/codex_cloud_sandbox.go`).
+- Codex's read-only runs (a read-only SubAgent, a scheduled check-only run) run the same way rather than
+  not at all: their commands work, and only their instructions keep them from writing.
+- Chromium runs with `--no-sandbox` for the same reason (`src/runner-go/browser_supervisor.go`).
+
+A self-registered runner keeps Codex's own sandbox.
+
+On the Kubernetes backend the limit on where a runner Pod can connect is a NetworkPolicy the cluster operator
+applies to the runner namespace: [network/README.md](network/README.md). It lets a Pod reach cluster DNS and public
+IPv4 and nothing private, and `network/verify.sh` proves the cluster enforces it. Without that policy a runner Pod
+reaches every private address its node does.
+
 ## Manager environment profile
 
 An apiserver with `ORBIT_MANAGED_RUNNERS_ENABLED=true` reconciles only in the environment that
@@ -220,12 +243,18 @@ admission reserves from; the lifecycle budgets include the idle interval before 
 sleep, how often an intent waiting for capacity looks again, and how long a stop for sleep may take
 before the delay is reported. The test owner supplies every value. Without a valid
 profile the feature reports itself unavailable and nothing is reconciled. Only the authorized isolated
-test apiserver may set these variables; no default entry point does. The optional `backend` field
+test apiserver may set these variables; no default entry point does. The optional `sandbox` section (Orbit Cloud sandboxes, docs/sandbox-design.md §3–§5) is shaped like
+[manager-profile-sandbox.example.json](manager-profile-sandbox.example.json), which holds only that section: paste it under
+`sandbox` in an actual profile. Absent, the environment has no sandboxes, whatever
+`ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` says. The optional `backend` field
 names the run backend: absent or `kubernetes` is this Kubernetes environment; `docker` is one host's
 Docker, reached only through the restricted Docker channel — its profile shape is
 [docker-channel/manager-profile.example.json](docker-channel/manager-profile.example.json), and the
 channel, its rules and the disk limit are described in [docker-channel/README.md](docker-channel/README.md).
 A Docker profile builds nothing for Kubernetes, and a Kubernetes one nothing for Docker.
+The optional `runner.hostAliases` (Kubernetes only) puts host entries in every runner Pod, so the server's public
+name resolves to a private address of the deployment: [an internal route](../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes).
+Absent, the Pod has none.
 
 The manager creates the PVC above from `storage/pvc.template.json` and the Pod above, by the fixed
 names `mr-data-<runner-uuid>` and `mr-<runner-uuid>`, with the runner credential of the Pod's

@@ -69,6 +69,9 @@ class RealtimeStore(
     /** The revision the last directory read that landed left at: what [rereadDirectory] waits on. */
     private val directoryLanded = MutableStateFlow(0L)
     private val sessionRevision = MutableStateFlow(0L)
+    /** One-shot detail returned by `POST /sessions`, consumed when that session is first selected so the page opens with its
+     * model/engine/mode immediately before the first snapshot read returns (iOS `registerCreatedAgentSession`). */
+    private val createdDetails = java.util.concurrent.ConcurrentHashMap<String, Pair<SessionHandle, JsonObject>>()
     private val mutableState = MutableStateFlow(RealtimeState())
     val state: StateFlow<RealtimeState> = mutableState.asStateFlow()
     private val rest = RealtimeRest(auth, background)
@@ -92,6 +95,16 @@ class RealtimeStore(
 
     fun setForeground(value: Boolean) { foreground.value = value }
     fun setNetwork(available: Boolean, identity: String? = null) { network.value = Network(available, identity) }
+    fun seedCreatedSession(handle: SessionHandle, id: String, detail: JsonObject) {
+        if (!current(handle)) return
+        createdDetails[canonicalId(id) ?: id] = handle to detail
+    }
+    /** Whether [id] was just seeded by a local `POST /sessions` (before the directory refresh lists it). */
+    fun isSeededCreatedSession(handle: SessionHandle, id: String): Boolean {
+        val key = canonicalId(id) ?: id
+        return createdDetails[key]?.first === handle ||
+            state.value.let { it.handle === handle && it.session?.let { s -> (canonicalId(s.id) ?: s.id) == key } == true }
+    }
     fun selectSession(id: String?) {
         val handle = (auth.state.value as? AuthState.SignedIn)?.handle
         selection.update {
@@ -201,9 +214,12 @@ class RealtimeStore(
             cache.update { it.copy(lastSessionId = focus.id) }
             writes.trySend(Unit)
             val denied = focus.id?.let { ReadingCache(auth, handle, it).permission().denied } == true
+            val initialConnection = if (foreground.value && network.value.available) ConnectionState.CONNECTING else ConnectionState.STOPPED
             publish(handle) { it.copy(session = focus.id?.let { id ->
                 val saved = if (denied) Transcript() else cache.value.sessions[id]?.withoutLive() ?: Transcript()
-                SessionState(id, saved, accessDenied = denied, seededFromCache = saved.seeded)
+                val seeded = if (denied) null else createdDetails.remove(canonicalId(id) ?: id)?.takeIf { it.first === handle }?.second
+                val snapshot = seeded?.let { SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()) }
+                SessionState(id, saved, snapshot = snapshot, connection = initialConnection, accessDenied = denied, seededFromCache = saved.seeded)
             }) }
             if (focus.id == null) return@collectLatest
             combine(foreground, network) { visible, path -> visible to path }.collectLatest { (visible, path) ->
@@ -348,10 +364,11 @@ class RealtimeStore(
     }
 
     /** The pages read again: after a connect, and once for a window of account events. The open conversation's snapshot and cards
-     * with them only when [session]: on a connect, or for a window holding an event that concerns it. */
+     * with them only when [session]: on a connect, or for a window holding an event that concerns it. Neither withdraws `fresh` on a
+     * live connection — just as an account event reads the directory again behind its rows in place — so a send or a live event never
+     * flashes "Saved messages · Reconnecting…" or "Reconnect to send". */
     private fun invalidate(handle: SessionHandle, session: Boolean = true) {
-        publish(handle) { it.copy(invalidationRevision = it.invalidationRevision + 1,
-            session = if (session) it.session?.copy(fresh = false) else it.session) }
+        publish(handle) { it.copy(invalidationRevision = it.invalidationRevision + 1) }
         if (session) refreshSession()
     }
 
@@ -385,7 +402,6 @@ class RealtimeStore(
             val policy = ReconnectPolicy()
             for (ignored in refresh) {
                 val revision = sessionRevision.value
-                updateSession(handle, focus) { it.copy(fresh = false) }
                 try {
                     val snapshot = rest.session(handle, id)
                     currentCoroutineContext().ensureActive()
@@ -456,7 +472,7 @@ class RealtimeStore(
         while (isActive) {
             check()
             updateSession(handle, focus) { it.copy(connection = ConnectionState.CONNECTING,
-                transcript = it.transcript.withoutLive(), fresh = false) }
+                transcript = it.transcript.withoutLive()) }
             var failed = false
             try {
                 if (reseed || state.value.session?.transcript?.seeded != true) {

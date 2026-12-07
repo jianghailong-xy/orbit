@@ -1121,8 +1121,9 @@ async function session(h: Harness, ownerId: string): Promise<string> {
 /** `count` tool calls of a session, none of them a web read: what the taint check reads, op after op. */
 async function toolCalls(h: Harness, sessionId: string, count: number): Promise<void> {
   await h.sql.query(
-    `INSERT INTO "tool_call"("id","session_id","name","output")
-     SELECT gen_random_uuid(), $1::uuid, (ARRAY['Bash','Read','Edit','Grep'])[1 + g % 4], '"ok"'::jsonb
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload")
+     SELECT gen_random_uuid(), $1::uuid, 1000000 + g, 'tool_use',
+            jsonb_build_object('id', 'toolu_scale_' || g, 'name', (ARRAY['Bash','Read','Edit','Grep'])[1 + g % 4], 'input', '{}'::jsonb)
        FROM generate_series(1, $2::int) g`,
     [sessionId, count],
   );
@@ -1138,7 +1139,8 @@ interface Records {
 async function citedRecords(h: Harness, sessionId: string, count: number): Promise<Records> {
   const records: Records = {
     turns: Array.from({ length: count }, () => randomUUID()),
-    calls: Array.from({ length: count }, () => randomUUID()),
+    // A call is cited by its tool_use id.
+    calls: Array.from({ length: count }, () => `toolu_${randomUUID().replace(/-/gu, '')}`),
     events: Array.from({ length: count }, () => randomUUID()),
   };
   await h.sql.query(
@@ -1148,11 +1150,16 @@ async function citedRecords(h: Harness, sessionId: string, count: number): Promi
        FROM unnest($1::uuid[]) WITH ORDINALITY AS r("id", "n")`,
     [records.turns, sessionId],
   );
+  // Each call as ingest records it, after the events below: its tool_use, then its result.
   await h.sql.query(
-    `INSERT INTO "tool_call"("id","session_id","name","output")
-     SELECT r."id", $2::uuid, 'Bash', to_jsonb('the command printed fact ' || (r."n" - 1) || ' in full')
-       FROM unnest($1::uuid[]) WITH ORDINALITY AS r("id", "n")`,
-    [records.calls, sessionId],
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload")
+     SELECT gen_random_uuid(), $2::uuid, $3::int + 2 * r."n"::int - 1, 'tool_use', jsonb_build_object('id', r."id", 'name', 'Bash', 'input', '{}'::jsonb)
+       FROM unnest($1::text[]) WITH ORDINALITY AS r("id", "n")
+     UNION ALL
+     SELECT gen_random_uuid(), $2::uuid, $3::int + 2 * r."n"::int, 'tool_result',
+            jsonb_build_object('toolUseId', r."id", 'isError', false, 'content', 'the command printed fact ' || (r."n" - 1) || ' in full')
+       FROM unnest($1::text[]) WITH ORDINALITY AS r("id", "n")`,
+    [records.calls, sessionId, count],
   );
   await h.sql.query(
     `INSERT INTO "run_event"("id","session_id","seq","type","payload")
@@ -1207,7 +1214,7 @@ function maintenanceLoaded(h: Harness, owner: Account): Promise<Maintained> {
     const warm = await space(h, owner.id, 'maintained-warm-up', 'automatic');
     await bulkEntries(h, owner.id, big, BIG, 5);
     await settle(h);
-    await h.sql.query('ANALYZE "tool_call"');
+    await h.sql.query('ANALYZE "run_event"');
     return { maintainer, records, big, empty, warm };
   })();
   return maintained;
@@ -1225,7 +1232,7 @@ test('the neighbours read before the transaction · the same similar[], and a tr
   const h = await boot();
   const fx = await loaded(h);
   const { probe, service } = h;
-  const owner: WikiPrincipal = { origin: 'owner', ownerId: fx.owner.id, userId: fx.owner.id, sessionId: null, toolCallId: null };
+  const owner: WikiPrincipal = { origin: 'owner', ownerId: fx.owner.id, userId: fx.owner.id, sessionId: null };
   const lookup = (h.service as unknown as {
     nearNeighbours: (tx: unknown, owner: string, space: string, draft: Record<string, unknown>, exclude: string | null) => Promise<WikiSimilar[]>;
   }).nearNeighbours.bind(h.service);
@@ -1396,7 +1403,7 @@ test('the neighbours read before the transaction · the same similar[], and a tr
   });
 
   const mx = await maintenanceLoaded(h, fx.owner);
-  const maintainer: WikiPrincipal = { origin: 'maintenance', ownerId: fx.owner.id, userId: null, sessionId: mx.maintainer, toolCallId: null };
+  const maintainer: WikiPrincipal = { origin: 'maintenance', ownerId: fx.owner.id, userId: null, sessionId: mx.maintainer };
 
   await t.test(`a maintenance run's ${OPS} adds among ${BIG.toLocaleString('en-US')} entries keep the transaction well under 5 s, with no lookup inside it`, async () => {
     // The first request of a process pays for what every later one reuses.

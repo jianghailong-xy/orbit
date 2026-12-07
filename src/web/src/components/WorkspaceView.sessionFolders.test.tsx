@@ -807,6 +807,28 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release');
   });
 
+  it('dragging one of the picked rows files them all, with one toast', async () => {
+    await mountOnLoose();
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(sessionTitles()).toEqual(['Release notes', 'Tag the build']));
+    for (const title of ['Release notes', 'Tag the build']) {
+      await act(async () => { listRow(title).dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
+    }
+    await until(() => expect(mounted().querySelectorAll('.session-row.picked').length).toBe(2));
+
+    const dt = transfer();
+    await drag('dragstart', listRow('Tag the build'), dt);
+    expect(await drag('dragover', mounted().querySelector('.session-folder-back')!, dt)).toBe(true);
+    await drag('drop', mounted().querySelector('.session-folder-back')!, dt);
+    await settle();
+
+    expect(apiModule.moveSession).toHaveBeenCalledTimes(2);
+    expect(apiModule.moveSession).toHaveBeenCalledWith(NOTES.id, { folderId: null });
+    expect(apiModule.moveSession).toHaveBeenCalledWith(BUILD.id, { folderId: null });
+    await until(() => expect(document.body.textContent).toContain('2 sessions moved out of their folders'));
+    expect(document.body.textContent).not.toContain('Moved out of “Release”');
+  });
+
   it('picks up a project’s row by its coordinator and files it with Move…’s request', async () => {
     rows = [
       LOOSE,

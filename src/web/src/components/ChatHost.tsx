@@ -251,8 +251,8 @@ export function useChatHost(options: ChatHostOptions) {
       attachments: WikiChatAttachments;
       dispatch: Dispatch<WikiChatAttachAction>;
       cards?: readonly WikiChatDraftView[] | null;
-      headerActions?: ReactNode;
-      view?: { title: string; body: ReactNode } | null;
+      activity?: { label: string; count: number; onOpen: () => void } | null;
+      view?: { title: string; body: ReactNode; onLeave?: () => void } | null;
     },
   ) => {
     const className = [
@@ -286,7 +286,7 @@ export function useChatHost(options: ChatHostOptions) {
               dispatch={panel.dispatch}
               cards={shownChat ? (panel.cards ?? null) : null}
               focus={focus}
-              headerActions={panel.headerActions}
+              activity={panel.activity}
               view={panel.view}
               onChat={go}
               onClose={() => close()}

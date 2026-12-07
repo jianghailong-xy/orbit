@@ -38,7 +38,7 @@ final class MainCheckoutTests: XCTestCase {
     /// Every result the fixture holds reads, word for word, as the shared builder writes it.
     func testEveryFixtureResultReadsAsTheSharedLine() throws {
         let results = try XCTUnwrap(Self.fixture()["results"] as? [[String: Any]])
-        XCTAssertEqual(results.count, 26)
+        XCTAssertEqual(results.count, 32)
         for sample in results {
             let name = sample["name"] as? String ?? "?"
             let result = try Self.decode(MainCheckoutActionResult.self, try XCTUnwrap(sample["result"]))
@@ -96,7 +96,8 @@ final class MainCheckoutTests: XCTestCase {
             MainCheckoutCopy.saveAndCleanHint, MainCheckoutCopy.askAgent, MainCheckoutCopy.askAgentHint,
             MainCheckoutCopy.leaveAsIs, MainCheckoutCopy.reviewAndCommitShort, MainCheckoutCopy.reviewMainCheckout,
             MainCheckoutCopy.notShown, MainCheckoutCopy.targetOpenedFrom,
-            MainCheckoutCopy.targetBusy, MainCheckoutCopy.cleanUpCheckout,
+            MainCheckoutCopy.targetBusy, MainCheckoutCopy.cleanUpCheckout, MainCheckoutCopy.chooseFilesFirst,
+            MainCheckoutCopy.moreActions,
             WorktreeIsolationDialog.turnOnTitle, WorktreeIsolationDialog.turnOffTitle,
             WorktreeIsolationDialog.unchanged, WorktreeIsolationDialog.reviewFiles, WorktreeIsolationDialog.turnOn,
             WorktreeIsolationDialog.turnOff,
@@ -105,6 +106,16 @@ final class MainCheckoutTests: XCTestCase {
             XCTAssertTrue(ts.contains("'\(sentence)'") || ts.contains("\"\(sentence)\""), sentence)
         }
         XCTAssertTrue(ts.contains(#"unseen: "Orbit can't see this checkout right now.""#))
+    }
+
+    /// Board main-checkout-more-menu: the review sheet's ⋯ menu, word for word as mainCheckoutGit.spec.ts asserts.
+    func testMoreMenuCountsMoveByChosenAndSaveByEveryFile() {
+        XCTAssertEqual(MainCheckoutCopy.moveFiles(chosen: 2), "Move 2 files to a worktree")
+        XCTAssertEqual(MainCheckoutCopy.moveFiles(chosen: 1), "Move 1 file to a worktree")
+        XCTAssertEqual(MainCheckoutCopy.moveFiles(chosen: 0), "Move to a worktree")
+        XCTAssertEqual(MainCheckoutCopy.saveAllAndClean(total: 3, truncated: false), "Save all 3 files to a rescue branch and clean")
+        XCTAssertEqual(MainCheckoutCopy.saveAllAndClean(total: 1, truncated: false), "Save 1 file to a rescue branch and clean")
+        XCTAssertEqual(MainCheckoutCopy.saveAllAndClean(total: 200, truncated: true), "Save to a rescue branch and clean")
     }
 
     // MARK: card (board 01)
@@ -440,7 +451,7 @@ final class MainCheckoutTests: XCTestCase {
         let console = try app("Views/Console/ConsoleView.swift")
         XCTAssertTrue(console.contains("case .mainCheckout(let item):"))
         XCTAssertTrue(console.contains("MainCheckoutCardView(console: console, item: item, notice: changed)"))
-        XCTAssertTrue(console.contains("MainCheckoutResultRow(console: console, result: result)"))
+        XCTAssertTrue(console.contains("MainCheckoutResultRow(console: console, result: result, retry: item.retry, item: item)"))
         let bar = try app("Views/WorktreeBar.swift")
         XCTAssertTrue(bar.contains("MainCheckoutBarView(console: console)"))
         XCTAssertTrue(bar.contains("MainCheckoutReviewSheet(model: console.mainCheckout, workspaceID: target.id, console: console)"))
@@ -466,12 +477,143 @@ final class MainCheckoutTests: XCTestCase {
             .push(root: "/root/orbit", fingerprint: fp, requestId: "req-push", from: nil),
             .rescue(root: "/root/orbit", fingerprint: fp, requestId: "req-rescue", from: nil),
             .discard(root: "/root/orbit", fingerprint: fp, files: ["src/api/retry.ts"], requestId: "req-discard", from: nil),
+            .setIdentity(root: "/root/orbit", fingerprint: fp, name: " Ada Lovelace ", email: "ada@example.com\n",
+                         requestId: "req-set-identity", from: nil),
         ]
         XCTAssertEqual(posts.count, requests.count)
         for (post, expected) in zip(posts, requests) {
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(post)) as? NSDictionary)
             XCTAssertEqual(body, expected as NSDictionary, post.kind.rawValue)
         }
+    }
+
+    // MARK: missing git identity
+
+    /// The GIT_IDENTITY_MISSING line for move, rescue, discard and commit is the shared fixture's, word for word.
+    func testMissingIdentityLineIsTheFixtureForEveryKind() throws {
+        let results = try XCTUnwrap(Self.fixture()["results"] as? [[String: Any]])
+        for kind in ["move", "rescue", "discard", "commit"] {
+            let sample = try XCTUnwrap(results.first { $0["name"] as? String == "GIT_IDENTITY_MISSING \(kind)" }, kind)
+            let result = try Self.decode(MainCheckoutActionResult.self, try XCTUnwrap(sample["result"]))
+            XCTAssertEqual(result.code, "GIT_IDENTITY_MISSING")
+            let line = MainCheckoutCopy.resultLine(result)
+            XCTAssertEqual(line.text, sample["text"] as? String, kind)
+            XCTAssertEqual(line.lead, sample["lead"] as? String, kind)
+            XCTAssertEqual(line.tone, .refused, kind)
+            XCTAssertNil(line.link, kind)
+        }
+        let commit = try XCTUnwrap(results.first { $0["name"] as? String == "GIT_IDENTITY_MISSING commit" })
+        let withName = try Self.decode(MainCheckoutActionResult.self, try XCTUnwrap(commit["result"]))
+        XCTAssertEqual(withName.identityName, "Ada Lovelace")
+        XCTAssertNil(withName.identityEmail)
+    }
+
+    func testFormCopyAndValidation() {
+        XCTAssertEqual(MainCheckoutCopy.identityName, "Name")
+        XCTAssertEqual(MainCheckoutCopy.identityEmail, "Email")
+        XCTAssertEqual(MainCheckoutCopy.identitySubmit, "Save and try again")
+        XCTAssertEqual(MainCheckoutCopy.identitySaving, "Saving…")
+        XCTAssertEqual(MainCheckoutCopy.identityNote(root: "/root/orbit"),
+                       "Saved as user.name and user.email in /root/orbit/.git/config only, not your global git config.")
+        XCTAssertEqual(MainCheckoutCopy.identityFieldError(.name, "  "), "Enter a name.")
+        XCTAssertEqual(MainCheckoutCopy.identityFieldError(.email, ""), "Enter an email.")
+        XCTAssertEqual(MainCheckoutCopy.identityFieldError(.name, "Ada\nLovelace"), "The name must be one line.")
+        XCTAssertEqual(MainCheckoutCopy.identityFieldError(.email, "a@b\r.c"), "The email must be one line.")
+        XCTAssertNil(MainCheckoutCopy.identityFieldError(.name, "Ada Lovelace"))
+        XCTAssertNil(MainCheckoutCopy.identityFieldError(.email, "ada@example.com"))
+    }
+
+    /// The refusal stops asking once a later set_identity on the same checkout is done, and not for another's.
+    func testIdentityAnsweredByALaterSaveOnTheSameCheckout() throws {
+        let results = try XCTUnwrap(Self.fixture()["results"] as? [[String: Any]])
+        func result(_ name: String) throws -> MainCheckoutActionResult {
+            try Self.decode(MainCheckoutActionResult.self, try XCTUnwrap(results.first { $0["name"] as? String == name }?["result"]))
+        }
+        let refusal = try result("GIT_IDENTITY_MISSING move")
+        let saved = try result("set_identity done")
+        let failed = try result("set_identity ACTION_FAILED")
+        XCTAssertFalse(MainCheckoutCopy.identityAnswered(refusal, laterResults: []))
+        XCTAssertFalse(MainCheckoutCopy.identityAnswered(refusal, laterResults: [failed]))
+        XCTAssertTrue(MainCheckoutCopy.identityAnswered(refusal, laterResults: [failed, saved]))
+        let other = try Self.decode(MainCheckoutActionResult.self,
+                                ["requestId": "r", "kind": "set_identity", "root": "/elsewhere", "status": "done",
+                                 "finishedAt": "2026-11-12T08:00:00.000Z"])
+        XCTAssertFalse(MainCheckoutCopy.identityAnswered(refusal, laterResults: [other]))
+    }
+
+    /// The result notice carries `retry`; submitting sends set_identity under the refused action's fingerprint, then
+    /// the refused action again, under a new request id, with its own fields and no stray ones.
+    func testReducerKeepsRetryAndSubmitThenRetryBodies() throws {
+        let results = try XCTUnwrap(Self.fixture()["results"] as? [[String: Any]])
+        let missing = try XCTUnwrap(results.first { $0["name"] as? String == "GIT_IDENTITY_MISSING move" })
+        let retry: [String: Any] = ["kind": "move", "root": "/root/orbit", "fingerprint": "mc1:abc:def",
+                                    "files": ["src/a.ts"], "targetSessionId": "sess-1"]
+        let payload: [String: Any] = ["noticeKind": "main-checkout-action-result", "notice": missing["text"] as Any,
+                                      "result": missing["result"] as Any, "retry": retry]
+        var r = TranscriptReducer()
+        r.apply(try Self.systemEvent(seq: 4, payload))
+        guard case .mainCheckout(let item)? = r.state.items.first else { return XCTFail("\(r.state.items)") }
+        let kept = try XCTUnwrap(item.retry)
+        XCTAssertEqual(kept.kind, .move)
+
+        let identity = MainCheckoutActionPost.setIdentity(root: kept.root, fingerprint: kept.fingerprint, name: "Ada",
+                                                          email: "ada@example.com", requestId: "a", from: "s1")
+        let again = MainCheckoutActionPost.retrying(kept, requestId: "b", from: "s1")
+        func body(_ post: MainCheckoutActionPost) throws -> NSDictionary {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(post)) as? NSDictionary)
+        }
+        XCTAssertEqual(try body(identity), ["kind": "set_identity", "root": "/root/orbit", "fingerprint": "mc1:abc:def",
+                                            "name": "Ada", "email": "ada@example.com", "requestId": "a",
+                                            "initiatedFromSessionId": "s1"] as NSDictionary)
+        XCTAssertEqual(try body(again), ["kind": "move", "root": "/root/orbit", "fingerprint": "mc1:abc:def",
+                                         "files": ["src/a.ts"], "targetSessionId": "sess-1", "requestId": "b",
+                                         "initiatedFromSessionId": "s1"] as NSDictionary)
+
+        // A line without `retry` (an older server) decodes as before and asks nothing.
+        var plain = TranscriptReducer()
+        plain.apply(try Self.systemEvent(seq: 5, ["noticeKind": "main-checkout-action-result",
+                                                 "notice": missing["text"] as Any, "result": missing["result"] as Any]))
+        guard case .mainCheckout(let old)? = plain.state.items.first else { return XCTFail() }
+        XCTAssertNil(old.retry)
+    }
+
+    /// The notice the apiserver itself wrote (`identityNotice.payload`, asserted equal to the service's stored line by
+    /// main-checkout.pg.spec.ts), decoded as the session reader decodes it; the bodies the form then sends, field by field.
+    func testTheApiserversIdentityNoticeDecodesAndDrivesSetIdentityThenRetry() throws {
+        let fx = try XCTUnwrap(Self.fixture()["identityNotice"] as? [String: Any])
+        let payload = try XCTUnwrap(fx["payload"] as? [String: Any])
+        var r = TranscriptReducer()
+        r.apply(try Self.systemEvent(seq: 11, payload))
+        guard case .mainCheckout(let item)? = r.state.items.first else { return XCTFail("\(r.state.items)") }
+        let result = try XCTUnwrap(item.result)
+        XCTAssertEqual(result.code, "GIT_IDENTITY_MISSING")
+        XCTAssertEqual(result.runnerName, "orbit-hpc")
+        XCTAssertEqual(result.identityName, "Ada Lovelace")
+        XCTAssertEqual(result.identityEmail, "ada@old.example")
+        XCTAssertEqual(MainCheckoutCopy.resultLine(result).text, payload["notice"] as? String)
+        let retry = try XCTUnwrap(item.retry)
+        let expectedRetry = try XCTUnwrap(payload["retry"] as? [String: Any])
+        XCTAssertEqual(retry.kind.rawValue, expectedRetry["kind"] as? String)
+        XCTAssertEqual(retry.root, expectedRetry["root"] as? String)
+        XCTAssertEqual(retry.fingerprint, expectedRetry["fingerprint"] as? String)
+        XCTAssertEqual(retry.files, expectedRetry["files"] as? [String])
+        XCTAssertEqual(retry.message, expectedRetry["message"] as? String)
+        XCTAssertNil(retry.targetSessionId)
+
+        let submit = try XCTUnwrap(fx["submit"] as? [String: String])
+        let session = try XCTUnwrap(fx["sessionId"] as? String)
+        func body(_ post: MainCheckoutActionPost) throws -> NSDictionary {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(post)) as? NSDictionary)
+        }
+        let identity = MainCheckoutActionPost.setIdentity(root: retry.root, fingerprint: retry.fingerprint,
+                                                          name: try XCTUnwrap(submit["name"]), email: try XCTUnwrap(submit["email"]),
+                                                          requestId: try XCTUnwrap(fx["setIdentityRequestId"] as? String), from: session)
+        XCTAssertEqual(try body(identity), try XCTUnwrap(fx["setIdentityBody"] as? NSDictionary))
+        let again = MainCheckoutActionPost.retrying(retry, requestId: try XCTUnwrap(fx["retryRequestId"] as? String), from: session)
+        XCTAssertEqual(try body(again), try XCTUnwrap(fx["retryBody"] as? NSDictionary))
+        // New request id, the same fingerprint and kind and files as the refused request.
+        XCTAssertNotEqual(identity.requestId, again.requestId)
+        XCTAssertEqual(again.fingerprint, identity.fingerprint)
     }
 
     // MARK: commits not pushed (board 02-native)

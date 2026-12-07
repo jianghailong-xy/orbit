@@ -5,7 +5,7 @@ import OrbitKit
 @testable import OrbitApp
 
 /// ImageRenderer frames of the real waiting card of a session held by its clone (`CloneWaitCardView`): PENDING and
-/// CLONING at 42%, full-height and under a transcript, in light and dark, at a Mac window's and a phone's width.
+/// CLONING before a percentage, at 42% and at 96%, full-height and under a transcript, in light and dark, at a Mac window's and a phone's width.
 /// PNGs land in `src/macos/build/evidence/clone-wait/`.
 @MainActor
 final class CloneWaitShotsTests: XCTestCase {
@@ -25,18 +25,20 @@ final class CloneWaitShotsTests: XCTestCase {
     func testFrames() throws {
         let cards: [(String, QueuedClone.Card)] = [
             ("pending", .init(state: .pending, progress: nil, repository: "acme/widgets")),
+            ("preparing", .init(state: .cloning, progress: nil, repository: "acme/widgets")),
             ("cloning-42", .init(state: .cloning, progress: 42, repository: "acme/widgets")),
+            ("unpacking-96", .init(state: .cloning, progress: 96, repository: "acme/widgets")),
         ]
-        for (device, width) in [("mac", CGFloat(900))] {
+        for (device, width) in [("mac", CGFloat(900)), ("phone", CGFloat(390))] {
             for scheme in [ColorScheme.light, .dark] {
                 for (name, card) in cards {
                     for compact in [false, true] {
                         let view = CloneWaitCardView(card: card, machine: "HPC", compact: compact)
-                            .frame(width: width, height: compact ? 90 : 360)
+                            .frame(width: width, height: compact ? 130 : 360)
                             .background(Color(nsColor: .windowBackgroundColor))
-                        // The real AppKit-hosted view, drawn the way a window draws it, so the spinner is the real one.
+                        // The real AppKit-hosted view, drawn the way a window draws it, so the sliding bar is the real one.
                         let host = NSHostingView(rootView: view)
-                        host.frame = NSRect(x: 0, y: 0, width: width, height: compact ? 90 : 360)
+                        host.frame = NSRect(x: 0, y: 0, width: width, height: compact ? 130 : 360)
                         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
                         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                         window.contentView = host

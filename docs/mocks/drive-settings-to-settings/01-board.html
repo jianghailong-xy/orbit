@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drive's Settings gear → Settings · Storage</title>
+<style>
+  :root {
+    --accent: #3356d6; --accent-bg: #edf1fd; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --border: #dee0e3; --border-subtle: #eceef1; --canvas: #f2f3f5; --warning: #c2710c; --warning-bg: #fff4e6;
+    --warning-border: #ffd591; --error: #d83931; --error-bg: #fdecec; --seg-trash: #a9aeb8; --seg-other: #3fa37a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 -apple-system, BlinkMacSystemFont, Inter, 'Noto Sans SC', sans-serif; color: var(--text-1); }
+  .board { width: 2200px; padding: 48px; background: #fafafb; }
+  h1.b-title { font-size: 34px; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 17px; margin-bottom: 32px; max-width: 1500px; }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .f-label { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .f-label .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--text-1); color: #fff; align-items: center; justify-content: center; font-size: 14px; }
+  .f-label.new .n { background: var(--accent); }
+  .f-cap { color: var(--text-2); font-size: 13px; margin-top: 10px; max-width: 640px; }
+  .mk { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; position: absolute; box-shadow: 0 0 0 2px #fff; z-index: 5; }
+
+  /* ---------- app chrome ---------- */
+  .win { position: relative; background: var(--canvas); border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+  .panel { background: #fff; border: 1px solid var(--border-subtle); border-radius: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 14px; color: var(--text-1); white-space: nowrap; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.icon { padding: 0; width: 34px; justify-content: center; }
+  .search { display: inline-flex; align-items: center; gap: 6px; height: 34px; width: 200px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-3); }
+  svg.i { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .drive { width: 1040px; height: 470px; padding: 8px; display: flex; gap: 8px; }
+  .drive .nav { width: 150px; padding: 14px 8px; color: var(--text-2); font-size: 13px; }
+  .drive .nav div { padding: 6px 10px; border-radius: 6px; }
+  .drive .nav .on { background: #fff; color: var(--text-1); font-weight: 600; }
+  .drive .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .files-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+  .files-head h2 { margin: 0; font-size: 20px; flex: 1; display: flex; align-items: center; gap: 10px; }
+  .files-body { display: flex; flex: 1; }
+  .tree { width: 210px; border-right: 1px solid var(--border-subtle); padding: 10px 8px; font-size: 13px; display: flex; flex-direction: column; }
+  .tree .t { display: flex; gap: 6px; align-items: center; padding: 5px 8px; border-radius: 6px; color: var(--text-1); }
+  .tree .t.on { background: var(--accent-bg); color: var(--accent); }
+  .tree .t.sub { padding-left: 26px; }
+  .tree .grow { flex: 1; }
+  .tree .t.trash { border-top: 1px solid var(--border-subtle); border-radius: 0; padding-top: 10px; color: var(--text-2); }
+  .tree .t .sz { margin-left: auto; color: var(--text-3); font-size: 12px; }
+  .list { flex: 1; font-size: 13px; }
+  .list .lh, .list .lr { display: grid; grid-template-columns: 1fr 110px 120px; padding: 9px 16px; border-bottom: 1px solid var(--border-subtle); }
+  .list .lh { color: var(--text-3); }
+  .list .lr span:not(:first-child) { color: var(--text-2); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12.5px; font-weight: 500; border: 1px solid; }
+  .pill.amber { color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border); }
+  .pill.red { color: var(--error); background: var(--error-bg); border-color: #f5b5b1; }
+  .ghost { outline: 2px dashed #e5484d; outline-offset: 3px; border-radius: 8px; }
+
+  /* ---------- Settings ---------- */
+  .settings { width: 1040px; height: 900px; padding: 8px; display: flex; gap: 8px; }
+  .s-nav { width: 240px; padding: 14px 10px; font-size: 13.5px; }
+  .s-nav .back { color: var(--text-2); font-size: 13px; padding: 4px 8px 10px; }
+  .s-nav h3 { font-size: 20px; margin: 0 8px 12px; }
+  .s-nav .sbox { height: 32px; border: 1px solid var(--border); border-radius: 8px; background: #fff; margin: 0 4px 14px; color: var(--text-3); padding: 6px 10px; font-size: 13px; }
+  .s-nav .g { color: var(--text-3); font-size: 12px; font-weight: 600; margin: 12px 8px 4px; }
+  .s-nav .r { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 7px; color: var(--text-1); position: relative; }
+  .s-nav .r.on { background: #fff; font-weight: 600; box-shadow: 0 0 0 1px var(--border-subtle); }
+  .s-nav .r.new::after { content: 'new'; margin-left: auto; font-size: 10.5px; color: var(--accent); background: var(--accent-bg); border-radius: 4px; padding: 0 5px; font-weight: 600; }
+  .s-main { flex: 1; padding: 28px 48px; overflow: hidden; }
+  .s-main h2 { font-size: 22px; margin: 0 0 18px; }
+  .card { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 18px; }
+  .card .cr { display: flex; justify-content: space-between; align-items: center; padding: 13px 16px; border-bottom: 1px solid var(--border-subtle); gap: 16px; }
+  .card .cr:last-child { border-bottom: 0; }
+  .card .cr .d { color: var(--text-2); font-size: 12.5px; }
+  .card .cr .v { color: var(--text-2); white-space: nowrap; }
+  .sec { color: var(--text-2); font-size: 13px; font-weight: 600; margin: 4px 2px 8px; }
+  .drv { padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+  .drv .hd { display: flex; justify-content: space-between; font-weight: 600; }
+  .drv .hd b { font-weight: 600; } .drv .hd .of { color: var(--text-2); font-weight: 400; }
+  .bar { height: 8px; border-radius: 4px; background: var(--border-subtle); margin: 10px 0 8px; overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; }
+  .legend { display: flex; gap: 18px; color: var(--text-2); font-size: 12.5px; }
+  .legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+  .link { color: var(--accent); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+  .drv .foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+
+  /* ---------- notes ---------- */
+  .notes { width: 1040px; }
+  .notes h3 { margin: 0 0 10px; font-size: 18px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+  th { background: #f6f7f9; color: var(--text-2); font-weight: 600; }
+  code { font: 12.5px 'JetBrains Mono', monospace; background: #f1f2f4; padding: 1px 4px; border-radius: 4px; }
+  .q { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  .q h4 { margin: 0 0 8px; font-size: 15px; }
+  .q .opt { margin: 4px 0; color: var(--text-1); }
+  .q .opt.rec b::after { content: ' (recommended)'; color: var(--accent); font-weight: 600; }
+  .q .opt span { color: var(--text-2); }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Drive's Settings gear → the global Settings page</h1>
+  <div class="b-sub">Board 01 · web · 2026-12-02. Today Drive keeps a gear of its own (Storage meter + Trash). Storage is an account-wide
+    view of every byte you keep, so it moves to <b>Settings → Personal → Storage</b>, the same pattern as Notifications and Secrets.
+    Trash is a place where files are, not a setting, so it stays in Drive. The gear is removed.</div>
+
+  <!-- ===================== Row 1: today ===================== -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">①</span>Today: the Drive gear's menu (your screenshot)</div>
+      <img src="00-today-owner.png" width="640" style="display:block;border-radius:8px;border:1px solid var(--border)">
+      <div class="f-cap">The gear opens a meter (Drive / Trash / Other), a quota line, "Open Storage ›" (goes to <code>/drive/storage</code>,
+        a Settings-styled page that sits outside Settings) and a Trash row. The gear has an amber or red dot near or at the limit.
+        Note in the shot: the head says <b>2.8 TB</b> (decimal) and the line says <b>2.6 TiB</b> (binary), the same bytes with two different numbers.</div>
+    </div>
+    <div class="frame">
+      <div class="f-label"><span class="n">②</span>Today: Drive header</div>
+      <div class="win drive" style="width:820px;height:250px">
+        <div class="panel main">
+          <div class="files-head">
+            <h2>Drive</h2>
+            <span class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search Drive</span>
+            <span class="btn">New folder</span>
+            <span class="btn">Upload</span>
+            <span class="btn icon" style="position:relative"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+              <span class="mk" style="top:-12px;right:-12px">1</span></span>
+            <span class="btn primary">Agents</span>
+          </div>
+          <div class="files-body">
+            <div class="tree"><div class="t on">▾ Drive</div><div class="t sub">Reports</div><div class="t sub">Receipts</div></div>
+            <div class="list"><div class="lh"><span>Name</span><span>Size</span><span>Modified</span></div><div class="lr"><span>Q4 plan.md</span><span>12 KB</span><span>Nov 24</span></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap"><b>1</b> The only way to Storage and to Trash is this gear. A Drive with its own "Settings" next to the app's Settings
+        is two places to look for one kind of thing.</div>
+    </div>
+  </div>
+
+  <!-- ===================== Row 2: proposal ===================== -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">③</span>Proposal: Drive header and tree (Q1 A, Q2 A)</div>
+      <div class="win drive" style="height:330px">
+        <div class="panel main">
+          <div class="files-head">
+            <h2>Drive</h2>
+            <span class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search Drive</span>
+            <span class="btn">New folder</span>
+            <span class="btn">Upload</span>
+            <span class="btn primary" style="position:relative">Agents<span class="mk" style="top:-12px;left:-30px">2</span></span>
+          </div>
+          <div class="files-body">
+            <div class="tree">
+              <div class="t on">▾ Drive</div><div class="t sub">Reports</div><div class="t sub">Receipts</div><div class="t sub">Screenshots</div>
+              <div class="grow"></div>
+              <div class="t trash" style="position:relative"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Trash<span class="sz">77 MB</span><span class="mk" style="top:-4px;right:-14px">3</span></div>
+            </div>
+            <div class="list">
+              <div class="lh"><span>Name</span><span>Size</span><span>Modified</span></div>
+              <div class="lr"><span>Q4 plan.md</span><span>12 KB</span><span>Nov 24</span></div>
+              <div class="lr"><span>invoice-1123.pdf</span><span>340 KB</span><span>Nov 23</span></div>
+              <div class="lr"><span>Reports</span><span>—</span><span>Nov 20</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="f-cap"><b>2</b> No gear: Search, New folder, Upload, Agents. Below 90% of the quota Drive says nothing about storage.
+        <b>3</b> Trash is the tree's last row, pinned to the bottom, with its size (it is where deleted files are, like a folder). It opens <code>/drive/trash</code> as today.</div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">④</span>Proposal: near and at the limit (replaces the gear's dot)</div>
+      <div class="win" style="width:820px;padding:8px">
+        <div class="panel"><div class="files-head">
+          <h2>Drive <span class="pill amber" style="position:relative">Drive 92% full<span class="mk" style="top:-12px;right:-12px">4</span></span></h2>
+          <span class="btn">New folder</span><span class="btn">Upload</span><span class="btn primary">Agents</span>
+        </div></div>
+        <div style="height:10px"></div>
+        <div class="panel"><div class="files-head">
+          <h2>Drive <span class="pill red">Drive full · uploads stopped</span></h2>
+          <span class="btn">New folder</span><span class="btn">Upload</span><span class="btn primary">Agents</span>
+        </div></div>
+      </div>
+      <div class="f-cap"><b>4</b> From 90%, a pill beside the title: amber "Drive N% full", red "Drive full · uploads stopped" (also when
+        the server's store is nearly full, the gear dot's two limits as today). Clicking it opens <b>Settings → Storage</b>. When there is room it's
+        not shown at all, so the header stays calm.</div>
+    </div>
+  </div>
+
+  <!-- ===================== Row 3: Settings page + notes ===================== -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">⑤</span>Proposal: Settings → Personal → Storage (<code>/settings/storage</code>)</div>
+      <div class="win settings">
+        <div class="s-nav">
+          <div class="back">‹ Back to Orbit</div>
+          <h3>Settings</h3>
+          <div class="sbox">Search settings</div>
+          <div class="g">Personal</div>
+          <div class="r">General</div><div class="r">Notifications</div><div class="r">Appearance</div>
+          <div class="r on new" style="position:relative">Storage<span class="mk" style="left:-16px;top:5px">5</span></div>
+          <div class="r">Profile</div><div class="r">Shared links</div><div class="r">Access tokens</div><div class="r">Secrets</div>
+          <div class="g">Integrations</div><div class="r">Feishu</div><div class="r">GitHub</div>
+          <div class="g">Machines</div><div class="r">Orbit Cloud</div><div class="r">HPC</div>
+          <div class="g">Providers</div><div class="r">API keys</div><div class="r">Model routing</div>
+          <div class="g">Workspaces</div><div class="r">orbit</div>
+        </div>
+        <div class="panel s-main">
+          <h2>Storage</h2>
+          <div class="card"><div class="cr"><div><div>Stored files</div><div class="d">Everything this account keeps on the server</div></div><div class="v">2.6 TiB · 48,210 files</div></div></div>
+          <div class="card">
+            <div class="drv" style="position:relative">
+              <div class="hd"><span>Drive</span><span><b>2.6 TiB</b> <span class="of">of 10 TiB</span></span></div>
+              <div class="bar"><i style="width:25.4%;background:var(--accent)"></i><i style="width:.2%;background:var(--seg-trash)"></i></div>
+              <div class="legend"><span style="--c:var(--accent)">Files 2.6 TiB</span><span style="--c:var(--seg-trash)">Trash 77 MiB, older versions included</span></div>
+              <div class="foot"><span></span><span class="link" style="position:relative">Open Trash ›<span class="mk" style="top:-12px;right:-26px">6</span></span></div>
+            </div>
+            <div class="cr"><div><div>Everything else</div><div class="d">Conversation pictures, attachments, evidence files and earlier file uploads · not limited</div></div><div class="v">4.2 GiB</div></div>
+            <div class="cr"><div>Total</div><div class="v">2.6 TiB</div></div>
+          </div>
+          <div class="sec">Largest projects</div>
+          <div class="card"><div class="cr"><div>Drive chat runs on Orbit Cloud</div><div class="v">812 GiB ›</div></div><div class="cr"><div>Right column as a window</div><div class="v">96 GiB ›</div></div></div>
+          <div class="sec">Largest tasks</div>
+          <div class="card"><div class="cr"><div>Rebuild the Android emulator image</div><div class="v">320 GiB ›</div></div><div class="cr"><div>Drive image thumbnails</div><div class="v">41 GiB ›</div></div></div>
+          <div class="sec">Added each week</div>
+          <div class="card"><div class="cr"><div>Week of Nov 30</div><div class="v">22 GiB ›</div></div></div>
+        </div>
+      </div>
+      <div class="f-cap"><b>5</b> A new Personal row after Appearance. The page is today's Storage page, unchanged except its "‹ Drive" back link
+        goes (the Settings nav is the way back), and every size is binary (GiB/TiB) so the head and the quota read the same.
+        A project, task or week opens <code>/settings/storage/&lt;kind&gt;/&lt;id&gt;</code> inside Settings.
+        <b>6</b> New: "Open Trash ›" under the Drive bar, since emptying Trash is how you make room.</div>
+    </div>
+
+    <div class="notes">
+      <h3>Rules</h3>
+      <table>
+        <tr><th style="width:34%">Case</th><th>What happens</th></tr>
+        <tr><td>Drive below 90% and the store not nearly full</td><td>Drive shows nothing about storage. Settings → Storage shows the blue bar.</td></tr>
+        <tr><td>Drive at 90%+ or the store nearly full</td><td>Amber pill in the Drive header → Settings → Storage.</td></tr>
+        <tr><td>Drive full or store full</td><td>Red pill → Settings → Storage. Uploads are refused as today.</td></tr>
+        <tr><td>Old links <code>/drive/storage</code>, <code>/drive/storage/:kind/:id</code></td><td>Redirect to <code>/settings/storage…</code> (today it's the reverse redirect).</td></tr>
+        <tr><td>Server with Drive turned off</td><td>The Storage row is hidden in Settings and its address is "not found", as <code>DriveGate</code> does today.</td></tr>
+        <tr><td>Settings search "Stored files"</td><td>Finds Settings → Storage: <code>PERSONAL_SETTINGS.storedFiles</code> already points at <code>/settings/storage</code>, which today bounces to Drive.</td></tr>
+      </table>
+
+      <h3 style="margin-top:22px">Files it would touch (web)</h3>
+      <table>
+        <tr><th style="width:44%">File</th><th>Change</th></tr>
+        <tr><td><code>pages/settings/settingsIndex.ts</code></td><td>Add <code>{ path: '/settings/storage', label: 'Storage' }</code> after Appearance</td></tr>
+        <tr><td><code>components/settings/SettingsLayout.tsx</code></td><td>Storage icon; hide the row when Drive is off</td></tr>
+        <tr><td><code>App.tsx</code></td><td>Storage routes under <code>settings</code>; <code>/drive/storage*</code> redirect</td></tr>
+        <tr><td><code>pages/drive/StoragePage.tsx</code>, <code>StorageFilesPage.tsx</code></td><td>Drop the "‹ Drive" back link; links to <code>/settings/storage/…</code>; "Open Trash ›"</td></tr>
+        <tr><td><code>components/drive/DriveSettingsMenu.tsx</code></td><td>Removed; <code>driveStorageState</code> kept for the pill</td></tr>
+        <tr><td><code>pages/DrivePage.tsx</code>, <code>DrivePage.css</code></td><td>Gear out, pill in; Trash row at the tree's foot</td></tr>
+        <tr><td>tests: <code>DriveSettingsMenu.test</code>, <code>DrivePage.test</code>, <code>routes.test</code></td><td>Follow the move</td></tr>
+      </table>
+
+      <h3 style="margin-top:22px">Decisions for you</h3>
+      <div class="q"><h4>Q1 · Where does Trash go once the gear is gone?</h4>
+        <div class="opt rec"><b>A · Last row of the folder tree</b> <span>with its size, as Finder and other drives do (③)</span></div>
+        <div class="opt"><b>B · A "Trash" button in the header</b> <span>where the gear was</span></div>
+        <div class="opt"><b>C · Only from Settings → Storage</b> <span>("Open Trash ›"), nothing in Drive</span></div></div>
+      <div class="q"><h4>Q2 · What replaces the gear's amber/red dot?</h4>
+        <div class="opt rec"><b>A · A pill beside the title, only from 90%</b> <span>and it links to Settings → Storage (④)</span></div>
+        <div class="opt"><b>B · Nothing in Drive</b> <span>only the upload refusal says the Drive is full</span></div></div>
+      <div class="q"><h4>Q3 · Where in Settings?</h4>
+        <div class="opt rec"><b>A · Personal → Storage, after Appearance</b> <span>(⑤)</span></div>
+        <div class="opt"><b>B · A "Drive" group of its own</b> <span>holding Storage, to leave room for later Drive settings</span></div></div>
+      <div class="q"><h4>Q4 · Which clients?</h4>
+        <div class="opt rec"><b>A · Web now</b> <span>iOS, Mac and Android each get their own board after this one is approved</span></div>
+        <div class="opt"><b>B · All four together</b> <span>one native board next, then build everything at once</span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

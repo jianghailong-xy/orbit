@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings · Sandboxes, board 05: Enable sandboxes first</title>
+<style>
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 Inter, 'Noto Sans SC', sans-serif; color: #1f2329; }
+  .board { width: 1880px; padding: 48px; background: #fafafb; }
+  h1 { font-size: 34px; margin: 0 0 6px; }
+  .sub { color: #646a73; font-size: 17px; margin-bottom: 32px; max-width: 1600px; }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid #dee0e3; border-radius: 14px; padding: 20px; }
+  .lab { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .lab .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: #1f2329; color: #fff; align-items: center; justify-content: center; font-size: 14px; }
+  .lab.new .n { background: #3356d6; }
+  .shot { border: 1px solid #dee0e3; border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; }
+  .cap { color: #646a73; font-size: 13.5px; margin-top: 12px; max-width: 860px; }
+  .notes { width: 760px; font-size: 14.5px; }
+  .notes li { margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>Board 05: Enable sandboxes leads the page</h1>
+  <div class="sub">The owner, 2026-12-04: make the switch an Enable toggle, at the very top. Real builds over the same sample data as board 04.</div>
+  <div class="row">
+    <div class="frame"><div class="lab"><span class="n">1</span>Today: Access, below By month</div>
+      <div class="shot"><img src="21-access-before.png" width="880"></div>
+      <div class="cap">A section named Access, its row named Sandboxes like the page, three cards down.</div></div>
+    <div class="notes"><b>What changes</b><ul>
+      <li>The row reads <b>Enable sandboxes</b>, and leads the page in a card of its own, right under the heading, before this month's usage.</li>
+      <li>The Access section goes: one switch needs no section name.</li>
+      <li>Same description, same behaviour: turning it off asks first and names the sandboxes it stops; turning it on saves at once.</li>
+      <li>Settings search and the iOS/Android settings cards keep calling the setting Sandboxes; only the page's row is renamed.</li>
+    </ul></div>
+  </div>
+  <div class="row">
+    <div class="frame"><div class="lab new"><span class="n">2</span>Proposed: Enable sandboxes first</div>
+      <div class="shot"><img src="22-enable-first.png" width="880"></div></div>
+    <div class="frame"><div class="lab new"><span class="n">3</span>Phone width</div>
+      <div class="shot"><img src="23-enable-first-phone.png" width="420"></div></div>
+  </div>
+  <div class="row">
+    <div class="frame"><div class="lab new"><span class="n">4</span>Dark</div>
+      <div class="shot"><img src="24-enable-first-dark.png" width="880"></div></div>
+  </div>
+</div>
+</body>
+</html>

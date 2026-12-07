@@ -26,9 +26,10 @@ import { STALE_ACTION } from './task-owner-confirmation';
  * a second opinion about what state a review is in.
  *
  * WHO REVIEWS (§1). Decided once, in the transaction that records the request, and written on the
- * review row: the project's coordinator conversation for a task in an Automatic project, the
- * conversation the task was filed from outside a project, and nobody when the task was filed from
- * no conversation at all (the owner's own, in the app) or its project is not Automatic. A request
+ * review row: the project's coordinator conversation for a task in a project, the conversation the
+ * task was filed from outside a project, and nobody when the task was filed from no conversation at
+ * all (the owner's own, in the app) outside a project. Every project is Automatic (owner,
+ * 2026-12-04), so no project leaves its tasks unreviewed. A request
  * with no review row has no review bar, exactly as every request recorded before 0370.
  *
  * WHAT STATE IT IS IN (§4). Read, never stored and never swept: `confirmationReviewStates` is the
@@ -44,14 +45,17 @@ export const OWNER_CONFIRMATION_REVIEW_WINDOW_SECONDS_OUTSIDE_PROJECTS = 1_800;
 /** B5: returns a reviewer may make between two decisions of the owner's, as ILC X-C3's chain cap. */
 export const CONFIRMATION_RETURNS_BEFORE_OWNER = 3;
 
-/** §3.1: the closed set a refused delivery is written down with. */
+/**
+ * §3.1: the closed set a refused delivery is written down with. A row refused before every project
+ * was Automatic may still carry `AUTOMATIC_OFF`, and is read as stored (`notReviewedReasonOf`); nothing
+ * writes it any more.
+ */
 export const REVIEW_DELIVERY_REFUSALS = [
   'NO_COORDINATOR',
   'REVIEWER_ENDED',
   'REVIEWER_IS_THE_RUN',
   'SUPERSEDED',
   'SENT_BACK',
-  'AUTOMATIC_OFF',
   'COORDINATOR_PAUSED',
   'SESSION_UNAVAILABLE',
 ] as const;
@@ -75,14 +79,14 @@ export type ReviewStateAtDecision = 'NONE' | Exclude<OwnerConfirmationReviewStat
 
 export interface ResolvedReviewer {
   kind: 'PROJECT_COORDINATOR' | 'TASK_CREATOR';
-  /** Null for an Automatic project with no coordinator conversation (S4: NO_COORDINATOR). */
+  /** Null for a project with no coordinator conversation (S4: NO_COORDINATOR). */
   sessionId: string | null;
   projectId: string | null;
   windowSeconds: number;
 }
 
 /**
- * S2: project routing precedes the creator check, so owner-created Automatic tasks are held too.
+ * S2: project routing precedes the creator check, so owner-created project tasks are held too.
  * Outside a project only the conversation that filed the task can review it.
  */
 export async function resolveReviewer(
@@ -95,13 +99,13 @@ export async function resolveReviewer(
       creatorSessionId: true,
       projectId: true,
       project: {
-        select: { coordinatorEnabled: true, coordinatorSessionId: true, exceptionEscalationSeconds: true },
+        select: { coordinatorSessionId: true, exceptionEscalationSeconds: true },
       },
     },
   });
   if (!task) return null;
   if (task.projectId) {
-    if (!task.project?.coordinatorEnabled) return null;
+    if (!task.project) return null;
     return {
       kind: 'PROJECT_COORDINATOR',
       sessionId: task.project.coordinatorSessionId,
@@ -122,7 +126,7 @@ export async function resolveReviewer(
  * D1: the review row, written in the transaction that records its request, so the first read after
  * that turn already says "under review" and the owner's count never lights for a moment first. The
  * window is frozen here (N4); TASK_CREATOR deadlines derive from the current turn's pickup.
- * PROJECT_COORDINATOR holds use the stored creation deadline. An Automatic
+ * PROJECT_COORDINATOR holds use the stored creation deadline. A
  * project with no coordinator conversation is refused at once (S4); every other row starts PENDING
  * for `OwnerConfirmationReviewService.deliver` to take after the commit.
  *
@@ -307,10 +311,6 @@ export async function confirmationReviewStates(
     select: REVIEW_SELECT,
   });
   if (reviews.length === 0) return views;
-  const projectIds = [...new Set(reviews.flatMap((review) => review.projectId ? [review.projectId] : []))];
-  const projects = new Map((projectIds.length ? await tx.project.findMany({
-    where: { id: { in: projectIds } }, select: { id: true, coordinatorEnabled: true },
-  }) : []).map((project) => [project.id, project]));
   const byRequest = new Map(requests.map((request) => [request.id, request]));
   const reviewed = reviews.filter((review) => review.records.some((record) => record.kind === 'REVIEW'));
 
@@ -384,7 +384,6 @@ export async function confirmationReviewStates(
     if (review.reviewerKind === 'PROJECT_COORDINATOR' && !reviewRecord && !returnRecord) {
       const hold = runItemHold({
         kind: 'CONFIRMATION',
-        project: { automatic: true, coordinatorEnabled: (review.projectId ? projects.get(review.projectId)?.coordinatorEnabled : false) ?? false },
         coordinatorSessionId: review.reviewerSessionId,
         coordinatorSession: review.reviewerSessionId ? reviewers.get(review.reviewerSessionId) ?? null : null,
         answered: false,

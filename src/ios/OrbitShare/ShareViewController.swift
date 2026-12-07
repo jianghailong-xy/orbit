@@ -2,8 +2,8 @@ import UIKit
 import SwiftUI
 
 /// The iOS host of the share picker: hands the shared item providers to `ShareModel` and shows
-/// `ShareView`. Cancel cancels the request; Done (after Add) completes it, as does Add once it has
-/// opened Orbit.
+/// `ShareView`. Cancel cancels the request; Done (after a hand-off that could not open Orbit)
+/// completes it, as does a tapped row once it has opened Orbit.
 final class ShareViewController: UIViewController {
     private let model = ShareModel()
 
@@ -38,7 +38,7 @@ final class ShareViewController: UIViewController {
     /// (`extensionContext.open` is for widgets only), so this walks the responder chain to the
     /// `UIApplication` and calls `open(_:options:completionHandler:)` through the runtime, because
     /// the extension SDK marks it unavailable. iOS 18 made the old `openURL:` a no-op; this one
-    /// still opens. Apple may close it in any release: false sends Add to its notification instead.
+    /// still opens. Apple may close it in any release: false sends the hand-off to its notification instead.
     private func openContainingApp(_ url: URL) async -> Bool {
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self

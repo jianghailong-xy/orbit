@@ -84,6 +84,7 @@ type SessionShape struct {
 	// The switches the session was spawned with.
 	Watches       bool
 	Browser       bool
+	Sandbox       bool
 	Orchestration bool
 	Wiki          bool
 	Workflows     bool // the Agent's Workflows switch; the tool is offered only to a session that also delegates
@@ -137,6 +138,7 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 		InsideRecordedWork: s.insideRecordedWork(),
 		Watches:            s.watchesOn(),
 		Browser:            s.BrowserEnabled,
+		Sandbox:            s.SandboxEnabled,
 		Orchestration:      s.AllowOrchestration,
 		Wiki:               !s.WikiDisabled,
 		Workflows:          s.workflowsOn(),
@@ -147,7 +149,7 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 	server := &mcpServer{
 		sessionID: s.SessionID, taskID: s.TaskID, allowPermissionPrompt: true,
 		allowOrchestration: s.AllowOrchestration, watchesOff: !s.watchesOn(), wikiOff: s.WikiDisabled,
-		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, workflowsOff: !s.workflowsOn(),
+		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, sandboxOn: s.SandboxEnabled, workflowsOff: !s.workflowsOn(),
 		scheduleRun: s.ScheduleRun,
 	}
 	shape.Tools = toolNameSet(server.toolDescriptorsFor(role == roleSubAgent))
@@ -319,6 +321,17 @@ var (
 		OrbitTools:         "the `orbit_*` tools", // OpenCode names a server's tools <server>_<tool>
 		ToolSearchNotes:    true,
 	}
+	grokProfile = EngineProfile{
+		Engine:             providerGrok,
+		MCPInstructions:    mcpInstructionsUnknown,
+		ToolDescriptions:   toolDescriptionsUnknown,
+		AlwaysLoad:         probeUnknown,
+		Carrier:            carrierFirstPrompt, // grokAgentInstructions
+		SurvivesCompaction: probeNo,            // context reset note armed after compaction/resume
+		ResetNote:          true,
+		OrbitTools:         "the tools of the `orbit` MCP server",
+		ToolSearchNotes:    false,
+	}
 	// unknownEngineProfile is for a reader that cannot tell which engine it serves: `orbit mcp`.
 	unknownEngineProfile = EngineProfile{
 		Engine:             "",
@@ -333,7 +346,7 @@ var (
 )
 
 // engineProfiles is every engine's profile, one per engine carrier.
-var engineProfiles = []EngineProfile{claudeCodeProfile, codexProfile, kimiProfile, cursorProfile, antigravityProfile, dshProfile, openCodeProfile}
+var engineProfiles = []EngineProfile{claudeCodeProfile, codexProfile, kimiProfile, cursorProfile, antigravityProfile, dshProfile, openCodeProfile, grokProfile}
 
 // orbitSession is every shape but a help-center Ask's, which is served the help reads and nothing else.
 func orbitSession(s SessionShape) bool { return s.Role != roleHelpAsk }
@@ -400,6 +413,11 @@ var instructionUnits = []instructionUnit{
 	{id: "wiki.search-by-path", owner: "wiki: wiki_search", kind: kindDisposition,
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Wiki }, channels: []instructionChannel{channelSystem}, core: orbitWikiPathInstructions,
 		tools: []string{"wiki_search"}, detail: "wiki_search description", guardedBy: []string{"I7-wiki-path-search"}},
+	{id: "sandbox.check", owner: "sandboxes: sandbox_create, sandbox_list, bg_run {sandbox}", kind: kindDisposition,
+		// A nil tool set counts as serving every tool, so the unit asks for the sandbox tools by name: only a session
+		// whose tool list names sandbox_create is told it.
+		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["sandbox_create"] }, channels: []instructionChannel{channelSystem},
+		core: sandboxInstructionLine, tools: []string{"sandbox_create"}, detail: "guide topic sandbox", guardedBy: []string{"I10-sandbox-check"}},
 	{id: "cli.orbit-cli", owner: "the Orbit CLI: guide, --receipt", kind: kindEnvironment,
 		appliesTo: orbitSession, channels: []instructionChannel{channelSystem}, core: orbitCLIUseInstructions,
 		detail: "guide and capabilities --json", guardedBy: []string{"X1-mcp-missing-cli-fallback"}},
@@ -509,7 +527,7 @@ func (u instructionUnit) deliveredOn(channel instructionChannel) bool {
 
 // renderInstructionUnit fills a unit's placeholders in the engine's spelling:
 //
-//	{{cli}}              the shell-quoted path of the Orbit CLI
+//	{{cli}}              the Orbit CLI as the agent's shell runs it (orbitCLICommandWord)
 //	{{orbit_tools}}      Orbit's MCP tools as a family (EngineProfile.OrbitTools)
 //	{{toolsearch:<tool>}} the sentence on loading a deferred tool with ToolSearch, or nothing (EngineProfile.ToolSearchNotes)
 //	{{own_subagents}}    the clause forbidding the engine's own sub-agents, unless the runner turns them off (EngineProfile.OwnSubAgentsOff)
@@ -531,7 +549,7 @@ func renderInstructionUnit(core string, shape SessionShape, profile EngineProfil
 		name := core[start+2 : start+end]
 		switch {
 		case name == "cli":
-			b.WriteString(shellQuote(shape.CLI))
+			b.WriteString(orbitCLICommandWord(shape.CLI))
 		case name == "orbit_tools":
 			b.WriteString(profile.OrbitTools)
 		case name == "own_subagents":

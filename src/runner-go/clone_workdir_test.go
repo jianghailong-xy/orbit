@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -14,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -60,7 +59,7 @@ func newGithubFixture(t *testing.T) *githubFixture {
 	if err := os.WriteFile(config, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
+	setTestUserHome(t, home)
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, name := range []string{"GIT_ASKPASS", "SSH_ASKPASS", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", orbitGitCredentialEnv} {
@@ -68,7 +67,7 @@ func newGithubFixture(t *testing.T) *githubFixture {
 		_ = os.Unsetenv(name)
 	}
 	fx.store = filepath.Join(fx.dir, "machine-credentials")
-	mustRun(t, fx.dir, "git", "config", "--file", config, "credential.helper", "store --file="+fx.store)
+	mustRun(t, fx.dir, "git", "config", "--file", config, "credential.helper", "store --file="+filepath.ToSlash(fx.store))
 
 	// The upstream: three commits on main, in a bare repository the server serves and takes pushes into.
 	fx.srv = filepath.Join(fx.dir, "srv")
@@ -488,6 +487,12 @@ func TestClonerRecoversAfterRestart(t *testing.T) {
 	}
 	changed := make(chan struct{}, 8)
 	c := newCloner(context.Background(), testCloneMachine, func() { changed <- struct{}{} })
+	// git's percentages send a beat early, but no more than one per cloneProgressBeatEvery.
+	previous := cloneProgressBeatEvery
+	cloneProgressBeatEvery = time.Hour
+	t.Cleanup(func() { cloneProgressBeatEvery = previous })
+	var progressBeats atomic.Int32
+	c.progressed = func() { progressBeats.Add(1) }
 	request := fx.request("repo")
 	request.State = cloneStateCloning
 	reports, seq := c.snapshot()
@@ -507,6 +512,9 @@ func TestClonerRecoversAfterRestart(t *testing.T) {
 	}
 	if len(changed) == 0 {
 		t.Error("the end of the clone did not ask for a beat")
+	}
+	if n := progressBeats.Load(); n != 1 {
+		t.Errorf("git's percentages asked for %d early beats within cloneProgressBeatEvery, want 1", n)
 	}
 	// The answer to a beat sent before the outcome was carried still lists it: it is kept.
 	c.reconcile(&[]CloneRequest{request}, seq-1, true)

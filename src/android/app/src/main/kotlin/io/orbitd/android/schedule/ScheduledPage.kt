@@ -68,6 +68,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
 
 // The Scheduled page on a phone (docs/mocks/scheduled-tasks/01-board.png ② ③ ⑧, 02-agent-first.png ③; iOS `ScheduledPage`): a
 // timeline in the manner of Reminders' Scheduled list — grouped by the day each schedule next runs, the circle its state — a detail
@@ -156,6 +159,8 @@ private data class ScheduleRowModel(val id: String, val circle: ScheduleDisplay.
     val reading: ConditionDisplay.RowReading? = null,
     /** The planned end, on its own line so the row's line never cuts it off. */
     val end: String? = null,
+    /** How the schedule's last run went (docs/mocks/schedule-last-run ④); null on a run's row, a draft's, or one that never ran. */
+    val last: ScheduleDisplay.LastRunLine? = null,
     /** A schedule's own row, which a long press opens the menu of, with its last run's session. */
     val schedule: ScheduleView? = null, val lastSession: String? = null, val open: () -> Unit)
 
@@ -253,9 +258,7 @@ private class ScheduleMenu(val runNow: (ScheduleView) -> Unit, val toggle: (Sche
 
 @Composable
 private fun MenuItem(title: String, icon: Int, tag: String, danger: Boolean = false, press: () -> Unit) {
-    val color = if (danger) scheduleRed() else MaterialTheme.colorScheme.onSurface
-    DropdownMenuItem(text = { Text(title, color = color) }, onClick = press, modifier = Modifier.testTag(tag),
-        leadingIcon = { Icon(painterResource(icon), null, Modifier.size(20.dp), tint = color) })
+    OrbitMenuItem(label = title, icon = icon, danger = danger, modifier = Modifier.testTag(tag), onClick = press)
 }
 
 /** A schedule row's long-press menu, as the iPhone's (`ScheduleRowActions`): Run now (not while held), Pause or Resume,
@@ -273,7 +276,7 @@ private fun ColumnScope.ScheduleRowMenu(s: ScheduleView, lastSession: String?, m
     lastSession?.let { session ->
         MenuItem(SC.Actions.openLastRun, R.drawable.ic_arrow_forward, "schedule-menu-open-last-run") { pick { menu.openLastRun(session) } }
     }
-    HorizontalDivider()
+    OrbitMenuDivider()
     MenuItem(SC.Actions.delete, R.drawable.ic_trash, "schedule-menu-delete", danger = true) { pick { menu.delete(s) } }
 }
 
@@ -317,24 +320,16 @@ private fun ScheduleDeleteDialog(store: ScheduledStore, s: ScheduleView, dismiss
         dismissButton = { TextButton(onClick = dismiss) { Text(SC.DeleteConfirm.cancel) } })
 }
 
-/** "Scheduled 6" in the boards' blue, the ⋯ menu with Show past runs, and the workspace filter under it (board 01 ②). */
+/** "Scheduled 6" in the boards' blue, and the workspace filter under it (board 01 ②). */
 @Composable
 private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State) {
     var filterOpen by remember { mutableStateOf(false) }
-    var moreOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(SC.Page.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 38.sp),
                 color = MaterialTheme.colorScheme.primary)
             Text("${state.shownSchedules.size + state.shownWaitingTasks.size}", Modifier.testTag("scheduled-count"), style = MaterialTheme.typography.headlineLarge.copy(
                 fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Box {
-                IconButton(onClick = { moreOpen = true }, Modifier.testTag("scheduled-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
-                DropdownMenu(moreOpen, { moreOpen = false }) {
-                    DropdownMenuItem(text = { Text(SC.Page.showPastRuns) }, onClick = { store.showPastRuns(!state.showPastRuns); moreOpen = false },
-                        leadingIcon = { Checkbox(state.showPastRuns, null) }, modifier = Modifier.testTag("scheduled-show-past-runs"))
-                }
-            }
         }
         Box {
             val name = state.workspaceFilter?.let { id -> state.workspaces.firstOrNull { io.orbitd.android.navigation.ObjectId.same(it.first, id) }?.second }
@@ -345,7 +340,7 @@ private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State) 
                 Text(name, style = MaterialTheme.typography.bodySmall)
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp))
             }
-            DropdownMenu(filterOpen, { filterOpen = false }) {
+            OrbitDropdownMenu(filterOpen, { filterOpen = false }) {
                 DropdownMenuItem(text = { Text(SC.Page.allWorkspaces) }, onClick = { store.filter(null); filterOpen = false })
                 state.workspaces.forEach { (id, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { store.filter(id); filterOpen = false }) }
             }
@@ -428,14 +423,14 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
                 return@map ScheduleRowModel("${group.id}-${item.id}", circle, s.title,
                     parts.joinToString(SC.separator), repeats = true, time = "", draft = false, paused = inPaused,
                     reading = if (cantRead || inPaused) null else s.condition?.let { ConditionDisplay.rowReading(it, now) },
-                    schedule = s, lastSession = lastSession(state, s)) {
+                    last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), schedule = s, lastSession = lastSession(state, s)) {
                     store.inspect(s.id); store.loadDetail(s.id)
                 }
             }
             val line = ScheduleDisplay.phoneRowLine(s.rule, s.workspaceName, s.accessLevel, s.state, s.heldReason, pausedAt, zone)
             ScheduleRowModel("${group.id}-${item.id}", circle, s.title, line,
                 ScheduleDisplay.ruleRepeats(s.rule), time, draft = false, paused = inPaused, end = ScheduleDisplay.endText(s, now, zone),
-                schedule = s, lastSession = lastSession(state, s)) {
+                last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), schedule = s, lastSession = lastSession(state, s)) {
                 store.inspect(s.id); store.loadDetail(s.id)
             }
         }
@@ -480,9 +475,25 @@ private fun ScheduleRow(row: ScheduleRowModel, menu: ScheduleMenu) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The planned end on its own line: "until 23:00 today · 3 runs left" is the part a reader must not lose.
                 row.end?.let { Text(it, Modifier.testTag("schedule-row-end"), style = MaterialTheme.typography.bodySmall, color = secondary) }
+                row.last?.let { LastRunLine(it) }
             }
         }
-        row.schedule?.let { s -> DropdownMenu(menuOpen, { menuOpen = false }) { ScheduleRowMenu(s, row.lastSession, menu) { menuOpen = false } } }
+        row.schedule?.let { s -> OrbitDropdownMenu(menuOpen, { menuOpen = false }) { ScheduleRowMenu(s, row.lastSession, menu) { menuOpen = false } } }
+    }
+}
+
+/** "● Yesterday 10:00 · Changed · Bumped claude-code": a dot and the result in the run's tone, then why; one line, cut at the end. */
+@Composable
+private fun LastRunLine(line: ScheduleDisplay.LastRunLine) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val tone = tagColor(line.tone)
+    Row(Modifier.testTag("schedule-row-last-run"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.size(6.dp).background(if (line.tone == ScheduleDisplay.TagTone.mute) secondary.copy(alpha = 0.5f) else tone, CircleShape))
+        Text(buildAnnotatedString {
+            append(line.`when` + SC.separator)
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = tone)) { append(line.state) }
+            line.detail?.let { append(SC.separator + it) }
+        }, style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -514,7 +525,7 @@ private fun QuickAddLine(store: ScheduledStore, typed: String, type: (String) ->
             Text(workspace.second, Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(50))
                 .clickable { menu = true }.padding(horizontal = 8.dp, vertical = 3.dp).testTag("schedule-quick-add-workspace"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 workspaces.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { chosen = id; menu = false }) }
             }
         }
@@ -546,12 +557,12 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
                 Spacer(Modifier.weight(1f))
                 Box {
                     IconButton(onClick = { more = true }, Modifier.testTag("schedule-detail-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
-                    DropdownMenu(more, { more = false }) {
+                    OrbitDropdownMenu(more, { more = false }) {
                         MenuItem(SC.Actions.rename, R.drawable.ic_edit, "schedule-detail-rename") {
                             more = false
                             s?.let { renaming = Renaming(it.id, it.title) }
                         }
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                         MenuItem(SC.Actions.delete, R.drawable.ic_trash, "schedule-detail-delete", danger = true) {
                             more = false; confirmingDelete = true
                         }
@@ -683,6 +694,10 @@ private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: Sched
                             Text(whenText + if (late) "${SC.separator}${SC.Inspector.late}" else "", style = MaterialTheme.typography.bodyMedium)
                             Text(ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                            ConditionDisplay.refusedText(run)?.let {
+                                Text(it, Modifier.testTag("schedule-history-refused"), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
+                            }
                         }
                         view.tag?.let { Chip(it.text, it.tone) }
                         if (run.sessionId != null) Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp),

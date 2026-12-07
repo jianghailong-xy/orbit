@@ -47,6 +47,15 @@ final class EngineErrorsTests: XCTestCase {
             XCTAssertFalse(EngineAuth.isAuthErrorText(text))
         }
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("Failed to authenticate. API Error: 403 Request not allowed"))
+        // Antigravity losing the connection to Google before the model answered is retried; Google's own
+        // refusal, which carries a status, is not.
+        let dropped = "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe"
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(dropped))
+        XCTAssertTrue(EngineErrors.isDroppedConnectionErrorText("  " + dropped))
+        XCTAssertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.droppedConnectionErrorPrefix))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agent executor error: generating and executing: Error 400, Message: API key not valid."))
+        XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText("The run failed with \"" + dropped + "\"."))
+        XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(nil))
         XCTAssertFalse(EngineErrors.isConnectionFailureText("API Error: 403 Attention Required!"),
                        "every marker of a group has to appear")
         // Anchored like the other classifications: a reply that merely quotes one is an ordinary

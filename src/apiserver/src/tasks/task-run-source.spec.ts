@@ -136,7 +136,7 @@ test('automatic dispatch opens the run on the task\'s own settings alone', async
       findFirst: async () => ({
         id: 'task-1', title: 'Coordinated', description: null, status: 'OPEN', runAt: null,
         // This case used to carry 0122's derived `dispatchAuthority = 'COORDINATOR'` — what the
-        // trigger wrote for every task of a `coordinator_enabled` Project — because this door used
+        // trigger wrote for every task of an Automatic Project — because this door used
         // to stand down on it and hand the dispatch to the Coordinator's pass. That pass was
         // removed with the control loop, so standing down handed the task to nobody and it never
         // ran. Whether a task starts by itself is the task's own opt-in, not a fact about the

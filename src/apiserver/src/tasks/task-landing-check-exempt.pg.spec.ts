@@ -122,7 +122,7 @@ async function world(stack: Stack, label: string, line: 'MAIN' | 'PROJECT_BRANCH
   }
   await db.project.create({
     data: {
-      id: projectId, ownerId, title: `${label} project`, coordinatorEnabled: true,
+      id: projectId, ownerId, title: `${label} project`,
       coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });

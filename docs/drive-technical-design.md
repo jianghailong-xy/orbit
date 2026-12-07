@@ -259,6 +259,12 @@ Changes, in the sweep's own terms:
 `ORBIT_DRIVE_QUOTA_BYTES` keeps limiting attachment uploads by attachment bytes, and drive bytes can never make an
 attachment upload fail. Drive writes are not limited (D12; quotas are the cleanup design's).
 
+> **Changed 2026-12-01** (owner, board `docs/mocks/drive-account-quota`, D1 B and D2 A): the quota is now the Drive's, per
+> account, and attachments are not limited at all. `assertWithinQuota` and `ORBIT_DRIVE_QUOTA_BYTES` are gone;
+> `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` is the default, an administrator sets an account's own on Admin → Users, and
+> `drive/drive-quota.service.ts` refuses Drive writes past it with `507 DRIVE_STORAGE_FULL`, counting what `driveUsage`
+> calls the drive's share (versions and Trash included).
+
 Storage (D13) uses a **separate query**, `driveUsage(ownerId)`, that counts each distinct sha256 once across live
 attachments, drive versions (current and Trash) and stagings, and splits it into the drive's share (chunks drive rows
 name) and the rest (attachments whose sha256 no drive row names). It belongs to
@@ -641,6 +647,12 @@ The product asks for a clear error, not a hang.
   connections unanswered answers neither and is offline within the deadline. A read (`stat`, a listing) past its
   deadline on a server that answered is sent once more, given three times the deadline, instead of failing the call,
   so one slow answer neither fails the operation nor every operation after it in an agent's long `rm -rf`.
+  A chunk sent through the door is answered only once the store holds it, so a slow store (an RGW taking up to 22 s
+  for a 2 KiB PUT) passes the 9 s the daemon waits for an answer's headers while the door answers everything else.
+  Such a chunk, past its header deadline on a server that answered, is sent once more with no header deadline and the
+  chunk's own 60 s (the door takes a chunk sent twice as once). A close on a slow store therefore succeeds, after
+  the store's time, instead of failing `EIO` with its bytes in `unsent/` (step 4b's walk: 4 of 50,000 `tar x`
+  closes failed that way, and their bytes never reached the drive).
 - **Offline is read-only from cache.** Reads of cached chunks, and lookups and listings in the metadata cache (up to
   10 minutes old), work. Everything else fails `EIO` at once: reads of uncached chunks, uncached lookups and listings,
   `open(O_CREAT)` (it must create the entry), `mkdir`, `rename`, `unlink`, and **`write()` itself** on any handle, so
@@ -649,9 +661,10 @@ The product asks for a clear error, not a hang.
   answers nothing for 20 s makes a long writer's writes slow, not failed (the sleep/wake walk lost a writer that way).
   A write later in the outage fails at once, and `errors.log` says how long the server has been unreachable.
 - A handle that had uncommitted bytes when the daemon went offline fails its `close()` with `EIO` after waiting up to 30 s
-  for the server. Its bytes are kept as **`/run/orbit-drive/unsent/<time>-<name>`** (readable by the agent, removed only
-  by the mounter after 24 h, and **at most 1 GiB per runner**: past that the oldest go first, each removal logged), and
-  `errors.log` names the file. When the server is back, the daemon asks `GET …/commits/:commitId` for each unsent file:
+  for the server. The 30 s is the wait for a server that does not answer; it does not cut short a chunk that a server
+  which answers is still taking, which has the chunk's 60 s. Its bytes are kept as
+  **`/run/orbit-drive/unsent/<time>-<name>`** (readable by the agent, removed only by the mounter after 24 h, and **at
+  most 1 GiB per runner**: past that the oldest go first, each removal logged), and `errors.log` names the file. When the server is back, the daemon asks `GET …/commits/:commitId` for each unsent file:
   one whose commit did apply (the answer was lost, not the commit) is removed and logged as committed. A failed close is
   otherwise never committed later behind the writer's back.
 - **A frozen daemon** (alive, not answering) is the one case that would hang callers (D-4 b3, K-2 b3). The privileged
@@ -682,12 +695,12 @@ allows it), and groups deletes by the per-mount window (§3.4). The refinement, 
   waits for the owner's answer. A mount write that names no session is counted as the chat's when the chat is the
   runner's only live session (not ended, with a turn in flight or a background process running); with another session
   live it stays nobody's, which is why a Cloud Drive chat's guidance has it change the drive only through the drive_*
-  tools and read ~/Files.
+  tools and read ~/Drive.
 
 ### 5.9 The daemon's finish line: shell operations and expected results
 
 Run as uid 10001 inside a managed runner container on Kubernetes (and on Docker if §6.2 is built), with
-`F=/home/orbit/Files`. **`$F` is a symlink**: commands that do not follow a symlink given as their argument (`ls -l`,
+`F=/home/orbit/Drive`. **`$F` is a symlink**: commands that do not follow a symlink given as their argument (`ls -l`,
 `find`, `du`) must be given `$F/`; the rows do, and the guidance says so (§7.3). Each row is a test in
 [Cloud mount daemon](orbit-task:350KSO6FxenOl9slrBQ7i) unless it names another task; starred rows are repeated end to end
 by the walks. "Trash" means the owner's Trash as the owner routes list it.
@@ -780,8 +793,8 @@ by the walks. "Trash" means the owner's Trash as the owner routes list it.
 | 57* | `umount`, `fusermount3 -u`, `mount -o remount,ro` from the agent | Refused (`must be superuser` / `Operation not permitted`), as D-5/K-3 measured. |
 | 58* | A superseded generation's daemon writes | `write` fails `Input/output error`; `errors.log` says the runner instance was replaced; nothing committed (§8.2). |
 | 59* | A Plan-mode session asks its engine to write `$F/x` | The engine refuses (§7); the drive is unchanged. |
-| 60 | A reply containing `/run/orbit-drive/drive/Proj/r.md`, `~/Files/Proj/r.md` and `/home/orbit/Files/Proj/r.md` | All three render as the same drive file. Door task. |
-| 61 | `rm ~/Files` (the symlink) and the runner restarts | The entrypoint makes the link again. |
+| 60 | A reply containing `/run/orbit-drive/drive/Proj/r.md`, `~/Drive/Proj/r.md` and `/home/orbit/Drive/Proj/r.md` | All three render as the same drive file. Door task. |
+| 61 | `rm ~/Drive` (the symlink) and the runner restarts | The entrypoint makes the link again. |
 
 ## 6. Wiring
 
@@ -799,6 +812,9 @@ What the report recommended and the owner chose at G0, made concrete.
   `mountPropagation: Bidirectional`, `/var/lib/orbit-drive-spool` and `/var/lib/orbit-drive-state` (node disk), and
   `/sys/fs/fuse` for the watchdog; beside it the stock `node-driver-registrar` and `livenessprobe` sidecars. Its
   ServiceAccount may `get` Secrets in `orbit-drive-system` and nothing else.
+  Where the runners take [an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes)
+  (the profile's `runner.hostAliases`), the plugin's Pod may carry the same `hostAliases`, so the daemons' uploads
+  take it too (deploy/managed-runner/drive-csi/README.md, "Network").
 - `NodePublishVolume`:
   1. refuse unless the Pod's namespace (from the kubelet's pod info) is the configured managed-runner namespace and
      `volumeAttributes` is exactly `{ runnerId }`;
@@ -838,8 +854,8 @@ containers:
         mountPropagation: HostToContainer
 ```
 
-The entrypoint (`orbit run`, as uid 10001) makes `/home/orbit/Files` a symlink to `/run/orbit-drive/drive`; if
-`/home/orbit/Files` already exists and is not that link, it is renamed `Files.local-<date>` first and the rename logged.
+The entrypoint (`orbit run`, as uid 10001) makes `/home/orbit/Drive` a symlink to `/run/orbit-drive/drive`; if
+`/home/orbit/Drive` already exists and is not that link, it is renamed `Drive.local-<time>` first and the rename logged.
 Pod Security `restricted` admits `csi:` inline volumes; the walk
 [mount and Files page on Kubernetes](orbit-task:350KSOBcVlQNbArIDwG2Q) measures it, closing the report's gap.
 
@@ -940,7 +956,7 @@ A sandbox that binds a path into its own mount namespace (Cursor's bwrap, `curso
 restart remounts `drive/` (§5.7, §6.1), such a sandbox would keep the dead mount and answer `ENOTCONN` for the rest of
 the session. A bind of the **parent** `/run/orbit-drive`, a plain directory, receives later mounts below it, exactly as
 the runner container does (the report's parent-directory finding). So every sandbox that binds paths is given
-`/run/orbit-drive`, and every grant that matches paths names `/home/orbit/Files` and `/run/orbit-drive/drive` as well.
+`/run/orbit-drive`, and every grant that matches paths names `/home/orbit/Drive` and `/run/orbit-drive/drive` as well.
 Row 56 tests a remount inside each engine.
 
 The drive is a workspace root, like the uploads folder: writable in every write mode, readable in Plan mode, never a
@@ -948,7 +964,7 @@ reason for an "outside the workspace" card.
 
 | Engine | Where | Change |
 |---|---|---|
-| Claude | `claude_spawn.go:151` | `--add-dir` for `/home/orbit/Files` and `/run/orbit-drive/drive` beside the uploads folder, in every mode. Plan mode (`--permission-mode plan`) does not refuse a write by itself: it asks its permission prompt about every Write, Edit and Bash call, so the runner refuses a drive write there (see below). |
+| Claude | `claude_spawn.go:151` | `--add-dir` for `/home/orbit/Drive` and `/run/orbit-drive/drive` beside the uploads folder, in every mode. Plan mode (`--permission-mode plan`) does not refuse a write by itself: it asks its permission prompt about every Write, Edit and Bash call, so the runner refuses a drive write there (see below). |
 | Codex app-server | `codex_auto_policy.go:22` (`codexAutoApprovalContextFor`), `:31` (`codexRuntimeWorkspaceRoots`), `:48` (`codexSandboxPolicy`) | `/run/orbit-drive` and both drive spellings join `workspaceRoots` (not `tempRoots`) and the Auto sandbox's `writableRoots`. Plan keeps its refusal of every write (`codex_appserver.go:1132`); the read-only subagent's `readOnly` sandbox still reads them. |
 | Codex exec | `codex.go:490` | `--add-dir` for `/run/orbit-drive` beside the uploads folder. |
 | Cursor | `cursor_sandbox.go` (`detectCursorSandbox` roots) | `/run/orbit-drive` (the parent, never the resolved `drive/`) joins the bwrap writable roots outside Plan; Plan's ACP mode refuses edits (`cursor_permissions.go:87`). |
@@ -961,8 +977,8 @@ How Plan keeps the drive read-only. No engine's Plan mode can be relied on to re
 Code's Plan asks its permission prompt about each Write, Edit and Bash call, and an Allow on that card wrote the drive
 (walk [permission modes and container hardening](orbit-task:350KSODTF8PzMHyZ3bSxP), round 3); Kimi's plan mode asks
 about every shell call the same way. So wherever the runner answers an engine's permission request, a Plan-mode call
-that would write under `/home/orbit/Files`, `/run/orbit-drive` or `/run/orbit-drive/drive`, by any spelling (`~`,
-`$HOME`, a relative path or a link), is refused on the spot with "The Files drive is read-only in Plan mode", and no
+that would write under `/home/orbit/Drive`, `/run/orbit-drive` or `/run/orbit-drive/drive`, by any spelling (`~`,
+`$HOME`, a relative path or a link), is refused on the spot with "The Drive is read-only in Plan mode", and no
 card is filed (`plan_drive.go`, `planDriveWrite`). The calls are Write, Edit, MultiEdit and NotebookEdit naming a path
 there, and a shell command that names a path there and is not a read-only command (a known reader such as `ls`, `cat`,
 `grep` or `find` without `-delete`/`-exec`, with no redirection into the drive and no command substitution). Reads are

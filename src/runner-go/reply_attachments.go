@@ -66,7 +66,12 @@ func attachLocalReplyFiles(ctx context.Context, t *Transport, sessionID string, 
 			continue
 		}
 		rewritten, outside, missing := rewriteLocalMarkdownLinks(ctx, text, roots, upload, resolveDrive)
-		memo.remember(roots, outside, missing)
+		// A SubAgent's text rides the parent's stream (rewriteSubagentEvent) under the parent's turn, but the parent
+		// did not write it: telling the parent to fix it would wake it for a link it never made. Its files are
+		// still attached above, and its line still says what was not.
+		if _, child := events[i].Payload["subagentRunId"]; !child {
+			memo.remember(events[i].TurnID, roots, outside, missing)
+		}
 		// A failed flush restores the batch it already rewrote, so a retry sees the note it added.
 		if note := outsideReplyFilesNote(outside) + missingReplyFilesNote(missing); note != "" && !strings.HasSuffix(rewritten, note) {
 			rewritten += note
@@ -120,15 +125,19 @@ type replyAttachmentIDs struct {
 	ids map[string]string
 	// What replies linked that could not be attached since the agent's last turn, and the directories that work.
 	roots, outside, missing []string
+	// The turn the last of those replies was written in, and the turn Orbit queued to have the agent fix one
+	// (takeSelfFix): a reply written in that turn is not fixed again.
+	turnID, selfFixTurnID string
 }
 
 // remember keeps the links a reply made that could not be attached, for replyFileCorrection.
-func (a *replyAttachmentIDs) remember(roots, outside, missing []string) {
+func (a *replyAttachmentIDs) remember(turnID string, roots, outside, missing []string) {
 	if len(outside) == 0 && len(missing) == 0 {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.turnID = turnID
 	a.roots = roots
 	a.outside = appendMissingStrings(a.outside, outside)
 	a.missing = appendMissingStrings(a.missing, missing)
@@ -155,6 +164,38 @@ func (a *replyAttachmentIDs) takeCorrection() string {
 	note := replyFileCorrection(a.roots, a.outside, a.missing)
 	a.outside, a.missing = nil, nil
 	return note
+}
+
+// selfFix is what the agent is told in a turn of its own, queued as the turn that linked the files ends
+// (requestReplyFileSelfFix): replyFileCorrection, and how to answer it. "" when turnID's replies linked nothing that
+// could not be attached, and when turnID is itself the turn that answered such a note: one that fails again ends
+// with the line under its reply, and the agent hears of it at its next turn.
+func (a *replyAttachmentIDs) selfFix(turnID string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if turnID == "" || a.turnID != turnID || turnID == a.selfFixTurnID {
+		return ""
+	}
+	note := replyFileCorrection(a.roots, a.outside, a.missing)
+	if note == "" {
+		return ""
+	}
+	// The uploads directory is the second root (replyFileRoots): a copy there stays out of the project's own files.
+	where := ""
+	if len(a.roots) > 1 {
+		where = " Prefer `" + a.roots[1] + "`, which is outside the project's files."
+	}
+	return strings.TrimSuffix(note, "]") + where +
+		" Do it now, then reply with the corrected links only: do not repeat the rest of your reply. If a file does not exist anywhere, say so in one line.]"
+}
+
+// selfFixQueued records that the control plane queued fixTurnID to answer selfFix: the agent has been told, so the
+// next turn's correction says nothing of these links.
+func (a *replyAttachmentIDs) selfFixQueued(fixTurnID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.selfFixTurnID = fixTurnID
+	a.outside, a.missing = nil, nil
 }
 
 // replyFileCorrection is what the agent is told at the start of its next turn when a reply linked a file the runner
@@ -191,6 +232,57 @@ func withReplyFileCorrection(text, note string) string {
 		return note
 	}
 	return note + "\n\n" + text
+}
+
+// replyFileWakeQueued is the outcome of a reply-file wake the control plane filed as a turn.
+const replyFileWakeQueued = "ENQUEUED"
+
+// requestReplyFileSelfFix asks the control plane for a turn that has the agent put the files its reply linked where a
+// reply can carry them, as the turn that linked them is about to be reported complete: the completion then finds a
+// turn queued, the session stays running, and the person sees the files without sending another message. Until this,
+// the agent heard of such a link only at its next turn (takeCorrection), which the person had to start.
+//
+// Only for a turn that succeeded, in a session whose agent may write: one in plan mode cannot copy a file, and a
+// scheduled check-only run changes nothing. A stopped, failed or shell turn asks for nothing, nor does a runner on
+// its way down. Anything but a queued turn (an older control plane's 404 among them) leaves the memo as it was, so
+// the next turn's correction still says it.
+func requestReplyFileSelfFix(memo *replyAttachmentIDs, job *ClaimedSession, req TurnCompleteRequest, stopping bool,
+	wake func(turnID, message string) (replyFileWakeReceipt, error)) {
+	if memo == nil || job == nil || stopping || req.Status != stSucceeded || req.Subtype == "shell" ||
+		job.Agent.PermissionMode == "plan" || job.Agent.ScheduledCheckOnly {
+		return
+	}
+	note := memo.selfFix(req.TurnID)
+	if note == "" {
+		return
+	}
+	receipt, err := wake(req.TurnID, note)
+	if err != nil {
+		logln("could not queue a turn to fix the reply files of", job.SessionID+":", err)
+		return
+	}
+	if receipt.Outcome != replyFileWakeQueued {
+		return
+	}
+	logln("queued a turn for", job.SessionID, "to fix the files its reply linked:", receipt.TurnID)
+	memo.selfFixQueued(receipt.TurnID)
+}
+
+// leadWithReplyFileCorrection is text, a message's words as its engine is to read them, led by the correction when
+// the session's replies since its last turn linked a file that could not be attached: what Claude's loop does where
+// it feeds a message (runClaudeSessionProcess), for the engines whose prompts are built elsewhere. Only a message
+// is led: a steer joins a turn already running, and a SubAgent's prompt, built by the same functions for a session
+// of the same id, is no turn of the inbox and has no kind. A session with no memo, which only a running supervisor
+// keeps, is told nothing.
+func leadWithReplyFileCorrection(sessionID string, resp *RunInboxResponse, text string) string {
+	if resp.Kind != "message" {
+		return text
+	}
+	memo, ok := replyFileMemos.Load(sessionID)
+	if !ok {
+		return text
+	}
+	return withReplyFileCorrection(text, memo.(*replyAttachmentIDs).takeCorrection())
 }
 
 // replyFileMemos is each running session's replyAttachmentIDs: the flush that attaches a reply's files and the loop

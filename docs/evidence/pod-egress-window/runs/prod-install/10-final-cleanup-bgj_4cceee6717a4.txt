@@ -1,0 +1,13 @@
+2026-12-06T00:00:14Z
+== watcher log:
+Started orbit-gate-watch.service - /bin/bash /root/orbit-gate-watch.sh 2026-12-05T23:25:04Z 3.
+watching from 2026-12-05T23:25:04Z until 2026-12-06T02:55:20Z
+2026-12-05T23:55:21Z NEW orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a created 2026-12-05T23:35:40Z ready_s 7 link_connected_s 21
+2026-12-05T23:55:21Z NEW orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b created 2026-12-05T23:35:46Z ready_s 7 link_connected_s 8
+2026-12-05T23:55:21Z NEW orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86 created 2026-12-05T23:35:52Z ready_s 11 link_connected_s 13
+watcher stopped: inactive
+gate: enabled active NRestarts=0 journal errors=0
+/root/orbit-pod-egress-gate-backup-20261205T232504Z
+0
+0
+Error from server (NotFound): namespaces "netpol-window-sandbox-copy" not found

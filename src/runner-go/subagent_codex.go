@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,11 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	}
 	if state.CodexHome != "" {
 		processEnv = envWithValue(processEnv, "CODEX_HOME", state.CodexHome)
+	}
+	if child.Agent.ConditionRun {
+		if refusal := codexConditionRunRulesRefusalFor(processEnv, c.cwd); refusal != "" {
+			return ExecResult{Status: stFailed}, "", errors.New(refusal)
+		}
 	}
 	// The layout is recorded in the run's own dir, so a resume of this conversation finds the same state.
 	writeSessionMetaWithCodexState(stateHome, child, c.cwd, state.Layout, state.Partition, state.CodexHome)
@@ -68,14 +74,17 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 	c.started(app.cmd)
 	defer app.close()
 
-	threadID, err := app.startOrResumeThread(ctx, child, c.cwd, upDir)
+	threadID, replaced, err := app.startOrResumeThread(ctx, child, c.cwd, upDir)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ExecResult{Status: stCancelled}, resumeID, nil
 		}
 		return ExecResult{Status: stFailed}, resumeID, errors.New("failed to start codex thread: " + err.Error())
 	}
-	if resumeID == "" && app.currentInstructionMode() == codexInstructionsInjectItems {
+	if replaced {
+		c.emit(evSystem, codexConversationLostNotice(resumeID))
+	}
+	if (resumeID == "" || replaced) && app.currentInstructionMode() == codexInstructionsInjectItems {
 		if err := app.injectAgentContext(ctx, threadID, child.Agent, child.sessionShape(app.orbitExecutable)); err != nil {
 			app.setInstructionMode(codexInstructionsUserInput)
 		}
@@ -95,6 +104,11 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 			return
 		}
 		result = mergeCodexChildResult(result, snapshot)
+		if n := len(snapshot.openSteers); n > 0 {
+			// Codex discards a steer it never got to read, silently (codex_steer.go): the result says so.
+			result.Result = strings.TrimSpace(result.Result + fmt.Sprintf("\n\n%d message(s) sent with subagent_send reached"+
+				" the SubAgent's engine but were not read before it ended.", n))
+		}
 		finishCodexAppTurnFinalize(&activeMu, &active, a)
 		ended <- result
 	}
@@ -106,7 +120,9 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 			case <-app.done:
 				return
 			case msg := <-app.notifications:
-				handleCodexAppNotification(threadID, msg, c.emit, &activeMu, &active, finalize, nil, nil, nil, nil)
+				// A no-op ack still moves an echoed subagent_send message to acknowledged, so finalize does not count it
+				// among those Codex dropped.
+				handleCodexAppNotification(threadID, msg, c.emit, &activeMu, &active, finalize, nil, nil, nil, func(string) {})
 			}
 		}
 	}()
@@ -123,6 +139,12 @@ func runCodexChild(ctx context.Context, c subagentChild) (ExecResult, string, er
 		active.codexTurnID = turnID
 	}
 	activeMu.Unlock()
+	// subagent_send's way into the running turn: turn/steer, recorded on the active turn as a session's steer is, so
+	// its echo settles it and a turn that ends first owns up to it (finalize above).
+	c.offerSteer(func(message string) (deliveryState, error) {
+		return steerCodexChild(ctx, app, threadID, &activeMu, &active, message)
+	})
+	defer c.offerSteer(nil)
 
 	select {
 	case result := <-ended:
@@ -182,4 +204,47 @@ func codexChildResult(result codexTurnResult) ExecResult {
 		res.Failure, res.Admission = codexTurnFailureOf(result).wire(), result.admission
 	}
 	return res
+}
+
+// steerCodexChild writes one subagent_send message into a Codex child's running turn with turn/steer. Codex has it
+// once the request is answered (deliveryWritten) and reads it at its next model request.
+func steerCodexChild(ctx context.Context, app *codexAppServer, threadID string, activeMu *sync.Mutex, active **codexAppActiveTurn,
+	message string) (deliveryState, error) {
+	if app.steerUnsupported.Load() {
+		return "", errCodexSteerUnsupported
+	}
+	id, err := randomUUID()
+	if err != nil {
+		return "", err
+	}
+	steerID := "subagent_send_" + id
+	aimCtx, cancelAim := context.WithTimeout(ctx, codexSteerRequestTimeout)
+	codexTurnID, err := beginCodexSteer(aimCtx, activeMu, active, steerID, "", message, nil)
+	cancelAim()
+	if errors.Is(err, errNoTurnToSteer) {
+		return "", errSubagentTurnOver
+	}
+	if err != nil {
+		return "", err
+	}
+	reqCtx, cancelReq := context.WithTimeout(ctx, codexSteerRequestTimeout)
+	defer cancelReq()
+	result, err := app.request(reqCtx, "turn/steer", codexSteerParams(threadID, codexTurnID, steerID, message, nil))
+	if err == nil {
+		if steered := firstString(result, "turnId", "turn_id"); steered != codexTurnID {
+			err = fmt.Errorf("%w: addressed to %s, answered for %q", errCodexSteerTurnMismatch, codexTurnID, steered)
+		}
+	}
+	if err != nil {
+		failCodexSteer(activeMu, active, steerID)
+		if refusal := classifyCodexSteerFailure(err); refusal.unsupported {
+			app.steerUnsupported.Store(true)
+			return "", errCodexSteerUnsupported
+		} else if refusal.code == "E-NO-ACTIVE" || refusal.code == "E-MISMATCH" {
+			return "", errSubagentTurnOver
+		}
+		return "", err
+	}
+	markCodexSteerWritten(activeMu, active, steerID)
+	return deliveryWritten, nil
 }

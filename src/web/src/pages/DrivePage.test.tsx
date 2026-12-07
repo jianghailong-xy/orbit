@@ -21,7 +21,7 @@ vi.mock('../api', async (importOriginal) => ({
   getSession: vi.fn(),
 }));
 const { api, authedFetch, getSession } = await import('../api');
-const { DrivePage } = await import('./DrivePage');
+const { DrivePage, DRIVE_ROWS_DRAG_TYPE } = await import('./DrivePage');
 const { resetDriveUploadsForTest } = await import('../lib/driveUploads');
 
 // ── the drive in memory ────────────────────────────────────────────────────────────────────────
@@ -92,7 +92,7 @@ function seed(): void {
       writer: { kind: 'AGENT', sessionId: null },
       bytes: '# Migration notes\n\nThree pages are left.\n',
     },
-    { id: 'deploy', parentId: 'f-ui', kind: 'FILE', name: 'deploy-checklist.md', sizeBytes: 7_000, bytes: 'AWS key' },
+    { id: 'deploy', parentId: 'f-ui', kind: 'FILE', name: 'deploy-checklist.docx', sizeBytes: 7_000, bytes: 'AWS key' },
   ].map((e) => ({ sizeBytes: 0, ...e })) as Entry[];
   links = [];
   groups = [];
@@ -241,6 +241,12 @@ async function settle(): Promise<void> {
 }
 
 async function visit(path: string): Promise<void> {
+  if (root) {
+    const mounted = root;
+    await act(async () => mounted.unmount());
+    root = null;
+  }
+  container?.remove();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -305,6 +311,49 @@ async function menu(name: string, item: string): Promise<void> {
   await click(found!);
 }
 
+const treeRow = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('.files-tree-row')]
+    .find((r) => r.querySelector('.files-tree-name')?.textContent === name)!;
+
+/** A browser's data transfer for a Drive-row drag: what onDragStart writes, and what the drop reads. */
+function dragTransfer() {
+  let payload = '';
+  const setDragImage = vi.fn();
+  const dataTransfer = {
+    types: [DRIVE_ROWS_DRAG_TYPE],
+    setData: (_type: string, value: string) => { payload = value; },
+    getData: () => payload,
+    setDragImage,
+    effectAllowed: '',
+    dropEffect: '',
+  };
+  const fire = async (element: Element, type: string) => {
+    await act(async () => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      element.dispatchEvent(event);
+    });
+  };
+  return { dataTransfer, setDragImage, fire };
+}
+
+async function dragStart(source: Element) {
+  const transfer = dragTransfer();
+  await transfer.fire(source, 'dragstart');
+  return transfer;
+}
+
+/** Drag a row (with whatever is picked with it) onto a folder, as the browser would. */
+async function drag(source: Element, target: Element) {
+  const transfer = await dragStart(source);
+  await transfer.fire(target, 'dragover');
+  expect(target.className).toContain('drop-over');
+  await transfer.fire(target, 'drop');
+  return transfer;
+}
+
+const dragRows = (source: string, target: string) => drag(row(source), treeRow(target));
+
 async function pick(input: HTMLInputElement, files: File[]): Promise<void> {
   await act(async () => {
     Object.defineProperty(input, 'files', { value: files, configurable: true });
@@ -352,7 +401,7 @@ describe('the folder tree and the list', () => {
     expect(row('sign-in-v3.png').querySelector('a')!.getAttribute('aria-label')).toBe('Agent in Redesign the sign-in page');
     expect(row('sign-in-v3.png').querySelector('a')!.getAttribute('href')).toBe('/sessions/sess-1');
     expect(writer('migration-notes.md')).toBe('An agent on Orbit Cloud');
-    expect(writer('deploy-checklist.md')).toBe('You');
+    expect(writer('deploy-checklist.docx')).toBe('You');
     // The tree has the drive's folders, from its root.
     const tree = [...document.querySelectorAll('.files-tree .files-tree-name')].map((n) => n.textContent);
     expect(tree).toEqual(['Drive', 'Datasets', 'Orbit UI migration', 'screens']);
@@ -386,81 +435,293 @@ describe('the folder tree and the list', () => {
     expect(location).toBe('/drive?folder=f-data');
   });
 
-  it('previews a Markdown file rendered, and a picture drawn from its bytes', async () => {
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:picture', revokeObjectURL: () => {} }));
-    await visit('/drive?folder=f-ui&file=notes');
-    await until(() => expect(document.querySelector('.files-preview-markdown h1')?.textContent).toBe('Migration notes'));
-    expect(calls.some((c) => c.path === '/drive/entries/notes')).toBe(true);
-    await click(row('sign-in-v3.png'));
-    await until(() => expect(document.querySelector<HTMLImageElement>('.files-preview-picture')?.getAttribute('src')).toBe('blob:picture'));
+  it('drags the folder column wider by its border and keeps the width for the next visit', async () => {
+    await visit('/drive');
+    await until(() => expect(document.querySelector('.files-side-resizer')).toBeTruthy());
+    const page = () => document.querySelector<HTMLElement>('.files-page')!;
+    // Until dragged, the stylesheet's width holds.
+    expect(page().style.getPropertyValue('--files-side-w')).toBe('');
+    const handle = document.querySelector<HTMLElement>('.files-side-resizer')!;
+    handle.parentElement!.getBoundingClientRect = () => ({ width: 220 }) as DOMRect;
+    document.querySelector<HTMLElement>('.files-list-wrap')!.getBoundingClientRect = () => ({ width: 900 }) as DOMRect;
+    await act(async () => {
+      handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 220, bubbles: true }));
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 300 }));
+      window.dispatchEvent(new MouseEvent('mouseup'));
+    });
+    expect(page().style.getPropertyValue('--files-side-w')).toBe('300px');
+    expect(localStorage.getItem('orbit:drive-folders-width')).toBe('300');
   });
 
-  it('previews text and code as written, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
-    const made: Blob[] = [];
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:file-${made.push(b)}`, revokeObjectURL: () => {} }));
-    entries.push(
-      { id: 'cfg', parentId: 'f-data', kind: 'FILE', name: 'run.json', sizeBytes: 20, bytes: '{ "ok": true }\n<b>x</b>' },
-      { id: 'log', parentId: 'f-data', kind: 'FILE', name: 'runner.log', sizeBytes: 6_400_000, bytes: 'heartbeat ok' },
-      { id: 'page', parentId: 'f-data', kind: 'FILE', name: 'report.html', sizeBytes: 60, bytes: '<h1>Week 47</h1><script>parent.x=1</script>' },
-      { id: 'pdf', parentId: 'f-data', kind: 'FILE', name: 'review.pdf', sizeBytes: 1_800, bytes: '%PDF-1.4' },
-      { id: 'scan', parentId: 'f-data', kind: 'FILE', name: 'scan.pdf', sizeBytes: 48_000_000, bytes: '%PDF-1.4' },
-      { id: 'zip', parentId: 'f-data', kind: 'FILE', name: 'eval.zip', sizeBytes: 10, bytes: 'PK' },
-    );
-    await visit('/drive?folder=f-data&file=cfg');
-    // Text, not markup: the angle brackets stay as written.
-    await until(() => expect(document.querySelector('.files-preview-text')?.textContent).toBe('{ "ok": true }\n<b>x</b>'));
-    expect(document.querySelector('.files-preview-text b')).toBeNull();
-    expect(document.querySelector('.files-preview-note')).toBeNull();
+  it('opens a folder row on a single click', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await click(row('screens'));
+    expect(location).toBe('/drive?folder=f-screens');
+  });
 
-    await click(row('runner.log'));
-    await until(() => expect(document.querySelector('.files-preview-text')?.textContent).toBe('heartbeat ok'));
-    expect(document.querySelector('.files-preview-note')?.textContent).toBe('Showing the first 1 MB of 6.4 MB.');
-    const reads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input) === '/api/drive/entries/log/content');
-    expect((reads[0][1] as RequestInit).headers).toEqual({ range: 'bytes=0-1048575' });
+  describe('the full-window viewer (boards drive-image-preview 01 ③, drive-file-viewer 01)', () => {
+    const viewer = () => document.querySelector<HTMLElement>('.orbit-image-preview');
+    const shown = () => viewer()?.querySelector<HTMLImageElement>('.orbit-image-preview-img');
+    const caption = () => viewer()?.querySelector('.files-viewer-caption')?.textContent ?? '';
+    const reads = () => vi.mocked(authedFetch).mock.calls.map(([input]) => String(input));
+    beforeEach(() => {
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
+      entries.push(
+        { id: 'home', parentId: 'f-ui', kind: 'FILE', name: 'home.png', sizeBytes: 4, bytes: 'home' },
+        { id: 'huge', parentId: 'f-ui', kind: 'FILE', name: 'zz-huge.jpg', sizeBytes: 40_000_000, bytes: 'huge-bytes' },
+      );
+    });
 
-    await click(row('report.html'));
-    await until(() => expect(document.querySelector('iframe.files-preview-page')).toBeTruthy());
-    const page = document.querySelector<HTMLIFrameElement>('iframe.files-preview-page')!;
-    // Every sandbox permission off: no script, no origin, no form, no navigation.
-    expect(page.getAttribute('sandbox')).toBe('');
-    expect(page.getAttribute('srcdoc')).toBe('<h1>Week 47</h1><script>parent.x=1</script>');
-    expect(page.getAttribute('src')).toBeNull();
+    it('opens a file with a preview on a single click and pages the folder’s files that have one, leaving the last selected with no pane', async () => {
+      await visit('/drive?folder=f-ui');
+      await click(row('home.png'));
+      await until(() => expect(shown()?.getAttribute('src')).toBe('blob:4'));
+      expect(location).toBe('/drive?folder=f-ui&file=home');
+      // home.png, migration-notes.md, sign-in-v3.png, zz-huge.jpg: the .docx has no preview and is skipped.
+      expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('1 / 4');
+      expect(caption()).toContain('home.png');
+      expect(caption()).toContain('4 B · You ·');
+      expect(document.querySelector('.files-pane')).toBeNull();
+      // The Markdown next to it was read ahead; the picture after that was not.
+      await until(() => expect(reads()).toContain('/api/drive/entries/notes/content'));
+      expect(reads()).not.toContain('/api/drive/entries/sign-in/content');
 
-    await click(row('review.pdf'));
-    await until(() => expect(document.querySelector('iframe.files-preview-pdf')?.getAttribute('src')).toMatch(/^blob:file-/));
-    const pdf = made[Number(document.querySelector('iframe.files-preview-pdf')!.getAttribute('src')!.slice('blob:file-'.length)) - 1];
-    expect(pdf.type).toBe('application/pdf');
+      await key(document.body, 'ArrowRight');
+      expect(location).toBe('/drive?folder=f-ui&file=notes');
+      await until(() => expect(viewer()!.querySelector('.files-doc-markdown h1')?.textContent).toBe('Migration notes'));
+      expect(shown()).toBeNull();
+      // A page has no zoom or rotate, only the viewer's own buttons.
+      expect([...viewer()!.querySelectorAll('.orbit-image-preview-action')].map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Download',
+        'Share link…',
+        'Details',
+      ]);
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('sign-in-v3.png');
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('Too large to preview (40 MB). Download it to open.');
+      expect(reads()).not.toContain('/api/drive/entries/huge/content');
 
-    await click(row('scan.pdf'));
-    await until(() => expect(document.querySelector('.files-preview-none')?.textContent).toBe('Too large to preview (48 MB). Download it to open.'));
-    expect(vi.mocked(authedFetch).mock.calls.some(([input]) => String(input) === '/api/drive/entries/scan/content')).toBe(false);
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-ui');
+      expect(row('zz-huge.jpg').classList.contains('selected')).toBe(true);
+      expect(document.querySelector('.files-pane')).toBeNull();
+    });
 
-    await click(row('eval.zip'));
-    await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('eval.zip'));
-    expect(document.querySelector('.files-preview-text, .files-preview-page, .files-preview-pdf, .files-preview-none')).toBeNull();
+    it('opens a file the address names, as a link or a search does', async () => {
+      await visit('/drive?folder=f-ui&file=notes');
+      await until(() => expect(viewer()?.querySelector('.files-doc-markdown h1')?.textContent).toBe('Migration notes'));
+      expect(row('migration-notes.md').classList.contains('selected')).toBe(true);
+    });
+
+    it('opens the selected file on Enter or Space, but not from a field, and not one with no preview', async () => {
+      await visit('/drive?folder=f-ui');
+      await click(row('home.png'));
+      await until(() => expect(viewer()).not.toBeNull());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await key(document.querySelector('.files-search-box input')!, 'Enter');
+      expect(viewer()).toBeNull();
+      await key(document.body, ' ');
+      await until(() => expect(viewer()).not.toBeNull());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await key(document.body, 'Enter');
+      await until(() => expect(viewer()).not.toBeNull());
+
+      // A file with no preview shows its details pane, and Enter opens nothing.
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await click(row('deploy-checklist.docx'));
+      await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('deploy-checklist.docx'));
+      await key(document.body, 'Enter');
+      expect(viewer()).toBeNull();
+    });
+
+    it('shows the file’s details beside it, kept open while paging, and shares from the viewer', async () => {
+      await visit('/drive?folder=f-ui');
+      await menu('sign-in-v3.png', 'Open');
+      await until(() => expect(caption()).toContain('sign-in-v3.png'));
+      expect(location).toBe('/drive?folder=f-ui&file=sign-in');
+      const details = () => viewer()!.querySelector('[aria-label="Details"]')!;
+      expect(details().getAttribute('aria-pressed')).toBe('false');
+      await click(details());
+      expect(details().getAttribute('aria-pressed')).toBe('true');
+      const panel = () => viewer()!.querySelector('.orbit-image-preview-aside .files-pane.in-viewer');
+      await until(() => expect(panel()?.querySelector('.files-pane-name')?.textContent).toBe('sign-in-v3.png'));
+      await until(() => expect(panel()?.querySelector('.files-pane-path')?.textContent).toBe('/Drive/Orbit UI migration/sign-in-v3.png'));
+      // Download and Share link… are the pill's, not the panel's.
+      expect(button('Download', panel()!)).toBeUndefined();
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(panel()?.querySelector('.files-pane-name')?.textContent).toBe('migration-notes.md'));
+
+      await click(viewer()!.querySelector('[aria-label="Share link…"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('migration-notes.md');
+    });
+
+    it('plays a video from a play URL, says when the browser can’t, and Space plays and pauses (board drive-video-player 01)', async () => {
+      entries.push(
+        { id: 'ep1', parentId: 'f-data', kind: 'FILE', name: 'Episode 01.mkv', sizeBytes: 842_000_000, bytes: 'mkv' },
+        { id: 'ep2', parentId: 'f-data', kind: 'FILE', name: 'Episode 02.mp4', sizeBytes: 48_000_000, bytes: 'mp4' },
+      );
+      let paused = true;
+      const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async () => { paused = false; });
+      const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => { paused = true; });
+      const isPaused = vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(() => paused);
+      try {
+        await visit('/drive?folder=f-data');
+        await click(row('Episode 02.mp4'));
+        const player = () => viewer()?.querySelector<HTMLVideoElement>('video.files-video');
+        await until(() => expect(player()?.getAttribute('src')).toBe('/api/drive/dl/token-for-ep2'));
+        expect(calls.find((c) => c.path === '/drive/entries/ep2/download-link')?.body).toEqual({ play: true });
+        // Streamed by the browser from the URL: the page reads none of its bytes.
+        expect(reads()).not.toContain('/api/drive/entries/ep2/content');
+        expect(player()!.hasAttribute('controls')).toBe(true);
+        expect(player()!.getAttribute('preload')).toBe('metadata');
+        // Space plays and pauses, though focus starts on the close button.
+        await key(viewer()!.querySelector('[aria-label="Close"]')!, ' ');
+        expect(play).toHaveBeenCalledTimes(1);
+        await key(viewer()!.querySelector('[aria-label="Close"]')!, ' ');
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(viewer()).not.toBeNull();
+
+        // One the browser can't decode says so, with Download.
+        await key(document.body, 'ArrowLeft');
+        await until(() => expect(player()?.getAttribute('src')).toBe('/api/drive/dl/token-for-ep1'));
+        Object.defineProperty(player()!, 'error', { value: { code: 4 }, configurable: true });
+        await act(async () => player()!.dispatchEvent(new Event('error')));
+        const card = viewer()!.querySelector('.files-video-card')!;
+        expect(card.querySelector('h3')?.textContent).toBe("This browser can't play this video");
+        expect(button('Download (842 MB)', card)).toBeTruthy();
+        expect(player()).toBeNull();
+      } finally {
+        play.mockRestore();
+        pause.mockRestore();
+        isPaused.mockRestore();
+      }
+    });
+
+    it('clears the file from the address on close so refreshing after closing a video does not reopen the player', async () => {
+      entries.push(
+        { id: 'ep2', parentId: 'f-data', kind: 'FILE', name: 'Episode 02.mp4', sizeBytes: 48_000_000, bytes: 'mp4' },
+      );
+      await visit('/drive?folder=f-data');
+      await click(row('Episode 02.mp4'));
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      expect(location).toBe('/drive?folder=f-data&file=ep2');
+
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-data');
+      expect(row('Episode 02.mp4').classList.contains('selected')).toBe(true);
+
+      // Refreshing at the current address keeps the player closed.
+      await visit(location);
+      await until(() => expect(row('Episode 02.mp4')).toBeTruthy());
+      expect(viewer()).toBeNull();
+
+      // Opening directly from a link and closing also stays closed after refresh.
+      await visit('/drive?folder=f-data&file=ep2');
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-data');
+      await visit(location);
+      await until(() => expect(row('Episode 02.mp4')).toBeTruthy());
+      expect(viewer()).toBeNull();
+
+      // Ctrl-clicking a video picks it without putting it in the address; Space still opens it.
+      await act(async () => {
+        row('Episode 02.mp4').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+      await settle();
+      expect(viewer()).toBeNull();
+      expect(location).toBe('/drive?folder=f-data');
+      expect(row('Episode 02.mp4').classList.contains('selected')).toBe(true);
+      await key(document.body, ' ');
+      await until(() => expect(viewer()?.querySelector('video.files-video')).toBeTruthy());
+      expect(location).toBe('/drive?folder=f-data&file=ep2');
+    });
+
+    it('shows code coloured as written, plain text with the note for a long one, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
+      const made: Blob[] = [];
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:file-${made.push(b)}`, revokeObjectURL: () => {} }));
+      entries.push(
+        { id: 'cfg', parentId: 'f-data', kind: 'FILE', name: 'run.json', sizeBytes: 20, bytes: '{ "ok": true }\n<b>x</b>' },
+        { id: 'log', parentId: 'f-data', kind: 'FILE', name: 'runner.log', sizeBytes: 6_400_000, bytes: 'heartbeat ok' },
+        { id: 'page', parentId: 'f-data', kind: 'FILE', name: 'report.html', sizeBytes: 60, bytes: '<h1>Week 47</h1><script>parent.x=1</script>' },
+        { id: 'pdf', parentId: 'f-data', kind: 'FILE', name: 'review.pdf', sizeBytes: 1_800, bytes: '%PDF-1.4' },
+        { id: 'scan', parentId: 'f-data', kind: 'FILE', name: 'scan.pdf', sizeBytes: 48_000_000, bytes: '%PDF-1.4' },
+        { id: 'zip', parentId: 'f-data', kind: 'FILE', name: 'eval.zip', sizeBytes: 10, bytes: 'PK' },
+      );
+      const source = () => viewer()?.querySelector('.files-doc-source');
+      await visit('/drive?folder=f-data&file=cfg');
+      // Coloured by its type, and still text, not markup: the angle brackets stay as written.
+      await until(() => expect(source()?.textContent).toBe('{ "ok": true }\n<b>x</b>'));
+      expect(source()!.querySelector('.hljs-attr')?.textContent).toBe('"ok"');
+      expect(source()!.querySelector('b')).toBeNull();
+      expect(viewer()!.querySelector('.files-doc-lines')?.textContent).toBe('1\n2');
+      expect(viewer()!.querySelector('.files-doc-note')).toBeNull();
+
+      await key(document.body, 'ArrowRight');
+      await until(() => expect(source()?.textContent).toBe('heartbeat ok'));
+      // A log is plain text: nothing coloured.
+      expect(source()!.querySelector('.hljs')).toBeNull();
+      expect(viewer()!.querySelector('.files-doc-note')?.textContent).toBe(
+        'Showing the first 1 MB of 6.4 MB. Download it to read all of it.',
+      );
+      const logReads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input) === '/api/drive/entries/log/content');
+      expect((logReads[0][1] as RequestInit).headers).toEqual({ range: 'bytes=0-1048575' });
+
+      await key(document.body, 'ArrowRight');
+      await until(() => expect(viewer()!.querySelector('.files-doc-message')?.textContent).toBe('Too large to preview (48 MB). Download it to open.'));
+      expect(reads()).not.toContain('/api/drive/entries/scan/content');
+
+      await key(document.body, 'ArrowLeft');
+      await key(document.body, 'ArrowLeft');
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toMatch(/^blob:file-/));
+      const pdf = made[Number(viewer()!.querySelector('iframe.files-doc-pdf')!.getAttribute('src')!.slice('blob:file-'.length)) - 1];
+      expect(pdf.type).toBe('application/pdf');
+
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(viewer()!.querySelector('.files-doc-html iframe')).toBeTruthy());
+      const page = viewer()!.querySelector<HTMLIFrameElement>('.files-doc-html iframe')!;
+      // Every sandbox permission off: no script, no origin, no form, no navigation.
+      expect(page.getAttribute('sandbox')).toBe('');
+      expect(page.getAttribute('srcdoc')).toBe('<h1>Week 47</h1><script>parent.x=1</script>');
+      expect(page.getAttribute('src')).toBeNull();
+
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await click(row('eval.zip'));
+      await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('eval.zip'));
+      expect(viewer()).toBeNull();
+    });
   });
 });
 
 describe('the header', () => {
   // Project acceptance: these controls in this order, and none of what they replaced.
-  it('holds Search Drive, New folder, Upload, an icon-only Settings and a primary Agents, and nothing it replaced', async () => {
+  it('holds Search Drive, New folder, Upload and a primary Agents; no Settings gear, no Trash', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
     const controls = [
       ...document.querySelectorAll<HTMLElement>('.files-head-actions input:not([type="file"]), .files-head-actions button'),
     ];
     const names = controls.map((c) => c.getAttribute('aria-label') ?? c.textContent!.trim());
-    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Settings', 'Agents']);
-    const [search, , , settings, agents] = controls;
+    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Agents']);
+    const [search, , , agents] = controls;
     expect(search.getAttribute('placeholder')).toBe('Search Drive');
-    expect(settings.textContent).toBe('');
-    expect(settings.querySelector('.anticon-setting')).toBeTruthy();
     expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([agents]);
 
-    const replaced = [...document.querySelectorAll('button, a')].filter((el) =>
-      /^(Trash|Storage)\b/.test((el.getAttribute('aria-label') ?? el.textContent ?? '').trim()),
-    );
-    expect(replaced.map((el) => el.outerHTML)).toEqual([]);
+    // Storage is Settings' (docs/mocks/drive-settings-to-settings), and so is Trash: opened from Settings → Storage.
+    expect(document.querySelector('[aria-label="Settings"], .anticon-setting')).toBeNull();
+    expect([...document.querySelectorAll('button, a')].filter((el) => /^Trash\b/.test((el.textContent ?? el.getAttribute('aria-label') ?? '').trim()))).toEqual([]);
+    expect(document.querySelector('[aria-label="Trash"]')).toBeNull();
+    expect([...document.querySelectorAll('button, a')].filter((el) => /^Storage\b/.test((el.textContent ?? '').trim()))).toEqual([]);
     expect(document.querySelector('.files-crumbs')).toBeNull();
     expect(document.querySelector('.files-tray')).toBeNull();
     expect(document.querySelector('.wk-chat-fab')).toBeNull();
@@ -531,6 +792,32 @@ describe('upload', () => {
     }
   });
 
+  it('stops on a full Drive at once, saying so, and does not try again as it would a lost connection', async () => {
+    const GIB = 1024 ** 3;
+    const served = vi.mocked(authedFetch).getMockImplementation()!;
+    let refused = 0;
+    vi.mocked(authedFetch).mockImplementation((async (input: string, init: RequestInit) => {
+      if (input.includes('/chunks/1')) {
+        refused += 1;
+        return new Response(
+          JSON.stringify({ code: 'DRIVE_STORAGE_FULL', message: 'Drive is full', usedBytes: Math.round(52.1 * GIB), quotaBytes: 50 * GIB }),
+          { status: 507, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return served(input, init);
+    }) as never);
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
+    await pick(document.querySelector<HTMLInputElement>('input[aria-label="Files to upload"]')!, [new File(['hello world'], 'dataset.tar')]);
+    await until(() =>
+      expect(document.querySelector('tr.pending')?.textContent).toContain(
+        'Drive is full: 52.1 GiB of 50 GiB in use, so “dataset.tar” (11 B) was not uploaded. Empty Trash or delete files to make room, or ask your administrator for a larger quota.',
+      ));
+    expect(document.querySelector('tr.pending')?.textContent).not.toContain('Connection lost');
+    expect(refused, 'asked once, not again').toBe(1);
+    expect(calls.some((c) => c.path === '/drive/uploads/upload-1/complete')).toBe(false);
+  });
+
   it('cancels a paused upload from its row', async () => {
     localStorage.setItem(
       'orbit:drive-uploads',
@@ -589,11 +876,211 @@ describe('download', () => {
       expect(calls.find((c) => c.path === '/drive/entries/deploy/download-link')).toEqual({
         method: 'POST', path: '/drive/entries/deploy/download-link', body: {},
       });
-      // No byte of it went through the page: the one read of its content is the Markdown preview's, bounded by a Range.
+      // No byte of it went through the page.
       const reads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input).includes('/content'));
-      expect(reads.map(([, init]) => (init as RequestInit).headers)).toEqual([{ range: 'bytes=0-1048575' }]);
+      expect(reads).toEqual([]);
     } finally {
       click.mockRestore();
+    }
+  });
+
+  it('downloads a file directly from its inline row button without opening the viewer, and guards double-clicks while minting', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    let releaseLink!: (value: { path: string; expiresAt: string }) => void;
+    const prevApi = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string, options?: { method?: string; body?: unknown }) => {
+      if (options?.method === 'POST' && path === '/drive/entries/notes/download-link') {
+        calls.push({ method: 'POST', path, body: options.body });
+        return new Promise((resolve) => {
+          releaseLink = resolve;
+        });
+      }
+      return prevApi(path, options as never);
+    }) as never);
+    try {
+      await visit('/drive?folder=f-ui');
+      await until(() => expect(row('migration-notes.md')).toBeTruthy());
+      // Folders have no inline download button; files do.
+      expect(row('screens').querySelector('button[aria-label^="Download "]')).toBeNull();
+      const dl = row('migration-notes.md').querySelector<HTMLButtonElement>('button[aria-label="Download migration-notes.md"]')!;
+      expect(dl).toBeTruthy();
+
+      await act(async () => {
+        dl.click();
+        dl.click();
+      });
+      // Clicking the inline button does not open the file viewer, and marks the button busy while minting.
+      expect(document.querySelector('.orbit-image-preview')).toBeNull();
+      expect(dl.disabled).toBe(true);
+      expect(dl.getAttribute('aria-busy')).toBe('true');
+      expect(calls.filter((c) => c.path === '/drive/entries/notes/download-link')).toHaveLength(1);
+
+      await act(async () => {
+        releaseLink({ path: '/api/drive/dl/token-for-notes', expiresAt: AT });
+      });
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-notes']));
+      await until(() => expect(dl.disabled).toBe(false));
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('opens the row context menu on right-click and downloads from it', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    try {
+      await visit('/drive?folder=f-ui');
+      await until(() => expect(row('deploy-checklist.docx')).toBeTruthy());
+      await act(async () => {
+        row('deploy-checklist.docx').dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 180 }),
+        );
+      });
+      let downloadItem: HTMLElement | undefined;
+      await until(() => {
+        downloadItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+          (el) => el.textContent?.trim() === 'Download',
+        );
+        if (!downloadItem) throw new Error('no context menu');
+      });
+      await click(downloadItem!);
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-deploy']));
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('shows the selection bar for multi-select, downloads all selected files, and clears on Escape', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    try {
+      await visit('/drive?folder=f-ui');
+      await until(() => expect(row('migration-notes.md')).toBeTruthy());
+      for (const name of ['deploy-checklist.docx', 'migration-notes.md', 'screens']) {
+        await act(async () => {
+          row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+        });
+      }
+      const bar = document.querySelector<HTMLElement>('.files-selection-bar')!;
+      expect(bar).toBeTruthy();
+      expect(bar.textContent).toContain('3 selected');
+      expect(bar.textContent).toContain('25 KB');
+      const dlAll = button('Download (2)', bar)!;
+      expect(dlAll).toBeTruthy();
+      await click(dlAll);
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-deploy', '/api/drive/dl/token-for-notes']));
+
+      // Right-clicking one of the selected rows keeps the multi-selection and shows the batch menu.
+      await act(async () => {
+        row('migration-notes.md').dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 160 }),
+        );
+      });
+      await until(() => {
+        const labels = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((el) => el.textContent?.trim());
+        expect(labels).toEqual(['Download 2 files', 'Move 3 items to…', 'Move 3 items to Trash']);
+      });
+
+      // Close menu, then Escape clears the multi-selection bar.
+      await key(document.activeElement as HTMLElement, 'Escape');
+      await until(() => expect(document.querySelector('[role="menuitem"]')).toBeNull());
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      });
+      await until(() => expect(document.querySelector('.files-selection-bar')).toBeNull());
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+
+  it('moves and trashes multiple selected rows from the selection bar with Undo', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    for (const name of ['deploy-checklist.docx', 'migration-notes.md']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    const bar = document.querySelector<HTMLElement>('.files-selection-bar')!;
+    await click(button('Move to…', bar)!);
+    await until(() => expect(document.querySelector('.files-move-dialog')).toBeTruthy());
+    expect(document.querySelector('.files-move-dialog')!.textContent).toContain('Move 2 items');
+    const pickerRow = (name: string) =>
+      [...document.querySelectorAll<HTMLElement>('.files-picker-row')].find((r) => r.textContent?.includes(name))!;
+    await until(() => expect(pickerRow('Datasets')).toBeTruthy());
+    await click(pickerRow('Datasets'));
+    await click(button('Move to Datasets'));
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
+        { method: 'PATCH', path: '/drive/entries/deploy', body: { parentId: 'f-data' } },
+        { method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } },
+      ]),
+    );
+    await until(() => expect(document.querySelector('.files-selection-bar')).toBeNull());
+
+    // Batch Move to Trash from the selection bar.
+    await visit('/drive?folder=f-data');
+    await until(() => expect(row('deploy-checklist.docx')).toBeTruthy());
+    for (const name of ['deploy-checklist.docx', 'migration-notes.md']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    await click(button('Move to Trash', document.querySelector<HTMLElement>('.files-selection-bar')!)!);
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
+        '/drive/entries/deploy',
+        '/drive/entries/notes',
+      ]),
+    );
+    await until(() => expect(document.body.textContent).toContain('Moved 2 items to Trash'));
+    await click(document.querySelector('button[aria-label="Undo moving 2 items to Trash"]')!);
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'POST' && c.path === '/drive/trash/groups/group-1/restore')).toHaveLength(2),
+    );
+  });
+
+  it('supports inline download and right-click menu on Search Drive result rows without leaving search', async () => {
+    const opened: string[] = [];
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.getAttribute('href') ?? '');
+    });
+    try {
+      await visit('/drive');
+      await until(() => expect(row('Orbit UI migration')).toBeTruthy());
+      const searchBox = document.querySelector<HTMLInputElement>('input[aria-label="Search Drive"]')!;
+      await type(searchBox, 'notes');
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 400));
+      });
+      await settle();
+      await until(() => expect(row('migration-notes.md')).toBeTruthy());
+
+      const dl = row('migration-notes.md').querySelector<HTMLButtonElement>('button[aria-label="Download migration-notes.md"]')!;
+      expect(dl).toBeTruthy();
+      await click(dl);
+      await until(() => expect(opened).toEqual(['/api/drive/dl/token-for-notes']));
+      // Still on the search results view.
+      expect(searchBox.value).toBe('notes');
+
+      await act(async () => {
+        row('migration-notes.md').dispatchEvent(
+          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 150 }),
+        );
+      });
+      await until(() => {
+        const labels = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((el) => el.textContent?.trim());
+        expect(labels).toEqual(['Open', 'Download', 'Share link…', 'Move to…', 'Move to Trash']);
+      });
+    } finally {
+      clickSpy.mockRestore();
     }
   });
 });
@@ -637,6 +1124,95 @@ describe('rename and move', () => {
     await click(button('Move to Datasets'));
     expect(calls.find((c) => c.method === 'PATCH')).toEqual({ method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } });
   });
+
+  it('drags a row onto a folder in the tree to move it', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    expect(row('migration-notes.md').getAttribute('draggable')).toBe('true');
+    await dragRows('migration-notes.md', 'Datasets');
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' },
+      }),
+    );
+    expect(entries.find((e) => e.id === 'notes')!.parentId).toBe('f-data');
+    await until(() => expect(document.body.textContent).toContain('Moved to Datasets'));
+  });
+
+  it('drags the picked rows together: one drop moves all of them', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    for (const name of ['migration-notes.md', 'deploy-checklist.docx']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    const transfer = await dragRows('migration-notes.md', 'Datasets');
+    expect(transfer.setDragImage.mock.calls[0]![0].textContent).toBe('2 items');
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
+        { method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } },
+        { method: 'PATCH', path: '/drive/entries/deploy', body: { parentId: 'f-data' } },
+      ]),
+    );
+    await until(() => expect(document.body.textContent).toContain('Moved 2 items to Datasets'));
+  });
+
+  it('drags a folder from the tree into another folder', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(treeRow('screens')).toBeTruthy());
+    expect(treeRow('screens').getAttribute('draggable')).toBe('true');
+    await drag(treeRow('screens'), treeRow('Datasets'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-screens', body: { parentId: 'f-data' },
+      }),
+    );
+    expect(entries.find((e) => e.id === 'f-screens')!.parentId).toBe('f-data');
+  });
+
+  it('drags a folder from the list onto a folder in the tree', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await drag(row('screens'), treeRow('Datasets'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-screens', body: { parentId: 'f-data' },
+      }),
+    );
+  });
+
+  it('drags a tree folder the open folder does not list into another folder', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(treeRow('Datasets')).toBeTruthy());
+    // Datasets is a folder of the root, not of the open folder, so only the tree knows it.
+    await drag(treeRow('Datasets'), treeRow('screens'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/f-data', body: { parentId: 'f-screens' },
+      }),
+    );
+  });
+
+  it('drops a row onto a folder row in the list', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    await drag(row('migration-notes.md'), row('screens'));
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-screens' },
+      }),
+    );
+  });
+
+  it('shows a compact drag card and dims the row in place, as a session does', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    const transfer = await dragStart(row('migration-notes.md'));
+    expect(transfer.setDragImage).toHaveBeenCalledTimes(1);
+    expect(transfer.setDragImage.mock.calls[0]![0].textContent).toBe('migration-notes.md');
+    await until(() => expect(row('migration-notes.md').className).toContain('dragging'));
+  });
 });
 
 describe('Trash', () => {
@@ -651,7 +1227,7 @@ describe('Trash', () => {
     expect(calls.some((c) => c.method === 'POST' && c.path === '/drive/trash/groups/group-1/restore')).toBe(true);
   });
 
-  it('groups Trash by folder and time, restores a group whole, and a version as current', async () => {
+  it('lists Trash one row per deletion under day headings; several items open under a chevron and restore one by one', async () => {
     const actor = { kind: 'AGENT', sessionId: null, runnerId: null };
     groups = [
       {
@@ -670,7 +1246,7 @@ describe('Trash', () => {
         items: [],
       },
       {
-        id: 'g-data', kind: 'DELETE', folderId: 'f-data', folderPath: '/Datasets', createdAt: AT, itemCount: 2,
+        id: 'g-data', kind: 'DELETE', folderId: 'f-data', folderPath: '/Datasets', createdAt: '2026-11-18T09:00:00.000Z', itemCount: 2,
         sizeBytes: 2_600_000_000, actor: { kind: 'OWNER', sessionId: null, runnerId: null },
         items: [
           view({ id: 'draft', parentId: 'f-data', kind: 'FILE', name: 'eval-runs-draft.zip', sizeBytes: 2_500_000_000 }),
@@ -680,23 +1256,70 @@ describe('Trash', () => {
       },
     ];
     await visit('/drive/trash');
-    await until(() => expect(document.querySelectorAll('.files-trash-group')).toHaveLength(3));
-    const heads = [...document.querySelectorAll('.files-trash-group-head')].map((h) => h.textContent);
-    expect(heads[0]).toContain('From Orbit UI migration · deleted');
-    expect(heads[0]).toContain('An agent on Orbit Cloud · 18 items · 46 MB');
-    expect(heads[1]).toContain('From Orbit UI migration · replaced');
-    expect(heads[2]).toContain('From Datasets');
-    const [, versionGroup, dataGroup] = document.querySelectorAll<HTMLElement>('.files-trash-group');
-    // One item out of a group, leaving the rest (rule 3).
-    await click(dataGroup.querySelector('button[aria-label="Restore eval-runs-draft.zip"]')!);
+    await until(() => expect(document.querySelectorAll('.files-trash-list tbody')).toHaveLength(2));
+    // Two days, the first holding the folder and the version, each one row.
+    const days = [...document.querySelectorAll('.files-trash-day')].map((d) => d.textContent);
+    expect(days[1]).toBe('Nov 18');
+    expect(row('old-screens').textContent).toContain('17 items');
+    expect(row('old-screens').textContent).toContain('Orbit UI migration');
+    expect(row('old-screens').textContent).toContain('An agent on Orbit Cloud');
+    expect(row('old-screens').textContent).toContain('46 MB');
+    expect(row('sign-in-v3.png').textContent).toContain('Earlier version');
+    // A deletion of several items is one row; its chevron lists them, each with its own Restore (rule 3).
+    expect(row('eval-runs-draft.zip')).toBeNull();
+    await click(document.querySelector('button[aria-label="Show the 2 items from Datasets"]')!);
+    await click(row('eval-runs-draft.zip').querySelector('button[aria-label="Restore eval-runs-draft.zip"]')!);
     expect(calls.some((c) => c.method === 'POST' && c.path === '/drive/trash/groups/g-data/items/draft/restore')).toBe(true);
     expect(calls.some((c) => c.path === '/drive/trash/groups/g-data/restore')).toBe(false);
-    await click(button('Restore all', dataGroup));
+    await click(row('2 items').querySelector('button[aria-label="Restore 2 items"]')!);
     expect(calls.some((c) => c.method === 'POST' && c.path === '/drive/trash/groups/g-data/restore')).toBe(true);
-    await click(button('Restore as current', versionGroup));
+  });
+
+  it("asks how to restore an earlier version, and opens a row's facts in the pane", async () => {
+    groups = [
+      {
+        id: 'g-ver', kind: 'VERSION', folderId: 'f-ui', folderPath: '/Orbit UI migration', createdAt: AT, itemCount: 1,
+        sizeBytes: 1_100_000, actor: { kind: 'AGENT', sessionId: null, runnerId: null },
+        version: {
+          id: 'ver-1', entryId: 'sign-in', sizeBytes: 1_100_000, chunkCount: 1, createdAt: AT, current: false,
+          writer: { kind: 'OWNER', sessionId: null, runnerId: null }, replacedAt: AT, trashGroupId: 'g-ver',
+          entry: view(entries.find((e) => e.id === 'sign-in')!),
+        },
+        items: [],
+      },
+    ];
+    await visit('/drive/trash');
+    await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
+    // Restore does not overwrite on one click: it asks.
+    await act(async () => row('sign-in-v3.png').querySelector<HTMLButtonElement>('button[aria-label="Restore sign-in-v3.png"]')!.click());
+    let current: HTMLElement | undefined;
+    await until(() => {
+      current = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === 'Make it the current version');
+      if (!current) throw new Error('no menu');
+    });
+    expect(calls.some((c) => c.path === '/drive/versions/ver-1/restore')).toBe(false);
+    await click(current!);
     expect(calls.find((c) => c.path === '/drive/versions/ver-1/restore')!.body).toEqual({ as: 'CURRENT' });
-    await click(button('Restore as a copy', versionGroup));
+    await until(() => expect(document.body.textContent).toContain('Restored as the current version'));
+    await menu('sign-in-v3.png', 'Restore as a copy');
     expect(calls.filter((c) => c.path === '/drive/versions/ver-1/restore').map((c) => c.body)).toEqual([{ as: 'CURRENT' }, { as: 'COPY' }]);
+    // A click on the row opens its facts: who wrote the version and who replaced it.
+    await click(row('sign-in-v3.png'));
+    const pane = document.querySelector<HTMLElement>('.files-trash-pane')!;
+    expect(pane.textContent).toContain('Earlier version');
+    expect(pane.textContent).toContain('Drive/Orbit UI migration');
+    expect(pane.textContent).toContain('Written');
+    expect(pane.textContent).toContain('Replaced');
+    expect(button('Make it current', pane)).toBeTruthy();
+    await click(document.querySelector('button[aria-label="Close details"]')!);
+    expect(document.querySelector('.files-trash-pane')).toBeNull();
+  });
+
+  it('leads back to Settings → Storage, where it is opened from', async () => {
+    await visit('/drive/trash');
+    await until(() => expect(document.querySelector('a.files-title-parent')?.textContent).toBe('Storage'));
+    await click(document.querySelector('a.files-title-parent')!);
+    expect(location).toBe('/settings/storage');
   });
 
   it('asks before deleting for good, and says when that ends a share link', async () => {
@@ -711,8 +1334,8 @@ describe('Trash', () => {
     links = [{ id: 'link-9', token: 't', driveEntryId: 'shared-file', pinnedIsCurrent: true, state: 'PAUSED' }];
     entries.push({ id: 'shared-file', parentId: 'f-data', kind: 'FILE', name: 'labels-old.csv', sizeBytes: 80 });
     await visit('/drive/trash');
-    await until(() => expect(document.querySelectorAll('.files-trash-group')).toHaveLength(1));
-    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More for the group from Datasets"]')!;
+    await until(() => expect(row('labels-old.csv')).toBeTruthy());
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More for labels-old.csv"]')!;
     await act(async () => trigger.click());
     let item: HTMLElement | undefined;
     await until(() => {

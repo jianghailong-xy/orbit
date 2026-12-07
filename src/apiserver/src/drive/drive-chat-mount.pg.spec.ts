@@ -8,7 +8,9 @@
  *
  * Every write here is sent as the mount daemon sends it (src/drive-mount/door): the mount credential of one managed-
  * runner generation with its instance headers, entries named by id, `mkdir` without `parents`, a rename with
- * `noReplace: false` (rename(2)), and `writer` the session the privileged parent read from /proc, or null.
+ * `noReplace: false` (rename(2)), and `writer` the session the privileged parent read from /proc, or null. The chat is
+ * seeded where every new Drive chat runs (docs/drive-chat-runs-on-cloud.md): the account's Drive-chat workspace on its
+ * Orbit Cloud runner, workDir the mounted drive.
  *
  *   (1) attributed: a mkdir, a move, a rename and an unlink from the chat's process are one DONE group of its turn,
  *       which one Undo reverses;
@@ -112,13 +114,20 @@ test('Drive chat through the Cloud mount: grouped with Undo, no overwrite, the 2
 
   // ── sessions and turns ─────────────────────────────────────────────────────────────────────
   let turnSeq = 0;
+  // The account's Drive-chat workspace, as its first Drive chat makes it (drive/drive-chat.ts cloudWorkspace).
+  const driveChatWorkspace = randomUUID();
+  await sql.query(
+    `INSERT INTO "workspace"(id, name, owner_id, runner_id, work_dir, system_purpose, enable_worktree, auto_create_work_dir, auto_init_git)
+     VALUES ($1, 'Drive', $2, $3, '/home/orbit/Drive', 'DRIVE_CHAT', false, false, false)`,
+    [driveChatWorkspace, ownerId, runnerId],
+  );
   /** A session of the owner's on the Cloud runner, opened by `openedBy`, parked until a turn is put in flight. */
-  const session = async (openedBy: string, title: string) => {
+  const session = async (openedBy: string, title: string, workspaceId: string | null = null) => {
     const id = randomUUID();
     await sql.query(
-      `INSERT INTO "session"(id, title, prompt, owner_id, creator_id, assigned_runner_id, opened_by, num_turns, updated_at)
-       VALUES ($1, $2, 'p', $3, $3, $4, $5, 0, clock_timestamp())`,
-      [id, title, ownerId, runnerId, openedBy],
+      `INSERT INTO "session"(id, title, prompt, owner_id, creator_id, workspace_id, assigned_runner_id, opened_by, num_turns, updated_at)
+       VALUES ($1, $2, 'p', $3, $3, $4, $5, $6, 0, clock_timestamp())`,
+      [id, title, ownerId, workspaceId, runnerId, openedBy],
     );
     return id;
   };
@@ -135,7 +144,7 @@ test('Drive chat through the Cloud mount: grouped with Undo, no overwrite, the 2
     );
     return id;
   };
-  const chat = await session('DRIVE_CHAT', 'Sort the scans');
+  const chat = await session('DRIVE_CHAT', 'Sort the scans', driveChatWorkspace);
   const plain = await session('PERSON', 'An ordinary session on the same runner');
   const fromChat = { sessionId: pub(chat) };
 

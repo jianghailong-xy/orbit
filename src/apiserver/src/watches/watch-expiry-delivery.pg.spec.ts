@@ -915,7 +915,9 @@ test('an expiry still queued when its observer\'s runner is lost is a dead lette
   const queued = await expiryQueuedBehindRunningTurn(owner, runner, pool);
 
   // The runner stops heartbeating past the offline window, and the production sweep runs.
-  await sql.query(`UPDATE "runner" SET "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [runner]);
+  // It signs off as it goes: a plain conversation whose runner only went quiet is kept rather than reaped
+  // (realtime/unreachable-conversation.ts), and the reap's drain is what this exercises.
+  await sql.query(`UPDATE "runner" SET "status" = 'OFFLINE', "last_heartbeat_at" = now() - interval '10 minutes' WHERE "id" = $1`, [runner]);
   const reaper = new ReaperService(pool.prisma as unknown as PrismaService, inert<never>());
   await (reaper as unknown as { sweep(): Promise<void> }).sweep();
 

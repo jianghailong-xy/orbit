@@ -173,7 +173,7 @@ afterEach(async () => {
 describe('Admin → Users · Google sign-in', { timeout: 60_000 }, () => {
   it('the list says how each account signs in and when it was opened', async () => {
     await open();
-    expect(headers()).toEqual(['User', 'Sign-in', 'Status', 'Last active', 'Created', '']);
+    expect(headers()).toEqual(['User', 'Sign-in', 'Status', 'Drive', 'Last active', 'Created', '']);
     expect(cell('admin@example.test', 'Sign-in')).toBe('Password');
     expect(cell('dev@example.test', 'Sign-in')).toBe('Password · Google');
     expect(cell('gina@gmail.com', 'Sign-in')).toBe('Google');

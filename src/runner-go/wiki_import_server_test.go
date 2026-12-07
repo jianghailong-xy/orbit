@@ -276,7 +276,7 @@ func TestWikiImportOnTheServerHandsTheNotesToTheServersJob(t *testing.T) {
 		t.Fatalf("%d jobs were made", len(jobs))
 	}
 	job := jobs[0]
-	if job.MaxOps != 30 || job.Concurrency != 4 || job.CheckoutRoot != wikiImportRepoDir {
+	if job.MaxOps != 30 || job.Concurrency != 4 || !samePath(job.CheckoutRoot, wikiImportRepoDir) {
 		t.Errorf("the job was made with %d ops, %d at once, from %q", job.MaxOps, job.Concurrency, job.CheckoutRoot)
 	}
 	files := []string{}

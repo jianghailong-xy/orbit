@@ -532,6 +532,23 @@ final class NeedsYouLogicTests: XCTestCase {
                       "the conversation on screen has its own card in front of the reader")
     }
 
+    /// A conversation is announced the first time it waits and never again (the owner, 2026-12-03,
+    /// over a "Needs your reply" toast that came back for every approval of one conversation): its
+    /// next approval is a new wait, but not news; another conversation still is.
+    func testAConversationIsAnnouncedOnlyTheFirstTime() {
+        let first = session("m", approvals: 1, agentName: "Claude-Vivien", title: "MacOS native parity",
+                            lastTurnAt: "2026-12-03T02:40:00Z")
+        let next = session("m", approvals: 1, agentName: "Claude-Vivien", title: "MacOS native parity",
+                           lastTurnAt: "2026-12-03T02:41:00Z")
+        let other = session("o", approvals: 1, agentName: "Claude-Vivien", title: "CDD14",
+                            lastTurnAt: "2026-12-03T02:41:00Z")
+        let seen = Set([first].map(NeedsYouLogic.waitKey))
+        XCTAssertEqual(NeedsYouLogic.newlyWaiting([next], seen: seen).compactMap(\.target?.id), ["m"],
+                       "without the record of what was announced, the next approval is noticed")
+        XCTAssertEqual(NeedsYouLogic.newlyWaiting([next, other], seen: seen, announced: ["m"])
+                        .compactMap(\.target?.id), ["o"], "an announced conversation is not noticed again")
+    }
+
     /// An owner request stops no turn, so the conversation keeps taking turns while it waits: each
     /// one is the same wait, not a new notice, and the notice says the row's own words — with no
     /// request listed beside the row, the long-standing approval word, never "Waiting on you"

@@ -7,6 +7,7 @@ import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner
 import { CurrentRunner } from './current-runner.decorator';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /** What a runner is read with here: the web list's fields this view shows, never its credential. */
 const ORCHESTRATION_RUNNER_SELECT = {
@@ -62,8 +63,9 @@ export class RunnerRunnersController {
       orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { enrolledAt: 'asc' }, { id: 'asc' }],
       select: {
         ...ORCHESTRATION_RUNNER_SELECT,
-        // The workspaces bound to it, counted as the workspace list lists them: the owner's, not deleted.
-        _count: { select: { workspaces: { where: { ownerId: runner.ownerId, deletedAt: null } } } },
+        // The workspaces bound to it, counted as the workspace list lists them: the owner's, not deleted, and not the
+        // Drive-chat workspace (visible-workspace.ts).
+        _count: { select: { workspaces: { where: { ownerId: runner.ownerId, ...VISIBLE_WORKSPACE } } } },
       },
     });
     const now = Date.now();

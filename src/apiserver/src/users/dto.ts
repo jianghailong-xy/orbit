@@ -1,6 +1,6 @@
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength,
-  ValidateBy,
+  ValidateBy, ValidateIf,
 } from 'class-validator';
 import { PermissionMode, TRANSLATION_LANGUAGES, type TranslationLanguage } from '@orbit/shared';
 
@@ -226,6 +226,16 @@ export class UpdatePreferencesDto {
   @Min(0)
   @Max(MAX_CARD_FREE_TASK_CREATES)
   cardFreeTaskCreates?: number | null;
+
+  /**
+   * Whether this account's sessions, and its owner's own terminal, may create and wake Orbit Cloud sandboxes
+   * (Settings › Sandboxes, docs/sandbox-design.md §3). Default on (absent = on), read where a create or a wake is
+   * admitted (managed-runners/managed-sandbox-capacity.ts). Turning it off stops every sandbox of the account that
+   * runs, its storage kept (managed-runners/sandbox-control.ts `accountTurnedOff`).
+   */
+  @IsOptional()
+  @IsBoolean()
+  sandboxesEnabled?: boolean;
 }
 
 /** Set a user's access role (admin area). */
@@ -238,6 +248,21 @@ export class UpdateRoleDto {
 export class SetDisabledDto {
   @IsBoolean()
   disabled!: boolean;
+}
+
+/**
+ * An account's Drive quota (admin area, docs/mocks/drive-account-quota): the instance default, its own number of bytes
+ * (`bytes`, required then and only then), or no limit.
+ */
+export class SetDriveQuotaDto {
+  @IsIn(['DEFAULT', 'CUSTOM', 'UNLIMITED'])
+  mode!: 'DEFAULT' | 'CUSTOM' | 'UNLIMITED';
+
+  @ValidateIf((dto: SetDriveQuotaDto) => dto.mode === 'CUSTOM' || dto.bytes !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  bytes?: number;
 }
 
 /** View Orbit as another account, read-only (admin area): why, recorded with it. Trimmed server-side, where a blank one is refused. */

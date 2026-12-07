@@ -141,7 +141,7 @@ final class AgentsStackWiringTests: XCTestCase {
         let swipeable = code(try slice(shellSource, from: "    private func systemSwipeActions<Row: View>(_ row: Row) -> some View {",
                                        to: "\n    }"))
         XCTAssertTrue(swipeable.contains("row\n            .swipeActions(edge: .leading"))
-        XCTAssertTrue(swipeable.contains(".contextMenu { menu }"))
+        XCTAssertTrue(swipeable.contains(".contextMenu { LazyContextMenu(build: menu) }"))
 
         // Who gets which shape: the compact shell asks for the pushing one, and the three-column
         // shell takes the default. `MainView` reaches the column through `SectionContent`, so the

@@ -19,6 +19,7 @@ import { UpdateTaskListDto } from '../task-lists/dto';
 import { ReorderWorkspacesDto } from '../workspaces/dto';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
 import { AttachmentsController } from '../attachments/attachments.controller';
+import { AdminModelTiersController } from '../providers/admin-model-tiers.controller';
 import { AdminProvidersController } from '../providers/admin-providers.controller';
 import { ProvidersController } from '../providers/providers.controller';
 import { SharedPoolsController } from '../providers/shared-pools.controller';
@@ -105,7 +106,8 @@ const RUNNER_ISSUED_PARAMS = new Set(['jobId']);
 //
 // Plus the query names that carry an id without being a field of anything, so no body ever spells
 // them: `around`, the transcript record — a turn, an event or a tool call — that
-// GET /sessions/:id/events/page reads a page around (a wiki footnote's location link).
+// GET /sessions/:id/events/page reads a page around (a wiki footnote's location link). A tool call is
+// named by its tool_use id, which the pipe hands through untouched (`PublicIdPipe.orMatching`).
 const QUERY_ONLY_IDS: ReadonlySet<string> = new Set(['around']);
 const ID_QUERIES: ReadonlySet<string> = new Set([...PUBLIC_ID_FIELDS, ...QUERY_ONLY_IDS]);
 
@@ -113,6 +115,8 @@ const CONTROLLERS = [
   WorkspacesController,
   AttachmentsController,
   AdminProvidersController,
+  // The server's model tier table (migration 2143): a row, addressed by its public id on edit and delete.
+  AdminModelTiersController,
   ProvidersController,
   // Shared Codex pools (migration 0321): the pool, a person and a key, each addressed by its public id.
   SharedPoolsController,

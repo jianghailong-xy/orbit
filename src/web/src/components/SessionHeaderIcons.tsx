@@ -1,11 +1,30 @@
 // The wide session header's two glyphs (docs/mocks/session-header-share-more): a horizontal ⋯ and the
-// share symbol: an open tray with an up arrow (docs/mocks/session-header-share-tray).
+// share symbol: an open tray with an up arrow (docs/mocks/session-header-share-tray). Drive's chat panel draws its
+// New chat + in the same hand (owner 12-02).
 export function HeaderMoreIcon() {
   return (
     <svg width="1em" height="1em" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
       <circle cx="3" cy="8" r="1.45" />
       <circle cx="8" cy="8" r="1.45" />
       <circle cx="13" cy="8" r="1.45" />
+    </svg>
+  );
+}
+
+export function HeaderNewIcon() {
+  return (
+    <svg
+      width="1em"
+      height="1em"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M8 2.2v11.6M2.2 8h11.6" />
     </svg>
   );
 }

@@ -20,6 +20,8 @@
 
 每层在对话框里都写出**数量**（「29 comments」「14 transcripts」），让所有者按「会露出多少」来判断。
 
+Tool output 关掉时，后台任务（Agent、Workflow、SubAgent）的启动回执和前台 SubAgent 的结束回执只留 run id 和状态（`withoutToolOutput`，`src/shared/src/shareRedaction.ts`），其余内容照样去掉：没有它们，链接分不清刚启动和已结束，会把还在跑的任务打勾。
+
 ## 2. 设置
 
 - **Access**：`Only you`（等于撤销）/ `Anyone with the link`。以后可以加「People signed in to this Orbit」，本期不做。

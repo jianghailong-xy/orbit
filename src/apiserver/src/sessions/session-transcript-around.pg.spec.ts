@@ -6,7 +6,9 @@
  *      anchor it resolved to, and a cursor each way; paging out with `before=` and `after=` walks the
  *      whole transcript, contiguously, from either end of that page;
  *   2. each of the three kinds lands where the reader expects it: an event on itself, a turn on the
- *      message it sent, a tool call on its use;
+ *      message it sent, a tool call — named by its tool_use id, read from run_event alone — on its use,
+ *      whether its result came in a later batch or twice, and on its first result when its use is not
+ *      in the stream;
  *   3. across tenants it is 404, every way round: another owner's session, another owner's record in
  *      one's own session, and a record of one's own other session.
  *
@@ -210,17 +212,12 @@ class Transcript {
     return { turnId, userSeq: user.seq };
   }
 
-  /** A tool call: its tool_use and tool_result events, and the tool_call row the runner audits. */
-  async tool(name: string, turnId: string): Promise<{ toolCallId: string; useSeq: number }> {
+  /** A tool call: its tool_use and tool_result events, and no `tool_call` row — a link names it by its tool_use id. */
+  async tool(name: string, turnId: string): Promise<{ toolUseId: string; useSeq: number }> {
     const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
     const use = await this.event('tool_use', { id: toolUseId, name, input: { command: 'ls' } }, turnId);
     await this.event('tool_result', { toolUseId, content: 'a\nb', isError: false }, turnId);
-    const toolCallId = randomUUID();
-    await this.h.sql.query(
-      `INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output") VALUES ($1,$2,$3,$4,$5,$6)`,
-      [toolCallId, this.sessionId, name, toolUseId, JSON.stringify({ command: 'ls' }), JSON.stringify('a\nb')],
-    );
-    return { toolCallId, useSeq: use.seq };
+    return { toolUseId, useSeq: use.seq };
   }
 }
 
@@ -231,7 +228,11 @@ interface Story {
   /** A turn from early on, deep below the tail page. */
   early: { turnId: string; userSeq: number };
   /** A tool call in the middle of the session. */
-  call: { toolCallId: string; useSeq: number };
+  call: { toolUseId: string; useSeq: number };
+  /** A call whose result came in a later batch, twice, with other events between. */
+  split: { toolUseId: string; useSeq: number };
+  /** A call whose tool_use is not in the stream, only its two results. */
+  resultOnly: { toolUseId: string; firstResultSeq: number };
   /** An assistant reply in the middle, cited as an event. */
   reply: { id: string; seq: number };
   /** A turn that never reached the transcript (withdrawn before delivery). */
@@ -240,7 +241,7 @@ interface Story {
   last: { id: string; seq: number };
   /** Another session of the same owner, and one of the stranger's. */
   otherSession: { sessionId: string; eventId: string };
-  strangers: { sessionId: string; eventId: string; turnId: string };
+  strangers: { sessionId: string; eventId: string; turnId: string; toolUseId: string };
 }
 
 let story: Promise<Story> | undefined;
@@ -265,6 +266,14 @@ function seed(): Promise<Story> {
     const middle = await transcript.turn('look at the files');
     const call = await transcript.tool('Bash', middle.turnId);
     const reply = await transcript.event('assistant', { text: 'the files are a and b' }, middle.turnId);
+    const splitId = 'call_00_split';
+    const splitUse = await transcript.event('tool_use', { id: splitId, name: 'Read', input: { path: 'a' } }, middle.turnId);
+    await transcript.event('assistant', { text: 'reading' }, middle.turnId);
+    await transcript.event('tool_result', { toolUseId: splitId, content: 'first' }, middle.turnId);
+    await transcript.event('tool_result', { toolUseId: splitId, content: 'again' }, middle.turnId);
+    const onlyId = `exec-${randomUUID()}`;
+    const firstResult = await transcript.event('tool_result', { toolUseId: onlyId, content: 'one' }, middle.turnId);
+    await transcript.event('tool_result', { toolUseId: onlyId, content: 'two' }, middle.turnId);
     const silent = (await transcript.turn('withdrawn before delivery', false)).turnId;
     for (let i = 0; i < 12; i++) {
       const t = await transcript.turn(`later question ${i}`);
@@ -279,6 +288,7 @@ function seed(): Promise<Story> {
     const theirs = new Transcript(h, await session(h, stranger.id));
     const theirTurn = await theirs.turn('the stranger asks');
     const theirEvent = await theirs.event('assistant', { text: 'the stranger is answered' }, theirTurn.turnId);
+    const theirCall = await theirs.tool('Bash', theirTurn.turnId);
 
     return {
       owner,
@@ -286,12 +296,14 @@ function seed(): Promise<Story> {
       transcript,
       early: { turnId: early.turnId, userSeq: early.userSeq! },
       call,
+      split: { toolUseId: splitId, useSeq: splitUse.seq },
+      resultOnly: { toolUseId: onlyId, firstResultSeq: firstResult.seq },
       reply,
       silent,
       first,
       last,
       otherSession: { sessionId: other.sessionId, eventId: otherEvent.id },
-      strangers: { sessionId: theirs.sessionId, eventId: theirEvent.id, turnId: theirTurn.turnId },
+      strangers: { sessionId: theirs.sessionId, eventId: theirEvent.id, turnId: theirTurn.turnId, toolUseId: theirCall.toolUseId },
     };
   })();
   return story;
@@ -326,7 +338,7 @@ test('paging out from the anchor both ways walks the whole transcript without a 
   const h = await boot();
   const s = await seed();
   const shown = s.transcript.shown;
-  const around = await page(h, s.owner.bearer, s.transcript.sessionId, `around=${uuidToBase62(s.call.toolCallId)}&limit=8`);
+  const around = await page(h, s.owner.bearer, s.transcript.sessionId, `around=${s.call.toolUseId}&limit=8`);
   expectStatus(around, 200, 'the owner reads around their own tool call');
   let walked = seqs(around);
 
@@ -402,16 +414,31 @@ test('a turn lands on the message it sent, deep below the tail page', { skip }, 
   assert.ok(!seqs(tail).includes(s.early.userSeq));
 });
 
-test('a tool call lands on its tool_use event', { skip }, async () => {
+test('a tool call, named by its tool_use id, lands on its tool_use event', { skip }, async () => {
   const h = await boot();
   const s = await seed();
-  const answer = await page(h, s.owner.bearer, s.transcript.sessionId, `around=${uuidToBase62(s.call.toolCallId)}&limit=5`);
+  const answer = await page(h, s.owner.bearer, s.transcript.sessionId, `around=${s.call.toolUseId}&limit=5`);
   expectStatus(answer, 200, 'around a tool call');
   assert.equal(answer.body.anchor.kind, 'tool_call');
+  assert.equal(answer.body.anchor.id, s.call.toolUseId, 'the anchor names the call as the link did');
   assert.equal(answer.body.anchor.seq, s.call.useSeq);
   const use = answer.body.events.find((e: { seq: number }) => e.seq === s.call.useSeq);
   assert.equal(use.type, 'tool_use');
   assert.equal(use.payload.name, 'Bash');
+
+  // Its result in a later batch, and sent twice: the call is still its use.
+  const split = await page(h, s.owner.bearer, s.transcript.sessionId, `around=${s.split.toolUseId}&limit=5`);
+  expectStatus(split, 200, 'around a call whose result came later, twice');
+  assert.deepEqual([split.body.anchor.kind, split.body.anchor.seq], ['tool_call', s.split.useSeq]);
+
+  // A call whose use is not in the stream lands on its first result.
+  const only = await page(h, s.owner.bearer, s.transcript.sessionId, `around=${encodeURIComponent(s.resultOnly.toolUseId)}&limit=5`);
+  expectStatus(only, 200, 'around a call known by its results alone');
+  assert.deepEqual([only.body.anchor.kind, only.body.anchor.id, only.body.anchor.seq],
+    ['tool_call', s.resultOnly.toolUseId, s.resultOnly.firstResultSeq]);
+
+  // A tool_use id the session has no event of is not found.
+  expectStatus(await page(h, s.owner.bearer, s.transcript.sessionId, 'around=toolu_nothing_has_this'), 404, 'an unknown call');
 });
 
 test('the record id is read in either spelling, and a malformed one is a 400', { skip }, async () => {
@@ -447,8 +474,8 @@ test('across tenants it is 404 every way round', { skip }, async () => {
   const mine = s.transcript.sessionId;
 
   // The stranger, naming the owner's session and the owner's own record in it.
-  for (const record of [s.reply.id, s.early.turnId, s.call.toolCallId]) {
-    const answer = await page(h, s.stranger.bearer, mine, `around=${uuidToBase62(record)}`);
+  for (const record of [uuidToBase62(s.reply.id), uuidToBase62(s.early.turnId), s.call.toolUseId]) {
+    const answer = await page(h, s.stranger.bearer, mine, `around=${record}`);
     expectStatus(answer, 404, 'another owner\'s session');
     assert.equal(answer.body.events, undefined, 'nothing of the transcript rides the refusal');
   }
@@ -456,8 +483,8 @@ test('across tenants it is 404 every way round', { skip }, async () => {
   expectStatus(await page(h, s.stranger.bearer, mine, 'after=0'), 404, 'another owner\'s session, paged newer');
 
   // The owner, naming the stranger's records inside their own session: the record is not this session's.
-  for (const record of [s.strangers.eventId, s.strangers.turnId]) {
-    expectStatus(await page(h, s.owner.bearer, mine, `around=${uuidToBase62(record)}`), 404, 'another owner\'s record');
+  for (const record of [uuidToBase62(s.strangers.eventId), uuidToBase62(s.strangers.turnId), s.strangers.toolUseId]) {
+    expectStatus(await page(h, s.owner.bearer, mine, `around=${record}`), 404, 'another owner\'s record');
   }
   // The stranger, naming their own record inside the owner's session: still the owner's session.
   expectStatus(

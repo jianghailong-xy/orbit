@@ -16,6 +16,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
+import { startingTiersAndEverySize } from '../test-support/starting-model-tiers';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -24,13 +25,14 @@ const SONNET = 'claude-sonnet-5-5';
 const OPUS = 'claude-opus-5-5';
 const SOL = 'gpt-6.2-sol';
 const PAYMENT = 'Add a payment method to continue';
+const TIERS = startingTiersAndEverySize(SOL);
 
 const CATALOG: RunnerModelCatalog = {
   claude: [
     { value: OPUS, label: 'Opus 5.5', priority: 0 },
     { value: SONNET, label: 'Sonnet 5.5', priority: 2 },
   ],
-  codex: [{ value: SOL, label: 'GPT-6.2 Sol' }],
+  codex: [{ value: SOL, label: 'GPT-6.2 Sol', reasoningLevels: ['low', 'medium', 'high', 'xhigh'] }],
 };
 
 /** One live health entry; the whole account unless `model` is named. */
@@ -55,7 +57,7 @@ function input(providers: SubagentProvider[], over: Partial<SubagentRoutingInput
     parent: { engine: 'claude', provider: 'claude', model: OPUS, effort: 'high' },
     providers, blockedProviders: [],
     engines: { claude: { installed: true }, codex: { installed: true } },
-    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, now: NOW,
+    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, modelTiers: TIERS, now: NOW,
     ...over,
   };
 }

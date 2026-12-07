@@ -9,8 +9,8 @@ import './SharedDriveFilePage.css';
 
 /**
  * `/s/<token>` for a Drive file link (docs/drive-technical-design.md §9): the file's name and size,
- * Download, and the file itself when the browser can show it as it is — a picture, or a PDF in the browser's own
- * viewer. The bytes are the version the link was pinned to, served without a login.
+ * Download, and the file itself when the browser can show it as it is — a picture, a PDF in the browser's own
+ * viewer, or a video in its own player. The bytes are the version the link was pinned to, served without a login.
  */
 export function SharedDriveFilePage({ token, data }: { token: string; data: { root: SharedDriveFile } }) {
   const file = data.root;
@@ -35,6 +35,7 @@ export function SharedDriveFilePage({ token, data }: { token: string; data: { ro
 }
 
 function FilePreview({ url, file }: { url: string; file: SharedDriveFile }) {
+  if (file.video) return <VideoPreview url={url} name={file.name} />;
   if (!file.preview) return <div className="share-file-none">No preview for this kind of file. Download it to open.</div>;
   if (!isPdf(file.name)) return <img className="share-file-picture" src={url} alt={file.name} />;
   if (file.sizeBytes > PDF_PREVIEW_BYTES) {
@@ -74,4 +75,28 @@ function PdfPreview({ url, name }: { url: string; name: string }) {
   if (failed) return <div className="share-file-none">Couldn't load the preview. Download it to open.</div>;
   if (!src) return <div className="share-file-none">Loading preview…</div>;
   return <iframe className="share-file-pdf" src={src} title={name} />;
+}
+
+/**
+ * A video in the browser's own player (board drive-video-player 02, Q4 A), streamed from the content route in ranges.
+ * One the browser can't decode (an .mkv in Safari) says so, and the Download above is the way to watch it.
+ */
+function VideoPreview({ url, name }: { url: string; name: string }) {
+  const [failure, setFailure] = useState<'unplayable' | 'failed' | null>(null);
+  if (failure === 'unplayable') {
+    return <div className="share-file-none">This browser can't play this video. Download it to watch it.</div>;
+  }
+  if (failure === 'failed') return <div className="share-file-none">Couldn't load the video. Download it to watch it.</div>;
+  return (
+    <video
+      className="share-file-video"
+      src={url}
+      controls
+      preload="metadata"
+      playsInline
+      aria-label={name}
+      // 3 and 4 are MediaError's DECODE and SRC_NOT_SUPPORTED: the bytes came, and this browser can't play them.
+      onError={(event) => setFailure([3, 4].includes(event.currentTarget.error?.code ?? 0) ? 'unplayable' : 'failed')}
+    />
+  );
 }

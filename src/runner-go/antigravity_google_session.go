@@ -133,12 +133,13 @@ const antigravitySSHConnection = "127.0.0.1 1 127.0.0.1 2"
 // antigravityKeychainPlatform is whether agy here would otherwise keep a Google sign-in in a keychain
 // the runner's own user can reach. On macOS agy (go-keyring, through /usr/bin/security) reads the
 // login Keychain item gemini/antigravity first, and only falls back to the token file when there is
-// none (contract §16.12): one sign-in made by hand on the Mac would be every session's account. A
-// variable only so a test on Linux can stand in for a Mac.
-var antigravityKeychainPlatform = runtime.GOOS == "darwin"
+// none (contract §16.12): one sign-in made by hand on the Mac would be every session's account. On
+// Windows the store is the user's Credential Manager, and the same variable keeps agy (1.5.23) to the
+// token file (§16.13). A variable only so a test on Linux can stand in for a Mac.
+var antigravityKeychainPlatform = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 
-// antigravityTokenFileOnlyEnv adds to vars, where agy would reach a keychain, what keeps a Google-mode
-// agy to the token file in its own Gemini directory. On Linux the unreachable D-Bus does that alone.
+// antigravityTokenFileOnlyEnv adds to vars, where agy would reach a keychain (macOS, Windows), what keeps a
+// Google-mode agy to the token file in its own Gemini directory. On Linux the unreachable D-Bus does that alone.
 func antigravityTokenFileOnlyEnv(vars map[string]string) map[string]string {
 	if antigravityKeychainPlatform {
 		vars["SSH_CONNECTION"] = antigravitySSHConnection

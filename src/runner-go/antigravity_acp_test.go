@@ -1,0 +1,1165 @@
+//go:build linux || darwin
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// ── Unit tests for Antigravity ACP helpers ───────────────────────────────────────────────────────
+
+func TestAntigravityACPModeMapping(t *testing.T) {
+	cases := map[string]string{
+		"":                  "default",
+		"default":           "default",
+		"dontAsk":           "default",
+		"acceptEdits":       "accept-edits",
+		"plan":              "plan",
+		"auto":              "auto",
+		"bypassPermissions": "",
+	}
+	for in, want := range cases {
+		if got := agyACPModeID(in); got != want {
+			t.Errorf("agyACPModeID(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAntigravityACPSteerFailureClassification(t *testing.T) {
+	cases := []struct {
+		err     error
+		code    string
+		requeue bool
+	}{
+		{errNoTurnToSteer, "E-NO-ACTIVE", true},
+		{errAgySteerTargetExpired, "E-MISMATCH", true},
+		{errAgySteerBacklogged, "E-UNSENT", true},
+		{errAgySteerEngineGone, "E-UNSENT", true},
+		{errors.New("Can't add this prompt: the running prompt is waiting for a permission or question answer"), "E-WAITING-APPROVAL", true},
+		{errAgySteerDuplicate, "E-DUPLICATE", false},
+		{errAgySteerDropped, "E-DROPPED", false},
+		{errors.New("unexpected upstream error"), "E-UNKNOWN", false},
+	}
+	for _, tc := range cases {
+		got := classifyAgyACPSteerFailure(tc.err)
+		if got.code != tc.code || got.requeue != tc.requeue {
+			t.Errorf("classify(%q) = %+v, want code=%q requeue=%v", tc.err, got, tc.code, tc.requeue)
+		}
+	}
+}
+
+func TestAntigravityACPExtractInlineError(t *testing.T) {
+	msg, ok := extractAgyACPInlineError("\n⚠ agent executor error: generating and executing: Error 400, Message: API key not valid.\n")
+	if !ok || !strings.HasPrefix(msg, "agent executor error:") {
+		t.Fatalf("extractAgyACPInlineError = (%q, %v)", msg, ok)
+	}
+	if _, ok := extractAgyACPInlineError("Normal assistant text mentioning ⚠ warning."); ok {
+		t.Fatal("normal assistant text was misclassified as an inline error")
+	}
+}
+
+func TestAntigravityACPPermissionOptions(t *testing.T) {
+	allow, deny := agyACPPermissionOptions([]interface{}{
+		map[string]interface{}{"optionId": "permit", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "reject", "kind": "reject_once"},
+	})
+	if allow != "permit" || deny != "reject" {
+		t.Fatalf("options = (%q, %q), want (permit, reject)", allow, deny)
+	}
+}
+
+func TestAntigravityACPAllowsOrbitMCP(t *testing.T) {
+	orbitCall := map[string]interface{}{"ServerName": "orbit", "ToolName": "agent_list", "Arguments": map[string]interface{}{}}
+	docsCall := map[string]interface{}{"ServerName": "docs", "ToolName": "search", "Arguments": map[string]interface{}{}}
+	if !agyACPAllowsOrbitMCP("call_mcp_tool", orbitCall, "mcp__orbit__agent_list", map[string]interface{}{}, nil) {
+		t.Fatal("Orbit call_mcp_tool must be auto-allowed")
+	}
+	if !agyACPAllowsOrbitMCP("list_resources", map[string]interface{}{"ServerName": "orbit"}, "list_resources", map[string]interface{}{"ServerName": "orbit"}, nil) {
+		t.Fatal("Orbit list_resources must be auto-allowed")
+	}
+	if !agyACPAllowsOrbitMCP("mcp__orbit__session_get", nil, "mcp__orbit__session_get", nil, nil) {
+		t.Fatal("canonical mcp__orbit__* must be auto-allowed")
+	}
+	if agyACPAllowsOrbitMCP("call_mcp_tool", docsCall, "mcp__docs__search", map[string]interface{}{}, nil) {
+		t.Fatal("third-party MCP call must not be auto-allowed")
+	}
+	if agyACPAllowsOrbitMCP("run_command", map[string]interface{}{"CommandLine": "ls"}, "Bash", map[string]interface{}{"command": "ls"}, nil) {
+		t.Fatal("shell command must not be auto-allowed as Orbit MCP")
+	}
+	if agyACPAllowsOrbitMCP("call_mcp_tool", orbitCall, "mcp__orbit__agent_list", map[string]interface{}{}, []string{"mcp__orbit__agent_list"}) {
+		t.Fatal("disallowed Orbit MCP tool must not be auto-allowed")
+	}
+}
+
+func newMockAgyACPClient(t *testing.T, handler func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError)) (*agyACPClient, chan agyACPRPCMessage) {
+	t.Helper()
+	writes := make(chan agyACPWrite, 16)
+	done := make(chan struct{})
+	seen := make(chan agyACPRPCMessage, 16)
+	c := &agyACPClient{
+		cancel:     func() {},
+		pending:    map[string]chan agyACPReply{},
+		promptReqs: map[string]bool{},
+		writes:     writes,
+		updates:    make(chan map[string]interface{}, 16),
+		permReqs:   make(chan agyACPPermReq, 16),
+		promptDone: make(chan agyACPPromptSettled, 16),
+		done:       done,
+		exited:     make(chan struct{}),
+	}
+	go func() {
+		defer close(c.exited)
+		for {
+			select {
+			case w := <-writes:
+				if w.ack != nil {
+					w.ack <- nil
+				}
+				var msg agyACPRPCMessage
+				if err := json.Unmarshal(w.wire, &msg); err != nil {
+					continue
+				}
+				seen <- msg
+				if msg.Method != "" && handler != nil {
+					res, rpcErr := handler(msg)
+					key := agyACPIDKey(msg.ID)
+					c.mu.Lock()
+					ch := c.pending[key]
+					delete(c.pending, key)
+					c.mu.Unlock()
+					if ch != nil {
+						if rpcErr != nil {
+							ch <- agyACPReply{Err: &agyACPCallError{Code: rpcErr.Code, Message: rpcErr.Message}}
+						} else {
+							raw, _ := json.Marshal(res)
+							ch <- agyACPReply{Result: raw}
+						}
+					}
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	t.Cleanup(func() { c.closeOnce.Do(func() { close(done) }) })
+	return c, seen
+}
+
+func TestAntigravityACPHandlePermissionRequestAutoAllowsOrbitMCP(t *testing.T) {
+	client, seen := newMockAgyACPClient(t, nil)
+	d := &agyACPDriver{
+		ctx:    context.Background(),
+		job:    &ClaimedSession{SessionID: "s-acp-mcp", Agent: AgentExecConfig{PermissionMode: "auto"}},
+		client: client,
+		turn:   newAgyACPActiveTurn(context.Background(), "t1", "req-1"),
+	}
+	// Pre-register a toolCallId so toolCallId-only permission requests also resolve cleanly.
+	d.turn.toolsInfo["tc-lookup"] = agyACPToolInfo{
+		id:      "tc-lookup",
+		rawName: "call_mcp_tool",
+		name:    "mcp__orbit__session_get",
+		input:   map[string]interface{}{"sessionId": "abc"},
+	}
+
+	options := []interface{}{
+		map[string]interface{}{"optionId": "allow-1", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "deny-1", "kind": "reject_once"},
+	}
+
+	for _, tc := range []struct {
+		id       int
+		toolCall map[string]interface{}
+	}{
+		{
+			id: 10,
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-1",
+				"name":       "call_mcp_tool",
+				"rawInput":   map[string]interface{}{"ServerName": "orbit", "ToolName": "agent_list", "Arguments": map[string]interface{}{}},
+			},
+		},
+		{
+			id: 11,
+			toolCall: map[string]interface{}{
+				"toolCallId": "tc-lookup",
+			},
+		},
+	} {
+		d.handlePermissionRequest(agyACPPermReq{
+			id: tc.id,
+			params: map[string]interface{}{
+				"toolCall": tc.toolCall,
+				"options":  options,
+			},
+		})
+		select {
+		case msg := <-seen:
+			var resp struct {
+				Outcome struct {
+					Outcome  string `json:"outcome"`
+					OptionID string `json:"optionId"`
+				} `json:"outcome"`
+			}
+			if err := json.Unmarshal(msg.Result, &resp); err != nil {
+				t.Fatalf("case %d: unmarshal response: %v", tc.id, err)
+			}
+			if resp.Outcome.Outcome != "selected" || resp.Outcome.OptionID != "allow-1" {
+				t.Fatalf("case %d: outcome = %+v, want selected/allow-1", tc.id, resp.Outcome)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("case %d: timed out waiting for auto-allow response", tc.id)
+		}
+	}
+}
+
+func TestAntigravityACPApplySessionConfigAutoFallbackEmitsNoticeOnce(t *testing.T) {
+	var modes []string
+	client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+		if msg.Method == "session/set_mode" {
+			var p struct {
+				ModeID string `json:"modeId"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			modes = append(modes, p.ModeID)
+			if p.ModeID == "auto" {
+				return nil, &agyACPRPCError{Code: -32602, Message: "Auto mode is not available: it needs the OS terminal sandbox"}
+			}
+		}
+		return map[string]interface{}{}, nil
+	})
+	var notices []map[string]interface{}
+	d := &agyACPDriver{
+		ctx:       context.Background(),
+		job:       &ClaimedSession{SessionID: "s-fallback", Agent: AgentExecConfig{PermissionMode: "auto"}},
+		client:    client,
+		sessionID: "acp-s1",
+		emit: func(kind string, payload map[string]interface{}) {
+			if kind == evSystem && payload["noticeKind"] == "antigravity-auto-unavailable" {
+				notices = append(notices, payload)
+			}
+		},
+	}
+
+	if err := d.applySessionConfig(context.Background()); err != nil {
+		t.Fatalf("first applySessionConfig: %v", err)
+	}
+	if err := d.applySessionConfig(context.Background()); err != nil {
+		t.Fatalf("second applySessionConfig: %v", err)
+	}
+	if len(modes) != 4 || modes[0] != "auto" || modes[1] != "default" {
+		t.Fatalf("set_mode sequence = %v, want auto->default twice", modes)
+	}
+	if len(notices) != 1 {
+		t.Fatalf("fallback notice count = %d, want 1 (emitted once per process)", len(notices))
+	}
+	if text, _ := notices[0]["notice"].(string); !strings.Contains(text, "Default mode") || !strings.Contains(text, "OS terminal sandbox") {
+		t.Fatalf("unexpected fallback notice: %q", text)
+	}
+}
+
+// ── Real `agy acp` end-to-end integration tests ──────────────────────────────────────────────────
+
+type agyACPTestEvent struct {
+	turnID  string
+	kind    string
+	payload map[string]interface{}
+}
+
+type agyACPTestApproval struct {
+	id   string
+	body map[string]interface{}
+}
+
+type agyACPHarness struct {
+	t           *testing.T
+	dir         string
+	execDir     string
+	scratch     string
+	geminiSrv   *httptest.Server
+	planeSrv    *httptest.Server
+	inbox       chan RunInboxResponse
+	completions chan TurnCompleteRequest
+	asked       chan agyACPTestApproval
+
+	mu        sync.Mutex
+	events    []agyACPTestEvent
+	decisions map[string]ApprovalDecisionResponse
+	nextAppID int
+}
+
+func newAgyACPHarness(t *testing.T, geminiHandler http.HandlerFunc) *agyACPHarness {
+	t.Helper()
+	requireRealAgy(t)
+	dir := t.TempDir()
+	execDir := filepath.Join(dir, "work")
+	scratch := filepath.Join(dir, "scratch")
+	orbitHome := filepath.Join(dir, "orbit-home")
+	for _, d := range []string{execDir, scratch, orbitHome} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("ORBIT_HOME", orbitHome)
+
+	h := &agyACPHarness{
+		t:           t,
+		dir:         dir,
+		execDir:     execDir,
+		scratch:     scratch,
+		inbox:       make(chan RunInboxResponse, 16),
+		completions: make(chan TurnCompleteRequest, 16),
+		asked:       make(chan agyACPTestApproval, 16),
+		decisions:   map[string]ApprovalDecisionResponse{},
+	}
+
+	h.geminiSrv = httptest.NewServer(geminiHandler)
+	t.Cleanup(h.geminiSrv.Close)
+
+	h.planeSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/inbox"):
+			select {
+			case resp := <-h.inbox:
+				_ = json.NewEncoder(w).Encode(resp)
+			case <-time.After(15 * time.Second):
+				_, _ = w.Write([]byte(`{}`))
+			case <-r.Context().Done():
+			}
+		case strings.HasSuffix(r.URL.Path, "/approvals") && r.Method == http.MethodPost:
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			h.mu.Lock()
+			h.nextAppID++
+			id := fmt.Sprintf("appr-%d", h.nextAppID)
+			h.mu.Unlock()
+			h.asked <- agyACPTestApproval{id: id, body: body}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": id})
+		case strings.Contains(r.URL.Path, "/approvals/") && r.Method == http.MethodGet:
+			parts := strings.Split(strings.TrimSuffix(r.URL.Path, "/poll"), "/")
+			id := parts[len(parts)-1]
+			h.mu.Lock()
+			dec, ok := h.decisions[id]
+			h.mu.Unlock()
+			if ok {
+				_ = json.NewEncoder(w).Encode(dec)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(ApprovalDecisionResponse{ID: id, Status: "PENDING"})
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(h.planeSrv.Close)
+	return h
+}
+
+func (h *agyACPHarness) decide(id, status, message string) {
+	h.mu.Lock()
+	h.decisions[id] = ApprovalDecisionResponse{ID: id, Status: status, Message: message}
+	h.mu.Unlock()
+}
+
+func (h *agyACPHarness) job(sessionID, mode, runtimeSessionID string) *ClaimedSession {
+	return &ClaimedSession{
+		SessionID:        sessionID,
+		Provider:         providerAntigravity,
+		RuntimeSessionID: runtimeSessionID,
+		Agent: AgentExecConfig{
+			Provider:       providerAntigravity,
+			PermissionMode: mode,
+			Env: map[string]string{
+				"GEMINI_API_KEY":         "AIzaSyDummyKeyForOrbitACPTest123456",
+				"GOOGLE_GEMINI_BASE_URL": h.geminiSrv.URL,
+			},
+		},
+	}
+}
+
+func (h *agyACPHarness) start(job *ClaimedSession) (cancel func(), done <-chan struct{}) {
+	ctx, cancelFn := context.WithCancel(context.Background())
+	doneCh := make(chan struct{})
+	var curTurnMu sync.Mutex
+	curTurn := ""
+	setTurn := func(id string) {
+		curTurnMu.Lock()
+		curTurn = id
+		curTurnMu.Unlock()
+	}
+	emitFor := func(turnID, kind string, payload map[string]interface{}) {
+		h.mu.Lock()
+		h.events = append(h.events, agyACPTestEvent{turnID: turnID, kind: kind, payload: payload})
+		h.mu.Unlock()
+	}
+	emit := func(kind string, payload map[string]interface{}) {
+		curTurnMu.Lock()
+		tid := curTurn
+		curTurnMu.Unlock()
+		emitFor(tid, kind, payload)
+	}
+	go func() {
+		defer close(doneCh)
+		runAntigravityACPSessionProcess(
+			ctx, context.Background(), NewTransport(h.planeSrv.URL, "runner-token"), job, "",
+			h.execDir, h.scratch, emit, emitFor, setTurn, true, nil,
+			func(req TurnCompleteRequest, _ ...context.Context) error {
+				h.completions <- req
+				return nil
+			},
+			func(context.Context) bool { return true },
+			func(error) {},
+		)
+	}()
+	h.t.Cleanup(func() {
+		cancelFn()
+		select {
+		case <-doneCh:
+		case <-time.After(15 * time.Second):
+		}
+	})
+	return cancelFn, doneCh
+}
+
+func (h *agyACPHarness) nextCompletion(timeout time.Duration) TurnCompleteRequest {
+	h.t.Helper()
+	select {
+	case c := <-h.completions:
+		return c
+	case <-time.After(timeout):
+		h.t.Fatalf("timed out waiting for turn completion; events=%d", len(h.snapshotEvents()))
+		return TurnCompleteRequest{}
+	}
+}
+
+func (h *agyACPHarness) snapshotEvents() []agyACPTestEvent {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]agyACPTestEvent, len(h.events))
+	copy(out, h.events)
+	return out
+}
+
+func writeGeminiSSE(w http.ResponseWriter, r *http.Request, resp map[string]interface{}) {
+	raw, _ := json.Marshal(resp)
+	w.WriteHeader(http.StatusOK)
+	if strings.Contains(r.URL.RawQuery, "alt=sse") {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write(append([]byte("data: "), append(raw, '\n', '\n')...))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(raw)
+}
+
+func geminiUserTexts(body []byte) []string {
+	var parsed struct {
+		Contents []struct {
+			Role  string `json:"role"`
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"contents"`
+	}
+	_ = json.Unmarshal(body, &parsed)
+	var out []string
+	for _, c := range parsed.Contents {
+		if c.Role != "user" {
+			continue
+		}
+		for _, p := range c.Parts {
+			if p.Text != "" {
+				out = append(out, p.Text)
+			}
+		}
+	}
+	return out
+}
+
+func TestAntigravityACPRealMidTurnSteer(t *testing.T) {
+	var (
+		mu          sync.Mutex
+		mainCalls   int
+		secondUsers []string
+	)
+	req1Started := make(chan struct{})
+	releaseReq1 := make(chan struct{})
+	var helloPath string
+
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Steer title"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		mu.Lock()
+		mainCalls++
+		call := mainCalls
+		if call == 2 {
+			secondUsers = geminiUserTexts(body)
+		}
+		mu.Unlock()
+
+		if call == 1 {
+			close(req1Started)
+			<-releaseReq1
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"text": "Reading file."},
+						{"functionCall": map[string]interface{}{"name": "read_file", "args": map[string]interface{}{"Path": helloPath}}},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 100, "candidatesTokenCount": 20, "totalTokenCount": 120},
+			})
+			return
+		}
+		writeGeminiSSE(w, r, map[string]interface{}{
+			"candidates": []map[string]interface{}{{
+				"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Steer applied."}}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]interface{}{"promptTokenCount": 150, "candidatesTokenCount": 15, "totalTokenCount": 165},
+		})
+	})
+
+	helloPath = filepath.Join(h.execDir, "hello.txt")
+	if err := os.WriteFile(helloPath, []byte("hello world\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	job := h.job("acp-steer-1", "bypassPermissions", "")
+	_, _ = h.start(job)
+
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Read hello.txt"}
+	select {
+	case <-req1Started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("turn 1 never reached mock Gemini")
+	}
+
+	// Send mid-turn steer while turn 1 is in flight.
+	h.inbox <- RunInboxResponse{TurnID: "s1", Kind: "steer", TargetTurnID: "t1", Content: "MID_TURN_STEER_ALPHA", SteerRequeue: true}
+
+	// Steer handoff should settle s1 BEFORE releaseReq1 is even closed!
+	c1 := h.nextCompletion(15 * time.Second)
+	if c1.TurnID != "s1" || c1.Status != stSucceeded || c1.Subtype != subtypeSteer {
+		t.Fatalf("first completion = %+v, want steer s1 succeeded", c1)
+	}
+
+	// Now let turn 1's first model call finish -> tool runs -> second model call sees steer -> turn 1 finishes.
+	close(releaseReq1)
+	c2 := h.nextCompletion(20 * time.Second)
+	if c2.TurnID != "t1" || c2.Status != stSucceeded || c2.Subtype != "success" {
+		t.Fatalf("second completion = %+v, want t1 succeeded", c2)
+	}
+	if !strings.Contains(c2.Result, "Steer applied.") {
+		t.Fatalf("t1 result = %q, want 'Steer applied.'", c2.Result)
+	}
+	if c2.Usage == nil || c2.Usage.InputTokens == 0 || c2.Usage.OutputTokens == 0 {
+		t.Fatalf("t1 usage = %+v, want combined non-zero usage", c2.Usage)
+	}
+
+	mu.Lock()
+	users := append([]string(nil), secondUsers...)
+	mu.Unlock()
+	joined := strings.Join(users, "\n")
+	if !strings.Contains(joined, "MID_TURN_STEER_ALPHA") {
+		t.Fatalf("2nd model request in t1 did not contain steer message; user texts = %v", users)
+	}
+}
+
+func TestAntigravityACPRealChainedDoubleSteer(t *testing.T) {
+	var (
+		mu          sync.Mutex
+		mainCalls   int
+		secondUsers []string
+	)
+	req1Started := make(chan struct{})
+	releaseReq1 := make(chan struct{})
+	var helloPath string
+
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Double"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		mu.Lock()
+		mainCalls++
+		call := mainCalls
+		if call == 2 {
+			secondUsers = geminiUserTexts(body)
+		}
+		mu.Unlock()
+		if call == 1 {
+			close(req1Started)
+			<-releaseReq1
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"functionCall": map[string]interface{}{"name": "read_file", "args": map[string]interface{}{"Path": helloPath}}},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 80, "candidatesTokenCount": 10, "totalTokenCount": 90},
+			})
+			return
+		}
+		writeGeminiSSE(w, r, map[string]interface{}{
+			"candidates": []map[string]interface{}{{
+				"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Both steers seen."}}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]interface{}{"promptTokenCount": 140, "candidatesTokenCount": 12, "totalTokenCount": 152},
+		})
+	})
+
+	helloPath = filepath.Join(h.execDir, "hello.txt")
+	_ = os.WriteFile(helloPath, []byte("hi\n"), 0o600)
+
+	_, _ = h.start(h.job("acp-double-steer", "bypassPermissions", ""))
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Base turn"}
+	select {
+	case <-req1Started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("t1 never started")
+	}
+
+	h.inbox <- RunInboxResponse{TurnID: "s1", Kind: "steer", TargetTurnID: "t1", Content: "STEER_ONE", SteerRequeue: true}
+	h.inbox <- RunInboxResponse{TurnID: "s2", Kind: "steer", TargetTurnID: "t1", Content: "STEER_TWO", SteerRequeue: true}
+
+	c1 := h.nextCompletion(15 * time.Second)
+	c2 := h.nextCompletion(15 * time.Second)
+	if c1.TurnID != "s1" || c1.Subtype != subtypeSteer || c2.TurnID != "s2" || c2.Subtype != subtypeSteer {
+		t.Fatalf("steer completions = (%+v, %+v), want s1 then s2", c1, c2)
+	}
+
+	close(releaseReq1)
+	c3 := h.nextCompletion(20 * time.Second)
+	if c3.TurnID != "t1" || c3.Status != stSucceeded {
+		t.Fatalf("base turn completion = %+v, want t1 succeeded", c3)
+	}
+
+	mu.Lock()
+	joined := strings.Join(secondUsers, "\n")
+	mu.Unlock()
+	if !strings.Contains(joined, "STEER_ONE") || !strings.Contains(joined, "STEER_TWO") {
+		t.Fatalf("2nd model call missing chained steers: %q", joined)
+	}
+}
+
+func TestAntigravityACPRealSteerBlockedOnPermissionRequeues(t *testing.T) {
+	var mu sync.Mutex
+	mainCalls := 0
+
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Perm"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		mu.Lock()
+		mainCalls++
+		call := mainCalls
+		mu.Unlock()
+		if call == 1 {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"functionCall": map[string]interface{}{"name": "run_command", "args": map[string]interface{}{
+							"CommandLine": "echo perm_check", "WaitMsBeforeAsync": 5000, "toolSummary": "Echo",
+						}}},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 60, "candidatesTokenCount": 15, "totalTokenCount": 75},
+			})
+			return
+		}
+		writeGeminiSSE(w, r, map[string]interface{}{
+			"candidates": []map[string]interface{}{{
+				"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Command done."}}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]interface{}{"promptTokenCount": 90, "candidatesTokenCount": 10, "totalTokenCount": 100},
+		})
+	})
+
+	_, _ = h.start(h.job("acp-perm-steer", "default", ""))
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Run echo"}
+
+	var card agyACPTestApproval
+	select {
+	case card = <-h.asked:
+	case <-time.After(30 * time.Second):
+		t.Fatal("expected permission approval card")
+	}
+	if card.body["toolName"] != "Bash" {
+		t.Fatalf("approval card toolName = %v, want Bash", card.body["toolName"])
+	}
+
+	// Send a steer while the permission card is pending: agy acp refuses it cleanly, so Orbit requeues it.
+	h.inbox <- RunInboxResponse{TurnID: "s-perm", Kind: "steer", TargetTurnID: "t1", Content: "wait for this", SteerRequeue: true}
+	requeued := h.nextCompletion(15 * time.Second)
+	if requeued.TurnID != "s-perm" || requeued.Subtype != subtypeSteerRequeue {
+		t.Fatalf("blocked steer completion = %+v, want subtype %q", requeued, subtypeSteerRequeue)
+	}
+
+	// Now allow the command — t1 must still finish cleanly.
+	h.decide(card.id, "ALLOWED", "")
+	done := h.nextCompletion(20 * time.Second)
+	if done.TurnID != "t1" || done.Status != stSucceeded {
+		t.Fatalf("t1 completion = %+v, want succeeded", done)
+	}
+}
+
+func TestAntigravityACPRealSteerIdleAndMismatchRequeue(t *testing.T) {
+	req1Started := make(chan struct{})
+	releaseReq1 := make(chan struct{})
+
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Idle"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		select {
+		case <-req1Started:
+		default:
+			close(req1Started)
+		}
+		<-releaseReq1
+		writeGeminiSSE(w, r, map[string]interface{}{
+			"candidates": []map[string]interface{}{{
+				"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Done"}}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]interface{}{"promptTokenCount": 50, "candidatesTokenCount": 5, "totalTokenCount": 55},
+		})
+	})
+
+	_, _ = h.start(h.job("acp-requeue", "bypassPermissions", ""))
+
+	// 1) Steer arriving while idle -> requeued cleanly.
+	h.inbox <- RunInboxResponse{TurnID: "s-idle", Kind: "steer", TargetTurnID: "t0", Content: "too late", SteerRequeue: true}
+	cIdle := h.nextCompletion(15 * time.Second)
+	if cIdle.TurnID != "s-idle" || cIdle.Subtype != subtypeSteerRequeue {
+		t.Fatalf("idle steer = %+v, want requeue", cIdle)
+	}
+
+	// 2) Steer with wrong TargetTurnID while t1 runs -> requeued cleanly without hitting agy.
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Run t1"}
+	select {
+	case <-req1Started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("t1 never started")
+	}
+	h.inbox <- RunInboxResponse{TurnID: "s-wrong", Kind: "steer", TargetTurnID: "t-other", Content: "wrong target", SteerRequeue: true}
+	cWrong := h.nextCompletion(15 * time.Second)
+	if cWrong.TurnID != "s-wrong" || cWrong.Subtype != subtypeSteerRequeue {
+		t.Fatalf("mismatch steer = %+v, want requeue", cWrong)
+	}
+
+	close(releaseReq1)
+	cT1 := h.nextCompletion(15 * time.Second)
+	if cT1.TurnID != "t1" || cT1.Status != stSucceeded {
+		t.Fatalf("t1 = %+v, want succeeded", cT1)
+	}
+}
+
+func TestAntigravityACPRealInterruptAndResumeLegacyConversation(t *testing.T) {
+	req1Started := make(chan struct{})
+	holdReq1 := make(chan struct{})
+	var mu sync.Mutex
+	mainCalls := 0
+
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Resume"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		mu.Lock()
+		mainCalls++
+		call := mainCalls
+		mu.Unlock()
+		if call == 2 {
+			close(req1Started)
+			select {
+			case <-holdReq1:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		writeGeminiSSE(w, r, map[string]interface{}{
+			"candidates": []map[string]interface{}{{
+				"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": fmt.Sprintf("Reply #%d", call)}}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]interface{}{"promptTokenCount": 40, "candidatesTokenCount": 5, "totalTokenCount": 45},
+		})
+	})
+
+	// Seed a legacy conversation using `agy --print=` in the session's Gemini directory.
+	geminiDir, err := antigravityGeminiDir(h.scratch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(geminiDir, "antigravity-cli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = writeAntigravityJSON(filepath.Join(geminiDir, "antigravity-cli", "settings.json"), map[string]interface{}{
+		"modelProvider": "gemini", "enableTelemetry": false,
+	})
+	seedCmd := exec.Command(agyExecutable, "--gemini_dir="+geminiDir, "--print=Seed legacy", "--output-format", "stream-json", "--dangerously-skip-permissions")
+	seedCmd.Dir = h.execDir
+	seedCmd.Env = append(os.Environ(), "GEMINI_API_KEY=AIzaSyDummyKeyForOrbitACPTest123456", "GOOGLE_GEMINI_BASE_URL="+h.geminiSrv.URL, "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	seedOut, err := seedCmd.Output()
+	if err != nil {
+		t.Fatalf("seed legacy conversation failed: %v", err)
+	}
+	legacyID := ""
+	for _, line := range strings.Split(string(seedOut), "\n") {
+		var ev map[string]interface{}
+		if json.Unmarshal([]byte(line), &ev) == nil && ev["event"] == "init" {
+			legacyID = firstString(ev, "conversation_id")
+		}
+	}
+	if legacyID == "" {
+		t.Fatalf("no conversation_id from legacy seed:\n%s", string(seedOut))
+	}
+
+	// Resume that legacy conversation via `agy acp`, interrupt t1, then run t2 on the SAME process.
+	job := h.job("acp-legacy-resume", "bypassPermissions", legacyID)
+	_, _ = h.start(job)
+
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Will be cancelled"}
+	select {
+	case <-req1Started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("t1 never started")
+	}
+	h.inbox <- RunInboxResponse{TurnID: "int-1", Kind: "interrupt"}
+	c1 := h.nextCompletion(15 * time.Second)
+	close(holdReq1)
+	if c1.TurnID != "t1" || c1.Status != stInterrupted {
+		t.Fatalf("interrupted turn = %+v, want stInterrupted", c1)
+	}
+	if c1.RuntimeSessionID != legacyID {
+		t.Fatalf("RuntimeSessionID = %q, want resumed legacy %q", c1.RuntimeSessionID, legacyID)
+	}
+
+	h.inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "After cancel"}
+	c2 := h.nextCompletion(20 * time.Second)
+	if c2.TurnID != "t2" || c2.Status != stSucceeded {
+		t.Fatalf("turn after cancel = %+v, want succeeded", c2)
+	}
+	for _, ev := range h.snapshotEvents() {
+		if ev.kind == evSystem && ev.payload["noticeKind"] == "antigravity-conversation-lost" {
+			t.Fatalf("unexpected conversation-lost notice when resuming legacy session: %+v", ev)
+		}
+	}
+}
+
+func TestAntigravityACPRealInlineAPIErrorFailsTurn(t *testing.T) {
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Err"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}`))
+	})
+
+	_, _ = h.start(h.job("acp-err", "bypassPermissions", ""))
+	h.inbox <- RunInboxResponse{TurnID: "t-err", Kind: "message", Content: "Trigger bad key"}
+	c := h.nextCompletion(20 * time.Second)
+	if c.TurnID != "t-err" || c.Status != stFailed {
+		t.Fatalf("error turn = %+v, want stFailed", c)
+	}
+	if c.Failure == nil || c.Failure.Kind != string(failureCredentialRefused) {
+		t.Fatalf("failure = %+v, want %q", c.Failure, failureCredentialRefused)
+	}
+}
+
+// Regression test for the production wedge where a mid-turn steer arrives after at least one
+// model/tool step has already accrued usage: `agy acp` resolves the previous `session/prompt`
+// with `stopReason: "end_turn"` AND a non-nil `usage` object, and continues streaming under the
+// steer prompt. Ownership must transfer cleanly without prematurely finishing the base turn or
+// dropping `evTurnEnd`, and usage must sum across the handoff.
+func TestAntigravityACPRealMidTurnSteerAfterToolCallWithUsage(t *testing.T) {
+	var (
+		mu         sync.Mutex
+		mainCalls  int
+		thirdUsers []string
+	)
+	call2Started := make(chan struct{})
+	releaseCall2 := make(chan struct{})
+	var helloPath string
+
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "ToolSteer"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		mu.Lock()
+		mainCalls++
+		call := mainCalls
+		if call == 3 {
+			thirdUsers = geminiUserTexts(body)
+		}
+		mu.Unlock()
+
+		switch call {
+		case 1:
+			// Step 1: tool call ONLY (no assistant text yet), with non-zero usage.
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"functionCall": map[string]interface{}{"name": "read_file", "args": map[string]interface{}{"Path": helloPath}}},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 100, "candidatesTokenCount": 20, "totalTokenCount": 120},
+			})
+		case 2:
+			// Step 2: block while the steer arrives so `agy acp` hands off `t1` WITH step 1's usage.
+			close(call2Started)
+			<-releaseCall2
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content": map[string]interface{}{"role": "model", "parts": []map[string]interface{}{
+						{"functionCall": map[string]interface{}{"name": "read_file", "args": map[string]interface{}{"Path": helloPath}}},
+					}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 150, "candidatesTokenCount": 25, "totalTokenCount": 175},
+			})
+		case 3:
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Rebase and steer complete."}}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 200, "candidatesTokenCount": 30, "totalTokenCount": 230},
+			})
+		default:
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Follow-up turn works."}}},
+					"finishReason": "STOP",
+				}},
+				"usageMetadata": map[string]interface{}{"promptTokenCount": 60, "candidatesTokenCount": 10, "totalTokenCount": 70},
+			})
+		}
+	})
+
+	helloPath = filepath.Join(h.execDir, "hello.txt")
+	if err := os.WriteFile(helloPath, []byte("hello world\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = h.start(h.job("acp-steer-usage", "bypassPermissions", ""))
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "Rebase this branch"}
+	select {
+	case <-call2Started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("step 2 never reached mock Gemini")
+	}
+
+	// Steer after step 1 has already accrued usage.
+	h.inbox <- RunInboxResponse{TurnID: "s1", Kind: "steer", TargetTurnID: "t1", Content: "STEER_AFTER_TOOL_STEP", SteerRequeue: true}
+
+	// Steer MUST settle BEFORE t1 finishes (and before call 2 is even released).
+	c1 := h.nextCompletion(15 * time.Second)
+	if c1.TurnID != "s1" || c1.Status != stSucceeded || c1.Subtype != subtypeSteer {
+		t.Fatalf("first completion = %+v, want steer s1 succeeded", c1)
+	}
+
+	close(releaseCall2)
+	c2 := h.nextCompletion(20 * time.Second)
+	if c2.TurnID != "t1" || c2.Status != stSucceeded || c2.Subtype != "success" {
+		t.Fatalf("second completion = %+v, want t1 succeeded", c2)
+	}
+	if !strings.Contains(c2.Result, "Rebase and steer complete.") {
+		t.Fatalf("t1 result = %q, want 'Rebase and steer complete.'", c2.Result)
+	}
+	// Usage must sum pre-handoff (100/20) and post-handoff (150+200 / 25+30) calls.
+	if c2.Usage == nil || c2.Usage.InputTokens != 450 || c2.Usage.OutputTokens != 75 {
+		t.Fatalf("t1 usage = %+v, want InputTokens=450 OutputTokens=75", c2.Usage)
+	}
+
+	// Transcript must record assistant reply and turn_end under t1, not under s1.
+	var sawT1Assistant, sawT1TurnEnd, sawS1Assistant bool
+	for _, ev := range h.snapshotEvents() {
+		if ev.turnID == "t1" && ev.kind == evAssistant && strings.Contains(firstString(ev.payload, "text"), "Rebase and steer complete.") {
+			sawT1Assistant = true
+		}
+		if ev.turnID == "t1" && ev.kind == evTurnEnd {
+			sawT1TurnEnd = true
+		}
+		if ev.turnID == "s1" && ev.kind == evAssistant {
+			sawS1Assistant = true
+		}
+	}
+	if !sawT1Assistant || !sawT1TurnEnd || sawS1Assistant {
+		t.Fatalf("transcript attribution wrong: sawT1Assistant=%v sawT1TurnEnd=%v sawS1Assistant=%v",
+			sawT1Assistant, sawT1TurnEnd, sawS1Assistant)
+	}
+
+	mu.Lock()
+	joined := strings.Join(thirdUsers, "\n")
+	mu.Unlock()
+	if !strings.Contains(joined, "STEER_AFTER_TOOL_STEP") {
+		t.Fatalf("3rd model call missing steer text: %q", joined)
+	}
+
+	// Subsequent ordinary turn must run cleanly on the same resident process.
+	h.inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "go with recommendations"}
+	c3 := h.nextCompletion(20 * time.Second)
+	if c3.TurnID != "t2" || c3.Status != stSucceeded || !strings.Contains(c3.Result, "Follow-up turn works.") {
+		t.Fatalf("follow-up completion = %+v, want t2 succeeded", c3)
+	}
+}
+
+func TestAntigravityACPClearsInflightOnTurnComplete(t *testing.T) {
+	poller := newInboxPoller(NewTransport("http://127.0.0.1:0", "tok"), "s-clear", "")
+	poller.markInflight("t1")
+	if !poller.isInflight("t1") {
+		t.Fatal("expected t1 to be marked inflight")
+	}
+
+	var completed []TurnCompleteRequest
+	d := &agyACPDriver{
+		ctx:     context.Background(),
+		job:     &ClaimedSession{SessionID: "s-clear", Provider: providerAntigravity},
+		inbox:   poller,
+		emit:    func(string, map[string]interface{}) {},
+		emitFor: func(string, string, map[string]interface{}) {},
+		setTurn: func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			completed = append(completed, req)
+			return nil
+		},
+		turn: newAgyACPActiveTurn(context.Background(), "t1", "req-1"),
+	}
+
+	d.finishTurn(&agyACPPromptSettled{reqID: "req-1", result: json.RawMessage(`{"stopReason":"end_turn"}`)}, "")
+	if len(completed) != 1 || completed[0].TurnID != "t1" {
+		t.Fatalf("completions = %+v, want t1", completed)
+	}
+	if poller.isInflight("t1") {
+		t.Fatal("expected t1 to be cleared from inflight after finishTurn")
+	}
+}
+
+func TestAntigravityACPHandlePromptSettledBaseErrorRetiresWithPendingSteer(t *testing.T) {
+	client, _ := newMockAgyACPClient(t, nil)
+	poller := newInboxPoller(NewTransport("http://127.0.0.1:0", "tok"), "s-err-steer", "")
+	poller.markInflight("t1")
+
+	var completed []TurnCompleteRequest
+	d := &agyACPDriver{
+		ctx:       context.Background(),
+		job:       &ClaimedSession{SessionID: "s-err-steer", Provider: providerAntigravity},
+		client:    client,
+		inbox:     poller,
+		sessionID: "acp-s1",
+		emit:      func(string, map[string]interface{}) {},
+		emitFor:   func(string, string, map[string]interface{}) {},
+		setTurn:   func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			completed = append(completed, req)
+			return nil
+		},
+		turn: newAgyACPActiveTurn(context.Background(), "t1", "1"),
+	}
+	steerDone := make(chan struct{})
+	d.turn.pendingSteer = &agyACPSteer{
+		orbitTurnID: "s1",
+		targetTurn:  "t1",
+		text:        "steer text",
+		reqID:       "2",
+		prevReqID:   "1",
+		state:       deliveryEnqueued,
+		done:        steerDone,
+	}
+
+	d.handlePromptSettled(agyACPPromptSettled{reqID: "1", err: errors.New("upstream error")})
+
+	select {
+	case <-steerDone:
+	default:
+		t.Fatal("pending steer worker channel was not closed")
+	}
+	if d.turn != nil {
+		t.Fatalf("expected active turn to be cleared, got %+v", d.turn)
+	}
+	if d.client != nil {
+		t.Fatal("expected ACP client to be retired when base prompt fails with a pending steer")
+	}
+	if poller.isInflight("t1") {
+		t.Fatal("expected t1 to be cleared from inflight")
+	}
+	if len(completed) != 2 {
+		t.Fatalf("completions = %+v, want steer failure then base turn failure", completed)
+	}
+	if completed[0].TurnID != "s1" || completed[0].Subtype != subtypeSteer || completed[0].Status != stFailed {
+		t.Fatalf("first completion = %+v, want failed steer s1", completed[0])
+	}
+	if completed[1].TurnID != "t1" || completed[1].Status != stFailed {
+		t.Fatalf("second completion = %+v, want failed base turn t1", completed[1])
+	}
+}

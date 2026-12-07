@@ -33,6 +33,7 @@ import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
 import { conflictingUniqueKey } from '../tasks/task-supersession';
 import { checkCredentials, type CredentialCheck } from './feishu-open-platform';
 import { feishuTiming } from './feishu-timing';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /** pg_advisory_xact_lock namespace for the per-account save serializer (`save`): 4,000,000 plus the migration's number. */
 const SAVE_LOCK_NAMESPACE = 4000489;
@@ -65,6 +66,7 @@ function settingsOf(row: FeishuApp, connectedReplicas: number): FeishuAppSetting
     messageDetail: row.messageDetail as FeishuMessageDetail,
     approvalsInFeishu: row.approvalsInFeishu,
     showOrbit: row.showOrbit,
+    alertsInFeishu: row.alertsInFeishu,
     defaultWorkspaceId: row.defaultWorkspaceId,
     ownerOpenId: row.ownerOpenId,
     ownerName: row.ownerName,
@@ -181,7 +183,7 @@ export class FeishuAppService {
    * keeps its row and takes the new secret: the owner's identity and the status stand, and the last failure is
    * cleared. Another app replaces the row: open_ids are per app (§4.1), so the owner's identity and the status go
    * with the old one, and so will whatever later hangs off it; the account's own choices — the switch, the detail,
-   * approvals in Feishu, Show Orbit in Feishu, the default workspace, the settings of others' sessions — carry over. Who can use the bot does
+   * approvals in Feishu, Show Orbit in Feishu, Send alerts to Feishu, the default workspace, the settings of others' sessions — carry over. Who can use the bot does
    * not (§14.1): another app is available to other people, so it starts as Only you. An App ID another account holds
    * fails the insert on its unique key, and the old row stays.
    */
@@ -201,6 +203,7 @@ export class FeishuAppService {
             messageDetail: current.messageDetail,
             approvalsInFeishu: current.approvalsInFeishu,
             showOrbit: current.showOrbit,
+            alertsInFeishu: current.alertsInFeishu,
             defaultWorkspaceId: current.defaultWorkspaceId,
             openWorkspaceId: current.openWorkspaceId,
             openPermissionMode: current.openPermissionMode,
@@ -223,8 +226,9 @@ export class FeishuAppService {
    */
   async change(ownerId: string, change: FeishuAppChange): Promise<FeishuIntegration> {
     if (change.defaultWorkspaceId) {
+      // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
       const workspace = await this.prisma.workspace.findFirst({
-        where: { id: change.defaultWorkspaceId, ownerId, deletedAt: null },
+        where: { id: change.defaultWorkspaceId, ownerId, ...VISIBLE_WORKSPACE },
         select: { id: true },
       });
       if (!workspace) throw new NotFoundException('workspace not found');
@@ -234,6 +238,7 @@ export class FeishuAppService {
       ...(change.messageDetail !== undefined ? { messageDetail: change.messageDetail } : {}),
       ...(change.approvalsInFeishu !== undefined ? { approvalsInFeishu: change.approvalsInFeishu } : {}),
       ...(change.showOrbit !== undefined ? { showOrbit: change.showOrbit } : {}),
+      ...(change.alertsInFeishu !== undefined ? { alertsInFeishu: change.alertsInFeishu } : {}),
       ...(change.defaultWorkspaceId !== undefined ? { defaultWorkspaceId: change.defaultWorkspaceId } : {}),
     };
     if (Object.keys(data).length > 0) {
@@ -254,7 +259,7 @@ export class FeishuAppService {
    */
   async saveAccess(ownerId: string, change: FeishuAccessChange): Promise<FeishuIntegration> {
     const live = async (id: string) =>
-      (await this.prisma.workspace.count({ where: { id, ownerId, deletedAt: null } })) > 0;
+      (await this.prisma.workspace.count({ where: { id, ownerId, ...VISIBLE_WORKSPACE } })) > 0;
     if (change.workspaceId && !(await live(change.workspaceId))) throw new NotFoundException('workspace not found');
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { id: true, openWorkspaceId: true } });
     if (!app) throw new NotFoundException('No Feishu app is connected to this account.');

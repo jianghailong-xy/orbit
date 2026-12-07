@@ -34,6 +34,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.AccountSandbox
+import io.orbitd.android.core.cards.AccountSandboxes
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
@@ -47,23 +49,24 @@ import io.orbitd.android.translation.TranslationCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** Settings' own pages; "workspace" is the workspace list's gear, "profile" the header's edit card and "account" the Profile row's page;
  * "providers" is the Providers half of the Machines & models page, whose pool and key pages ("machines-and-models" with a
- * record) are one push further; the machines are listed on the Settings home itself. */
+ * record) are one push further, as is Providers' Model routing ("model-routing"); the machines are listed on the Settings home itself. */
 @Composable
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null) {
     // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
     CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
-        workspaceDeleted, deviceAlerts, notifications, about) }
+        workspaceDeleted, deviceAlerts, notifications, about, driveStorage) }
 }
 
 @Composable
 private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
@@ -72,10 +75,12 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         // No Settings row opens it now (the list holds the machines); a task's Open account and an orbit://settings/machines link still do.
         "machines" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.MACHINES)
         "providers" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS)
+        "model-routing" -> ModelRoutingPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
         "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open)
         "sharing" -> SharingSettings(api, revision, open)
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
+        "sandboxes" -> SandboxesSettingsPage(api, revision, open)
         "access-tokens" -> AccessTokensSettings(api, revision)
         // The account-wide Terminals page is gone (docs/mocks/terminals-on-machine-page): each machine's page lists its own, so an old
         // route to it opens Machines & models.
@@ -89,11 +94,23 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         }
         // Android only: the installed version and its updates from GitHub (iOS updates through TestFlight).
         // Build information sits here since the list lost its version line (iOS's Settings has none).
-        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
             about()
-            TextButton(onClick = { open(OrbitRoute(Destination.BUILD)) }) { Text("Build information") }
+            SettingsGroup(null) {
+                ListItem(
+                    headlineContent = { Text("Build information") },
+                    colors = settingsRowColors(),
+                    leadingContent = { SettingsIcon(R.drawable.ic_info) },
+                    trailingContent = {
+                        Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                    modifier = Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.BUILD)) },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
         }
-        else -> SettingsHome(api, revision, open, logout, deviceAlerts)
+        else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage)
     }
 }
 
@@ -107,9 +124,9 @@ fun settingsTitle(page: String?, record: String? = null): String = when (page) {
         record != null -> poolTitle(record.substringAfter(':'))
         else -> null
     } ?: MachinesAndModels.TITLE
-    "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS
+    "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS; "model-routing" -> ModelRouting.TITLE
     "sessions" -> GENERAL; "workspace" -> "Workspace settings"; "sharing" -> "Shared links"; "access-tokens" -> AccessTokens.TITLE
-    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
+    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "sandboxes" -> AccountSandboxes.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
 }
 
 /** SettingsHome.runnersValue: "3 of 4 online" — how many of the account's machines can take work right now. */
@@ -129,6 +146,7 @@ internal const val GENERAL = "General"
 internal const val SETTINGS_PERSONAL = "Personal"
 /** SettingsHome.title(.profile): the row opening the email and Change password, and that page's title. */
 internal const val SETTINGS_PROFILE = "Profile"
+internal const val SETTINGS_STORAGE = "Storage"
 /** SettingsHome.title(.providers): the row opening the pools' half of the Machines & models page, and that page's title. */
 internal const val SETTINGS_PROVIDERS = "Providers"
 
@@ -141,8 +159,8 @@ internal const val SESSION_ORCHESTRATION_HINT = "Sessions in every workspace can
 internal const val SUGGESTED_REPLIES = "Suggested replies"
 internal const val SUGGESTED_REPLIES_HINT = "When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account."
 
-/** SettingsCopy's smart model selection switch: its name doesn't say what it does, so the web's hint is its footer on the Sessions
- * page. */
+/** The smart model selection switch, on Providers › Model routing as the web's ModelRoutingPage has it: its name doesn't say what it
+ * does, so the web's hint is under it. */
 internal const val SMART_MODEL_SELECTION = "Route by tier"
 internal const val SMART_MODEL_SELECTION_HINT = "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."
 
@@ -150,7 +168,7 @@ internal const val SMART_MODEL_SELECTION_HINT = "Coordinators suggest a tier for
 internal fun smartModelSelection(preferences: JsonObject?): Boolean =
     (preferences?.get("modelRouting") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull != false
 
-/** SettingsCopy's Optimize For row, directly below Smart model selection (board docs/mocks/routing-mode-account/01-account-wide-optimize-for.png):
+/** The Optimize For row, directly below Route by tier on Model routing (board docs/mocks/routing-mode-account/01-account-wide-optimize-for.png):
  * the account-wide preference `preferences.optimizeFor`, one segmented control for every Agent at once. */
 internal const val OPTIMIZE_FOR = "Optimize For"
 internal const val OPTIMIZE_FOR_DETAIL = "What to favour when a model is picked at a tier."
@@ -175,7 +193,7 @@ internal const val SETTINGS_SIGN_OUT_TITLE = "Sign out?"
 /** One preference key written alone, as Settings and its Sessions page write theirs. What the server then has, read back after the
  * write, is what the whole app follows: the theme, smart model selection and session recaps each have a page-wide answer. */
 @Composable
-private fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord): (String, JsonPrimitive) -> Unit {
+internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord): (String, JsonPrimitive) -> Unit {
     val appearance = LocalAppearanceChanged.current
     val smartSelectionChanged = LocalSmartSelectionChanged.current
     val recapsChanged = LocalSessionRecapsChanged.current
@@ -201,7 +219,7 @@ private fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord):
  * (GitHub), then Providers — then About (Android only: its updates) and Sign out: iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
-    deviceAlerts: () -> Boolean?) {
+    deviceAlerts: () -> Boolean?, driveStorage: String?) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -236,6 +254,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     val terminalRequests = rememberLiveTerminalRequests(remember(api) { TerminalRequestStore.of(api) })
     var sharedLinks by remember(api) { mutableStateOf<String?>(null) }
     var accessTokens by remember(api) { mutableStateOf<String?>(null) }
+    var sandboxes by remember(api) { mutableStateOf<List<AccountSandbox>?>(null) }
     var alerts by remember { mutableStateOf(deviceAlerts()) }
     var signingOut by remember { mutableStateOf(false) }
     var resumedCount by remember { mutableIntStateOf(0) }
@@ -257,6 +276,10 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         launch {
             try { accessTokens = settingsAccessTokensValue(AccessTokens.tokens(accessTokenList(api.get("access-tokens")), AccessTokens.Tab.ACTIVE).size) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+        launch {
+            try { sandboxes = AccountSandboxes.decodeSandboxes(api.get("sandboxes/account")) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
@@ -296,6 +319,20 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
                 Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
             SettingChangedLine("theme", user, preference)
+            // Drive's Storage, with Trash a step in, after Appearance as on the web and the iPhone; only while the server has Drive on
+            // (docs/mocks/drive-mac-android-files-native ⑱).
+            driveStorage?.let { value ->
+                SettingsLink(SETTINGS_STORAGE, R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
+            }
+            if (user?.flag("sandboxesAvailable") == true) {
+                val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes)
+                SettingsLink(
+                    AccountSandboxes.TITLE,
+                    R.drawable.ic_cloud,
+                    sbStatus?.text,
+                    valueColor = if (sbStatus?.active == true) Ink.green else null,
+                ) { page("sandboxes") }
+            }
             SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
             SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(AccessTokens.TITLE, R.drawable.ic_key, accessTokens) { page("access-tokens") }
@@ -376,9 +413,8 @@ private fun ProfileSettingsPage(api: ManagementApi, revision: Long, open: (Orbit
 }
 
 /** iOS's General page (SessionSettings): the account's session settings, in iOS's order, each in a group of its own with the
- * web's hint as its footer (docs/mocks/ios-settings-order, 2A), and the account-wide Optimize For below Smart model selection
- * (docs/mocks/routing-mode-account/01-account-wide-optimize-for.png). Each is written alone the moment it moves; absent on the
- * server means on. */
+ * web's hint as its footer (docs/mocks/ios-settings-order, 2A). Route by tier and Optimize For are on Providers › Model routing, as
+ * the web has them. Each is written alone the moment it moves; absent on the server means on. */
 @Composable
 private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
@@ -400,29 +436,6 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
         SettingsGroup(null, footer = SESSION_ORCHESTRATION_HINT) {
             SettingsSwitch("Session orchestration", on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
             SettingChangedLine("enableOrchestration", user, preference)
-        }
-        // On unless the account turned it off; written alone (iOS 9fb3ae6ee).
-        SettingsGroup(null, footer = SMART_MODEL_SELECTION_HINT) {
-            SettingsSwitch(SMART_MODEL_SELECTION, smartModelSelection(preferences), record.ready, Modifier.settingRow("modelRouting")) { preference("modelRouting", JsonPrimitive(it)) }
-            SettingChangedLine("modelRouting", user, preference)
-        }
-        // Account-wide, one answer for every Agent (docs/mocks/routing-mode-account/01-account-wide-optimize-for.png): absent reads
-        // as Balance, and a segment writes the preference alone the moment it moves, as the switch above does. Only smart model
-        // selection reads it, so it shows only while that is on (owner, 2026-11-20); the saved value is kept while it is off.
-        if (smartModelSelection(preferences)) SettingsGroup(null) {
-            ListItem(headlineContent = { Text(OPTIMIZE_FOR) }, colors = settingsRowColors(), modifier = Modifier.settingRow("optimizeFor"),
-                supportingContent = { Text(OPTIMIZE_FOR_DETAIL) })
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                OPTIMIZE_FOR_VALUES.forEachIndexed { index, value ->
-                    SegmentedButton(selected = optimizeFor(preferences) == value, onClick = { preference("optimizeFor", JsonPrimitive(value)) },
-                        enabled = record.ready, shape = SegmentedButtonDefaults.itemShape(index, OPTIMIZE_FOR_VALUES.size), icon = {},
-                        // M3's 12dp a side clips "Intelligence" on a 393dp phone.
-                        contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(value.replaceFirstChar { it.uppercase() }, maxLines = 1)
-                    }
-                }
-            }
-            SettingChangedLine("optimizeFor", user, preference)
         }
         // The engine's guess at the next message after a Claude turn (docs/prompt-suggestions-design.md).
         SettingsGroup(null, footer = SUGGESTED_REPLIES_HINT) {
@@ -446,12 +459,12 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
 private fun SettingsIcon(icon: Int) = Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurface)
 
 @Composable
-private fun settingsRowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
+internal fun settingsRowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
 
 /** A group of rows under its header — none where its one row says the name (SettingsHome.header) — and, where it has one, the line
  * under it (SettingsHome.footer). */
 @Composable
-private fun SettingsGroup(title: String?, footer: String? = null, trailing: String? = null, trailingColor: Color? = null, rows: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String?, footer: String? = null, trailing: String? = null, trailingColor: Color? = null, rows: @Composable ColumnScope.() -> Unit) {
     if (title != null) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
             Text(title, Modifier.weight(1f).semantics { heading() },
@@ -484,14 +497,14 @@ private fun SettingsValue(title: String, icon: Int, value: String) {
 /** A menu on the row itself, as iOS's pickers are; a write goes out only for a different value. No glyph on the Sessions page, as
  * iOS draws none there. */
 @Composable
-private fun SettingsPicker(title: String, icon: Int?, current: String, options: List<Pair<String, String>>, enabled: Boolean,
+internal fun SettingsPicker(title: String, icon: Int?, current: String, options: List<Pair<String, String>>, enabled: Boolean,
     modifier: Modifier = Modifier, select: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
         ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), leadingContent = icon?.let { { SettingsIcon(it) } },
             trailingContent = { Text(options.firstOrNull { it.first == current }?.second ?: current, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.clickable(enabled = enabled, role = Role.DropdownList) { expanded = true })
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             options.forEach { (value, label) ->
                 DropdownMenuItem(text = { Text(label) }, trailingIcon = if (value == current) { { Text("✓") } } else null,
                     onClick = { expanded = false; if (value != current) select(value) })
@@ -500,10 +513,11 @@ private fun SettingsPicker(title: String, icon: Int?, current: String, options: 
     }
 }
 
-/** The Sessions page's switch: the row is the switch, its hint the group's footer. */
+/** The Sessions page's switch: the row is the switch, its hint the group's footer — or, given [detail], the line under its title. */
 @Composable
-private fun SettingsSwitch(title: String, checked: Boolean, enabled: Boolean, modifier: Modifier = Modifier, change: (Boolean) -> Unit) {
-    ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(),
+internal fun SettingsSwitch(title: String, checked: Boolean, enabled: Boolean, modifier: Modifier = Modifier, detail: String? = null,
+    change: (Boolean) -> Unit) {
+    ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), supportingContent = detail?.let { { Text(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = change))
 }

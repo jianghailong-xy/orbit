@@ -1053,6 +1053,8 @@ struct StepsRowView: View {
     let items: [TranscriptItem]
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @State private var expanded = false
+    /// macOS: the pointer over the line, which shows its caret (web `.chat-steps-line:hover`).
+    @State private var hovering = false
     private let summary: StepsSummary
 
     /// `live`: whether the turn is still running — only then is a call without its answer drawn under
@@ -1089,22 +1091,37 @@ struct StepsRowView: View {
     }
 
     /// The muted sentence and its failures. Touch has no hover, so the chevron stays, faint, to say
-    /// the line opens.
+    /// the line opens. The Mac draws the web's line (board docs/mocks/macos-web-alignment, session row "Tool and
+    /// card rows"): 13 in `--text-3`, `--text-2` under the pointer, its caret shown only then or while open.
     private var line: some View {
         HStack(spacing: 6) {
-            (Text(summary.line).foregroundColor(.secondary)
+            (Text(summary.line).foregroundColor(lineInk)
                 + Text(summary.failed > 0 ? " · \(summary.failed) failed" : "").foregroundColor(.red))
-                .font(.orbitLabel)
+                .font(lineFont)
                 .lineLimit(2)
             // Turned, not swapped — see ToolCardView: the two chevron symbols are different sizes.
             Image(systemName: "chevron.right")
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
+                .opacity(caretShown ? 1 : 0)
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
         .onTapGesture { expanded.toggle() }
+        #if os(macOS)
+        .onHover { hovering = $0 }
+        #endif
     }
+
+    #if os(macOS)
+    private var lineInk: Color { hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3 }
+    private var lineFont: Font { .orbitListSubtitle }
+    private var caretShown: Bool { hovering || expanded }
+    #else
+    private var lineInk: Color { .secondary }
+    private var lineFont: Font { .orbitLabel }
+    private var caretShown: Bool { true }
+    #endif
 
     /// `● Show prisma datasource config`, then `⎿ $ grep …` for a shell call that said what it does.
     private func liveLine(_ call: StepsSummary.Live) -> some View {

@@ -302,6 +302,7 @@ export function EvidenceDecisionFacts({ row }: { row: PendingDecisionRow }): JSX
       <div className="decision-ask-meta">
         {`${row.taskId} · rev ${row.evidenceRevision} · `}
         {row.criterion ? row.criterion.key : DECISION_NO_CRITERION}
+        {row.submittedAt ? ` · ${decisionReceiptTime(row.submittedAt)}` : ''}
       </div>
     </>
   );

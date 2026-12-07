@@ -236,10 +236,21 @@ final class SessionDisplayTests: XCTestCase {
     private func facts(_ phase: SessionPhase = .idle, released: Bool = false, outcome: SessionTurnOutcome? = nil,
                        waitingOn: SessionWaitingOn? = nil, endReason: String? = nil, workFinished: Bool = false,
                        activity: String? = nil, pendingApprovals: Int? = nil,
-                       runningBgCount: Int? = nil) -> SessionDisplayFacts {
+                       runningBgCount: Int? = nil, runnerUnreachable: Bool? = nil) -> SessionDisplayFacts {
         SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: outcome, waitingOn: waitingOn,
                             endReason: endReason, workFinished: workFinished, activity: activity,
-                            pendingApprovals: pendingApprovals, runningBgCount: runningBgCount)
+                            pendingApprovals: pendingApprovals, runningBgCount: runningBgCount,
+                            runnerUnreachable: runnerUnreachable)
+    }
+
+    /// A conversation whose runner is not answering carries the grey Runner unreachable mark, last, as
+    /// the web's `sessionMarks` pushes it.
+    func testARunnerThatIsNotAnsweringIsTheLastMarkAndGrey() throws {
+        XCTAssertEqual(SessionDisplay.marks(facts(runnerUnreachable: true)), [.runnerUnreachable])
+        XCTAssertEqual(SessionDisplay.marks(facts(waitingOn: .hold, runnerUnreachable: true)),
+                       [.onHold, .runnerUnreachable])
+        XCTAssertEqual(SessionMark.runnerUnreachable.tone, .neutral)
+        XCTAssertEqual(SessionMark.runnerUnreachable.word, "Runner unreachable")
     }
 
     /// Owner 2026-11-25: no Disconnected mark. A released failure is Failed whatever its error says; nothing reads
@@ -341,7 +352,7 @@ final class SessionDisplayTests: XCTestCase {
             XCTAssertTrue(rules.contains("\(key): { word: '\(state.word)'"), "STATES.\(key) says \(state.word)")
         }
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",
-                                           .onHold: "ON_HOLD"]
+                                           .onHold: "ON_HOLD", .runnerUnreachable: "RUNNER_UNREACHABLE"]
         let tones: [SessionStatusGlyph.Tone: String] = [.warning: "amber", .error: "red", .neutral: "grey"]
         for mark in SessionMark.allCases {
             let key = keys[mark]!
@@ -372,7 +383,7 @@ final class SessionDisplayTests: XCTestCase {
             XCTAssertTrue(web.contains("\(key): { word: '\(state.word)'"), "web says \(state.word) for \(key)")
         }
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",
-                                           .onHold: "ON_HOLD"]
+                                           .onHold: "ON_HOLD", .runnerUnreachable: "RUNNER_UNREACHABLE"]
         let tones: [SessionStatusGlyph.Tone: String] = [.warning: "amber", .error: "red", .neutral: "grey"]
         for mark in SessionMark.allCases {
             XCTAssertTrue(web.contains("\(keys[mark]!): { word: '\(mark.word)', tone: '\(tones[mark.tone]!)' }"),

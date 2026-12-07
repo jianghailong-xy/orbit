@@ -15,14 +15,6 @@ import {
 export const CRITERION_UNLANDED_WAKE_PROJECT_GONE = 'PROJECT_GONE';
 
 /**
- * The project still exists and its automation switch is off at authorization time.
- *
- * Spelled as the three sibling producers spell it, because it is the same refusal about the same
- * column: a refusal of automation, not a claim that the committed criterion fact was false.
- */
-export const CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED = 'COORDINATOR_DISABLED';
-
-/**
  * Who this fact is recorded FOR, in the case where it is only recorded.
  *
  * The same surface its readiness sibling ends on, and still for the same reason: what an authorized
@@ -95,7 +87,7 @@ export interface CriterionUnlandedDelivery {
  * =============================================================
  * `CompletionInputRouter.route`'s default allows every committed input, which is right for a
  * revision an agent chose to submit and wrong here: the fact is derived from the project's rows, so
- * it answers to the project's coordinator switch. "Not landed → wake → could not land → wake" is
+ * it answers to the project as it is at authorization (still there). "Not landed → wake → could not land → wake" is
  * bounded by the fact's own identity — the same unlanded work is one key, held once delivered — and
  * what the coordinator spends trying to land it is bounded by its fuse. `authorize` below is
  * composed cheapest refusal first with `convergence.authorizeWake` LAST — that records a judgment,
@@ -207,12 +199,9 @@ export class CriterionUnlandedProducer {
     // hoisting it would make permission decide who wins the idempotency key.
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },
-      select: { coordinatorEnabled: true },
+      select: { id: true },
     });
     if (!project) return { allowed: false, refusalCode: CRITERION_UNLANDED_WAKE_PROJECT_GONE };
-    if (!project.coordinatorEnabled) {
-      return { allowed: false, refusalCode: CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED };
-    }
     return this.convergence.authorizeWake(fact, claim);
   };
 }

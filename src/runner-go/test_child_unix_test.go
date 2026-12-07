@@ -1,10 +1,9 @@
-//go:build !windows
-
 package main
 
-// What the tests that re-execute this test binary as an unprivileged child share, on every platform but
-// Windows: `orbit host setup` (host_setup_linux_test.go), the project CLI exit codes, and an engine binary
-// the runner may not update (engineupdate_permissions_unix_test.go), which macOS builds too.
+// What the tests that re-execute this test binary as an unprivileged child share: `orbit host setup`
+// (host_setup_linux_test.go), the project CLI exit codes, and an engine binary the runner may not update
+// (engineupdate_permissions_unix_test.go), which macOS builds too. Windows builds it for the tests that
+// name these and are listed in windows-test-skips.txt.
 
 import (
 	"os"

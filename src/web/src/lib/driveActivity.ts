@@ -9,8 +9,6 @@ import { formatSize } from './drive';
 import { syncRunning, type DriveSync, type DriveSyncView } from './driveSyncs';
 
 export const DRIVE_ACTIVITY_TITLE = 'Activity';
-export const DRIVE_ACTIVITY_OPEN = 'Show activity';
-export const DRIVE_ACTIVITY_CLOSE = 'Back to chat';
 export const DRIVE_ACTIVITY_EMPTY = 'Nothing has happened in your Drive yet.';
 
 /** The panel's view, kept per browser: the chat or the activity log. */

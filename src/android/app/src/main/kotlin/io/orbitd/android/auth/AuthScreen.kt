@@ -186,6 +186,13 @@ internal fun AuthMessage.sentence(): Int = when (this) {
     AuthMessage.GOOGLE_ACCOUNT_MISMATCH -> R.string.auth_google_account_mismatch
     AuthMessage.GOOGLE_EMAIL_NOT_AUTHORITATIVE -> R.string.auth_google_email_not_authoritative
     AuthMessage.GOOGLE_ACCOUNT_NOT_FOUND -> R.string.auth_google_account_not_found
+    AuthMessage.APPLE_NOT_CONFIGURED -> R.string.auth_apple_not_configured
+    AuthMessage.APPLE_SIGN_IN_FAILED -> R.string.auth_apple_sign_in_failed
+    AuthMessage.APPLE_EMAIL_MISSING -> R.string.auth_apple_email_missing
+    AuthMessage.APPLE_EMAIL_AMBIGUOUS -> R.string.auth_apple_email_ambiguous
+    AuthMessage.APPLE_ACCOUNT_MISMATCH -> R.string.auth_apple_account_mismatch
+    AuthMessage.APPLE_EMAIL_NOT_AUTHORITATIVE -> R.string.auth_apple_email_not_authoritative
+    AuthMessage.APPLE_ACCOUNT_NOT_FOUND -> R.string.auth_apple_account_not_found
 }
 
 /**

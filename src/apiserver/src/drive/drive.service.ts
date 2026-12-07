@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { DRIVE_CHUNK_MAX } from './drive-chunks.service';
 import { driveChatTurnOf, followDriveChatChange, recordDriveChatChange } from './drive-chat-change-record';
+import { flagDriveUsage } from './drive-usage-sql';
 
 /**
  * The drive's name layer (docs/drive-technical-design.md §1, §3, §5.4): folders and files over the chunk
@@ -985,7 +986,10 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
         entryId: entry.id, versionId, newVersion: true, replacedVersionId: current.id, trashGroupId: groupId, sizeBytes: size,
       });
     }, loggedRetry(this.logger, 'drive.commit', { transaction: TRANSACTION }));
-    if (!outcome.replayed) this.announce(ownerId, outcome.result.seq);
+    if (!outcome.replayed) {
+      await flagDriveUsage(this.prisma, [ownerId]);
+      this.announce(ownerId, outcome.result.seq);
+    }
     return { ...outcome.result, replayed: outcome.replayed };
   }
 
@@ -1093,6 +1097,8 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
         lockFirst = true;
         continue;
       }
+      // Only a replacing rename moves bytes: the target's version goes to Trash. A plain rename or move does not.
+      if ('replaced' in outcome) await flagDriveUsage(this.prisma, [ownerId]);
       this.announce(ownerId, outcome.seq);
       return entryView(outcome.entry);
     }
@@ -1133,7 +1139,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
       { entryId: target.id, parentId: target.parentId, op: 'UPSERT' },
     ]);
     await recordMove(tx, ownerId, writer, target.id, source.parentId === target.parentId ? 'RENAME' : 'MOVE', target.parentId!, now);
-    return { entry: { ...updated, seq: BigInt(seq) }, seq };
+    return { entry: { ...updated, seq: BigInt(seq) }, seq, replaced: true as const };
   }
 
   /**
@@ -1200,6 +1206,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
       });
       return { groupId, seq, open: under.open as string[] | null };
     }, loggedRetry(this.logger, 'drive.moveToTrash', { transaction: TRANSACTION })).catch(limitHit);
+    await flagDriveUsage(this.prisma, [ownerId]);
     this.announce(ownerId, first.seq);
     if (first.open === null || first.open.length) await this.finishTrash(ownerId, first.groupId, first.open);
     return { trashGroupId: first.groupId };
@@ -1268,6 +1275,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
         return { seq, open: under.open, done };
       }, loggedRetry(this.logger, 'drive.finishTrash', { transaction: TRANSACTION })).catch(limitHit);
       if (!step) return;
+      await flagDriveUsage(this.prisma, [ownerId]);
       this.announce(ownerId, step.seq);
       if (step.done) return;
       from = step.open.length ? step.open : null;
@@ -1354,6 +1362,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
         return { ids, seq, open: next, orphansLeft: left, done };
       }, loggedRetry(this.logger, 'drive.restoreGroup', { transaction: TRANSACTION })).catch(limitHit);
       if (!step) break;
+      await flagDriveUsage(this.prisma, [ownerId]);
       restored.push(...step.ids);
       this.announce(ownerId, step.seq);
       if (step.done) break;
@@ -1410,6 +1419,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
         return { ids, seq, open: next };
       }, loggedRetry(this.logger, 'drive.restoreItem', { transaction: TRANSACTION })).catch(limitHit);
       if (!step) break;
+      await flagDriveUsage(this.prisma, [ownerId]);
       restored.push(...step.ids);
       this.announce(ownerId, step.seq);
       if (!step.open.length) break;
@@ -1464,6 +1474,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
       const seq = await recordChanges(tx, ownerId, [{ entryId, parentId: parent.id, op: 'UPSERT' }]);
       return { entry: { ...created, seq: BigInt(seq) }, seq };
     }, loggedRetry(this.logger, 'drive.restoreVersion', { transaction: TRANSACTION }));
+    await flagDriveUsage(this.prisma, [ownerId]);
     this.announce(ownerId, outcome.seq);
     return entryView(outcome.entry);
   }
@@ -1486,6 +1497,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
         if (!picked) await deleteEmptyGroups(tx, ownerId, [groupId]);
         return picked && (await tx.driveTrashGroup.count({ where: { id: groupId, ownerId } })) > 0;
       }, loggedRetry(this.logger, 'drive.deleteGroup', { transaction: TRANSACTION })).catch(limitHit);
+      await flagDriveUsage(this.prisma, [ownerId]);
       if (!more) return { deleted: true };
     }
   }
@@ -1501,6 +1513,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
       await tx.driveVersion.delete({ where: { id: version.id } });
       if (version.trashGroupId) await deleteEmptyGroups(tx, ownerId, [version.trashGroupId]);
     }, loggedRetry(this.logger, 'drive.deleteVersion', { transaction: TRANSACTION }));
+    await flagDriveUsage(this.prisma, [ownerId]);
     return { deleted: true };
   }
 
@@ -1517,6 +1530,7 @@ export class DriveService implements OnApplicationBootstrap, OnModuleDestroy {
         });
         return empty.count > 0;
       }, loggedRetry(this.logger, 'drive.emptyTrash', { transaction: TRANSACTION })).catch(limitHit);
+      await flagDriveUsage(this.prisma, [ownerId]);
       if (!more) return { deleted: true };
     }
   }

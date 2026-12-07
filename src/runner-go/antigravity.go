@@ -303,6 +303,7 @@ func antigravityEnv(job *ClaimedSession, execDir string) []string {
 		envWiki:                     wikiEnv(job.WikiDisabled),
 		envDocuments:                documentsEnv(job.DocumentsDisabled),
 		envBrowser:                  browserEnv(job.BrowserEnabled),
+		envSandbox:                  sandboxEnv(job.SandboxEnabled),
 		envWorkflows:                workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:              scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt:      "0",
@@ -695,6 +696,9 @@ var antigravityFailureRules = []failureRule{
 	{Prefix: "agent executor error: generating and executing: Error 400, Message: API key not valid.", Kind: failureCredentialRefused},
 	{Prefix: "agent executor error: generating and executing: Error 402, Message: ", Kind: failureAccountAction},
 	{Prefix: "agent executor error: generating and executing: Error 429, Message: You exceeded your current quota", Kind: failureUsageLimit},
+	// The connection to Google broke before any answer (production 2026-12-04: "… request failed: Post \"https://…\":
+	// write tcp …: write: broken pipe"): says nothing of the account. DROPPED_CONNECTION_ERROR_PREFIX in @orbit/shared.
+	{Prefix: "agent executor error: generating and executing: request failed: ", Kind: failureTransport},
 }
 
 // agyRetryDelay is the wait Google's RetryInfo names in agy's error ("retryDelay:40s").
@@ -987,6 +991,7 @@ func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSessio
 	if len(pendingShellCtx) > 0 {
 		text = strings.Join(pendingShellCtx, "\n") + "\n\n" + text
 	}
+	text = leadWithReplyFileCorrection(job.SessionID, resp, text)
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))
@@ -1303,7 +1308,7 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 			} else {
 				// A runner stop leaves the command the drain budget an active turn gets.
 				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
-				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit)
+				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
 				stopShell()
 				if shellErr != nil {
 					logln("executable shell start failed for", job.SessionID+":", shellErr)
@@ -1325,7 +1330,10 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 			// RunInterruptRequest.stopBackgroundWork — the composer's Stop ends this session's
 			// background work with the turn; see bgTailer.stopBackgroundWork.
 			stopBackgroundWorkForTurn(bg, resp)
-			emit(evInterrupt, map[string]interface{}{})
+			// A Stop that ended a `!` shell command wrote its marker with that turn (shell_turn_stop.go).
+			if !inbox.stoppedShellTurn(resp) {
+				emit(evInterrupt, map[string]interface{}{})
+			}
 		case "reload":
 			pendingReloads = append(pendingReloads, resp)
 			applyReloads()

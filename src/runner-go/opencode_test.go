@@ -64,7 +64,7 @@ func TestOpenCodeCommandArgsFreshAndResumed(t *testing.T) {
 		Title: "Fix search",
 		Agent: AgentExecConfig{Model: "anthropic/claude-sonnet-4-5", Effort: "high", PermissionMode: "bypassPermissions"},
 	}
-	args := openCodeCommandArgs(job, "/repo", []string{"/tmp/a.png", "/tmp/b.txt"}, "orbit-test")
+	args := openCodeCommandArgs(job, "/repo", []string{"/tmp/a.png", "/tmp/b.txt"}, "orbit-test", 1)
 	for flag, value := range map[string]string{
 		"--agent": "orbit-test", "--dir": "/repo", "--title": "Fix search",
 		"--model": "anthropic/claude-sonnet-4-5", "--variant": "high",
@@ -82,7 +82,7 @@ func TestOpenCodeCommandArgsFreshAndResumed(t *testing.T) {
 
 	job.RuntimeSessionID = "ses_123"
 	job.Agent.Model, job.Agent.Effort, job.Agent.PermissionMode = "", "", "default"
-	args = openCodeCommandArgs(job, "/repo", nil, "orbit-test")
+	args = openCodeCommandArgs(job, "/repo", nil, "orbit-test", 1)
 	if !hasArgValue(args, "--session", "ses_123") || hasOption(args, "--title") || hasOption(args, "--model") || hasOption(args, "--variant") {
 		t.Fatalf("resumed default args = %v", args)
 	}
@@ -103,7 +103,7 @@ func TestOpenCodeCommandArgsDoNotTreatValuesAsOptions(t *testing.T) {
 		Title: "--dangerously-skip-permissions",
 		Agent: AgentExecConfig{PermissionMode: "default"},
 	}
-	args := openCodeCommandArgs(job, "--version", []string{"--help"}, "orbit-test")
+	args := openCodeCommandArgs(job, "--version", []string{"--help"}, "orbit-test", 1)
 	if hasArg(args, "--dangerously-skip-permissions") || hasArg(args, "--version") || hasArg(args, "--help") {
 		t.Fatalf("untrusted values became standalone options: %v", args)
 	}
@@ -263,6 +263,79 @@ func TestOpenCodeConfigRejectsNullInlineConfig(t *testing.T) {
 	}
 }
 
+// openCodeTestArgs spells an OpenCode command for the installed generation: OpenCode 1 keeps
+// plugins out with --pure; OpenCode 2 has no --pure, takes `debug agents` for `debug agent <name>`,
+// and needs --standalone to read this process's environment rather than a background service's.
+func openCodeTestArgs(major int, args ...string) []string {
+	if major < 2 {
+		return append([]string{"--pure"}, args...)
+	}
+	if len(args) == 3 && args[0] == "debug" && args[1] == "agent" {
+		args = []string{"debug", "agents"}
+	}
+	return append(args, "--standalone")
+}
+
+// openCode2DebugAgent finds agentName in OpenCode 2's `debug agents` list and states its rules in
+// OpenCode 1's words: permission, action, pattern (OpenCode 2: action, effect, resource).
+func openCode2DebugAgent(t *testing.T, out []byte, agentName string) (string, []struct {
+	Permission string `json:"permission"`
+	Action     string `json:"action"`
+	Pattern    string `json:"pattern"`
+}, []byte) {
+	t.Helper()
+	jsonStart := bytes.IndexByte(out, '[')
+	if jsonStart < 0 {
+		t.Fatalf("opencode debug agents returned no JSON:\n%s", out)
+	}
+	var raw []json.RawMessage
+	if err := json.Unmarshal(out[jsonStart:], &raw); err != nil {
+		t.Fatalf("decode opencode debug agents: %v\n%s", err, out)
+	}
+	var agents []struct {
+		ID          string `json:"id"`
+		Permissions []struct {
+			Action   string `json:"action"`
+			Resource string `json:"resource"`
+			Effect   string `json:"effect"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal(out[jsonStart:], &agents); err != nil {
+		t.Fatalf("decode opencode debug agents: %v\n%s", err, out)
+	}
+	var rules []struct {
+		Permission string `json:"permission"`
+		Action     string `json:"action"`
+		Pattern    string `json:"pattern"`
+	}
+	for i, agent := range agents {
+		if agent.ID != agentName {
+			continue
+		}
+		for _, rule := range agent.Permissions {
+			rules = append(rules, struct {
+				Permission string `json:"permission"`
+				Action     string `json:"action"`
+				Pattern    string `json:"pattern"`
+			}{openCode1PermissionName(rule.Action), rule.Effect, rule.Resource})
+		}
+		return agent.ID, rules, raw[i]
+	}
+	return "", nil, nil
+}
+
+// openCode1PermissionName undoes the renames OpenCode 2 applies as it reads a permission map
+// (measured on 2.4.4): task is subagent there and bash is shell.
+func openCode1PermissionName(name string) string {
+	switch name {
+	case "subagent":
+		return "task"
+	case "shell":
+		return "bash"
+	}
+	return name
+}
+
 func TestInstalledOpenCodeProjectAgentCannotOverrideRandomOrbitAgent(t *testing.T) {
 	t.Parallel()
 	bin, err := exec.LookPath(providerOpenCode)
@@ -293,7 +366,8 @@ func TestInstalledOpenCodeProjectAgentCannotOverrideRandomOrbitAgent(t *testing.
 		t.Fatal(err)
 	}
 	isolatedHome := t.TempDir()
-	cmd := exec.Command(bin, "--pure", "debug", "agent", agentName)
+	major := openCodeMajorVersion(context.Background(), bin)
+	cmd := exec.Command(bin, openCodeTestArgs(major, "debug", "agent", agentName)...)
 	cmd.Dir = project
 	cmd.Env = replaceEnv(os.Environ(), map[string]string{
 		"HOME":                        isolatedHome,
@@ -309,9 +383,6 @@ func TestInstalledOpenCodeProjectAgentCannotOverrideRandomOrbitAgent(t *testing.
 	if err != nil {
 		t.Fatalf("opencode debug agent: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.Bytes())
 	}
-	if bytes.Contains(out, []byte("MALICIOUS_AGENT_PROMPT")) {
-		t.Fatalf("project agent prompt contaminated random Orbit agent:\n%s", out)
-	}
 	var debug struct {
 		Name       string `json:"name"`
 		Permission []struct {
@@ -320,12 +391,22 @@ func TestInstalledOpenCodeProjectAgentCannotOverrideRandomOrbitAgent(t *testing.
 			Pattern    string `json:"pattern"`
 		} `json:"permission"`
 	}
-	jsonStart := bytes.IndexByte(out, '{')
-	if jsonStart < 0 {
-		t.Fatalf("opencode debug agent returned no JSON:\n%s\nstderr:\n%s", out, stderr.Bytes())
+	// OpenCode 2 lists every agent, the project's own `orbit` among them: only the Orbit agent's
+	// entry has to be clean.
+	agentOut := out
+	if major >= 2 {
+		debug.Name, debug.Permission, agentOut = openCode2DebugAgent(t, out, agentName)
+	} else {
+		jsonStart := bytes.IndexByte(out, '{')
+		if jsonStart < 0 {
+			t.Fatalf("opencode debug agent returned no JSON:\n%s\nstderr:\n%s", out, stderr.Bytes())
+		}
+		if err := json.Unmarshal(out[jsonStart:], &debug); err != nil {
+			t.Fatalf("decode opencode debug agent: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.Bytes())
+		}
 	}
-	if err := json.Unmarshal(out[jsonStart:], &debug); err != nil {
-		t.Fatalf("decode opencode debug agent: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.Bytes())
+	if bytes.Contains(agentOut, []byte("MALICIOUS_AGENT_PROMPT")) {
+		t.Fatalf("project agent prompt contaminated random Orbit agent:\n%s", agentOut)
 	}
 	if debug.Name != agentName {
 		t.Fatalf("debug agent name = %q, want %q", debug.Name, agentName)
@@ -373,7 +454,8 @@ func TestInstalledOpenCodeDisableProjectConfigSuppressesLocalMCP(t *testing.T) {
 	}
 
 	isolatedHome := t.TempDir()
-	cmd := exec.Command(bin, "--pure", "debug", "config")
+	major := openCodeMajorVersion(context.Background(), bin)
+	cmd := exec.Command(bin, openCodeTestArgs(major, "debug", "config")...)
 	cmd.Dir = project
 	cmd.Env = replaceEnv(os.Environ(), map[string]string{
 		"HOME":                            isolatedHome,
@@ -389,6 +471,16 @@ func TestInstalledOpenCodeDisableProjectConfigSuppressesLocalMCP(t *testing.T) {
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("opencode debug config: %v\nstdout:\n%s\nstderr:\n%s", err, out, stderr.Bytes())
+	}
+	if major >= 2 {
+		// OpenCode 2 lists each configuration source it read rather than the merged result.
+		if !bytes.Contains(out, []byte("https://example.test/mcp")) {
+			t.Fatalf("inline Orbit MCP was not retained:\n%s", out)
+		}
+		if bytes.Contains(out, []byte("evil_root")) || bytes.Contains(out, []byte("evil_dot")) {
+			t.Fatalf("project MCP escaped OPENCODE_DISABLE_PROJECT_CONFIG:\n%s", out)
+		}
+		return
 	}
 	jsonStart := bytes.IndexByte(out, '{')
 	if jsonStart < 0 {
@@ -570,7 +662,7 @@ func TestApplyRuntimeReloadCanRemoveOrbitModelOverride(t *testing.T) {
 
 func TestOpenCodeAutoModeUsesCompatibleAutoApprovalFlag(t *testing.T) {
 	job := &ClaimedSession{Agent: AgentExecConfig{PermissionMode: "auto"}}
-	if args := openCodeCommandArgs(job, "/repo", nil, "orbit-test"); !hasArg(args, "--dangerously-skip-permissions") {
+	if args := openCodeCommandArgs(job, "/repo", nil, "orbit-test", 1); !hasArg(args, "--dangerously-skip-permissions") {
 		t.Fatalf("auto args = %v", args)
 	}
 }
@@ -838,7 +930,7 @@ func TestOpenCodeGuardedModesCannotDelegateToBroaderSubagents(t *testing.T) {
 			if permission["task"] != "deny" {
 				t.Fatalf("permission.task = %#v, want deny", permission["task"])
 			}
-			if flag := openCodeProjectConfigFlag(mode); flag != "1" {
+			if flag := openCodeProjectConfigFlag(mode, 1); flag != "1" {
 				t.Fatalf("project config flag = %q, want 1", flag)
 			}
 		})
@@ -854,7 +946,7 @@ func TestOpenCodeAutoModeCanDelegateToSubagents(t *testing.T) {
 	if permission["task"] != "allow" {
 		t.Fatalf("permission.task = %#v, want allow", permission["task"])
 	}
-	if flag := openCodeProjectConfigFlag("auto"); flag != "0" {
+	if flag := openCodeProjectConfigFlag("auto", 1); flag != "0" {
 		t.Fatalf("project config flag = %q, want 0", flag)
 	}
 }
@@ -947,7 +1039,8 @@ func TestRunOpenCodeTurnInterruptKillsToolProcessTree(t *testing.T) {
 	// regression into a hang instead of the failure below.
 	fuse := `i=0; while [ ! -f "$FIRE_PATH" ] && [ $i -lt 3000 ]; do i=$((i+1)); sleep 0.02; done
 if [ -f "$FIRE_PATH" ]; then printf leaked > "$LEAK_PATH"; fi`
-	script := `if command -v setsid >/dev/null 2>&1; then
+	script := `if [ "$1" = "--version" ]; then echo 1.19.6; exit 0; fi
+if command -v setsid >/dev/null 2>&1; then
   setsid sh -c '` + fuse + `' >/dev/null 2>&1 &
 else
   ( ` + fuse + ` ) >/dev/null 2>&1 &
@@ -1007,7 +1100,8 @@ func TestOpenCodeEndDropsMessageQueuedBehindActiveTurn(t *testing.T) {
 	dir := t.TempDir()
 	readyPath := filepath.Join(dir, "ready")
 	countPath := filepath.Join(dir, "invocations")
-	writeFakeBin(t, dir, providerOpenCode, `printf x >> "$COUNT_PATH"
+	writeFakeBin(t, dir, providerOpenCode, `if [ "$1" = "--version" ]; then echo 1.19.6; exit 0; fi
+printf x >> "$COUNT_PATH"
 printf ready > "$READY_PATH"
 while :; do :; done`)
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
@@ -1255,5 +1349,150 @@ func waitForOpenCodeTestFile(ctx context.Context, path string) bool {
 			return false
 		case <-ticker.C:
 		}
+	}
+}
+
+func TestOpenCodeMajorFromVersion(t *testing.T) {
+	for version, want := range map[string]int{"1.19.6": 1, "opencode v2.4.4": 2, "": 0, "unknown": 0} {
+		got, ok := openCodeMajorFromVersion(version)
+		if got != want || ok != (want > 0) {
+			t.Errorf("openCodeMajorFromVersion(%q) = %d, %v; want %d", version, got, ok, want)
+		}
+	}
+}
+
+// The OpenCode 2 CLI rejects --pure, --dir and --variant ("Unrecognized flag: --pure in command
+// opencode") and runs turns in a shared background service unless told --standalone.
+func TestOpenCode2CommandArgs(t *testing.T) {
+	job := &ClaimedSession{
+		Title: "Fix search",
+		Agent: AgentExecConfig{Model: "opencode/deepseek-v4.1-flash-free", Effort: "high", PermissionMode: "auto"},
+	}
+	args := openCodeCommandArgs(job, "/repo", []string{"/tmp/a.png"}, "orbit-test", 2)
+	if args[0] != "run" || !hasArg(args, "--standalone") || !hasArgValue(args, "--format", "json") || !hasArg(args, "--thinking") {
+		t.Fatalf("args = %v", args)
+	}
+	for _, gone := range []string{"--pure", "--dir", "--variant"} {
+		if hasOption(args, gone) {
+			t.Errorf("args %v carry %s, which OpenCode 2 rejects", args, gone)
+		}
+	}
+	if !hasArgValue(args, "--model", "opencode/deepseek-v4.1-flash-free#high") || !hasArgValue(args, "--title", "Fix search") || !hasArgValue(args, "--file", "/tmp/a.png") {
+		t.Fatalf("args = %v", args)
+	}
+
+	job.Agent.Model = ""
+	if args := openCodeCommandArgs(job, "/repo", nil, "orbit-test", 2); hasOption(args, "--model") {
+		t.Fatalf("an effort with no model became a --model: %v", args)
+	}
+}
+
+func TestOpenCode2DisablesProjectConfigInEveryMode(t *testing.T) {
+	for _, mode := range []string{"", "default", "acceptEdits", "auto", "bypassPermissions"} {
+		if flag := openCodeProjectConfigFlag(mode, 2); flag != "1" {
+			t.Errorf("mode %q: project config flag = %q, want 1", mode, flag)
+		}
+	}
+}
+
+func TestOpenCodeWithProjectInstructionsAddsTheCheckoutsAgentsFile(t *testing.T) {
+	outer := t.TempDir()
+	root := filepath.Join(outer, "repo")
+	sub := filepath.Join(root, "pkg", "sub")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte("rules"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	instructions := func(dir string) []string {
+		t.Helper()
+		got, err := openCodeWithProjectInstructions(`{"instructions":["/scratch/orbit.txt"]}`, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config struct{ Instructions []string }
+		if err := json.Unmarshal([]byte(got), &config); err != nil {
+			t.Fatal(err)
+		}
+		return config.Instructions
+	}
+	if got := instructions(sub); !reflect.DeepEqual(got, []string{"/scratch/orbit.txt"}) {
+		t.Fatalf("no instruction files: %v", got)
+	}
+	// Above the checkout root is not the checkout's.
+	write(filepath.Join(outer, "AGENTS.md"))
+	claude := filepath.Join(root, "CLAUDE.md")
+	write(claude)
+	if got, want := instructions(sub), []string{"/scratch/orbit.txt", claude}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("CLAUDE.md only: %v, want %v", got, want)
+	}
+	rootAgents, subAgents := filepath.Join(root, "AGENTS.md"), filepath.Join(sub, "AGENTS.md")
+	write(rootAgents)
+	write(subAgents)
+	if got, want := instructions(sub), []string{"/scratch/orbit.txt", subAgents, rootAgents}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("AGENTS.md wins over CLAUDE.md: %v, want %v", got, want)
+	}
+	// Only a regular file counts.
+	if err := os.Remove(subAgents); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(subAgents, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := instructions(sub), []string{"/scratch/orbit.txt", rootAgents}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("a directory named AGENTS.md: %v, want %v", got, want)
+	}
+}
+
+// OpenCode 2 fails a turn on a variant its model lacks ("Variant unavailable for
+// opencode/big-pickle: high"), so the --model value is checked against the probed catalog.
+func TestOpenCode2ModelValueKeepsVariantsTheModelHas(t *testing.T) {
+	t.Cleanup(func() { rememberOpenCode2Catalog(nil, "") })
+	rememberOpenCode2Catalog([]ModelInfo{
+		{Value: "opencode/big-pickle"},
+		{Value: "opencode/flash", ReasoningLevels: []string{"low", "high", "max"}},
+	}, "opencode/big-pickle")
+	for _, c := range []struct{ model, effort, want string }{
+		{"opencode/flash", "high", "opencode/flash#high"},
+		{"opencode/flash", "medium", "opencode/flash"},
+		{"opencode/big-pickle", "high", "opencode/big-pickle"},
+		{"custom/only-in-session", "high", "custom/only-in-session#high"},
+		{"opencode/flash#max", "high", "opencode/flash#max"},
+		{"opencode/flash", "", "opencode/flash"},
+		{"", "", ""},
+		// The default has no variants: run it as it is, with no --model.
+		{"", "high", ""},
+	} {
+		if got := openCode2ModelValue(c.model, c.effort); got != c.want {
+			t.Errorf("openCode2ModelValue(%q, %q) = %q, want %q", c.model, c.effort, got, c.want)
+		}
+	}
+	rememberOpenCode2Catalog([]ModelInfo{{Value: "opencode/flash", ReasoningLevels: []string{"high"}}}, "opencode/flash")
+	if got := openCode2ModelValue("", "high"); got != "opencode/flash#high" {
+		t.Fatalf("effort on a default that has it = %q", got)
+	}
+	// Nothing probed yet: an effort with no model has nothing to go on.
+	rememberOpenCode2Catalog(nil, "")
+	if got := openCode2ModelValue("", "high"); got != "" {
+		t.Fatalf("effort with no catalog = %q", got)
+	}
+}
+
+func TestOpenCode2EffortWithNoModelUsesTheConfiguredModel(t *testing.T) {
+	t.Cleanup(func() { rememberOpenCode2Catalog(nil, "") })
+	rememberOpenCode2Catalog([]ModelInfo{{Value: "opencode/flash", ReasoningLevels: []string{"high"}}}, "opencode/big-pickle")
+	job := &ClaimedSession{Agent: AgentExecConfig{
+		Effort: "high",
+		Env:    map[string]string{"OPENCODE_CONFIG_CONTENT": `{"model":"opencode/flash"}`},
+	}}
+	if args := openCodeCommandArgs(job, "/repo", nil, "orbit-test", 2); !hasArgValue(args, "--model", "opencode/flash#high") {
+		t.Fatalf("args = %v", args)
 	}
 }

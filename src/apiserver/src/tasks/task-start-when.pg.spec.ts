@@ -353,7 +353,7 @@ test('an unfired startWhen vetoes the project auto-run; cancelling the task ends
   const w = await world('veto');
   const projectId = randomUUID();
   await db.project.create({
-    data: { id: projectId, ownerId: w.ownerId, title: 'veto', coordinatorEnabled: false, startedAt: new Date() },
+    data: { id: projectId, ownerId: w.ownerId, title: 'veto', startedAt: new Date() },
   });
   await establishProjectContractForPgTest(db, w.ownerId, projectId, `start-when-veto-${RUN}`);
   const plain = await db.task.create({

@@ -1624,6 +1624,68 @@
       }
     },
     {
+      "name": "waking: a new version of Orbit is being deployed",
+      "server": {
+        "enabled": true,
+        "available": true,
+        "mapping": {
+          "managementState": "STARTING",
+          "desiredState": "RUNNING",
+          "revision": 24,
+          "generation": 3,
+          "initialProvider": "claude",
+          "lastErrorCode": "RUNNER_IMAGE_SKEW"
+        },
+        "runner": {
+          "status": "OFFLINE",
+          "lastHeartbeatAt": "2026-10-09T07:55:00.000Z"
+        }
+      },
+      "display": {
+        "kind": "waking",
+        "title": "Waking your managed runner",
+        "detail": "A new version of Orbit is being deployed, so this runner starts once it is in place.",
+        "retry": false,
+        "ensure": false,
+        "signIn": false,
+        "acceptsWork": true,
+        "startsNewSession": true,
+        "moving": true
+      },
+      "setupState": "asleep",
+      "status": {
+        "contractVersion": 1,
+        "enabled": true,
+        "revision": 24,
+        "managementState": "STARTING",
+        "desiredState": "RUNNING",
+        "runnerId": "2zQeDGWFFAgN2112jNTf7",
+        "workspaceId": null,
+        "heartbeatStatus": "OFFLINE",
+        "lastHeartbeatAt": "2026-10-09T07:55:00.000Z",
+        "usable": false,
+        "reason": {
+          "code": "RUNNER_IMAGE_SKEW",
+          "message": "A new version of Orbit is being deployed, so this runner starts once it is in place.",
+          "retryable": false
+        },
+        "retryAfter": null,
+        "nextAttemptAt": null,
+        "attempt": 0,
+        "initialProvider": "claude",
+        "firstSessionProvider": "claude",
+        "actions": {
+          "canEnsure": false,
+          "canWake": false,
+          "canSleep": false,
+          "canRetry": false,
+          "canDelete": false
+        },
+        "workspacePublicId": null,
+        "runnerPublicId": "2zQeDGWFFAgN2112jNTf7"
+      }
+    },
+    {
       "name": "waking: the host at its cap on runner containers",
       "server": {
         "enabled": true,

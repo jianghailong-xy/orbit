@@ -3,8 +3,6 @@ import {
   DEFAULT_MAIN_BRANCH,
   RUN_AUTOMATIC_HINT_MAIN,
   RUN_AUTOMATIC_HINT_PROJECT_BRANCH,
-  RUN_AUTOMATIC_OFF,
-  RUN_AUTOMATIC_OFF_MAIN,
   RUN_AUTOMATIC_ON_CHECKED,
   RUN_AUTOMATIC_ON_MAIN,
   RUN_AUTOMATIC_ON_UNCHECKED,
@@ -15,7 +13,6 @@ import {
   RUN_NO_MERGE_CHECK_WARNING,
   RUN_PAUSE_HINT,
   START_EACH_MERGE_INTO_MAIN,
-  START_MERGING_INTO_MAIN,
   mainBranchName,
   mainBranchRef,
   RUN_AGENT_PUSH_CANCEL,
@@ -43,7 +40,6 @@ import {
   startComesToYou,
   startEachMergeInto,
   startMainBranch,
-  startMergingInto,
   startRequestSummary,
 } from './projectStart';
 
@@ -56,7 +52,7 @@ import {
  * copy-parity tests read; each function, at main, says its constant's words.
  */
 
-/** The 16, each as a function of the main branch, with the words it said before there was one. */
+/** The 13, each as a function of the main branch, with the words it said before there was one. */
 const SENTENCES: Array<[string, (main?: string) => string, string]> = [
   ['the line, by name', runLineMain, 'Directly into main'],
   ['what the line means', runLineMainHint, 'For a single task or an urgent fix. Every merge into main asks you.'],
@@ -71,21 +67,17 @@ const SENTENCES: Array<[string, (main?: string) => string, string]> = [
     + 'under Delivery. The criteria and anything irreversible stay yours.'],
   ['the merge check', runMergeCheckHint,
     'Runs before merging into main.'],
+  // The approved board's wording (docs/mocks/all-projects-automatic ④): every project is Automatic.
   ['no merge check', runNoMergeCheckWarning,
-    'No merge check: with Automatic on, the branch merges into main with nothing run on the combined tree.'],
-  ['Automatic on, checked', (main) => runAutomaticSays(true, 'PROJECT_BRANCH', true, main),
+    'No merge check: the branch merges into main with nothing run on the combined tree.'],
+  ['Automatic on, checked', (main) => runAutomaticSays('PROJECT_BRANCH', true, main),
     'The coordinator decides when each task is done and merges into main once the merge check passes '
     + '— with a receipt you can revert.'],
-  ['Automatic on, unchecked', (main) => runAutomaticSays(true, 'PROJECT_BRANCH', false, main),
+  ['Automatic on, unchecked', (main) => runAutomaticSays('PROJECT_BRANCH', false, main),
     'The coordinator decides when each task is done and merges into main by itself — with a receipt '
     + 'you can revert.'],
-  ['Automatic on, directly into main', (main) => runAutomaticSays(true, 'MAIN', true, main),
+  ['Automatic on, directly into main', (main) => runAutomaticSays('MAIN', true, main),
     'The coordinator decides when each task is done. Each merge into main still asks you.'],
-  ['Automatic off', (main) => runAutomaticSays(false, 'PROJECT_BRANCH', true, main),
-    'You decide when each task is done and when the branch goes into main.'],
-  ['Automatic off, directly into main', (main) => runAutomaticSays(false, 'MAIN', false, main),
-    'You decide when each task is done, and each merge into main asks you.'],
-  ['what comes to the owner: merging', startMergingInto, 'Merging the branch into main'],
   ['what comes to the owner: each merge', startEachMergeInto, 'Each merge into main'],
   ['the line mid-sentence', (main) => runLineInSentence('MAIN', main), 'directly into main'],
   ['what Pause stops', runPauseHint, 'Stops new tasks, wake-ups and merges into main. Running tasks finish.'],
@@ -95,8 +87,8 @@ const SENTENCES: Array<[string, (main?: string) => string, string]> = [
 ];
 
 describe('the main branch, in the words of the settings band', () => {
-  it('says each of the 16 sentences word for word as before for a project on main', () => {
-    expect(SENTENCES).toHaveLength(16);
+  it('says each of the 13 sentences word for word as before for a project on main', () => {
+    expect(SENTENCES).toHaveLength(13);
     for (const [what, say, before] of SENTENCES) {
       const now = what === 'why the line is locked'
         ? before.replace('the line it lands on can', 'the line it lands on and its main branch can')
@@ -108,9 +100,8 @@ describe('the main branch, in the words of the settings band', () => {
     expect([
       RUN_LINE_MAIN, RUN_LINE_MAIN_HINT, RUN_AUTOMATIC_HINT_PROJECT_BRANCH, RUN_AUTOMATIC_HINT_MAIN,
       RUN_MERGE_CHECK_HINT, RUN_NO_MERGE_CHECK_WARNING, RUN_AUTOMATIC_ON_CHECKED, RUN_AUTOMATIC_ON_UNCHECKED,
-      RUN_AUTOMATIC_ON_MAIN, RUN_AUTOMATIC_OFF, RUN_AUTOMATIC_OFF_MAIN, START_MERGING_INTO_MAIN,
-      START_EACH_MERGE_INTO_MAIN, RUN_PAUSE_HINT,
-    ]).toEqual(SENTENCES.slice(0, 13).map(([, say]) => say()).concat(SENTENCES[14]![1]()));
+      RUN_AUTOMATIC_ON_MAIN, START_EACH_MERGE_INTO_MAIN, RUN_PAUSE_HINT,
+    ]).toEqual(SENTENCES.slice(0, 10).map(([, say]) => say()).concat(SENTENCES[11]![1]()));
   });
 
   it('names master wherever it said main, and nowhere else, for a project on master', () => {
@@ -138,13 +129,12 @@ describe('the main branch, in the words of the settings band', () => {
   });
 
   it('lists what comes to the owner by the project’s main branch', () => {
-    const base = { ownerConfirmed: [], evidenceJudged: 0, escalationSeconds: 7_200 };
-    expect(startComesToYou({ ...base, automatic: true, line: 'MAIN', main: 'master' })[0])
+    const base = { ownerConfirmed: [], escalationSeconds: 7_200 };
+    expect(startComesToYou({ ...base, line: 'MAIN', main: 'master' })[0])
       .toEqual({ text: 'Each merge into master', detail: null });
-    expect(startComesToYou({ ...base, automatic: false, line: 'PROJECT_BRANCH', main: 'master' })
-      .map((item) => item.text)).toContain('Merging the branch into master');
-    expect(startComesToYou({ ...base, automatic: false, line: 'PROJECT_BRANCH' }).map((item) => item.text))
-      .toContain('Merging the branch into main');
+    // A project branch merges into main by itself: no merge comes to the owner on it.
+    expect(startComesToYou({ ...base, line: 'PROJECT_BRANCH', main: 'master' }).map((item) => item.text).join(' '))
+      .not.toMatch(/merg/iu);
   });
 
   it('says the Main branch row’s own words', () => {
@@ -189,22 +179,22 @@ describe('the main branch a start opens with', () => {
 });
 
 describe('the start’s own lines, by the main branch the start names', () => {
-  const direct = { line: 'MAIN' as const, automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null };
+  const direct = { line: 'MAIN' as const, maxConcurrentTasks: 1, mergeCheckCommand: null };
 
   it('says Directly into main and directly into main word for word as before when no branch is named', () => {
     expect(runSettingsParts(direct)[0]).toEqual({ key: 'line', text: RUN_LINE_MAIN, differs: false });
-    expect(runSettingsLine(direct)).toBe('Directly into main · Automatic off · 1 task at a time · no merge check');
-    expect(startRequestSummary(direct)).toBe('The coordinator asked · directly into main · Automatic off · at most 1 at a time');
+    expect(runSettingsLine(direct)).toBe('Directly into main · 1 task at a time · no merge check');
+    expect(startRequestSummary(direct)).toBe('The coordinator asked · directly into main · at most 1 at a time');
     expect(runSettingsLine({ ...direct, upstreamRef: 'refs/heads/main' })).toBe(runSettingsLine(direct));
   });
 
   it('names master in the settings a start left and in the request’s row, for a start on master', () => {
     const onMaster = { ...direct, upstreamRef: 'refs/heads/master' };
     expect(runSettingsParts(onMaster, ['line'])[0]).toEqual({ key: 'line', text: 'Directly into master', differs: true });
-    expect(runSettingsLine(onMaster)).toBe('Directly into master · Automatic off · 1 task at a time · no merge check');
-    expect(startRequestSummary(onMaster)).toBe('The coordinator asked · directly into master · Automatic off · at most 1 at a time');
+    expect(runSettingsLine(onMaster)).toBe('Directly into master · 1 task at a time · no merge check');
+    expect(startRequestSummary(onMaster)).toBe('The coordinator asked · directly into master · at most 1 at a time');
     // A project branch names no main branch, whatever the start recorded.
-    expect(runSettingsLine({ ...onMaster, line: 'PROJECT_BRANCH' })).toBe('A project branch · Automatic off · 1 task at a time · no merge check');
+    expect(runSettingsLine({ ...onMaster, line: 'PROJECT_BRANCH' })).toBe('A project branch · 1 task at a time · no merge check');
   });
 });
 

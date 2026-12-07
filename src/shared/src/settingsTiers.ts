@@ -33,7 +33,9 @@ export const SETTING_TIER_KEYS = {
   2: ['defaultModel', 'defaultModels', 'defaultEffort', 'modelRouting', 'optimizeFor', 'relaxBlockedPins'],
   // `cardFreeTaskCreates` landed after the table too (Settings › General, "Tasks a session files without asking"). It
   // decides how many tasks a session files without asking the owner, so it is agent reach: tier 3.
-  3: ['enableOrchestration', 'defaultPermissionMode', 'subagentBlockedProviders', 'cardFreeTaskCreates'],
+  // `sandboxesEnabled` (Settings › Sandboxes, docs/sandbox-design.md §3) decides whether agents may create and wake
+  // Orbit Cloud sandboxes for the account, so it is agent reach: tier 3. Turning it off stops what runs.
+  3: ['enableOrchestration', 'defaultPermissionMode', 'subagentBlockedProviders', 'cardFreeTaskCreates', 'sandboxesEnabled'],
 } as const satisfies Record<SettingTier, readonly string[]>;
 
 export type TieredSettingKey = (typeof SETTING_TIER_KEYS)[SettingTier][number];
@@ -82,6 +84,8 @@ export const SETTING_DEFAULTS: Readonly<Record<TieredSettingKey, unknown>> = {
   subagentBlockedProviders: [],
   // The apiserver's DEFAULT_CARD_FREE_TASK_CREATES (runner-api/session-create-allowance.ts).
   cardFreeTaskCreates: 8,
+  // On unless explicitly false, as the apiserver reads it (managed-runners/managed-sandbox-capacity.ts).
+  sandboxesEnabled: true,
 };
 
 /** A key's value in force: the stored one, or its default when the account never wrote it. */
@@ -102,6 +106,7 @@ export const NARROWING_PERMISSION_MODES: readonly string[] = ['plan', 'default']
  *   defaultPermissionMode     a new value of plan or default narrows; any other new value widens
  *   cardFreeTaskCreates       the count in force after the change (null or absent is the default) greater than the
  *                             count before it widens; an equal or lower count, 0 included, narrows
+ *   sandboxesEnabled          true → false narrows; false → true widens
  *
  * `defaultPermissionMode` is ranked by those two values on purpose, not by an order of all six modes: whether
  * `dontAsk` is stricter than `acceptEdits` depends on the engine and the allow-list.
@@ -109,6 +114,7 @@ export const NARROWING_PERMISSION_MODES: readonly string[] = ['plan', 'default']
 export function widensAgentReach(key: TieredSettingKey, from: unknown, to: unknown): boolean {
   switch (key) {
     case 'enableOrchestration':
+    case 'sandboxesEnabled':
       return to === true && from !== true;
     case 'subagentBlockedProviders': {
       const kept = new Set(Array.isArray(to) ? to : []);
@@ -162,6 +168,7 @@ export const SETTING_ROWS: Readonly<Record<TieredSettingKey, SettingRow>> = {
   defaultPermissionMode: row(PERSONAL_SETTINGS.defaultPermissionMode),
   subagentBlockedProviders: { title: 'SubAgent providers', path: null, anchor: null },
   cardFreeTaskCreates: row(PERSONAL_SETTINGS.cardFreeTaskCreates),
+  sandboxesEnabled: row(PERSONAL_SETTINGS.sandboxesEnabled),
 };
 
 /** The link a reply puts on a setting's name; clients open Settings on its row (design §6). */
@@ -197,7 +204,7 @@ export function settingOwnerOnlyBody(keys: readonly TieredSettingKey[]): {
 function settingOwnerOnlyMessage(keys: readonly TieredSettingKey[]): string {
   const names = keys.map((key) => `"${SETTING_ROWS[key].title}"`);
   if (keys.length === 1) {
-    return keys[0] === 'enableOrchestration'
+    return keys[0] === 'enableOrchestration' || keys[0] === 'sandboxesEnabled'
       ? `${names[0]} gives agents more reach; only you can turn it on, in Settings.`
       : `This change to ${names[0]} gives agents more reach; only you can make it, in Settings.`;
   }

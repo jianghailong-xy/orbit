@@ -28,6 +28,17 @@ internal object QueuedClone {
     fun waitTitle(state: CloneState, repository: String): String =
         "${if (state == CloneState.CLONING) "Cloning" else "Waiting to clone"} $repository"
 
+    /**
+     * The stage over the waiting card's bar (web `cloneStage`): Queued before the runner starts, Preparing on GitHub until git's first
+     * percentage, then Downloading for receiving (the bar's first nine tenths) and Unpacking for resolving deltas.
+     */
+    fun stage(state: CloneState, progress: Int?): String = when {
+        state == CloneState.PENDING -> "Queued"
+        progress == null -> "Preparing on GitHub…"
+        progress < 90 -> "Downloading"
+        else -> "Unpacking"
+    }
+
     /** A held session's list line once git has reported a percentage. */
     fun rowLabel(progress: Int): String = "Cloning · $progress%"
 

@@ -215,7 +215,7 @@ suite('(g) the core tables carry exactly the triggers the inventory registers, m
   // can drift alone, which is what makes "one fewer" a detectable event rather than a hand edit.
   assert.deepEqual(installed.rows, registered,
     'the core tables\' installed triggers and the inventory must be the same set');
-  assert.equal(installed.rowCount, 69,
+  assert.equal(installed.rowCount, 71,
     'these four tables carried 43 triggers before 0224, 40 after it, 39 once 0226 removed '
     + '`failure_successor_task_binding_immutable` from `task`, 38 once 0227 removed '
     + '`task_executable_plan_bind` with the EXECUTABLE acceptance runtime, 35 once 0228 '
@@ -251,7 +251,10 @@ suite('(g) the core tables carry exactly the triggers the inventory registers, m
     + 'done or failed, and 68 once 1490 added `session_listed_at_settle` to `session`, which sets the row\'s own '
     + '`listed_at` when it settles, and 70 once 1611 added `session_aa_turn_state_from_status` and `session_zz_phase` '
     + 'to `session`, which set the row\'s own `turn_state` and `phase` from its stored word, and 69 once 1711 '
-    + 'dropped the trigger that kept the stored word with the column');
+    + 'dropped the trigger that kept the stored word with the column, and 70 once 2227 added '
+    + '`session_grok_runner_acquisition_guard` to `session`, which lets a Grok Build session be claimed only by a '
+    + 'runner and a request that declare Grok, and 71 once 2246 added `session_schedule_chat_guard` to `session`, '
+    + 'which refuses a write that would make a session the Scheduled page chat or not');
   for (const [, trigger] of DROPPED_TRIGGERS) {
     assert.equal(installed.rows.some((row) => row.trigger === trigger), false);
   }

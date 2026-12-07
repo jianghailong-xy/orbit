@@ -178,7 +178,6 @@ async function world(
   await db.project.create({
     data: {
       id: projectId, ownerId, title: `${label} project`,
-      coordinatorEnabled: true,
       coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
     },
   });

@@ -4,8 +4,10 @@ import {
   antigravityBaseModel,
   credentialEngines,
   ENGINE_CLI_NAMES,
+  type ModelQuality,
+  type ModelTierEventEvidence,
   type ProviderModelTier,
-  type RunnerModelInfo,
+  type ProviderModelTierLearned,
   type ProviderTierRow,
   type SubagentTiersResponse,
   providerPreset,
@@ -27,27 +29,36 @@ import { isPoolCandidate } from '../providers/pool-admission';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
-  familyNewest,
-  familyTier,
+  benchedReason,
+  shownWorse,
+  keyListTiers,
+  lowestTier,
   MODEL_ROUTING_LEVELS,
+  matchCatalogue,
+  type CatalogueMatch,
   type BuiltinModelTiers,
   type ModelRoutingLevel,
   routeSubagent,
   subagentEngineRows,
   type ModelRoutingEngineState,
   type ModelRoutingOptimizeFor,
+  type SubagentCatalogInput,
   type SubagentEngineReport,
   type SubagentModelRow,
+  type SubagentAccount,
   type SubagentPoolMember,
+  type SubagentProviderEngine,
   type SubagentProvider,
   type SubagentRoutingDecision,
   type SubagentRoutingInput,
   type RoutingHealthEntry,
 } from '../tasks/model-routing';
 import { subjectKey } from '../providers/account-health';
-import { engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
-import { readModelIdentities, type ModelSighting } from './model-identity';
+import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
+import { claudeAccountStates, engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
+import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
+import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
 import { modelLabels } from './subagent-run';
 
 /** The account-level preference listing the providers SubAgents may not run on (docs/subagent-design.md §6.2). */
@@ -77,25 +88,80 @@ export function builtinModelTiers(preferences: unknown): BuiltinModelTiers {
 interface KeyModelRow extends SubagentModelRow {
   source: 'catalogue' | 'owner' | null;
   editable: boolean;
+  /** Set where the model takes its tier from a table row with an automatic change in effect. */
+  adjusted?: AdjustedModel;
 }
 
-/** One model of a key's own list as a tier row: the tier its preset ships for it, else the one the owner set
- *  (model_provider.model_tiers), else its family's (familyTier), and its price. */
-function keyModelRow(model: ProviderPresetModel, shipped: readonly ProviderPresetModel[], ownerTiers: unknown): KeyModelRow {
+/** A model whose table row performance has moved: the row, and the tiers the model would serve here had it not. */
+interface AdjustedModel {
+  row: ModelTierRow;
+  before: readonly ModelRoutingLevel[];
+}
+
+/** The newest applied changes of each adjusted row that have not been undone, newest first. */
+type TierChanges = ReadonlyMap<string, ReadonlyArray<{ kind: string; tier: string | null; evidence: unknown }>>;
+
+/** One model of a key's own list as its tier rows: the tier its preset ships for it, else the one the owner set
+ *  (model_provider.model_tiers), else the lowest tier of the model tier table row it takes (`match`,
+ *  matchCatalogue: its own, or the one it inherits as a later version), and its price. One row, except where
+ *  performance has moved the model's row (keyListTiers, docs/model-tier-adaptive-design.md §7.3): a learned change
+ *  outranks the preset's tier and the row's lowest, never the owner's own. A model whose row is benched says so on its
+ *  rows, and a tier at which its cell is shown worse on that row, unless the owner tiered it. */
+function keyModelRow(
+  model: ProviderPresetModel,
+  shipped: readonly ProviderPresetModel[],
+  ownerTiers: unknown,
+  match: CatalogueMatch,
+): KeyModelRow[] {
   const preset = shipped.find((entry) => entry.value === model.value);
   const set = ownerTiers && typeof ownerTiers === 'object' ? (ownerTiers as Record<string, unknown>)[model.value] : undefined;
   const owner = MODEL_TIERS.find((tier) => tier === set) ?? null;
-  const family = preset?.tier || owner ? null : familyTier(model.value);
-  return {
-    model: model.value,
-    effort: null,
-    level: preset?.tier ?? owner ?? family,
-    outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
-    // A family's tier reads as the catalogue's, and stays the owner's to change.
-    source: preset?.tier || family ? 'catalogue' : owner ? 'owner' : null,
-    // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
-    editable: !preset?.tier,
-  };
+  const tabled = preset?.tier || owner ? null : lowestTier(match.row);
+  const listed = preset?.tier ?? owner ?? tabled;
+  const ownerSet = !preset?.tier && owner !== null;
+  const levels = listed && !ownerSet ? keyListTiers(listed, match.row) : [listed];
+  const benched = ownerSet ? null : benchedReason(match.row);
+  // What the list would give had performance not moved the row: a tabled tier is then the lowest a person last set.
+  const base = match.row?.baseTiers;
+  const unadjusted = tabled && base ? MODEL_TIERS.find((tier) => base[tier]) : listed;
+  const adjusted = !ownerSet && base && unadjusted ? { row: match.row!, before: [unadjusted] } : null;
+  return levels.map((level) => {
+    const worse = ownerSet || !level ? null : shownWorse(match.row, level);
+    return {
+      model: model.value,
+      effort: null,
+      level,
+      outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
+      // The model tier table's tier reads as the catalogue's, and stays the owner's to change.
+      source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
+      // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
+      editable: !preset?.tier,
+      ...(tabled && match.inheritedFrom ? { inheritedFrom: match.inheritedFrom } : {}),
+      ...(benched ? { benched } : {}),
+      ...(worse ? { worse } : {}),
+      ...(adjusted ? { adjusted } : {}),
+    };
+  });
+}
+
+/** A key's own list as tier rows (keyModelRow), in its order, except that a model that inherits a row's tier is
+ *  moved just before the listed model of that row (docs/model-tier-table-design.md §7, A2). */
+export function keyModelRows(
+  models: readonly ProviderPresetModel[],
+  shipped: readonly ProviderPresetModel[],
+  ownerTiers: unknown,
+  table: readonly ModelTierRow[],
+): KeyModelRow[] {
+  const matches = matchCatalogue(models.map((model) => model.value), table);
+  const entries = models.map((model, i) => ({ match: matches[i], rows: keyModelRow(model, shipped, ownerTiers, matches[i]) }));
+  const inherits = (entry: (typeof entries)[number]) => Boolean(entry.rows[0].inheritedFrom);
+  const ordered = entries.filter((entry) => !inherits(entry));
+  entries.forEach((heir, i) => {
+    if (!inherits(heir)) return;
+    const before = ordered.findIndex((entry) => entry.match.row === heir.match.row && !entry.match.inheritedFrom);
+    ordered.splice(before < 0 ? i : before, 0, heir);
+  });
+  return ordered.flatMap((entry) => entry.rows);
 }
 
 const MODEL_TIERS = ['S', 'M', 'L', 'XL'] as const;
@@ -145,6 +211,13 @@ export interface SubagentRouteArgs {
   strictNamedModel?: boolean;
   /** The owner's live account health by subject key (routingHealthIndex); absent, it is read here. */
   health?: ReadonlyMap<string, RoutingHealthEntry[]>;
+  /** The parent session's own Claude account and whether it was picked by hand (ACCOUNT_PINNED): a local SubAgent's
+   *  caller passes it, and the built-in `claude` provider is then judged on every account of the runner, each model on
+   *  the best that can run it, or on the one pinned account (claudeAccountStates, §4.2). Absent — a task run, a remote
+   *  SubAgent, provider_list — it is judged on the one account a run there would use, as it always was. */
+  parentClaudeAccount?: { account: string | null; pinned: boolean };
+  /** The Claude account to judge in place of the workspace's choice: a resume's, which stays on its conversation's. */
+  claudeAccount?: string;
 }
 
 /** A built-in provider's credential, as the region check reads it: the engine's own sign-in, OpenCode's own
@@ -152,6 +225,38 @@ export interface SubagentRouteArgs {
 function builtinCredential(slug: AgentProvider): SubagentProvider['credential'] {
   if (isLoginEngine(slug)) return { kind: 'login', engine: slug };
   return slug === AgentProvider.OPENCODE ? { kind: 'opencode' } : { kind: 'key', presetSlug: null };
+}
+
+/** One account's standing as routeSubagent reads it, from what engineState says of it. */
+function accountOf(state: ModelRoutingEngineState) {
+  return {
+    quota: state.quota ?? null, paused: state.paused === true, unreadable: state.quotaUnread === true,
+    expiresAt: state.expiresAt ?? null, expiryWindowMins: state.expiryWindowMins ?? null,
+    nearLimit: state.nearLimit === true,
+    opusUtilization: state.opusUtilization ?? null,
+    fableUtilization: state.fableUtilization ?? null,
+    ...(state.buckets?.length ? { buckets: state.buckets } : {}),
+    ...(state.health ? { health: state.health } : {}),
+  };
+}
+
+/**
+ * How many SubAgent children run on each Claude account of one runner: the RUNNING runs on the runner's own
+ * sessions whose last attempt is on that account (SubagentAttempt.account). Served by subagent_run_running_owner_idx,
+ * which holds only the running rows, so an owner's thousands of ended runs are not read.
+ */
+export async function runningSubagentsByAccount(
+  db: Prisma.TransactionClient, ownerId: string, runnerId: string,
+): Promise<Map<string, number>> {
+  const rows = await db.$queryRaw<Array<{ account: string; running: number }>>`
+    SELECT r.attempts -> -1 ->> 'account' AS account, count(*)::int AS running
+    FROM subagent_run r
+    JOIN session s ON s.id = r.session_id
+    WHERE r.owner_id = ${ownerId}::uuid AND r.status = 'RUNNING' AND r.target_runner_id IS NULL
+      AND s.assigned_runner_id = ${runnerId}::uuid
+      AND r.attempts -> -1 ->> 'engine' = 'claude' AND r.attempts -> -1 ->> 'account' IS NOT NULL
+    GROUP BY 1`;
+  return new Map(rows.map((row) => [row.account, row.running]));
 }
 
 /** What planSubagentRoute hands routeSubagent, read the same way: for a remote SubAgent's own checks (§10.3). */
@@ -162,7 +267,8 @@ export async function subagentRouteInput(
   const { ownerId, dto } = args;
   const reads = taskRouteReads(db as unknown as PrismaService, ownerId, args.now ?? new Date());
   const owner = await reads.owner();
-  const agent = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
+  const read = args.workspaceId ? await reads.workspace(args.workspaceId) : null;
+  const agent = read && args.claudeAccount ? { ...read, claudeAccount: args.claudeAccount } : read;
   const runner = args.runnerId ? await reads.runner(args.runnerId) : null;
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();
@@ -171,9 +277,25 @@ export async function subagentRouteInput(
   // task run reads it: its sign-in and its quota.
   const health = sanitizeRunnerEngines(runner?.engines);
   const states: Record<string, ModelRoutingEngineState> = {};
+  // A SubAgent's Claude accounts (§4.2): the pinned one alone, else every one the runner reports.
+  let claudeAccounts: SubagentAccount[] | null = null;
   if (agent && runner) {
     for (const engine of ACCOUNT_ENGINES) {
       states[engine] = engineState(engine, agent, runner, reads.now, healthIndex);
+    }
+    const judged = args.parentClaudeAccount
+      ? claudeAccountStates(agent, runner, reads.now, healthIndex, args.parentClaudeAccount)
+      : null;
+    if (judged && 'pinned' in judged) states[AgentProvider.CLAUDE] = judged.pinned;
+    if (judged && 'accounts' in judged) {
+      const load = judged.accounts.length > 1 && args.runnerId
+        ? await runningSubagentsByAccount(db, ownerId, args.runnerId)
+        : new Map<string, number>();
+      claudeAccounts = judged.accounts.map(({ id, label, primary, state }) => ({
+        id, label, ...(primary ? { primary } : {}), ...(state.signedOut ? { signedOut: true } : {}),
+        ...(load.get(id) ? { load: load.get(id) } : {}),
+        ...accountOf(state),
+      }));
     }
   }
   const engines: Record<string, SubagentEngineReport> | null = health
@@ -197,18 +319,18 @@ export async function subagentRouteInput(
     engines: [{ engine: slug }],
     ...(states[slug] ? {
       account: {
-        quota: states[slug].quota ?? null, paused: states[slug].paused === true, unreadable: states[slug].quotaUnread === true,
-        expiresAt: states[slug].expiresAt ?? null, expiryWindowMins: states[slug].expiryWindowMins ?? null,
-        nearLimit: states[slug].nearLimit === true,
-        opusUtilization: states[slug].opusUtilization ?? null,
-        ...(states[slug].health ? { health: states[slug].health } : {}),
+        ...accountOf(states[slug]),
+        // The account's weekly and monthly quotas and who it is, for a task run's pace (docs/model-routing-design.md §6.1).
+        ...(states[slug].paceBuckets ? { paceBuckets: states[slug].paceBuckets, subject: states[slug].paceSubject } : {}),
       },
     } : {}),
+    ...(slug === AgentProvider.CLAUDE && claudeAccounts ? { accounts: claudeAccounts } : {}),
   }));
 
   const catalog = (runner?.modelCatalog ?? null) as RunnerModelCatalog | null;
+  const modelTiers = await modelTierTableOf(db as unknown as ModelTierDb).rows();
   const configured = await readConfiguredProviders(db, ownerId, {
-    catalog, planUsage: args.planUsage ?? null, now: reads.now, health: healthIndex,
+    catalog, modelTiers, planUsage: args.planUsage ?? null, now: reads.now, health: healthIndex,
   });
 
   const optimizeFor: ModelRoutingOptimizeFor = optimizeForOf(owner);
@@ -227,6 +349,7 @@ export async function subagentRouteInput(
     engines,
     modelCatalog: catalog,
     runtimeDefaultModels: sanitizeRuntimeDefaultModels(runner?.runtimeDefaultModels),
+    modelTiers,
     now: reads.now.getTime(),
     ...(Object.keys(ownerTiers).length > 0 ? { builtinModelTiers: ownerTiers } : {}),
     ...(args.runnerLabel ? { runnerLabel: args.runnerLabel } : {}),
@@ -251,8 +374,8 @@ interface ConfiguredProvider {
 async function readConfiguredProviders(
   db: Prisma.TransactionClient,
   ownerId: string,
-  { catalog, planUsage, now, health }: {
-    catalog: RunnerModelCatalog | null; planUsage: SubagentPlanUsageReader | null; now: Date;
+  { catalog, modelTiers, planUsage, now, health }: {
+    catalog: RunnerModelCatalog | null; modelTiers: readonly ModelTierRow[]; planUsage: SubagentPlanUsageReader | null; now: Date;
     /** Live account health by subject key; absent, every account reads healthy (the Tier column's view). */
     health?: ReadonlyMap<string, RoutingHealthEntry[]>;
   },
@@ -303,7 +426,7 @@ async function readConfiguredProviders(
           ? { engine, prices: catalogPrices(shipped, catalog, engine) }
           : {
             engine,
-            models: (Array.isArray(own) ? own : []).map((model) => keyModelRow(model, presetModels, row.modelTiers)),
+            models: keyModelRows(Array.isArray(own) ? own : [], presetModels, row.modelTiers, modelTiers),
             defaultModel: overlaid.defaultModel,
           }
       )),
@@ -370,25 +493,214 @@ async function readConfiguredProviders(
   return [...keys, ...poolProviders];
 }
 
-/** Marks each untiered model of a built-in engine whose family's newest model is tiered there: routing uses the
- *  newest on purpose, so the page reads "Older · uses <newest>", not "Not set". An owner's tier makes a model
- *  tiered, so it is never marked. Display only; no routing decision reads this. */
-export function markSuperseded(models: readonly ProviderModelTier[], catalog: readonly RunnerModelInfo[]): void {
-  for (const model of models) {
-    if (model.levels.length > 0) continue;
-    const newest = familyNewest(model.model, catalog);
-    if (newest && newest !== model.model && models.some((row) => row.model === newest && row.levels.length > 0)) {
-      model.supersededBy = newest;
+/** The models of a catalogue engine that take their tiers from a row performance has moved, and not from the owner. */
+function adjustedCatalogue(engine: string, input: SubagentCatalogInput): Map<string, AdjustedModel> {
+  const catalog = (input.modelCatalog?.[engine as AgentProvider] ?? []).map((model) => model.value);
+  const owned = input.builtinModelTiers?.[engine];
+  return new Map(matchCatalogue(catalog, input.modelTiers, engine).flatMap(({ row }, index): Array<[string, AdjustedModel]> => {
+    const base = row?.baseTiers;
+    if (!base || owned?.[catalog[index]]) return [];
+    return [[catalog[index], { row, before: MODEL_ROUTING_LEVELS.filter((level) => base[level]) }]];
+  }));
+}
+
+/**
+ * What the Tier column marks of a model performance moved (docs/model-tier-adaptive-design.md §7.6): the tiers it now
+ * serves and would not, each with the first runs of the change that added it, or the newest demotion's for a model
+ * moved down to it (§7.3); with none added, the tiers it no longer serves. A change with no count is not marked.
+ */
+function learnedTiers(
+  row: ModelTierRow,
+  before: ReadonlySet<ModelRoutingLevel>,
+  after: readonly ModelRoutingLevel[],
+  changes: TierChanges,
+): ProviderModelTierLearned[] {
+  const added = after.filter((level) => !before.has(level));
+  const removed = MODEL_ROUTING_LEVELS.filter((level) => before.has(level) && !after.includes(level));
+  const history = changes.get(row.id) ?? [];
+  return (added.length > 0 ? added : removed).flatMap((tier) => {
+    const change = added.length === 0
+      ? history.find((entry) => entry.kind === 'DEMOTE' && entry.tier === tier)
+      : history.find((entry) => entry.kind === 'PROMOTE' && entry.tier === tier)
+        ?? history.find((entry) => entry.kind === 'DEMOTE');
+    const runs = (change?.evidence as ModelTierEventEvidence | null | undefined)?.rowRuns;
+    return typeof runs === 'number' && runs > 0 ? [{ tier, ...(added.length > 0 ? {} : { removed: true }), runs }] : [];
+  });
+}
+
+/** The applied changes still standing on every row performance has moved: what the Tier column's marks count from. */
+async function readTierChanges(db: Prisma.TransactionClient, table: readonly ModelTierRow[]): Promise<TierChanges> {
+  const moved = table.filter((row) => row.baseTiers).map((row) => row.id);
+  const changes = new Map<string, Array<{ kind: string; tier: string | null; evidence: unknown }>>();
+  if (moved.length === 0) return changes;
+  for (const event of await db.modelTierEvent.findMany({
+    where: { tierRowId: { in: moved }, kind: { in: ['PROMOTE', 'DEMOTE'] }, undoneAt: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { tierRowId: true, kind: true, tier: true, evidence: true },
+  })) {
+    const list = changes.get(event.tierRowId);
+    if (list) list.push(event);
+    else changes.set(event.tierRowId, [event]);
+  }
+  return changes;
+}
+
+/** One provider's models for the Tier column, from its engines' tier rows: each model once, with every tier it fills
+ *  (lowest first) and the model tier table row it inherits them from (`inheritedFrom`, design §6). A built-in engine
+ *  lists its whole catalogue, the models no row tiers as Not set, after its tiered ones; a key on that catalogue lists
+ *  only its tiered rows, since the tier is the engine's to set, not the key's. */
+export function providerTierModels(
+  engines: readonly SubagentProviderEngine[],
+  builtin: boolean,
+  providerId: string | null,
+  catalogInput: SubagentCatalogInput,
+  ownerTiers: BuiltinModelTiers,
+  quality: () => ModelQuality,
+  changes: TierChanges = new Map(),
+): ProviderModelTier[] {
+  const models = new Map<string, ProviderModelTier>();
+  // The models performance moved on some engine, and the tiers each would serve across its engines had it not.
+  const moved = new Map<string, ModelTierRow>();
+  const unmoved = new Map<string, Set<ModelRoutingLevel>>();
+  for (const engine of engines) {
+    const rows = subagentEngineRows(engine, catalogInput) as Array<SubagentModelRow & Partial<KeyModelRow>>;
+    const listed: Array<SubagentModelRow & Partial<KeyModelRow>> = builtin
+      ? [...rows, ...(catalogInput.modelCatalog?.[engine.engine as AgentProvider] ?? [])
+        .filter((model) => !rows.some((row) => row.model === model.value))
+        .map((model): SubagentModelRow => ({ model: model.value, effort: null, level: null }))]
+      : engine.models ? rows : rows.filter((row) => row.level);
+    const owned = engine.models ? undefined : ownerTiers[engine.engine];
+    const catalogued = engine.models ? null : adjustedCatalogue(engine.engine, catalogInput);
+    for (const row of listed) {
+      const adjusted = catalogued ? catalogued.get(row.model) : row.adjusted;
+      if (adjusted) moved.set(row.model, adjusted.row);
+      const had = unmoved.get(row.model) ?? new Set<ModelRoutingLevel>();
+      for (const level of adjusted ? adjusted.before : row.level ? [row.level] : []) had.add(level);
+      unmoved.set(row.model, had);
+      const seen = models.get(row.model) ?? {
+        model: row.model,
+        levels: [],
+        source: null,
+        editable: false,
+        outputPricePerMTok: null,
+        // Pooled by identity by the caller, once every row is known.
+        quality: quality(),
+      };
+      if (row.level && !seen.levels.includes(row.level)) seen.levels.push(row.level);
+      seen.source = seen.source ?? row.source ?? (owned?.[row.model] ? 'owner' : row.level ? 'catalogue' : null);
+      seen.editable = seen.editable || builtin || (row.editable === true && providerId !== null);
+      seen.outputPricePerMTok = seen.outputPricePerMTok ?? row.outputPricePerMTok ?? null;
+      if (row.inheritedFrom && !seen.inheritedFrom) seen.inheritedFrom = row.inheritedFrom;
+      models.set(row.model, seen);
     }
   }
+  for (const model of models.values()) {
+    model.levels.sort((a, b) => MODEL_ROUTING_LEVELS.indexOf(a) - MODEL_ROUTING_LEVELS.indexOf(b));
+    const row = moved.get(model.model);
+    const learned = row && model.source !== 'owner' ? learnedTiers(row, unmoved.get(model.model)!, model.levels, changes) : [];
+    if (learned.length > 0) model.learned = learned;
+  }
+  const ordered = [...models.values()];
+  if (builtin) ordered.sort((a, b) => Number(a.levels.length === 0) - Number(b.levels.length === 0));
+  return ordered;
+}
+
+/** The model ids one provider offers on one engine now. */
+export interface OfferedCatalogue {
+  slug: string;
+  label: string;
+  /** The engine whose runner catalogue this is, as matchCatalogue takes it; null for a key's own model list, which
+   *  routing matches by id alone (keyModelRows). */
+  engine: string | null;
+  models: string[];
+}
+
+/**
+ * What the owner can be offered now, catalogue by catalogue: each built-in engine's on the owner's most recently
+ * heard-from runner that reported one, and each usable key's and account pool's, whether that is its own model list
+ * or that runner's catalogue of the engine. Reads only.
+ */
+export async function offeredCatalogues(
+  db: Prisma.TransactionClient,
+  ownerId: string,
+  modelTiers: readonly ModelTierRow[],
+  now = new Date(),
+): Promise<OfferedCatalogue[]> {
+  const catalog = ((await newestCatalogRunner(db, ownerId))?.modelCatalog ?? null) as RunnerModelCatalog | null;
+  const reported = (engine: string) => (catalog?.[engine as AgentProvider] ?? []).map((model) => model.value);
+  const configured = await readConfiguredProviders(db, ownerId, { catalog, modelTiers, planUsage: null, now });
+  return [
+    ...Object.values(AgentProvider).map((slug): OfferedCatalogue => (
+      { slug, label: ENGINE_CLI_NAMES[slug], engine: slug, models: reported(slug) })),
+    ...configured.filter(({ provider }) => provider.inScope).flatMap(({ provider, label }) => provider.engines.map(
+      (engine): OfferedCatalogue => ({
+        slug: provider.slug,
+        label,
+        engine: engine.models ? null : engine.engine,
+        models: engine.models ? engine.models.map((model) => model.model) : reported(engine.engine),
+      }))),
+  ];
+}
+
+/** The owner's most recently heard-from runner that reported a model catalogue. */
+function newestCatalogRunner(db: Prisma.TransactionClient, ownerId: string) {
+  return db.runner.findFirst({
+    where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
+    orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    select: { modelCatalog: true },
+  });
+}
+
+/** A runner row the catalogue union is merged from: its beats and the catalogue its heartbeat reported. */
+export interface RunnerCatalogueRow extends RunnerBeats {
+  status: string;
+  modelCatalog: unknown;
+}
+
+/** The owner's runners that reported a model catalogue, newest first. */
+function catalogRunners(db: Prisma.TransactionClient, ownerId: string) {
+  return db.runner.findMany({
+    where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
+    orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    select: { status: true, ...RUNNER_BEATS, modelCatalog: true },
+  });
+}
+
+/**
+ * The union of the model catalogues of every runner heard from within the dispatch window (runnerIsOnline:
+ * present within RUNNER_OFFLINE_AFTER_MS — the window the router considers a runner in), per engine, each id once
+ * de-duplicated by its rule key (modelRuleKey, as the router matches them), the newest runner's rows first. A
+ * runner outside the window contributes nothing, and so does one that never reported a catalogue. Null when no
+ * recent runner has.
+ */
+export function recentRunnerCatalogue(runners: readonly RunnerCatalogueRow[], now: Date): RunnerModelCatalog | null {
+  const merged: RunnerModelCatalog = {};
+  const seen = new Map<AgentProvider, Set<string>>();
+  let any = false;
+  for (const runner of runners) {
+    if (!runnerIsOnline(runner, now.getTime())) continue;
+    const catalog = runner.modelCatalog as RunnerModelCatalog | null;
+    for (const engine of Object.values(AgentProvider)) {
+      const keys = seen.get(engine) ?? seen.set(engine, new Set()).get(engine)!;
+      for (const model of catalog?.[engine] ?? []) {
+        const key = modelRuleKey(model.value);
+        if (keys.has(key)) continue;
+        keys.add(key);
+        (merged[engine] ??= []).push(model);
+        any = true;
+      }
+    }
+  }
+  return any ? merged : null;
 }
 
 /**
  * The Providers page's Tier column and the SubAgents settings' provider list (docs/subagent-design.md §7): every
- * provider routeSubagent considers, in its order, each with the tiers the router reads for its models. The
- * runner catalogue is the owner's most recently heard-from runner's that reported one, so the built-in table's
- * rows name the models a SubAgent would get there. A built-in engine lists every model of that catalogue, each
- * the owner's to tier (PATCH /providers/builtin/:engine/model-tier); a key lists its own models. Reads only.
+ * provider routeSubagent considers, in its order, each with the tiers the router reads for its models. The runner
+ * catalogue is the union (recentRunnerCatalogue) of every runner of the owner's heard from within the dispatch
+ * window, so the built-in table's rows name the models a SubAgent would get on any of them. A built-in engine
+ * lists every model of that catalogue, each the owner's to tier (PATCH /providers/builtin/:engine/model-tier);
+ * a key lists its own models. Reads only.
  *
  * A model's Quality is pooled over every provider and engine it ran on, by its identity (model-identity.ts), so
  * `claude-sonnet-5-5` reads the same on Claude Code and on Antigravity. `learn` is handed every model id the view
@@ -400,19 +712,17 @@ export async function subagentTierView(
   now = new Date(),
   learn?: (sightings: ModelSighting[]) => void,
 ): Promise<SubagentTiersResponse> {
-  const runner = await db.runner.findFirst({
-    where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
-    orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
-    select: { modelCatalog: true, runtimeDefaultModels: true },
-  });
   const owner = await db.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
   const ownerTiers = builtinModelTiers(owner?.preferences);
   const catalogInput = {
-    modelCatalog: (runner?.modelCatalog ?? null) as RunnerModelCatalog | null,
-    runtimeDefaultModels: sanitizeRuntimeDefaultModels(runner?.runtimeDefaultModels),
+    modelCatalog: recentRunnerCatalogue(await catalogRunners(db, ownerId), now),
     builtinModelTiers: ownerTiers,
+    modelTiers: await modelTierTableOf(db as unknown as ModelTierDb).rows(),
   };
-  const configured = await readConfiguredProviders(db, ownerId, { catalog: catalogInput.modelCatalog, planUsage: null, now });
+  const configured = await readConfiguredProviders(db, ownerId, {
+    catalog: catalogInput.modelCatalog, modelTiers: catalogInput.modelTiers, planUsage: null, now,
+  });
+  const changes = await readTierChanges(db, catalogInput.modelTiers);
   // Display only (docs/subagent-design.md §7.1): read beside the tiers, never handed to routeSubagent.
   const tallies = await readModelQuality(db, ownerId, now);
   const labels = modelLabels([], catalogInput.modelCatalog);
@@ -429,44 +739,8 @@ export async function subagentTierView(
       .filter(({ provider }) => provider.inScope)
       .map((entry, index): ProviderTierRow => {
         const builtin = index < builtins.length;
-        const models = new Map<string, ProviderModelTier>();
-        for (const engine of entry.provider.engines) {
-          const rows = subagentEngineRows(engine, catalogInput) as Array<SubagentModelRow & Partial<KeyModelRow>>;
-          // A built-in engine lists its whole catalogue, the models no row tiers as Not set; a key on that catalogue
-          // lists only its tiered rows, since the tier is the engine's to set, not the key's.
-          const listed: Array<SubagentModelRow & Partial<KeyModelRow>> = builtin
-            ? [...rows, ...(catalogInput.modelCatalog?.[engine.engine as AgentProvider] ?? [])
-              .filter((model) => !rows.some((row) => row.model === model.value))
-              .map((model): SubagentModelRow => ({ model: model.value, effort: null, level: null }))]
-            : engine.models ? rows : rows.filter((row) => row.level);
-          const owned = engine.models ? undefined : ownerTiers[engine.engine];
-          for (const row of listed) {
-            const seen = models.get(row.model) ?? {
-              model: row.model,
-              levels: [],
-              source: null,
-              editable: false,
-              outputPricePerMTok: null,
-              // Pooled by identity below, once every row is known.
-              quality: qualityOf(emptyTally(), label),
-            };
-            if (row.level && !seen.levels.includes(row.level)) seen.levels.push(row.level);
-            seen.source = seen.source ?? row.source ?? (owned?.[row.model] ? 'owner' : row.level ? 'catalogue' : null);
-            seen.editable = seen.editable || builtin || (row.editable === true && entry.providerId !== null);
-            seen.outputPricePerMTok = seen.outputPricePerMTok ?? row.outputPricePerMTok ?? null;
-            models.set(row.model, seen);
-          }
-        }
-        for (const model of models.values()) {
-          model.levels.sort((a, b) => MODEL_ROUTING_LEVELS.indexOf(a) - MODEL_ROUTING_LEVELS.indexOf(b));
-        }
-        // A built-in engine's older family models sort after its tiered ones and before the plain Not set ones.
-        if (builtin) markSuperseded([...models.values()], catalogInput.modelCatalog?.[entry.provider.slug as AgentProvider] ?? []);
-        const ordered = [...models.values()];
-        if (builtin) {
-          const rank = (model: ProviderModelTier) => (model.levels.length > 0 ? 0 : model.supersededBy ? 1 : 2);
-          ordered.sort((a, b) => rank(a) - rank(b));
-        }
+        const ordered = providerTierModels(entry.provider.engines, builtin, entry.providerId, catalogInput, ownerTiers,
+          () => qualityOf(emptyTally(), label), changes);
         return {
           slug: entry.provider.slug,
           label: entry.label,

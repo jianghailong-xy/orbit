@@ -56,6 +56,7 @@ import { SINGLETON_SWEEPS_LOCK } from './control-plane-leader';
 import { MASS_SILENCE_WINDOW_MS, RUNNER_REAP_AFTER_MS, STARTUP_GRACE_MS } from './reaper.service';
 import '../test-support/daemon-routes-over-http';
 import { WORD_SELECT, wordOf } from '../test-support/session-word';
+import { taskBoundSession } from '../test-support/task-bound-session';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const SECOND = 1_000;
@@ -244,7 +245,10 @@ test('a mass disconnection reaps no run whose runner comes back, on a cell of tw
         id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title, prompt: title,
         provider: 'claude', providerBuiltin: true, turnState: 'IN_FLIGHT', runtimeSessionId: randomUUID(),
         startedAt: new Date(Date.now() - 10 * 60 * SECOND), runClaimedAt: new Date(Date.now() - 10 * 60 * SECOND),
-        dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false,
+        dispatchOrigin: SessionDispatchOrigin.USER,
+        // On a task that does not auto-run: a plain conversation is no longer reaped for its runner's silence
+        // (unreachable-conversation.ts), and this one is still reaped `runner offline` with a retry armed.
+        ...(await taskBoundSession(db, ownerId, title)),
         inboxLeaseOwner: process, inboxLeaseGeneration: generation,
       },
     });

@@ -5,37 +5,12 @@ import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
 
-/** The done card's follow-up words — the non-code mark, branchless work, findings grouped by criterion, Move to a follow-up… and
+/** The done card's follow-up words — branchless work, findings grouped by criterion, Move to a follow-up… and
  * criteria met by confirmation (docs/mocks/project-done-landing-untracked ③④, docs/mocks/project-done-followups 01–03). Each is
  * named as the web's constant in src/web/src/lib/projectDone.ts and holds its words byte for byte (`DoneCopyParityTest`). */
 @Suppress("ConstPropertyName")
 object DoneCopy {
-    // The non-code mark (decided board ③ A, board 01): set by the coordinator or the owner, never inferred.
-    const val NON_CODE_BADGE = "Non-code"
-    const val NON_CODE_LEAD = "Non-code project."
-    const val NON_CODE_BODY = "Orbit checks the criteria only, not where work landed."
-    const val NON_CODE_PROJECT_LINE = "Non-code project · Orbit checks the criteria only, not where work landed"
-    const val NON_CODE_MARKED_BY_COORDINATOR = "Marked by the coordinator"
-    const val NON_CODE_MARKED_BY_YOU = "Marked by you"
-    const val NON_CODE_CHANGE = "Change"
-    const val RUN_DELIVERS = "Delivers"
-    const val RUN_DELIVERS_CODE = "Code"
-    const val RUN_DELIVERS_CODE_HINT = "The default. Landing follows the commits each task delivers."
-    const val RUN_DELIVERS_NOT_CODE = "Not code"
-    const val RUN_DELIVERS_NOT_CODE_HINT = "A label only: Orbit no longer reads it. Landing follows the commits each task delivers."
-    const val RUN_LANDING = "Landing"
-    /** web projectStart.ts's: what Landing says while the project is marked non-code. */
-    const val RUN_SWITCH_OFF = "Off"
-    const val RUN_LANDING_OFF_HINT = "Off for a non-code project: Tasks land on, Delivery, Main branch and Merge check don’t apply. Switch Delivers to Code to bring them back."
-    const val RUN_TO_NOT_CODE = "The done card stops reading where work landed. Work already on {branch} stays there."
-    const val RUN_TO_CODE = "The done card will check where work landed again. Work that ran without a branch will show as “Ran without a branch”."
-    const val RUN_TO_NOT_CODE_TITLE = "Mark as not code?"
-    const val RUN_TO_NOT_CODE_ACTION = "Mark as not code"
-    const val RUN_TO_CODE_TITLE = "Treat this project as code?"
-    const val RUN_TO_CODE_ACTION = "Mark as code"
-
-    // The follow-up details (boards 01 B, 02 G/I, 03 Confirm sheet and stale row).
-    const val NON_CODE_REASON = "“{reason}”"
+    // The follow-up details (boards 02 G/I, 03 Confirm sheet and stale row).
     const val MOVED_OUT_CRITERION = "Criterion {n} moved to"
     const val MOVED_OUT_UNNUMBERED = "A criterion moved to"
     const val MOVED_FROM = "Moved from"
@@ -72,7 +47,6 @@ object DoneCopy {
     const val DONE_CARD_MOVE_TO_FOLLOW_UP = "Move to a follow-up…"
     const val DONE_CARD_MOVE_HINT = "takes criterion {n} and its open tasks out of this project"
     const val DONE_CARD_ANYWAY_KEEPS = "If you record it done anyway, Orbit keeps {criteria} as the gap you accepted."
-    const val DONE_CARD_TALLY_OF = "{met} of {n} met"
     const val DONE_CARD_WAIT_CONFIRMATION = "{n} wait for confirmation"
     const val LANDING_RAN_WITHOUT_BRANCH = "Ran without a branch"
     const val LANDING_NO_CODE_TO_LAND = "No code to land"
@@ -165,21 +139,6 @@ object DoneCopy {
 object DoneFollowUps {
     private fun countOf(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 
-    /** `isNonCode`: the mark on the project, or on its derived read. A marked project reads no landing at all. */
-    fun nonCode(doc: JsonObject) = doc.flag("nonCode") || doc.obj("derivedDone")?.flag("nonCode") == true
-
-    /** `nonCodeProvenance`: "Marked by the coordinator · Nov 11" — or null for an unmarked project. */
-    fun provenance(doc: JsonObject, format: (String?) -> String? = { ProjectDone.date(it) }): String? {
-        if (!doc.flag("nonCode")) return null
-        val who = if (doc.text("nonCodeSetBy") == "COORDINATOR") DoneCopy.NON_CODE_MARKED_BY_COORDINATOR else DoneCopy.NON_CODE_MARKED_BY_YOU
-        return format(doc.text("nonCodeSetAt"))?.let { "$who · $it" } ?: who
-    }
-    /** `nonCodeReasonLine`: the mark's reason, quoted — or null when unmarked or none was given. */
-    fun reasonLine(doc: JsonObject): String? {
-        val reason = doc.text("nonCodeReason")?.trim()
-        return if (doc.flag("nonCode") && !reason.isNullOrEmpty()) DoneCopy.NON_CODE_REASON.replace("{reason}", reason) else null
-    }
-
     /** `movedOutLead`: "Criterion 4 moved to" — the words before the destination's linked name. */
     fun movedOutLead(moved: JsonObject) = moved.number("ordinal")?.takeIf { it > 0 }?.let { DoneCopy.MOVED_OUT_CRITERION.replace("{n}", "$it") }
         ?: DoneCopy.MOVED_OUT_UNNUMBERED
@@ -252,7 +211,7 @@ object DoneFollowUps {
     /** `doneCriterionRowState`: met or not, then who confirmed a criterion met by confirmation, or where a met criterion's work is
      * in a project that reads landing. An unmet criterion met by its tasks is "not met" and nothing more. [warn] draws it yellow. */
     data class RowState(val text: String, val warn: Boolean)
-    fun rowState(criterion: JsonObject, nonCode: Boolean, main: String): RowState {
+    fun rowState(criterion: JsonObject, main: String): RowState {
         val satisfied = criterion.flag("satisfied")
         val met = if (satisfied) "met" else ProjectDone.notMet
         if (byConfirmation(criterion)) {
@@ -270,7 +229,7 @@ object DoneFollowUps {
             }
             return RowState("$met · $why", standing?.text("state") == "STALE")
         }
-        if (!satisfied || nonCode) return RowState(met, false)
+        if (!satisfied) return RowState(met, false)
         return RowState("$met · ${ProjectDone.landingReasonLabel(criterion.text("landingReason"), main)}", criterion.text("landingReason") == "NO_BRANCH")
     }
     /** `confirmationLine`: who confirmed it, when, what they said, and how many screenshots. */

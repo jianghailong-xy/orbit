@@ -29,6 +29,9 @@ const (
 	mainCheckoutPush    = "push"
 	mainCheckoutRescue  = "rescue"
 	mainCheckoutDiscard = "discard"
+	// mainCheckoutSetIdentity writes Name and Email to the checkout's own .git/config (setGitIdentity), the
+	// answer to a mainCheckoutGitIdentityMissing refusal. Declared by gitIdentityCapabilityV1.
+	mainCheckoutSetIdentity = "set_identity"
 )
 
 // Result statuses: done; partial (MOVE_SOURCE_CHANGED only: copied, not cleared); refused
@@ -62,6 +65,9 @@ const (
 	mainCheckoutRunnerOffline     = "RUNNER_OFFLINE"
 	mainCheckoutTimeout           = "TIMEOUT"
 	mainCheckoutCancelled         = "CANCELLED"
+	// mainCheckoutGitIdentityMissing: git has no name or email for the checkout, so the action, which
+	// would commit, was refused before it changed anything (git_identity.go).
+	mainCheckoutGitIdentityMissing = gitIdentityMissingCode
 )
 
 // mainCheckoutRefusalCodes lists every code in the shared module's order.
@@ -69,7 +75,7 @@ var mainCheckoutRefusalCodes = []string{
 	mainCheckoutFingerprintStale, mainCheckoutHeadMoved, mainCheckoutMoveConflict, mainCheckoutMoveSourceChanged,
 	mainCheckoutTargetBusy, mainCheckoutCheckoutBlocked, mainCheckoutDetached, mainCheckoutNoHead,
 	mainCheckoutNothingToPush, mainCheckoutNoRemote, mainCheckoutPushRejected, mainCheckoutPushAuthFailed,
-	mainCheckoutPushFailed, mainCheckoutRescueFailed, mainCheckoutActionFailed, mainCheckoutActionInFlight, mainCheckoutNotReported, mainCheckoutRunnerOffline,
+	mainCheckoutPushFailed, mainCheckoutRescueFailed, mainCheckoutActionFailed, mainCheckoutGitIdentityMissing, mainCheckoutActionInFlight, mainCheckoutNotReported, mainCheckoutRunnerOffline,
 	mainCheckoutTimeout, mainCheckoutCancelled,
 }
 
@@ -140,7 +146,10 @@ type MainCheckoutActionRequest struct {
 	Files           []string `json:"files,omitempty"`
 	Message         string   `json:"message,omitempty"`
 	TargetSessionID string   `json:"targetSessionId,omitempty"`
-	RequestID       string   `json:"requestId"`
+	// set_identity only: the git user.name and user.email to write to this checkout's .git/config.
+	Name      string `json:"name,omitempty"`
+	Email     string `json:"email,omitempty"`
+	RequestID string `json:"requestId"`
 }
 
 // MainCheckoutActionCommand is the request as relayed to the runner, which must not start it
@@ -178,7 +187,10 @@ type MainCheckoutActionResult struct {
 	GitMessage      string   `json:"gitMessage,omitempty"`
 	RunnerName      string   `json:"runnerName,omitempty"`
 	Minutes         *int     `json:"minutes,omitempty"`
-	FinishedAt      string   `json:"finishedAt"`
+	// GIT_IDENTITY_MISSING: the user.name / user.email git already has for Root, when it has one of them.
+	IdentityName  string `json:"identityName,omitempty"`
+	IdentityEmail string `json:"identityEmail,omitempty"`
+	FinishedAt    string `json:"finishedAt"`
 }
 
 // MainCheckoutChangedFile is a file as the changed notice lists it.

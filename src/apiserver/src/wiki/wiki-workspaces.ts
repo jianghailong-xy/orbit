@@ -4,6 +4,7 @@ import type { WikiChatWorkspace, WikiSpaceWorkspaceRow, WikiSpaceWorkspaces } fr
 import type { PrismaService } from '../prisma/prisma.service';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { normalizeRepoUrl } from './wiki.service';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * Which workspaces are in a wiki (contract `space.binding`, docs/mocks/wiki/38-workspaces).
@@ -17,6 +18,7 @@ import { normalizeRepoUrl } from './wiki.service';
  */
 
 type Db = PrismaService | Prisma.TransactionClient;
+type WorkspacesReader = Pick<Prisma.TransactionClient, 'wikiSpaceWorkspace' | 'workspace'>;
 
 /** A live workspace of the owner's, with the repository it is on when that says anything. */
 interface OwnerWorkspace {
@@ -33,7 +35,7 @@ const repositoryOf = (repoUrl: string | null): string | null => (repoUrl ? norma
  * is there (contract `space.trash`): its workspace is where its repository puts it, or in no wiki, and the row speaks again
  * if the wiki is restored before the workspace joins another.
  */
-async function rowsOf(db: Db, ownerId: string) {
+async function rowsOf(db: Pick<Prisma.TransactionClient, 'wikiSpaceWorkspace'>, ownerId: string) {
   return db.wikiSpaceWorkspace.findMany({
     where: { ownerId, space: { deletedAt: null } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -47,14 +49,14 @@ async function rowsOf(db: Db, ownerId: string) {
  * stays part of its space; `live` narrows the rows to workspaces that still exist.
  */
 export async function wikiWorkspacesOfSpaces(
-  db: Db,
+  db: WorkspacesReader,
   ownerId: string,
   spaces: ReadonlyArray<{ id: string; repoUrlNorm: string | null }>,
   { live = false }: { live?: boolean } = {},
 ): Promise<Map<string, string[]>> {
   const [rows, workspaces] = await Promise.all([
     rowsOf(db, ownerId),
-    db.workspace.findMany({ where: { ownerId, deletedAt: null }, select: { id: true, repoUrl: true } }),
+    db.workspace.findMany({ where: { ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, repoUrl: true } }),
   ]);
   const exists = new Set(workspaces.map((workspace) => workspace.id));
   const spoken = new Set(rows.map((row) => row.workspaceId));
@@ -88,7 +90,7 @@ export async function wikiSpaceWorkspaces(
   const [rows, listed] = await Promise.all([
     rowsOf(db, ownerId),
     db.workspace.findMany({
-      where: { ownerId, deletedAt: null },
+      where: { ownerId, ...VISIBLE_WORKSPACE },
       select: { id: true, name: true, repoUrl: true, runner: { select: { name: true, displayName: true } } },
     }),
   ]);
@@ -137,7 +139,7 @@ export async function wikiChatChoices(
   const inWiki = workspaces.filter((workspace) => workspace.inWiki);
   if (inWiki.length === 0) return [];
   const rows = await db.workspace.findMany({
-    where: { ownerId, deletedAt: null, id: { in: inWiki.map((workspace) => workspace.id) } },
+    where: { ownerId, ...VISIBLE_WORKSPACE, id: { in: inWiki.map((workspace) => workspace.id) } },
     select: { id: true, enableWorktree: true, enabled: true, repoUrl: true, runner: { select: { status: true, ...RUNNER_BEATS } } },
   });
   const byId = new Map(rows.map((row) => [row.id, row]));

@@ -245,7 +245,7 @@ test('an answer a ruling records is listed once, with the rulings, and one whose
 test('a successor\'s opening reports from the digest: no required project_get/task_list, and a later read wins', () => {
   const digest = renderStateDigest(fortyTaskProject());
   for (const note of ['Where things stand: two tasks are waiting on the owner.', null]) {
-    const opening = buildCoordinatorOpening('Coordinator handoff v2', PROJECT_ID, true, true, { note, digest });
+    const opening = buildCoordinatorOpening('Coordinator handoff v2', PROJECT_ID, true, { note, digest });
 
     assert.ok(!opening.includes('Read first'), 'the read-first requirement is gone');
     assert.ok(!/use project_get .* then task_list/.test(opening));
@@ -259,17 +259,14 @@ test('a successor\'s opening reports from the digest: no required project_get/ta
       assert.match(opening, /where a later read \(project_get, task_list\) disagrees with the note or with the digest above, the later read wins/);
     }
     // It still stands in for the delivery block on its first turn.
-    assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, true, true), true);
-    assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, false, true), false);
+    assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, true), true);
   }
 });
 
 test('a first coordinator\'s opening (no handoff) is unchanged: it still reads project_get and task_list first', () => {
-  for (const enabled of [true, false]) {
-    const opening = buildCoordinatorOpening('Coordinator handoff v2', PROJECT_ID, enabled);
-    assert.equal(opening, buildCoordinatorInstructions('Coordinator handoff v2', PROJECT_ID, enabled));
-    assert.match(opening, /Read first: use project_get to read this project’s goal, acceptance criteria and instructions, then task_list /);
-    assert.ok(!opening.includes('<state_digest'));
-    assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID, enabled), true);
-  }
+  const opening = buildCoordinatorOpening('Coordinator handoff v2', PROJECT_ID);
+  assert.equal(opening, buildCoordinatorInstructions('Coordinator handoff v2', PROJECT_ID));
+  assert.match(opening, /Read first: use project_get to read this project’s goal, acceptance criteria and instructions, then task_list /);
+  assert.ok(!opening.includes('<state_digest'));
+  assert.equal(coordinatorOpeningIsCurrent(opening, PROJECT_ID), true);
 });

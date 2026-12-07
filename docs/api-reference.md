@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 41 |
-| `user` | 598 |
-| `admin` | 31 |
-| `runner` | 260 |
+| `public` | 42 |
+| `user` | 616 |
+| `admin` | 45 |
+| `runner` | 275 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **934** |
+| **Total** | **982** |
 
 ## Public routes
 
@@ -100,6 +100,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- | --- | --- |
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
+| `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
 | `POST` | `/api/auth/bootstrap` | body `BootstrapDto` | `AuthController.bootstrap` |
 | `GET` | `/api/auth/google/callback` | query `code`, `error`, `state` | `GoogleAuthController.callback` |
 | `POST` | `/api/auth/google/exchange` | body `GoogleExchangeDto` | `GoogleAuthController.exchange` |
@@ -174,6 +175,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/attachments/:id` | path `id` | `AttachmentsController.removeTaskInput` |
 | `GET` | `/api/attachments/:id` | path `id` | `AttachmentsController.download` |
 | `DELETE` | `/api/attachments/:id/everywhere` | path `id` | `AttachmentsController.deleteEverywhere` |
+| `GET` | `/api/attachments/:id/folder` | path `id` | `AttachmentsController.folder` |
 | `DELETE` | `/api/attachments/:id/pin` | path `id` | `AttachmentsController.unpin` |
 | `PUT` | `/api/attachments/:id/pin` | path `id` | `AttachmentsController.pin` |
 | `GET` | `/api/attachments/usage` | — | `AttachmentsController.usage` |
@@ -267,6 +269,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/drive/versions/:id/content` | path `id` | `DriveController.downloadVersion` |
 | `POST` | `/api/drive/versions/:id/restore` | body `RestoreDriveVersionDto`; path `id` | `DriveController.restoreVersion` |
 | `GET` | `/api/events` | query `hints` | `EventsController.events` |
+| `GET` | `/api/free-model-trial` | query `runnerId`, `workspaceId` | `FreeModelTrialController.eligibility` |
 | `GET` | `/api/guest-sessions` | — | `GuestSessionsController.list` |
 | `GET` | `/api/guest-sessions/:id` | path `id`; query `limit`, `maxPayload` | `GuestSessionsController.get` |
 | `POST` | `/api/guest-sessions/:id/attachments` | path `id` | `GuestSessionsController.uploadImage` |
@@ -275,9 +278,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/guest-sessions/:id/events/:seq` | path `id`, `seq` | `GuestSessionsController.event` |
 | `POST` | `/api/guest-sessions/:id/leave` | path `id` | `GuestSessionsController.leave` |
 | `GET` | `/api/guest-sessions/:id/stream` | path `id`; query `maxPayload`, `sinceSeq` | `GuestSessionsController.stream` |
+| `GET` | `/api/guest-sessions/:id/turns` | path `id` | `GuestSessionsController.ownTurns` |
 | `POST` | `/api/guest-sessions/:id/turns` | body `Object`; path `id` | `GuestSessionsController.turn` |
 | `DELETE` | `/api/guest-sessions/:id/turns/:turnId` | path `id`, `turnId` | `GuestSessionsController.cancelTurn` |
 | `POST` | `/api/guest-sessions/:id/turns/:turnId/steer` | path `id`, `turnId` | `GuestSessionsController.steerTurn` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/retry` | path `id`, `turnId` | `GuestSessionsController.retryTurnTranslation` |
+| `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/send-as-written` | path `id`, `turnId` | `GuestSessionsController.sendTurnAsWritten` |
 | `POST` | `/api/help/ask` | body `Object` | `HelpAskController.create` |
 | `GET` | `/api/help/ask/:id` | path `id` | `HelpAskController.get` |
 | `POST` | `/api/help/ask/:id/admin` | path `id` | `HelpAskController.askAdmin` |
@@ -320,6 +326,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/owner-requests/:id/create-wiki` | path `id` | `OwnerRequestsController.createWiki` |
 | `POST` | `/api/owner-requests/:id/decline` | body `DeclineOwnerRequestDto`; path `id` | `OwnerRequestsController.decline` |
 | `POST` | `/api/owner-requests/:id/done` | body `CompleteOwnerRequestDto`; path `id` | `OwnerRequestsController.complete` |
+| `POST` | `/api/owner-requests/:id/git-identity` | body `AnswerGitIdentityDto`; path `id` | `OwnerRequestsController.answerGitIdentity` |
 | `POST` | `/api/owner-requests/:id/reopen-project` | path `id` | `OwnerRequestsController.reopenProject` |
 | `POST` | `/api/owner-requests/:id/secret` | body `SubmitOwnerSecretDto`; path `id` | `OwnerRequestsController.submitSecret` |
 | `POST` | `/api/owner-requests/:id/secret/cancel` | path `id` | `OwnerRequestsController.cancelSecret` |
@@ -482,6 +489,16 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runners/enrollment-tokens` | — | `RunnersController.listTokens` |
 | `POST` | `/api/runners/enrollment-tokens` | body `CreateEnrollmentTokenDto` | `RunnersController.createToken` |
 | `POST` | `/api/runners/reorder` | body `ReorderRunnersDto` | `RunnersController.reorder` |
+| `GET` | `/api/sandboxes` | query `runsForSessionId` | `OwnerSandboxController.list` |
+| `POST` | `/api/sandboxes` | body `SandboxCreateDto` | `OwnerSandboxController.create` |
+| `DELETE` | `/api/sandboxes/:id` | path `id` | `OwnerSandboxController.delete` |
+| `POST` | `/api/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `OwnerSandboxController.extend` |
+| `GET` | `/api/sandboxes/:id/history` | path `id` | `OwnerSandboxController.history` |
+| `POST` | `/api/sandboxes/:id/stop` | path `id` | `OwnerSandboxController.stop` |
+| `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
+| `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
+| `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
+| `GET` | `/api/sandboxes/usage` | — | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
 | `POST` | `/api/schedule-requests/:id/allow` | body `ScheduleDecisionDto`; path `id` | `SchedulesController.allow` |
@@ -594,6 +611,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sessions/project-placement` | query `projectIds`, `view` | `SessionsController.projectPlacement` |
 | `POST` | `/api/sessions/remove-imported` | body `Object` | `SessionsController.removeImported` |
 | `GET` | `/api/sessions/search` | query `folderId`, `limit`, `q` | `SessionsController.search` |
+| `DELETE` | `/api/sessions/trash` | query `workspaceId` | `SessionsController.emptyTrash` |
 | `GET` | `/api/share-links` | query `kind` | `ShareLinksController.list` |
 | `POST` | `/api/share-links` | body `ShareDriveFileDto` | `ShareLinksController.shareDriveFile` |
 | `DELETE` | `/api/share-links/:id` | path `id` | `ShareLinksController.turnOff` |
@@ -654,6 +672,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/terminals/requests/:id/deny` | path `id` | `TerminalsController.deny` |
 | `DELETE` | `/api/terminals/self` | — | `TerminalsController.revokeSelf` |
 | `GET` | `/api/terminals/self` | — | `TerminalsController.self` |
+| `DELETE` | `/api/users/me` | — | `UsersController.closeAccount` |
 | `GET` | `/api/users/me` | — | `UsersController.me` |
 | `PATCH` | `/api/users/me` | body `UpdateProfileDto` | `UsersController.updateProfile` |
 | `DELETE` | `/api/users/me/avatar` | — | `UsersController.removeAvatar` |
@@ -758,10 +777,23 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/integrations/github` | — | `GithubAdminController.settings` |
 | `PUT` | `/api/admin/integrations/github` | body `UpdateGithubAppDto` | `GithubAdminController.update` |
 | `POST` | `/api/admin/managed-runners/:id/volume-switch` | body `ManagedRunnerVolumeSwitchDto`; path `id` | `ManagedRunnerAdminController.switchVolume` |
+| `GET` | `/api/admin/model-tiers` | — | `AdminModelTiersController.list` |
+| `POST` | `/api/admin/model-tiers` | body `CreateModelTierDto` | `AdminModelTiersController.create` |
+| `DELETE` | `/api/admin/model-tiers/:id` | path `id` | `AdminModelTiersController.remove` |
+| `PATCH` | `/api/admin/model-tiers/:id` | body `UpdateModelTierDto`; path `id` | `AdminModelTiersController.update` |
+| `GET` | `/api/admin/model-tiers/:id/history` | path `id` | `AdminModelTiersController.history` |
+| `POST` | `/api/admin/model-tiers/:id/lock` | path `id` | `AdminModelTiersController.lock` |
+| `POST` | `/api/admin/model-tiers/:id/put-back` | path `id` | `AdminModelTiersController.putBack` |
+| `POST` | `/api/admin/model-tiers/:id/undo` | path `id` | `AdminModelTiersController.undo` |
+| `POST` | `/api/admin/model-tiers/:id/unlock` | path `id` | `AdminModelTiersController.unlock` |
+| `PATCH` | `/api/admin/model-tiers/adaptive` | body `UpdateModelTierAdaptiveDto` | `AdminModelTiersController.setAdaptive` |
+| `PUT` | `/api/admin/model-tiers/order` | body `OrderModelTiersDto` | `AdminModelTiersController.order` |
 | `GET` | `/api/admin/providers` | — | `AdminProvidersController.list` |
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |
 | `PATCH` | `/api/admin/providers/:id` | body `UpdateModelProviderDto`; path `id` | `AdminProvidersController.update` |
+| `GET` | `/api/admin/sandboxes` | — | `SandboxAdminController.settings` |
+| `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.setLargest` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
@@ -771,6 +803,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/users/:id/access-tokens/:tokenId` | path `id`, `tokenId` | `AdminController.revokeAccessToken` |
 | `GET` | `/api/admin/users/:id/avatar` | path `id` | `AdminController.userAvatar` |
 | `PATCH` | `/api/admin/users/:id/disabled` | body `SetDisabledDto`; path `id` | `AdminController.setDisabled` |
+| `PATCH` | `/api/admin/users/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setDriveQuota` |
 | `DELETE` | `/api/admin/users/:id/feishu` | path `id` | `FeishuAdminController.removeApp` |
 | `DELETE` | `/api/admin/users/:id/identities/google` | path `id` | `AdminController.unlinkGoogle` |
 | `POST` | `/api/admin/users/:id/impersonate` | body `ImpersonateDto`; path `id` | `AdminController.impersonate` |
@@ -814,6 +847,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/documents/mkdir` | body `RunnerDriveMkdirDto` | `RunnerDriveController.mkdir` |
 | `POST` | `/api/runner/documents/rename` | body `RunnerDriveRenameDto` | `RunnerDriveController.rename` |
 | `POST` | `/api/runner/documents/stagings` | body `RunnerDriveStagingDto` | `RunnerDriveController.openStaging` |
+| `POST` | `/api/runner/documents/stagings/:id/chunk-confirms` | body `RunnerDriveChunkConfirmsDto`; path `id` | `RunnerDriveController.chunkConfirms` |
+| `POST` | `/api/runner/documents/stagings/:id/chunk-grants` | body `RunnerDriveChunkGrantsDto`; path `id` | `RunnerDriveController.chunkGrants` |
 | `GET` | `/api/runner/documents/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.readChunk` |
 | `PUT` | `/api/runner/documents/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.putChunk` |
 | `POST` | `/api/runner/documents/stagings/:id/keepalive` | body `RunnerDriveKeepaliveDto`; path `id` | `RunnerDriveController.keepalive` |
@@ -835,6 +870,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/drive/mkdir` | body `RunnerDriveMkdirDto` | `RunnerDriveController.mkdir` |
 | `POST` | `/api/runner/drive/rename` | body `RunnerDriveRenameDto` | `RunnerDriveController.rename` |
 | `POST` | `/api/runner/drive/stagings` | body `RunnerDriveStagingDto` | `RunnerDriveController.openStaging` |
+| `POST` | `/api/runner/drive/stagings/:id/chunk-confirms` | body `RunnerDriveChunkConfirmsDto`; path `id` | `RunnerDriveController.chunkConfirms` |
+| `POST` | `/api/runner/drive/stagings/:id/chunk-grants` | body `RunnerDriveChunkGrantsDto`; path `id` | `RunnerDriveController.chunkGrants` |
 | `GET` | `/api/runner/drive/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.readChunk` |
 | `PUT` | `/api/runner/drive/stagings/:id/chunks/:idx` | path `id`, `idx` | `RunnerDriveController.putChunk` |
 | `POST` | `/api/runner/drive/stagings/:id/keepalive` | body `RunnerDriveKeepaliveDto`; path `id` | `RunnerDriveController.keepalive` |
@@ -859,6 +896,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/main-checkout/:id/result` | body `Object`; path `id` | `RunnerApiController.mainCheckoutResult` |
 | `POST` | `/api/runner/main-checkout/:id/snapshot` | body `Object`; path `id` | `RunnerApiController.mainCheckoutSnapshot` |
 | `GET` | `/api/runner/me` | — | `RunnerApiController.me` |
+| `GET` | `/api/runner/model-tiers` | — | `RunnerModelTiersController.list` |
+| `POST` | `/api/runner/model-tiers` | body `AddModelTierDto` | `RunnerModelTiersController.add` |
 | `POST` | `/api/runner/notify` | body `NotifyDto` | `RunnerNotifyController.notify` |
 | `POST` | `/api/runner/owner-requests` | body `FileOwnerRequestDto` | `RunnerOwnerRequestsController.file` |
 | `GET` | `/api/runner/owner-requests/:id` | path `id` | `RunnerOwnerRequestsController.get` |
@@ -900,6 +939,14 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/runners/:id` | path `id` | `RunnerDeleteController.deleteRunner` |
 | `GET` | `/api/runner/runners/:id/engine-install` | path `id` | `RunnerEngineInstallController.engineInstallState` |
 | `POST` | `/api/runner/runners/:id/engine-install` | body `RequestEngineInstallDto`; path `id` | `RunnerEngineInstallController.requestEngineInstall` |
+| `GET` | `/api/runner/sandboxes` | — | `RunnerSandboxController.list` |
+| `POST` | `/api/runner/sandboxes` | body `SandboxCreateDto` | `RunnerSandboxController.create` |
+| `DELETE` | `/api/runner/sandboxes/:id` | path `id` | `RunnerSandboxController.delete` |
+| `POST` | `/api/runner/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `RunnerSandboxController.extend` |
+| `POST` | `/api/runner/sandboxes/:id/seed/end` | body `SandboxSeedEndDto`; path `id` | `RunnerSandboxController.seedEnd` |
+| `POST` | `/api/runner/sandboxes/:id/seed/progress` | path `id` | `RunnerSandboxController.seedProgress` |
+| `POST` | `/api/runner/sandboxes/:id/stop` | path `id` | `RunnerSandboxController.stop` |
+| `POST` | `/api/runner/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `RunnerSandboxController.wake` |
 | `POST` | `/api/runner/schedule-runs/:id/stop` | path `id` | `RunnerSchedulesController.stop` |
 | `POST` | `/api/runner/schedule-runs/report` | body `ScheduleRunReportDto` | `RunnerSchedulesController.report` |
 | `GET` | `/api/runner/schedules` | query `state` | `RunnerSchedulesController.list` |
@@ -957,6 +1004,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/orchestration-credential` | path `id` | `RunnerApiController.refreshOrchestrationCredential` |
 | `POST` | `/api/runner/sessions/:id/release` | body `Object`; path `id` | `RunnerApiController.release` |
 | `POST` | `/api/runner/sessions/:id/release-leases` | body `Object`; path `id` | `RunnerApiController.releaseLeases` |
+| `POST` | `/api/runner/sessions/:id/reply-file-wake` | body `ReplyFileWakeDto`; path `id` | `RunnerApiController.replyFileWake` |
 | `POST` | `/api/runner/sessions/:id/return-slot` | body `Object`; path `id` | `RunnerApiController.returnSlot` |
 | `POST` | `/api/runner/sessions/:id/scheduled-wakeup` | body `ScheduledWakeupDto`; path `id` | `RunnerApiController.scheduledWakeup` |
 | `POST` | `/api/runner/sessions/:id/source/pin` | body `Object`; path `id` | `RunnerApiController.pinSessionSource` |

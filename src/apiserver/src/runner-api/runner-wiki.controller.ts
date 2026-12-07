@@ -146,7 +146,6 @@ export class RunnerWikiController {
       ownerId: runner.ownerId,
       userId: null,
       sessionId,
-      toolCallId: null,
     };
     // A wiki chat's proposal is a card the owner may press (contract `agentSurface.chat.propose`): nothing is filed.
     const chat = await this.chatOf(runner.ownerId, sessionId, spaceId);
@@ -195,7 +194,7 @@ export class RunnerWikiController {
       });
     }
     return this.chatDrafts().draftInChat(
-      { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId, toolCallId: null },
+      { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId },
       chat.spaceId,
       body,
     );
@@ -286,7 +285,7 @@ export class RunnerWikiController {
     }
     await this.assertNotExcluded(sessionId);
     const spaceId = await this.wiki.resolveSpaceForCall(runner.ownerId, sessionId, null);
-    const principal = { origin: 'agent' as const, ownerId: runner.ownerId, userId: null, sessionId, toolCallId: null };
+    const principal = { origin: 'agent' as const, ownerId: runner.ownerId, userId: null, sessionId };
     // In a wiki chat, `corrects` drafts its challenge as a card (contract `agentSurface.chat.note`); the note is kept as anywhere.
     const chat = dto.corrects ? await this.chatOf(runner.ownerId, sessionId, spaceId) : null;
     return writeSessionNote(this.prisma, this.wiki, principal, spaceId, dto, chat
@@ -365,7 +364,7 @@ export class RunnerWikiController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: WikiNoteDto,
   ) {
-    await this.importer(runner, callingSessionId);
+    await this.importer(runner, callingSessionId, id);
     if (dto.readBy !== 'server') {
       throw serverExecutes('the wiki import runs on the Orbit server: the server reads each note with its System model, '
         + 'and this orbit wiki import predates that — it would read the note with the session\'s own model. Nothing was '
@@ -385,8 +384,7 @@ export class RunnerWikiController {
     @Headers('x-orbit-session-id') callingSessionId: string | undefined,
     @Param('id', PublicIdPipe) id: string,
   ) {
-    await this.importer(runner, callingSessionId);
-    await this.wiki.requireSpace(runner.ownerId, id);
+    await this.importer(runner, callingSessionId, id);
     return wikiImportExecutor(this.prisma);
   }
 
@@ -403,7 +401,7 @@ export class RunnerWikiController {
     @Param('id', PublicIdPipe) id: string,
     @Body() dto: WikiImportJobDto,
   ) {
-    const principal = await this.importer(runner, callingSessionId);
+    const principal = await this.importer(runner, callingSessionId, id);
     return createWikiImportJob(this.prisma, this.wiki, {
       ownerId: runner.ownerId,
       spaceId: id,
@@ -420,7 +418,7 @@ export class RunnerWikiController {
     @Param('id', PublicIdPipe) id: string,
     @Param('jobId', PublicIdPipe) jobId: string,
   ) {
-    await this.importer(runner, callingSessionId);
+    await this.importer(runner, callingSessionId, id);
     return readWikiImportJob(this.prisma, { ownerId: runner.ownerId, spaceId: id, jobId });
   }
 
@@ -514,15 +512,16 @@ export class RunnerWikiController {
       );
     }
     await this.assertNotExcluded(sessionId);
-    return { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId, toolCallId: null };
+    return { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId };
   }
 
   /**
    * The caller of an import route: a session this runner hosts (contract `import.note.who`), whose
    * changesets the import's ops are recorded on — so the ones an automatic space holds back are that
-   * session's to verify.
+   * session's to verify. It reaches the space its workspace is bound to and no other the path names: another
+   * space of the owner's is another repository's.
    */
-  private async importer(runner: Pick<Runner, 'id' | 'ownerId'>, header: string | undefined): Promise<WikiPrincipal> {
+  private async importer(runner: Pick<Runner, 'id' | 'ownerId'>, header: string | undefined, spaceId: string): Promise<WikiPrincipal> {
     const sessionId = await this.callingSession(runner, header);
     if (!sessionId) {
       throw new BadRequestException(
@@ -530,6 +529,15 @@ export class RunnerWikiController {
       );
     }
     await this.assertNotExcluded(sessionId);
+    // The named space first: another owner's is the plain 404, whatever the session's workspace is in.
+    const space = await this.wiki.requireSpace(runner.ownerId, spaceId);
+    if (await this.wiki.resolveSpaceForCall(runner.ownerId, sessionId, null) !== space.id) {
+      throw new WikiRefusalError({
+        code: 'WIKI_SPACE_MISMATCH',
+        message: "This session's workspace is in another wiki, so it cannot import into this space: run the import from a session "
+          + 'of a workspace in this wiki.',
+      });
+    }
     return wikiImportPrincipal(runner.ownerId, sessionId);
   }
 

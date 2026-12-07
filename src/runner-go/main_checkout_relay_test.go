@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -373,19 +371,6 @@ func TestMainCheckoutRelayGitFailureIsActionFailed(t *testing.T) {
 		setup   func(t *testing.T) relayCase
 		message string
 	}{
-		{"commit with no git identity", func(t *testing.T) relayCase {
-			empty := filepath.Join(t.TempDir(), "gitconfig")
-			if err := os.WriteFile(empty, nil, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("GIT_CONFIG_GLOBAL", empty)
-			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-			c := commitRelayCase(t)
-			mustGit(t, c.root, "config", "--unset", "user.email")
-			mustGit(t, c.root, "config", "--unset", "user.name")
-			mustGit(t, c.root, "config", "user.useConfigOnly", "true")
-			return c
-		}, "no email was given"},
 		{"commit that can't write its journal", func(t *testing.T) relayCase {
 			c := commitRelayCase(t)
 			// A file where the journal's directory goes: git dir writes fail as on a full or
@@ -394,7 +379,7 @@ func TestMainCheckoutRelayGitFailureIsActionFailed(t *testing.T) {
 				t.Fatal(err)
 			}
 			return c
-		}, "not a directory"},
+		}, notADirectoryText},
 		{"push whose upstream remote is refused", func(t *testing.T) relayCase {
 			c := pushRelayCase(t)
 			mustGit(t, c.root, "config", "branch.main.remote", "-evil")

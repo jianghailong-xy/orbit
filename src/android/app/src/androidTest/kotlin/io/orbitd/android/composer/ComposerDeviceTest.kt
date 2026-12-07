@@ -110,7 +110,7 @@ class ComposerDeviceTest {
     @Test fun realModelAccountQueueStopPermissionsAndRefresh() = journey("controls") {
         login()
         compose.onNodeWithTag("composer-context").performClick()
-        awaitText("Primary: 23%"); closeSheet()
+        awaitText("23%"); closeSheet()
         modelChip()
         awaitText("Fixture Two"); appClick("Fixture Two")
         compose.waitUntil(5000) { stats()["config"]!!.jsonObject["model"]?.jsonPrimitive?.content == "fixture-model-2" }
@@ -361,8 +361,9 @@ class ComposerDeviceTest {
             }
             repeat(2) {
                 val savedBefore=savedImages()
-                compose.waitUntil(5000) { compose.onNodeWithText("Save image").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled)==null }
-                appClick("Save image")
+                compose.onNodeWithTag("image-viewer").performTouchInput { longClick() }
+                compose.waitUntil(5000) { compose.onAllNodesWithText("Save to Photos").fetchSemanticsNodes().isNotEmpty() }
+                appClick("Save to Photos")
                 var saved:Uri?=null
                 compose.waitUntil(5000) {
                     (savedImages()-savedBefore).singleOrNull()?.let { saved=ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,it) }
@@ -375,7 +376,8 @@ class ComposerDeviceTest {
                 resolver.delete(saved!!,null,null)
             }
             File(evidence,"photo-save-sha256.txt").writeText(sha(bytes))
-            appClick("Close attachment")
+            compose.onNodeWithTag("image-viewer").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
             app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(resolver,"test photo",uri))
             compose.onNodeWithTag("composer-plus").performClick();compose.onNodeWithText("Paste image",useUnmergedTree=true).performClick()
             compose.waitUntil(10000) { model.state.value.draft.attachments.size==2 && model.state.value.draft.attachments.all { it.remoteId!=null } }
@@ -383,14 +385,16 @@ class ComposerDeviceTest {
             val pasted=model.state.value.draft.attachments.single { it.source=="paste" }
             assertArrayEquals(bytes,runBlocking { model.attachmentBytes(pasted.id) })
             appClick("${photo.name} · ${photo.size/1024} KB")
+            compose.waitUntil(5000) { compose.onAllNodesWithText("1 / 2").fetchSemanticsNodes().isNotEmpty() }
             repeat(6) { round ->
-                appClick("Next image")
+                compose.onNodeWithTag("image-viewer").performTouchInput { swipeLeft() }
                 compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("pasted.png").fetchSemanticsNodes().isNotEmpty() }
                 if (round==0) capture("gallery-next")
-                appClick("Previous image")
+                compose.onNodeWithTag("image-viewer").performTouchInput { swipeRight() }
                 compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("photo.png").fetchSemanticsNodes().isNotEmpty() }
             }
-            appClick("Close attachment")
+            compose.onNodeWithTag("image-viewer").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
             ready();clickSendWhenEnabled()
             compose.waitUntil(10000) { !model.state.value.busy && model.state.value.draft.pending==null && model.state.value.draft.attachments.isEmpty() }
             assertEquals(2,stats()["attachments"]!!.jsonObject.size)
@@ -487,6 +491,29 @@ class ComposerDeviceTest {
         SystemClock.sleep(1500)
         shot("sent")
     }
+    /**
+     * Files → Storage with a full Drive (docs/mocks/drive-account-quota/02-storage): 52.1 GiB of a 50 GiB Drive quota, 8.3 GiB of
+     * everything else. The attachments read still carries the 50 GiB attachment quota production had before the Drive quota, so
+     * one capture serves before (the page drew that) and after (the page draws the Drive's).
+     */
+    @Test fun driveStorageQuota() = journey("drive-storage") {
+        val gib = 1024L * 1024 * 1024
+        login("""{"driveUsage":{"totalBytes":${(60.4 * gib).toLong()},"driveBytes":${(52.1 * gib).toLong()},"trashBytes":${(4.8 * gib).toLong()},
+            "otherBytes":${(8.3 * gib).toLong()},"quotaBytes":${50 * gib}},
+            "storageUsage":{"totalBytes":${(8.3 * gib).toLong()},"fileCount":3120,"quotaBytes":${50 * gib},"projects":[],"tasks":[],
+            "weeks":[{"weekStart":"2026-11-23","bytes":${2 * gib}},{"weekStart":"2026-11-30","bytes":${5 * gib}}]}}""")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        val driveTab = hasText("Drive") and SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)
+        compose.waitUntil(15000) { compose.onAllNodes(driveTab).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(driveTab).performClick()
+        // Over its quota the list ends with "Drive full · uploads stopped", which opens Storage (docs/mocks/drive-mac-android-files-native ⑮).
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-alert").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drive-storage-alert").performScrollTo().performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-total").fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(1200)
+        capture("drive-storage-full")
+    }
     private fun login(setup: String? = null) {
         compose.waitUntil(10000) { app.session.state.value !is AuthState.Restoring }
         runBlocking { app.session.logout() }; control("""{"reset":true}""")
@@ -499,8 +526,7 @@ class ComposerDeviceTest {
         compose.waitUntil(15000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
         awaitText("Composer conversation")
         compose.onNodeWithText("Composer conversation").performClick()
-        compose.waitUntil(10000) { app.realtime.state.value.session?.fresh==true && model.state.value.loaded }
-        if (setup == null) awaitText("No messages yet")
+        compose.waitUntil(10000) { app.realtime.state.value.session?.fresh == true && model.state.value.loaded && (setup != null || app.realtime.state.value.session?.transcript?.seeded == true) }
     }
     /** A new session's first message waits as the bubble in the engine picker's place (docs/mocks/composer-sending-bubble/03-new-session.html):
      * Sending… while the create is out; past 20 s Not sent, and Retry resends the same clientRequestId — one session, never two. */
@@ -741,14 +767,14 @@ class ComposerDeviceTest {
             compose.onNodeWithText(label).assertIsDisplayed(); capture("usage-${label.hashCode()}")
             closeSheet()
         }
-        choose("Second account"); quota("Primary: 71%")
-        choose("Default"); quota("Primary: 23%")
+        choose("Second account"); quota("71%")
+        choose("Default"); quota("23%")
         choose("Automatic"); quota("No quota reported for this account.")
         // Claude Code's accounts are under Claude Code: the engine first, then the account — the draft lands on its Default.
         compose.onNodeWithTag("new-session-engine").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("engine:claude").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("engine:claude").performClick(); awaitEngine("Claude Code")
-        quota("Primary: 11%")
+        quota("11%")
         choose("Claude account"); quota("No quota reported for this account.")
         choose("Automatic"); clickSendWhenEnabled()
         awaitCreatedSession()
@@ -796,7 +822,9 @@ class ComposerDeviceTest {
                 appClick("${file.name} · ${file.size/1024} KB")
                 compose.waitUntil(5000) { compose.onAllNodesWithContentDescription(file.name).fetchSemanticsNodes().isNotEmpty() }
                 capture("exif-$orientation-preview")
-                appClick("Close attachment"); compose.runOnIdle { model.removeAttachment(file.id) }
+                compose.onNodeWithTag("image-viewer").performClick()
+                compose.waitUntil(5000) { compose.onAllNodesWithTag("image-viewer").fetchSemanticsNodes().isEmpty() }
+                compose.runOnIdle { model.removeAttachment(file.id) }
             }
         } finally { input.delete() }
     }
@@ -1095,7 +1123,7 @@ class ComposerDeviceTest {
         compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-pool-account").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-pool-account").assertTextEquals("second@example.test")
         capture("a07c-pool-account")
-        compose.onNodeWithTag("composer-context").performClick(); awaitText("Primary: 41%"); awaitText("Account")
+        compose.onNodeWithTag("composer-context").performClick(); awaitText("41%"); awaitText("Account")
         capture("a07c-pool-usage-sheet")
         closeSheet()
         fun resetRunner(available: Int) = """{"runnerExtra":{"capabilities":["codex-account-move/v1","codex-rate-limit-reset-v1"],
@@ -1118,19 +1146,21 @@ class ComposerDeviceTest {
         capture("a07c-reset-pending")
         compose.onNodeWithText("Close").performClick()
         login(resetRunner(0))
-        compose.onNodeWithTag("composer-context").performClick(); awaitText("Primary: 23%")
+        compose.onNodeWithTag("composer-context").performClick(); awaitText("23%")
         assertTrue("A07-9: no reset section for an account with no credit left", compose.onAllNodesWithText("Reset credit").fetchSemanticsNodes().isEmpty())
         capture("a07c-reset-none-left")
     }
 
     /** A07-8: a Retry pressed after picking a provider in the composer re-sends on it. */
     @Test fun a07cRetryCarriesTheProviderPick() = journey("a07c-retry-provider") {
-        login("""{"status":"FAILED"}""")
+        login("""{"status":"FAILED","retryAttempts":3,"rows":[{"seq":1,"type":"user","payload":{"text":"Run the migration"}},
+            {"seq":2,"type":"assistant","payload":{"text":"API Error: 529 {\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}"}}]}""")
         modelChip(); awaitText("Custom account"); appClick("Custom account")
         // What the pick will do, and when (A07-19 (a)): the session has ended, so its next message.
         awaitText("Your next message uses Custom account.")
         compose.onNodeWithText("Close").performClick()
-        compose.onNodeWithTag("composer-plus").performClick(); awaitText("Retry last failed message"); appClick("Retry last failed message")
+        awaitText("Retry now")
+        compose.onNode(hasText("Retry now") and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(10000) { controls().any { it["action"]?.jsonPrimitive?.content == "retry-message" } }
         val retry = controls().last { it["action"]?.jsonPrimitive?.content == "retry-message" }
         assertEquals("custom-codex", retry["body"]!!.jsonObject["provider"]!!.jsonPrimitive.content)

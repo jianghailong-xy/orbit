@@ -55,8 +55,8 @@ func TestGradedViewsAnswerForExactlyWhatTheFullDocumentOffers(t *testing.T) {
 	for _, c := range discoveryContexts {
 		t.Run(c.name, func(t *testing.T) {
 			enterDiscoveryContext(t, c)
-			d := newCLIDiscovery("/opt/orbit")
-			full := buildCLICapabilities("/opt/orbit")
+			d := newCLIDiscovery(testOrbitExe)
+			full := buildCLICapabilities(testOrbitExe)
 			offered := map[string]cliCapability{}
 			for _, capability := range full.Capabilities {
 				offered[capability.ID] = capability
@@ -229,8 +229,8 @@ func checkCapabilityViewAgainstOffer(t *testing.T, where string, view capability
 func TestGradedViewsCarryTheContextAndAbsoluteArgv(t *testing.T) {
 	catalogFullestCLIContext(t)
 	t.Setenv("ORBIT_TASK_ID", "catalog-test-task")
-	d := newCLIDiscovery("/opt/orbit")
-	want := buildCLICapabilities("/opt/orbit").Context
+	d := newCLIDiscovery(testOrbitExe)
+	want := buildCLICapabilities(testOrbitExe).Context
 	if want.Actor != "agent" || want.SessionID == "" || want.TaskID == "" || want.AgentID == "" {
 		t.Fatalf("the fullest context is not an agent's session with a task: %+v", want)
 	}
@@ -272,10 +272,10 @@ func TestGradedViewsAreStableJSON(t *testing.T) {
 		return b.Bytes()
 	}
 	build := func() [][]byte {
-		d := newCLIDiscovery("/opt/orbit")
+		d := newCLIDiscovery(testOrbitExe)
 		family, _ := d.family("task")
 		id, _ := d.id("task_create")
-		g := cliGuideFacts("/opt/orbit")
+		g := cliGuideFacts(testOrbitExe)
 		index, _ := guideAnswer(g, "")
 		topic, _ := guideAnswer(g, "task-create")
 		return [][]byte{encode(d.summary()), encode(family), encode(id), encode(index), encode(topic)}

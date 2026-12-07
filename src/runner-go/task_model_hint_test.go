@@ -217,7 +217,7 @@ func TestTaskModelHintSchema(t *testing.T) {
 		if !reflect.DeepEqual(hint["enum"], []interface{}{"S", "M", "L", "XL", nil}) || !reflect.DeepEqual(hint["type"], []string{"string", "null"}) {
 			t.Fatalf("tier schema = %#v", hint)
 		}
-		for _, phrase := range []string{"Sonnet · low", "Sonnet · medium", "Opus · high", "Opus · max", "low/medium/high/xhigh", "hard pin", "provider"} {
+		for _, phrase := range []string{"S = mechanical edits", "XL = architecture design", "Admin → Model tiers", "hard pin", "provider"} {
 			if !strings.Contains(hint["description"].(string), phrase) || !strings.Contains(taskActionHelp["create"], phrase) || !strings.Contains(taskActionHelp["update"], phrase) {
 				t.Errorf("schema or CLI help omits %q", phrase)
 			}

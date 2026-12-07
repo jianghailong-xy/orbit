@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -327,6 +328,10 @@ func TestDshWritableRoots(t *testing.T) {
 	t.Setenv("ORBIT_HOME", home)
 	roots := dshWritableRoots("/work")
 	want := []string{"/work", "/tmp", os.TempDir(), filepath.Join(home, "caches")}
+	if runtime.GOOS == "windows" {
+		// No /tmp there: it would name \tmp on the current drive.
+		want = []string{"/work", os.TempDir(), filepath.Join(home, "caches")}
+	}
 	if !reflect.DeepEqual(roots, want) {
 		t.Fatalf("dshWritableRoots() = %#v, want %#v", roots, want)
 	}

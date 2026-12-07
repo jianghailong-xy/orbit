@@ -10,13 +10,13 @@ func TestReplyFileCorrectionFiresForATmpLinkAndNotForAValidOne(t *testing.T) {
 	roots := []string{"/work/checkout", "/work/uploads"}
 	memo := newReplyAttachmentIDs()
 
-	memo.remember(roots, nil, nil) // a reply whose links were all attached
+	memo.remember("turn-1", roots, nil, nil) // a reply whose links were all attached
 	if note := memo.takeCorrection(); note != "" {
 		t.Fatalf("a valid link got a correction: %s", note)
 	}
 
-	memo.remember(roots, []string{"/tmp/shot.png"}, nil)
-	memo.remember(roots, []string{"/tmp/shot.png"}, []string{"out/gone.png"}) // a retried flush sees the same link again
+	memo.remember("turn-1", roots, []string{"/tmp/shot.png"}, nil)
+	memo.remember("turn-1", roots, []string{"/tmp/shot.png"}, []string{"out/gone.png"}) // a retried flush sees the same link again
 	note := memo.takeCorrection()
 	for _, want := range []string{"`/tmp/shot.png`", "outside", "`out/gone.png`", "does not exist", "`/work/checkout`", "`/work/uploads`", "copy it into one of them"} {
 		if !strings.Contains(note, want) {

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import type { OwnerCardTranslation } from '@orbit/shared';
+import { GIT_IDENTITY_COPY, gitIdentityValueError, type GitIdentityPayload, type OwnerCardTranslation } from '@orbit/shared';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
@@ -37,6 +37,8 @@ import {
   type OwnerRequestSecretGrant,
   type OwnerRequestSecretSpec,
   type OwnerRequestStep,
+  RESOLUTION_PROGRESS_COPY,
+  type ResolutionTurnProgress,
 } from '../lib/ownerRequests';
 import { accountSecretsQuery, ownerRequestsQuery, runnersQuery } from '../lib/queries';
 import { openRunnerBrowserTab } from '../lib/runnerBrowser';
@@ -63,6 +65,7 @@ import { Input } from './ui/Input';
 import { Menu } from './ui/Menu';
 import { PasswordInput } from './ui/PasswordInput';
 import { Textarea } from './ui/Textarea';
+import { Tooltip } from './ui/Tooltip';
 import { WikiCreateDialog, sameId, useWikiWorkspaceChoices } from './WikiSetUpDialog';
 import { ScheduleWaitingCard, isScheduleWaitingKind } from './ScheduleWaitingCard';
 import { ConditionWaitingCard, isConditionWaitingKind } from './ConditionWaitingCard';
@@ -84,7 +87,9 @@ type Ending =
   // WIKI_CREATE's Create wiki: the owner's door that makes the wiki and settles the card (design §3.6).
   | { to: 'create-wiki'; body: Record<string, never> }
   // CHANGE's Apply: the owner's door that writes the runner setting and settles the card.
-  | { to: 'apply'; body: { maxConcurrent: number } };
+  | { to: 'apply'; body: { maxConcurrent: number } }
+  // GIT_IDENTITY's Save and continue: the owner's door that saves the identity to the repository and resumes the writes.
+  | { to: 'git-identity'; body: { name: string; email: string } };
 
 /**
  * A request's agent-written words as the card draws them: translated while it is shown translated
@@ -117,7 +122,36 @@ const PRIMARY: Readonly<Record<AgentRequestKind, string>> = {
   PROJECT_REOPEN: 'Reopen',
   BROWSER_SIGN_IN: BROWSER_SIGN_IN_COPY.openBrowser,
   CHANGE: CHANGE_COPY.primary,
+  GIT_IDENTITY: GIT_IDENTITY_COPY.primary,
 };
+
+/**
+ * GIT_IDENTITY's form: the name and email git commits with in this repository. Saved to the repository's .git/config
+ * only; the server refuses a blank or multi-line value in the same words this shows (`gitIdentityValueError`).
+ */
+function GitIdentityForm({ payload, name, email, onName, onEmail }: {
+  payload: GitIdentityPayload;
+  name: string;
+  email: string;
+  onName: (value: string) => void;
+  onEmail: (value: string) => void;
+}): JSX.Element {
+  const paused = payload.paused?.length ?? 0;
+  return (
+    <div className="owner-request-git-identity">
+      <label className="owner-request-git-identity-field">
+        <span>{GIT_IDENTITY_COPY.nameLabel}</span>
+        <Input aria-label={GIT_IDENTITY_COPY.nameLabel} value={name} autoComplete="name" onChange={(event) => onName(event.target.value)} />
+      </label>
+      <label className="owner-request-git-identity-field">
+        <span>{GIT_IDENTITY_COPY.emailLabel}</span>
+        <Input aria-label={GIT_IDENTITY_COPY.emailLabel} type="email" value={email} autoComplete="email" onChange={(event) => onEmail(event.target.value)} />
+      </label>
+      <p className="owner-request-notice">{GIT_IDENTITY_COPY.where(payload.runnerName, payload.root)}</p>
+      {paused > 0 ? <p className="owner-request-notice">{GIT_IDENTITY_COPY.pausedCount(paused)}</p> : null}
+    </div>
+  );
+}
 
 /** The runner a secret goes to, by the name the owner knows it by. */
 function useRunnerName(runnerId: string | undefined): string {
@@ -495,6 +529,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
   const [reason, setReason] = useState('');
   const [changing, setChanging] = useState(false);
   const [maxValue, setMaxValue] = useState(String(request.changeSpec?.requested ?? ''));
+  const [gitName, setGitName] = useState('');
+  const [gitEmail, setGitEmail] = useState('');
   const runner = useRunnerName(request.secretSpec?.runnerId);
   const end = useMutation({
     mutationFn: ({ to, body }: Ending) =>
@@ -522,7 +558,9 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
       ? chosenOption !== null || trimmed !== ''
       : request.kind === 'CHANGE'
         ? changeNumber(maxValue) !== null
-        : true;
+        : request.kind === 'GIT_IDENTITY'
+          ? gitIdentityValueError('name', gitName) === null && gitIdentityValueError('email', gitEmail) === null
+          : true;
   const expiry = expiryText(request, now);
   const pressPrimary = () => {
     if (request.kind === 'SECRET') {
@@ -535,6 +573,10 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
     }
     if (request.kind === 'CHANGE') {
       end.mutate({ to: 'apply', body: { maxConcurrent: changeNumber(maxValue)! } });
+      return;
+    }
+    if (request.kind === 'GIT_IDENTITY') {
+      end.mutate({ to: 'git-identity', body: { name: gitName.trim(), email: gitEmail.trim() } });
       return;
     }
     const body = request.kind === 'DECISION'
@@ -581,6 +623,15 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         )}
         {request.kind === 'CHANGE' && request.changeSpec ? (
           <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+        ) : null}
+        {request.kind === 'GIT_IDENTITY' && request.payload ? (
+          <GitIdentityForm
+            payload={request.payload as GitIdentityPayload}
+            name={gitName}
+            email={gitEmail}
+            onName={setGitName}
+            onEmail={setGitEmail}
+          />
         ) : null}
         {request.blocksTaskIds.length > 0 || request.secretSpec ? (
           <dl className="owner-request-facts">
@@ -644,7 +695,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {failed ? (
           <Alert type="error" title={`The key did not reach ${runner}`} description={grant.removalNote ?? 'Enter it again.'} />
         ) : null}
-        {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' && end.variables.to !== 'apply' ? (
+        {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' && end.variables.to !== 'apply' && end.variables.to !== 'git-identity' ? (
           <RefusedAnswerFoot
             error={end.error}
             resend={(sendAsWritten) => {
@@ -684,7 +735,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             {changing ? <WikiCreateDialog workspaceId={request.workspaceId ?? null} onClose={() => setChanging(false)} /> : null}
           </CardActions>
         ) : request.kind === 'BROWSER_SIGN_IN' ? (
-          // Open browser does not answer the card: Signed in is pressed in the browser tab, once the owner has.
+          // Open browser does not answer the card. I'm signed in does, here or on the browser tab's banner: the agent's
+          // waiting call reads DONE as SIGNED_IN.
           <CardActions className="owner-request-actions">
             <CardActionButton
               tone="primary"
@@ -692,6 +744,9 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               onClick={() => openRunnerBrowserTab(request.browserRunnerId!, true)}
             >
               {PRIMARY.BROWSER_SIGN_IN}
+            </CardActionButton>
+            <CardActionButton disabled={end.isPending || closed} onClick={() => end.mutate({ to: 'done', body: {} })}>
+              {BROWSER_SIGN_IN_COPY.imSignedIn}
             </CardActionButton>
             <CardActionButton
               disabled={end.isPending || closed}
@@ -779,6 +834,9 @@ function outcomeLine(request: OwnerRequest, runner: string): string {
   }
   if (request.kind === 'BROWSER_SIGN_IN') return BROWSER_SIGN_IN_COPY.signedIn(request.browserSite ?? '');
   if (request.kind === 'WIKI_CREATE') return request.answer?.name ? `Created the wiki ${request.answer.name}` : 'Wiki created';
+  if (request.kind === 'GIT_IDENTITY') {
+    return request.answer?.name && request.answer.email ? GIT_IDENTITY_COPY.saved(request.answer.name, request.answer.email) : 'Saved';
+  }
   return request.kind === 'CONFIRM' ? 'Confirmed' : 'Marked done';
 }
 
@@ -848,6 +906,36 @@ export function OwnerRequestResolved({ request, now = Date.now() }: { request: O
   return <AgentRequestResolved request={request} now={now} />;
 }
 
+/**
+ * Where the turn telling the asking session each of its requests ended stands, by request id (WorkspaceView
+ * `resolutionTurns`). Nobody typed that turn, so it is not drawn in the tray: its request's card says it, on the
+ * line under who ended it (docs/mocks/owner-request-ended-turn, option A, with Send now). Empty where nothing knows.
+ */
+export const ResolutionTurnsCtx = createContext<ReadonlyMap<string, ResolutionTurnProgress>>(new Map());
+
+/** The card's line for that turn: waiting (and Send now while a turn runs that can take it), sent in, or read. */
+function ResolutionProgressLine({ progress, now }: { progress: ResolutionTurnProgress; now: number }): JSX.Element {
+  const copy = RESOLUTION_PROGRESS_COPY;
+  if (progress.stage === 'read') {
+    return <span>{progress.at ? `${copy.read} · ${decisionReceiptTime(progress.at, new Date(now))}` : copy.read}</span>;
+  }
+  if (progress.stage === 'steered') return <span>{copy.steered}</span>;
+  return (
+    <span>
+      {copy.queued}
+      {progress.sending ? <>{' · '}{copy.sending}</> : null}
+      {progress.sendNow ? (
+        <>
+          {' · '}
+          <Tooltip content={copy.sendNowTip} align="end">
+            <button type="button" className="owner-request-send-now" onClick={progress.sendNow}>{copy.sendNow}</button>
+          </Tooltip>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
 function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; now: number }): JSX.Element {
   const door = useSecretDoor(given);
   const request = door.current;
@@ -859,6 +947,7 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
   const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now)) : null;
   const by = [endedBy(request), when].filter(Boolean).join(' · ');
   const device = deviceLabel(request.resolvedClient);
+  const progress = useContext(ResolutionTurnsCtx).get(request.id);
   return (
     <div className={`owner-request-resolved is-${request.state.toLowerCase()}`} id={`owner-request-${request.id}`}>
       <span className="owner-request-resolved-icon" aria-hidden="true">{ENDING_ICON[request.state]}</span>
@@ -874,8 +963,9 @@ function AgentRequestResolved({ request: given, now }: { request: OwnerRequest; 
         </button>
       ) : null}
       <span className="owner-request-resolved-by">
-        <span>{by}</span>
-        {device ? <span>{`via ${device}`}</span> : null}
+        {/* With the turn's progress under it, the device moves into the tip, so the column stays two lines. */}
+        {progress && device ? <Tooltip content={`via ${device}`} align="end"><span>{by}</span></Tooltip> : <span>{by}</span>}
+        {progress ? <ResolutionProgressLine progress={progress} now={now} /> : device ? <span>{`via ${device}`}</span> : null}
       </span>
     </div>
   );

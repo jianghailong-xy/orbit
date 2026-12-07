@@ -66,6 +66,9 @@ const GUARD_CALLERS: Record<string, Caller> = {
   // The Drive switch admits nobody by itself: the drive door's credential guard says who, and the download link's
   // signed token, which no guard checks, keeps it public.
   DriveEnabledGuard: 'public',
+  // The sandbox switch admits nobody by itself (it only answers 404 while off): the credential guard beside it, the
+  // owner's login or a runner's, says who.
+  SandboxesAvailableGuard: 'public',
 };
 
 const REQUEST_METHODS: Record<number, string> = {

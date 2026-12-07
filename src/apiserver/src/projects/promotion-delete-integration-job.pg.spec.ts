@@ -69,7 +69,7 @@ import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from './coordinator-pg-test-safety';
-import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND, settleDeliveredIdentityAfterFinish } from './project-integration-job';
+import { INTEGRATION_JOB_CLAIM, settleDeliveredIdentityAfterFinish } from './project-integration-job';
 import { configureProjectIntegration } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectPromotionService } from './project-promotion.service';
@@ -94,7 +94,9 @@ function verifyDisposableDatabase(): Promise<void> {
   return safety;
 }
 
-const CAPABLE = [INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND];
+// A runner from before promotion-automatic-land/v1: on it a clean check still leaves the merge into main to the
+// owner, whose merge or decline is what this file deletes around.
+const CAPABLE = [INTEGRATION_JOB_CLAIM];
 
 // The commits the simulated runner reports. Distinct, so an assertion that picked up the wrong one
 // fails on the value instead of passing on a coincidence.
@@ -207,7 +209,7 @@ interface World {
   projectId: string;
 }
 
-/** One project in a repository, integrating on the line named, with the owner's Automatic off. */
+/** One project in a repository, integrating on the line named, whose runner leaves the merge into main to the owner. */
 async function world(stack: Stack, label: string, line: 'PROJECT_BRANCH' | 'MAIN'): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -246,7 +248,6 @@ async function world(stack: Stack, label: string, line: 'PROJECT_BRANCH' | 'MAIN
       ownerId,
       title: `${label} project`,
       goal: 'a promotion outlives the task and the session it was about',
-      coordinatorEnabled: false,
       coordinatorWorkspaceId: workspaceId,
     },
   });

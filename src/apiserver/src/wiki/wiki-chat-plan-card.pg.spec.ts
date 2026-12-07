@@ -443,6 +443,11 @@ test('a plan card: the page brings the plan, the gate answers the agent, one pre
 
     // Card B names a project in a session condition: the gate finds it now.
     await sql.query(`INSERT INTO "project" ("id", "title", "owner_id", "updated_at") VALUES ($1, 'Runner hosting', $2, now())`, [projectId, ownerId]);
+    await sql.query(
+      `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+       VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+      [randomUUID(), projectId, ownerId, REPO_URL],
+    );
     const named = { ...pageDoc, sections: pageDoc.sections.map((s: object, i: number) => (i === 2 ? { ...s, covers: 'What the contract says, and what its project decided.', sources: { contracts: [{ path: 'contracts/session.contract.json' }], sessions: { projects: [pub(projectId)], keywords: ['contract'] } } } : s)) };
     const second = await draft({ ...base, reason: 'Cite what the project decided.', change: { doc: named }, idempotencyKey: `plan-b-${RUN}` });
     assert.equal(second.status, 200, second.text);

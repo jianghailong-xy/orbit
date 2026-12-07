@@ -1,0 +1,130 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,NotoSC,sans-serif;background:#ececf0;color:#1c1c1e;padding:36px 40px;width:1840px}
+h1{font-size:28px;margin-bottom:8px}
+.lead{font-size:16px;color:#444;margin-bottom:26px;line-height:1.65;max-width:1760px}
+.row{display:flex;gap:30px;align-items:flex-start}
+.col{width:393px}
+.cap{font-size:15px;line-height:1.6;color:#333;margin-top:12px}
+.cap b{color:#000}
+.n{display:inline-block;background:#1c1c1e;color:#fff;border-radius:11px;width:22px;height:22px;text-align:center;line-height:22px;font-size:13px;margin-right:6px}
+.bad{color:#c62828}.good{color:#2e7d32}
+.phone{width:393px;height:800px;background:#fff;border-radius:46px;border:8px solid #1c1c1e;overflow:hidden;position:relative;font-size:15px}
+.sb{display:flex;justify-content:space-between;padding:16px 28px 0;font-weight:600;font-size:15px}
+.tf{font-size:11px;font-weight:500;padding:0 22px;color:#111}
+.nav{display:flex;justify-content:space-between;padding:12px 14px 0}
+.circ{width:46px;height:46px;border-radius:23px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.14);display:flex;align-items:center;justify-content:center;font-size:22px;color:#111}
+.head{display:flex;gap:12px;padding:18px 18px 0;align-items:flex-start}
+.head .ic{width:24px;height:22px;flex:none;margin-top:2px}
+.head .t{font-size:14.5px;color:#8a8a8e;line-height:1.45}
+.err{margin:16px 16px 0;background:#fdf0f1;border-left:4px solid #e5484d;border-radius:12px;padding:15px 16px;display:flex;gap:12px;align-items:center;font-weight:600;font-size:15.5px}
+.comp-note{position:absolute;left:22px;right:40px;bottom:120px;display:flex;gap:10px;font-size:13px;color:#8a8a8e;line-height:1.45}
+.composer{position:absolute;left:12px;right:12px;bottom:22px;height:88px;border-radius:26px;background:#fff;border:1px solid #e3e3e6;box-shadow:0 2px 10px rgba(0,0,0,.06);padding:14px 16px;color:#b0b0b5;font-size:16px}
+.composer .bar{position:absolute;left:16px;right:14px;bottom:12px;display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#8a8a8e}
+.composer .send{width:32px;height:32px;border-radius:16px;background:#c7c7cc;color:#fff;display:flex;align-items:center;justify-content:center}
+.run{margin:16px 16px 0;border:1px solid #e3e3e6;border-radius:16px;padding:15px 16px;background:#fafafa}
+.run .st{display:flex;align-items:center;gap:8px;font-weight:650;font-size:16px;margin-bottom:7px}
+.dot{width:9px;height:9px;border-radius:5px;flex:none}
+.run .b{font-size:14px;color:#3a3a3c;line-height:1.5}
+.run .m{font-size:13px;color:#8a8a8e;line-height:1.5;margin-top:8px}
+.tries{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.tries span{font-size:12px;background:#eeeef0;color:#636366;border-radius:7px;padding:2px 7px}
+.tries span.x{text-decoration:none}
+.btns{display:flex;gap:10px;margin-top:14px}
+.btn{flex:1;text-align:center;border-radius:12px;padding:10px 0;font-size:15px;font-weight:600}
+.btn.p{background:#1c1c1e;color:#fff}
+.btn.s{background:#fff;border:1px solid #d9d9de;color:#1c1c1e}
+.link{color:#2f6fed;font-weight:600}
+.mark{position:absolute;font-size:12px;background:#ff453a;color:#fff;font-weight:700;border-radius:10px;padding:3px 9px;z-index:3;line-height:1.35}
+.hl{outline:2.5px solid #ff9f0a;outline-offset:3px}
+.choices{margin-top:34px;background:#fff;border-radius:14px;padding:22px 26px;font-size:15.5px;line-height:1.7;max-width:1760px}
+.choices h2{font-size:20px;margin:6px 0 6px}
+.choices li{margin-left:22px;margin-bottom:6px}
+code{font-family:Inter,monospace;background:#eee;border-radius:4px;padding:0 4px;font-size:.93em}
+</style></head><body>
+<h1>定时运行没跑成时，会话页该怎么说</h1>
+<div class="lead">真实情况（2026-11-20，Engine version bump，你按的 Run now）：03:32 起跑，分配给 HPC（workstation-gpu，在线，20 个位置）。一共试了 5 次——03:32、03:43、03:58、04:23、05:34——每次会话都开了，但 10 分钟内 HPC 都没接手（引擎一轮也没跑，<code>numTurns 0</code>），于是作废、换新会话再试；05:44 放弃，记为 MISSED。最可能的原因是 HPC 满了（排队原因 <code>runner_at_capacity</code>），不是“没有在线的 runner”。连带后果：这次没跑成的运行仍然算进了每周 7 次的额度，所以今天 06:00 的定时被记为 MISSED（OVER_BUDGET），也没跑。iPhone 浅色，手绘；界面文字为英文原样，Web / macOS / Android 用同一套文字、放同一位置。</div>
+<div class="row">
+
+<!-- ① today -->
+<div class="col">
+<div class="phone">
+ <div class="sb"><span>8:07</span><span>63</span></div><div class="tf">◀ TestFlight</div>
+ <div class="nav"><div class="circ">‹</div><div class="circ">···</div></div>
+ <div class="head"><svg class="ic" viewBox="0 0 24 22"><rect x="1" y="2" width="22" height="19" rx="4" fill="none" stroke="#2f6fed" stroke-width="2"/><rect x="1" y="2" width="22" height="5" rx="2" fill="#2f6fed"/></svg>
+  <div class="t">Scheduled run · planned 03:32, started 05:34 · access Edit and land on main</div></div>
+ <div class="err"><span style="color:#e5484d;font-size:22px">⚠</span>Found no runner online</div>
+ <div class="comp-note"><span>ⓘ</span><span>This session never started, so there is no context to resume.</span></div>
+ <div class="composer">Message…<div class="bar"><span>＋ &nbsp;Auto</span><span><b style="color:#111">Opus 5.5</b> Default</span><span class="send">↑</span></div></div>
+ <div class="mark" style="top:300px;left:150px">不对：HPC 在线，只是没接手</div>
+ <div class="mark" style="top:360px;left:40px">这次运行后来怎样了？不知道</div>
+ <div class="mark" style="top:610px;left:60px">能打字，但发什么都没用</div>
+</div>
+<div class="cap"><span class="n">①</span><b>现在</b>：你看到的是 5 次尝试里的<b>最后一次</b>。<span class="bad">原因写错</span>（HPC 一直在线）；<span class="bad">看不出整次运行的结局</span>（试了几次、是否放弃、下一次什么时候）；<span class="bad">下面的输入框没有用处</span>，提示语是内部说法。另外 4 次尝试也各留下一个这样的会话。</div>
+</div>
+
+<!-- ② gave up -->
+<div class="col">
+<div class="phone">
+ <div class="sb"><span>8:07</span><span>63</span></div><div class="tf">◀ TestFlight</div>
+ <div class="nav"><div class="circ">‹</div><div class="circ">···</div></div>
+ <div class="head"><svg class="ic" viewBox="0 0 24 22"><rect x="1" y="2" width="22" height="19" rx="4" fill="none" stroke="#2f6fed" stroke-width="2"/><rect x="1" y="2" width="22" height="5" rx="2" fill="#2f6fed"/></svg>
+  <div class="t">Scheduled run · planned 03:32 · access Edit and land on main</div></div>
+ <div class="run hl">
+  <div class="st"><span class="dot" style="background:#8a8a8e"></span>Didn't run</div>
+  <div class="b">HPC didn't pick it up on any of 5 tries, so the run never started. Nothing was changed.</div>
+  <div class="tries"><span>03:32</span><span>03:43</span><span>03:58</span><span>04:23</span><span>05:34</span><span style="background:none;padding-left:0">gave up 05:44</span></div>
+  <div class="m">Next run: tomorrow 06:00</div>
+  <div class="btns"><div class="btn p">Run now</div><div class="btn s">Open schedule</div></div>
+ </div>
+</div>
+<div class="cap"><span class="n">②</span><b>建议（决定 B1）</b>：这页讲的是<b>整次运行</b>，不是某一次尝试。灰点 “Didn't run”（错过不算失败，所以不用红色）、一句原因（只写我们知道的：HPC 没接手）、每次尝试的时间、下一次什么时候；<span class="good">输入框去掉，换成 Run now 和 Open schedule</span>。从 5 次尝试中任何一个会话点进来，看到的都是这张卡。</div>
+</div>
+
+<!-- ③ waiting -->
+<div class="col">
+<div class="phone">
+ <div class="sb"><span>04:44</span><span>63</span></div><div class="tf">◀ TestFlight</div>
+ <div class="nav"><div class="circ">‹</div><div class="circ">···</div></div>
+ <div class="head"><svg class="ic" viewBox="0 0 24 22"><rect x="1" y="2" width="22" height="19" rx="4" fill="none" stroke="#2f6fed" stroke-width="2"/><rect x="1" y="2" width="22" height="5" rx="2" fill="#2f6fed"/></svg>
+  <div class="t">Scheduled run · planned 03:32 · access Edit and land on main</div></div>
+ <div class="run hl">
+  <div class="st"><span class="dot" style="background:#f5a623"></span>Queued · runner full</div>
+  <div class="b">HPC is running 20 of 20 sessions. The run starts as soon as one finishes.</div>
+  <div class="m">Waiting 1 h 12 min · gives up at 03:32 tomorrow</div>
+  <div class="btns"><div class="btn s">Cancel run</div><div class="btn s">Open schedule</div></div>
+ </div>
+</div>
+<div class="cap"><span class="n">③</span><b>建议（决定 A1）</b>：runner <b>满了</b>不算“没有 runner”。运行像普通消息一样<b>排队等空位</b>：只开一个会话，不再 10 分钟就作废重开；措辞和计时沿用已批准的 <code>Queued · runner full</code>。只在等到截止时间（catch-up 窗口结束）还没空位时，才变成 ② 的 Didn't run。</div>
+</div>
+
+<!-- ④ an earlier try -->
+<div class="col">
+<div class="phone">
+ <div class="sb"><span>8:07</span><span>63</span></div><div class="tf">◀ TestFlight</div>
+ <div class="nav"><div class="circ">‹</div><div class="circ">···</div></div>
+ <div class="head"><svg class="ic" viewBox="0 0 24 22"><rect x="1" y="2" width="22" height="19" rx="4" fill="none" stroke="#2f6fed" stroke-width="2"/><rect x="1" y="2" width="22" height="5" rx="2" fill="#2f6fed"/></svg>
+  <div class="t">Scheduled run · planned 03:32 · access Edit and land on main</div></div>
+ <div class="run hl">
+  <div class="st"><span class="dot" style="background:#30a46c"></span>Started on try 3</div>
+  <div class="b">This try stopped before its engine started (Claude Code exited). Try 3 started at 03:58.</div>
+  <div class="btns"><div class="btn p">Open the run →</div></div>
+ </div>
+</div>
+<div class="cap"><span class="n">④</span><b>A1 之后仍会有的尝试会话</b>（引擎在第一轮前崩了、额度用完——这些仍按 1/5/15 分钟重试）：页头讲的还是<b>这次运行</b>现在怎样，并直接带你去真正在跑的那个会话。这类会话<b>不出现在会话列表</b>里（决定 C1），只能从运行记录或这里进来。</div>
+</div>
+
+</div>
+
+<div class="choices">
+<h2>要你定的四件事（都写了建议）</h2>
+<ol>
+<li><b>A · runner 满了怎么办</b>　<b>A1（建议）</b>运行排队等空位，一个会话等到底，截止时间仍是 catch-up 窗口，见 ③。　A2：保持现在“10 分钟没接手就作废重开”，只把原因改成 “HPC didn't pick it up”。<br><span style="color:#666">A1 改的是设计文档 §7.2 的一条：现在“10 分钟没送达 = RUNNER_UNAVAILABLE”对满载的 runner 也生效，这正是今天 5 次空转的来源。runner 真的离线时本来就不开会话、每分钟再看一次，这部分不变。</span></li>
+<li><b>B · 没跑成的运行，会话页显示什么</b>　<b>B1（建议）</b>运行状态卡 + Run now / Open schedule，去掉输入框，见 ②。　B2：保留现在的红条和输入框，只在下面加一行 “See this run on its schedule →”。</li>
+<li><b>C · 没启动的尝试会话放哪儿</b>　<b>C1（建议）</b>从会话列表里隐藏，只从运行记录和 ④ 进入。　C2：照常列出。</li>
+<li><b>D · 每周额度怎么算</b>　<b>D1（建议）</b>引擎一轮都没跑过的运行不算进每周额度——今天 06:00 的定时就是被这次没跑成的 Run now 挤掉的。　D2：照旧，开始过就算。<br><span style="color:#666">涉及你 11-15 定的规则“PAT 也受额度限制，重试的同一次运行只算一次”：D1 不动这条，只是把“从没送达引擎”的那次也算作 0。</span></li>
+</ol>
+</div>
+</body></html>

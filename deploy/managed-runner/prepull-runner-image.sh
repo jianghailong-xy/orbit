@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pull a release's Orbit Cloud runner image onto this k3s node before any runner needs it.
 #
-#   deploy/managed-runner/prepull-runner-image.sh 10.66.0.1:5000/orbit-cloud-runner@sha256:<64 hex>
+#   deploy/managed-runner/prepull-runner-image.sh 10.66.0.3:30500/orbit-cloud-runner@sha256:<64 hex>
 #
 # Run as root on the node, right after the release tag's image is published (.claude/skills/release/SKILL.md, "Orbit
 # Cloud runner image"). Give it the reference by digest that publish-managed-runner.sh prints and that a deploy writes

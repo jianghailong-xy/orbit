@@ -7,10 +7,7 @@ import Foundation
    What the decided board (01-done-card-landing) and the follow-up boards
    (docs/mocks/project-done-followups/01–03) added to "Is this project done?" and the project page:
 
-   - THE NON-CODE MARK. Set by the coordinator (`project_update`) or the owner (How it runs'
-     Delivers row), never inferred. A marked project reads no landing: the card says so in a banner,
-     its rows and tallies carry no landing words, and the check finds no unlanded criterion.
-   - NO_BRANCH. In a project that is not marked, serving work that ran without a branch is its own
+   - NO_BRANCH. Serving work that ran without a branch is its own
      reason — "Ran without a branch", a yellow gap — never "No code to land" and never "not on main".
    - FINDINGS BY CRITERION. What stands in the way (each unmet criterion, naming its open tasks with
      Open, and Move to a follow-up…; then the other refusals), apart from what Orbit cannot prove.
@@ -147,20 +144,6 @@ public struct CriterionMovedOut: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// The explicit non-code mark (migration 0535): who set it, when, and the reason given with it.
-public struct NonCodeMark: Equatable, Sendable {
-    /// `OWNER` or `COORDINATOR`; nil when the read did not say.
-    public let setBy: String?
-    public let setAt: String?
-    public let reason: String?
-
-    public init(setBy: String? = nil, setAt: String? = nil, reason: String? = nil) {
-        self.setBy = setBy
-        self.setAt = setAt
-        self.reason = reason
-    }
-}
-
 /// `POST /projects/:id/criteria/:criterionKey/move`: exactly one destination.
 public struct MoveCriterionBody: Encodable, Equatable, Sendable {
     public struct NewProject: Encodable, Equatable, Sendable {
@@ -206,41 +189,7 @@ public struct ConfirmCriterionBody: Encodable, Equatable, Sendable {
 // MARK: - the words
 
 public extension ProjectDone {
-    // The non-code mark (decided board ③ A, board 01).
-    static let nonCodeBadge = "Non-code"
-    static let nonCodeLead = "Non-code project."
-    static let nonCodeBody = "Orbit checks the criteria only, not where work landed."
-    static let nonCodeProjectLine = "Non-code project · Orbit checks the criteria only, not where work landed"
-    static let nonCodeMarkedByCoordinator = "Marked by the coordinator"
-    static let nonCodeMarkedByYou = "Marked by you"
-    static let nonCodeChange = "Change"
-    /// The project page's Delivers row, which the done card's Change opens.
-    static let nonCodeAnchor = "delivers"
-    static let runDelivers = "Delivers"
-    static let runDeliversCode = "Code"
-    static let runDeliversCodeHint = "The default. Landing follows the commits each task delivers."
-    static let runDeliversNotCode = "Not code"
-    static let runDeliversNotCodeHint = "A label only: Orbit no longer reads it. Landing follows the commits each task delivers."
-    static let runLanding = "Landing"
-    static let runLandingOffHint = "Off for a non-code project: Tasks land on, Delivery, Main branch and Merge check don’t apply. Switch Delivers to Code to bring them back."
-    static let runToNotCode = "The done card stops reading where work landed. Work already on {branch} stays there."
-    static let runToCode = "The done card will check where work landed again. Work that ran without a branch will show as “Ran without a branch”."
-    /// The confirmation over a Delivers switch, asked before it is written (board 01 ③ D): its title
-    /// and its press, with `runToNotCode` / `runToCode` as its message.
-    static let runToNotCodeTitle = "Mark as not code?"
-    static let runToNotCodeAction = "Mark as not code"
-    static let runToCodeTitle = "Treat this project as code?"
-    static let runToCodeAction = "Mark as code"
-    /// The two alerts iOS asks before a press of Delivers writes (board 01 ③): this client's own
-    /// titles over the browser's `RUN_TO_NOT_CODE` / `RUN_TO_CODE` — the browser has Save instead.
-    static let runMarkNotCodeTitle = "Mark as not code?"
-    static let runMarkNotCodeAction = "Mark as not code"
-    static let runMarkCodeTitle = "Treat this project as code?"
-    static let runMarkCodeAction = "Mark as code"
-    static let runMarkNotSaved = "What this project delivers was not saved"
-
-    // The follow-up details (boards 01 B, 02 G/I, 03 Confirm sheet and stale row).
-    static let nonCodeReasonTemplate = "“{reason}”"
+    // The follow-up details (boards 02 G/I, 03 Confirm sheet and stale row).
     static let movedOutCriterion = "Criterion {n} moved to"
     static let movedOutUnnumbered = "A criterion moved to"
     static let movedFrom = "Moved from"
@@ -278,7 +227,6 @@ public extension ProjectDone {
     static let moveToFollowUp = "Move to a follow-up…"
     static let moveHint = "takes criterion {n} and its open tasks out of this project"
     static let anywayKeeps = "If you record it done anyway, Orbit keeps {criteria} as the gap you accepted."
-    static let cardTallyOf = "{met} of {n} met"
     static let cardWaitConfirmation = "{n} wait for confirmation"
     static let landingRanWithoutBranch = "Ran without a branch"
     static let landingNoCodeToLand = "No code to land"
@@ -370,23 +318,6 @@ public extension ProjectDone {
 // MARK: - the derivations
 
 public extension ProjectDone {
-    /// `nonCodeProvenance` — "Marked by the coordinator · Nov 11", or nil for an unmarked project.
-    /// `dateTime` says it with the time, as How it runs does.
-    static func nonCodeProvenance(_ mark: NonCodeMark?, withTime: Bool = false,
-                                  timeZone: TimeZone = .current) -> String? {
-        guard let mark else { return nil }
-        let who = mark.setBy == "COORDINATOR" ? nonCodeMarkedByCoordinator : nonCodeMarkedByYou
-        let when = withTime ? dateTime(mark.setAt, timeZone: timeZone) : date(mark.setAt, timeZone: timeZone)
-        return when.map { "\(who) · \($0)" } ?? who
-    }
-
-    /// `nonCodeReasonLine` — the mark's reason, quoted, or nil when none was given.
-    static func nonCodeReasonLine(_ mark: NonCodeMark?) -> String? {
-        guard let reason = mark?.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty
-        else { return nil }
-        return nonCodeReasonTemplate.replacingOccurrences(of: "{reason}", with: reason)
-    }
-
     /// `movedOutLead` — "Criterion 4 moved to", the words before the destination's name.
     static func movedOutLead(_ moved: CriterionMovedOut) -> String {
         guard let ordinal = moved.ordinal, ordinal > 0 else { return movedOutUnnumbered }
@@ -419,17 +350,16 @@ public extension ProjectDone {
         (derivedDone?.criteria ?? []).filter { $0.satisfiedBy == .confirmation && !$0.satisfied }.count
     }
 
-    /// The card's tally for a subject: its counts, its mark, and what waits for a confirmation.
+    /// The card's tally for a subject: its counts, and what waits for a confirmation.
     static func cardTally(_ subject: ProjectDoneSubject) -> String {
-        cardTally(subject.counts, main: subject.main, nonCode: subject.nonCode,
-                  waitingConfirmation: waitingConfirmation(subject.derivedDone))
+        cardTally(subject.counts, main: subject.main, waitingConfirmation: waitingConfirmation(subject.derivedDone))
     }
 
     /// `doneCriterionRowState`: one criterion's state on the done card's rows — met or not, then,
     /// for a criterion met by confirmation, who confirmed it, or, for one met by its tasks in a
     /// project that reads landing, where its work is. An unmet criterion is "not met" and nothing
-    /// more. A non-code project's rows carry no landing at all. `warn` is the yellow gap.
-    static func criterionRowState(_ criterion: ProjectDoneCriterion, nonCode: Bool = false,
+    /// more. `warn` is the yellow gap.
+    static func criterionRowState(_ criterion: ProjectDoneCriterion,
                                   main: String = RunSettings.defaultMainBranch) -> (text: String, warn: Bool) {
         let met = criterion.satisfied ? "met" : "not met"
         if criterion.satisfiedBy == .confirmation {
@@ -444,7 +374,7 @@ public extension ProjectDone {
                 : standing?.state == "STALE" ? rowStale : rowWaits
             return ("\(met) · \(why)", standing?.state == "STALE")
         }
-        if !criterion.satisfied || nonCode { return (met, false) }
+        if !criterion.satisfied { return (met, false) }
         return ("\(met) · \(landingReasonLabel(criterion.landingReason, main: main))",
                 criterion.landingReason == .noBranch)
     }
@@ -662,49 +592,30 @@ public extension ProjectDone {
     }
 }
 
-/// The fields of a project document the follow-ups read — the mark and the criteria moved out —
+/// The fields of a project document the follow-ups read — the criteria moved out —
 /// decoded off the same document as whichever read carries them (the project page's, the
 /// coordinator conversation's). A shape this build cannot read is none of them.
 public struct ProjectDoneFollowUpFields: Decodable, Equatable, Sendable {
-    public let nonCodeMark: NonCodeMark?
     public let criteriaMovedOut: [CriterionMovedOut]
 
-    public init(nonCodeMark: NonCodeMark? = nil, criteriaMovedOut: [CriterionMovedOut] = []) {
-        self.nonCodeMark = nonCodeMark
+    public init(criteriaMovedOut: [CriterionMovedOut] = []) {
         self.criteriaMovedOut = criteriaMovedOut
     }
 
     private enum CodingKeys: String, CodingKey {
-        case nonCode, nonCodeSetBy, nonCodeSetAt, nonCodeReason, criteriaMovedOut
+        case criteriaMovedOut
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let marked = (try? c.decodeIfPresent(Bool.self, forKey: .nonCode)) ?? false
-        nonCodeMark = marked
-            ? NonCodeMark(setBy: try? c.decodeIfPresent(String.self, forKey: .nonCodeSetBy),
-                          setAt: try? c.decodeIfPresent(String.self, forKey: .nonCodeSetAt),
-                          reason: try? c.decodeIfPresent(String.self, forKey: .nonCodeReason))
-            : nil
         criteriaMovedOut = ((try? c.decodeIfPresent([CriterionMovedOut].self, forKey: .criteriaMovedOut)) ?? nil) ?? []
     }
 
     /// Put back on an encoded document, so a round trip keeps them.
     func encode(into encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        if let nonCodeMark {
-            try c.encode(true, forKey: .nonCode)
-            try c.encodeIfPresent(nonCodeMark.setBy, forKey: .nonCodeSetBy)
-            try c.encodeIfPresent(nonCodeMark.setAt, forKey: .nonCodeSetAt)
-            try c.encodeIfPresent(nonCodeMark.reason, forKey: .nonCodeReason)
-        }
         if !criteriaMovedOut.isEmpty { try c.encode(criteriaMovedOut, forKey: .criteriaMovedOut) }
     }
-}
-
-/// `PATCH /projects/:id` with the owner's non-code mark.
-public struct ProjectNonCodeBody: Encodable, Equatable, Sendable {
-    public let nonCode: Bool
 }
 
 /// `PATCH /projects/:id` restating the criteria with one criterion's mode changed — the browser's

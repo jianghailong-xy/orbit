@@ -103,8 +103,8 @@ class AcceptedHeadShellTest : ComposerShellTest() {
         assertFalse(shows("ls -la"))
     }
 
-    /** The composer's queue holds what is still waiting: the head is the runner's and a receipt is a steer that is over, so neither is
-     * counted or offered a Withdraw — only the turn queued behind them, which goes when withdrawn. */
+    /** The composer's pending tray holds what is still waiting: the head is the runner's and a receipt is a steer that is over, so neither is
+     * shown or offered a Withdraw — only the turn queued behind them, which goes when withdrawn. */
     @Test fun theQueuedMessagesAreWhatIsStillWaiting() {
         before()
         listing("""[$head,
@@ -113,14 +113,12 @@ class AcceptedHeadShellTest : ComposerShellTest() {
             {"turnId":"t-next","kind":"message","placement":"queued","content":"Then tag v2","attachments":[],"createdAt":"2026-10-15T02:00:02.000Z"}]""")
         signIn(); openSession()
         await { has(drawn) }
-        compose.onNodeWithTag("composer-plus").performClick()
-        await { shows("Queued messages (1)") }
-        compose.onNodeWithText("Queued messages (1)").performClick()
-        await { has(hasText("Then tag v2") and hasAnyAncestor(isDialog())) }
-        assertFalse(has(hasText("Write the release notes") and hasAnyAncestor(isDialog())))
-        assertFalse(has(hasText("use staging") and hasAnyAncestor(isDialog())))
-        assertEquals(1, compose.onAllNodes(hasText("Withdraw") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().size)
-        compose.onNode(hasText("Withdraw") and hasClickAction()).performClick()
+        val tray = hasAnyAncestor(hasTestTag("pending-tray"))
+        await { has(hasText("Then tag v2") and tray) }
+        assertFalse(has(hasText("Write the release notes") and tray))
+        assertFalse(has(hasText("use staging") and tray))
+        assertEquals(1, compose.onAllNodes(hasTestTag("pending-tray-withdraw") and tray).fetchSemanticsNodes().size)
+        compose.onNode(hasTestTag("pending-tray-withdraw") and tray).performClick()
         await { ComposerShell.calls.contains("DELETE sessions/${ComposerShell.SESSION}/turns/t-next") }
     }
 }

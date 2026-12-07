@@ -1,5 +1,6 @@
 package io.orbitd.android.core.drive
 
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -151,6 +152,134 @@ object DriveLogic {
         else compareNames(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id)
     }
 
+    // ---- the list's order, its end and what goes on in a folder (docs/mocks/drive-mac-android-files-native ⑤-⑦)
+
+    /** What ⋮ → Sort by orders a folder by; folders stay above files whatever the key. */
+    enum class SortKey(val title: String, val startsAscending: Boolean) {
+        NAME("Name", true), TYPE("Type", true), MODIFIED("Modified", false), SIZE("Size", false)
+    }
+
+    /** A sort and its direction; [raw] ("modified.desc") is how the choice is kept between launches. */
+    data class Sort(val key: SortKey, val ascending: Boolean) {
+        val raw: String get() = "${key.name.lowercase()}.${if (ascending) "asc" else "desc"}"
+
+        /** Picking [key] again flips the order; another key starts in its first direction. */
+        fun picking(key: SortKey) = if (key == this.key) Sort(key, !ascending) else Sort(key, key.startsAscending)
+
+        companion object {
+            val BY_NAME = Sort(SortKey.NAME, true)
+
+            fun of(raw: String?): Sort {
+                val parts = raw?.split(".") ?: return BY_NAME
+                val key = SortKey.entries.firstOrNull { it.name.lowercase() == parts.getOrNull(0) } ?: return BY_NAME
+                return if (parts.size == 2) Sort(key, parts[1] == "asc") else BY_NAME
+            }
+        }
+    }
+
+    /** A folder's entries in [sort]'s order: folders first, then files; ties by name, then by id. */
+    fun sorted(entries: List<DriveEntry>, sort: Sort): List<DriveEntry> {
+        if (sort == Sort.BY_NAME) return sorted(entries)
+        return entries.sortedWith { a, b ->
+            if (a.isFolder != b.isFolder) return@sortedWith if (a.isFolder) -1 else 1
+            val order = when (sort.key) {
+                SortKey.NAME -> compareNames(a.name, b.name)
+                SortKey.TYPE -> if (a.isFolder) 0 else ext(a.name).compareTo(ext(b.name))
+                SortKey.MODIFIED -> compareValues(instant(a.mtime), instant(b.mtime))
+                SortKey.SIZE -> a.sizeBytes.compareTo(b.sizeBytes)
+            }
+            if (order != 0) (if (sort.ascending) order else -order)
+            else compareNames(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id)
+        }
+    }
+
+    const val SELECT = "Select"
+    const val SORT_BY = "Sort by"
+    const val SELECT_ALL = "Select all"
+    const val REFRESH = "Refresh"
+
+    /** The selection bar's title: "2 selected". */
+    fun selectedCount(n: Int) = "${count(n.toLong())} selected"
+
+    const val DRIVE_FOOT = "Agents on Orbit Cloud see this drive as ~/Drive. What is here is kept until someone deletes it."
+
+    /** The grey line that ends a folder's list: "22 folders", "3 files", "25 items", and on the top level what the account uses,
+     * "22 folders · 2.6 TiB used". The iPhone's words. */
+    fun folderSummary(entries: List<DriveEntry>, usage: DriveUsage? = null): String {
+        val folders = entries.count { it.isFolder }
+        val counted = when {
+            folders == entries.size -> plural(folders, "folder", "folders")
+            folders == 0 -> files(entries.size)
+            else -> items(entries.size)
+        }
+        return if (usage == null) counted else "$counted · ${storageSize(usage.totalBytes)} used"
+    }
+
+    /** What takes the summary's place from 90% of a limit, as the web's storage pill: amber near the Drive's quota or the store's, red
+     * ([full]) at either; null with room to spare. It opens Settings → Storage. */
+    data class StorageAlert(val text: String, val full: Boolean)
+
+    fun storageAlert(usage: DriveUsage?): StorageAlert? {
+        if (usage == null) return null
+        val quota = usage.quotaBytes?.takeIf { it > 0 }
+        val quotaPercent = quota?.let { usage.driveBytes * 100 / it }
+        val quotaFull = quota != null && usage.driveBytes >= quota
+        val store = usage.storeQuotaBytes?.takeIf { it > 0 }
+        val used = usage.storeUsedBytes
+        val storePercent = if (store != null && used != null) used * 100 / store else null
+        val storeFull = store != null && used != null && used >= store
+        if (quotaFull || storeFull) return StorageAlert("Drive full · uploads stopped", true)
+        if (quotaPercent != null && quotaPercent >= 90) return StorageAlert("Drive $quotaPercent% full", false)
+        if (usage.nearQuota == true || (storePercent ?: 0) >= 90) return StorageAlert("Drive storage ${storePercent ?: 90}% full", false)
+        return null
+    }
+
+    /** What a folder row says while an agent's sync or an upload goes into it, or after a sync into it left files behind. */
+    sealed interface FolderActivity {
+        /** "Syncing · 12 of 42 files", with how far along it is when the bytes are known. */
+        data class Running(val line: String, val fraction: Double?) : FolderActivity
+        /** "1 file didn't sync": until it is dealt with. */
+        data class Failed(val line: String) : FolderActivity
+    }
+
+    /** Whether [path] is the folder at [folder] or under it: "/Books/out" is under "/Books"; "/Bookshelf" is not. */
+    fun isIn(path: String, folder: String): Boolean {
+        val p = "/" + path.split("/").filter { it.isNotEmpty() }.joinToString("/")
+        val f = "/" + folder.split("/").filter { it.isNotEmpty() }.joinToString("/")
+        return p == f || p.startsWith(if (f == "/") "/" else "$f/")
+    }
+
+    /** The activity of the folder at [folderPath]: the syncs whose destination is in it, and the uploads, each with the folder path it
+     * goes into. Running work wins over a failure; with nothing running and nothing failed, null. */
+    fun folderActivity(folderPath: String, syncs: List<DriveSync>, uploads: List<Pair<String, DriveUploadItem>>): FolderActivity? {
+        val here = syncs.filter { isIn(it.destPath, folderPath) }
+        val running = here.filter { it.running }
+        val sending = uploads.filter { (path, item) -> isIn(path, folderPath) && item.state != DriveUploadState.DONE &&
+            item.state != DriveUploadState.FAILED }.map { it.second }
+        if (running.isNotEmpty() || sending.isNotEmpty()) {
+            val total = running.sumOf { it.bytesTotal ?: 0 } + sending.sumOf { it.size }
+            val sent = running.sumOf { it.bytesSent } + sending.sumOf { it.sentBytes }
+            val known = running.all { it.bytesTotal != null }
+            return FolderActivity.Running(runningLine(running, sending), if (known && total > 0) minOf(1.0, sent.toDouble() / total) else null)
+        }
+        val failed = here.filter { it.needsHandling }
+        if (failed.isEmpty()) return null
+        val failedFiles = failed.sumOf { it.failedCount }
+        return FolderActivity.Failed(if (failedFiles > 0) "${files(failedFiles)} didn't sync" else "Sync failed")
+    }
+
+    private fun runningLine(syncs: List<DriveSync>, uploads: List<DriveUploadItem>): String {
+        if (uploads.isEmpty() && syncs.size == 1) {
+            val sync = syncs.single()
+            val total = sync.filesTotal
+            if (sync.status != "UPLOADING" || total == null) return "Syncing · checking files"
+            return "Syncing · ${count(sync.filesDone.toLong())} of ${files(total)}"
+        }
+        if (syncs.isEmpty()) return "Uploading ${files(uploads.size)}"
+        val folders = plural(syncs.size, "folder", "folders")
+        return if (uploads.isEmpty()) "Syncing $folders" else "Syncing $folders · uploading ${files(uploads.size)}"
+    }
+
     /** A folder's name in the bar: the drive's root is "Drive". */
     fun folderTitle(folder: DriveEntry?): String = if (folder == null || folder.parentId == null) TITLE else folder.name
 
@@ -195,7 +324,7 @@ object DriveLogic {
 
     // ---- previews
 
-    enum class Preview { PICTURE, MARKDOWN, TEXT, PDF, NONE }
+    enum class Preview { PICTURE, VIDEO, MARKDOWN, TEXT, PDF, NONE }
 
     /** A Markdown, text or code preview reads at most this much of the file. */
     const val TEXT_PREVIEW_BYTES = 1024 * 1024
@@ -208,6 +337,8 @@ object DriveLogic {
     }
 
     private val pictures = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "ico")
+    /** The videos the page plays, streamed from a play link (board drive-video-player 02, Q2 A); one the phone can't decode says so. */
+    private val videos = setOf("mp4", "m4v", "mov", "webm", "mkv")
     private val texts = ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
         "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
         "diff patch gitignore dockerfile makefile graphql proto tex rst srt vtt html htm").split(" ").toSet()
@@ -217,6 +348,7 @@ object DriveLogic {
         val e = ext(name)
         return when {
             e in pictures -> if (size <= PICTURE_PREVIEW_BYTES) Preview.PICTURE else Preview.NONE
+            e in videos -> Preview.VIDEO
             e == "pdf" -> Preview.PDF
             e == "md" || e == "markdown" -> Preview.MARKDOWN
             e in texts || name.lowercase() in texts -> Preview.TEXT
@@ -269,6 +401,10 @@ object DriveLogic {
     const val RESTORED_AS_CURRENT = "Restored as the current version"
     const val RESTORED_AS_COPY = "Restored as a copy"
     const val NO_PREVIEW = "No preview for this kind of file."
+    const val VIDEO_UNPLAYABLE = "This phone can't play this video"
+    const val VIDEO_UNPLAYABLE_NOTE = "Open it in a player app such as VLC, or download it."
+    const val VIDEO_FAILED = "Couldn't load the video"
+    const val VIDEO_FAILED_NOTE = "Try again, or open it in a player app such as VLC."
     const val PREVIEW_FAILED = "Couldn't read this file."
     const val OPEN_WITH = "Open with…"
     const val DOWNLOAD = "Download"
@@ -276,6 +412,8 @@ object DriveLogic {
     const val SHARE_LINK = "Share link…"
     const val RENAME = "Rename"
     const val MOVE_TO = "Move to…"
+    /** The selection bar's button (⋮ → Select). */
+    const val MOVE = "Move"
     const val MOVE_TO_TRASH = "Move to Trash"
     /** Only the start of a long text is shown. */
     fun previewCut(bytes: Int) = "Showing the first ${formatSize(bytes.toLong())}. Download the file to read all of it."
@@ -303,6 +441,9 @@ object DriveLogic {
 
     /** The Move dialog's title: Move "migration-notes.md". */
     fun moveTitle(name: String) = "Move “$name”"
+
+    /** The same for a selection: Move "notes.md", or Move 3 items. */
+    fun moveTitle(names: List<String>) = if (names.size == 1) moveTitle(names[0]) else "Move ${items(names.size)}"
     /** Its button: "Move to Notes", "Move here" at the folder the file already sits in. */
     fun moveButton(folder: String) = "Move to $folder"
 
@@ -413,25 +554,46 @@ object DriveLogic {
         return StorageBar(usage.driveBytes / total - trash / total, trash / total, usage.otherBytes / total)
     }
 
-    /** Storage's sizes, as the web's Storage page writes them (`formatFileSize`, in 1024s). */
+    /**
+     * Storage's sizes in binary units, as the web's Storage page writes them (`formatBinarySize`; docs/mocks/drive-account-quota/
+     * 02-storage, D1 A): "52.1 GiB", "50 GiB", "300 MiB": one decimal under 100, none above.
+     */
     fun storageSize(bytes: Long): String {
-        if (bytes < 1024) return "$bytes B"
-        if (bytes < 1024 * 1024) return "${(bytes + 512) / 1024} KB"
-        fun tenths(unit: Long): String {
-            val t = (bytes * 10 + unit / 2) / unit
-            return "${t / 10}.${t % 10}"
-        }
-        if (bytes < 1024L * 1024 * 1024) return "${tenths(1024L * 1024)} MB"
-        return "${tenths(1024L * 1024 * 1024)} GB"
+        val units = listOf("B", "KiB", "MiB", "GiB", "TiB", "PiB")
+        var value = bytes.toDouble()
+        var unit = 0
+        while (value >= 1024 && unit < units.size - 1) { value /= 1024; unit += 1 }
+        if (unit == 0) return "$bytes B"
+        if (value >= 100) return "${Math.round(value)} ${units[unit]}"
+        val tenths = Math.round(value * 10)
+        return if (tenths % 10 == 0L) "${tenths / 10} ${units[unit]}" else "${tenths / 10}.${tenths % 10} ${units[unit]}"
     }
 
     const val IN_THIS_ACCOUNT = "in this account"
 
-    /** The legend under the bar: "Drive 10.9 GB", "Trash 1.3 GB", "Other 6.2 GB". */
+    /** The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash. */
     fun storageLegend(usage: DriveUsage): List<String> = listOf(
-        "Drive ${storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes))}",
+        "Files ${storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes))}",
         "Trash ${storageSize(usage.trashBytes)}",
         "Other ${storageSize(usage.otherBytes)}")
+
+    const val UPDATING = "Updating…"
+    const val STORAGE_UNREADABLE = "Couldn't read storage"
+    const val RETRY = "Retry"
+    private val STORAGE_FRESH_FOR: Duration = Duration.ofMinutes(10)
+
+    /**
+     * What Storage says under the total (docs/mocks/drive-usage-states): "Updating…" while the server recomputes; "as of 14:02"
+     * (the reader's time, with the day when it is not today) once the figure is over 10 minutes old, or when reading it again
+     * failed and it stays on screen; both on one line; null when there is nothing to say.
+     */
+    fun storageFreshness(usage: DriveUsage, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
+                         refreshFailed: Boolean = false): String? {
+        val asOf = instant(usage.asOf)
+            ?.takeIf { refreshFailed || Duration.between(it, now) > STORAGE_FRESH_FOR }
+            ?.let { "as of " + fmt(if (day(it, now, zone) == Day.TODAY) "HH:mm" else "MMM d, HH:mm", it, zone) }
+        return listOfNotNull(asOf, UPDATING.takeIf { usage.stale == true }).joinToString(" · ").ifEmpty { null }
+    }
 
     /** What the drive's store says when it is nearly full, or null. */
     fun storeWarning(usage: DriveUsage): String? {
@@ -445,18 +607,38 @@ object DriveLogic {
     const val OTHER_STORAGE = "Other storage"
     const val EVERYTHING_ELSE = "Everything else"
     const val EVERYTHING_ELSE_NOTE = "Conversation pictures, attachments, evidence files and earlier file uploads"
-    const val LARGEST_PROJECTS = "Largest projects"
-    const val LARGEST_TASKS = "Largest tasks"
     const val ADDED_EACH_WEEK = "Added each week"
-    const val STORAGE_FULL_NOTE = "Your storage is full, so new uploads are refused. Older uploads free up room as they expire."
+    const val DRIVE = "Drive"
 
-    /** Everything kept besides the drive: "1.8 GB · 1,204 files", or with the quota "1.8 GB of 5 GB · 1,204 files". */
-    fun storedValue(usage: StorageUsage): String {
-        val size = usage.quotaBytes?.let { "${storageSize(usage.totalBytes)} of ${storageSize(it)}" } ?: storageSize(usage.totalBytes)
-        return "$size · ${files(usage.fileCount)}"
+    /** Everything kept besides the drive: "1.8 GiB · 1,204 files". Attachments are never limited. */
+    fun storedValue(usage: StorageUsage): String = "${storageSize(usage.totalBytes)} · ${files(usage.fileCount)}"
+
+    /** Everything else's note: with a Drive quota it says it is not limited, so no one reads the total against the limit. */
+    fun everythingElseNote(usage: DriveUsage?): String =
+        if (usage?.quotaBytes == null) EVERYTHING_ELSE_NOTE else "$EVERYTHING_ELSE_NOTE · not limited"
+
+    /**
+     * The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is, and
+     * from 90% a tag and what happens. Under 90% the brand colour, from 90% amber, red with Full at or past it, as the web.
+     */
+    data class DriveQuotaState(val level: Level, val fraction: Double, val value: String, val tag: String?, val note: String?) {
+        enum class Level { UNDER, NEAR, FULL }
     }
 
-    fun storageFull(usage: StorageUsage): Boolean = usage.quotaBytes?.let { usage.totalBytes >= it } ?: false
+    /** The Drive's quota state, null when the account has no Drive quota. */
+    fun driveQuota(usage: DriveUsage): DriveQuotaState? {
+        val limit = usage.quotaBytes?.takeIf { it > 0 } ?: return null
+        val percent = usage.driveBytes * 100 / limit
+        val value = "${storageSize(usage.driveBytes)} of ${storageSize(limit)}"
+        if (usage.driveBytes >= limit) return DriveQuotaState(DriveQuotaState.Level.FULL, 1.0, value, "Full",
+            "New uploads are refused until the Drive is under ${storageSize(limit)}. Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
+        val fraction = usage.driveBytes.toDouble() / limit
+        if (percent >= 90) {
+            val room = if (usage.trashBytes > 0) " Emptying Trash makes ${storageSize(usage.trashBytes)} of room." else ""
+            return DriveQuotaState(DriveQuotaState.Level.NEAR, fraction, value, "$percent%", "Uploads stop at ${storageSize(limit)}.$room")
+        }
+        return DriveQuotaState(DriveQuotaState.Level.UNDER, fraction, value, null, null)
+    }
 
     /** "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift). */
     fun weekLabel(weekStart: String): String = runCatching {

@@ -20,8 +20,8 @@ struct SessionListRow<Content: View, Menu: View>: View {
     /// three-column shell, through `AppModel.openSessionRow` in the compact one. A project row passes
     /// its own target — the project's sessions page, or the member waiting on you.
     let onOpen: (() -> Void)?
-    let leading: [RowSwipeAction]
-    let trailing: [RowSwipeAction]
+    let leading: () -> [RowSwipeAction]
+    let trailing: () -> [RowSwipeAction]
     /// Whether a full swipe runs the first leading action.
     let leadingFullSwipe: Bool
     /// Whether the row may be picked up and dropped on a folder (the Mac only).
@@ -30,12 +30,14 @@ struct SessionListRow<Content: View, Menu: View>: View {
     /// The title the drag's preview card shows.
     let dragTitle: String
     let content: Content
-    let menu: Menu
+    let menu: () -> Menu
 
     init(subject: Session, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
-         leading: [RowSwipeAction] = [], trailing: [RowSwipeAction] = [], leadingFullSwipe: Bool = false,
+         leading: @autoclosure @escaping () -> [RowSwipeAction] = [],
+         trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
+         leadingFullSwipe: Bool = false,
          draggable: Bool = false, drag: SessionDragState? = nil, dragTitle: String,
-         @ViewBuilder content: () -> Content, @ViewBuilder menu: () -> Menu) {
+         @ViewBuilder content: () -> Content, @ViewBuilder menu: @escaping () -> Menu) {
         self.subject = subject
         self.navigation = navigation
         self.onOpen = onOpen
@@ -46,14 +48,36 @@ struct SessionListRow<Content: View, Menu: View>: View {
         self.drag = drag
         self.dragTitle = dragTitle
         self.content = content()
-        self.menu = menu()
+        self.menu = menu
     }
 
     var body: some View {
+        #if os(macOS)
+        // Keeping the row body a single statically unary `ZStack` (with `.tag`, `.contextMenu`,
+        // drag and row chrome attached directly to it) lets SwiftUI's `ForEach` / `OutlineListCoordinator`
+        // prove `viewsPerElement == 1` and index rows in O(1) instead of scanning `DynamicViewList`
+        // linearly per row (O(N²) on every list diff).
+        ZStack(alignment: .leading) {
+            if let onOpen {
+                Button(action: onOpen) { label }
+                    .buttonStyle(.plain)
+            } else {
+                label
+            }
+        }
+        .tag(subject.id)
+        .contextMenu { LazyContextMenu(build: menu) }
+        .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
+        // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open.
+        // Isolated in its own modifier so changing the selected row never re-evaluates the row's
+        // content or menu.
+        .modifier(MacSessionRowHighlight(sessionID: subject.id))
+        #else
         swipeable(wrapped)
             // Both are read off the view the `List` hosts as its row, so they attach here — outside
             // the `Button` where the compact shape has one, never to its label (see `wrapped`).
             .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
+        #endif
     }
 
     /// Who moves the screen: the three-column `List`'s selection, or the compact row's own press.
@@ -89,34 +113,63 @@ struct SessionListRow<Content: View, Menu: View>: View {
 
     /// The compact list's rows draw their own circles on iOS 26. The regular-width list keeps the
     /// system's buttons: its rows are selected in place, and the circles draw the row's separators
-    /// themselves, which a selected row's would need to follow.
+    /// themselves, which a selected row's would need to follow. macOS uses the right-click context
+    /// menu only (skipping eager swipe-action construction per row).
     @ViewBuilder private func swipeable<Row: View>(_ row: Row) -> some View {
         #if os(iOS)
         if #available(iOS 26.0, *),
            SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact) == .compact {
+            let leading = self.leading()
+            let trailing = self.trailing()
             row
-                .contextMenu { menu }
+                .contextMenu { LazyContextMenu(build: menu) }
                 .circleSwipeActions(id: subject.id, leading: leading, trailing: trailing,
                                     leadingFullSwipe: leadingFullSwipe)
         } else {
             systemSwipeActions(row)
         }
         #else
-        systemSwipeActions(row)
+        row.contextMenu { LazyContextMenu(build: menu) }
         #endif
     }
 
     private func systemSwipeActions<Row: View>(_ row: Row) -> some View {
-        row
+        let leading = self.leading()
+        let trailing = self.trailing()
+        return row
             .swipeActions(edge: .leading, allowsFullSwipe: leadingFullSwipe) {
                 ForEach(leading) { $0.menuItem }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 ForEach(trailing) { $0.menuItem }
             }
-            .contextMenu { menu }
+            .contextMenu { LazyContextMenu(build: menu) }
     }
 }
+
+/// Defers evaluating the row's menu builder until the context menu actually opens. SwiftUI's
+/// `.contextMenu(menuItems:)` invokes its `@ViewBuilder` closure eagerly during row layout, so
+/// wrapping the builder in a child `View` avoids building every row's menu items upfront.
+private struct LazyContextMenu<Content: View>: View {
+    let build: () -> Content
+    var body: some View { build() }
+}
+
+#if os(macOS)
+/// Applies the macOS brand-tint row highlight in its own modifier so changing the selected session
+/// or picked rows only re-evaluates the background chrome instead of the row's content or menu.
+private struct MacSessionRowHighlight: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(\.sessionPick) private var pick
+    let sessionID: String
+
+    func body(content: Content) -> some View {
+        content.orbitListRow(
+            selected: pick.map { $0.ids.contains(sessionID) } ?? (app.selectedAgentSessionID == sessionID),
+            minHeight: OrbitTokens.ListRow.sessionHeight)
+    }
+}
+#endif
 
 /// One entry of a session list: a project's row (backed by its coordinator), or a plain session's,
 /// both through `SessionListRow`. The workspace list and a folder's page draw every entry through
@@ -125,10 +178,13 @@ struct SessionListEntryRow: View {
     @Environment(AppModel.self) private var app
     /// The session the list's grouping produced. For a project entry this is the synthetic session
     /// keyed by the project's id (`SessionProjectEntry.timeGroupingSession`), which is how the
-    /// project row is found in `projects`.
+    /// caller finds `project` in its rows.
     let session: Session
-    let projects: [String: SessionProjectRow]
-    let marks: [String: SessionProjectMark]
+    /// This entry's own project row and mark, looked up by the caller: never the list's whole
+    /// dictionaries, which SwiftUI would compare in full for every row on every list update
+    /// (a watchdog kill on iOS, 2026-12-04).
+    let project: SessionProjectRow?
+    let mark: SessionProjectMark?
     let view: SessionView
     let agentID: String
     let navigation: SessionRowNavigation
@@ -140,11 +196,56 @@ struct SessionListEntryRow: View {
     let onMove: (Session) -> Void
 
     var body: some View {
-        if let project = projects[session.id] {
+        #if os(macOS)
+        // One unconditional `SessionListRow` shell (no top-level `_ConditionalContent` between
+        // project and plain rows) so macOS's `List` sees a statically unary row view and diffs in
+        // O(N) rather than O(N²). Project vs plain content switches inside `SessionListRow`'s
+        // unary `ZStack`, and menus build lazily inside `LazyContextMenu`.
+        let rowSubject = project?.coordinator ?? session
+        let rowDraggable: Bool = if let project {
+            project.coordinator.map {
+                navigation == .selection && SessionFolderDrag.draggable(
+                    projectCoordinator: $0, view: view, dropTargets: dropTargets)
+            } ?? false
+        } else {
+            SessionFolderDrag.draggable(session, view: view, hasProjectMark: mark != nil,
+                                        dropTargets: dropTargets)
+        }
+        SessionListRow(
+            subject: rowSubject,
+            navigation: navigation,
+            onOpen: project.map { row in { openProjectRow(row) } },
+            draggable: rowDraggable,
+            drag: drag,
+            dragTitle: project?.title ?? session.title ?? "Untitled session",
+            content: {
+                if let project {
+                    SessionProjectRowView(row: project)
+                } else {
+                    AgentSessionRow(session: session, deleted: view == .trash, projectMark: mark)
+                }
+            },
+            menu: {
+                if let project {
+                    SessionProjectListRow(row: project, view: view, agentID: agentID,
+                                          navigation: navigation, drag: drag, dropTargets: dropTargets,
+                                          onMove: onMove, menuOnly: true)
+                } else {
+                    SessionRowContextMenu(
+                        session: session, scope: view,
+                        onTag: { onTag(session) },
+                        onMove: { onMove(session) },
+                        onSessions: mark.map { mark in
+                            { app.openProjectSessions(SessionProjectAddress(projectID: mark.projectId,
+                                                                            agentID: agentID, view: view)) }
+                        })
+                }
+            })
+        #else
+        if let project {
             SessionProjectListRow(row: project, view: view, agentID: agentID, navigation: navigation,
                                   drag: drag, dropTargets: dropTargets, onMove: onMove)
         } else {
-            let mark = marks[session.id]
             SessionRow(
                 session: session, navigation: navigation, scope: view, projectMark: mark,
                 onTag: { onTag(session) }, onShare: { onShare(session) }, onMove: { onMove(session) },
@@ -155,6 +256,33 @@ struct SessionListEntryRow: View {
                 draggable: SessionFolderDrag.draggable(session, view: view, hasProjectMark: mark != nil,
                                                        dropTargets: dropTargets),
                 drag: drag)
+                .equatable()
         }
+        #endif
+    }
+
+    #if os(macOS)
+    private func openProjectRow(_ row: SessionProjectRow) {
+        let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
+        let held = app.sessions + (app.agents?.allSessions ?? [])
+        switch SessionProjectSheet.rowTap(row, held: held, push: navigation == .push) {
+        case .waitingMember(let member): app.openWaitingMember(member, project: address, push: navigation == .push)
+        case .coordinator(let coordinator): app.openProjectMember(coordinator, push: true)
+        case .sessions: app.openProjectSessions(address)
+        }
+    }
+    #endif
+}
+
+extension SessionListEntryRow: Equatable {
+    static func == (lhs: SessionListEntryRow, rhs: SessionListEntryRow) -> Bool {
+        lhs.session == rhs.session
+            && lhs.project == rhs.project
+            && lhs.mark == rhs.mark
+            && lhs.view == rhs.view
+            && lhs.agentID == rhs.agentID
+            && lhs.navigation == rhs.navigation
+            && lhs.drag === rhs.drag
+            && lhs.dropTargets == rhs.dropTargets
     }
 }

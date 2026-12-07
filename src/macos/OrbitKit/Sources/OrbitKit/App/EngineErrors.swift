@@ -59,7 +59,20 @@ public enum EngineErrors {
         "selected model is at capacity",  // Codex's serverOverloaded: OpenAI shedding load on one model
         // Codex's rate-limit retry budget: "exceeded retry limit, last status: 429 Too Many Requests".
         "exceeded retry limit, last status: 429 too many requests",
+        // Antigravity losing the connection to Google before the model answered (droppedConnectionErrorPrefix).
+        "agent executor error: generating and executing: request failed: ",
     ]
+
+    /// Antigravity's wrapper around a model request whose connection broke before Google answered
+    /// (web `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the
+    /// connection dropped rather than that the provider's API could not answer.
+    static let droppedConnectionErrorPrefix = "agent executor error: generating and executing: request failed: "
+
+    /// Is this a request the runner's own connection dropped before the provider answered?
+    static func isDroppedConnectionErrorText(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return text.drop(while: { $0.isWhitespace }).lowercased().hasPrefix(droppedConnectionErrorPrefix)
+    }
 
     /// Wording of a failure in the *connection* to the API rather than a credential it rejected:
     /// Cloudflare's block page at the edge, and a socket the request died on. Claude Code wraps both
@@ -117,6 +130,7 @@ public enum EngineErrors {
         "hit your session limit",   // Claude Code, rolling 5-hour window
         "hit your 5-hour limit",    // Claude Code 2.1.312+, the same window renamed
         "hit your weekly limit",    // Claude Code, 7-day window
+        "limit · resets",           // Claude Code, one model's own limit ("hit your Fable limit · resets …")
     ]
 
     /// How far in the quota sentence may begin. Every phrasing leads with "You've " and nothing
@@ -124,6 +138,19 @@ public enum EngineErrors {
     /// is the model *quoting* a quota error, and rendering that reply as the provider refusing to
     /// answer replaces it with a card saying the opposite of what it says.
     static let usageLimitMaxOffset = 40
+
+    /// The model a usage limit is about ("Fable"), or nil when it is about the account as a whole —
+    /// web's `quotaLimitModel` (`@orbit/shared` events.ts). Another model still runs, so the card
+    /// says so and arms nothing for the reset.
+    public static func quotaLimitModel(_ text: String?) -> String? {
+        guard let text, isUsageLimitErrorText(text) else { return nil }
+        guard let m = text.range(of: "hit your (.{1,30}?) limit · resets", options: [.regularExpression, .caseInsensitive])
+        else { return nil }
+        let name = text[m].dropFirst("hit your ".count).dropLast(" limit · resets".count)
+            .trimmingCharacters(in: .whitespaces)
+        if name.isEmpty || ["usage", "session", "5-hour", "weekly"].contains(name.lowercased()) { return nil }
+        return name
+    }
 
     /// Was this run killed by the account's quota running out? The reply must *open* with the
     /// provider's sentence, not merely contain it.

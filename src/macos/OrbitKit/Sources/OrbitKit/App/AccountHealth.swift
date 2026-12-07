@@ -93,7 +93,7 @@ public enum AccountHealth {
     public static func isClassified(_ block: AccountHealthBlock) -> Bool { block.kind != unclassifiedKind }
 
     private static let product = ["claude": "Claude Code", "codex": "Codex", "kimi": "Kimi Code",
-                                  "antigravity": "Antigravity", "cursor": "Cursor"]
+                                  "antigravity": "Antigravity", "cursor": "Cursor", "grok": "Grok Build"]
 
     /// `Needs action · Cursor said "Add a payment method to continue" · since Nov 22, 17:19 · tried again at 21:19`;
     /// the breaker's guess reads `Not used for now · failed to start 2 runs · since … · tried again at …`.

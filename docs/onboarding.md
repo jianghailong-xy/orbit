@@ -112,7 +112,7 @@ tasks, and say which task waits for which. The project page then draws the graph
   criterion — how its completion will be proved — which is what the run and its verification read.
 
 A project's tasks can also be executed by its coordinator — the conversation that decides what runs
-next, with Automatic on — which the [project contract](project-agent-contract.md) describes.
+next — which the [project contract](project-agent-contract.md) describes.
 
 ## 6. Answer an approval
 

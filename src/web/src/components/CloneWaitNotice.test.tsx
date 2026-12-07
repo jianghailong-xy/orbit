@@ -49,11 +49,24 @@ function draw(workspace: CloneWaitWorkspace): HTMLDivElement {
 }
 
 describe('the waiting card of a session held by its clone', () => {
-  it('names the repository and machine before git says a percentage, with no bar', () => {
+  it('names the repository and machine before git says a percentage, over a bar with no number', () => {
     const el = draw({ id: WORKSPACE, repoUrl: REPO_URL, cloneState: 'PENDING' });
-    expect(el.querySelector('.chat-queued-title')?.textContent).toBe(' Waiting to clone orbit-labs/orbit-web');
+    expect(el.querySelector('.chat-queued-title')?.textContent).toBe('Waiting to clone orbit-labs/orbit-web');
     expect(el.querySelector('.chat-queued-desc')?.textContent).toBe('On orbit-ws03. This session starts when the clone is done.');
-    expect(el.querySelector('[role="progressbar"]')).toBeNull();
+    const bar = el.querySelector('[role="progressbar"]');
+    expect(bar?.hasAttribute('aria-valuenow')).toBe(false);
+    expect(bar?.classList.contains('chat-clone-bar-moving')).toBe(true);
+    expect(el.querySelector('.chat-clone-stage')?.textContent).toBe('Queued');
+    expect(el.querySelector('.msc-clone-pct')?.textContent).toBe('');
+  });
+
+  it('draws the bar under both lines, not between them, with the stage and percentage over it', () => {
+    const el = draw({ id: WORKSPACE, repoUrl: REPO_URL, cloneState: 'CLONING' });
+    const rows = [...el.children].map((child) => child.className);
+    expect(rows).toEqual(['chat-queued-title', 'chat-queued-desc chat-clone-desc', 'chat-clone-meter']);
+    const meter = [...el.querySelector('.chat-clone-meter')!.children].map((child) => child.className);
+    expect(meter).toEqual(['chat-clone-labels', 'msc-clone-bar chat-clone-bar-moving']);
+    expect(el.querySelector('.chat-clone-stage')?.textContent).toBe('Preparing on GitHub…');
   });
 
   it('draws the percentage the stream relays, and follows it', () => {
@@ -64,10 +77,13 @@ describe('the waiting card of a session held by its clone', () => {
     expect(el.querySelector('.chat-queued-title')?.textContent).toBe('Cloning orbit-labs/orbit-web');
     expect(el.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('42');
     expect(el.querySelector('.msc-clone-pct')?.textContent).toBe('42%');
+    expect(el.querySelector('.chat-clone-stage')?.textContent).toBe('Downloading');
+    expect(el.querySelector('.chat-clone-bar-moving')).toBeNull();
     act(() => {
-      hearClone(WORKSPACE, { state: 'CLONING', progress: 87 });
+      hearClone(WORKSPACE, { state: 'CLONING', progress: 96 });
     });
-    expect(el.querySelector('.msc-clone-pct')?.textContent).toBe('87%');
+    expect(el.querySelector('.msc-clone-pct')?.textContent).toBe('96%');
+    expect(el.querySelector('.chat-clone-stage')?.textContent).toBe('Unpacking');
   });
 
   it('leaves a failed or finished clone, and a workspace not from GitHub, to the plain words', () => {

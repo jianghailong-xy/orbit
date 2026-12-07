@@ -280,6 +280,8 @@ public extension Session {
                 createdAt: createdAt,
                 lastTurnAt: lastTurnAt ?? self.lastTurnAt,
                 listedAt: listedAt ?? self.listedAt,
+                // No event carries it: the list's value stands until the list is read again.
+                ownerLastSentAt: ownerLastSentAt,
                 tags: tags,
                 retryAt: retryAt ?? self.retryAt,
                 // Both read off this row like the fields above: the list's summaries and every
@@ -320,7 +322,11 @@ public extension Session {
             merged.queuedLimit = queuedLimit
             merged.queuedHeldByJobs = queuedHeldByJobs
             merged.queuedRunnerUpdate = queuedRunnerUpdate
+            merged.runNowAvailable = runNowAvailable
+            merged.runNowRefusal = runNowRefusal
         }
+        // The list row's, kept while its turn runs and dropped once it ends.
+        if merged.effectiveRunState == .running { merged.runningOverLimit = runningOverLimit }
         return merged
     }
 }

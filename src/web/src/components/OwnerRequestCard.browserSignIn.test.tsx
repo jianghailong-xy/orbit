@@ -10,7 +10,7 @@ import { OwnerRequestCard, OwnerRequestResolved } from './OwnerRequestCard';
 /**
  * The card an agent files when the Orbit Cloud browser needs the owner to sign in (browser_request_sign_in): the site,
  * the agent's reason quoted, the session that asked, and what signing in there means; Open browser opens the runner's
- * browser tab in control and answers nothing, Not now declines. The api mock keeps every write.
+ * browser tab in control and answers nothing, I'm signed in answers it as signed in, Not now declines. The api mock keeps every write.
  */
 
 vi.mock('../api', () => ({ api: vi.fn(), getToken: () => null, ApiError: class extends Error {} }));
@@ -93,6 +93,9 @@ beforeEach(() => {
   apiMock.mockImplementation(async (path: string, init?: { method?: string; body?: unknown }) => {
     if (init?.method === 'POST') {
       writes.push({ path, body: init.body });
+      if (path.endsWith('/done')) {
+        return signInRequest({ state: 'DONE', resolvedAt: new Date(NOW).toISOString(), resolvedByUserId: 'me' }) as never;
+      }
       if (path.endsWith('/decline')) {
         return signInRequest({ state: 'DECLINED', resolvedAt: new Date(NOW).toISOString(), resolvedByUserId: 'me', resolutionNote: (init.body as { reason: string }).reason }) as never;
       }
@@ -123,7 +126,7 @@ describe('the BROWSER_SIGN_IN card', () => {
       'From session Fix login redirect',
       'You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.',
     ]);
-    expect([...host.querySelectorAll('.owner-request-actions button')].map(words)).toEqual(['Open browser', 'Not now']);
+    expect([...host.querySelectorAll('.owner-request-actions button')].map(words)).toEqual(['Open browser', 'I’m signed in', 'Not now']);
   });
 
   it('leaves out From session when the session has no title', async () => {
@@ -138,6 +141,13 @@ describe('the BROWSER_SIGN_IN card', () => {
     expect(open).toHaveBeenCalledWith(`/runners/${RUNNER}/browser?control=1`, `orbit-browser-${RUNNER}`);
     expect(writes).toEqual([]);
     expect(button('Open browser')).toBeTruthy();
+  });
+
+  it('answers as signed in with I’m signed in, and reads as signed in to the site', async () => {
+    await mount(<OwnerRequestCard now={NOW} request={signInRequest()} />);
+    await press(button('I’m signed in'));
+    expect(writes).toEqual([{ path: '/owner-requests/req-sign-in/done', body: {} }]);
+    expect(words(host.querySelector('.owner-request-resolved-outcome'))).toBe('Signed in to github.com');
   });
 
   it('declines with Not now, and reads as Not now', async () => {

@@ -48,7 +48,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 
 /** A list row's facts. */
 internal val DirectorySession.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
-    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0)
+    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable)
 
 /** A search hit's facts. A hit carries no approval count: `waitingOn` says who it waits on. */
 internal val SearchHit.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
@@ -78,6 +78,7 @@ private val SessionMark.icon: Int get() = when (this) {
     SessionMark.FAILED -> R.drawable.ic_mark_failed
     SessionMark.RETRYING -> R.drawable.ic_mark_retrying
     SessionMark.ON_HOLD -> R.drawable.ic_mark_on_hold
+    SessionMark.RUNNER_UNREACHABLE -> R.drawable.ic_mark_runner_unreachable
 }
 
 /** A list row's title-line icons ([SessionDisplay.rowIcons]): glyphs before the state icon, red for Failed and grey otherwise, each
@@ -180,7 +181,8 @@ internal fun SessionMarkChips(marks: List<SessionMark>?, modifier: Modifier = Mo
     val more = if (max != null && marks.size > max) marks.size - max else 0
     Row(modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         shown.forEach { mark -> MarkChip(mark.word, mark.color(), mark.tone != SessionMark.Tone.GREY, mark.icon, Modifier.testTag("session-mark:${mark.name}")) }
-        if (more > 0) MarkChip("+$more", MaterialTheme.colorScheme.onSurfaceVariant, false, null, Modifier.testTag("session-mark-more"))
+        if (more > 0) Text("+$more", Modifier.testTag("session-mark-more"), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
 }
 

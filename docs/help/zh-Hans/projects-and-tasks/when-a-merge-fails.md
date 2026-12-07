@@ -25,6 +25,6 @@ summary: 合入冲突或合并检查失败意味着什么，以及如何让工�
    - **Abandon** 只是结束它；工作回到你手上。
 3. 对于冲突或真正的测试失败，修复方式是新的工作：让任务的会话或项目的协调者 rebase 到最新 main 并修复。用 **Open Task** 或 **Open Coordinator** 过去。
 
-打开 **Automatic** 时，协调者会自己处理冲突和失败的检查；你会看到 **Coordinator is resolving it**。它处理不了时，卡片会显示 **It is yours**。
+协调者会自己处理冲突和失败的检查；你会看到 **Coordinator is resolving it**。它处理不了时，卡片会显示 **It is yours**。
 
 完整指南：[合并到 main](orbit:/help/projects-and-tasks/merging-to-main) 和 [Onboarding, step 7](../../../onboarding.md#7-recovery-when-a-run-stops)。

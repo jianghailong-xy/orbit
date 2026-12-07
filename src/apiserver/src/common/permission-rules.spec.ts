@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AgentProvider } from '@orbit/shared';
 import {
+  backgroundJobCardRules,
   dispatchAllowedTools,
   normalizePermissionRule,
   normalizePermissionRules,
@@ -511,4 +512,40 @@ test('scheduled command grants never become engine patterns or ordinary prefix g
   const rules = [{ toolName: 'Bash', ruleContent: 'python3:*', fromScheduleRun: true }];
   assert.deepEqual(dispatchAllowedTools('claude', [], rules), []);
   assert.equal(ruleCoversApproval('kimi', 'Bash', { command: 'python3 -c "write()"' }, rules), false);
+});
+
+/** A `bg_run {sandbox}` card as runner-go background_gate.go files it (docs/sandbox-design.md §7.3). */
+const inSandbox = (command: string) => ({ command, cwd: '/work', kind: 'job', runsOn: 'sandbox sbx-12', sandbox: 'sbx-12' });
+
+test('T16 an always allow on a sandbox job card is stored as a SandboxBash rule, and only such a card stores one', () => {
+  const offered = [{ toolName: 'Bash', ruleContent: 'npm test:*' }, { toolName: 'Edit', ruleContent: '' }];
+  assert.deepEqual(backgroundJobCardRules(inSandbox('npm test'), offered), [{ toolName: 'SandboxBash', ruleContent: 'npm test:*' }]);
+  assert.deepEqual(backgroundJobCardRules(bash('npm test'), [...offered, { toolName: 'SandboxBash', ruleContent: 'rm:*' }]), offered);
+  // A sandbox id that is not a string, or is blank, is no sandbox.
+  assert.deepEqual(backgroundJobCardRules({ ...bash('npm test'), sandbox: '' }, offered), offered);
+});
+
+test('T16 a SandboxBash rule answers only a sandbox job card, and a Bash rule never does', () => {
+  const sandboxRules = [{ toolName: 'SandboxBash', ruleContent: 'npm test:*' }];
+  assert.equal(ruleCoversBackgroundJobCard(inSandbox('cd src/apiserver && npm test'), [...sandboxRules, { toolName: 'SandboxBash', ruleContent: 'cd:*' }]), true);
+  assert.equal(ruleCoversBackgroundJobCard(inSandbox('npm test; git push'), sandboxRules), false, 'every sub-command still');
+  assert.equal(ruleCoversBackgroundJobCard(inSandbox('npm test'), NPM_TEST), false, 'a Bash rule does not reach into a sandbox');
+  assert.equal(ruleCoversBackgroundJobCard(bash('npm test'), sandboxRules), false, 'a sandbox rule does not reach the machine');
+  for (const provider of [AgentProvider.CODEX, AgentProvider.CURSOR, AgentProvider.KIMI, AgentProvider.ANTIGRAVITY]) {
+    assert.equal(ruleCoversApproval(provider, 'Bash', bash('npm test'), sandboxRules), false, provider);
+  }
+  assert.deepEqual(dispatchAllowedTools(AgentProvider.CLAUDE, BASE, sandboxRules), BASE, 'no engine has the tool');
+  assert.deepEqual(dispatchAllowedTools(AgentProvider.ANTIGRAVITY, BASE, sandboxRules), BASE);
+});
+
+test('T16 no rule for orbit sandbox is stored or honored: it would allow everything a sandbox runs', () => {
+  for (const toolName of ['Bash', 'SandboxBash']) {
+    for (const ruleContent of ['orbit:*', 'orbit sandbox:*', 'orbit sandbox exec:*', '/usr/local/bin/orbit sandbox:*']) {
+      assert.equal(normalizePermissionRule({ toolName, ruleContent }), null, `${toolName}(${ruleContent})`);
+    }
+    assert.deepEqual(normalizePermissionRule({ toolName, ruleContent: 'orbit task:*' }), { toolName, ruleContent: 'orbit task:*' });
+  }
+  // The prefix a reader takes from `orbit sandbox exec …` is `orbit sandbox`: no stored rule covers it.
+  const wide = [{ toolName: 'Bash', ruleContent: 'orbit sandbox:*' }];
+  assert.equal(ruleCoversApproval(AgentProvider.CODEX, 'Bash', bash('orbit sandbox exec sbx-12 -- rm -rf /work'), wide), false);
 });

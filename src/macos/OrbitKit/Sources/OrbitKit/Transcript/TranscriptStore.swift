@@ -17,7 +17,7 @@ public protocol TranscriptPersisting: Sendable {
 public struct FileTranscriptStore: TranscriptPersisting {
     public let directory: URL
     private let maxFiles: Int
-    private static let schemaVersion = 11
+    private static let schemaVersion = 12
 
     public init(directory: URL, maxFiles: Int = 200) {
         self.directory = directory
@@ -53,6 +53,10 @@ public struct FileTranscriptStore: TranscriptPersisting {
     /// Old snapshots keep it as a plain notice with no buttons, so re-fetch.
     /// v11: a notice says whether it is an account switch (`accountSwitch`), which mutes once the
     /// conversation moves past it. Old snapshots hold switches as plain notices, so re-fetch them.
+    /// v12: a window re-seeded from its tail empties the steer tray (`resetForResync`). Before that, a
+    /// steer whose read receipt lay past a dropped window stayed "Waiting to be read" in the snapshot,
+    /// and a warm reopen only pages forward, so it never cleared. The damage is on disk, as in v4: drop
+    /// those snapshots, and the tail page rebuilds the tray from its events.
     private struct Envelope: Codable { var version: Int; var reducer: TranscriptReducer }
 
     public func load(sessionID: String) -> TranscriptReducer? {

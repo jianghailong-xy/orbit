@@ -42,7 +42,6 @@ import { criterionSubjectId } from './coordinator-wake';
 import { CoordinatorWakeService } from './coordinator-wake.service';
 import { CriterionReadyProducer } from './criterion-ready.producer';
 import {
-  CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED,
   CriterionUnlandedProducer,
   type CriterionUnlandedDelivery,
 } from './criterion-unlanded.producer';
@@ -253,7 +252,6 @@ interface Fixture {
 async function fixture(
   stack: Stack,
   label: string,
-  options: { coordinatorEnabled?: boolean } = {},
 ): Promise<Fixture> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -316,7 +314,6 @@ async function fixture(
       id: projectId,
       ownerId,
       title: `${label} 必须停下来的项目`,
-      coordinatorEnabled: options.coordinatorEnabled ?? true,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
       // Started by its owner: the release of the next task this file observes is a move the project
@@ -643,20 +640,6 @@ async function coordinatorReads(db: PrismaClient, sessionId: string): Promise<vo
 const sessionsOf = (db: PrismaClient, taskId: string) =>
   db.session.count({ where: { taskId, deletedAt: null } });
 
-const judgmentSessions = (db: PrismaClient, ownerId: string) =>
-  db.session.findMany({
-    where: { ownerId, dispatchOrigin: SessionDispatchOrigin.PROJECT_COORDINATOR, deletedAt: null },
-    select: { id: true },
-  });
-
-function wakesOf(db: PrismaClient, projectId: string, subjectId: string) {
-  return db.projectCoordinatorWake.findMany({
-    where: { projectId, event: 'CRITERION_UNLANDED', subjectId },
-    select: { status: true, refusalCode: true, sessionId: true },
-    orderBy: { id: 'asc' },
-  });
-}
-
 /** Which of the four (or the control), and what the delivery has to look like for it to be that. */
 type Case = 'EXEMPTION' | 'STANDARD' | 'SCOPE' | 'CONFLICT' | 'CONTROL';
 
@@ -699,17 +682,15 @@ interface Delivered {
  *
  * Each case gets its OWN project deliberately. A criterion's fact is re-derived every time any
  * task in its project settles, and a fact whose key is already held answers ALREADY_AWAKE — so
- * four cases in one project would deliver the first one's fact four times and leave case (c) with
- * four refusal rows to explain. One project, one criterion, one delivery: what each assertion
- * counts is then unambiguous.
+ * four cases in one project would deliver the first one's fact four times. One project, one
+ * criterion, one delivery: what each assertion counts is then unambiguous.
  */
 async function deliverCase(
   stack: Stack,
   label: string,
   which: Case,
-  options: { coordinatorEnabled?: boolean } = {},
 ): Promise<Delivered> {
-  const f = await fixture(stack, label, options);
+  const f = await fixture(stack, label);
   const [stated] = await state(stack, f, [STATED[which]]);
   const choreId = await releasableSibling(stack, f, `${label} 的下一条`);
   const taskId = await serve(stack, f, stated!.key, `${label} 的交付`,
@@ -985,76 +966,6 @@ test('the file set is the input: two deliveries in one project, with one declara
         'this pair performed a merge; the action is computed and merging is somebody else’s');
     } finally {
       teardown(f);
-      await stack.db.$disconnect();
-    }
-  });
-
-// (c) -----------------------------------------------------------------------------------------
-test('a switched-off coordinator stops nothing and raises nothing: each of the four facts leaves exactly one REFUSED row, no blocker and no session',
-  { skip, timeout: 420_000 }, async () => {
-    const stack = await connect();
-    const four: Array<Exclude<Case, 'CONTROL'>> = ['EXEMPTION', 'STANDARD', 'SCOPE', 'CONFLICT'];
-    const delivered: Delivered[] = [];
-    let control: Delivered | undefined;
-    try {
-      for (const which of four) {
-        const one = await deliverCase(stack, `off-${which.toLowerCase()}`, which, {
-          coordinatorEnabled: false,
-        });
-        delivered.push(one);
-
-        // The fact travelled the whole way and was refused on the switch: one row, saying so,
-        // carrying no session. Zero rows would be the state this work replaced.
-        const rows = await wakesOf(
-          stack.db, one.f.projectId, criterionSubjectId(one.f.projectId, one.criterionKey),
-        );
-        assert.equal(rows.length, 1, `${which}: the fact did not leave exactly one row`);
-        assert.equal(rows[0]!.status, 'REFUSED', `${which}: the fact was not refused`);
-        assert.equal(rows[0]!.sessionId, null, `${which}: the refused wake opened a session`);
-        assert.equal(rows[0]!.refusalCode, CRITERION_UNLANDED_WAKE_COORDINATOR_DISABLED,
-          `${which}: the fact was refused for some reason other than the switch`);
-
-        const spent = criterionFor(stack, one.f, one.criterionKey);
-        assert.equal(spent.length, 1, `${which}: the fact was delivered more than once`);
-        assert.equal(spent[0]?.outcome, 'REFUSED', `${which}: the delivery did not report a refusal`);
-        assert.equal(await messagesTo(stack.db, one.f.coordinatorSessionId), 0,
-          `${which}: a switched-off coordinator was written to`);
-        assert.equal(spent[0]?.blockerKind, undefined,
-          `${which}: a switched-off coordinator raised a blocker anyway`);
-        assert.equal(spent[0]?.action, undefined,
-          `${which}: a switched-off coordinator was handed an action to take`);
-        assert.equal(await blockerCount(stack.db, one.f.projectId), 0,
-          `${which}: a switched-off project ended up with a blocker on it`);
-        assert.equal(spent[0]?.review, undefined,
-          `${which}: a switched-off coordinator was handed a review`);
-        assert.deepEqual(await reviewsOf(stack.db, one.f.projectId), [],
-          `${which}: a switched-off project ended up with a review on it`);
-        assert.deepEqual(
-          await judgmentSessions(stack.db, one.f.ownerId),
-          [],
-          `${which}: a switched-off coordinator was woken`,
-        );
-      }
-
-      // The control, against the same code and the same case: with the switch ON, that delivery
-      // DOES stop. Without it, every assertion above is true of a unit that was never wired up.
-      control = await deliverCase(stack, 'on-scope', 'SCOPE');
-      const [stopped] = criterionFor(stack, control.f, control.criterionKey);
-      assert.equal(stopped?.outcome, 'CONSUMED', 'the control fact was not delivered');
-      const told = await toldTo(stack.db, control.f.coordinatorSessionId);
-      assert.ok(told.every((text) => !text.includes('merge into main')),
-        'the control told its coordinator to merge a delivery that had to stop');
-      assert.equal(
-        stopped?.review?.reason, EXPECTED_REVIEW.SCOPE,
-        'the control delivery stopped at nothing either — this negative would be green over a '
-        + 'dead unit',
-      );
-      assert.equal((await reviewsOf(stack.db, control.f.projectId)).length, 1,
-        'the control filed something other than the one review it owns');
-      assert.equal(told.length, 1, 'the control’s coordinator was not handed its review');
-    } finally {
-      for (const one of delivered) teardown(one.f);
-      if (control) teardown(control.f);
       await stack.db.$disconnect();
     }
   });

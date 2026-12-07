@@ -657,9 +657,10 @@ final class CriteriaDecisionTests: XCTestCase {
     /// the other three: `_count.tasks`, which is what gives "Start the project" an object.
     ///
     /// A document that does not carry it reads as NO tasks, and that is the opposite of what
-    /// `coordinatorEnabled` beside it does — deliberately. That one LABELS the project on a line
-    /// with a third word for "not read"; this one GATES a button, and a gate nobody can establish
-    /// stays shut, the same rule `answerable` keeps for a standing it does not have.
+    /// `started` does — deliberately. That one LABELS the project on a line with a third word for
+    /// "not read"; this one GATES a button, and a gate nobody can establish stays shut, the same rule
+    /// `answerable` keeps for a standing it does not have. A read that still carries
+    /// `coordinatorEnabled` (an older server) decodes the same as one without it.
     func testTheProjectDocumentSaysHowManyTasksItHoldsOrTheCardWaits() throws {
         let json = """
         {"id":"p1","title":"Aurora","status":"OPEN","coordinatorEnabled":false,
@@ -669,10 +670,9 @@ final class CriteriaDecisionTests: XCTestCase {
         let stated = try JSONDecoder().decode(ProjectCriteriaDocument.self, from: Data(json.utf8))
         XCTAssertEqual(stated.taskCount, 3)
         XCTAssertEqual(stated.status, "OPEN")
-        XCTAssertFalse(stated.coordinatorEnabled ?? true)
 
         let silent = """
-        {"id":"p1","title":"Aurora","status":"OPEN","coordinatorEnabled":false,
+        {"id":"p1","title":"Aurora","status":"OPEN",
          "acceptanceCriteriaItems":[{"id":"c1","ordinal":1,"text":"alpha"}]}
         """
         let unread = try JSONDecoder().decode(ProjectCriteriaDocument.self,

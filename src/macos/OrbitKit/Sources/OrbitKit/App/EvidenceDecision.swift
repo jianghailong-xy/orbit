@@ -750,11 +750,13 @@ public enum EvidenceDecisions {
         return FoldedClaim(text: String(trimmed.prefix(clamp)) + "…", folded: true)
     }
 
-    /// The line under the claim: which task, which revision, which standard. Identity, not
-    /// substance, which is why it sits below the claim and above nothing.
-    public static func meta(_ row: EvidenceDecisionRow) -> String {
+    /// The line under the claim: which task, which revision, which standard, and when that
+    /// revision was submitted (web's meta line). Identity, not substance, which is why it sits
+    /// below the claim and above nothing.
+    public static func meta(_ row: EvidenceDecisionRow, now: Date = Date()) -> String {
         "\(row.taskId) · rev \(row.evidenceRevision) · "
             + (row.criterion.map(\.key) ?? noCriterion)
+            + (row.submittedAt.map { " · \(receiptTime($0, now: now))" } ?? "")
     }
 
     /// The gaps split into the ones shown and the ones counted.

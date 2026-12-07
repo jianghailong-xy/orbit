@@ -41,6 +41,10 @@ export type SettingsSearchSources = {
   }>;
   /** The server sends web push, so Notifications has its This browser row (docs/web-push-design.md). */
   webPush?: boolean;
+  /** The server has Drive, so Storage is a page of Settings. */
+  drive?: boolean;
+  /** The server has Orbit Cloud sandboxes, so Sandboxes is a page of Settings. */
+  sandboxes?: boolean;
 };
 
 const has = (text: string | null | undefined, needle: string): boolean => !!text && text.toLowerCase().includes(needle);
@@ -59,13 +63,16 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
   // A row on Model routing is found under Providers, where that page is.
   const routingRows: SettingsHit[] = [];
 
-  const personal: SettingsHit[] = PERSONAL_PAGES.filter((page) => has(page.label, q)).map((page) => ({
+  const storageOff = (path: string) =>
+    (path === '/settings/storage' && !sources.drive) || (path === '/settings/sandboxes' && !sources.sandboxes);
+  const personal: SettingsHit[] = PERSONAL_PAGES.filter((page) => !storageOff(page.path) && has(page.label, q)).map((page) => ({
     key: page.path,
     label: page.label,
     to: page.path,
   }));
   for (const s of Object.values(PERSONAL_SETTINGS)) {
     if (s === PERSONAL_SETTINGS.browserNotifications && !sources.webPush) continue;
+    if (storageOff(s.path)) continue;
     const description = 'description' in s ? s.description : undefined;
     if (!has(s.title, q) && !has(description, q)) continue;
     (s.path === MODEL_ROUTING_PAGE.path ? routingRows : personal).push({

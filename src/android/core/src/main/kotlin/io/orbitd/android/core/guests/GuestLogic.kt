@@ -9,7 +9,10 @@ import java.time.Duration
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 // The guest view's and Shared with me's words and states, OrbitKit's GuestSession.swift and the web's
 // (src/web/src/components/SharedWithMe.tsx, src/web/src/pages/GuestSessionPage.tsx), in the web's words.
@@ -29,6 +32,11 @@ object GuestCopy {
     const val WAITS_ITS_TURN = "Your message waits its turn"
     const val LOAD_EARLIER = "Load earlier messages"
     const val COULD_NOT_LOAD = "Couldn't load this conversation"
+    /** The queue's line under a message the guest sent behind the running turn, and its way back (web `QueuedTurnMeta`). */
+    const val QUEUED_FOR_NEXT_TURN = "Queued for next turn"
+    const val CANCEL_QUEUED = "Cancel"
+    /** The same line for a message on its way into the running turn, which cannot be taken back (web `steerDeliveryState`). */
+    const val SENDING_INTO_TURN = "Sending…"
 
     fun sharedBy(owner: String) = "Shared by $owner"
     fun placeholder(owner: String) = "Message $owner’s agent…"
@@ -210,13 +218,16 @@ object SharedWithMe {
     /** No group while there is none. */
     fun showsGroup(sessions: List<GuestSessionSummary>) = sessions.isNotEmpty()
 
-    /** The row's second line: who shared it and how it stands, `Ana · Idle · Finished` — the state, its marks and, once filed,
-     * Completed (web `sharedWithMeStateText`); from an older server, `Ana · Running`. */
-    fun subtitle(session: GuestSessionSummary): String {
-        val state = session.state
-        val shown = SessionDisplay.text(state.displayFacts) ?: return "${session.ownerName} · ${state.word}"
-        return "${session.ownerName} · $shown" + if (state.completed) " · ${GuestCopy.COMPLETED}" else ""
+    /** Who shared it and how it stands, `Ana · Idle`: the session's own state and marks (web `sharedWithMeStateText`), never its
+     * owner's filing — Completed is the owner's state, not the guest's (board docs/mocks/share-links/15-shared-with-me-tidy). The
+     * row is one line, so this is the head of its long-press menu and part of its accessible name. */
+    fun about(session: GuestSessionSummary): String {
+        val state = session.state.copy(lifecycleState = null)
+        return "${session.ownerName} · ${SessionDisplay.text(state.displayFacts) ?: state.word}"
     }
+
+    /** The row's link for Copy link: the same `/sessions/<id>` its owner opens, which draws the guest view for a guest. */
+    fun link(server: String, publicId: String) = "${server.trimEnd('/')}/sessions/$publicId"
 
     /** The row's title: the first non-blank line of the session's title (web `titleFirstLine`). */
     fun title(session: GuestSessionSummary) = firstLine(session.title)
@@ -235,4 +246,23 @@ object SharedWithMe {
             else -> "${minutes / (24 * 60)}d"
         }
     }
+}
+
+/** The guest's own held messages as the guest view draws them (board docs/mocks/guest-held-message, frames 5–6; OrbitKit
+ * `GuestHeldTurns`): a message held for its translation (TRANSLATING / FAILED) stays in the conversation under the words the guest
+ * wrote, wearing the owner's own chip or failure line with Retry, Send as written and Cancel. A queued-to-run one is left to the
+ * send's own drawing, which shows it with its queue line. */
+object GuestHeldTurns {
+    /** The held ones, oldest first as the door lists them. */
+    fun held(turns: List<GuestOwnTurn>): List<GuestOwnTurn> = turns.filter { it.held }
+
+    /** A held turn as the `user` event its bubble is drawn from: the guest's own words, headed as the reader's, at [seq]. */
+    fun event(turn: GuestOwnTurn, seq: Long) = RunEvent(type = "user", seq = seq, turnId = turn.turnId, ts = turn.createdAt.ifEmpty { null },
+        payload = buildJsonObject {
+            put("text", turn.content)
+            putJsonObject("externalSender") { put("source", GuestTranscript.READER_SOURCE) }
+        })
+
+    /** The words Cancel takes back into the composer: what the guest wrote, never a translation. */
+    fun cancelWords(turn: GuestOwnTurn): String = turn.translation?.original?.takeIf { it.isNotEmpty() } ?: turn.content
 }

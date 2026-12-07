@@ -44,9 +44,41 @@ internal fun Node.children(): List<Node> = generateSequence(firstChild) { it.nex
 // Keep clipboard parcels comfortably below Android's transaction limit (UTF-16 plus metadata).
 internal const val COPY_TEXT_LIMIT = 200_000
 
+/** Images collected from the enclosing [MarkdownText], used as a fallback gallery outside a session transcript. */
+internal val LocalMarkdownImages = compositionLocalOf<List<String>> { emptyList() }
+
+/** Every inline image (`![alt](url)`) and image-file link (`[label](url "shot.png")`) in [nodes], in reading order. */
+internal fun collectMarkdownImages(nodes: List<Node>, sessionId: String? = null): List<String> {
+    val result = mutableListOf<String>()
+    fun walk(node: Node) {
+        when (node) {
+            is Image -> node.destination?.takeIf { it.isNotBlank() }?.let { result += it }
+            is Link -> {
+                if (node.children().any { it is Image }) {
+                    node.children().forEach(::walk)
+                } else {
+                    MarkdownFileRef.imageFile(node, sessionId)?.takeIf { it.isImage }?.let { result += it.href }
+                }
+            }
+            else -> node.children().forEach(::walk)
+        }
+    }
+    nodes.forEach(::walk)
+    return result.distinct()
+}
+
+/** Parses [markdown] only when it can contain a Markdown image or link, returning every picture source in reading order. */
+internal fun markdownImages(markdown: String, sessionId: String? = null): List<String> {
+    if ("![" !in markdown && "](" !in markdown) return emptyList()
+    return collectMarkdownImages(markdownParser.parse(markdown).children(), sessionId)
+}
+
 /** Native text/links shared by the transcript and Wiki/details. Raw HTML remains literal text. */
+/** [tail]: words drawn at the end of the last line (a translated reply's "Translated · Show both"), or on a line of their own below
+ * when the text ends in anything but a paragraph, a heading or a list (code, a table, a quote, a card) — web's `remarkTail`. */
 @Composable
-fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -> Unit = {}) {
+fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -> Unit = {}, tail: AnnotatedString? = null,
+    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     val mended = remember(source) { mendCjkMarkdown(source) }
     val nodes = remember(mended) { markdownParser.parse(mended).children() }
     // In a conversation view a paragraph that is nothing but a task reference is its card, and two or more in a row one list.
@@ -54,21 +86,37 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -
     val blocks = remember(nodes, taskCards) {
         if (taskCards) TaskLinkPlacement.blocks(nodes, mended) else nodes.map { TaskLinkPlacement.Run.Item(it) }
     }
-    SelectionContainer(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { blocks.forEach { block ->
-            when (block) {
-                is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open)
-                is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
-                is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
+    val sessionId = LocalReaderResources.current?.sessionId
+    val docImages = remember(nodes, sessionId) { collectMarkdownImages(nodes, sessionId) }
+    val tailNode = (blocks.lastOrNull() as? TaskLinkPlacement.Run.Item)?.item?.takeIf { takesTail(it) }
+    CompositionLocalProvider(LocalMarkdownImages provides docImages) {
+        SelectionContainer(modifier) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                blocks.forEach { block ->
+                    when (block) {
+                        is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode }, bodyStyle)
+                        is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
+                        is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
+                    }
+                }
+                if (tailNode == null) tail?.let { Text(it, style = bodyStyle) }
             }
-        } }
+        }
     }
 }
 
+/** A node that draws a tail itself: at its last line's end, or (a paragraph ending in an image) under it. */
+private fun takesTail(node: Node): Boolean = when (node) {
+    is Heading, is org.commonmark.node.Paragraph -> true
+    is BulletList, is OrderedList -> node.lastChild?.lastChild?.let(::takesTail) == true
+    else -> false
+}
+
 @Composable
-private fun MarkdownNode(node: Node, open: (String) -> Unit) {
+private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedString? = null,
+    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     when (node) {
-        is Heading -> Text(inline(node, open), style = when (node.level) {
+        is Heading -> Text(if (tail != null) inline(node, open) + tail else inline(node, open), style = when (node.level) {
             1 -> MaterialTheme.typography.headlineLarge
             2 -> MaterialTheme.typography.headlineMedium
             else -> MaterialTheme.typography.titleMedium
@@ -77,14 +125,15 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit) {
         is IndentedCodeBlock -> CodeText(node.literal.trimEnd('\n'))
         is ThematicBreak -> HorizontalDivider()
         is BlockQuote -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open) } }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open, bodyStyle = bodyStyle) } }
         }
         is BulletList, is OrderedList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             node.children().forEachIndexed { index, child ->
                 Row {
-                    Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = 24.dp))
+                    Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = 24.dp), style = bodyStyle)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        child.children().forEach { MarkdownNode(it, open) }
+                        val items = node.children()
+                        child.children().forEach { MarkdownNode(it, open, tail?.takeIf { _ -> child === items.last() && it === child.lastChild }, bodyStyle) }
                     }
                 }
             }
@@ -102,28 +151,38 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit) {
                 } }
             }
         }
-        is HtmlBlock -> Text(node.literal, style = MaterialTheme.typography.bodyLarge)
+        is HtmlBlock -> Text(node.literal, style = bodyStyle)
         else -> {
             // A paragraph that is nothing but an `orbit-settings:` link is the Open in Settings row (design §6).
             val settingsRow = ((node as? org.commonmark.node.Paragraph)?.children()?.singleOrNull() as? Link)?.destination
                 ?.takeIf { it.startsWith("orbit-settings:") }?.removePrefix("orbit-settings:")?.let(SettingsFromConversation::place)
-            if (settingsRow != null) { io.orbitd.android.cards.SettingsLinkRow(settingsRow, open); return }
+            if (settingsRow != null) { io.orbitd.android.cards.SettingsLinkRow(settingsRow, open); tail?.let { Text(it, style = bodyStyle) }; return }
             // Split images out of inline prose so they remain visible, including images inside links,
             // and a link to an image file the session can serve (a saved screenshot) as its file row.
             val sessionId = LocalReaderResources.current?.sessionId
-            val chunks = remember(node, sessionId) { inlineChunks(node) { MarkdownFileRef.imageFile(it, sessionId) != null } }
-            chunks.forEach { chunk ->
+            val chunks = remember(node, sessionId) { inlineChunks(node) {
+                MarkdownFileRef.imageFile(it, sessionId) != null || MarkdownFileRef.attachmentLink(it) != null } }
+            val endsInText = chunks.lastOrNull()?.singleOrNull().let { last ->
+                !(last is Image || last is Link && (last.children().any { it is Image } || MarkdownFileRef.imageFile(last, sessionId) != null
+                    || MarkdownFileRef.attachmentLink(last) != null))
+            }
+            chunks.forEachIndexed { index, chunk ->
                 val image = chunk.singleOrNull() as? Image
                 val link = (chunk.singleOrNull() as? Link)?.takeIf { it.children().any { child -> child is Image } }
+                val attachment = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.attachmentLink(it) }
                 val file = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.imageFile(it, sessionId) }
-                if (image != null) TranscriptImage(image.destination, plain(image), open)
+                if (image != null) TranscriptImage(image.destination, plain(image))
                 else if (link != null) {
-                    MarkdownNode(link, open)
+                    MarkdownNode(link, open, bodyStyle = bodyStyle)
                     TextButton(onClick = { open(link.destination) }) { Text("Open link") }
                 }
+                else if (attachment != null) AttachmentLinkRow(attachment, open)
                 else if (file != null) ImageFileRow(file, open)
-                else Text(inlineNodes(chunk, open), style = MaterialTheme.typography.bodyLarge)
+                else if (tail != null && endsInText && index == chunks.lastIndex) Text(inlineNodes(chunk, open) + tail, style = bodyStyle)
+                else Text(inlineNodes(chunk, open), style = bodyStyle)
             }
+            // A paragraph that ends in an image or a file row: the tail under it.
+            if (tail != null && !endsInText) Text(tail, style = bodyStyle)
         }
     }
 }
@@ -212,10 +271,10 @@ internal fun streamingSplit(source: String): Pair<String, String> {
 }
 
 @Composable
-fun StreamingText(source: String, open: (String) -> Unit) {
+fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     val split = remember(source) { streamingSplit(source) }
-    Column { if (split.first.isNotEmpty()) MarkdownText(split.first, open = open)
-        SelectionContainer { Text(split.second, style = MaterialTheme.typography.bodyLarge) } }
+    Column { if (split.first.isNotEmpty()) MarkdownText(split.first, open = open, bodyStyle = bodyStyle)
+        SelectionContainer { Text(split.second, style = bodyStyle) } }
 }
 
 @Composable

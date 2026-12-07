@@ -56,7 +56,7 @@ import { wikiMaintainCheckClaims, wikiMaintainLines } from '../wiki-worker/wiki-
 import { wikiMaintainJobPrincipal } from '../wiki-worker/wiki-maintain-job';
 import { WikiController } from './wiki.controller';
 import { buildDossier, loadDossierRecords, storedDossierSources, wikiClaimsHeldOut, WIKI_DOSSIER_CLAIMS } from './wiki-dossier';
-import { WikiMaintenance, type DossierPageOptions } from './wiki-maintenance';
+import { errorOutputHead, WikiMaintenance, type DossierPageOptions } from './wiki-maintenance';
 import { toolCallText } from './wiki-verify-evidence';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiService, type WikiPrincipal } from './wiki.service';
@@ -337,7 +337,10 @@ async function event(h: Harness, sessionId: string, type: string, payload: unkno
   return id;
 }
 
-/** A tool call as the runner records it: the tool_use and tool_result events, and the tool_call row. */
+/**
+ * A tool call as the runner records it: the tool_use and tool_result events. No tool_call row: the dossier reads its
+ * calls from the events (common/run-event-tool-calls.ts), and a tool line cites its call by tool_use id, `toolUseId`.
+ */
 async function tool(
   h: Harness,
   sessionId: string,
@@ -345,19 +348,16 @@ async function tool(
   input: Record<string, unknown>,
   output: unknown,
   shape: { isError?: boolean; at?: Date } = {},
-): Promise<{ useEventId: string; toolCallId: string }> {
+): Promise<{ useEventId: string; toolUseId: string }> {
   const toolUseId = `toolu_${randomUUID().replace(/-/g, '')}`;
   const at = shape.at ?? minutesAgo(44);
   const useEventId = await event(h, sessionId, 'tool_use', { id: toolUseId, name, input }, at);
   await event(h, sessionId, 'tool_result', { toolUseId, content: output, isError: shape.isError ?? false }, at);
-  const toolCallId = randomUUID();
-  await h.sql.query(
-    `INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output","is_error","started_at","finished_at")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8)`,
-    [toolCallId, sessionId, name, toolUseId, JSON.stringify(input), JSON.stringify(output), shape.isError ?? false, utc(at)],
-  );
-  return { useEventId, toolCallId };
+  return { useEventId, toolUseId };
 }
+
+/** A source's id as a test compares it: a row's in its UUID spelling, a tool call's tool_use id as it is. */
+const sourceId = (id: string): string => (id.startsWith('toolu_') ? id : toUuid(id));
 
 async function approval(
   h: Harness,
@@ -1093,12 +1093,12 @@ test('a dossier is the same twice, carries no secret, keeps the agent\'s trace, 
   assert.ok(dossier.text.includes('[redacted]'));
 
   // What the dossier carries, and cites.
-  const sources = dossier.sources.map((source) => ({ ref: source.ref, kind: source.kind, id: toUuid(source.id), spans: source.spans }));
+  const sources = dossier.sources.map((source) => ({ ref: source.ref, kind: source.kind, id: sourceId(source.id), spans: source.spans }));
   assert.deepEqual(sources, once.sources, 'the page hands out the sources the function made');
   const cited = new Map(sources.map((source) => [source.id, source.kind]));
   for (const [id, kind] of [
     [opening, 'turn'], [owned[0]!, 'turn'], [asked, 'approval'], [denied, 'approval'], [plan, 'approval'],
-    [failing.toolCallId, 'tool_call'], [fixed.toolCallId, 'tool_call'], [tail, 'task_comment'], [ownerNote, 'task_comment'],
+    [failing.toolUseId, 'tool_call'], [fixed.toolUseId, 'tool_call'], [tail, 'task_comment'], [ownerNote, 'task_comment'],
     [merged.id, 'merge_receipt'], [decision, 'owner_decision'],
   ] as const) {
     assert.equal(cited.get(id), kind, `${kind} ${id} is a line of the dossier and cites its record`);
@@ -1116,7 +1116,7 @@ test('a dossier is the same twice, carries no secret, keeps the agent\'s trace, 
   assert.doesNotMatch(dossier.text, /请按以下步骤进行/, 'the task boilerplate is cut from the opening prompt');
   assert.ok(!dossier.text.includes('memory/release-script-next-tags-immediately.md'), 'a memory-file read is left out');
   assert.ok(!dossier.text.includes('MEMORY.md'), 'and so is a memory-file write');
-  assert.ok(!cited.has(memory.toolCallId) && !cited.has(memory.useEventId) && !cited.has(memoryWrite.toolCallId), 'and cited by nothing');
+  assert.ok(!cited.has(memory.toolUseId) && !cited.has(memory.useEventId) && !cited.has(memoryWrite.toolUseId), 'and cited by nothing');
   assert.ok(dossier.tokens <= WIKI_MAINTENANCE_RULES.dossierMaxTokens);
   assert.equal(dossier.tokens, wikiEstimateTokens(dossier.text));
 
@@ -1214,12 +1214,12 @@ test('a read of the wiki is left out with its result, under any engine\'s name a
   await maintained(h, owner, spaceId, ws);
 
   /** One session's trace: the same records each time, and the reads of the wiki when asked for. */
-  const trace = async (reads: boolean): Promise<{ id: string; reads: Array<{ useEventId: string; toolCallId: string }>; background: string | null }> => {
+  const trace = async (reads: boolean): Promise<{ id: string; reads: Array<{ useEventId: string; toolUseId: string }>; background: string | null }> => {
     const talk = await session(h, owner.id, { workspaceId: ws, runnerId: machine.id, status: 'SUCCEEDED', lastTurnAt: minutesAgo(20), title: 'A session that reads the wiki' });
     await turn(h, talk, 'Find out why the release script tags at once.', { clientTurnId: 'owner-asks', at: minutesAgo(50) });
     await event(h, talk, 'assistant', { text: 'I will read the script.' }, minutesAgo(46));
     await tool(h, talk, 'Bash', { command: 'bash scripts/release.sh next' }, 'tagging v1.2.3 … pushed', { at: minutesAgo(44) });
-    const out: Array<{ useEventId: string; toolCallId: string }> = [];
+    const out: Array<{ useEventId: string; toolUseId: string }> = [];
     let background: string | null = null;
     if (reads) {
       const words = (name: string) => `WIKI-READ-WORDS from ${name}: the wiki says the release script tags at once`;
@@ -1254,9 +1254,9 @@ test('a read of the wiki is left out with its result, under any engine\'s name a
 
   assert.doesNotMatch(read.text, /WIKI-READ-WORDS/u, 'no read\'s result is in the text');
   assert.doesNotMatch(read.text, /wiki_search|wiki_get|orbit wiki/u, 'and neither is the call');
-  const cited = new Set(read.sources.map((source) => toUuid(source.id)));
+  const cited = new Set(read.sources.map((source) => sourceId(source.id)));
   for (const one of withReads.reads) {
-    assert.ok(!cited.has(one.toolCallId) && !cited.has(one.useEventId), 'and no line cites it');
+    assert.ok(!cited.has(one.toolUseId) && !cited.has(one.useEventId), 'and no line cites it');
   }
   assert.ok(!cited.has(withReads.background!), 'nor a background task that read it');
   assert.match(read.text, /\$ bash scripts\/release\.sh next → ok: tagging v1\.2\.3/u, 'what the session did stays');
@@ -1274,10 +1274,10 @@ test('a read of the wiki is left out with its result, under any engine\'s name a
   const cli = await failedThenWorked('Bash', { command: 'orbit wiki propose --file ops.json' }, 'WIKI-CLI-PROPOSED', 43);
   const help = await failedThenWorked('Bash', { command: 'orbit wiki --help' }, 'WIKI-HELP', 42);
   const kept = await buildDossier(h.prisma, (await loadDossierRecords(h.prisma, owner.id, others))!, { literals: [] });
-  const keptCited = new Set(kept.sources.map((source) => toUuid(source.id)));
+  const keptCited = new Set(kept.sources.map((source) => sourceId(source.id)));
   for (const [one, words] of [[proposed, /WIKI-PROPOSED/u], [cli, /WIKI-CLI-PROPOSED/u], [help, /WIKI-HELP/u]] as const) {
     assert.match(kept.text, words);
-    assert.ok(keptCited.has(one.toolCallId), 'and its line cites its call');
+    assert.ok(keptCited.has(one.toolUseId), 'and its line cites its call');
   }
 });
 
@@ -1319,19 +1319,19 @@ test("a wiki chat's drafting calls are left out with their results, the owner's 
   const inChat = await buildDossier(h.prisma, (await loadDossierRecords(h.prisma, owner.id, chat.talk))!, { literals: [] });
   const outside = await buildDossier(h.prisma, (await loadDossierRecords(h.prisma, owner.id, elsewhere.talk))!, { literals: [] });
 
-  const citedIn = new Set(inChat.sources.map((source) => toUuid(source.id)));
+  const citedIn = new Set(inChat.sources.map((source) => sourceId(source.id)));
   for (const words of [/DRAFT-PROPOSED/u, /DRAFT-REWRITE/u, /DRAFT-CLI/u]) assert.doesNotMatch(inChat.text, words, "no draft's result");
   assert.doesNotMatch(inChat.text, /wiki_propose|wiki_draft|orbit wiki propose/u, 'and no draft call');
-  for (const draft of chat.drafts) assert.ok(!citedIn.has(draft.toolCallId) && !citedIn.has(draft.useEventId), 'and no line cites one');
+  for (const draft of chat.drafts) assert.ok(!citedIn.has(draft.toolUseId) && !citedIn.has(draft.useEventId), 'and no line cites one');
   assert.match(inChat.text, /OWNER-WORDS: the lease is two minutes now/u, "the owner's words stay, first-hand as ever");
   assert.match(inChat.text, /WIKI-HELP/u, 'a call of the wiki tools that drafts nothing stays');
-  assert.ok(citedIn.has(chat.help.toolCallId));
+  assert.ok(citedIn.has(chat.help.toolUseId));
 
   // The same calls in a session that is no chat are what they always were: proposals, and in the dossier.
-  const citedOutside = new Set(outside.sources.map((source) => toUuid(source.id)));
+  const citedOutside = new Set(outside.sources.map((source) => sourceId(source.id)));
   for (const [draft, words] of [[elsewhere.drafts[0], /DRAFT-PROPOSED/u], [elsewhere.drafts[1], /DRAFT-REWRITE/u], [elsewhere.drafts[2], /DRAFT-CLI/u]] as const) {
     assert.match(outside.text, words);
-    assert.ok(citedOutside.has(draft.toolCallId), 'and its line cites its call');
+    assert.ok(citedOutside.has(draft.toolUseId), 'and its line cites its call');
   }
 });
 
@@ -1443,12 +1443,12 @@ test('every line goes back to its record: the words at its spans, redacted, are 
   const texts = (placed: Placed) => placed.spans.map((span) => span.text);
 
   // The compressed lines point at the pieces of the record they were cut from.
-  const failed = bySource(failing.toolCallId, 'tool_call');
+  const failed = bySource(failing.toolUseId, 'tool_call');
   assert.match(lineOf.get(failed.ref)!, /\$ bash scripts\/run-pg-spec\.sh .* …\(\+1 lines\) → ERR: Exit code 1 … run-pg-spec: a skip is red$/u);
   assert.deepEqual(texts(failed), [
     'bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-dossier.pg.spec.ts \\', 'Exit code 1', 'run-pg-spec: a skip is red',
   ], 'a tool call: its command, and its result\'s first and last line — the last found after a secret the redactor shortened');
-  assert.deepEqual(texts(bySource(fixed.toolCallId, 'tool_call')).slice(1), ['# pass 7'], 'a success: the command, then the line it printed');
+  assert.deepEqual(texts(bySource(fixed.toolUseId, 'tool_call')).slice(1), ['# pass 7'], 'a success: the command, then the line it printed');
   const thinking = bySource(thought, 'event');
   assert.equal(lineOf.get(thinking.ref), `${thinking.ref} think: It turns out release.sh next is not a dry run. … Actually the tag is pushed at once.`);
   assert.deepEqual(texts(thinking), ['It turns out release.sh next is not a dry run.', 'Actually the tag is pushed at once.'],
@@ -1471,11 +1471,13 @@ test('every line goes back to its record: the words at its spans, redacted, are 
   assert.deepEqual(texts(bySource(steer, 'turn')), ['Stop — never push tags from a session.']);
   assert.deepEqual(bySource(silent, 'turn').spans, [{ start: 0, end: 0, text: '' }], 'an interrupt with no words points at its record, which has none');
   assert.deepEqual(texts(bySource(shell, 'turn')), ['git log --oneline -3']);
-  assert.deepEqual(texts(bySource(firstRead.toolCallId, 'tool_call')), ['src/apiserver/src/wiki/wiki-dossier.ts'],
+  assert.deepEqual(texts(bySource(firstRead.toolUseId, 'tool_call')), ['src/apiserver/src/wiki/wiki-dossier.ts'],
     'two reads folded into one line: the path of the call it cites');
-  assert.deepEqual(texts(bySource(mcp.toolCallId, 'tool_call')), ['mcp__orbit__task_comment', 'Comment recorded.'],
+  assert.deepEqual(texts(bySource(mcp.toolUseId, 'tool_call')), ['mcp__orbit__task_comment', 'Comment recorded.'],
     'a tool of its own: its name, and the first line of its result\'s text blocks');
-  assert.deepEqual(texts(bySource(bare, 'event')), ['git status --short'], 'a call with no row: the command in its tool_use event');
+  // A call is its events: one ingest wrote no tool_call row for is cited by its tool_use id like any other, not as its event.
+  assert.equal(texts(bySource('toolu_bare', 'tool_call'))[0], 'git status --short', 'a call with no row: cited by its tool_use id, its command first');
+  assert.ok(!dossier.sources.some((source) => source.kind === 'event' && source.id === bare), 'and its tool_use event is not cited on its own');
   assert.deepEqual(texts(bySource(background, 'event')), ['git push origin HEAD', 'Pushed to origin in 3s'], 'a background task: its command and its summary');
   assert.deepEqual(texts(bySource(failure, 'event')), ['The engine stopped: overloaded']);
   assert.deepEqual(texts(bySource(ended, 'event')), ['error_max_turns']);
@@ -1494,7 +1496,7 @@ test('every line goes back to its record: the words at its spans, redacted, are 
   const page = await dossiers(h, owner.id, spaceId);
   expectStatus(page, 200, 'the maintenance run reads the page');
   const served = (page.body.dossiers as Array<{ sessionId: string; sources: Placed[] }>).find((one) => toUuid(one.sessionId) === talk)!;
-  assert.deepEqual(served.sources.map(({ ref, kind, id, spans }) => ({ ref, kind, id: toUuid(id), spans })), dossier.sources,
+  assert.deepEqual(served.sources.map(({ ref, kind, id, spans }) => ({ ref, kind, id: sourceId(id), spans })), dossier.sources,
     'the page serves every line\'s record, and the spans as they are');
   const kept = await h.sql.query<{ source_ids: unknown }>(`SELECT "source_ids" FROM "wiki_dossier" WHERE "space_id" = $1 AND "session_id" = $2`, [spaceId, talk]);
   assert.deepEqual(kept.rows[0]!.source_ids, storedDossierSources(dossier.sources));
@@ -1511,7 +1513,7 @@ test('every line goes back to its record: the words at its spans, redacted, are 
       summary: 'run-pg-spec counts a skip as a failure.',
       fields: { trigger: { paths: ['scripts/run-pg-spec.sh'], commands: ['bash scripts/run-pg-spec.sh'] }, symptom: 'Exit code 1.', cause: 'A skip.', fix: 'Set the URL.' },
     },
-    sources: [{ kind: 'tool_call', ref: failing.toolCallId, quote: text }],
+    sources: [{ kind: 'tool_call', ref: failing.toolUseId, quote: text }],
   });
   const checked = await h.service.submitChangeset(reader, spaceId, {
     dryRun: true,
@@ -1584,7 +1586,9 @@ test("the agent's notes come from the real rows when asked for, and a run's page
   assert.match(on.text, /→ ok: a line of the log … tagging v0\.1\.2-beta\.104 because parseVersion ran release\.sh/u, 'the line in the middle of a long result');
   assert.match(on.text, /read scripts\/release-lib\.ts → ok: export function parseVersion\(tag: string\) \{\}/u, 'and of a result in blocks');
   const verifiable = await h.sql.query<{ id: string; name: string; input: unknown; output: unknown }>(
-    `SELECT "id"::text AS "id", "name", "input", "output" FROM "tool_call" WHERE "id" = ANY($1::uuid[])`, [[result.toolCallId, blocks.toolCallId]]);
+    `SELECT u."payload"->>'id' AS "id", u."payload"->>'name' AS "name", u."payload"->'input' AS "input", r."payload"->'content' AS "output"
+       FROM "run_event" u JOIN "run_event" r ON r."session_id" = u."session_id" AND r."type" = 'tool_result' AND r."payload"->>'toolUseId' = u."payload"->>'id'
+      WHERE u."type" = 'tool_use' AND u."payload"->>'id' = ANY($1::text[])`, [[result.toolUseId, blocks.toolUseId]]);
   for (const call of verifiable.rows) {
     const spans = on.sources.find((source) => source.id === call.id)?.spans ?? [];
     const text = Array.from(redactSecrets(toolCallText(call) ?? '', { literals: [literal] }).text);
@@ -1596,7 +1600,7 @@ test("the agent's notes come from the real rows when asked for, and a run's page
   const lines = wikiMaintainLines(on);
   const refOf = (id: string) => on.sources.find((source) => source.id === id)!.ref;
   const asked = refOf(turned);
-  const released = refOf(result.toolCallId);
+  const released = refOf(result.toolUseId);
   const answer = JSON.stringify({
     notes: [
       { note: 'C1', outcome: 'shown', shownBy: [released, asked] },
@@ -1622,7 +1626,7 @@ test("the agent's notes come from the real rows when asked for, and a run's page
   assert.deepEqual(pass.citedByModel, [1], 'the model cited the tool line');
   assert.deepEqual(pass.ops.map((op) => op.note), ['C1'], 'one entry, from the note it shows');
   const body = pass.ops[0]!.body as { sources: Array<{ kind: WikiSourceKind; ref: string; quote?: string }> };
-  assert.deepEqual(body.sources.map((source) => source.ref), [result.toolCallId, turned], 'and the owner\'s line it named beside it');
+  assert.deepEqual(body.sources.map((source) => source.ref), [result.toolUseId, turned], 'and the owner\'s line it named beside it');
   const principal = wikiMaintainJobPrincipal(owner.id, randomUUID());
   const classes = await Promise.all(body.sources.map(async (source) => (await h.service.sourceText(h.prisma, principal, source))?.evidenceClass));
   assert.deepEqual(classes, ['observed', 'owner_words'], 'both first-hand, by the class every reader of a source reads');
@@ -1776,4 +1780,84 @@ test('a batch project is counted, never extracted, and a tool error three sessio
   assert.equal(clusters[0]!.sessions, 3);
   assert.match(clusters[0]!.signature, /^psql: error: connection to server at <q>, port # failed: Connection refused$/);
   assert.deepEqual(new Set(clusters[0]!.examples.map((one) => toUuid(one.sessionId))), new Set(shared));
+});
+
+test('a tool error is read from its events: a duplicated result counts once, by the later one; a result stored before its tool_use counts; a call with no id has none', { skip }, async () => {
+  const h = await boot();
+  const owner = await account(h, 'owner');
+  const machine = await runner(h, owner.id);
+  const ws = await workspace(h, owner.id);
+  const spaceId = await space(h, owner, ws);
+  await maintained(h, owner, spaceId, ws);
+  const DENIED = (n: number) => `open /var/run/docker.sock: permission denied (attempt ${n})`;
+  const sessions: string[] = [];
+  for (let n = 0; n < 3; n += 1) {
+    sessions.push(await session(h, owner.id, { workspaceId: ws, runnerId: machine.id, status: 'AWAITING_INPUT', lastTurnAt: minutesAgo(28) }));
+  }
+  // Session 0: a plain error.
+  await tool(h, sessions[0]!, 'Bash', { command: 'docker ps' }, DENIED(1), { isError: true });
+  // Session 1: the error came back twice, an error first and a success last: the later one is the call's, so no error.
+  const twice = `toolu_${randomUUID().replace(/-/g, '')}`;
+  await event(h, sessions[1]!, 'tool_use', { id: twice, name: 'Bash', input: { command: 'docker ps' } });
+  await event(h, sessions[1]!, 'tool_result', { toolUseId: twice, content: DENIED(2), isError: true });
+  await event(h, sessions[1]!, 'tool_result', { toolUseId: twice, content: 'CONTAINER ID', isError: false });
+  // ... and a call with no id beside a result naming none: it has no result, so it is no error.
+  await event(h, sessions[1]!, 'tool_use', { name: 'Bash', input: { command: 'docker ps' } });
+  await event(h, sessions[1]!, 'tool_result', { content: DENIED(3), isError: true });
+  // Session 2: its result was stored a batch before its tool_use. tool_call lost such a result; the events pair it.
+  const early = `toolu_${randomUUID().replace(/-/g, '')}`;
+  await event(h, sessions[2]!, 'tool_result', { toolUseId: early, content: DENIED(4), isError: true });
+  await event(h, sessions[2]!, 'tool_use', { id: early, name: 'Bash', input: { command: 'docker ps' } });
+
+  const read = async () => {
+    const page = await dossiers(h, owner.id, spaceId, { limit: 50 });
+    expectStatus(page, 200, 'the page');
+    return page.body.errorClusters as Array<{ tool: string; signature: string; sessions: number; occurrences: number; examples: Array<{ toolCallId: string; sessionId: string; firstLine: string }> }>;
+  };
+  assert.deepEqual(await read(), [], 'two sessions share it (0 and 2): no cluster yet');
+  // A third session's error makes it one, and every example names its call by the tool_use id a source cites it by.
+  const third = await session(h, owner.id, { workspaceId: ws, runnerId: machine.id, status: 'AWAITING_INPUT', lastTurnAt: minutesAgo(27) });
+  const last = await tool(h, third, 'Bash', { command: 'docker ps' }, DENIED(5), { isError: true });
+  const clusters = await read();
+  assert.equal(clusters.length, 1, JSON.stringify(clusters));
+  assert.deepEqual([clusters[0]!.tool, clusters[0]!.signature, clusters[0]!.sessions, clusters[0]!.occurrences],
+    ['Bash', 'open <path>: permission denied (attempt #)', 3, 3], 'sessions 0, 2 and the third, one occurrence each');
+  assert.deepEqual(new Set(clusters[0]!.examples.map((one) => toUuid(one.sessionId))), new Set([sessions[0], sessions[2], third]));
+  const third_ = clusters[0]!.examples.find((one) => toUuid(one.sessionId) === third)!;
+  assert.equal(third_.toolCallId, last.toolUseId, 'an example names its call by tool_use id');
+  assert.equal(third_.firstLine, DENIED(5));
+  const principal = wikiMaintainJobPrincipal(owner.id, randomUUID());
+  for (const example of clusters[0]!.examples) {
+    const found = await h.service.sourceText(h.prisma, principal, { kind: 'tool_call', ref: example.toolCallId });
+    assert.ok(found?.text?.includes(example.firstLine), `the example ${example.toolCallId} resolves as a tool_call source, to its words`);
+  }
+});
+
+test("an error's head is read from the output as the SQL over tool_call.output cut it: a string, blocks, anything else as its JSON", { skip }, async () => {
+  const h = await boot();
+  const outputs: unknown[] = [
+    'Exit code 1\nError: boom',
+    'é'.repeat(450),
+    [{ type: 'text', text: 'first block' }, { type: 'image', source: { data: 'AAAA' } }, { type: 'text', text: 'second block' }],
+    [{ type: 'text', text: { nested: 1 } }, 'a bare string', 7],
+    [],
+    { error: 'denied', code: 13, detail: { path: '/x', retry: false }, list: [1, 'two', null] },
+    { content: [{ type: 'text', text: 'wrapped' }] },
+    42,
+    true,
+    'x'.repeat(1000),
+  ];
+  for (const output of outputs) {
+    const sql = (await h.sql.query<{ head: string | null }>(
+      `SELECT CASE jsonb_typeof(o)
+                WHEN 'string' THEN left(o #>> '{}', 400)
+                WHEN 'array' THEN left((SELECT string_agg(coalesce(x->>'text', ''), E'\\n') FROM jsonb_array_elements(o) x), 400)
+                ELSE left(o::text, 400) END AS "head"
+         FROM (SELECT $1::jsonb AS o) v`,
+      [JSON.stringify(output)],
+    )).rows[0]!.head;
+    // What run_event hands back for the same value: the jsonb read back, as the helper reads a result's content.
+    const read = (await h.sql.query<{ o: unknown }>(`SELECT $1::jsonb AS o`, [JSON.stringify(output)])).rows[0]!.o;
+    assert.equal(errorOutputHead(read), sql, `the head of ${JSON.stringify(output).slice(0, 80)}`);
+  }
 });

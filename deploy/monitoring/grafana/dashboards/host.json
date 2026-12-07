@@ -1,7 +1,7 @@
 {
   "uid": "orbit-host",
   "title": "Orbit host",
-  "description": "The machine Orbit runs on, from node-exporter.",
+  "description": "The machine Orbit runs on, from node-exporter, and in the Machines row whether each monitored machine answers.",
   "tags": [
     "orbit"
   ],
@@ -40,6 +40,26 @@
       "title": "Host",
       "type": "link",
       "url": "/d/orbit-host"
+    },
+    {
+      "title": "Ceph",
+      "type": "link",
+      "url": "/d/orbit-ceph"
+    },
+    {
+      "title": "Capacity",
+      "type": "link",
+      "url": "/d/orbit-capacity"
+    },
+    {
+      "title": "Kubernetes",
+      "type": "link",
+      "url": "/d/orbit-kubernetes"
+    },
+    {
+      "title": "Edge",
+      "type": "link",
+      "url": "/d/orbit-edge"
     }
   ],
   "panels": [
@@ -57,7 +77,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))",
+          "expr": "1 - avg(rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m]))",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -118,7 +138,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes",
+          "expr": "1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -179,7 +199,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max(1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"})",
+          "expr": "max(1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"})",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -240,7 +260,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load1",
+          "expr": "node_load1{job=\"node\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -293,7 +313,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "time() - node_boot_time_seconds",
+          "expr": "time() - node_boot_time_seconds{job=\"node\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -345,7 +365,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "count(count by (cpu) (node_cpu_seconds_total))",
+          "expr": "count(count by (cpu) (node_cpu_seconds_total{job=\"node\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -397,7 +417,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum by (mode) (rate(node_cpu_seconds_total{mode!=\"idle\"}[5m])) / scalar(count(count by (cpu) (node_cpu_seconds_total)))",
+          "expr": "sum by (mode) (rate(node_cpu_seconds_total{job=\"node\",mode!=\"idle\"}[5m])) / scalar(count(count by (cpu) (node_cpu_seconds_total{job=\"node\"})))",
           "legendFormat": "{{mode}}",
           "refId": "A",
           "range": true
@@ -447,7 +467,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes",
+          "expr": "node_memory_MemTotal_bytes{job=\"node\"} - node_memory_MemAvailable_bytes{job=\"node\"}",
           "legendFormat": "used",
           "refId": "A",
           "range": true
@@ -457,7 +477,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_MemAvailable_bytes",
+          "expr": "node_memory_MemAvailable_bytes{job=\"node\"}",
           "legendFormat": "available",
           "refId": "B",
           "range": true
@@ -467,7 +487,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_SwapTotal_bytes - node_memory_SwapFree_bytes",
+          "expr": "node_memory_SwapTotal_bytes{job=\"node\"} - node_memory_SwapFree_bytes{job=\"node\"}",
           "legendFormat": "swap used",
           "refId": "C",
           "range": true
@@ -517,7 +537,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load1",
+          "expr": "node_load1{job=\"node\"}",
           "legendFormat": "1 m",
           "refId": "A",
           "range": true
@@ -527,7 +547,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load5",
+          "expr": "node_load5{job=\"node\"}",
           "legendFormat": "5 m",
           "refId": "B",
           "range": true
@@ -537,7 +557,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load15",
+          "expr": "node_load15{job=\"node\"}",
           "legendFormat": "15 m",
           "refId": "C",
           "range": true
@@ -587,7 +607,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - node_filesystem_avail_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"}",
+          "expr": "1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"}",
           "legendFormat": "{{mountpoint}} {{device}}",
           "refId": "A",
           "range": true
@@ -639,7 +659,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_disk_read_bytes_total[5m]))",
+          "expr": "sum(rate(node_disk_read_bytes_total{job=\"node\"}[5m]))",
           "legendFormat": "read",
           "refId": "A",
           "range": true
@@ -649,7 +669,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_disk_written_bytes_total[5m]))",
+          "expr": "sum(rate(node_disk_written_bytes_total{job=\"node\"}[5m]))",
           "legendFormat": "written",
           "refId": "B",
           "range": true
@@ -699,7 +719,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_network_receive_bytes_total{device!=\"lo\"}[5m]))",
+          "expr": "sum(rate(node_network_receive_bytes_total{job=\"node\",device!=\"lo\"}[5m]))",
           "legendFormat": "received",
           "refId": "A",
           "range": true
@@ -709,7 +729,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_network_transmit_bytes_total{device!=\"lo\"}[5m]))",
+          "expr": "sum(rate(node_network_transmit_bytes_total{job=\"node\",device!=\"lo\"}[5m]))",
           "legendFormat": "sent",
           "refId": "B",
           "range": true
@@ -743,6 +763,145 @@
         "w": 12,
         "x": 12,
         "y": 20
+      }
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "Machines",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      }
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Machines up",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "up{job=~\"node|node-extra\"}",
+          "legendFormat": "{{host}} {{instance}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Down",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Up",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 0,
+        "y": 29
+      }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "Last scrape",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "orbit-prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "orbit-prometheus"
+          },
+          "expr": "timestamp(up{job=~\"node|node-extra\"}) * 1000",
+          "legendFormat": "{{host}} {{instance}}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "mappings": []
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 12,
+        "y": 29
       }
     }
   ]

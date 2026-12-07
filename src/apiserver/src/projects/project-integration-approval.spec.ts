@@ -331,7 +331,7 @@ function fakePrisma(input: { cards?: Array<Record<string, unknown>>; repository?
       if (!sql.includes('FROM "project"')) throw new Error(`unexpected raw query: ${sql}`);
       return [{
         config_revision: 0n, status: 'OPEN', coordinator_session_id: null,
-        coordinator_enabled: false, started_at: null, paused_at: null, paused_reason: null,
+        started_at: null, paused_at: null, paused_reason: null,
       }];
     },
   };

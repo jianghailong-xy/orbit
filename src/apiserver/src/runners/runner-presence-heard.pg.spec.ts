@@ -45,6 +45,7 @@ import { test } from 'node:test';
 import { type INestApplication, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { Prisma, type PrismaClient, SessionDispatchOrigin } from '@prisma/client';
+import { taskBoundSession } from '../test-support/task-bound-session';
 import { MANAGED_RUNNER_SLEEP_CAPABILITY, RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -674,6 +675,8 @@ test('a link Welcome counts as presence, capped five minutes past the last heart
       const id = randomUUID();
       await db.session.create({
         data: {
+          // On a task: a plain conversation is kept through its runner's silence, and the reap is what this exercises.
+          ...(await taskBoundSession(db, ownerId)),
           id, ownerId, creatorId: ownerId, workspaceId: m.workspaceId, assignedRunnerId: m.id, title: `run on ${m.name}`, prompt: 'work',
           provider: 'claude', providerBuiltin: true, turnState: 'IN_FLIGHT', runtimeSessionId: randomUUID(),
           startedAt: new Date(Date.now() - 30 * MINUTE), runClaimedAt: new Date(Date.now() - 30 * MINUTE), dispatchOrigin: SessionDispatchOrigin.USER,

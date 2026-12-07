@@ -1,0 +1,60 @@
+<!doctype html><meta charset="utf-8"><title>Session list: a checkbox on every row (Gmail-style selection)</title>
+<style>
+body{margin:0;background:#eef0f3;font-family:Inter,'Noto Sans SC',sans-serif;color:#1f2328}
+.board{width:1960px;padding:36px 40px;box-sizing:border-box;background:#eef0f3}
+h1{font-size:26px;margin:0 0 6px} .sub{color:#57606a;font-size:15px;margin:0 0 24px;line-height:1.5}
+.row{display:flex;gap:22px;align-items:flex-start;margin-bottom:28px}
+.f{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);width:320px}
+.f h3{margin:0 0 4px;font-size:16px} .f p{margin:0 0 10px;font-size:13px;color:#57606a;line-height:1.5;min-height:96px}
+.f img{width:320px;display:block;border-radius:8px;border:1px solid #e5e7eb}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:#dbeafe;color:#1d4ed8;margin-right:6px}
+.tag.today{background:#e5e7eb;color:#374151}
+table{border-collapse:collapse;font-size:13px;background:#fff;border-radius:12px;overflow:hidden;width:100%}
+td,th{border-bottom:1px solid #eaecef;padding:8px 10px;text-align:left;vertical-align:top;line-height:1.5}
+th{background:#f6f8fa} code{font-family:'JetBrains Mono',monospace;font-size:12px;background:#f3f4f6;padding:0 4px;border-radius:4px}
+.cols{display:grid;grid-template-columns:1.2fr 1fr;gap:28px}
+.decide{background:#fff7e6;border:1px solid #f5c26b;border-radius:12px;padding:14px 18px;font-size:13px;line-height:1.6;margin-top:20px}
+.decide h3{margin:0 0 6px;font-size:16px} .decide ol{margin:0;padding-left:20px} .decide li{margin-bottom:6px}
+</style>
+<div class="board">
+<h1>会话列表：每行一个复选框（参考 Gmail 的选择方式）· Web</h1>
+<p class="sub">现在只能用 Shift/⌘ 点击多选，不知道的人发现不了。Gmail 每行都有复选框；Gmail 手机版和 Outlook 是把行首图标换成复选框。<br>
+真实 Web 控制台截图（vite + 假数据）；②–⑤ 的复选框是注入到真实页面里的提案 DOM，选择条、底色和按钮是已上线的真实界面。界面文案为英文，注释为中文。</p>
+
+<div class="row">
+ <div class="f"><h3><span class="tag today">① 现状</span>悬停一行</h3><p>悬停只出现 ⋯。行首是会话图标，没有任何提示说可以多选；多选只能靠 Shift/⌘ 点击。</p><img src="frames/t1-today-hover.png"></div>
+ <div class="f"><h3><span class="tag">②</span>悬停：图标变成复选框</h3><p>鼠标移到一行上，行首图标换成空复选框（只在有悬停的指针设备上）。点复选框 = 选中这一行，<b>不打开</b>会话；Shift+点复选框 = 选中区间。点行的其他地方照旧打开。</p><img src="frames/p1-hover-checkbox.png"></div>
+ <div class="f"><h3><span class="tag">③</span>选中后：每行都显示复选框</h3><p>只要有一行被选中，所有行的图标都换成复选框（选择模式），方便继续勾。选择条最前面加一个总复选框：部分选中时显示「—」。</p><img src="frames/p2-picked.png"></div>
+ <div class="f"><h3><span class="tag">④</span>全选</h3><p>点总复选框：部分选中或没选 → 选中列表里已加载的全部行；全选时再点 → 全部取消（同 Gmail）。也解决了「没法全选」的问题。</p><img src="frames/p3-all.png"></div>
+ <div class="f"><h3><span class="tag">⑤</span>Trash 里一样</h3><p>同样的复选框和总复选框；选择条的按钮不变（Move to Open · Delete… · ×）。</p><img src="frames/p4-trash-picked.png"></div>
+</div>
+
+<div class="cols">
+<table>
+<tr><th>规则</th><th>说明</th></tr>
+<tr><td>什么时候出现复选框</td><td>悬停的那一行；键盘焦点所在的行（<code>:focus-visible</code>）；有任何行被选中时的所有行。其他时候还是原来的会话图标。</td></tr>
+<tr><td>点复选框</td><td>等于 ⌘-点：加/减这一行，不打开会话，设锚点。Shift+点复选框 = 从锚点到这行的区间。</td></tr>
+<tr><td>点行的其他地方</td><td>不变：打开会话并退出选择（同 Gmail：正文打开、复选框选中）。</td></tr>
+<tr><td>项目行</td><td>不能批量操作（它代表整个项目），不显示复选框，图标不变。</td></tr>
+<tr><td>总复选框</td><td>三态：无 / 部分（—）/ 全部（✓）。作用于已加载的行；列表还有下一页时，只选已加载的（不像 Gmail 那样再提示「选中全部 N 个」）。</td></tr>
+<tr><td>无障碍</td><td>复选框是 <code>role="checkbox"</code> + <code>aria-checked</code>，标签「Select &lt;title&gt;」；总复选框标签「Select all」。</td></tr>
+<tr><td>手机 / 触屏</td><td>本次不变：没有悬停，长按仍然打开菜单（见待定 3）。</td></tr>
+<tr><td>Mac</td><td>本次不变：原生 List 的 Shift/⌘ 选择是 Mac 用户熟悉的方式，Mac 自带的邮件 App 也没有复选框（见待定 4）。</td></tr>
+</table>
+<div>
+<table>
+<tr><th>会改的文件</th></tr>
+<tr><td><code>src/web/src/components/SessionListRow.tsx</code>：行首图标位置可以换成复选框，点它调用 <code>onPick</code></td></tr>
+<tr><td><code>src/web/src/components/WorkspaceView.tsx</code>：选择模式下给每行传 <code>pickable</code>；选择条的总复选框和全选/全不选</td></tr>
+<tr><td><code>src/web/src/index.css</code>：复选框样式，<code>.session-row:hover</code> / <code>.picking</code> 时替换图标</td></tr>
+<tr><td><code>src/web/src/components/WorkspaceView.sessionPick.test.tsx</code>：点复选框不打开、Shift 区间、总复选框三态</td></tr>
+</table>
+<div class="decide"><h3>待你定</h3><ol>
+<li><b>选择模式下点行的其他地方：</b>打开会话并退出选择（推荐，同 Gmail，和现在一致）；还是改成勾选/取消这一行（同 iOS 邮件的编辑模式）？</li>
+<li><b>总复选框（全选）：</b>这次一起做（推荐）；还是只做每行的复选框？</li>
+<li><b>手机：</b>这次不做（推荐）；还是把长按改成进入选择模式（同 Gmail 手机版），菜单移到 ⋯？</li>
+<li><b>Mac：</b>不加复选框（推荐，保持原生）；还是给 Mac 也加？</li>
+</ol></div>
+</div>
+</div>
+</div>

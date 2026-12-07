@@ -76,10 +76,7 @@ public enum DriveLogic {
 
     /// An ISO-8601 time as the server writes it, with or without fractional seconds.
     public static func date(_ iso: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: iso) { return date }
-        return ISO8601DateFormatter().date(from: iso)
+        RelativeTime.parse(iso)
     }
 
     private static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {
@@ -195,6 +192,8 @@ public enum DriveLogic {
         case markdown
         case text
         case pdf
+        /// A video, streamed from a play link (board drive-video-player 02); one Apple's player can't open says so.
+        case video
         /// Nothing to draw: the inspector shows the file's icon.
         case none
     }
@@ -203,6 +202,14 @@ public enum DriveLogic {
     public static let textPreviewBytes = 1024 * 1024
     /// A picture or PDF preview is read whole up to this size; a bigger one is downloaded rather than drawn.
     public static let picturePreviewBytes = 30 * 1024 * 1024
+    /// A row draws a picture's own thumbnail up to this size, as Android does; a bigger one keeps its icon.
+    public static let thumbnailBytes = 6 * 1024 * 1024
+
+    /// Whether a row draws the file's own thumbnail instead of its icon (board frames 3 and 11); `size` is an earlier
+    /// version's, when the row draws that version.
+    public static func thumbnailed(_ entry: DriveEntry, size: Int? = nil) -> Bool {
+        entry.isFile && pictures.contains(ext(entry.name)) && (size ?? entry.sizeBytes) <= thumbnailBytes
+    }
 
     private static func ext(_ name: String) -> String {
         guard let dot = name.lastIndex(of: "."), dot > name.startIndex else { return "" }
@@ -210,6 +217,24 @@ public enum DriveLogic {
     }
 
     private static let pictures: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "ico"]
+    private static let videos: Set<String> = ["mp4", "m4v", "mov", "webm", "mkv"]
+    /// The videos AVPlayer opens. It reads no WebM or Matroska, so those show the card at once rather than fail mid-load
+    /// (board drive-video-player 02, Q1 A).
+    private static let applePlays: Set<String> = ["mp4", "m4v", "mov"]
+
+    /// Whether Apple's player opens this video at all; one that can't shows "can't play this video" with Open in….
+    public static func playsHere(_ name: String) -> Bool { applePlays.contains(ext(name)) }
+
+    /// The "can't play" card's words, for "iPhone", "iPad" or "This Mac".
+    public static func videoUnplayable(on device: String) -> String { "\(device) can't play this video" }
+    public static func videoUnplayableNote(_ name: String) -> String {
+        "It's \(ext(name) == "webm" ? "a WebM" : "an .\(ext(name))") file. Open it in a player app such as VLC or Infuse, or download it."
+    }
+    public static let videoFailed = "Couldn't load the video"
+    public static let videoFailedNote = "Try again, or open it in a player app such as VLC."
+    public static let openIn = "Open in…"
+    public static let tryAgain = "Try again"
+    public static func downloadSized(_ size: Int) -> String { "Download (\(formatSize(size)))" }
     private static let texts: Set<String> = Set(
         ("txt text log csv tsv json jsonl ndjson yaml yml toml ini cfg conf env properties xml sql sh bash zsh ps1 " +
          "py rb go rs ts tsx js jsx mjs cjs css scss less swift kt kts java c h cc cpp hpp cs php lua r pl " +
@@ -219,6 +244,7 @@ public enum DriveLogic {
     public static func preview(name: String, size: Int) -> Preview {
         let e = ext(name)
         if pictures.contains(e) { return size <= picturePreviewBytes ? .picture : .none }
+        if videos.contains(e) { return .video }
         if e == "pdf" { return size <= picturePreviewBytes ? .pdf : .none }
         if e == "md" || e == "markdown" { return .markdown }
         if texts.contains(e) || texts.contains(name.lowercased()) { return .text }
@@ -240,6 +266,7 @@ public enum DriveLogic {
         case .picture: return "photo"
         case .markdown, .text: return "doc.text"
         case .pdf: return "doc.richtext"
+        case .video: return "film"
         case .none:
             let e = ext(entry.name)
             if ["zip", "gz", "tgz", "tar", "7z", "rar"].contains(e) { return "doc.zipper" }
@@ -403,14 +430,47 @@ public enum DriveLogic {
                           trash: trash / total, other: Double(usage.otherBytes) / total)
     }
 
-    /// Storage's sizes, as the web's Storage page writes them (`formatFileSize`, in 1024s).
-    public static func storageSize(_ bytes: Int) -> String { EvidenceFiles.fileSize(bytes) }
+    /// Storage's sizes in binary units, as the web's Storage page writes them (`formatBinarySize`; docs/mocks/drive-account-quota/
+    /// 02-storage, D1 A): "52.1 GiB", "50 GiB", "300 MiB": one decimal under 100, none above.
+    public static func storageSize(_ bytes: Int) -> String {
+        let units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"]
+        var value = Double(bytes)
+        var unit = 0
+        while value >= 1024 && unit < units.count - 1 {
+            value /= 1024
+            unit += 1
+        }
+        if unit == 0 { return "\(bytes) B" }
+        if value >= 100 { return "\(Int(value.rounded())) \(units[unit])" }
+        let tenths = (value * 10).rounded()
+        return tenths.truncatingRemainder(dividingBy: 10) == 0
+            ? "\(Int(tenths / 10)) \(units[unit])"
+            : "\(Int(tenths) / 10).\(Int(tenths) % 10) \(units[unit])"
+    }
 
-    /// The legend under the bar: "Drive 10.9 GB", "Trash 1.3 GB", "Other 6.2 GB".
+    /// The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash.
     public static func storageLegend(_ usage: DriveUsage) -> [String] {
-        ["Drive \(storageSize(max(0, usage.driveBytes - usage.trashBytes)))",
+        ["Files \(storageSize(max(0, usage.driveBytes - usage.trashBytes)))",
          "Trash \(storageSize(usage.trashBytes))",
          "Other \(storageSize(usage.otherBytes))"]
+    }
+
+    /// When the Drive's figures cannot be read and there are none to keep showing.
+    public static let storageReadFailed = "Couldn't read storage"
+    public static let retry = "Retry"
+
+    /// What is said beside the total (docs/mocks/drive-usage-states): "Updating…" while the figure is `stale`,
+    /// "as of 14:02" (with the day when it is not today) once it is over 10 minutes old, or when a refresh failed and
+    /// it is being kept; both on one line; nil otherwise.
+    public static func storageFreshness(_ usage: DriveUsage, now: Date, refreshFailed: Bool = false,
+                                        calendar: Calendar = .current) -> String? {
+        var parts: [String] = []
+        if let asOf = usage.asOf, refreshFailed || now.timeIntervalSince(asOf) > 10 * 60 {
+            let format = calendar.isDate(asOf, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
+            parts.append("as of \(formatter(format, calendar).string(from: asOf))")
+        }
+        if usage.stale == true { parts.append("Updating…") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// What the drive's store says when it is nearly full, or nil.
@@ -422,19 +482,52 @@ public enum DriveLogic {
         return "Drive storage is \(used * 100 / quota)% full. Uploads stop at 100%. Ask the operator to raise the limit."
     }
 
-    /// Everything kept besides the drive: "1.8 GB · 1,204 files", or with the quota "1.8 GB of 5 GB · 1,204 files".
+    /// Everything kept besides the drive: "1.8 GiB · 1,204 files". Attachments are never limited.
     public static func storedValue(_ usage: StorageUsage) -> String {
-        let size = usage.quotaBytes.map { "\(storageSize(usage.totalBytes)) of \(storageSize($0))" } ?? storageSize(usage.totalBytes)
-        return "\(size) · \(files(usage.fileCount))"
+        "\(storageSize(usage.totalBytes)) · \(files(usage.fileCount))"
     }
 
-    public static func storageFull(_ usage: StorageUsage) -> Bool {
-        usage.quotaBytes.map { usage.totalBytes >= $0 } ?? false
+    /// The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is,
+    /// and, from 90%, a tag and what happens. Blue below 90%, amber from 90%, red with Full at or past it, as the web's
+    /// Drive gear and Storage page.
+    public struct DriveQuotaState: Equatable, Sendable {
+        public enum Level: String, Sendable { case under, near, full }
+        public let level: Level
+        /// How much of the bar is filled, 0 to 1.
+        public let fraction: Double
+        /// "52.1 GiB of 50 GiB".
+        public let value: String
+        /// "Full", "92%", or nil below 90%.
+        public let tag: String?
+        /// What happens and how to make room, from 90%.
+        public let note: String?
     }
 
-    public static let storageFullNote = "Your storage is full, so new uploads are refused. Older uploads free up room as they expire."
+    /// The Drive's quota state, nil when the account has no Drive quota.
+    public static func driveQuota(_ usage: DriveUsage) -> DriveQuotaState? {
+        guard let limit = usage.quotaBytes, limit > 0 else { return nil }
+        let percent = usage.driveBytes * 100 / limit
+        let value = "\(storageSize(usage.driveBytes)) of \(storageSize(limit))"
+        if usage.driveBytes >= limit {
+            return DriveQuotaState(level: .full, fraction: 1, value: value, tag: "Full",
+                note: "New uploads are refused until the Drive is under \(storageSize(limit)). Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
+        }
+        if percent >= 90 {
+            let room = usage.trashBytes > 0 ? " Emptying Trash makes \(storageSize(usage.trashBytes)) of room." : ""
+            return DriveQuotaState(level: .near, fraction: Double(usage.driveBytes) / Double(limit), value: value, tag: "\(percent)%",
+                note: "Uploads stop at \(storageSize(limit)).\(room)")
+        }
+        return DriveQuotaState(level: .under, fraction: Double(usage.driveBytes) / Double(limit), value: value, tag: nil, note: nil)
+    }
+
+    public static let drive = "Drive"
     public static let everythingElse = "Everything else"
     public static let everythingElseNote = "Conversation pictures, attachments, evidence files and earlier file uploads"
+
+    /// Everything else's detail: with a Drive quota it says it is not limited, so no one reads the total against the limit.
+    public static func everythingElseDetail(_ usage: DriveUsage?) -> String {
+        usage?.quotaBytes == nil ? everythingElseNote : "\(everythingElseNote) · not limited"
+    }
 
     /// "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift).
     public static func weekLabel(_ weekStart: String) -> String {

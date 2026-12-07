@@ -256,10 +256,6 @@ export interface DoneState {
   deferredLandings?: ProjectDoneFinding['tasks'];
   criteriaDigest: string;
   stateDigest: string;
-  /** Always false since revision 42 (§12.15 P-M3): the non-code mark (migration 0535) is no longer
-   *  read, and landing follows from the commits the project's tasks delivered. Kept so clients that
-   *  read it still decode. */
-  nonCode: boolean;
 }
 
 /** GET /projects/:id/done-check: owner read, with no asking session excluded.

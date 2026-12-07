@@ -230,8 +230,8 @@ export interface PendingEvidenceJudgment {
  *
  * `waitingOnCoordinator` remains empty for compatibility with released clients. Revisions that
  * waited and have since been handed to this coordinator are listed in `sentToCoordinator` while
- * held, without contributing to pending or counts. Queued turns start no escalation window until
- * their `deliveredAt` is written.
+ * held, without contributing to pending or counts. A held revision has no deadline
+ * (`coordinatorHolds`): no timer moves it into `pending` for the owner.
  */
 export interface PendingEvidenceJudgmentQueue {
   readAt: Date;
@@ -378,7 +378,7 @@ async function unansweredLatestEvidence(
     const [latest] = task.completionEvidence;
     return latest && latest.decisions.length === 0 ? [{ task, latest }] : [];
   });
-  const placed = await coordinatorHolds(tx, ownerId, unanswered, readAt);
+  const placed = await coordinatorHolds(tx, ownerId, unanswered);
   const dispatched = unanswered.flatMap(({ task, latest }) => (
     task.projectId === null && task.creatorSession
       ? [{ taskId: task.id, evidenceId: latest.id, dispatchingSessionId: task.creatorSession.id }]

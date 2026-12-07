@@ -1,0 +1,362 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Add to Orbit: new session first</title>
+<style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:Mono;src:url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf)}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;font-family:Inter,sans-serif;color:#1f2329}
+.b-part{padding:28px 32px 34px;width:2000px;font:15px/1.6 Inter,sans-serif}
+.b-h{display:flex;align-items:center;gap:12px;margin:0 0 18px;font-size:19px;font-weight:600;color:#3b3f45}
+.b-h b{background:#e8efff;color:#1d4fd8;padding:3px 12px;border-radius:6px;font-size:16px}
+.b-row{display:flex;gap:30px;align-items:flex-start}
+.b-cap{width:393px;font-size:14px;color:#646a73;margin:10px 2px 0;line-height:1.55}
+.b-cap strong{color:#1f2329}
+.b-notes{margin-top:22px;background:#f5f6f8;border-radius:12px;padding:16px 22px;font-size:15px;line-height:1.95}
+.b-n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#f08c00;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;margin-right:8px;vertical-align:1px}
+.b-n.r{background:#e5484d}
+code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px;border-radius:4px}
+
+/* iPhone, dark, iOS 26 sheet */
+.ph{width:393px;height:852px;border-radius:52px;border:10px solid #1c1c1e;position:relative;overflow:hidden;background:#000;flex:none;color:#fff}
+.sb{height:50px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 30px 6px;font-weight:600;font-size:15px}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:58px;background:#1c1c1e;border-radius:34px 34px 0 0;padding:16px 16px 0}
+.nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.gl{height:40px;padding:0 16px;border-radius:20px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;font-size:16px;color:#fff}
+.gl.p{background:#0a84ff;border-color:#0a84ff;font-weight:600}
+.gl.back{padding:0 14px 0 10px}
+.nav .t{font-weight:600;font-size:16px}
+.card{background:#2c2c2e;border-radius:22px;overflow:hidden}
+.lbl{font-size:13px;color:#8e8e93;margin:18px 16px 7px;font-weight:500}
+.att{display:flex;gap:10px;padding:12px 12px 0;overflow:hidden}
+.tile{flex:none;display:flex;align-items:center;gap:9px;background:#3a3a3c;border-radius:12px;padding:7px 11px 7px 7px;font-size:13.5px;max-width:300px}
+.tile .fi{width:34px;height:40px;border-radius:7px;background:#16325c;color:#4c9dff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.tile .img{width:40px;height:40px;border-radius:8px;background:linear-gradient(135deg,#5b7fb8,#c98e6a);flex:none}
+.tile .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .sz{color:#8e8e93;font-size:12px}
+.tile.bad .nm{text-decoration:line-through;color:#8e8e93}
+.tile.bad .sz{color:#ff6961}
+.msg{padding:12px 16px 14px;font-size:16px;color:#8e8e93;min-height:112px}
+.msg.typed{color:#fff}
+.caret{display:inline-block;width:2px;height:19px;background:#0a84ff;vertical-align:-3px;margin-left:1px}
+.row{display:flex;align-items:center;gap:12px;padding:0 16px;min-height:58px;border-top:1px solid #38383a;font-size:16px}
+.row:first-child{border-top:0}
+.row .sub{font-size:13px;color:#8e8e93;margin-top:1px}
+.row .tx{min-width:0;flex:1}
+.row .tt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .r{margin-left:auto;color:#8e8e93;font-size:15px;display:flex;align-items:center;gap:6px;flex:none}
+.row .r.blue{color:#0a84ff}
+.radio{width:22px;height:22px;border-radius:50%;border:2px solid #5a5a5e;flex:none}
+.radio.on{border:0;background:#0a84ff;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:800}
+.ic{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;flex:none}
+.ic.new{background:#0a84ff;color:#fff;font-weight:700}
+.ic.ex{background:#3a3a3c;color:#c7c7cc}
+.indent{padding-left:58px}
+.chev{color:#5a5a5e;font-size:18px}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.35)}
+.menu{position:absolute;width:250px;background:rgba(58,58,60,.97);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.6);overflow:hidden;font-size:16px}
+.menu div{padding:11px 16px;border-top:1px solid #4a4a4c;display:flex;align-items:center;gap:10px}
+.menu div:first-child{border-top:0}
+.menu .ck{width:16px;color:#fff;font-weight:700}
+.menu .h{font-size:12.5px;color:#9a9aa0;padding:9px 16px}
+.search{margin:0 0 14px;background:#2c2c2e;border-radius:20px;height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;color:#8e8e93;font-size:16px}
+.kb{position:absolute;left:0;right:0;bottom:0;height:300px;background:#2b2b2d;border-top:1px solid #3a3a3c}
+.kb .keys{display:grid;grid-template-columns:repeat(10,1fr);gap:7px;padding:12px 5px}
+.kb .keys span{height:42px;border-radius:7px;background:#6b6b6f}
+.home{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:140px;height:5px;border-radius:3px;background:#fff;opacity:.85}
+.pin{position:absolute;width:24px;height:24px;border-radius:50%;background:#f08c00;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;z-index:5}
+.pin.r{background:#e5484d}
+.ring{outline:2.5px dashed #f5a524;outline-offset:3px;overflow:visible!important}
+.ring.r{outline-color:#e5484d}
+/* app screen */
+.scr{position:absolute;inset:50px 0 0;background:#000}
+.tb{display:flex;align-items:center;gap:10px;padding:8px 16px;font-weight:600;font-size:16px}
+.tb .s{font-size:12px;color:#8e8e93;font-weight:400}
+.empty{position:absolute;top:240px;left:0;right:0;text-align:center;color:#8e8e93;font-size:15px}
+.cmp{position:absolute;left:10px;right:10px;bottom:30px;border-radius:26px;padding:10px 12px;background:#1c1c1e;border:1px solid #38383a}
+.cmp .tx{font-size:16px;margin:10px 4px 12px;line-height:1.45}
+.cmp .bar{display:flex;align-items:center;gap:12px;color:#8e8e93;font-size:13px}
+.send{margin-left:auto;width:34px;height:34px;border-radius:50%;background:#0a84ff;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:250px;background:#3a3a3c;color:#fff;border-radius:18px;padding:7px 14px;font-size:13px;white-space:nowrap}
+/* mac */
+.mac{width:560px;height:560px;border-radius:12px;background:#1e1e1e;border:1px solid #3a3a3a;box-shadow:0 14px 40px rgba(0,0,0,.25);color:#fff;font-size:13px;position:relative;overflow:hidden;flex:none}
+.mac .pad{padding:16px}
+.mac .card{border-radius:10px;background:#2a2a2a}
+.mac .row{min-height:40px;font-size:13px;padding:0 12px;gap:10px;border-color:#3a3a3a}
+.mac .row .sub{font-size:11px}
+.mac .radio{width:16px;height:16px}
+.mac .radio.on{font-size:10px}
+.mac .msg{font-size:13px;min-height:84px;padding:10px 12px}
+.mac .tile{font-size:12px;padding:5px 9px 5px 5px}
+.mac .tile .fi{width:26px;height:30px;font-size:8px}
+.mac .att{padding:10px 10px 0}
+.mac .lbl{font-size:11px;margin:14px 4px 6px}
+.mbtn{display:inline-flex;align-items:center;height:24px;padding:0 14px;border-radius:6px;background:#3a3a3c;font-size:13px}
+.mbtn.p{background:#0a84ff}
+.foot{position:absolute;left:0;right:0;bottom:0;border-top:1px solid #333;padding:12px 16px;display:flex;justify-content:flex-end;gap:8px}
+/* compare */
+.dec{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:22px}
+.dec>div{border:1px solid #dee0e3;border-radius:12px;padding:14px 18px;font-size:14.5px;line-height:1.7}
+.dec h5{margin:0 0 6px;font-size:16px}
+.rec{color:#1a7f37;font-weight:600}
+</style></head><body>
+
+<!-- ───────── 0 Today ───────── -->
+<section class="b-part">
+<div class="b-h"><b>⓪ Today</b> Problems with the current sheet (redrawn from the iPhone screenshot)</div>
+<div class="b-row">
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl">Add</span></div>
+      <div class="card ring r" style="padding:10px;position:relative"><span class="pin r" style="right:-12px;top:-12px">1</span>
+        <div class="tile" style="background:transparent;border:1px solid #48484a"><span class="fi" style="width:30px;height:22px">IPS</span><span class="nm">Orbit-2026-12-02-005326.ips · 26 KB</span></div></div>
+      <div class="search ring r" style="margin-top:16px;position:relative"><span class="pin r" style="right:-12px;top:-12px">2</span>⌕ Search sessions</div>
+      <div class="card ring r" style="position:relative"><span class="pin r" style="right:-12px;top:-12px">3</span>
+        <div class="row">New session<span class="r blue">orbit-ws01 <svg width="9" height="14" viewBox="0 0 9 14" style="vertical-align:-2px"><path d="M1.5 5 4.5 2 7.5 5M1.5 9 4.5 12 7.5 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg> <b>✓</b></span></div></div>
+      <div class="lbl">Recent</div>
+      <div class="card">
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, socke…</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">orbit-ws01 · 47m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: S7: lab runs of gapless deploys that c…</div><div class="sub">orbit-ws01 · 51m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">orbit-ws03 · 1h ago</div></div></div>
+      </div>
+      <div style="position:absolute;left:16px;right:16px;bottom:22px;text-align:center;font-size:13px;color:#ff6961;position:absolute">
+        <span class="pin r" style="position:relative;display:inline-flex;margin-right:6px">4</span>The note field is under up to 40 rows</div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>Today.</strong> The sheet is a session list with a file on top. Most shares start something new, yet the screen spends almost all its space on choosing an old session.</div>
+  </div>
+  <div style="flex:1;max-width:900px">
+  <div class="b-notes" style="margin-top:0">
+  <span class="b-n r">1</span>One 26 KB file gets a whole card, and the chip draws an outline inside it, so it looks like a button.<br>
+  <span class="b-n r">2</span>Search comes before the choice. It only helps someone looking for an old session, and they are the minority.<br>
+  <span class="b-n r">3</span><b>New session</b> looks like any other row in the list. Its workspace is small blue text with a ✓ next to it, which reads as "orbit-ws01 is checked", not "New session is checked".
+  The code also picks the <b>first recent session</b> as the default (<code>ShareModel.init</code>), so the default changes with whatever you touched last.<br>
+  <span class="b-n r">4</span>The note, which becomes your first message in the new session, is <b>below the whole Recent list</b> (up to 40 rows). Almost nobody scrolls to it.
+  </div>
+  </div>
+</div>
+</section>
+
+<style>
+.bbar{position:absolute;left:0;right:0;bottom:0;padding:12px 16px 34px;background:linear-gradient(rgba(28,28,30,0),#1c1c1e 22%);display:flex;gap:10px;align-items:center}
+.wpill{height:54px;border-radius:27px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;gap:6px;padding:0 16px;font-size:15px;color:#fff;flex:none}
+.wpill .k{font-size:11px;color:#8e8e93;display:block;line-height:1.1}
+.big{flex:1;height:54px;border-radius:27px;background:#0a84ff;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:600}
+.odot{width:9px;height:9px;border-radius:50%;background:#30d158;flex:none;display:inline-block;margin-right:2px}
+.odot.off{background:#636366}
+.row.off .tx{color:#8e8e93}
+.mac-tag{font-size:11px;color:#8e8e93;border:1px solid #48484a;border-radius:5px;padding:0 5px;margin-left:6px}
+.wchips{display:flex;gap:8px;overflow:hidden;border-radius:18px}
+.wc{flex:none;height:38px;padding:0 15px;border-radius:19px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;font-size:15px;color:#fff}
+.wc.on{background:#0a84ff;border-color:#0a84ff;font-weight:600}
+.go{color:#5a5a5e;font-size:17px;margin-left:auto;flex:none}
+.msg.short{min-height:64px}
+/* system share sheet */
+.ss{position:absolute;left:0;right:0;bottom:0;top:300px;background:#1c1c1e;border-radius:34px 34px 0 0;padding:18px 16px}
+.ss .hd{display:flex;align-items:center;gap:12px;padding-bottom:14px;border-bottom:1px solid #38383a}
+.ss .doc{width:40px;height:50px;border-radius:6px;background:#2c2c2e;border:1px solid #48484a;font:9px Mono;color:#4c9dff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.ss .x{margin-left:auto;width:34px;height:34px;border-radius:50%;background:#2c2c2e;display:flex;align-items:center;justify-content:center;color:#aaa}
+.people{display:flex;gap:14px;padding:16px 2px 14px;border-bottom:1px solid #38383a}
+.pp{width:68px;text-align:center;font-size:11.5px;line-height:1.25;color:#ddd}
+.av{width:60px;height:60px;border-radius:50%;margin:0 auto 6px;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:#fff;position:relative}
+.badge{position:absolute;right:-2px;bottom:-2px;width:24px;height:24px;border-radius:7px;background:radial-gradient(circle at 35% 35%,#5b8cff,#2747c9);border:2px solid #1c1c1e;display:flex;align-items:center;justify-content:center}
+.badge:after{content:"";width:11px;height:11px;border:2px solid #fff;border-radius:50%}
+.apps{display:flex;gap:14px;padding:16px 2px}
+.app{width:68px;text-align:center;font-size:11.5px;color:#ddd}
+.aic{width:60px;height:60px;border-radius:15px;margin:0 auto 6px;display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff}
+.orb{background:radial-gradient(circle at 35% 35%,#5b8cff,#2747c9)}
+.orb:after{content:"";width:28px;height:28px;border:3px solid #fff;border-radius:50%}
+.bg{position:absolute;inset:50px 0 0;background:#111;padding:16px;color:#777;font:12px/1.5 Mono}
+.dest{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.dest .av{width:40px;height:40px;font-size:15px;margin:0}
+.dest .badge{width:18px;height:18px;border-radius:5px}
+.dest .badge:after{width:8px;height:8px;border-width:1.5px}
+.linkbtn{color:#0a84ff;font-size:15px;text-align:center;margin-top:14px}
+/* research table */
+.rt{border-collapse:collapse;width:100%;font-size:14.5px;margin-top:4px}
+.rt td,.rt th{border:1px solid #e1e3e8;padding:9px 13px;text-align:left;vertical-align:top;line-height:1.55}
+.rt th{background:#f5f6f8;font-weight:600}
+.rt td:first-child{font-weight:600;white-space:nowrap}
+.take{color:#1a7f37}
+.avoid{color:#c4320a}
+.src{font-size:12.5px;color:#8a8f99}
+</style>
+
+<!-- ───────── 1 Research ───────── -->
+<section class="b-part">
+<div class="b-h"><b>① How others do it</b> Share-to-app patterns on iOS, and what Orbit takes from each</div>
+<table class="rt">
+<tr><th style="width:150px">Product</th><th style="width:520px">What happens when you share into it</th><th>Lesson for Orbit</th></tr>
+<tr><td>ChatGPT</td><td>No picker. Sharing opens the app on a <b>new chat</b> with the item attached and the cursor in the message box. The most-requested change in their forum is "let me pick an existing chat"; OpenAI says it has no timeline.</td>
+<td><span class="take">Take:</span> New session is the one-tap default, and the real typing happens in the app's composer.<br><span class="avoid">Avoid:</span> having no way at all into an existing thread.</td></tr>
+<tr><td>Apple Notes</td><td>An in-sheet card with a preview, a text field, and a "Save to" menu (New Note or an existing note). It <b>pre-selects the last note</b>, and users complain that a second share lands in the first note by accident.</td>
+<td><span class="avoid">Avoid:</span> remembering the last destination. That is exactly our <code>ShareModel</code> bug today. Always open on New session.</td></tr>
+<tr><td>Messages · Slack · WhatsApp · Telegram</td><td>Recent <b>conversations appear in the system share sheet's top row</b> (iOS conversation suggestions, from <code>INSendMessageIntent</code> donations). Tapping one opens the app's extension with that conversation already chosen, so all that's left is an optional note and Send.</td>
+<td><span class="take">Take:</span> put existing sessions <b>in iOS's own row</b>, so choosing an old session happens before our sheet even opens. Our sheet then never needs a list for the common case.</td></tr>
+<tr><td>Telegram (complaint)</td><td>Its share list is ordered by last message, so "big noisy chats are always on top". Users ask for "last shared to" instead.</td>
+<td><span class="avoid">Avoid:</span> ordering by last activity. Orbit sessions are updated by agents all the time, so busy sessions would crowd out the one you work in. Order by <b>when you last sent in it</b>.</td></tr>
+<tr><td>Slack (in-app share)</td><td>Choose where, then "add an optional note".</td>
+<td>Orbit goes further: <b>no note in the sheet at all</b>. The app's composer, one step away, is the better place to write.</td></tr>
+<tr><td>Gemini (Android)</td><td>The share target attaches files straight to a new prompt in the app.</td>
+<td>Same lesson as ChatGPT: attach and go.</td></tr>
+</table>
+<div class="src" style="margin-top:8px">Sources: community.openai.com (iOS share sheet: allow choosing an existing chat) · discussions.apple.com 252595000 and NotePlan feedback (Notes defaults to the last note) · Apple "Supporting suggestions in your app's share extension" · bugs.telegram.org/c/294 · Slack help "Share messages" · Android Authority (Gemini share sheet)</div>
+</section>
+
+<!-- ───────── 2 Redesign ───────── -->
+<section class="b-part" style="width:2200px">
+<div class="b-h"><b>② Redesign</b> Workspace first, then New session or one of its sessions. Suggested sessions in iOS's row skip straight to B.</div>
+<div class="b-row">
+
+  <!-- S system sheet -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="bg">Incident Identifier: 5C1F…<br>CrashReporter Key: …<br>Hardware Model: iPhone18,2<br>Process: Orbit [2215]<br>…</div>
+    <div class="ss">
+      <div class="hd"><div class="doc">IPS</div><div><div style="font-weight:600;font-size:15px">Orbit-2026-12-02-005326</div><div style="font-size:13px;color:#8e8e93">26 KB</div></div><div class="x">✕</div></div>
+      <div class="people ring" style="position:relative;outline-offset:-2px"><span class="pin" style="right:-6px;top:-10px">2</span>
+        <div class="pp"><div class="av" style="background:#5856d6">RS<span class="badge"></span></div>Runner shells…</div>
+        <div class="pp"><div class="av" style="background:#30a46c">WR<span class="badge"></span></div>Windows regi…</div>
+        <div class="pp"><div class="av" style="background:#e5484d">SB<span class="badge"></span></div>Cloud sandbo…</div>
+        <div class="pp"><div class="av" style="background:#3a3a3c;font-size:16px">JL</div>Jun Li</div>
+      </div>
+      <div class="apps">
+        <div class="app ring" style="position:relative;border-radius:14px"><span class="pin" style="right:-8px;top:-10px">1</span><div class="aic orb"></div>Orbit</div>
+        <div class="app"><div class="aic" style="background:#2a7cf6">◉</div>AirDrop</div>
+        <div class="app"><div class="aic" style="background:#30d158">💬</div>Messages</div>
+        <div class="app"><div class="aic" style="background:#2f86f6">✉</div>Mail</div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>S · iOS share sheet.</strong> <b>①</b> The Orbit app icon starts a new session. <b>②</b> Your recent Orbit sessions appear as suggestions with the Orbit badge, next to people from Messages. iOS ranks them from what Orbit donates each time <i>you</i> send in a session.</div>
+  </div>
+
+  <!-- A new session -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
+      <div class="card ring" style="position:relative;padding-bottom:12px"><span class="pin" style="right:-12px;top:-12px">3</span>
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+      </div>
+      <div class="card ring" style="position:relative;margin-top:14px"><span class="pin" style="right:-12px;top:-12px">4</span>
+        <div class="row"><span class="ic ex">▣</span>Workspace<span class="r"><span class="odot"></span>orbit-ws01 <span class="chev">›</span></span></div>
+      </div>
+      <div class="lbl">In orbit-ws01</div>
+      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">5</span>
+        <div class="row"><span class="ic new">＋</span><div class="tx" style="color:#0a84ff;font-weight:600">New session</div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">you sent 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">you sent 2h ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">active 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><span style="color:#0a84ff">⌕ All sessions in orbit-ws01</span><span class="r"><span class="chev">›</span></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>A · From the Orbit icon.</strong> Top to bottom: what you're sharing, <b>which workspace</b> (one row, whatever the count), then <b>what to do there</b>. New session is the first row and goes straight to Orbit. The rows under it are that workspace's recent sessions, and each also goes straight there.</div>
+  </div>
+
+  <!-- C workspace picker -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl back">‹ Back</span><span class="t">Workspace</span><span style="width:70px"></span></div>
+      <div class="search">⌕ Search 10 workspaces</div>
+      <div class="lbl" style="margin-top:0">Recent</div>
+      <div class="card">
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws01</div><span class="r blue"><b>✓</b></span></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws03</div></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws05 <span class="mac-tag">Mac</span></div></div>
+      </div>
+      <div class="lbl">All workspaces</div>
+      <div class="card">
+        <div class="row"><span class="odot"></span><div class="tx">orbit-prod</div></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws02</div></div>
+        <div class="row off"><span class="odot off"></span><div class="tx">orbit-ws04</div><span class="r">Offline</span></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws06</div></div>
+        <div class="row off"><span class="odot off"></span><div class="tx">orbit-ws07</div><span class="r">Offline</span></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws08</div></div>
+        <div class="row"><span class="odot"></span><div class="tx">orbit-ws09</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>C · Picking from 10.</strong> Tapping the Workspace row pushes this page. <b>Recent</b> lists the three you used last, current one ticked. <b>All workspaces</b> lists the rest A–Z, each once. Search appears from 6 workspaces up. Offline machines are dimmed and labelled. Tapping a row goes back to A with that workspace's list.</div>
+  </div>
+
+  <!-- B existing via suggestion -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to session</span><span style="width:86px"></span></div>
+      <div class="card ring" style="position:relative;margin-bottom:14px"><span class="pin" style="right:-12px;top:-12px">6</span>
+        <div class="dest"><div class="av" style="background:#5856d6">RS<span class="badge"></span></div><div class="tx" style="min-width:0"><div class="tt" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Task: Runner shells, process control, sockets</div><div style="font-size:13px;color:#8e8e93">orbit-ws01 · you sent 40m ago</div></div></div>
+      </div>
+      <div class="card" style="padding-bottom:12px">
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+      </div>
+      <div class="bbar" style="flex-direction:column;align-items:stretch;gap:4px">
+        <span class="big" style="flex:none">Add to session</span>
+        <div class="linkbtn ring" style="position:relative;margin-top:8px"><span class="pin" style="right:40px;top:-10px">7</span>Start a new session instead</div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>B · From a suggested session.</strong> The extension opens with that session already chosen, as Messages does for a person. One button adds to it. If you picked the wrong one, "Start a new session instead" switches to A.</div>
+  </div>
+
+  <!-- D all sessions -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl back">‹ Back</span><span class="t">orbit-ws01</span><span style="width:70px"></span></div>
+      <div class="search">⌕ Search sessions in orbit-ws01</div>
+      <div class="lbl" style="margin-top:0">You sent recently</div>
+      <div class="card">
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">2h ago</div></div><span class="go">›</span></div>
+      </div>
+      <div class="lbl">Other open sessions</div>
+      <div class="card">
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">active 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">active 47m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: S7: lab runs of gapless deploys that c…</div><div class="sub">active 51m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Judgment: Orbit Cloud sandboxes v1</div><div class="sub">active 1h ago</div></div><span class="go">›</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>D · All sessions in a workspace.</strong> Only that workspace's sessions, with search. Sessions you sent in come first, then everything else open there (agent-run task sessions). Tapping a row goes straight to Orbit.</div>
+  </div>
+
+</div>
+<div class="b-notes">
+<span class="b-n">1</span><b>The Orbit icon</b> opens A: choose a workspace, then start a session there or add to one of its sessions.<br>
+<span class="b-n">2</span><b>Session suggestions in iOS's row.</b> The app donates an <code>INSendMessageIntent</code> (conversation id = session id, name = title) when <i>you</i> send a message in a session, and deletes it when the session ends. The extension declares <code>IntentsSupported</code> and reads <code>extensionContext.intent</code> to open as B. Agent-only sessions are never donated, so they can't crowd the row.<br>
+<span class="b-n">3</span>Only what was shared, as tiles. <b>No message box</b> on any share screen: you type in Orbit's composer, which opens right after with the files attached and model and mode at hand.<br>
+<span class="b-n">4</span><b>Workspace first, as one row.</b> It shows the current choice with its online dot. It starts as the workspace you're using in Orbit and opens C. It works the same with 2 or 20 workspaces, and the choice is always visible. It ends in <b>›</b> because it opens a page (C), like "All sessions". Up-down chevrons would mean a menu that opens in place. With one workspace the row has no ›. The app's snapshot gains each workspace's online state and last-used time.<br>
+<span class="b-n">5</span><b>Then the action, in that workspace.</b> New session is the first row (an action, not a selection). Then up to three of the workspace's open sessions, the ones you sent in first (by your last send, the Telegram lesson), then the most recently active. Then "All sessions in …" opens D. Every row goes straight to Orbit.<br>
+<span class="b-n">6</span>The destination is shown as an identity card, like a contact in Messages, so you can see where things are going before you tap.<br>
+<span class="b-n">7</span>A wrong suggestion costs one tap. Every button then does the same hand-off as today: write the inbox entry, open Orbit on the staged composer, and send nothing.
+</div>
+</section>
+
+<!-- ───────── 3 Decisions ───────── -->
+<section class="b-part">
+<div class="b-h"><b>③ Choices and costs</b></div>
+<div class="dec">
+  <div><h5>Recommended: S + A/C + B + D</h5>
+  New session in your current workspace takes one tap in A (two if you switch workspace first). A recent session in that workspace also takes one tap. From iOS's row, a session takes one tap there plus one in B. <span class="rec">Recommended.</span></div>
+  <div><h5>Smaller step: A/C + D only</h5>
+  Skip suggestions (no Intents work). Everything goes through the workspace-first sheet. That's still one tap for a new session or a recent session in your current workspace. The cost is that sessions don't appear in iOS's own share row.</div>
+  <div><h5>Risk and cost of suggestions</h5>
+  Apple designed conversation suggestions for messaging. Orbit sessions are threads you message, as Slack channels are, so they fit, but App Review could question it. The work is about one donation call where the app sends a message, a delete when a session ends, an Info.plist key, and B.</div>
+</div>
+</section>
+</body></html>

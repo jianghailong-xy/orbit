@@ -14,6 +14,7 @@ import { DisabledAccounts } from '../auth/disabled-accounts';
 import { PAT_PREFIX } from '../auth/pat.service';
 import { TERMINAL_PREFIX } from '../auth/terminal-credentials';
 import { untilStopping } from '../common/graceful-stop';
+import { routeUpgrades } from '../common/upgrade-routes';
 import { PrismaService } from '../prisma/prisma.service';
 import { RunnerHints, runnerHintSubject, type StreamBus } from '../realtime/runner-hints';
 import {
@@ -370,7 +371,7 @@ export class BrowserViewerService implements OnApplicationBootstrap, OnModuleDes
   private readonly streams = new Set<ViewerStream>();
   private slots: BrowserStreamSlots | null = null;
   private wss: WsServer | null = null;
-  private server: Server | null = null;
+  private unroute: (() => void) | null = null;
   private stopping = false;
 
   constructor(
@@ -388,17 +389,16 @@ export class BrowserViewerService implements OnApplicationBootstrap, OnModuleDes
     if (!this.gate.enabled) return;
     const server = this.adapterHost.httpAdapter?.getHttpServer() as Server | undefined;
     if (!server) return;
-    this.server = server;
     this.slots = new BrowserStreamSlots(this.config.get<string>('DATABASE_URL'));
     this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_VIEWER_MESSAGE, perMessageDeflate: false, clientTracking: false });
-    server.on('upgrade', this.onUpgrade);
+    this.unroute = routeUpgrades(server, (pathname) => ROUTE.test(pathname), this.onUpgrade);
     // A stopping apiserver ends its streams with the rest (common/graceful-stop.ts), so the viewer reconnects elsewhere.
     new Subject<void>().pipe(untilStopping()).subscribe({ complete: () => this.endAll('The apiserver is stopping', 1012) });
   }
 
   async onModuleDestroy(): Promise<void> {
     this.endAll('The apiserver is stopping', 1012);
-    this.server?.off('upgrade', this.onUpgrade);
+    this.unroute?.();
     this.wss?.close();
     await this.slots?.close();
   }

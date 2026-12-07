@@ -337,7 +337,7 @@ describe('bashCommandRules', () => {
     const keywords = ['if', 'then', 'elif', 'else', 'fi', 'do', 'done', 'while', 'until', 'for', 'case', 'esac'];
     const neverRemembered = ['cp', 'mv', 'rm', 'ln', 'chmod', 'chown', 'export', 'env', 'tee', 'dd', 'find', 'sed'];
     const interpreters = ['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'node', 'ruby', 'perl', 'php', 'osascript', 'awk', 'source', '.'];
-    const subcommandPrograms = ['git', 'npm', 'pnpm', 'bun', 'deno', 'docker', 'go', 'swift', 'defaults'];
+    const subcommandPrograms = ['git', 'npm', 'pnpm', 'bun', 'deno', 'docker', 'go', 'swift', 'defaults', 'orbit'];
     for (const c of fixture.cases) {
       for (const prefix of prefixesOf(c.command)) {
         const [program, second] = (prefix ?? '').split(' ');
@@ -347,6 +347,7 @@ describe('bashCommandRules', () => {
         expect(interpreters, `${c.name}: ${prefix}`).not.toContain(name);
         expect(name, `${c.name}: ${prefix}`).not.toMatch(/^python[0-9.]*$/);
         if (['bun', 'deno'].includes(name)) expect(['run', 'x', 'eval', 'exec', 'repl'], `${c.name}: ${prefix}`).not.toContain(second);
+        if (name === 'orbit') expect(second, `${c.name}: ${prefix}`).not.toBe('sandbox');
         if (second !== undefined) expect(subcommandPrograms, `${c.name}: ${prefix}`).toContain(name);
       }
     }

@@ -819,6 +819,18 @@ func (fs *FS) StatFs(cancel <-chan struct{}, input *fuse.InHeader, out *fuse.Sta
 	out.Blocks = used + free/bsize
 	out.Bfree = free / bsize
 	out.Bavail = free / bsize
+	if usage.QuotaBytes > 0 {
+		// The account's Drive quota: its size, what it counts as used, and what is left of it, none once it is full.
+		size := uint64(usage.QuotaBytes) / bsize
+		used = uint64(usage.QuotaUsedBytes+bsize-1) / bsize
+		left := uint64(0)
+		if used < size {
+			left = size - used
+		}
+		out.Blocks = max(size, used)
+		out.Bfree = left
+		out.Bavail = left
+	}
 	out.Files = 1 << 40
 	out.Ffree = 1 << 40
 	out.NameLen = nameMax

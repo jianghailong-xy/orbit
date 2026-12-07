@@ -7,6 +7,7 @@ import {
   modeChangeLines,
   modeCorrectionRefusals,
   type ModeFacts,
+  pickBecomesAccountDefault,
   standingRefusal,
 } from './sessionPermissionMode';
 
@@ -91,6 +92,17 @@ describe('the Mode capsule (A1)', () => {
 
   it('a scheduled run on Claude runs in Auto by design: no gap', () => {
     expect(modeCapsule({ ...OPUS, intent: 'default', scheduled: true, actual: 'auto', now: NOW }).gap).toBe('none');
+  });
+
+  it('a run its condition started runs in Default by design: no gap, and not "on its way to Auto"', () => {
+    expect(modeCapsule({ ...OPUS, intent: 'default', scheduled: true, actual: 'default', now: NOW })).toMatchObject({
+      gap: 'none', label: 'Default', reason: null,
+    });
+    // One whose row asks for another mode (an earlier server's, or a pick made while it runs) says the rule.
+    const latest = { ...change('CLAIM', 'default'), requestedMode: 'auto', reason: 'CONDITION_RUN' as const };
+    expect(modeCapsule({ ...OPUS, intent: 'auto', scheduled: true, actual: 'default', latest, now: NOW })).toMatchObject({
+      gap: 'lasting', label: 'Default', reason: { lead: 'Running in Default.', rest: 'Runs started by a condition always use Default.' },
+    });
   });
 
   it('④ before it starts, a model with Auto shows Auto with no hint', () => {
@@ -287,6 +299,14 @@ describe('the claim’s line from the server’s requestedMode and reason', () =
     ]);
   });
 
+  it('a run its condition started: its first claim in Default says nothing, and CONDITION_RUN says the rule', () => {
+    expect(said(modeChangeLines([change('CLAIM', 'default')], { ...OPUS, intent: 'default', scheduled: true, actual: 'default' }))).toEqual([]);
+    const substituted = { ...change('CLAIM', 'default'), requestedMode: 'auto', reason: 'CONDITION_RUN' as const };
+    expect(said(modeChangeLines([substituted], { ...OPUS, intent: 'auto', scheduled: true, actual: 'default' }))).toEqual([
+      'Started in [Default] — runs started by a condition always use Default',
+    ]);
+  });
+
   it('SCHEDULED_RUN says scheduled runs always use Auto, even where this client does not know it is one', () => {
     expect(said(modeChangeLines([claim('SCHEDULED_RUN', 'default')], { ...OPUS, intent: 'default', actual: 'auto' }))).toEqual([
       'Started in [Auto] — scheduled runs always use Auto',
@@ -294,5 +314,20 @@ describe('the claim’s line from the server’s requestedMode and reason', () =
     expect(said(modeChangeLines([claim('SCHEDULED_RUN', 'default')], { ...OPUS, intent: 'default', scheduled: true, actual: 'auto' }))).toEqual([
       'Started in [Auto] — scheduled runs always use Auto',
     ]);
+  });
+});
+
+// One Plan session made Plan the account's default (2026-12-01), and an agent's session_create then opened a session
+// that refused every command. A pick of Plan or Default stays on its session.
+describe('pickBecomesAccountDefault', () => {
+  it('keeps Plan and Default on the session they were picked for', () => {
+    expect(pickBecomesAccountDefault('plan')).toBe(false);
+    expect(pickBecomesAccountDefault('default')).toBe(false);
+  });
+
+  it('writes back every other mode', () => {
+    for (const mode of ['auto', 'acceptEdits', 'dontAsk', 'bypassPermissions']) {
+      expect(pickBecomesAccountDefault(mode)).toBe(true);
+    }
   });
 });

@@ -127,7 +127,7 @@ test('Feishu open access: someone in the availability scope direct-messages the 
   await db.feishuApp.create({
     data: {
       ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), botName: X.botName, ownerOpenId: ALICE, ownerName: 'Alice',
-      defaultWorkspaceId: personal.id, messageDetail: 'TITLES_ONLY',
+      defaultWorkspaceId: personal.id, messageDetail: 'TITLES_ONLY', alertsInFeishu: true,
       accessMode: 'AVAILABILITY_SCOPE', openWorkspaceId: open.id, openPermissionMode: 'acceptEdits',
       openMaxRunningPerPerson: 5, openSessionsPerDayPerPerson: 100, openMaxRunningTotal: 50, openSessionsPerDayTotal: 1000,
     },

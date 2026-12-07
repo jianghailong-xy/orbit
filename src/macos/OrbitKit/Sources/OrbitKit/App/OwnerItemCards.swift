@@ -202,7 +202,7 @@ public enum CoordinatorQuestions {
     public static func answeredHere(row: ProjectOpenItemRow, question: CoordinatorQuestion,
                                     request: OwnerAnswerRequest, receipt: OwnerAnswerReceipt,
                                     at: Date = Date()) -> ProjectClosedQuestion {
-        let moment = ISO8601DateFormatter().string(from: at)
+        let moment = RelativeTime.isoString(from: at)
         return ProjectClosedQuestion(
             itemId: row.itemId, question: question, askedAt: row.waitingSince,
             resolution: "ANSWERED", resolvedBy: "USER", resolvedAt: moment,
@@ -218,13 +218,62 @@ public enum CoordinatorQuestions {
     /// The question's opening as one run of plain text — the Markdown's marks gone, its lines
     /// joined — which the card cuts at two lines. The browser's `markdownToPlainText`. A table's
     /// rows are dropped: flattened they read as `| A | 9 | |---|`, and a preview cannot hold one.
+    /// A linked file is named (`linkingFiles`) first: flattened, a bare `orbit-attachment:<id>`
+    /// would be the preview's words, and an id is nothing a reader can open.
     public static func lead(_ question: CoordinatorQuestion) -> String {
-        OwnerConfirmations.plainText(question.question
+        OwnerConfirmations.plainText(linkingFiles(asked: question.question)
             .replacingOccurrences(of: "(?m)^[ \\t]*\\|.*$", with: "", options: .regularExpression))
             .replacingOccurrences(of: "(?m)^[ \\t]*(?:•|[0-9]{1,9}[.)])[ \\t]+", with: "",
                                   options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// What the card calls a file the question links when the question itself gave no name — the
+    /// browser's `ATTACHED_FILE`.
+    public static let attachedFile = "Attached file"
+
+    /// A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`.
+    private static let attachmentLink = try! NSRegularExpression(
+        pattern: #"\[([^\]]*)\]\(\s*<?orbit-attachment:([0-9a-zA-Z-]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)"#)
+    /// An id written as bare prose — not a link's target, not inside code (the browser's
+    /// `BARE_ATTACHMENT`).
+    private static let bareAttachment = try! NSRegularExpression(
+        pattern: #"(^|[^(<`\w:/-])orbit-attachment:([0-9a-zA-Z-]+)"#)
+
+    /// The files a question links, each turned into the `[name](orbit-attachment:<id>)` link the
+    /// Markdown renderer draws as the file card (`MarkdownFileRef`). A coordinator often writes the
+    /// id bare, and a translation may flatten `[the report](orbit-attachment:…)` into prose —
+    /// `shown` then differs from `asked` — and either way an id is nothing a person can open. The
+    /// name is read from the question as asked, as the pictures are on the web card: the link's
+    /// title, else its text, else `attachedFile` (the browser's `linkQuestionFiles`). Ids inside
+    /// inline code and links that are still links are left alone.
+    public static func linkingFiles(asked: String, shown: String? = nil) -> String {
+        let shown = shown ?? asked
+        var names: [String: String] = [:]
+        let askedRange = NSRange(asked.startIndex..<asked.endIndex, in: asked)
+        for match in attachmentLink.matches(in: asked, range: askedRange) {
+            guard let idRange = Range(match.range(at: 2), in: asked) else { continue }
+            let name = [3, 4, 1].lazy
+                .compactMap { Range(match.range(at: $0), in: asked).map { String(asked[$0]) } }
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty }
+            let id = String(asked[idRange])
+            if let name, names[id] == nil { names[id] = name }
+        }
+        let full = NSRange(shown.startIndex..<shown.endIndex, in: shown)
+        var result = shown
+        for match in bareAttachment.matches(in: shown, range: full).reversed() {
+            guard let whole = Range(match.range(at: 0), in: shown),
+                  let leadRange = Range(match.range(at: 1), in: shown),
+                  let idRange = Range(match.range(at: 2), in: shown) else { continue }
+            let id = String(shown[idRange])
+            // A bracket or a backslash in the name would end the link's text early.
+            let name = (names[id] ?? attachedFile)
+                .reduce(into: "") { $0.append("[]\\".contains($1) ? "\\\($1)" : String($1)) }
+            result.replaceSubrange(whole, with: "\(shown[leadRange])[\(name)](orbit-attachment:\(id))")
+        }
+        return result
     }
 
     /// The option the owner chose, when it is one the question offered.
@@ -346,8 +395,7 @@ public enum PromotionCards {
     public static let provenance = "FROM ORBIT"
     public static let mergedHeading = "✓ Merged into main"
     /// C's heading when nobody pressed Merge — web's `MERGED_AUTOMATICALLY_HEADING`. The receipt is
-    /// the only place the owner learns the Automatic setting merged it (§3.3 M-T11), so it says so
-    /// first.
+    /// the only place the owner learns Orbit merged it by itself (§3.3 M-T11), so it says so first.
     public static let mergedAutomaticallyHeading = "✓ Merged into main automatically"
     /// The two headings above, said of the branch the candidate merged into.
     public static func mergedHeading(_ main: String) -> String {
@@ -356,8 +404,9 @@ public enum PromotionCards {
     public static func mergedAutomaticallyHeading(_ main: String) -> String {
         "✓ Merged into \(main) automatically"
     }
-    /// Who merged it, where a pressed merge says "by you" — web's `UNDER_AUTOMATIC`.
-    public static let underAutomatic = "under your Automatic setting"
+    /// Who merged it, where a pressed merge says "by you" — web's `BY_ORBIT`
+    /// (docs/mocks/all-projects-automatic ⑤).
+    public static let byOrbit = "by Orbit"
     /// What a card whose candidate the read no longer publishes says about itself: a newer
     /// candidate replaced it, or it was answered at another end. It stays on screen saying so —
     /// a card that vanished would leave the reader wondering what they had been about to press.
@@ -525,11 +574,11 @@ public enum PromotionCards {
     public static func mergedLine(_ view: ProjectPromotionView, now: Date = Date()) -> String {
         guard let merged = view.merged else { return "merged" }
         let when = RelativeTime.elapsed(merged.at, now: now).map { " · \($0)" } ?? ""
-        let who = merged.automatic == true ? underAutomatic : "by you"
+        let who = merged.automatic == true ? byOrbit : "by you"
         return "\(String(merged.sha.prefix(7))) · merge of \(shortRef(view.sourceRef)) · \(who)\(when)"
     }
 
-    /// C's undo row, on a merge the Automatic setting made: the one command that takes it back out
+    /// C's undo row, on a merge Orbit made by itself: the one command that takes it back out
     /// of main. Nil on a pressed merge, whose receipt is what it always was — the owner chose that
     /// one and watched it happen; this one happened without them.
     public static func revertLine(_ view: ProjectPromotionView) -> String? {
@@ -768,8 +817,8 @@ public enum PromotionCards {
     /// B's sentence on the page card, where it stands alone rather than as the `You` row's value.
     public static let pageNothingToDo =
         "Nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t."
-    /// The checking card's last line, under the merge job's row, when the project's Automatic
-    /// setting will merge a passing check into main itself — no card asks anything. Web's
+    /// The checking card's last line, under the merge job's row, when Orbit will merge a passing
+    /// check into main itself — no card asks anything. Web's
     /// `ON_PASS_MERGES`.
     public static let onPassMerges = "Merges on its own when it passes."
     /// The same line when a passing check becomes the orange "Merge into main?" card. Web's
@@ -807,18 +856,18 @@ public enum PromotionCards {
         }
     }
 
-    /// Why a merge into main asks although Automatic is on (owner decision 2026-11-10): the project
-    /// lands directly on main, Orbit lands its work, and Automatic never merges there by itself. Nil
-    /// unless the candidate is asking (READY) and all three facts are read and say so — a fact not
-    /// loaded draws no line. The press under it opens How it runs (`letAgentPushInstead`).
+    /// Why a merge into main asks (owner decision 2026-11-10): the project lands directly on main,
+    /// Orbit lands its work, and no merge happens there by itself — the line's rule. Nil unless the
+    /// candidate is asking (READY) and both facts are read and say so — a fact not loaded draws no
+    /// line. The press under it opens How it runs (`letAgentPushInstead`).
     public static func askReason(_ view: ProjectPromotionView?, line: IntegrationLine?,
-                                 deliveryMode: DeliveryMode?, automatic: Bool?) -> String? {
-        guard let view, view.state == .ready, line == .main, deliveryMode == .platform, automatic == true
+                                 deliveryMode: DeliveryMode?) -> String? {
+        guard let view, view.state == .ready, line == .main, deliveryMode == .platform
         else { return nil }
         return askReason(RunSettings.mainBranchName(view.upstreamRef))
     }
     public static func askReason(_ main: String) -> String {
-        "Asks you because this project lands directly on \(main), where Automatic never merges by itself."
+        "Asks you because this project lands directly on \(main), where no merge happens by itself."
     }
     public static let letAgentPushInstead = "Let the agent push instead…"
 

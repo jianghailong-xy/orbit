@@ -28,7 +28,7 @@ In a project that works on its own branch, the finished branch is merged into ma
 - **Merge to main** merges it now. The card then reads **✓ Merged into main**.
 - **Not now** leaves it for later.
 
-With **Automatic** on under **How it runs**, the coordinator merges the branch once the merge check passes, and gives you a receipt you can revert. When a project lands straight into main, merging still asks you unless you chose **The agent pushes it** under Delivery.
+In every project the coordinator merges the branch once the merge check passes, and gives you a receipt you can revert. When a project lands straight into main, merging still asks you unless you chose **The agent pushes it** under Delivery.
 
 If a landing fails, see [When a merge fails](orbit:/help/projects-and-tasks/when-a-merge-fails).
 

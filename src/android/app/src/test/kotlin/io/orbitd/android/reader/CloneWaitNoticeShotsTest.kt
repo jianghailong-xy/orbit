@@ -25,6 +25,7 @@ import io.orbitd.android.directory.QueuedClone
 import io.orbitd.android.ui.OrbitTheme
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,16 +74,26 @@ class CloneWaitNoticeShotsTest {
             compose.onAllNodesWithTag("clone-wait:title", useUnmergedTree = true)[0].assertTextEquals("Waiting to clone acme/widgets")
             compose.onAllNodesWithTag("clone-wait:description", useUnmergedTree = true)[1]
                 .assertTextEquals("On Studio Mac. This session starts when the clone is done.")
-            assertEquals(0, texts("clone-wait:bar"))
-            // Only the compact card spins: the full-height card has its own dots.
-            assertEquals(1, texts("clone-wait:spinner"))
+            // A bar from the start, with no number until git says one.
+            assertEquals(2, texts("clone-wait:bar"))
+            assertEquals(0, texts("clone-wait:percent"))
+            compose.onAllNodesWithTag("clone-wait:stage", useUnmergedTree = true)[0].assertTextEquals("Queued")
+            // Under both lines, not between them.
+            val description = compose.onAllNodesWithTag("clone-wait:description", useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
+            val meter = compose.onAllNodesWithTag("clone-wait:meter", useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
+            assertTrue("the bar is under the description", meter.top >= description.bottom)
             shot("pending-$mode")
+            show(dark, QueuedClone.Wait(CloneState.CLONING, null, "acme/widgets"))
+            compose.onAllNodesWithTag("clone-wait:stage", useUnmergedTree = true)[0].assertTextEquals("Preparing on GitHub…")
+            shot("preparing-$mode")
             show(dark, QueuedClone.Wait(CloneState.CLONING, 42, "acme/widgets"))
             compose.onAllNodesWithTag("clone-wait:title", useUnmergedTree = true)[1].assertTextEquals("Cloning acme/widgets")
             compose.onAllNodesWithTag("clone-wait:percent", useUnmergedTree = true)[0].assertTextEquals("42%")
+            compose.onAllNodesWithTag("clone-wait:stage", useUnmergedTree = true)[0].assertTextEquals("Downloading")
             assertEquals(2, texts("clone-wait:bar"))
-            assertEquals(0, texts("clone-wait:spinner"))
             shot("cloning-42-$mode")
+            show(dark, QueuedClone.Wait(CloneState.CLONING, 96, "acme/widgets"))
+            compose.onAllNodesWithTag("clone-wait:stage", useUnmergedTree = true)[0].assertTextEquals("Unpacking")
         }
     }
 

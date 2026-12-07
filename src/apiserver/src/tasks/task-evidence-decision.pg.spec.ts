@@ -46,6 +46,7 @@ import {
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -150,8 +151,7 @@ async function fixture(db: PrismaClient) {
       },
     });
   }
-  await db.toolCall.createMany({
-    data: [
+  await seedToolCalls(db, [
       {
         sessionId,
         name: 'Bash',
@@ -173,8 +173,7 @@ async function fixture(db: PrismaClient) {
         input: { command: 'git log --oneline -1', description: 'third pass' },
         isError: false,
       },
-    ],
-  });
+    ]);
 
   return { ownerId, workspaceId, projectId, criterionId, taskId, sessionId, reviewSessionId };
 }

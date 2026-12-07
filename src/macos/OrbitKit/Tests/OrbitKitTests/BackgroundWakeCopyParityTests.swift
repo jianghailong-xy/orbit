@@ -24,7 +24,7 @@ import XCTest
 ///    `WatchProjection.duration`, which is that same function value for value — and the one that
 ///    holds the two together is `WatchWakeCopyParityTests`, where the span is read off the
 ///    browser's declaration. `BackgroundWakeTests` still pins both ends of the clamp the control
-///    plane puts a delay in ([60, 3600] seconds), which is all of that range this row reaches.
+///    plane puts a delay in ([60, 86400] seconds), which is all of that range this row reaches.
 final class BackgroundWakeCopyParityTests: XCTestCase {
 
     private static let webWake = "src/web/src/lib/backgroundWake.ts"

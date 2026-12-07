@@ -1,0 +1,102 @@
+2026-12-05T23:58:46Z
+== systemctl cat orbit-pod-egress-gate
+# /etc/systemd/system/orbit-pod-egress-gate.service
+[Unit]
+Description=Hold new Pods' connections until kube-router has programmed their NetworkPolicy
+Documentation=file:/usr/local/sbin/orbit-pod-egress-gate.sh
+After=network-online.target k3s-host-firewall.service
+Wants=network-online.target
+Before=k3s.service
+
+[Service]
+Type=simple
+# One blocking sync before k3s may start (at boot nothing is programmed yet, so every Pod is held),
+# then keep the list of programmed Pods in step every 0.25 s.
+ExecStartPre=/usr/local/sbin/orbit-pod-egress-gate.sh
+ExecStart=/usr/local/sbin/orbit-pod-egress-gate.sh --loop
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+== is-enabled: enabled  is-active: active
+== ordering:
+WantedBy=multi-user.target
+Before=k3s.service multi-user.target shutdown.target
+After=network-online.target systemd-journald.socket k3s-host-firewall.service basic.target sysinit.target system.slice
+k3s.service After= contains orbit-pod-egress-gate: 1
+  k3s-host-firewall.service
+  orbit-pod-egress-gate.service
+== systemctl status
+● orbit-pod-egress-gate.service - Hold new Pods' connections until kube-router has programmed their NetworkPolicy
+     Loaded: loaded (/etc/systemd/system/orbit-pod-egress-gate.service; enabled; preset: enabled)
+     Active: active (running) since Sun 2026-12-06 07:25:06 CST; 33min ago
+       Docs: file:/usr/local/sbin/orbit-pod-egress-gate.sh
+    Process: 3438313 ExecStartPre=/usr/local/sbin/orbit-pod-egress-gate.sh (code=exited, status=0/SUCCESS)
+   Main PID: 3438331 (orbit-pod-egres)
+      Tasks: 2 (limit: 76623)
+     Memory: 624.0K
+        CPU: 1min 19.104s
+     CGroup: /system.slice/orbit-pod-egress-gate.service
+             ├─3438331 /bin/sh /usr/local/sbin/orbit-pod-egress-gate.sh --loop
+             └─3725422 sleep 0.25
+
+12月 06 07:57:57 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate f779f8cc8aa6)
+== installed files:
+-rw-r--r-- 1 root root  623 12月 6日 07:25 /etc/systemd/system/orbit-pod-egress-gate.service
+-rwxr-xr-x 1 root root 3455 12月 6日 07:25 /usr/local/sbin/orbit-pod-egress-gate.sh
+7edc69bc4d5df7e0df9b31b587645b80e47780d28ae3a5ec638795edfc326c35  /usr/local/sbin/orbit-pod-egress-gate.sh
+3e9a1e34763b09843576aed55854c7ae819a754d7a9670b0f91d26ca938cc8da  /etc/systemd/system/orbit-pod-egress-gate.service
+== iptables -t mangle -S PREROUTING | grep ORBIT-POD-GATE
+-A PREROUTING -s 10.42.0.0/16 -i cni0 -j ORBIT-POD-GATE
+== RETURN rules in ORBIT-POD-GATE: 20 (programmed Pods now: 19, expected programmed + 1)
+== chain with counters:
+Chain ORBIT-POD-GATE (1 references)
+    pkts      bytes target     prot opt in     out     source               destination         
+    1890  1417945            0    --  *      *       0.0.0.0/0            0.0.0.0/0            /* orbit-pod-egress-gate 0e232e5dbb7f */
+    1842  1414367 RETURN     0    --  *      *       0.0.0.0/0            0.0.0.0/0            ! ctstate NEW
+       0        0 RETURN     0    --  *      *       10.42.0.104          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.117          0.0.0.0/0           
+      18     1504 RETURN     0    --  *      *       10.42.0.118          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.12           0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.122          0.0.0.0/0           
+       9      792 RETURN     0    --  *      *       10.42.0.126          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.13           0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.139          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.140          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.15           0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.165          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.167          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.168          0.0.0.0/0           
+      19     1140 RETURN     0    --  *      *       10.42.0.182          0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.2            0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.3            0.0.0.0/0           
+       2      142 RETURN     0    --  *      *       10.42.0.4            0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.5            0.0.0.0/0           
+       0        0 RETURN     0    --  *      *       10.42.0.7            0.0.0.0/0           
+       0        0 DROP       0    --  *      *       0.0.0.0/0            0.0.0.0/0            /* Pod not yet programmed by kube-router */
+== journalctl -u orbit-pod-egress-gate (last 15 lines)
+2026-12-06T07:57:44+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+2026-12-06T07:57:45+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate 30ac22fecf8b)
+2026-12-06T07:57:50+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+2026-12-06T07:57:51+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate 9584c78feee1)
+2026-12-06T07:57:56+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+2026-12-06T07:57:57+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate f779f8cc8aa6)
+2026-12-06T07:58:03+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+2026-12-06T07:58:04+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate dd56cbd819d7)
+2026-12-06T07:58:10+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+2026-12-06T07:58:11+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate 6336c1f78b35)
+2026-12-06T07:58:16+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+2026-12-06T07:58:17+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate 0536512fe416)
+2026-12-06T07:58:22+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+2026-12-06T07:58:24+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 20 programmed Pod IPs (orbit-pod-egress-gate bfc8b31e705e)
+2026-12-06T07:58:29+0800 gateway orbit-pod-egress-gate.sh[3438331]: orbit-pod-egress-gate: 19 programmed Pod IPs (orbit-pod-egress-gate 0e232e5dbb7f)
+== journal lines since install: 285; errors (sync failed / error / not found / denied): 0
+== restarts: NRestarts=0
+== watcher (orbit-gate-watch on .3) so far:
+active
+Started orbit-gate-watch.service - /bin/bash /root/orbit-gate-watch.sh 2026-12-05T23:25:04Z 3.
+watching from 2026-12-05T23:25:04Z until 2026-12-06T02:55:20Z
+2026-12-05T23:55:21Z NEW orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a created 2026-12-05T23:35:40Z ready_s 7 link_connected_s 21
+2026-12-05T23:55:21Z NEW orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b created 2026-12-05T23:35:46Z ready_s 7 link_connected_s 8
+2026-12-05T23:55:21Z NEW orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86 created 2026-12-05T23:35:52Z ready_s 11 link_connected_s 13

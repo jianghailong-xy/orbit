@@ -58,6 +58,7 @@ vi.mock('../../pages/settings/GeneralPage', async () => ({ GeneralSettingsPage: 
 vi.mock('../../pages/settings/NotificationsPage', async () => ({ NotificationsSettingsPage: await atPath() }));
 vi.mock('../../pages/settings/AppearancePage', async () => ({ AppearanceSettingsPage: await atPath() }));
 vi.mock('../../pages/settings/StoragePage', async () => ({ StorageSettingsPage: await atPath() }));
+vi.mock('../../pages/settings/SandboxesPage', async () => ({ SandboxesSettingsPage: await atPath() }));
 vi.mock('../../pages/ProfilePage', () => ({ ProfilePage: () => <p data-page="profile">profile</p> }));
 vi.mock('../../pages/SharedLinksPage', () => ({ SharedLinksPage: () => <p data-page="shared-links">links</p> }));
 vi.mock('../../pages/AccessTokensPage', () => ({ AccessTokensPage: () => <p data-page="access-tokens">tokens</p> }));
@@ -121,6 +122,8 @@ let keys: unknown[] = KEYS;
 let workspaces: unknown[] = WORKSPACES;
 let pools: unknown[] = [{ id: 'p1', name: 'Team', members: [] }];
 let runners: typeof RUNNERS = RUNNERS;
+/** What GET /users/me answers: an account on a server with no sandboxes, unless a test says otherwise. */
+let account: Record<string, unknown> = {};
 /** What POST /runners/reorder answers: the runners in the order asked, unless a test says otherwise. */
 let reorder: (ids: string[]) => Promise<unknown> = async (ids) => {
   runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
@@ -136,6 +139,7 @@ beforeEach(() => {
   workspaces = WORKSPACES;
   pools = [{ id: 'p1', name: 'Team', members: [] }];
   runners = RUNNERS;
+  account = {};
   reorder = async (ids) => {
     runners = ids.map((id) => RUNNERS.find((r) => r.id === id)!);
     return runners;
@@ -147,6 +151,7 @@ beforeEach(() => {
     if (path === '/workspaces') return workspaces;
     if (path === '/providers/mine') return keys;
     if (path === '/providers/pools') return pools;
+    if (path === '/users/me') return account;
     return [];
   }) as typeof api);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, json: async () => ({}) })));
@@ -259,7 +264,7 @@ describe('the Settings window', () => {
     expect(titles).toEqual(['Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
     expect(group('Personal').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Integrations').querySelector('.settings-nav-add')).toBeNull();
-    expect(group('Machines').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Register a machine');
+    expect(group('Machines').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Add a machine');
     expect(group('Providers').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Connect a provider');
     expect(group('Workspaces').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('New workspace');
   });
@@ -289,6 +294,7 @@ describe('the Settings window', () => {
       ['General', '/settings/general'],
       ['Notifications', '/settings/notifications'],
       ['Appearance', '/settings/appearance'],
+      ['Storage', '/settings/storage'],
       ['Profile', '/settings/profile'],
       ['Shared links', '/settings/shared-links'],
       ['Access tokens', '/settings/access-tokens'],
@@ -339,6 +345,24 @@ describe('the Settings window', () => {
       expect(page()).toBe(answered);
       expect(nav().querySelector('a.active')?.getAttribute('href')).toBe(href);
     }
+  });
+
+  it('has no Sandboxes row, and no page at its address, on a server without sandboxes', async () => {
+    await visit('/settings/sandboxes');
+    expect(rows('Personal').map((r) => r.label)).not.toContain('Sandboxes');
+    expect(page()).toBeUndefined();
+    expect(container.textContent).toContain('Page not found');
+  });
+
+  it('lists Sandboxes after Storage where the server has sandboxes, and the row opens its page', async () => {
+    account = { sandboxesAvailable: true };
+    await visit('/settings/general');
+    const labels = rows('Personal').map((r) => r.label);
+    expect(labels.indexOf('Sandboxes')).toBe(labels.indexOf('Storage') + 1);
+    await click(nav().querySelector('a[href="/settings/sandboxes"]'));
+    expect(addressBar()).toBe('/settings/sandboxes');
+    expect(page()).toBe('/settings/sandboxes');
+    expect(nav().querySelector('a.active')?.getAttribute('href')).toBe('/settings/sandboxes');
   });
 
   it('opens Machines from the old /settings/terminals address: the first machine’s page', async () => {
@@ -440,11 +464,11 @@ describe('the Settings window', () => {
     expect(page()).toBe('workspace:new');
   });
 
-  it('with no machine at all, Machines has a Register a machine row, and Workspaces’ + registers one first, in Settings', async () => {
+  it('with no machine at all, Machines has an Add a machine row, and Workspaces’ + registers one first, in Settings', async () => {
     runners = [];
     workspaces = [];
     await visit('/settings/general');
-    expect(rows('Machines').map((r) => [r.label, r.href])).toEqual([['Register a machine', '/settings/machines/new']]);
+    expect(rows('Machines').map((r) => [r.label, r.href])).toEqual([['Add a machine', '/settings/machines/new']]);
     await click(group('Workspaces').querySelector('.settings-nav-add'));
     expect(addressBar()).toBe('/settings/machines/new');
     expect(page()).toBe('register:settings');

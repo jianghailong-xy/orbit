@@ -192,4 +192,61 @@ final class ProjectGraphLayoutTests: XCTestCase {
         XCTAssertEqual(ProjectGraph.truncatedNotice(maxTasks: 500).title,
                        "This project is larger than one graph request reads (500 tasks).")
     }
+
+    // MARK: inline viewport framing
+
+    func testSmallPlanFitsInlineWithoutScrolling() {
+        let folded = ProjectGraph.prepare(realShape, expanded: [])
+        let layout = ProjectGraph.layout(marks: folded.marks, edges: folded.edges, availableWidth: 361)
+        let frame = layout.inlineFrame(availableWidth: 361, maxHeight: 520)
+        XCTAssertEqual(frame.scale, 1)
+        XCTAssertLessThanOrEqual(frame.viewportWidth, 361)
+        XCTAssertLessThanOrEqual(frame.viewportHeight, 520)
+        XCTAssertFalse(frame.scrollsHorizontally)
+        XCTAssertFalse(frame.scrollsVertically)
+    }
+
+    func testWideAndTallPlanStaysBoundedToColumnAndScrollsBothWays() {
+        // 20 roots into a 4-stage pipeline: wide enough to hit the 0.5 floor horizontally and tall
+        // enough to exceed the 520pt inline ceiling vertically.
+        let roots = (0..<20).map { ready("r\($0)") }
+        let stages = ["s1", "s2", "s3", "s4"].map(ready)
+        let edges = roots.map { edge($0.id, "s1") } + zip(stages, stages.dropFirst()).map { edge($0.id, $1.id) }
+        let layout = ProjectGraph.layout(marks: roots + stages, edges: edges, availableWidth: 321)
+        let frame = layout.inlineFrame(availableWidth: 321, maxHeight: 520)
+        XCTAssertEqual(frame.scale, 0.5)
+        XCTAssertEqual(frame.viewportWidth, 321, "viewport must never widen the card past its column")
+        XCTAssertEqual(frame.viewportHeight, 520)
+        XCTAssertGreaterThan(frame.contentWidth, 321)
+        XCTAssertGreaterThan(frame.contentHeight, 520)
+        XCTAssertTrue(frame.scrollsHorizontally)
+        XCTAssertTrue(frame.scrollsVertically)
+    }
+
+    func testDeepChainScrollsVerticallyWithoutHorizontalOverflow() {
+        let ids = (0..<24).map { "c\($0)" }
+        let marks = ids.map(ready)
+        let edges = zip(ids, ids.dropFirst()).map { edge($0, $1) }
+        let layout = ProjectGraph.layout(marks: marks, edges: edges, availableWidth: 321)
+        let frame = layout.inlineFrame(availableWidth: 321, maxHeight: 520)
+        XCTAssertEqual(layout.direction, .topToBottom)
+        XCTAssertLessThanOrEqual(frame.viewportWidth, 321)
+        XCTAssertEqual(frame.viewportHeight, 520)
+        XCTAssertFalse(frame.scrollsHorizontally)
+        XCTAssertTrue(frame.scrollsVertically)
+    }
+
+    func testInlineGraphViewsUseBoundedScrollableViewport() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // OrbitKitTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // OrbitKit
+            .deletingLastPathComponent() // macos
+        let graphView = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/ProjectGraphView.swift"))
+        let taskParts = try String(contentsOf: root.appendingPathComponent("OrbitApp/Sources/OrbitApp/Views/TaskDetailParts.swift"))
+        XCTAssertTrue(graphView.contains("struct ProjectGraphInlineViewport: View"))
+        XCTAssertTrue(graphView.contains("ScrollView(axes)"))
+        XCTAssertTrue(graphView.contains("ProjectGraphInlineViewport(layout: layout, edges: prepared.edges"))
+        XCTAssertTrue(taskParts.contains("ProjectGraphInlineViewport(layout: layout, edges: drawn.edges"))
+    }
 }

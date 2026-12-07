@@ -54,6 +54,7 @@ describe('settings tier census', () => {
       'defaultPermissionMode',
       'subagentBlockedProviders',
       'cardFreeTaskCreates',
+      'sandboxesEnabled',
     ]);
     expect(SETTING_TIERS.theme).toBe(1);
     expect(SETTING_TIERS.translationAgentLanguage).toBe(1);
@@ -98,6 +99,8 @@ describe('direction rules (design §3.2)', () => {
     ['cardFreeTaskCreates', 0, 1, true],
     ['cardFreeTaskCreates', null, 9, true],
     ['cardFreeTaskCreates', 3, null, true],
+    ['sandboxesEnabled', true, false, false],
+    ['sandboxesEnabled', false, true, true],
   ];
   for (const [key, from, to, widens] of rows) {
     it(`${key} ${JSON.stringify(from)} → ${JSON.stringify(to)} ${widens ? 'widens' : 'narrows'}`, () => {
@@ -117,6 +120,7 @@ describe('direction rules (design §3.2)', () => {
     expect(settingValueInForce('enableOrchestration', { enableOrchestration: false })).toBe(false);
     expect(settingValueInForce('subagentBlockedProviders', {})).toEqual([]);
     expect(settingValueInForce('cardFreeTaskCreates', {})).toBe(8);
+    expect(settingValueInForce('sandboxesEnabled', {})).toBe(true);
     expect(settingValueInForce('cardFreeTaskCreates', { cardFreeTaskCreates: 0 })).toBe(0);
   });
 });

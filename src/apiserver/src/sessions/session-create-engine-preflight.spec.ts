@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ConflictException } from '@nestjs/common';
 import { ENGINE_SIGNED_OUT, type EngineSignedOutRefusal, type RunnerEngineHealth } from '@orbit/shared';
-import { ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, ANTIGRAVITY_GOOGLE_LOGIN_V1 } from '../common/antigravity-readiness';
+import {
+  ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1,
+  ANTIGRAVITY_GOOGLE_LOGIN_V1,
+  ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1,
+} from '../common/antigravity-readiness';
 import { SessionsService } from './sessions.service';
 import { isEngineSignedOut, signedOutEngineRefusal } from './engine-signin-preflight';
 
@@ -276,20 +280,31 @@ test('a runner that cannot relay the Google sign-in is refused without one, nami
   });
 });
 
-test('a runner on a platform the Google sign-in does not support is refused without one', async () => {
-  const fixture = makeService([{ engine: 'antigravity', installed: true, auth: 'no' }], {
+test('a Windows runner offers the Google sign-in once it relays it, and asks for an update before that', async () => {
+  const windows = makeService([{ engine: 'antigravity', installed: true, auth: 'no' }], {
+    displayName: 'Desktop',
+    capabilities: ['provider:antigravity', ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, ANTIGRAVITY_GOOGLE_LOGIN_WINDOWS_V1, 'os:windows'],
+  });
+  await assert.rejects(windows.service.create('owner-1', { ...PROMPT, provider: 'antigravity' }), (error: unknown) => {
+    assert.ok(isEngineSignedOut(error));
+    assert.match(error.message, /Antigravity has no Google sign-in or Gemini API key on runner "Desktop"/);
+    assert.match(error.message, /Sign in with Google from the Machines & models page/);
+    assert.deepEqual((error.getResponse() as EngineSignedOutRefusal).signIn, { engine: 'antigravity' });
+    return true;
+  });
+  assert.deepEqual(windows.creates, []);
+  // The macOS relay, which every runner build since it declares, says nothing about Windows.
+  const oldWindows = makeService([{ engine: 'antigravity', installed: true, auth: 'no' }], {
     displayName: 'Desktop',
     capabilities: ['provider:antigravity', ANTIGRAVITY_GOOGLE_LOGIN_V1, ANTIGRAVITY_GOOGLE_LOGIN_MACOS_V1, 'os:windows'],
   });
-  await assert.rejects(fixture.service.create('owner-1', { ...PROMPT, provider: 'antigravity' }), (error: unknown) => {
+  await assert.rejects(oldWindows.service.create('owner-1', { ...PROMPT, provider: 'antigravity' }), (error: unknown) => {
     assert.ok(isEngineSignedOut(error));
-    assert.match(error.message, /Antigravity has no Google sign-in or Gemini API key on runner "Desktop"/);
-    assert.match(error.message, /works on Linux and macOS runners only for now/);
+    assert.match(error.message, /needs a newer Orbit runner there/);
     assert.match(error.message, /connect Gemini under API keys on the Machines & models page \(\/providers\/new\/gemini\)/);
     assert.equal((error.getResponse() as EngineSignedOutRefusal).signIn, undefined);
     return true;
   });
-  assert.deepEqual(fixture.creates, []);
 });
 
 test('a Mac runner offers the Google sign-in once it relays it, and asks for an update before that', async () => {

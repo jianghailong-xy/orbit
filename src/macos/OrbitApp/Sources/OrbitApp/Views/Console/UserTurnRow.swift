@@ -129,6 +129,14 @@ struct UserTurnRow: View {
                     UserBubbleView(bubble: inputsOnly(b))
                 }
             }
+        } else if let card = b.scheduledRun {
+            // A scheduled run's opening turn is the control plane's block and the schedule's prompt,
+            // written for the agent — nobody typed it either. With the run recorded beside it
+            // (`scheduledRun`, `ScheduledRunCard.parse`) it is drawn as the run it starts; a turn
+            // without the payload keeps the bubble (web parity: `Transcript.tsx`'s scheduledRun).
+            ScheduledRunCardView(card: card, text: b.text, ts: b.ts,
+                                 undelivered: undelivered,
+                                 onCancelQueued: cancel)
         } else if let started = b.startedCard {
             // The message telling the coordinator its project was started: prose for the agent,
             // drawn as the card the payload recorded beside it (`projectStarted`,
@@ -172,6 +180,10 @@ struct UserTurnRow: View {
         } else if let card = b.runNotice {
             RunNoticeCardView(card: card, told: told(b), ts: b.ts,
                               undelivered: undelivered, onCancelQueued: cancel)
+                .orbitCardWidth()
+        } else if let card = b.taskFailure {
+            TaskFailureCardView(card: card, told: told(b), ts: b.ts,
+                                undelivered: undelivered, onCancelQueued: cancel)
                 .orbitCardWidth()
         } else if let card = LandingFix.parse(clientTurnId: b.clientTurnId, text: b.text) {
             // A failed landing handed to the task's own session (revision 42, §12.5 W6; board
@@ -306,6 +318,22 @@ struct UserTurnRow: View {
             // nobody's message (owner rule 2026-11-16), so one generic line in the agent's stream rather
             // than an empty bubble on the reader's side (web parity: `OrbitEventLine.tsx`).
             OrbitEventLineView(note: b.note ?? "", ts: b.ts, undelivered: undelivered,
+                               steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
+                                                                         undelivered: b.undelivered))
+        } else if queued == nil, OrbitEvent.drawsWritten(b) {
+            // Orbit wrote it in words of its own (a sandbox's state, a reply's unreachable files, a
+            // platform notice) and no line above knew it: still nobody's message (owner 2026-12-05), so
+            // the same system strip, parsing known notices into clean summaries (web parity: `orbitWrittenTurn`).
+            let parsed = OrbitEvent.parseWrittenNotice(b.text)
+            let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text) : nil
+            OrbitEventLineView(note: told(b),
+                               title: parsed?.title,
+                               name: parsed?.summary ?? fallbackName,
+                               tone: parsed?.tone ?? OrbitEvent.writtenTone(fallbackName ?? ""),
+                               kind: parsed?.kind ?? .orbit,
+                               facts: parsed?.facts ?? [],
+                               ts: b.ts,
+                               undelivered: undelivered,
                                steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
                                                                          undelivered: b.undelivered))
         } else if let sender = b.externalSender {

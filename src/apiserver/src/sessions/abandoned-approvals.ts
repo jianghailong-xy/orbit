@@ -2,6 +2,7 @@ import { visibleQuestions } from './run-question';
 import { Prisma, PrismaClient } from '@prisma/client';
 
 import { isSessionGenerating } from '../common/session-generating';
+import { returnedToolCalls, toolCallKey } from '../common/run-event-tool-calls';
 import { eraseEnvValuesOfCollectedCards } from './workspace-write-card-values';
 
 /**
@@ -78,9 +79,10 @@ import { eraseEnvValuesOfCollectedCards } from './workspace-write-card-values';
  * hides this one on the very fact the pass below collects it by.
  *
  * That fact is the card's own and no one else's: the tool call it was raised for already has a
- * result. `tool_call.finished_at` is written by the same ingest that finishes every call, it is
- * what the engine leaving a call behind leaves there, and `SessionsService.stillBeingAsked` already
- * reads it to stop offering the card. Whatever the opener is, the loop that would consume an answer
+ * result. That result is a `tool_result` event, stored by the same ingest that stores every call
+ * (read through `returnedToolCalls`, common/run-event-tool-calls.ts), it is what the engine leaving
+ * a call behind leaves there, and `SessionsService.stillBeingAsked` already reads it to stop
+ * offering the card. Whatever the opener is, the loop that would consume an answer
  * runs INSIDE the call, and a call that has returned is not running. So a card that names neither
  * a turn nor a job is collected on it, and a card that names a job is not — that reader outlives
  * its own call by construction and is settled by its job alone.
@@ -237,9 +239,10 @@ export async function reapApprovalsOfEndedTurns(
   // The third reader, and the one both passes above are blind to by construction: a card raised
   // where the engine was running with no turn in flight names no opener (the turn rule declines to
   // guess, and rightly) and no job (so the job rule cannot see it). Its reader is its own call, and
-  // `tool_call.finished_at` — the fact `SessionsService.stillBeingAsked` stops offering the card on
-  // — is what says that call has returned. Read then written, because the pairing is a row in
-  // another table: which card has a returned call is not a predicate `updateMany` can carry.
+  // the call's result event (`returnedToolCalls`) — the fact `SessionsService.stillBeingAsked` stops
+  // offering the card on — is what says that call has returned. Read then written, because the
+  // pairing is a row in another table: which card has a returned call is not a predicate
+  // `updateMany` can carry.
   const turnless = await tx.approval.findMany({
     where: {
       sessionId,
@@ -254,18 +257,8 @@ export async function reapApprovalsOfEndedTurns(
   const paired = turnless
     .map((a) => a.toolUseId)
     .filter((id): id is string => id !== null);
-  const returned =
-    paired.length === 0
-      ? new Set<string>()
-      : new Set(
-          (
-            await tx.toolCall.findMany({
-              where: { sessionId, toolUseId: { in: paired }, finishedAt: { not: null } },
-              select: { toolUseId: true },
-            })
-          ).map((call) => call.toolUseId),
-        );
-  const collected = turnless.filter((a) => a.toolUseId !== null && returned.has(a.toolUseId));
+  const returned = await returnedToolCalls(tx, paired.map((toolUseId) => ({ sessionId, toolUseId })));
+  const collected = turnless.filter((a) => a.toolUseId !== null && returned.has(toolCallKey(sessionId, a.toolUseId)));
   const lostItsCall =
     collected.length === 0
       ? { count: 0 }
