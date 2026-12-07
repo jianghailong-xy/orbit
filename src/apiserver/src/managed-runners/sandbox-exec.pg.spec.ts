@@ -589,6 +589,19 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     assert.deepEqual(last(owner), { type: 'exit', code: 1 }, "the owner's web login may exec");
   });
 
+  await t.test('Linux commands, copies and mounts on a device return a kind-specific 400', async () => {
+    const device = await runningSandbox();
+    await sql.query(`UPDATE managed_sandbox SET kind = 'ANDROID', android_profile = 'api36-phone', pvc_name = null,
+      disk_gib = 0, reserved_attachments = 0 WHERE id = $1`, [device.id]);
+    for (const [op, extra] of [['run', []], ['tar-in', [['path', '/work']]], ['tar-out', [['path', '/work']]],
+      ['mount', [['id', '0'.repeat(32)]]]] as Array<[string, [string, string][]]>) {
+      const result = await openExec(B, device.spelled, [['v', '1'], ['op', op], ...extra], asRunner(r1, s1));
+      assert.ok(!result.ok);
+      assert.deepEqual([result.status, result.body.code, result.body.operation], [400, 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', op]);
+    }
+    assert.deepEqual(await execRows(device.id), []);
+  });
+
   await t.test('3. false exits 1, recorded with its session and id and without its command line', async () => {
     const c = opened(await openExec(B, sbx.spelled, run(['false']), asRunner(r1, s1)));
     assert.equal(await c.closed, 1000);

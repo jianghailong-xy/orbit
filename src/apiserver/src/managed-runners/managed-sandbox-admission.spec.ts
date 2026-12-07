@@ -348,6 +348,25 @@ test('the controller sends each request to its decision, reads the row by the Po
   assert.equal((await controller.review(review(captured('canary')))).response.allowed, true);
   assert.equal(reads.length, 0, 'the canary has no row');
   assert.equal((await controller.review(review({ ...captured('execInSandboxNamespace'), name: sandboxRunPodName(ID) }))).response.allowed, true);
+  const device = Object.assign(row('STARTING', { kind: 'ANDROID' }), { podName: sandboxRunPodName(ID) });
+  found = device;
+  const execDevice = async (command: string[], options: object = {}) => {
+    const request = { ...captured('execInSandboxNamespace'), name: device.podName, object: {
+      container: 'emulator', stdout: true, stderr: true, command, ...options,
+    } as unknown as Pod };
+    return (await controller.review(review(request))).response.allowed;
+  };
+  const ctl = ['/.orbit/orbit-emu-init', 'ctl'];
+  assert.equal(await execDevice([...ctl, 'status']), true);
+  assert.equal(await execDevice([...ctl, 'status'], { tty: true }), false);
+  assert.equal(await execDevice([...ctl, 'status'], { container: 'sandbox' }), false);
+  assert.equal(await execDevice([...ctl, 'screenshot']), false);
+  device.state = 'RUNNING';
+  assert.equal(await execDevice([...ctl, 'screenshot']), true);
+  assert.equal(await execDevice(['/bin/sh']), false);
+  assert.equal(await execDevice([...ctl, 'screenshot', 'extra']), false);
+  assert.equal(await execDevice([...ctl, 'adb', 'open', 'a'.repeat(32), '0'], { stdin: true }), true);
+  assert.equal(await execDevice([...ctl, 'adb', 'resume', 'a'.repeat(32), '-1'], { stdin: true }), false);
   const outside = await controller.review(review({ ...captured('execInSandboxNamespace'), namespace: profile.kubernetes.namespace }));
   assert.equal(outside.response.allowed, false);
 

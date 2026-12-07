@@ -56,7 +56,7 @@ export class SandboxesAvailableGuard implements CanActivate {
  * instance headers included (RunnerAuthGuard). `X-Orbit-Session-Id`, when present, must name a live session of the
  * account that this runner hosts; absent, the call is the owner's own terminal (S17). The rules are SandboxControl's.
  *
- *   POST   /runner/sandboxes            create: { purpose, image?, cpu?, ttlMinutes?, seed? }, 202
+ *   POST   /runner/sandboxes            create: { purpose, kind?, profile?, image?, cpu?, ttlMinutes?, seed? }, 202
  *   POST   /runner/sandboxes/:id/wake   wake: { ttlMinutes?, cpu? }, 202
  *   GET    /runner/sandboxes            list
  *   POST   /runner/sandboxes/:id/extend extend: { minutes }

@@ -101,7 +101,8 @@ Module._load = function (request) {
       const images = { resolve: async () => { throw new Error('no registry in this spec'); } };
       const quiet = { log() {}, warn() {}, error() {} };
       const profile = testManagedRunnerProfile({ sandbox: true });
-      const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet });
+      profile.sandbox.android = require(build + '/test-support/android-sandbox-profile.fixture.js').testAndroidProfile();
+      const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet, readiness: { refusal: async () => null, androidRefusal: async () => null } });
       return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
     };
   }
@@ -231,6 +232,25 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
   const setState = (id: string, set: string) => sql.query(`UPDATE managed_sandbox SET ${set} WHERE id = $1`, [id]);
   const stopped = (id: string) => setState(id, `state = 'STOPPED', has_run = true, reserved_disk_gib = disk_gib, reserved_pods = 0, reserved_cpu = 0, reserved_memory_mib = 0, reserved_ephemeral_mib = 0, reserved_attachments = 0, stopped_at = now(), purge_at = now() + interval '30 days'`);
   const running = (id: string, minutesIn = 10) => setState(id, `state = 'RUNNING', has_run = true, run_started_at = now() - interval '${minutesIn} minutes', stops_at = now() + interval '${120 - minutesIn} minutes', ttl_minutes = 120`);
+
+  await t.test('Android receipts, account list and Linux-only HTTP actions', async () => {
+    const body = { purpose: PURPOSE, kind: 'ANDROID', profile: 'api36-tablet' };
+    const reply = await ocall(on, ownerA, 'POST', '', body);
+    assert.equal(reply.status, 202, reply.text);
+    const { id, kind, profile, state } = reply.json;
+    assert.deepEqual([kind, profile, state], ['ANDROID', 'api36-tablet', 'STARTING']);
+    const list = await ocall(on, ownerA, 'GET', '');
+    assert.ok(list.text.includes('api36-tablet'));
+    for (const refused of [
+      await ocall(on, ownerA, 'POST', '/' + id + '/wake', {}),
+      await rcall(on, r1, 'POST', '', spelled(sAuto), { ...body, seed: 'checkout' }),
+      await rcall(on, r1, 'POST', '/' + id + '/seed/progress', spelled(sAuto)),
+      await rcall(on, r1, 'POST', '/' + id + '/seed/end', spelled(sAuto), { failure: null }),
+    ]) assert.deepEqual([refused.status, code(refused)], [400, 'SANDBOX_ANDROID_ACTION_UNSUPPORTED'], refused.text);
+    const fixed = await ocall(on, ownerA, 'POST', '', { ...body, cpu: 2 });
+    assert.deepEqual([fixed.status, code(fixed)], [400, 'ANDROID_PROFILE_FIXED']);
+    await park(toUuid(id));
+  });
 
   await t.test('1. switch off: every route 404s at both doors', async () => {
     const before = await count();

@@ -920,6 +920,13 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: deps.runtime.lifecycle.deploymentId, state: { not: 'PURGED' } },
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
+    if (sandbox.kind === 'ANDROID') {
+      const operation = request.op;
+      const message = operation.includes('mount') ? 'Worktree mounts require a Linux sandbox.'
+        : operation.startsWith('tar-') ? 'Sandbox copy requires Linux. Use adb push or adb pull for Android files.'
+        : 'This device takes adb commands. Run adb on the runner.';
+      throw new Refusal(400, { code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation, message });
+    }
     if (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName) {
       // A queued sandbox says why it takes none (§16.1): it is waiting for room, not broken.
       const message = sandbox.state === 'QUEUED' ? SANDBOX_QUEUED_NOT_RUNNING : `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`;

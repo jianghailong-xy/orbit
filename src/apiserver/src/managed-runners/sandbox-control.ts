@@ -116,6 +116,8 @@ export interface SandboxCaller {
 
 /** A sandbox as the routes answer it (ids are encoded for the wire by the response layer). */
 export interface SandboxView {
+  kind: ManagedSandbox['kind'];
+  profile: string | null;
   id: string;
   state: ManagedSandbox['state'];
   /** What it is for, as its creator said; null on one made before create asked (migration 2199). */
@@ -152,7 +154,7 @@ export interface SandboxView {
 export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null): SandboxView {
   const queued = row.state === 'QUEUED';
   return {
-    id: row.id,
+    id: row.id, kind: row.kind, profile: row.androidProfile,
     state: row.state,
     purpose: row.purpose,
     imageRef: row.imageRef,
@@ -550,7 +552,7 @@ export class SandboxControl {
     const stopped: string[] = [];
     try {
       const rows = await inSandboxAccount(this.prisma, accountId, (tx) =>
-        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, state: { in: TURN_OFF_STOPS } }, select: { id: true } }));
+        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: 'ANDROID', state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
       for (const { id } of rows) {
         await lifecycle.stop(accountId, id, 'TURNED_OFF_IN_SETTINGS');
         stopped.push(id);
@@ -603,9 +605,10 @@ export class SandboxControl {
     const session = await this.callingSession(caller);
     const row = await this.prisma.managedSandbox.findFirst({
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
-      select: { runsForSessionId: true },
+      select: { runsForSessionId: true, kind: true },
     });
     if (!row) throw new NotFoundException('sandbox not found');
+    if (row.kind === 'ANDROID') throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
     if (!session || row.runsForSessionId !== session.id) {
       throw new ForbiddenException({ code: SANDBOX_SEED_REFUSED, message: 'Only the session this sandbox runs for seeds it.' });
     }
