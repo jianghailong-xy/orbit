@@ -2,6 +2,7 @@
 
 > Status: approved design, **Revision 2** (owner ruled on R1–R6 and D1–D6 on 2026-12-07; revised same day to incorporate Gemini 4 Carbon's codebase-grounded red-team review `35ARK5bYtCXkE9aexkFUw`; ready for Phase 1 implementation — nothing here is built yet).
 > Date: 2026-12-07.
+> Previews (attachments from design session): Settings before/after (`35AOgHpEPO8uit0tUn1DN`), Start Card (`35AOgI7YgHfibr3rHMxZA`), Landings live & receipt (`35AOgIP0QpGDnYZ3Byc1E`), Failure & escalation (`35AOgIdpDaehx6jV32wnz`), Coordinator chat inline live card (`35ASIkB105PSmCgytKV7f`).
 > Builds on:
 > - `docs/project-integration-line-contract.md` (v1 integration contract, revisions 1–47; "the v1 contract" below)
 > - `docs/landing-session-design.md` (landing sessions & Landings window)
@@ -601,7 +602,16 @@ Strictly adheres to `docs/design/start-card-system.md` §5 (one row per setting,
 - Expanded in-place `Landing policy` editor: editable proposed rules, hint, and *"Grounded in N verified Repo Wiki guides"* chip strictly inside the open editor.
 - Pinned footer retains the shared `start-card-system.md` §2 structure (`Starts <first tasks> now · confirms these N criteria & landing policy · seal <id>`).
 
-### 11.3 Landings Window, Failure & Approval Cards
+### 11.3 Inline Live Landing Card in the Coordinator Session Dialog
+
+Because the Coordinator explicitly invokes `landing_submit_candidate` inside its conversation, the landing lifecycle renders **inline directly under that tool call** in the Coordinator's session dialog (mirroring how `delegate` SubAgents render live nested progress in chat), so the owner can follow the entire landing without leaving the conversation:
+
+- **In-flight view:** Displays a 5-stage progress strip (`Prepare → Plan → Verify → Judge → Land`), the Policy Agent's Turn 1 assessment & static diff summary (with `Transcript ›` opening the read-only `POLICY_GATE` session), live `SHELL` + `AGENT` rows (`Log ›` for shell logs, `Watch ›` opening the live `LANDING_VERIFIER` session), read-derived liveness (`liveness healthy` / `Quiet for 15m`), `Cancel`, and `Open Landings ›`.
+- **Approval view (`Ask me` or `NEEDS_OWNER`):** Shows the Policy Agent's Turn 2 `JUDGING` sign-off summary (`Transcript ›`), compact step + evidence summary (`2 screenshots ›`, `Skipped: …`), `✓ verified tree <sha7>`, and inline `Not now` / `Merge into main` buttons directly in chat.
+- **Settled view (`Automatic` or approved `LANDED`):** Automatically collapses into a compact one-block receipt (`✓ Landed into main · <sha7> · N tasks`, `verified tree == landed tree`, `Expand ⌄`, `Landings ›`) followed by the compact `Merged into main: N tasks` delivery line, keeping the conversation transcript tidy.
+- **Single-task failure view (in the Task session dialog):** Continues rendering the inline `LandingFixCard` directly in the author task's conversation, upgraded to display either failing `SHELL` log lines or annotated `AGENT_CHECK` screenshots + findings.
+
+### 11.4 Landings Window, Failure & Approval Cards
 
 - **Live & Completed Receipts:** Shows `Landing into main · N tasks`, `candidate tree <sha7>`, Policy Agent Turn 1 assessment + static diff notes, staged `SHELL` + `AGENT` steps with read-derived `QUIET` liveness (`live · screenshot captured 4s ago` or `Quiet for 15m`), `Intentionally skipped`, evidence thumbnails, Smart Catch-Up banner, Policy Agent Turn 2 `JUDGING` sign-off summary, and `✓ verified tree <sha7> == landed tree <sha7>`.
 - **Single-task failure card:** Shows failing `SHELL` excerpt or annotated `AGENT_CHECK` screenshot + *"Auto-routed to task session '<title>' — fixing on its own branch."*
@@ -621,7 +631,7 @@ Strictly adheres to `docs/design/start-card-system.md` §5 (one row per setting,
 - Ship ~2s check-free `STAGE_TASK` on task finish (`refs/heads/project/<slug>` per D4 or `refs/heads/orbit/task/<taskId>`), `LANDING_WORK_READY` Coordinator wake, `landing_submit_candidate`, `TaskDependency.waitForUpstream`, author-session `W7` re-entry for candidate failures, Smart Catch-Up child candidates (D3), and the G3 Platform Dead-Man's Switch (§8.2).
 
 ### Phase 3: UI Simplification & v1 Retirement
-- Roll out simplified Settings → `LANDING`, Start Card, and Landings Receipt UI across Web, Apple, and Android.
+- Roll out simplified Settings → `LANDING`, Start Card, inline Coordinator chat Landing Card, and Landings Receipt UI across Web, Apple, and Android.
 - Retire v1 hardcoded check columns (`landingCheck*`, `mergeCheck*`, `landingCheckExempt*`), `.orbit/landing-check-exempt`, `ProjectSettingChange` landing-check revert UI, and per-project `Escalate after` from `LANDING`.
 - Archive superseded sections of `docs/project-integration-line-contract.md` (§11 K1–K7, §12 P-C1/P-C2/P-R1).
 
