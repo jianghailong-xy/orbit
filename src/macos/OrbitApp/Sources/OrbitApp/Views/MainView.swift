@@ -502,7 +502,7 @@ struct SectionSidebar: View {
         }
     }
 
-    /// The Workspaces one line each, in the drawer's runner-stable order, then a Set up row per machine
+    /// The Workspaces one line each, in the web's global workspace order, then a Set up row per machine
     /// with no workspace. One flat ForEach over `AgentListLogic.sidebarRows`, one view per row. Each row shows
     /// its ⌘1…⌘9 the whole time, as the web's rail shows its shortcut hints (owner ruling 4: the Mac's real ones).
     private func workspaceRows(shortcutIndex: [String: Int]) -> some View {

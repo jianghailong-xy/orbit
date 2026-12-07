@@ -28,14 +28,9 @@ final class AgentListLogicTests: XCTestCase {
             agent(#"{"id":"4","name":"d","runnerId":"r1"}"#),
             agent(#"{"id":"5","name":"e"}"#),
         ]
-        #if os(macOS)
-        // The macOS sidebar still groups by runner; shortcuts follow those rows.
-        XCTAssertEqual(AgentListLogic.ordered(agents).map(\.id), ["1", "4", "3", "2", "5"])
-        #else
-        // The iOS drawer follows the server's workspace order, even across runners. Only
+        // Every platform follows the web's flat workspace order, even across runners. Only
         // runner-less workspaces move to the bottom, retaining their relative order too.
         XCTAssertEqual(AgentListLogic.ordered(agents).map(\.id), ["1", "3", "4", "2", "5"])
-        #endif
         XCTAssertEqual(AgentListLogic.ordered([]).map(\.id), [])
     }
 
@@ -46,20 +41,29 @@ final class AgentListLogicTests: XCTestCase {
             agent(#"{"id":"3","name":"c","runnerId":"wikova"}"#),
             agent(#"{"id":"4","name":"d","runnerId":"macbook"}"#),
         ]
-        // The macOS sidebar orders runner groups by the persisted runner order.
         let groups = AgentListLogic.grouped(agents, runnerOrder: ["wikova", "macbook", "workstation"])
         XCTAssertEqual(groups.map(\.runnerId), ["wikova", "macbook", "workstation", nil])
-        #if os(macOS)
-        XCTAssertEqual(AgentListLogic.ordered(agents, runnerOrder: ["wikova", "macbook", "workstation"]).map(\.id),
-                       ["3", "4", "1", "2"])
-        #else
-        // A runner refresh must not reshuffle the iOS workspace list, including when the
-        // directory has not loaded yet or omits a runner.
+        // A runner refresh must not reshuffle the workspace list on macOS or iOS, including when
+        // the directory has not loaded yet or omits a runner.
         for runnerOrder in [[], ["wikova", "macbook", "workstation"], ["macbook", "wikova"]] {
             XCTAssertEqual(AgentListLogic.ordered(agents, runnerOrder: runnerOrder).map(\.id),
                            ["1", "3", "4", "2"])
         }
-        #endif
+    }
+
+    func testOrderedFollowsPositionThenCreatedAtAcrossRunnersWithHostLast() {
+        let agents = [
+            agent(#"{"id":"late","name":"late","runnerId":"r1","position":null,"createdAt":"2024-03-01T00:00:00Z"}"#),
+            agent(#"{"id":"shared","name":"shared","position":0,"createdAt":"2024-01-01T00:00:00Z"}"#),
+            agent(#"{"id":"hpc","name":"hpc","runnerId":"r2","position":1,"createdAt":"2024-01-01T00:00:00Z"}"#),
+            agent(#"{"id":"wikova","name":"wikova","runnerId":"r1","position":0,"createdAt":"2024-01-01T00:00:00Z"}"#),
+            agent(#"{"id":"early","name":"early","runnerId":"r2","position":null,"createdAt":"2024-02-01T00:00:00Z"}"#),
+            agent(#"{"id":"workstation","name":"workstation","runnerId":"r3","position":2,"createdAt":"2024-01-01T00:00:00Z"}"#),
+        ]
+        XCTAssertEqual(
+            AgentListLogic.ordered(agents, runnerOrder: ["r3", "r2", "r1"]).map(\.id),
+            ["wikova", "hpc", "workstation", "early", "late", "shared"]
+        )
     }
 
     func testUnknownRunnersStayStableAfterKnownOnes() {

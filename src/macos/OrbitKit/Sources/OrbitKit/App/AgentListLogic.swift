@@ -107,15 +107,34 @@ public enum AgentListLogic {
         return groups
     }
 
-    /// Sidebar order, also used by workspace switching and the default launch landing. macOS
-    /// keeps its runner groups. iOS keeps the API's global workspace order (position, then
-    /// createdAt), moving only runner-less workspaces to the bottom like the web.
+    /// Sidebar order, also used by workspace switching, ⌘1–9 shortcuts, and the default launch
+    /// landing. Matches the web (`workspaceOrder.ts`) across every platform: runner-backed
+    /// workspaces precede runner-less ones, placed workspaces sort by `position` ascending, and
+    /// unplaced workspaces (`position == nil`) follow oldest-first by `createdAt` (preserving input
+    /// order on ties or when those fields are absent). `runnerOrder` is ignored — the runner is
+    /// metadata, not a sort key.
     public static func ordered(_ agents: [Agent], runnerOrder: [String] = []) -> [Agent] {
-        #if os(macOS)
-        grouped(agents, runnerOrder: runnerOrder).flatMap(\.agents)
-        #else
-        agents.filter { $0.runnerId != nil } + agents.filter { $0.runnerId == nil }
-        #endif
+        agents.enumerated()
+            .sorted { l, r in
+                let la = l.element, ra = r.element
+                let lHost = la.runnerId == nil
+                let rHost = ra.runnerId == nil
+                if lHost != rHost { return !lHost }
+                switch (la.position, ra.position) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+                switch (la.createdAt, ra.createdAt) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+                return l.offset < r.offset
+            }
+            .map(\.element)
     }
 
     /// The Mac sidebar's Workspaces rows: the workspaces in `ordered` order, then a Set up row per machine
