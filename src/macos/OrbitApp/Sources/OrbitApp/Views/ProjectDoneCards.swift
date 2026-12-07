@@ -723,8 +723,9 @@ private struct DoneSectionHead: View {
 
 /// The white grouped panel the done cards' sections sit in, rows divided by hairlines — the start
 /// card's own panel.
+private let donePanelSurface = Color(light: .white, dark: Color(red: 0.17, green: 0.17, blue: 0.18))
+
 private struct DonePanel<Content: View>: View {
-    private static let surface = Color(light: .white, dark: Color(red: 0.17, green: 0.17, blue: 0.18))
     private let content: () -> Content
 
     init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
@@ -732,7 +733,7 @@ private struct DonePanel<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content() }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Self.surface,
+            .background(donePanelSurface,
                         in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.05))
