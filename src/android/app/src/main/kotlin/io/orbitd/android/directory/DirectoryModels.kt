@@ -1,5 +1,6 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
@@ -77,6 +78,9 @@ data class DirectorySession(
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
+    /** The server's `runnerUnreachable`: a turn running on a runner that is not answering ([SessionMark.RUNNER_UNREACHABLE]); null
+     * from an older server. */
+    val runnerUnreachable: Boolean? = null,
     /** Tasks this session created that are still running or queued; null when none and from an older server. */
     val createdTasksActive: SessionCreatedTasksActive? = null,
     /** What the newest running sub-agent is doing, as its launch call described it; null when none is or it said nothing. */
@@ -191,6 +195,14 @@ private fun <T> workspaceOrder(runnerId: (T) -> String?, position: (T) -> Int?, 
 
 enum class SessionView(val query: String, val label: String) { OPEN("open", "Open"), COMPLETED("completed", "Completed"), TRASH("trash", "Trash") }
 enum class Grouping { RECENCY, TAG }
+
+/** Open / Completed / Trash, one choice for a workspace's list and its folders' pages (iOS `AppModel.sessionListView`,
+ * docs/mocks/ios-folder-page-scope Q2, as web's folder head does): a view picked on either is the other's too. */
+internal class SessionListViews {
+    private val views = androidx.compose.runtime.mutableStateMapOf<String, SessionView>()
+    operator fun get(workspace: String): SessionView = views[ObjectId.canonical(workspace) ?: workspace] ?: SessionView.OPEN
+    operator fun set(workspace: String, view: SessionView) { views[ObjectId.canonical(workspace) ?: workspace] = view }
+}
 data class SessionGroup(val id: String, val title: String, val sessions: List<DirectorySession>)
 
 internal fun listShowsFolders(isFolder: Boolean, view: SessionView, tag: String?, grouping: Grouping) =
@@ -200,7 +212,17 @@ internal fun List<DirectorySession>.withoutScheduledRuns() = filterNot { it.isSc
 
 internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean)
 
-internal fun List<DirectorySession>.folderNeedsYouCount() = count { it.pendingApprovals > 0 && it.waitingKind != "START_REQUEST" }
+/** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
+ *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting
+ *  conversation regardless of how many approvals wait on it, leaving out a project whose only wait is `START_REQUEST`,
+ *  and counting any row that carries an owner item. */
+internal fun DirectorySession.countsAsNeedsYou(): Boolean =
+    (pendingApprovals > 0 && waitingKind != "START_REQUEST") ||
+        NeedsYouLogic.ownerItems(ownerItems?.filterIsInstance<JsonObject>().orEmpty()).isNotEmpty()
+
+internal fun List<DirectorySession>.needsYouCount() = count(DirectorySession::countsAsNeedsYou)
+
+internal fun List<DirectorySession>.folderNeedsYouCount() = needsYouCount()
 
 internal object ScheduledRunsFolder {
     const val ID = "scheduled"

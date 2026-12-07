@@ -56,6 +56,7 @@ struct SessionProjectRowView: View {
                     HStack(spacing: 8) {
                         Text(row.title).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
                         Spacer(minLength: 8)
+                        coordinatorMarks
                         if let timestamp = row.listedAt ?? row.createdAt,
                            let relative = RelativeTime.format(timestamp) {
                             Text(relative).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1).fixedSize()
@@ -116,7 +117,9 @@ struct SessionProjectRowView: View {
                 .lineLimit(1)
                 .layoutPriority(1)
             Spacer(minLength: 8)
+            coordinatorIcons
             liveIndicator
+            coordinatorTasks
             if let timestamp = row.listedAt ?? row.createdAt,
                let relative = RelativeTime.format(timestamp) {
                 Text(relative)
@@ -146,6 +149,27 @@ struct SessionProjectRowView: View {
                                    paused: row.pause != nil)
     }
 
+    /// The coordinator's title-line icons (Failed, On hold, Background, Will resume), as its session row draws them.
+    private var coordinatorIcons: some View {
+        SessionRowIconsView(icons: row.coordinatorIcons)
+    }
+
+    /// The tasks the coordinator started outside the project; the project's own are its progress chip
+    /// (owner 2026-12-03, docs/mocks/project-row-created-tasks, option A).
+    @ViewBuilder private var coordinatorTasks: some View {
+        if let active = row.coordinator?.createdTasksActive {
+            SessionCreatedTasksBadge(active: active)
+        }
+    }
+
+    #if os(macOS)
+    /// The Mac's title line has no live cue (its glyph is the leading one), so the two sit together.
+    @ViewBuilder private var coordinatorMarks: some View {
+        coordinatorIcons
+        coordinatorTasks
+    }
+    #endif
+
     @ViewBuilder private var liveIndicator: some View {
         switch row.indicator {
         case .needsYou:
@@ -160,6 +184,7 @@ struct SessionProjectRowView: View {
     private var lineColor: Color {
         switch row.line.tone {
         case .approval, .warning: return .orange
+        case .failed: return .red
         case .running: return .blue
         case .preview, .queued, .background, .watching, .review: return .secondary
         }
@@ -270,6 +295,9 @@ struct SessionProjectListRow: View {
     /// Whether the list offers somewhere to drop a row (folder rows, or a folder's page head).
     let dropTargets: Bool
     let onMove: (Session) -> Void
+    /// When true, renders only the project row's context menu items (used inside macOS's
+    /// `LazyContextMenu` so `SessionListEntryRow` stays statically unary).
+    var menuOnly = false
 
     private var address: SessionProjectAddress {
         SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
@@ -279,7 +307,9 @@ struct SessionProjectListRow: View {
     private var held: [Session] { app.sessions + (app.agents?.allSessions ?? []) }
 
     var body: some View {
-        if let coordinator = row.coordinator {
+        if menuOnly {
+            menu(pin: row.coordinator.map { SessionRowAction.pin($0, in: app) })
+        } else if let coordinator = row.coordinator {
             SessionListRow(
                 subject: coordinator, navigation: navigation, onOpen: onTap,
                 leading: row.leadingActions(in: view).map { swipeAction($0, coordinator) },
@@ -759,17 +789,6 @@ struct SessionProjectPage: View {
     private var progressCard: some View {
         VStack(spacing: 0) {
             progressLine
-            // A non-code project reads no landing (board 01 E): the mark, under the progress.
-            if doneSubject?.nonCode == true {
-                Text(ProjectDone.nonCodeProjectLine)
-                    .font(.orbitMeta)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
-                    .padding(.top, -4)
-            }
             startLine
         }
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
@@ -911,11 +930,11 @@ struct SessionProjectPage: View {
                                                           updatedAt: app.projectSessionsIntegrationReadAt,
                                                           refreshFailed: app.projectSessionsIntegrationReadFailed)
                     },
-                    // Why it asks although Automatic is on, and the way to stop it asking: How it
-                    // runs, on the project's page (owner decision 2026-11-10).
+                    // Why it asks — a main line, where no merge happens by itself — and the way to
+                    // stop it asking: How it runs, on the project's page (owner decision 2026-11-10).
                     askReason: PromotionCards.askReason(
                         merge.current, line: app.projectSessionsIntegration?.line,
-                        deliveryMode: app.projectSessionsIntegration?.deliveryMode, automatic: merge.automatic),
+                        deliveryMode: app.projectSessionsIntegration?.deliveryMode),
                     onLetAgentPush: { openProject() },
                     blockedBy: merge.current.flatMap { view in
                         app.projectSessionsIntegration.flatMap {
@@ -1050,6 +1069,7 @@ struct SessionProjectPage: View {
                    onTag: { taggingSession = session },
                    onShare: { sharingSession = session }, onMove: moveAction(session),
                    onOpen: open)
+            .equatable()
     }
 
     /// Move: the Move panel for this row, on every platform.
@@ -1068,8 +1088,7 @@ private struct ProjectMergeCardView: View {
     let shape: ProjectMergeCard.Shape
     /// The merge job's live line, drawn inside the card while one is in flight.
     let landing: ProjectPage.LandingLine?
-    /// Why the asking card asks although Automatic is on (`PromotionCards.askReason`); nil draws no
-    /// line.
+    /// Why the asking card asks on a main line (`PromotionCards.askReason`); nil draws no line.
     let askReason: String?
     /// Opens the project's How it runs, from under that line.
     let onLetAgentPush: () -> Void
@@ -1476,29 +1495,40 @@ private struct RequestedStartProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                card
-                    .padding()
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-            }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            // The one review surface the conversation's card opens (docs/design/start-card-system.md,
+            // 1.2): the card draws its own heading, pinned header and footer; until it can be drawn,
+            // the sheet's own bar closes it.
+            card
+                .environment(\.inApprovalReview, true)
+                .environment(\.dismissApprovalReview, { dismiss() })
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                // A desktop sheet's one header holds the Close once the card is drawn (Esc closes
+                // it), so the sheet's own bar is only for the wait before (section 6, One header).
+                .toolbar { if shownRow == nil { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadStartCard() }
+        .startReviewSheetSizing()
     }
 
+    /// The request the card is drawn for — the one standing now, or the one it was first drawn for —
+    /// once the document and the seal are read; nil while the card is not on screen.
+    private var shownRow: ProjectOpenItemRow? {
+        guard store.document != nil, store.confirmation != nil else { return nil }
+        let live = store.document.flatMap { StartProject.live(openItems: store.openItems, started: $0.started) }
+        guard let row = live ?? held, row.startRequest != nil else { return nil }
+        return row
+    }
+
+    // No Chat about this: the coordinator's conversation, where a reply could be sent, is not under
+    // this sheet (docs/design/start-card-system.md, section 6: asked, opened outside the conversation).
     @ViewBuilder
     private var card: some View {
-        let live = store.document.flatMap { StartProject.live(openItems: store.openItems, started: $0.started) }
-        if let document = store.document, let confirmation = store.confirmation,
-           let row = live ?? held, let request = row.startRequest {
+        if let row = shownRow, let document = store.document, let confirmation = store.confirmation,
+           let request = row.startRequest {
             let draft = edited ?? StartSettingsDraft(request.settings)
             StartProjectCard(
                 projectID: document.id,
@@ -1528,14 +1558,14 @@ private struct RequestedStartProjectSheet: View {
             Text(StartProject.requestGone)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else if store.confirmationUnread {
             Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

@@ -346,6 +346,10 @@ type EngineUpdateReport struct {
 	// of them tells you the CLI is three versions behind the models it is being handed.
 	BehindSince string `json:"behindSince,omitempty"`
 	Message     string `json:"message,omitempty"`
+	// The last update left this engine unable to start and the runner could not repair it
+	// (engine_repair.go): every session on the engine fails until somebody reinstalls it, which is a
+	// warning for the machine page, not an update the next pass will quietly retry.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // SessionLiveState is one running session's live worktree state, reported each heartbeat
@@ -406,6 +410,7 @@ type ModelCatalog struct {
 	Antigravity []ModelInfo `json:"antigravity,omitempty"`
 	Dsh         []ModelInfo `json:"dsh,omitempty"`
 	Cursor      []ModelInfo `json:"cursor,omitempty"`
+	Grok        []ModelInfo `json:"grok,omitempty"`
 }
 
 type ModelInfo struct {
@@ -768,7 +773,7 @@ type IntegrationJobCommand struct {
 	// must be checked again before anything lands.
 	UpstreamShaChecked string `json:"upstreamShaChecked,omitempty"`
 	MergeTreeSha       string `json:"mergeTreeSha,omitempty"`
-	// LAND_PROMOTION queued by the project's Automatic setting rather than the owner's press
+	// LAND_PROMOTION queued by the platform itself rather than the owner's press
 	// (§3.3 M-T11). It is authorized onto UpstreamShaChecked and nowhere else: if the upstream has
 	// moved, the job merges nothing, checks nothing and reports READY, and the owner is asked
 	// (M-T12). Only sent to a process that declared promotionAutomaticLandCapabilityV1.
@@ -1090,6 +1095,9 @@ type RepoCleanupResultRequest struct {
 	State        string `json:"state,omitempty"`
 	RescueBranch string `json:"rescueBranch,omitempty"`
 	Message      string `json:"message,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on a "failed" cleanup that could not save the rescue branch because git
+	// has no name or email for Root; nothing was cleared.
+	Code string `json:"code,omitempty"`
 }
 
 // InstallCommand mirrors @orbit/shared: install one engine's CLI on this machine. Redelivered
@@ -1437,6 +1445,10 @@ type MergeResultRequest struct {
 	Conflicts       []string       `json:"conflicts,omitempty"`
 	Message         string         `json:"message,omitempty"`
 	Recovery        *MergeRecovery `json:"recovery,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on an "error" refused because git has no name or email for Root, the
+	// repository whose .git/config the answer is saved to (git_identity.go). Nothing was written.
+	Code string `json:"code,omitempty"`
+	Root string `json:"root,omitempty"`
 }
 
 // CommitCommand mirrors @orbit/shared: a request to commit a live session's uncommitted
@@ -1494,6 +1506,10 @@ type CommitResultRequest struct {
 	// Summary is, for "error", the runner's own plain sentence about why the commit failed and
 	// what to do, beside git's words in Message.
 	Summary string `json:"summary,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on an "error" refused because git has no name or email for Root, the
+	// repository whose .git/config the answer is saved to (git_identity.go). Nothing was committed.
+	Code string `json:"code,omitempty"`
+	Root string `json:"root,omitempty"`
 }
 
 // CommitErrorExpiry names a commit this runner reported as failed whose reason no longer holds —
@@ -1610,10 +1626,14 @@ type AgentExecConfig struct {
 	// Codex then runs in its own read-only sandbox with no approvals (codexScheduledCheckOnly), so
 	// it can read the checkout and the OS refuses every write. Absent, as from an older control
 	// plane, Plan is as for every other session: every command is declined.
-	ScheduledCheckOnly bool                   `json:"scheduledCheckOnly,omitempty"`
-	MaxTurns           *int                   `json:"maxTurns"`
-	MaxBudgetUsd       *float64               `json:"maxBudgetUsd"`
-	McpConfig          map[string]interface{} `json:"mcpConfig"`
+	ScheduledCheckOnly bool `json:"scheduledCheckOnly,omitempty"`
+	// ConditionRun says the session, or the SubAgent, serves a run its schedule's condition started
+	// (condition_run.go): Claude Code is started with none of its own settings files. Absent, as from an older
+	// control plane, the session loads them as every other does.
+	ConditionRun bool                   `json:"conditionRun,omitempty"`
+	MaxTurns     *int                   `json:"maxTurns"`
+	MaxBudgetUsd *float64               `json:"maxBudgetUsd"`
+	McpConfig    map[string]interface{} `json:"mcpConfig"`
 	// Custom env vars injected into the coding-engine process.
 	Env map[string]string `json:"env"`
 }
@@ -1639,9 +1659,6 @@ type ClaimedSession struct {
 	// mode without edit tools; every other engine keeps its own read-only setup, and Codex reads this to run in its
 	// read-only sandbox, since its plan mode refuses every command (codexPermissionMode).
 	readonlySubagent bool
-	// codexCloudSandboxUnavailable says Codex's sandbox cannot start on this Orbit Cloud runner, so Auto
-	// runs with it off (codex_cloud_sandbox.go). Set when Codex is launched; false everywhere else.
-	codexCloudSandboxUnavailable bool
 	// readonlyParentMode is the parent session's permission mode as it stands now, on a read-only SubAgent's
 	// child claim on an engine other than Claude (subagentChildJob); nil on every other claim. The child's requests
 	// are answered by it (readonlySubagentAnswer).
@@ -1696,6 +1713,10 @@ type ClaimedSession struct {
 	// ORBIT_MANAGED_RUNNER_BROWSER_ENABLED with managed runners on); injected as ORBIT_BROWSER=on, which is what puts the
 	// browser tools in the MCP server and `orbit browser` in the CLI (browser_tools.go). Absent means off: absent tools.
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
+	// SandboxEnabled is set while Orbit Cloud sandboxes are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend); the tools that act on it
+	// come with the sandbox tasks. Absent means off: absent tools.
+	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
 	// WorkflowsDisabled is set when the session's Agent may not start a workflow: its Workflows switch is off, or its
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
@@ -1729,6 +1750,10 @@ type ClaimedSession struct {
 	// CreateWorkDir: Orbit made this workspace in a new folder, which the runner makes before the
 	// engine starts — only inside its own repos root (create_workdir.go). Absent otherwise.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat: a session of the owner's Drive-chat workspace, whose WorkDir is the mounted drive
+	// (docs/drive-chat-runs-on-cloud.md S7a-S7d, drive_chat_cwd.go). Sent only to a runner that declares
+	// driveChatCwdCapabilityV1. Absent otherwise.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir is the folder below WorkDir a session with no branch runs in (POST /sessions workSubdir, what
 	// `orbit` in a subfolder sends): relative and normalized. The engine starts in WorkDir/WorkSubdir, and not at
 	// all when that folder is missing or, symlinks followed, lies outside WorkDir (work_subdir.go). Empty: WorkDir.
@@ -1961,6 +1986,8 @@ type ReclaimSession struct {
 	DocumentsDisabled bool `json:"documentsDisabled,omitempty"`
 	// BrowserEnabled, cf. ClaimedSession.BrowserEnabled, said on reclaim for the same reason.
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
+	// SandboxEnabled, cf. ClaimedSession.SandboxEnabled, said on reclaim for the same reason.
+	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
@@ -1976,6 +2003,8 @@ type ReclaimSession struct {
 	AutoInitGit bool `json:"autoInitGit,omitempty"`
 	// CreateWorkDir, cf. ClaimedSession.CreateWorkDir.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat, cf. ClaimedSession.DriveChat.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir, cf. ClaimedSession.WorkSubdir.
 	WorkSubdir string `json:"workSubdir,omitempty"`
 	// MergeTarget, cf. ClaimedSession.MergeTarget.
@@ -2165,6 +2194,10 @@ type RunFinalizeRequest struct {
 	// an acceptance command that passed, with not one commit on its branch, and nothing anywhere
 	// says so.
 	CaptureError string `json:"captureError,omitempty"`
+	// CaptureErrorCode is GIT_IDENTITY_MISSING when the work was not committed because git has no name or
+	// email for CaptureErrorRoot, the repository whose .git/config the answer is saved to.
+	CaptureErrorCode string `json:"captureErrorCode,omitempty"`
+	CaptureErrorRoot string `json:"captureErrorRoot,omitempty"`
 	// WorktreeDirty reports pending changes or detached work that still needs to reach the branch.
 	// No omitempty: a clean checkout has to say false, or a server reads the field as unreported.
 	WorktreeDirty bool `json:"worktreeDirty"`
@@ -2201,8 +2234,10 @@ type Manifest struct {
 	MinimumCapabilityRevision int    `json:"minimumCapabilityRevision,omitempty"`
 	MinimumSchemaRevision     int    `json:"minimumSchemaRevision,omitempty"`
 	ContractDigest            string `json:"contractDigest,omitempty"`
-	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", …). A control plane older than
-	// the field publishes none; downloadAndSwap then installs unverified, with a warning.
+	// Assets is keyed by platformKey ("linux-x64", "darwin-arm64", "windows-x64", …), plus
+	// "launcher-windows-<arch>" for the orbit-launcher.exe install.ps1 places beside orbit.exe, which
+	// a self-update leaves as it is. A control plane older than the field publishes none;
+	// downloadAndSwap then installs unverified, with a warning.
 	Assets map[string]ManifestAsset `json:"assets,omitempty"`
 	// RunsAssignedRelease says a runner of this release runs the release its control plane assigns
 	// it (assignedManifest) rather than whatever /dl/version.json names — so it is a release that can

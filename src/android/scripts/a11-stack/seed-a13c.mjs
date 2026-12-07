@@ -33,7 +33,7 @@ const runners = {
     planUsage: () => ({ provider: 'claude', fetchedAt: iso(0), fiveHour: { utilization: 84, resetsAt: iso(H) }, sevenDay: { utilization: 77, resetsAt: iso(2 * D) },
       accounts: { '1fda3f43': { provider: 'claude', fiveHour: { utilization: 0, resetsAt: iso(4 * H) }, sevenDay: { utilization: 41, resetsAt: iso(5 * D) } } } }),
   },
-  // macOS: Google sign-in not supported there; Antigravity runs on the runner's own GEMINI_API_KEY.
+  // A Mac runner from before the macOS sign-in (no antigravity-google-login-macos/v1); Antigravity runs on the runner's own GEMINI_API_KEY.
   'a13c-mac': {
     hostname: 'mac-host', os: 'darwin', caps: ['antigravity-google-login/v1'], providers: 'claude,antigravity',
     engines: () => [

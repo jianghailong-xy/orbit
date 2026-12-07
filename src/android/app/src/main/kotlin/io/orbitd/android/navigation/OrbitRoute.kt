@@ -215,11 +215,16 @@ object ObjectId {
     }
 }
 
+/** The `recordId` prefix of Machines & models opened by an `/enroll?code=…` link: the rest is the machine's code. */
+const val ENROLL_RECORD = "enroll:"
+
 object OrbitLinks {
     private val references = mapOf("session" to Destination.SESSION, "task" to Destination.TASK,
-        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST)
+        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST,
+        // What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): the workspace's page, the machine's.
+        "workspace" to Destination.WORKSPACE, "machine" to Destination.RUNNER)
     // `orbit://project/<id>` is a merge push's (A11-9): the project's sessions page. Like `orbit://wiki/<space>`, no iOS DeepLink host.
-    private val deepLinks = references.filterKeys { it !in setOf("project", "wiki") } +
+    private val deepLinks = references.filterKeys { it !in setOf("project", "wiki", "workspace", "machine") } +
         mapOf("watch" to Destination.WATCH, "runner" to Destination.RUNNER, "wiki" to Destination.WIKI, "project" to Destination.PROJECT_SESSIONS,
             // `orbit://schedule/<id>`: a scheduled task's push that names no run session opens the Scheduled page, its detail sheet open.
             "schedule" to Destination.SCHEDULED)
@@ -236,6 +241,82 @@ object OrbitLinks {
      * java.net.URI refuses `orbit://` and `orbit:`, and reads no host in `orbit://%20`. Group 1 is the host. */
     private val home = Regex("""orbit:(?:(?!//).*|//(?:[^/?#@\s]*@)?([^/?#:@\s]*)(?::\d*)?(?:[/?#].*)?)""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+    /** An `https:`/`http:` address: a page of some server, which only the server signed in to can say is one of its own. */
+    fun isWebLink(raw: String) = runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http") }.getOrDefault(false)
+
+    /** [uri]'s path under [server], without the slashes at its ends ("" for the server's own root), or null for a URL of
+     * another server. */
+    private fun serverPath(uri: URI, server: String): String? {
+        val base = URI(server)
+        fun port(u: URI) = if (u.port != -1) u.port else if (u.scheme.equals("https", ignoreCase = true)) 443 else 80
+        if (uri.scheme?.lowercase() !in setOf("https", "http") || uri.userInfo != null ||
+            !uri.host.equals(base.host, ignoreCase = true) || port(uri) != port(base)) return null
+        // Instance path is part of A03's scope, including reverse-proxy deployments.
+        val prefix = base.path.orEmpty().trimEnd('/') + "/"
+        val path = uri.path.orEmpty().trimEnd('/') + "/"
+        return if (path.startsWith(prefix)) path.removePrefix(prefix).trimEnd('/') else null
+    }
+
+    /** Which page of [server] a tapped link opens in the app, beyond the objects [parse] reads (OrbitKit `OrbitPageLink`,
+     * 88b49d839f), or null for another server's URL or a page the app has no screen for (`/help`, `/admin`, `/s/…`,
+     * `/runners/<id>/browser`…), which still leaves for the browser. Ask [parse] first. Kept apart from it because [parse]
+     * also decides which pasted URLs become cards, which these must not. The manifest's App Links filter claims these paths. */
+    fun page(raw: String, server: String, origin: Origin = Origin.LINK): OrbitRoute? { return try {
+        val uri = URI(raw)
+        val parts = serverPath(uri, server)?.split('/')?.filter { it.isNotEmpty() } ?: return null
+        fun param(name: String) = uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("$name=") }?.substringAfter('=')
+            ?.let { URLDecoder.decode(it, "UTF-8") }?.takeIf { it.isNotEmpty() }
+        fun to(destination: Destination, id: String? = null, record: String? = null) =
+            OrbitRoute(destination, id?.let { ObjectId.canonical(it) ?: it }, recordId = record, origin = origin)
+        // A Settings page's id is a name, not an object's.
+        fun settings(page: String? = null) = OrbitRoute(Destination.SETTINGS, page, origin = origin)
+        when (parts.firstOrNull()) {
+            null -> to(Destination.WORKSPACES)
+            "projects" -> when {
+                parts.size == 1 -> to(Destination.PROJECTS)
+                ObjectId.canonical(parts[1]) == null -> null
+                parts.size == 4 && parts[2] == "tasks" -> ObjectId.canonical(parts[3])?.let { to(Destination.TASK, it) }
+                parts.size == 3 && parts[2] == "landings" -> to(Destination.PROJECT, parts[1])
+                else -> null
+            }
+            "tasks" -> to(Destination.TASKS).takeIf { parts.size == 1 }
+            "wiki" -> when {
+                parts.size == 1 -> to(Destination.WIKI)
+                parts.size == 4 && parts[2] == "e" -> ObjectId.canonical(parts[3])?.let { to(Destination.WIKI_ENTRY, it) }
+                else -> null
+            }
+            "scheduled" -> to(Destination.SCHEDULED, param("id")).takeIf { parts.size == 1 }
+            "following" -> to(Destination.WATCH, param("watch")).takeIf { parts.size == 1 }
+            "drive" -> to(Destination.DRIVE).takeIf { parts.size == 1 }
+            "infrastructure" -> to(Destination.RUNNER).takeIf { parts.size == 1 }
+            "runners" -> when {
+                parts.size == 1 -> to(Destination.RUNNER)
+                // `/runners/register` is the welcome card's address: Machines & models is where adding one starts here.
+                parts.size == 2 -> to(Destination.RUNNER, parts[1].takeUnless { it == "register" })
+                // A new session on that machine: the draft a machine's Set up row opens.
+                parts.size == 3 && parts[2] == "new" -> to(Destination.DRAFT, parts[1])
+                else -> null
+            }
+            "settings" -> when (parts.drop(1).joinToString("/")) {
+                "", "appearance" -> settings()
+                "general" -> settings("sessions")
+                "notifications" -> settings("notifications")
+                "storage" -> to(Destination.DRIVE_STORAGE)
+                "sandboxes" -> settings("sandboxes")
+                "profile", "account" -> settings("account")
+                "shared-links" -> settings("sharing")
+                "access-tokens" -> settings("access-tokens")
+                "integrations/github" -> settings("github")
+                "providers" -> settings("providers")
+                "providers/routing", "providers/tiers", "routing-report" -> settings("model-routing")
+                "terminals" -> to(Destination.RUNNER)
+                else -> to(Destination.RUNNER, parts.last())
+                    .takeIf { parts.size == 3 && parts[1] == "machines" && parts[2] !in setOf("new", "managed") }
+            }
+            else -> null
+        }
+    } catch (_: Exception) { null } }
 
     fun parse(raw: String, server: String? = null, origin: Origin = Origin.LINK): OrbitRoute? { return try {
         home.matchEntire(raw)?.let {
@@ -256,7 +337,7 @@ object OrbitLinks {
         } else if (scheme == "orbit" && uri.host.equals("settings", ignoreCase = true)) {
             // `orbit://settings/<page>`: a Settings page itself, as the Providers screen a key's alert opens.
             val page = uri.path.orEmpty().trim('/')
-            return if (page in setOf("providers", "machines", "machines-and-models")) OrbitRoute(Destination.SETTINGS, page, origin = origin) else null
+            return if (page in setOf("providers", "machines", "machines-and-models", "sandboxes")) OrbitRoute(Destination.SETTINGS, page, origin = origin) else null
         } else if (scheme == "orbit" && (uri.host.equals("drive", ignoreCase = true) || uri.host.equals("documents", ignoreCase = true))) {
             // `orbit://drive/uploads` (`orbit://documents/uploads` from an older build), the upload notification's Show: Drive with its uploads sheet open.
             return OrbitRoute(Destination.DRIVE, recordId = uri.path.orEmpty().trim('/').takeIf { it == "uploads" }, origin = origin)
@@ -270,14 +351,15 @@ object OrbitLinks {
             }
             kind = deepLinks[uri.host?.lowercase()]
             if (parts.size == 1) id = parts.first()
-        } else if (scheme in setOf("https", "http") && server != null && uri.userInfo == null) {
-            val base = URI(server)
-            fun port(u: URI) = if (u.port != -1) u.port else if (u.scheme == "https") 443 else 80
-            if (!uri.host.equals(base.host, ignoreCase = true) || port(uri) != port(base)) return null
-            // Instance path is part of A03's scope, including reverse-proxy deployments.
-            val prefix = base.path.orEmpty().trimEnd('/') + "/"
-            if (!uri.path.startsWith(prefix)) return null
-            val parts = uri.path.removePrefix(prefix).trimEnd('/').split('/')
+        } else if (scheme in setOf("https", "http") && server != null) {
+            val parts = serverPath(uri, server)?.split('/') ?: return null
+            // `/enroll?code=<code>`, the link `orbit register` prints: Machines & models with that machine's approval open over it,
+            // in place of the browser's /enroll page (OrbitKit `OrbitLinkParser.enrollCode`).
+            if (parts == listOf("enroll")) {
+                val code = uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("code=") }?.substringAfter('=')
+                    ?.let { URLDecoder.decode(it, "UTF-8") }?.let(io.orbitd.android.management.RunnerPage::deviceCode) ?: return null
+                return OrbitRoute(Destination.RUNNER, recordId = "$ENROLL_RECORD$code", origin = origin)
+            }
             if (parts.size == 2) {
                 kind = mapOf("sessions" to Destination.SESSION, "tasks" to Destination.TASK,
                     "projects" to Destination.PROJECT, "lists" to Destination.LIST)[parts[0]]
@@ -291,7 +373,8 @@ object OrbitLinks {
             val query = uri.rawQuery ?: if (uri.isOpaque) uri.rawSchemeSpecificPart.substringAfter('?', "") else null
             val record = if (kind == Destination.SESSION) query?.split('&')?.firstOrNull { it.startsWith("at=") }
                 ?.substringAfter('=')?.let { URLDecoder.decode(it, "UTF-8") }?.let(ObjectId::canonical) else null
-            OrbitRoute(kind, canonical, recordId = record, origin = origin)
+            // A workspace's page is its own root: the workspace it is entered over is itself, as the drawer opens it.
+            OrbitRoute(kind, canonical, workspaceId = canonical.takeIf { kind == Destination.WORKSPACE }, recordId = record, origin = origin)
         }
     } catch (_: Exception) { null } }
 }

@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckOutlined, ExclamationOutlined } from '@ant-design/icons';
 import {
   MAIN_CHECKOUT_CARD_HANDLED_COPY,
   MAIN_CHECKOUT_CARD_VISIBLE_FILES,
   MAIN_CHECKOUT_COPY,
+  MAIN_CHECKOUT_IDENTITY_COPY,
   mainCheckoutBarStatus,
   mainCheckoutCardHandled,
   mainCheckoutCardSubtitle,
   mainCheckoutCardTitle,
+  mainCheckoutIdentityAnswered,
+  mainCheckoutIdentityFieldError,
+  mainCheckoutIdentityNote,
   mainCheckoutMoreFiles,
   mainCheckoutMoveHint,
   mainCheckoutPushLabel,
@@ -16,6 +20,7 @@ import {
   mainCheckoutReviewAndCommit,
   mainCheckoutTruncatedNote,
   shortSha,
+  type MainCheckoutActionRequest,
   type MainCheckoutActionResult,
   type MainCheckoutChangedNotice,
   type MainCheckoutLinkAction,
@@ -34,6 +39,7 @@ import {
 import { getMainCheckout } from '../api';
 import { checkedAgo, MainCheckoutCommitDrawer, mainCheckoutQueryKey } from './MainCheckoutDrawer';
 import { CommitList } from './SessionCommits';
+import { Input } from './ui/Input';
 import { Menu } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
 
@@ -222,14 +228,29 @@ export function MainCheckoutResultRow({
   notice,
   seq,
   isolated = true,
+  identityHost,
 }: {
   notice: MainCheckoutResultNotice;
   seq?: number;
   isolated?: boolean;
+  /** What answers a GIT_IDENTITY_MISSING line where no MainCheckoutCtx is provided (the review drawer). */
+  identityHost?: MainCheckoutHost;
 }) {
   const host = useMainCheckoutHost();
+  const answerer = host ?? identityHost ?? null;
+  const transcript = useMainCheckoutResults();
   const r = notice.result;
   const line = mainCheckoutResultLine(r, { sessionId: host?.sessionId, isolated });
+  // A missing git identity is asked for under its line, until a set_identity written after it saved one.
+  const asksIdentity =
+    r.code === 'GIT_IDENTITY_MISSING' &&
+    !!notice.retry &&
+    !!answerer?.setIdentity &&
+    answerer.actionsSupported &&
+    !mainCheckoutIdentityAnswered(
+      r,
+      transcript.results.filter((x) => seq === undefined || x.seq > seq).map((x) => x.result),
+    );
   // The server wrote the line knowing the target session's title; its words win, the lead and link are the same.
   const text = notice.notice || line.text;
   const lead = text.startsWith(line.lead) ? line.lead : '';
@@ -243,7 +264,7 @@ export function MainCheckoutResultRow({
       {line.link.label}
     </button>
   );
-  return (
+  const row = (
     <div className={`mck-result mck-result-${line.tone}`} data-seq={seq}>
       <span className="mck-result-icon" aria-hidden="true">
         {line.tone === 'ok' ? <CheckOutlined /> : <ExclamationOutlined />}
@@ -264,6 +285,112 @@ export function MainCheckoutResultRow({
         )}
       </span>
     </div>
+  );
+  if (!asksIdentity) return row;
+  return (
+    <>
+      {row}
+      <MainCheckoutIdentityForm result={r} retry={notice.retry!} host={answerer!} />
+    </>
+  );
+}
+
+/** Under a GIT_IDENTITY_MISSING line: git's name and email for that repository, empty unless git already has one of them
+ *  (never guessed from the Orbit account). Saving sends set_identity, then the refused action again. */
+export function MainCheckoutIdentityForm({
+  result,
+  retry,
+  host,
+}: {
+  result: MainCheckoutActionResult;
+  retry: Omit<MainCheckoutActionRequest, 'requestId'>;
+  host: MainCheckoutHost;
+}) {
+  const [name, setName] = useState(result.identityName ?? '');
+  const [email, setEmail] = useState(result.identityEmail ?? '');
+  const [tried, setTried] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const nameError = tried ? mainCheckoutIdentityFieldError('name', name) : null;
+  const emailError = tried ? mainCheckoutIdentityFieldError('email', email) : null;
+  if (saved) return null;
+  const busy = saving || !!host.inFlight;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    if (mainCheckoutIdentityFieldError('name', name) || mainCheckoutIdentityFieldError('email', email)) return;
+    setSaving(true);
+    setRefusal(null);
+    try {
+      const answer = await host.setIdentity!({ name: name.trim(), email: email.trim(), retry });
+      if (!mounted.current) return;
+      if (answer?.status === 'done') setSaved(true);
+      else if (answer) setRefusal(mainCheckoutResultLine(answer).text);
+    } finally {
+      if (mounted.current) setSaving(false);
+    }
+  };
+
+  return (
+    <form className="mck-identity" onSubmit={(e) => void submit(e)} noValidate>
+      <div className="mck-identity-fields">
+        <label className="mck-identity-field">
+          <span className="mck-identity-label">{MAIN_CHECKOUT_IDENTITY_COPY.name}</span>
+          <Input
+            size="small"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            invalid={!!nameError}
+            disabled={saving}
+            autoComplete="name"
+            aria-describedby={nameError ? 'mck-identity-name-error' : undefined}
+          />
+          {nameError && (
+            <span className="mck-identity-error" id="mck-identity-name-error" role="alert">
+              {nameError}
+            </span>
+          )}
+        </label>
+        <label className="mck-identity-field">
+          <span className="mck-identity-label">{MAIN_CHECKOUT_IDENTITY_COPY.email}</span>
+          <Input
+            size="small"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            invalid={!!emailError}
+            disabled={saving}
+            autoComplete="email"
+            aria-describedby={emailError ? 'mck-identity-email-error' : undefined}
+          />
+          {emailError && (
+            <span className="mck-identity-error" id="mck-identity-email-error" role="alert">
+              {emailError}
+            </span>
+          )}
+        </label>
+      </div>
+      <div className="mck-identity-note">{mainCheckoutIdentityNote(result.root)}</div>
+      {refusal && (
+        <div className="mck-identity-error" role="alert">
+          {refusal}
+        </div>
+      )}
+      <div className="mck-identity-actions">
+        <button type="submit" className="mck-btn mck-btn-primary" disabled={busy}>
+          {saving ? MAIN_CHECKOUT_IDENTITY_COPY.saving : MAIN_CHECKOUT_IDENTITY_COPY.submit}
+        </button>
+      </div>
+    </form>
   );
 }
 

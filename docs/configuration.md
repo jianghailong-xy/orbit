@@ -63,6 +63,11 @@ output into a public report: expanded values can contain secrets.
 | `APNS_PRODUCTION_KEY_ID` | `string` | Required with `APNS_PRODUCTION_KEY`; otherwise empty | Production signing key identifier. A partial override disables this environment rather than mixing credentials. | No; redact in public diagnostics | Recreate API |
 | `APNS_TEAM_ID` | `string` | Required when APNs is enabled; otherwise empty | Apple developer team identifier. | No; redact in public diagnostics | Recreate API |
 | `APNS_BUNDLE_ID` | `string` | Optional; `io.orbitd.app` | APNs topic matching the iOS application's bundle ID. | No | Recreate API |
+| `APPLE_SIGN_IN_CLIENT_IDS` | `string` | Optional; empty turns Sign in with Apple off | Comma-separated bundle IDs an Apple identity token may be issued to, such as `io.orbitd.app`. Set, the iOS and macOS apps offer Sign in with Apple. | No | Recreate API |
+| `APPLE_SIGN_IN_SIGNUP` | `string` | Optional; empty | `open` lets an Apple ID with no Orbit account open one at its first sign-in. Anything else signs in only existing accounts. | No | Recreate API |
+| `APPLE_SIGN_IN_TEAM_ID` | `string` | Optional; empty | Apple developer team identifier for the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
+| `APPLE_SIGN_IN_KEY_ID` | `string` | Optional; empty | Identifier of the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
+| `APPLE_SIGN_IN_KEY` | `secret` (base64) | Optional; empty | Base64 of the Sign in with Apple `AuthKey_XXXX.p8`. With the team and key IDs, the server revokes an account's Apple sign-in when the account is deleted, as Apple requires. | Yes | Recreate API |
 | `FCM_PROJECT_ID` | `string` | Optional; empty disables Android push | Target Firebase project with Cloud Messaging HTTP v1 enabled, independent of the APNs values. | No; redact in public diagnostics | Recreate API |
 | `FCM_CLIENT_EMAIL` | `string` | Required when FCM is enabled; otherwise empty | Service-account `client_email` authorized for that project. | No; redact in public diagnostics | Recreate API |
 | `FCM_PRIVATE_KEY` | `secret` (base64) | Required when FCM is enabled; otherwise empty | Base64 of the service account's PEM `private_key`, not of the whole JSON file. | Yes | Recreate API |
@@ -124,6 +129,18 @@ Two deployment values matter to it:
 
 See [Google sign-in](self-hosting.md#google-sign-in) for the Google Cloud console steps and who can sign in.
 
+### Sign in with Apple
+
+The iOS and macOS apps offer Sign in with Apple when `APPLE_SIGN_IN_CLIENT_IDS` names their bundle ID
+(`io.orbitd.app`). Nothing turns it on by default. An Apple ID signs in to the account it is linked to. At its first
+sign-in it links to the account with its email when Apple vouches for that address (an `icloud.com`, `me.com`,
+`mac.com` or Hide My Email address); otherwise, with `APPLE_SIGN_IN_SIGNUP=open`, it opens a new account.
+
+App Store builds need the Sign in with Apple key as well (`APPLE_SIGN_IN_TEAM_ID`, `APPLE_SIGN_IN_KEY_ID`,
+`APPLE_SIGN_IN_KEY`): when a person deletes their account, the server uses it to revoke the app's access at Apple.
+Create the key under **Certificates, Identifiers & Profiles → Keys** with Sign in with Apple enabled for the
+`io.orbitd.app` App ID. `PROVIDER_SECRET_KEY` encrypts the token kept for that.
+
 ### Drive storage
 
 Attachment bytes live outside PostgreSQL: one copy per content, named by its sha256 ([design](drive-design.md)).
@@ -146,7 +163,10 @@ upgrade, and can rename the line at its own pace.
 | `ORBIT_DRIVE_S3_ACCESS_KEY_ID` | `secret` | Required with `s3`; otherwise empty | Access key ID for the bucket. | Yes | Recreate API |
 | `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` | `secret` | Required with `s3`; otherwise empty | Secret access key for the bucket. | Yes | Recreate API |
 | `ORBIT_DRIVE_S3_MIRROR` | `0` or `1` | Optional; `0` | Set to `1` to copy the bucket's `files/` prefix to `<ORBIT_BACKUP_SYNC_TARGET>-bucket` and schedule S3 mirror pruning. The sidecar uses the same S3 endpoint, bucket, region and key pair listed above. | No | Recreate `pgbackup` and `apiserver` |
-| `ORBIT_DRIVE_QUOTA_BYTES` | `integer` (bytes) | Optional; empty means no limit | The most one account may keep, each content counted once. Past it an upload is refused with `413` and the code `FILE_QUOTA_EXCEEDED`. For a hosted instance; a self-hosted deployment needs none. | No | Recreate API |
+| `ORBIT_DRIVE_S3_DIRECT_ENDPOINT` | `URL` | Optional, with `s3` only; empty means off | Turns on direct chunk transfer: the bucket's endpoint as runners and mount daemons reach it, which need not be the address the API uses. Runners that support it then PUT and GET Drive chunks of 1 MiB and more straight to and from the bucket through presigned URLs valid for five minutes, and the API stops carrying those bytes. Give it exactly as callers will send it: the signature covers its host and port. Any S3 store may set it, self-hosted ones included; see the notes below this table. Set with `ORBIT_DRIVE_BACKEND=local`, it stops the API at start. | No; avoid credential-bearing URLs | Recreate API |
+| `ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID` | `secret` | Optional; the store's key pair when empty | Access key ID that signs the direct-transfer URLs. It appears in every URL, so use a user of its own, allowed only the bucket's `incoming/` and `files/` prefixes, which can be rotated without touching the store's key. Set together with its secret, or not at all. | Yes | Recreate API |
+| `ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY` | `secret` | Optional; the store's key pair when empty | Secret access key of the signing user. | Yes | Recreate API |
+| `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` | `integer` (bytes) | Optional; empty means no limit | The most one account's Drive may keep — current files, older versions, Trash and uploads in progress, each content counted once — unless an administrator set the account's own quota on Admin → Users. Past it a Drive upload or mount write is refused with `507` and the code `DRIVE_STORAGE_FULL`. Attachments are never limited. A self-hosted deployment needs none. | No | Recreate API |
 | `ORBIT_DRIVE_STORE_QUOTA_BYTES` | `integer` (bytes) | Optional with `s3` | The S3 store's configured capacity across all accounts. Drive → Storage warns at 80% based on S3 blob bytes recorded by Orbit, cached for three minutes. The storage backend enforces its own limit. | No | Recreate API |
 | `ORBIT_DOCUMENTS_BACKEND` | as `ORBIT_DRIVE_BACKEND` | Deprecated; read only while `ORBIT_DRIVE_BACKEND` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_BACKEND`. | As `ORBIT_DRIVE_BACKEND` | As `ORBIT_DRIVE_BACKEND` |
 | `ORBIT_DOCUMENTS_S3_ENDPOINT` | as `ORBIT_DRIVE_S3_ENDPOINT` | Deprecated; read only while `ORBIT_DRIVE_S3_ENDPOINT` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_ENDPOINT`. | As `ORBIT_DRIVE_S3_ENDPOINT` | As `ORBIT_DRIVE_S3_ENDPOINT` |
@@ -155,7 +175,6 @@ upgrade, and can rename the line at its own pace.
 | `ORBIT_DOCUMENTS_S3_ACCESS_KEY_ID` | as `ORBIT_DRIVE_S3_ACCESS_KEY_ID` | Deprecated; read only while `ORBIT_DRIVE_S3_ACCESS_KEY_ID` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_ACCESS_KEY_ID`. | Yes | As `ORBIT_DRIVE_S3_ACCESS_KEY_ID` |
 | `ORBIT_DOCUMENTS_S3_SECRET_ACCESS_KEY` | as `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` | Deprecated; read only while `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY`. | Yes | As `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` |
 | `ORBIT_DOCUMENTS_S3_MIRROR` | as `ORBIT_DRIVE_S3_MIRROR` | Deprecated; read only while `ORBIT_DRIVE_S3_MIRROR` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_MIRROR`. | As `ORBIT_DRIVE_S3_MIRROR` | As `ORBIT_DRIVE_S3_MIRROR` |
-| `ORBIT_DOCUMENTS_QUOTA_BYTES` | as `ORBIT_DRIVE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_QUOTA_BYTES` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_QUOTA_BYTES`. | As `ORBIT_DRIVE_QUOTA_BYTES` | As `ORBIT_DRIVE_QUOTA_BYTES` |
 | `ORBIT_DOCUMENTS_STORE_QUOTA_BYTES` | as `ORBIT_DRIVE_STORE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_STORE_QUOTA_BYTES` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` |
 | `ORBIT_FILES_BACKEND` | as `ORBIT_DRIVE_BACKEND` | Deprecated; read only while `ORBIT_DRIVE_BACKEND` and `ORBIT_DOCUMENTS_BACKEND` are unset or empty | The oldest name. Use `ORBIT_DRIVE_BACKEND`. | As `ORBIT_DRIVE_BACKEND` | As `ORBIT_DRIVE_BACKEND` |
 | `ORBIT_FILES_S3_ENDPOINT` | as `ORBIT_DRIVE_S3_ENDPOINT` | Deprecated; read only while `ORBIT_DRIVE_S3_ENDPOINT` and `ORBIT_DOCUMENTS_S3_ENDPOINT` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_ENDPOINT`. | As `ORBIT_DRIVE_S3_ENDPOINT` | As `ORBIT_DRIVE_S3_ENDPOINT` |
@@ -164,13 +183,40 @@ upgrade, and can rename the line at its own pace.
 | `ORBIT_FILES_S3_ACCESS_KEY_ID` | as `ORBIT_DRIVE_S3_ACCESS_KEY_ID` | Deprecated; read only while `ORBIT_DRIVE_S3_ACCESS_KEY_ID` and `ORBIT_DOCUMENTS_S3_ACCESS_KEY_ID` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_ACCESS_KEY_ID`. | Yes | As `ORBIT_DRIVE_S3_ACCESS_KEY_ID` |
 | `ORBIT_FILES_S3_SECRET_ACCESS_KEY` | as `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` | Deprecated; read only while `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` and `ORBIT_DOCUMENTS_S3_SECRET_ACCESS_KEY` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY`. | Yes | As `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` |
 | `ORBIT_FILES_S3_MIRROR` | as `ORBIT_DRIVE_S3_MIRROR` | Deprecated; read only while `ORBIT_DRIVE_S3_MIRROR` and `ORBIT_DOCUMENTS_S3_MIRROR` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_MIRROR`. | As `ORBIT_DRIVE_S3_MIRROR` | As `ORBIT_DRIVE_S3_MIRROR` |
-| `ORBIT_FILES_QUOTA_BYTES` | as `ORBIT_DRIVE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_QUOTA_BYTES` and `ORBIT_DOCUMENTS_QUOTA_BYTES` are unset or empty | The oldest name. Use `ORBIT_DRIVE_QUOTA_BYTES`. | As `ORBIT_DRIVE_QUOTA_BYTES` | As `ORBIT_DRIVE_QUOTA_BYTES` |
 | `ORBIT_FILES_STORE_QUOTA_BYTES` | as `ORBIT_DRIVE_STORE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_STORE_QUOTA_BYTES` and `ORBIT_DOCUMENTS_STORE_QUOTA_BYTES` are unset or empty | The oldest name. Use `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` |
 
 With `local`, `./data/files` is the only copy of those bytes: it is not in PostgreSQL or in any local backup. The
 off-host mirror copies it to `<target>-files` beside the archive; with `s3`, the bucket's versioning or replication
 is what protects them. See [File retention and quota](self-hosting.md#file-retention-and-quota) for expiry and
 [Attachment files](postgres-backup-restore.md#attachment-files) for the restore order.
+
+**Direct chunk transfer** (`ORBIT_DRIVE_S3_DIRECT_ENDPOINT`; design in
+[drive-direct-s3-transfer-design.md](drive-direct-s3-transfer-design.md)). Unset, nothing changes: every Drive chunk
+goes through the API. Set, on any S3 store, Orbit Cloud's or a self-hosted one:
+
+- Runners and mount daemons must reach the endpoint on the network. It can be plain HTTP on an internal network; chunk
+  bytes and the signed URLs then cross that network in clear. Browsers do not use it.
+- With direct writes the bucket, not the API, checks that a chunk's bytes hash to its name, and that a PUT signed
+  `If-None-Match: *` only ever creates its key. So the API probes the endpoint at start and every hour, under
+  `incoming/`: a body with one byte changed, a checksum other than the signed one and a missing checksum must each be
+  refused; an accepted body must come back on `HEAD` with the SHA-256 the bucket computed and the metadata the URL
+  signed; a second PUT to that key must be refused and leave the object as it is, and a changed body must be answered
+  exactly as it was before the key existed; a copy source the URL did not sign must copy nothing. While the last probe
+  has not passed, chunks go through the API as if the setting were unset. The result is a log line
+  (`direct chunk transfer is on` / `is off … the integrity probe failed: <why>`) and the metric
+  `orbit_drive_direct_probe_passed`. A store that fails any of these never gets direct transfer. Ceph RGW 20.2 passes.
+  VersityGW 1.10 does not: it says that a key exists before it has checked the body, which would tell a caller that
+  has no bytes what the bucket keeps.
+- Writers PUT each chunk straight to its name under `files/`, and nothing is copied. A chunk whose name is already
+  taken goes to a key of its own under `incoming/`, which the API copies under `files/` inside the bucket when the
+  bytes are not kept yet, and deletes. Add a lifecycle rule to the bucket that expires `incoming/` objects after
+  1 day, for PUTs that are never confirmed, and **none on `files/`**: an unconfirmed PUT there is found by the API's
+  hourly sweep and deleted with the bytes nothing holds, after the grace period of
+  [file retention](self-hosting.md#file-retention-and-quota).
+- What an account's direct PUTs may still write counts against its Drive quota from the grant until the chunk is
+  confirmed or its URL closes.
+- The signing user needs `PutObject` and `GetObject` on `incoming/*` and on `files/*`. The store's own key pair still
+  does every `HEAD`, copy and delete.
 
 ### Wiki worker and System model
 
@@ -230,6 +276,8 @@ so a deployment installed before them keeps managed runners off.
 | --- | --- | --- | --- | --- | --- |
 | `ORBIT_MANAGED_RUNNERS_ENABLED` | `boolean` (`true` only) | Optional; off. A fresh install writes `true` | The switch. `true` turns managed runners on; absent, empty or `false` is off, and so is any other value, with a warning in the API's log. Off, no account is given a runner and none is started or woken; nothing is stopped or deleted. | No | Recreate API |
 | `ORBIT_MANAGED_RUNNER_BROWSER_ENABLED` | `boolean` (`true` only) | Optional; off. Neither the install nor an upgrade writes it | The Orbit Cloud browser's switch ([runner-browser-design.md §2](runner-browser-design.md#2-the-switch)): `true` lets an account watch and take over its managed runner's Chrome; absent, empty or `false` is off, and so is any other value, with a warning in the API's log. Read only while `ORBIT_MANAGED_RUNNERS_ENABLED` is also on. | No | Recreate API |
+| `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` | `boolean` (`true` only) | Optional; off. Neither the install nor an upgrade writes it | The Orbit Cloud sandboxes' switch ([sandbox-design.md §3](sandbox-design.md#3-the-switch)): `true` offers agents gVisor sandboxes on the managed runners' Kubernetes cluster; absent, empty or `false` is off, and so is any other value, with a warning in the API's log. Read only while `ORBIT_MANAGED_RUNNERS_ENABLED` is also on and the profile's backend is Kubernetes; under the Docker backend it logs one warning and stays off. | No | Recreate API |
+| `ORBIT_OPENCODE_FREE_TRIAL_CLOUD` | `boolean` (`true` only) | Optional; off. Neither the install nor an upgrade writes it | The Orbit Cloud switch of the OpenCode free-model trial, which offers a person with no model of their own one of OpenCode's free models. **Keep it off until OpenCode (Anomaly Innovations) has approved Orbit Cloud's use of its free models in writing**: their terms require that approval first. Absent, empty, `false` or any other value is off, and a managed runner is as it was before the trial: one with only OpenCode installed and nothing signed in and no model key reports `MODEL_UNAVAILABLE` and is not READY, and `GET /api/free-model-trial` answers `MANAGED_RUNNER` for it, so no Cloud user is offered the free model. `true`: such a runner becomes READY with OpenCode recorded as its initial provider, for free-trial sessions only (any other session there still needs a sign-in or a model key, and is refused `MODEL_UNAVAILABLE` as before), and an owner with no real model may be offered the trial on it. A signed-in engine or a model key of the owner's still comes first. Self-hosted runners are not affected either way. | No | Recreate API |
 | `ORBIT_MANAGED_RUNNERS_DIR` | `path` | Optional; unset mounts nothing. A fresh install writes `./data/managed-runners` | The managed runners' directory: the API's profile (`profile.json`), the Docker channel's configuration (`channel.json`), token, socket and state. Mounted read-only into the API and read-write into `docker-channel`. | Holds the channel's token | Recreate API and `docker-channel` |
 | `COMPOSE_PROFILES` | `string` (comma-separated list) | Optional; unset. A fresh install writes `managed-runners-docker` | Compose's own variable. `managed-runners-docker` runs `docker-channel`, the restricted Docker channel and the only service given the Docker socket. `managed-runner-firewall` adds the runners' host firewall; an install made with `--no-managed-runner-firewall` leaves it out. Compose takes the last value it reads, so keep one line listing every profile. | No | `docker compose up -d docker-channel` |
 | `ORBIT_MANAGED_RUNNER_FIREWALL_XTABLES_LOCK` | `path` | Optional; `/dev/null` when unset | The host's `/run/xtables.lock` on a host whose iptables uses the legacy backend, which must share the lock with Docker's own iptables calls. The install writes it only where that backend is in use; the nft backend takes no lock and gets `/dev/null`. The mount refuses to create the path (`create_host_path: false`), because a directory made there would break the host's iptables. | No | Recreate `managed-runner-firewall` |
@@ -296,6 +344,8 @@ how the deployment is reached:
   - Unknown counts as allowed. A self-hosted deployment without Cloudflare can't tell the region and never blocks.
     Production (orbitd.io) is behind Cloudflare.
   - A runner too old to run the check is not blocked until it updates itself.
+  - Managed runners on [an internal route](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes) reach
+    the API without Cloudflare, so their checks read unknown.
   - Who controls the account. Anthropic's terms also restrict companies controlled from unsupported regions; that is
     not a property of a network connection.
   - Anthropic's list is copied into Orbit by hand, with its date and source, and changes with an Orbit release.
@@ -349,6 +399,11 @@ network.
 | `8443/tcp` | `link-gateway` | The host, bound by `RUNNER_LINK_BIND`, published as `RUNNER_LINK_PORT` | The link gateway's own WebSocket listener on a link with a host name of its own. A same-origin link sets `RUNNER_LINK_PORT=0` and binds loopback, so nothing useful is published. |
 | `9464/tcp` | `link-gateway` | Host loopback only | `/metrics`. Keep it closed to the internet. |
 | `9090/tcp` | `prometheus` | The Compose project network, under the `monitoring` profile | Prometheus's API and UI. Not published to the host. |
+| `8081/tcp` | `gateway` (nginx) | The Compose project network | nginx's `stub_status` alone, for the `monitoring` profile's nginx-exporter. Not published to the host ([Monitoring](self-hosting.md#the-edge)). |
+| `8222/tcp` | `nats` | The Compose project network, under the `runner-link` profile | NATS's monitoring endpoint, read by its health check and by nats-exporter. Not published to the host. |
+| `8404/tcp` | `db-proxy` | The Compose project network, with `deploy/db-proxy.yml` | HAProxy's Prometheus exporter, `/metrics` alone. Not published to the host. |
+| `9113/tcp` | `nginx-exporter` | The Compose project network, under the `monitoring` profile | The web gateway's counters, for Prometheus. |
+| `7777/tcp` | `nats-exporter` | The Compose project network, under the `monitoring` profile | NATS's statistics, for Prometheus. |
 | `9100/tcp` | `node-exporter` | The Compose project network, under the `monitoring` profile | The host's metrics, for Prometheus. |
 | `9187/tcp` | `postgres-exporter` | The Compose project network, under the `monitoring` profile | PostgreSQL's statistics, for Prometheus. |
 | `7300/tcp` | `docker-channel` on a channel host | Only the private addresses named by `--allow-peer` | The remote channel host's control API, over a private link. |
@@ -367,6 +422,8 @@ two secrets (`JWT_SECRET`, `PROVIDER_SECRET_KEY`) in the same protected backup.
 | `./data/pg-archive` | `base/` base backups and `wal/` archived WAL segments. | Mirrored to `ORBIT_BACKUP_S3_TARGET`, or else to `ORBIT_BACKUP_SYNC_TARGET`, when set. |
 | `./data/files` | Attachment bytes of the local store, and `tmp/` for uploads in flight. Mounted at `/var/lib/orbit/files`. | Copied to `<target>-files` beside the off-host mirror; with `ORBIT_DRIVE_BACKEND=s3`, the bucket holds them instead. |
 | `./data/files/tmp` | Upload staging. Each apiserver start removes files there untouched for a day. | No. |
+| `./data/monitoring/targets` | Your own Prometheus scrape targets, `ceph/*.yml`, `node/*.yml`, `postgres-standby/*.yml`, `kube-state-metrics/*.yml` and `kubelet/*.yml`, mounted read-only into `prometheus` ([Extra targets](self-hosting.md#extra-targets)). No upgrade or release writes the files. | No built-in backup. |
+| `./data/monitoring/targets` | Your own Prometheus scrape targets, `ceph/*.yml`, `node/*.yml`, `postgres-standby/*.yml`, `kube-state-metrics/*.yml` and `kubelet/*.yml`, mounted read-only into `prometheus` ([Extra targets](self-hosting.md#extra-targets)). No upgrade or release writes the files. | No built-in backup. |
 | `./data/managed-runners` | `profile.json`, `channel.json`, the channel's token and socket, and runner state. | No built-in backup; losing the token re-issues it, and losing the profile loses the runner limits. |
 | `RUNNER_LINK_GATEWAY_DIR` | `tls/` certificates and `acme/` state for the link gateway. | The certificates are renewable; keep them if they come from files. |
 | `ORBIT_BACKUP_SSH_DIR` | The mirror's `id_rsa` and `known_hosts`, mounted read-only at `/ssh`. | Keep with the deployment's secrets. |
@@ -382,7 +439,7 @@ What the stack keeps, and for how long. Durations are fixed unless a variable is
 | Data | Retained | Set by |
 | --- | --- | --- |
 | Base backups and their WAL | `ORBIT_BASE_BACKUP_KEEP` backups, one every `ORBIT_BASE_BACKUP_INTERVAL` seconds; an expired file's bytes are freed no sooner than max(7 days, interval × (keep + 1)) after its tombstone. | `ORBIT_BASE_BACKUP_KEEP`, `ORBIT_BASE_BACKUP_INTERVAL` |
-| Attachment bytes | Per [File retention and quota](self-hosting.md#file-retention-and-quota): agent uploads expire 14 to 30 days after upload unless evidence cites them; a pinned file never expires. | Fixed, plus `ORBIT_DRIVE_QUOTA_BYTES` for the per-account cap |
+| Attachment bytes | Per [File retention and quota](self-hosting.md#file-retention-and-quota): agent uploads expire 14 to 30 days after upload unless evidence cites them; a pinned file never expires. | Fixed |
 | A session in Trash | 30 days, after which an hourly purge deletes it and its events, turns, tool calls, usage, approvals and diff. A file that is pinned or still cited by evidence keeps the session in Trash past the 30 days. Emptying Trash by hand deletes at once. | Fixed (`TRASH_RETENTION_DAYS`) |
 | A wiki space's Trash | 365 days; a restore brings entries back. | Fixed |
 | User access tokens | `ACCESS_TOKEN_TTL` (default 7 days); a refresh token lasts 30 days. | `ACCESS_TOKEN_TTL` |
@@ -398,7 +455,10 @@ events or transcripts.
 ## Monitoring
 
 The `monitoring` profile's settings ([Monitoring](self-hosting.md#monitoring)). With the profile off, only the
-apiserver's metrics listener runs, and it is reached by nothing.
+apiserver's metrics listener, the web gateway's `stub_status` port, NATS's monitoring port and `db-proxy`'s exporter
+are served, all inside the project network and read by nothing. The gateway, NATS and database proxy metrics
+([the edge](self-hosting.md#the-edge)) take no setting of their own: their ports are fixed in `gateway/nginx.conf`,
+`src/link-gateway/nats.conf` and `deploy/db-proxy/haproxy.cfg`. Each exporter has a 64 MB memory limit.
 
 | Variable | Type | Required / default | Purpose | Secret? | Apply change |
 | --- | --- | --- | --- | --- | --- |
@@ -446,7 +506,7 @@ deploy stage refuses a target that does not list the file.
 
 ```dotenv
 COMPOSE_FILE=docker-compose.yml:deploy/postgres-pinned.yml:deploy/db-proxy.yml
-ORBIT_REGISTRY=10.66.0.1:5000
+ORBIT_REGISTRY=10.66.0.3:30500
 ```
 
 ## Images and the two-stage release
@@ -461,7 +521,7 @@ which pins both from `ORBIT_REGISTRY`.
 
 | Variable | Type | Required / default | Purpose | Secret? | Apply change |
 | --- | --- | --- | --- | --- | --- |
-| `ORBIT_REGISTRY` | `string` (`host:port`) | Optional; unset (`docker.io` for `deploy/postgres-pinned.yml` and `deploy/db-proxy.yml`) | The registry every image is pulled from, placed in front of each reference, and the one the two files above pull their digests from. On the build host, set in the environment of the upgrade script, it turns the upgrade into a two-stage release. Production's is the WireGuard-only `10.66.0.1:5000`. | No | Written by the deploy stage; 10.66.0.4's own lines name the same one |
+| `ORBIT_REGISTRY` | `string` (`host:port`) | Optional; unset (`docker.io` for `deploy/postgres-pinned.yml` and `deploy/db-proxy.yml`) | The registry every image is pulled from, placed in front of each reference, and the one the two files above pull their digests from. On the build host, set in the environment of the upgrade script, it turns the upgrade into a two-stage release. Production's is the WireGuard-only `10.66.0.3:30500`. | No | Written by the deploy stage; 10.66.0.4's own lines name the same one |
 | `ORBIT_IMAGE_TAG` | `string` (40-character commit) | Optional; `local` for the apiserver, and web keeps the name Compose gives it | The commit the apiserver and web images were built from, which is their tag. A rollback deploys an earlier one. | No | Written by the deploy stage |
 | `ORBIT_LINK_GATEWAY_TAG` | `string` (40-character commit) | Optional; `local` | The link gateway image's tag: the last commit under `src/link-gateway`, its whole build context, so a release that does not change it recreates nothing. | No | Written by the deploy stage |
 | `ORBIT_NGINX_IMAGE` | `string` (image reference) | Optional; `nginx:alpine` | The web gateway's image, by digest, as [deploy/two-stage/base-images.env](../deploy/two-stage/base-images.env) pins it: `library/nginx@sha256:<digest>`. | No | Written by the deploy stage |
@@ -472,6 +532,8 @@ which pins both from `ORBIT_REGISTRY`.
 | `ORBIT_GRAFANA_IMAGE` | `string` (image reference) | Optional; `grafana/grafana:12.2.0@sha256:<digest>` | The `monitoring` profile's Grafana image. | No | Written by the deploy stage |
 | `ORBIT_LOKI_IMAGE` | `string` (image reference) | Optional; `grafana/loki:3.7.10@sha256:<digest>` | The `monitoring` profile's Loki image. | No | Written by the deploy stage |
 | `ORBIT_ALLOY_IMAGE` | `string` (image reference) | Optional; `grafana/alloy:v1.22.0@sha256:<digest>` | The `monitoring` profile's Grafana Alloy image. | No | Written by the deploy stage |
+| `ORBIT_NGINX_EXPORTER_IMAGE` | `string` (image reference) | Optional; `nginx/nginx-prometheus-exporter:1.5.3@sha256:<digest>` | The `monitoring` profile's nginx-exporter image, which reads the web gateway's `stub_status`. | No | Written by the deploy stage |
+| `ORBIT_NATS_EXPORTER_IMAGE` | `string` (image reference) | Optional; `natsio/prometheus-nats-exporter:0.20.3@sha256:<digest>` | The `monitoring` profile's nats-exporter image, which reads the runner link's NATS. | No | Written by the deploy stage |
 | `GRAFANA_ADMIN_PASSWORD` | `string` (secret) | Required by the `grafana` service; generated by a fresh install and the upgrade script | Grafana's `admin` password. Grafana refuses to start without it. Applied the first time Grafana starts; see [Grafana](self-hosting.md#grafana). | Yes | Recreate `grafana` |
 | `GRAFANA_PORT` | `integer` | Optional; `3030` | The port Grafana is published on, on `127.0.0.1` only. | No | Recreate `grafana` |
 | `GRAFANA_ROOT_URL` | `string` (URL) | Optional; `http://localhost:<GRAFANA_PORT>/` | The address Grafana builds its links from, for a hostname of its own. | No | Recreate `grafana` |

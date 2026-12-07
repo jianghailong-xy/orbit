@@ -31,6 +31,6 @@ The landing's page also says whether anything was pushed. "Nothing was pushed" m
    - **Abandon** only ends it; the work goes back to you.
 3. For a conflict or a real test failure, the fix is new work: ask the task's session, or the project's coordinator, to rebase onto the latest main and fix it. Use **Open Task** or **Open Coordinator** to get there.
 
-With **Automatic** on, the coordinator handles conflicts and failed checks itself; you see **Coordinator is resolving it**. When it cannot, the card says **It is yours**.
+The coordinator handles conflicts and failed checks itself; you see **Coordinator is resolving it**. When it cannot, the card says **It is yours**.
 
 Full guide: [Merging to main](orbit:/help/projects-and-tasks/merging-to-main) and [Onboarding, step 7](../../onboarding.md#7-recovery-when-a-run-stops).

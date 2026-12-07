@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -189,6 +191,7 @@ type cliDiscovery struct {
 }
 
 func newCLIDiscovery(executable string) *cliDiscovery {
+	executable = orbitCLIArgvExecutable(executable)
 	doc := buildCLICapabilities(executable)
 	offered := make(map[string]cliCapability, len(doc.Capabilities))
 	for _, capability := range doc.Capabilities {
@@ -511,7 +514,7 @@ func parseCLIArgument(argument string) cliArgument {
 // noteSaysRequired reads whether a note makes its argument required: when the note opens with it —
 // "(required)", "(required for every runner task creation; ...)" — or one of its clauses is the bare word,
 // as in "(taskIds; repeatable, required)". A requirement stated later in a note is conditional ("required
-// of a session declaring it outside an Automatic project") and a minimal call does not carry it.
+// of a session declaring it in no project") and a minimal call does not carry it.
 func noteSaysRequired(note string) bool {
 	if strings.HasPrefix(note, "required") {
 		return true
@@ -846,7 +849,10 @@ func writeCapabilityViewText(v capabilityView) string {
 func shellJoin(argv []string) string {
 	words := make([]string, len(argv))
 	for i, word := range argv {
-		if word != "" && shellWordSafe(word) {
+		if i == 0 && runtime.GOOS == "windows" && filepath.IsAbs(word) {
+			// The Orbit CLI's own path, as the agent's shell runs it (orbitCLICommandWord).
+			words[i] = orbitCLICommandWord(word)
+		} else if word != "" && shellWordSafe(word) {
 			words[i] = word
 		} else {
 			words[i] = shellQuote(word)

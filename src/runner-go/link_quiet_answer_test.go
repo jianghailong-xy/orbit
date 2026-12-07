@@ -78,7 +78,8 @@ func TestTheRunLoopAppliesAQuietAnswerAsNoChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := string(src)
+	// A Windows checkout has CRLF line endings.
+	body := strings.ReplaceAll(string(src), "\r\n", "\n")
 	body = body[strings.Index(body, "func runLoop("):]
 	body = body[:strings.Index(body, "\n}\n")]
 	for _, want := range []struct{ code, why string }{

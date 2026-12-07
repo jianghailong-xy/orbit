@@ -1,0 +1,28 @@
+{
+  "about": "How a file sent in the conversation is labelled (docs/mocks/chat-file-attachment): the badge on its icon, the kind under its name, and the icon's tone. The extension decides first, the MIME type second; a name without either is a plain File. Read by web fileKind.test.ts, OrbitKit FileKindTests and Android FileKindTest.",
+  "cases": [
+    { "name": "build-2026-12-05.log", "mime": "text/plain", "badge": "LOG", "kind": "Log file", "tone": "grey" },
+    { "name": "notes.txt", "mime": "text/plain", "badge": "TXT", "kind": "Text file", "tone": "grey" },
+    { "name": "README.md", "mime": "text/markdown", "badge": "MD", "kind": "Markdown", "tone": "grey" },
+    { "name": "Q4 invoice.PDF", "mime": "application/pdf", "badge": "PDF", "kind": "PDF document", "tone": "red" },
+    { "name": "logs-bundle.zip", "mime": "application/zip", "badge": "ZIP", "kind": "Archive", "tone": "brown" },
+    { "name": "backup.tar.gz", "mime": null, "badge": "GZ", "kind": "Archive", "tone": "brown" },
+    { "name": "usage-november.csv", "mime": "text/csv", "badge": "CSV", "kind": "Spreadsheet", "tone": "green" },
+    { "name": "budget.xlsx", "mime": null, "badge": "XLSX", "kind": "Spreadsheet", "tone": "green" },
+    { "name": "sessions.service.ts", "mime": "video/mp2t", "badge": "TS", "kind": "TypeScript", "tone": "blue" },
+    { "name": "main.py", "mime": "text/x-python", "badge": "PY", "kind": "Python", "tone": "blue" },
+    { "name": "config.json", "mime": "application/json", "badge": "JSON", "kind": "JSON", "tone": "blue" },
+    { "name": "deploy.sh", "mime": null, "badge": "SH", "kind": "Shell script", "tone": "blue" },
+    { "name": "fix.patch", "mime": null, "badge": "PATCH", "kind": "Patch", "tone": "blue" },
+    { "name": "spec.docx", "mime": null, "badge": "DOCX", "kind": "Document", "tone": "grey" },
+    { "name": "Roadmap.key", "mime": null, "badge": "KEY", "kind": "Presentation", "tone": "grey" },
+    { "name": "data.markdown", "mime": null, "badge": "FILE", "kind": "Markdown", "tone": "grey" },
+    { "name": "report", "mime": "application/pdf", "badge": "PDF", "kind": "PDF document", "tone": "red" },
+    { "name": "dump", "mime": "text/plain", "badge": "TXT", "kind": "Text file", "tone": "grey" },
+    { "name": "clip", "mime": "video/mp4", "badge": "FILE", "kind": "Video", "tone": "grey" },
+    { "name": "blob.bin", "mime": "application/octet-stream", "badge": "BIN", "kind": "File", "tone": "grey" },
+    { "name": ".env", "mime": null, "badge": "FILE", "kind": "File", "tone": "grey" },
+    { "name": null, "mime": null, "badge": "FILE", "kind": "File", "tone": "grey" }
+  ],
+  "untitled": "Untitled file"
+}

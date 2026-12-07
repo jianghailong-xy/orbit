@@ -239,7 +239,7 @@ func TestV2ProgressNamesTheLocalLockWaitAndThePrepareStep(t *testing.T) {
 
 	check := IntegrationCheckSpec{Name: "MERGE_CHECK", Command: "exit 0", ExpectedExitCode: 0, TimeoutSeconds: 60}
 	job := v2Job(r, "task/steps", "project/line", check)
-	root, err := git(r.work, "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(git(r.work, "rev-parse", "--show-toplevel"))
 	if err != nil {
 		t.Fatalf("rev-parse: %v", err)
 	}
@@ -389,7 +389,7 @@ func TestV2StopEndsTheJobWithoutPushing(t *testing.T) {
 			if !sawStop {
 				t.Fatalf("reports = %+v, want the job to have reported its check", reports)
 			}
-			root, err := git(r.work, "rev-parse", "--show-toplevel")
+			root, err := gitPathOut(git(r.work, "rev-parse", "--show-toplevel"))
 			if err != nil {
 				t.Fatalf("rev-parse: %v", err)
 			}

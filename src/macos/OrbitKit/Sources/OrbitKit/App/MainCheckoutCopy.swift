@@ -26,6 +26,8 @@ public enum MainCheckoutCopy {
     public static let targetBusy = "Working now — available when this turn ends"
     public static let cleanUpCheckout = "Clean up checkout"
     public static let discard = "Discard"
+    public static let chooseFilesFirst = "Choose files first"
+    public static let moreActions = "More actions"
     /// A handled card's muted line, in place of its Move hint (`MAIN_CHECKOUT_CARD_HANDLED_COPY`).
     public static let cardHandledResult = "Handled — see the result below"
     public static let cardHandledGone = "These changes are no longer in the main checkout"
@@ -40,7 +42,6 @@ public enum MainCheckoutCopy {
     public static let noFiles = "No uncommitted files."
     public static let sending = "Sent — waiting for the runner…"
     public static let actionFailed = "Couldn't send that to the runner"
-    public static let noTargets = "No other worktree session in this workspace"
 
     // MARK: counting words
 
@@ -104,6 +105,18 @@ public enum MainCheckoutCopy {
     }
 
     public static func discardButton(chosen: Int) -> String { "Discard \(filesCount(chosen))" }
+
+    /// The review sheet's ⋯ menu: Move acts on the chosen files, so it says how many.
+    public static func moveFiles(chosen: Int) -> String {
+        chosen > 0 ? "Move \(filesCount(chosen)) to a worktree" : moveToAWorktree
+    }
+
+    /// The review sheet's ⋯ menu: Save acts on every uncommitted file, chosen or not, so it says "all" and the
+    /// total. A count the runner stopped at is a lower bound, so it is left out.
+    public static func saveAllAndClean(total: Int, truncated: Bool) -> String {
+        if truncated || total < 1 { return saveAndClean }
+        return total == 1 ? "Save 1 file to a rescue branch and clean" : "Save all \(total) files to a rescue branch and clean"
+    }
 
     public static func discardTitle(chosen: Int) -> String { "Discard \(filesCount(chosen))?" }
 
@@ -200,11 +213,24 @@ public enum MainCheckoutCopy {
         case .push: return "Nothing pushed"
         case .rescue: return "Nothing saved"
         case .discard: return "Nothing discarded"
+        case .setIdentity: return "Nothing set"
         }
     }
 
     private static func gitVerb(_ kind: MainCheckoutActionKind) -> String {
-        kind == .rescue ? "save" : kind.rawValue
+        switch kind {
+        case .rescue: return "save"
+        case .setIdentity: return "set the name and email"
+        default: return kind.rawValue
+        }
+    }
+
+    /// GIT_IDENTITY_MISSING: the git write the action needed first.
+    private static func identityNeededFor(_ kind: MainCheckoutActionKind) -> String {
+        switch kind {
+        case .commit, .push, .setIdentity: return "commit"
+        case .move, .rescue, .discard: return "save a rescue branch"
+        }
     }
 
     private static func cant(_ kind: MainCheckoutActionKind) -> String { "Can't \(gitVerb(kind)) right now" }
@@ -273,6 +299,9 @@ public enum MainCheckoutCopy {
                     ? " The main checkout still has \(uncommittedFiles(r.remaining ?? 0, other: true))."
                     : " The main checkout is clean again."
                 return line(.ok, "Discarded \(n) from the main checkout.", "\(after) A copy of what it held is on \(r.rescueBranch ?? "").")
+            case .setIdentity:
+                return line(.ok, "Saved the git name and email for \(r.root)",
+                            " on \(r.runnerName ?? "the runner") to that repository's .git/config only.")
             }
         }
 
@@ -331,6 +360,10 @@ public enum MainCheckoutCopy {
             }
             return line(.refused, "\(none):",
                         " git couldn't \(gitVerb(r.kind))\(quoted(r.gitMessage)). The main checkout was left as it was.")
+        case "GIT_IDENTITY_MISSING":
+            return line(.refused, "\(none):",
+                        " git on \(r.runnerName ?? "the runner") has no name or email for \(r.root), so Orbit couldn't "
+                            + "\(identityNeededFor(r.kind)). Nothing was changed. Add a name and email to continue.")
         case "ACTION_IN_FLIGHT":
             return line(.refused, "\(none):", " another action on this main checkout is still running. Try again when it finishes.")
         case "CHECKOUT_NOT_REPORTED":
@@ -352,6 +385,37 @@ public enum MainCheckoutCopy {
     }
 
     // MARK: "Ask the agent …" prompts (the contract leaves their words to the client)
+
+    // MARK: the form under a GIT_IDENTITY_MISSING line
+
+    public static let identityName = "Name"
+    public static let identityEmail = "Email"
+    public static let identitySubmit = "Save and try again"
+    public static let identitySaving = "Saving…"
+
+    /// Under the fields: what is written, and where.
+    public static func identityNote(root: String) -> String {
+        "Saved as user.name and user.email in \(root)/.git/config only, not your global git config."
+    }
+
+    public enum IdentityField: Sendable { case name, email }
+
+    /// Why a value can't be git's user.name / user.email, or nil when it can: non-blank, one line.
+    public static func identityFieldError(_ field: IdentityField, _ value: String) -> String? {
+        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return field == .name ? "Enter a name." : "Enter an email."
+        }
+        if value.contains(where: { $0 == "\r" || $0 == "\n" || $0 == "\0" }) {
+            return field == .name ? "The name must be one line." : "The email must be one line."
+        }
+        return nil
+    }
+
+    /// Whether a GIT_IDENTITY_MISSING line is answered: a later set_identity on the same checkout is done.
+    public static func identityAnswered(_ refusal: MainCheckoutActionResult,
+                                        laterResults: [MainCheckoutActionResult]) -> Bool {
+        laterResults.contains { $0.kind == .setIdentity && $0.status == "done" && $0.root == refusal.root }
+    }
 
     public static func askAboutChangesPrompt(root: String, paths: [String]) -> String {
         "These files changed in the main checkout \(root) during your last turn, outside this session's worktree: "

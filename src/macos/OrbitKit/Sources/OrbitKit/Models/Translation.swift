@@ -834,9 +834,7 @@ public enum SessionTranslation {
     /// "unavailable, messages will wait". The server does not say when it passes: draw the ordinary tag again then.
     public static func temporarilyUnavailableUntil(_ user: User?, now: Date = Date()) -> Date? {
         guard let raw = user?.translationUnavailableUntil else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let until = fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw), until > now else { return nil }
+        guard let until = RelativeTime.parse(raw), until > now else { return nil }
         return until
     }
 

@@ -627,7 +627,7 @@ func TestWikiRepoOpFetchWaitsOutARefLockAnotherFetchHolds(t *testing.T) {
 func TestWikiRepoOpFetchFailureSaysWhichOperationInWhichCheckout(t *testing.T) {
 	f := newWikiRepoOpFixture(t)
 	moved := f.push(t, "main moves", func() { f.write(t, "docs/moved.md", "# Moved\n") })
-	root := mustGit(t, f.checkout, "rev-parse", "--show-toplevel")
+	root, _ := gitPathOut(mustGit(t, f.checkout, "rev-parse", "--show-toplevel"), nil)
 	// Held for every attempt: a lock that outlives the retries is a failure, and is reported as one.
 	holdOriginMainRefLock(t, f.checkout)
 	pauseBetweenRefLockAttempts(t, func(time.Duration) {})

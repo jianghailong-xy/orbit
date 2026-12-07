@@ -130,6 +130,9 @@ type counters struct {
 	TokensMinted   int64 `json:"tokensMinted"`
 	HeartbeatsSent int64 `json:"heartbeatsSent"`
 	HeartbeatAcks  int64 `json:"heartbeatAcks"`
+	// HeartbeatsInFlight are the beats still unanswered, and not yet late (ackLate), when their runner stopped: sent,
+	// and never to be acknowledged, though nothing lost them. Only the whole run has any; left out while zero.
+	HeartbeatsInFlight int64 `json:"heartbeatsInFlight,omitempty"`
 	// HeartbeatsReconciled are the acknowledged beats whose answer was a full reconcile: it names the directories to
 	// scan (agentDirs), which an answer from runner_presence alone never does (task O1).
 	HeartbeatsReconciled int64 `json:"heartbeatsReconciled"`
@@ -158,6 +161,7 @@ func (c *counters) add(o *counters) {
 	c.TokensMinted += o.TokensMinted
 	c.HeartbeatsSent += o.HeartbeatsSent
 	c.HeartbeatAcks += o.HeartbeatAcks
+	c.HeartbeatsInFlight += o.HeartbeatsInFlight
 	c.HeartbeatsReconciled += o.HeartbeatsReconciled
 	c.BatchesSent += o.BatchesSent
 	c.BatchesAcked += o.BatchesAcked

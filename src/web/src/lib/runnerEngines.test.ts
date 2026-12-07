@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AgentProvider, ALL_ENGINES, type RunnerEngineHealth, type RunnerEngineUpdate } from '@orbit/shared';
-import { ENGINE_CLI_NAME, engineUpdateDismissedFor, updateNoteOf, webShowsEngine } from './runnerEngines';
+import { ENGINE_BROKEN_BY_UPDATE, ENGINE_CLI_NAME, engineUpdateDismissedFor, updateNoteOf, webShowsEngine } from './runnerEngines';
 
-const { CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR } = AgentProvider;
+const { CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, CURSOR, GROK } = AgentProvider;
 
 const health = (engine: RunnerEngineHealth['engine'], over: Partial<RunnerEngineHealth> = {}): RunnerEngineHealth => ({
   engine,
@@ -25,7 +25,7 @@ describe('the engines the web draws', () => {
   it('leaves Cursor CLI out until a runner of the account knows it, and draws every other engine as before', () => {
     expect(ALL_ENGINES).toContain(CURSOR);
     for (const runners of [null, undefined, [], [older]]) {
-      expect(ALL_ENGINES.filter((engine) => webShowsEngine(engine, runners))).toEqual([CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH]);
+      expect(ALL_ENGINES.filter((engine) => webShowsEngine(engine, runners))).toEqual([CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH, GROK]);
     }
     // Named like every engine, so a report of it never reads as a blank, though none is drawn.
     expect(ENGINE_CLI_NAME.cursor).toBe('Cursor CLI');
@@ -41,6 +41,7 @@ describe('the engines the web draws', () => {
         OPENCODE,
         DSH,
         CURSOR,
+        GROK,
       ]);
     }
   });
@@ -58,6 +59,26 @@ describe('what a pinned engine says about being kept current', () => {
   it('says “pinned” before its check, as Cursor CLI’s row writes it, and leaves every other engine’s note alone', () => {
     expect(updateNoteOf(checked, now, true)).toEqual({ tone: 'quiet', text: 'pinned · checked 6m ago' });
     expect(updateNoteOf(checked, now)).toEqual({ tone: 'quiet', text: 'checked 6m ago' });
+  });
+});
+
+describe('an engine its last update left unable to start', () => {
+  // orbit-ws01's Codex on 2026-12-02: `codex update` installed 0.173.0 without its platform binary.
+  const now = Date.parse('2026-12-02T03:00:00Z');
+  const broken: RunnerEngineUpdate = {
+    status: 'failed',
+    at: '2026-12-02T02:24:48Z',
+    okAt: '2026-12-02T01:54:00Z',
+    latest: '0.173.0',
+    broken: true,
+  };
+
+  it('warns, though the last clean pass was minutes ago and the engine is not behind', () => {
+    expect(updateNoteOf(broken, now)).toEqual({ tone: 'warn', text: ENGINE_BROKEN_BY_UPDATE });
+    expect(updateNoteOf({ ...broken, broken: undefined }, now)).toEqual({
+      tone: 'quiet',
+      text: 'last update failed · retrying every 30 min',
+    });
   });
 });
 

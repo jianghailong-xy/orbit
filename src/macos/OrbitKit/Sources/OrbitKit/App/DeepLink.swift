@@ -142,6 +142,8 @@ public enum ReferenceLink {
         // A list is named by its public id everywhere the Tasks page knows it (`TaskListSummary.id`),
         // so a link that spelled it as a UUID still lands on the row that is showing.
         case "list":    return .list(PublicID.toPublic(ref.id))
+        // A machine an `@` named (docs/mocks/at-workspace-machine) opens its page in Machines & models.
+        case "machine": return .runner(PublicID.toPublic(ref.id))
         default:        return nil
         }
     }
@@ -154,13 +156,14 @@ public enum ReferenceLink {
     /// (`AppModel.openOrbitLink`). Only an id that doesn't parse has nowhere to go.
     public static func isInert(_ url: URL) -> Bool {
         guard let ref = parse(url) else { return false }
-        return PublicID.toUUID(ref.id) == nil
+        // A workspace an `@` named has no page of its own in this app: its name reads as prose.
+        return ref.kind == "workspace" || PublicID.toUUID(ref.id) == nil
     }
 
     private static func parse(_ url: URL) -> (kind: String, id: String)? {
         guard let scheme = url.scheme?.lowercased(), scheme.hasPrefix("orbit-") else { return nil }
         let kind = String(scheme.dropFirst("orbit-".count))
-        guard ["task", "session", "project", "list"].contains(kind) else { return nil }
+        guard ["task", "session", "project", "list", "workspace", "machine"].contains(kind) else { return nil }
         return (kind, String(url.absoluteString.dropFirst(scheme.count + 1)))
     }
 }

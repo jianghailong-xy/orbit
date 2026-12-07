@@ -3,7 +3,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { completionEvidenceRevisedFact, completionEvidenceWakeKey } from './completion-input';
+import {
+  completionEvidenceRecordedWakeKey,
+  completionEvidenceRevisedFact,
+  completionEvidenceWakeKey,
+} from './completion-input';
 import {
   COORDINATOR_WAKE_EVENTS,
   RETIRED_COORDINATOR_WAKE_EVENTS,
@@ -65,6 +69,39 @@ test('a revision handed over to the project its task moved into is keyed with th
   assert.equal(moved.projectId, PROJECT);
   assert.equal(moved.detail?.movedFromProjectId, OTHER);
   assert.equal(submitted.detail?.movedFromProjectId, undefined);
+});
+
+// A revision that was only recorded — told to nobody, as every revision of a Manual project was — is
+// delivered later (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED). The row that recorded
+// it holds the revision's own key, and CONSUMED is inside 0174's index, so the delivery is keyed with
+// the project it is made in — and the place read looks it up by the same key.
+test('a revision delivered after it was only recorded is keyed apart from the row that recorded it', () => {
+  const revision = { revision: '7', criterionRevision: 'a'.repeat(64), evidenceDigest: 'b'.repeat(64) };
+  const OTHER = '10000000-0000-4000-8000-000000000003';
+  const submitted = completionEvidenceRevisedFact({ projectId: PROJECT, taskId: TASK, ...revision });
+  const moved = completionEvidenceRevisedFact({
+    projectId: PROJECT, taskId: TASK, movedFromProjectId: OTHER, ...revision,
+  });
+  const recorded = completionEvidenceRevisedFact({ projectId: PROJECT, taskId: TASK, recordedOnly: true, ...revision });
+  assert.notEqual(wakeIdempotencyKey(recorded), wakeIdempotencyKey(submitted));
+  assert.notEqual(wakeIdempotencyKey(recorded), wakeIdempotencyKey(moved));
+  assert.match(wakeIdempotencyKey(recorded), new RegExp(PROJECT));
+  assert.equal(completionEvidenceRecordedWakeKey(TASK, revision, PROJECT), wakeIdempotencyKey(recorded));
+  assert.notEqual(completionEvidenceRecordedWakeKey(TASK, revision, OTHER), wakeIdempotencyKey(recorded));
+  assert.notEqual(
+    completionEvidenceRecordedWakeKey(TASK, { ...revision, revision: '8' }, PROJECT),
+    wakeIdempotencyKey(recorded),
+  );
+  assert.equal(recorded.detail?.recordedOnly, true);
+  assert.equal(submitted.detail?.recordedOnly, undefined);
+
+  // A moved revision that was only recorded in the project it moved into is delivered under the same
+  // key, and still says where it came from.
+  const movedThenRecorded = completionEvidenceRevisedFact({
+    projectId: PROJECT, taskId: TASK, movedFromProjectId: OTHER, recordedOnly: true, ...revision,
+  });
+  assert.equal(wakeIdempotencyKey(movedThenRecorded), wakeIdempotencyKey(recorded));
+  assert.equal(movedThenRecorded.detail?.movedFromProjectId, OTHER);
 });
 
 // The judgment machinery was removed on 2026-09-02. Four of the five completion inputs were facts

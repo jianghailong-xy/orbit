@@ -55,6 +55,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -279,6 +280,7 @@ func prepareCursorLaunch(job *ClaimedSession, execDir, exe, dir string) (CursorL
 		envWiki:                          wikiEnv(job.WikiDisabled),
 		envDocuments:                     documentsEnv(job.DocumentsDisabled),
 		envBrowser:                       browserEnv(job.BrowserEnabled),
+		envSandbox:                       sandboxEnv(job.SandboxEnabled),
 		envWorkflows:                     workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:                   scheduleRunEnv(job.ScheduleRun),
 		envSpawnDepth:                    strconv.Itoa(job.SpawnDepth),
@@ -523,6 +525,9 @@ func writeCursorShellWrapper(dir string, agentEnv map[string]string, launcher ..
 
 // cursorBash is the bash orbit-bash hands commands to.
 func cursorBash() string {
+	if runtime.GOOS == "windows" {
+		return agentBash()
+	}
 	if info, err := os.Stat("/bin/bash"); err == nil && !info.IsDir() {
 		return "/bin/bash"
 	}

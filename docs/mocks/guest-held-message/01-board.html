@@ -1,0 +1,147 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Guest view: a held message</title>
+<style>
+:root{--line:#e6e4df;--text:#1d1d1b;--t2:#55534e;--t3:#8b8882;--acc:#d97757;--blue:#3E69F6;--red:#FF3B30;--warn:#c4581b;--label2:rgba(60,60,67,.6)}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e7e2;font-family:Inter,"Helvetica Neue",Arial,sans-serif;color:var(--text);padding:40px 48px;width:1700px}
+h1{font-size:30px;margin:0 0 6px}.sub{color:var(--t2);font-size:16px;line-height:1.6;margin-bottom:26px;max-width:1500px}
+.row{display:flex;gap:40px;align-items:flex-start;margin-bottom:44px}
+.cap{font-weight:700;font-size:16px;margin-bottom:12px;display:flex;align-items:center}.cap small{font-weight:400;color:var(--t2);margin-left:8px}
+.num{display:inline-flex;width:24px;height:24px;border-radius:12px;background:var(--acc);color:#fff;font-size:13px;align-items:center;justify-content:center;margin-right:8px;font-weight:700;flex:none}
+.card{background:#fff;border-radius:14px;padding:22px 26px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.phone{width:393px;height:760px;position:relative;overflow:hidden;border-radius:48px;background:#fff;border:10px solid #111;box-shadow:0 18px 44px rgba(0,0,0,.16);font:17px/22px Inter,sans-serif;letter-spacing:-.01em}
+.status{height:50px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 6px 40px;font-size:16px;font-weight:600}
+.island{position:absolute;top:10px;left:50%;margin-left:-56px;width:112px;height:32px;border-radius:16px;background:#000}
+.nav{display:flex;align-items:center;padding:6px 14px;height:48px}.nav .b{color:var(--blue);font-size:22px;width:36px}.nav .t{flex:1;text-align:center;font-weight:600;font-size:17px}.nav .g{font-size:12px;background:rgba(120,120,128,.14);padding:3px 9px;border-radius:99px;color:var(--label2)}
+.sub2{text-align:center;font-size:12px;color:var(--label2);margin-top:-6px;padding-bottom:6px}
+.chat{padding:14px 14px;display:flex;flex-direction:column;gap:6px;height:540px;overflow:hidden}
+.me{align-self:flex-end;max-width:78%;background:rgba(120,120,128,.14);border-radius:18px;padding:9px 14px;font-size:16px;line-height:21px}
+.foot{align-self:flex-end;font-size:12px;line-height:16px;color:var(--label2);display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:92%;text-align:right}
+.foot.fail{color:var(--red)}.foot u{cursor:pointer}.foot .dot{color:rgba(60,60,67,.3)}
+.chip{background:rgba(0,0,0,.06);border-radius:99px;padding:2px 8px;color:var(--label2)}
+.agent{align-self:flex-start;max-width:86%;font-size:16px;line-height:22px;margin-top:10px}
+.comp{position:absolute;left:10px;right:10px;bottom:22px;background:rgba(120,120,128,.1);border-radius:22px;padding:10px 14px}
+.comp .in{color:#999;font-size:16px}.comp .r{display:flex;justify-content:space-between;align-items:center;margin-top:8px;color:var(--label2);font-size:12px}
+.up{width:28px;height:28px;border-radius:14px;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:15px}.up.off{opacity:.35}
+.home{position:absolute;bottom:7px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:#000}
+/* web */
+.web{width:760px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#faf9f6;height:470px;position:relative;font-size:14px}
+.wh{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line);background:#fff}
+.wh b{font-weight:600}.wh span{color:var(--t3);font-size:12px;margin-left:8px}.badge{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:2px 9px;color:var(--t2)}
+.wb{padding:20px 24px;display:flex;flex-direction:column;gap:6px;height:330px;overflow:hidden}
+.wb .me{font-size:14px;border-radius:12px;background:#efede8;max-width:62%}.wb .foot{font-size:12px;color:var(--t3)}.wb .foot.fail{color:var(--warn)}
+.wb .chip{background:#efede8;color:var(--t3)}
+.wc{position:absolute;left:24px;right:24px;bottom:16px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.wc .in{color:var(--t3)}.wc .r{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px;color:var(--t3)}
+.wup{width:28px;height:28px;border-radius:8px;background:#1d1d1b;color:#fff;display:grid;place-items:center}.wup.off{opacity:.3}
+/* android */
+.aphone{width:393px;height:760px;position:relative;overflow:hidden;border-radius:36px;background:#fffbf8;border:10px solid #111;box-shadow:0 18px 44px rgba(0,0,0,.16);font:16px/22px Inter,Roboto,sans-serif}
+.aphone .me{background:#f0e6e0;border-radius:20px 20px 4px 20px;color:#1d1b1a}
+.aphone .foot{color:#6f625c}.aphone .foot.fail{color:#B3261E}.aphone .chip{background:#efe4de;color:#6f625c}
+.aphone .comp{background:#f4ebe6;border-radius:28px}
+.aphone .up{background:#8f4c38}
+.tbl{border-collapse:collapse;font-size:14px;width:100%}.tbl td,.tbl th{border-bottom:1px solid var(--line);padding:9px 8px;text-align:left;vertical-align:top;line-height:1.5}.tbl th{color:var(--t3);font-weight:600;font-size:12px}
+.rec{color:#3b6fe0;font-weight:700}
+.dec{border:2px dashed var(--acc);background:#fffaf7}
+.mk{display:inline-flex;width:20px;height:20px;border-radius:10px;background:var(--acc);color:#fff;font-size:11px;align-items:center;justify-content:center;font-weight:700;margin-left:6px;vertical-align:middle}
+.ann{font-size:13.5px;color:var(--t2);line-height:1.6;width:393px;margin-top:14px}
+</style>
+<body>
+<h1>Guest view · a held message, with Retry and Send as written</h1>
+<div class="sub">The guest's own message waits while it is translated into the language the agent works in (Settings › Translation, the owner's). If translating fails, the message is not sent: it stays in the conversation with the owner's own failure line. <b>iOS is the reference</b> (frames 1–2 are today's owner-side chip, reused word for word, drawn from <code>SessionTranslation.userFoot</code> in OrbitKit); web and Android follow it. No new copy is invented: the strings are <code>TranslationCopy</code>'s.</div>
+
+<!-- ROW 1 iOS -->
+<div class="row">
+ <div>
+  <div class="cap"><span class="num">1</span>iOS · guest · translating<small>reference</small></div>
+  <div class="phone"><div class="island"></div>
+   <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+   <div class="nav"><span class="b">‹</span><span class="t">Fix the login redirect</span><span class="g">Guest</span></div>
+   <div class="sub2">Shared by Maya</div>
+   <div class="chat">
+     <div class="agent">I found the redirect loop in the sign-in handler. Want me to fix it?</div>
+     <div class="me">好的，请直接修复，然后跑一遍测试</div>
+     <div class="foot"><span class="chip">Translating…</span></div>
+   </div>
+   <div class="comp"><div class="in">Message Maya’s agent…</div><div class="r"><span>Chinese → English · Runs on Maya’s machine</span><span class="up off">↑</span></div></div>
+   <div class="home"></div></div>
+  <div class="ann">Same grey bubble the guest sees for any send, drawn the moment it is sent. The grey “Translating…” chip sits under it, right-aligned, exactly as on the owner's iPhone. Normally 1–3 s.</div>
+ </div>
+ <div>
+  <div class="cap"><span class="num">2</span>iOS · guest · translation failed<small>reference</small></div>
+  <div class="phone"><div class="island"></div>
+   <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+   <div class="nav"><span class="b">‹</span><span class="t">Fix the login redirect</span><span class="g">Guest</span></div>
+   <div class="sub2">Shared by Maya</div>
+   <div class="chat">
+     <div class="agent">I found the redirect loop in the sign-in handler. Want me to fix it?</div>
+     <div class="me">好的，请直接修复，然后跑一遍测试</div>
+     <div class="foot fail">Couldn't translate, so it wasn't sent<br></div>
+     <div class="foot fail"><u>Retry</u><span class="dot">·</span><u>Send as written</u><span class="dot">·</span><u>Cancel</u><span class="mk">A</span></div>
+   </div>
+   <div class="comp"><div class="in">Message Maya’s agent…</div><div class="r"><span>Chinese → English · Runs on Maya’s machine</span><span class="up off">↑</span></div></div>
+   <div class="home"></div></div>
+  <div class="ann">Red line, wrapped under the bubble when it is too long for one line, presses on their own line — the owner's wrapping rule. A reason names itself when known: “The translator didn't answer in time, so it wasn't sent”. Retry runs the translation again; Send as written sends the Chinese untranslated; Cancel takes the words back into the composer.</div>
+ </div>
+ <div class="card" style="width:430px">
+  <div class="cap"><span class="num">i</span>What already exists</div>
+  <table class="tbl"><tr><th>Piece</th><th>Where</th></tr>
+  <tr><td>Chip “Translating…”</td><td>OrbitKit <code>TranslationCopy.translating</code>, 1A/4A of the policy board</td></tr>
+  <tr><td>Failure line + reason</td><td><code>TranslationCopy.sendFailed(reason, httpStatus)</code></td></tr>
+  <tr><td>Retry · Send as written · Cancel</td><td><code>userFoot(...)</code> and <code>TranslationFootView</code> (wraps, red)</td></tr>
+  <tr><td>Owner doors</td><td>retry / send-as-written / withdraw turn on the owner's session</td></tr>
+  <tr><td>Guest door</td><td>already asks for translation (2d72d3199d) and keeps the guest as the sender; it has <b>no</b> retry / send-as-written / withdraw of a held turn yet — the server task follows this board</td></tr></table>
+ </div>
+</div>
+
+<!-- ROW 2 web + android -->
+<div class="row">
+ <div>
+  <div class="cap"><span class="num">3</span>Web · GuestSessionPage · translating</div>
+  <div class="web"><div class="wh"><div><b>Fix the login redirect</b><span>Shared by Maya</span></div><span class="badge">Guest</span></div>
+   <div class="wb"><div class="agent">I found the redirect loop in the sign-in handler. Want me to fix it?</div>
+    <div class="me">好的，请直接修复，然后跑一遍测试</div><div class="foot"><span class="chip">Translating…</span></div></div>
+   <div class="wc"><div class="in">Message Maya’s agent…</div><div class="r"><span>Chinese → English · Runs on Maya’s machine</span><span class="wup off">↑</span></div></div></div>
+  <div class="cap" style="margin-top:26px"><span class="num">4</span>Web · translation failed</div>
+  <div class="web"><div class="wh"><div><b>Fix the login redirect</b><span>Shared by Maya</span></div><span class="badge">Guest</span></div>
+   <div class="wb"><div class="agent">I found the redirect loop in the sign-in handler. Want me to fix it?</div>
+    <div class="me">好的，请直接修复，然后跑一遍测试</div><div class="foot fail">Couldn't translate, so it wasn't sent · <u>Retry</u> · <u>Send as written</u> · <u>Cancel</u></div></div>
+   <div class="wc"><div class="in">Message Maya’s agent…</div><div class="r"><span>Chinese → English · Runs on Maya’s machine</span><span class="wup off">↑</span></div></div></div>
+ </div>
+ <div>
+  <div class="cap"><span class="num">5</span>Android · translating</div>
+  <div class="aphone"><div class="status" style="font-size:14px"><span>9:41</span><span>▾ ▮</span></div>
+   <div class="nav"><span class="b" style="color:#1d1b1a">←</span><span class="t" style="text-align:left">Fix the login redirect</span><span class="g">Guest</span></div>
+   <div class="sub2" style="text-align:left;padding-left:60px">Shared by Maya</div>
+   <div class="chat" style="height:520px"><div class="agent">I found the redirect loop in the sign-in handler. Want me to fix it?</div>
+    <div class="me">好的，请直接修复，然后跑一遍测试</div><div class="foot"><span class="chip">Translating…</span></div></div>
+   <div class="comp"><div class="in">Message Maya’s agent…</div><div class="r"><span>Chinese → English</span><span class="up off">↑</span></div></div></div>
+ </div>
+ <div>
+  <div class="cap"><span class="num">6</span>Android · translation failed</div>
+  <div class="aphone"><div class="status" style="font-size:14px"><span>9:41</span><span>▾ ▮</span></div>
+   <div class="nav"><span class="b" style="color:#1d1b1a">←</span><span class="t" style="text-align:left">Fix the login redirect</span><span class="g">Guest</span></div>
+   <div class="sub2" style="text-align:left;padding-left:60px">Shared by Maya</div>
+   <div class="chat" style="height:520px"><div class="agent">I found the redirect loop in the sign-in handler. Want me to fix it?</div>
+    <div class="me">好的，请直接修复，然后跑一遍测试</div><div class="foot fail">Couldn't translate, so it wasn't sent</div>
+    <div class="foot fail"><u>Retry</u><span class="dot">·</span><u>Send as written</u><span class="dot">·</span><u>Cancel</u></div></div>
+   <div class="comp"><div class="in">Message Maya’s agent…</div><div class="r"><span>Chinese → English</span><span class="up off">↑</span></div></div></div>
+ </div>
+</div>
+
+<!-- decisions -->
+<div class="row">
+ <div class="card dec" style="width:1560px">
+  <div class="cap"><span class="num">?</span>Open choices — a recommendation each</div>
+  <table class="tbl">
+  <tr><th style="width:30px">#</th><th style="width:420px">Choice</th><th>Options</th><th style="width:420px">Recommendation</th></tr>
+  <tr><td>1</td><td>Failure line for the guest</td><td>A. The owner's line unchanged (“Couldn't translate, so it wasn't sent · Retry · Send as written · Cancel”) · B. A guest-specific sentence</td><td><span class="rec">A.</span> One source of copy (<code>TranslationCopy</code>), three clients stay in parity, and the guest sees what the owner sees.</td></tr>
+  <tr><td>2</td><td>Cancel beside Retry / Send as written</td><td>A. Offer Cancel (words return to the composer) · B. Only the two requested presses</td><td><span class="rec">A.</span> The guest door already withdraws a queued turn; a held, failed message with no way out is the dead end the owner's board fixed. Cancel is not required by the task, so drop it if you want the strict two.</td></tr>
+  <tr><td>3</td><td>Can the guest see why it failed?</td><td>A. Reason sentences as the owner (“The translator didn't answer in time…”) · B. Generic line only</td><td><span class="rec">A.</span> They are about the translator, not the owner's account; nothing private. Reasons without a sentence fall back to the generic line.</td></tr>
+  <tr><td>4</td><td>Send as written to the agent</td><td>A. Sends the guest's words untranslated at once · B. Confirm first</td><td><span class="rec">A.</span> No confirmation, matching the owner; the press itself says what it does and the chip “Sent untranslated” is not added (state goes quiet as <code>sentAsWritten</code>).</td></tr>
+  <tr><td>5</td><td>Composer while a message is held</td><td>A. Stays open; a new send waits behind the held one, in order · B. Disabled</td><td><span class="rec">A.</span> The owner's composer behaves this way; the hint stays “Your message waits its turn”.</td></tr>
+  <tr><td>6</td><td>Android layout</td><td>A. Same foot row as iOS (frames 5–6) · B. Snackbar with Retry</td><td><span class="rec">A.</span> iOS is the reference; the failure must stay in the conversation, not vanish like a snackbar.</td></tr>
+  <tr><td>7</td><td>Guests who see the original after delivery</td><td>A. Not in this change (guest keeps what they wrote, no flip) · B. “Show original” for guests too</td><td><span class="rec">A.</span> Out of scope here; this board is only the held states.</td></tr>
+  </table>
+ </div>
+</div>
+</body></html>

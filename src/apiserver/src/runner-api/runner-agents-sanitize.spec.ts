@@ -91,6 +91,8 @@ function makeController() {
       return [rawWorkspace];
     },
     get: async () => rawWorkspace,
+    // The read a change makes first (WorkspacesService.editable): the Drive-chat workspace is not found there.
+    editable: async () => rawWorkspace,
     create: async (_ownerId: string, dto: Record<string, unknown>) => {
       seen.create = dto;
       return mergeDefined(dto);

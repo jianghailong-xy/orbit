@@ -1,6 +1,6 @@
 import Foundation
 
-// SubAgents settings and the Providers page's Model tiers table (docs/subagent-design.md §7, board
+// SubAgents settings and the Model routing page's tier cells (docs/subagent-design.md §7, board
 // docs/mocks/subagent/05.png). The wire shapes mirror src/shared/src/dto.ts `SubagentTiersResponse`;
 // the words and the small rules both clients draw alike live here so they are testable off Apple.
 
@@ -16,31 +16,36 @@ public struct ProviderModelTier: Codable, Equatable, Sendable, Identifiable {
     public let editable: Bool
     /// USD per million output tokens, when known.
     public let outputPricePerMTok: Double?
-    /// Set on a built-in engine's older family model: the newest model of its family, which routing uses instead.
-    public let supersededBy: String?
+    /// The model tier table row whose tiers this model takes as a later version, by name: its tiers are unmeasured.
+    /// Absent on every other model, and on an older server.
+    public let inheritedFrom: String?
     /// How well this model completed work, for display only (docs/subagent-design.md §7.1). Absent on an older
     /// server: read as no runs. Pooled over every row of the same `identity`, on any provider or engine.
     public let quality: ModelQuality
     /// Which model this is on any provider or engine: rows with one key are one model. Absent on an older server.
     public let identity: ModelIdentity?
+    /// What performance did to this model's tiers: the tiers it added, or, when it added none, the ones it took away.
+    /// Empty on every other model, and from an older server. Display only.
+    public let learned: [LearnedTier]
 
     public var id: String { model }
 
     public init(model: String, levels: [String], source: String? = nil, editable: Bool = false,
-                outputPricePerMTok: Double? = nil, supersededBy: String? = nil, quality: ModelQuality = .none,
-                identity: ModelIdentity? = nil) {
+                outputPricePerMTok: Double? = nil, inheritedFrom: String? = nil, quality: ModelQuality = .none,
+                identity: ModelIdentity? = nil, learned: [LearnedTier] = []) {
         self.model = model
         self.levels = levels
         self.source = source
         self.editable = editable
         self.outputPricePerMTok = outputPricePerMTok
-        self.supersededBy = supersededBy
+        self.inheritedFrom = inheritedFrom
         self.quality = quality
         self.identity = identity
+        self.learned = learned
     }
 
     private enum CodingKeys: String, CodingKey {
-        case model, levels, source, editable, outputPricePerMTok, supersededBy, quality, identity
+        case model, levels, source, editable, outputPricePerMTok, inheritedFrom, quality, identity, learned
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,9 +55,26 @@ public struct ProviderModelTier: Codable, Equatable, Sendable, Identifiable {
         source = try c.decodeIfPresent(String.self, forKey: .source)
         editable = try c.decodeIfPresent(Bool.self, forKey: .editable) ?? false
         outputPricePerMTok = try c.decodeIfPresent(Double.self, forKey: .outputPricePerMTok)
-        supersededBy = try c.decodeIfPresent(String.self, forKey: .supersededBy)
+        inheritedFrom = try c.decodeIfPresent(String.self, forKey: .inheritedFrom)
         quality = (try? c.decodeIfPresent(ModelQuality.self, forKey: .quality)) ?? .none
         identity = try? c.decodeIfPresent(ModelIdentity.self, forKey: .identity)
+        // A mark this build cannot read costs the mark, never the list.
+        learned = ((try? c.decodeIfPresent([LearnedTier].self, forKey: .learned)) ?? nil) ?? []
+    }
+}
+
+/// One tier of a model that performance set (shared ProviderModelTierLearned, docs/model-tier-adaptive-design.md §7.6):
+/// added to the model, or `removed` from it, on the strength of `runs` first runs.
+public struct LearnedTier: Codable, Equatable, Sendable {
+    public let tier: String
+    /// Absent on a tier the model now serves.
+    public let removed: Bool?
+    public let runs: Int
+
+    public init(tier: String, removed: Bool? = nil, runs: Int) {
+        self.tier = tier
+        self.removed = removed
+        self.runs = runs
     }
 }
 
@@ -68,21 +90,12 @@ public struct ModelIdentity: Codable, Equatable, Sendable {
     }
 }
 
-/// One row of the Model tiers table: a provider's model, placed in its model's block. A block is one model's rows on
-/// every provider listing it; the first row names the model and carries its Quality, the rest only their provider.
-public struct ModelTierTableRow: Identifiable, Equatable, Sendable {
-    public let provider: ProviderTierRow
-    public let model: ProviderModelTier
-    /// The model's vendor name when known, else its id.
-    public let name: String
-    /// The row above is the same model.
-    public let continues: Bool
-    /// The row below is the same model.
-    public let continued: Bool
-    /// The other providers listing the same model, whose runs its Quality counts too.
-    public let pooledWith: [String]
-
-    public var id: String { provider.slug + "\n" + model.model }
+/// A model's Quality on one line (web's qualitySummary): the figures there are, "Not enough data" with neither, "No runs
+/// yet" with no run at all. `detail` is its tooltip: both lines in full, and who rated.
+public struct QualitySummary: Equatable, Sendable {
+    public let text: String
+    public let muted: Bool
+    public let detail: String?
 }
 
 /// Who rated a model's SubAgent runs: a parent session's own model, and how many ratings it gave (shared ModelQualityRater).
@@ -240,13 +253,9 @@ public enum SubagentSettings {
     public static let providersLoadFailed = "Couldn't load providers"
     public static let saveBlockedFailed = "Couldn't save blocked providers"
 
-    public static let modelTiers = "Model tiers"
-    public static let columnProvider = "Provider"
     public static let columnModel = "Model"
     public static let columnTier = "Tier"
     public static let columnPrice = "Price / M out"
-    public static let tiersFooter = "Preset tiers and prices follow the catalogue. A model with no tier still "
-        + "runs SubAgents, after every model whose tier fits."
     public static let notSet = "Not set"
     public static let allLevels = "S–XL by effort"
     public static let subscription = "Subscription"
@@ -256,11 +265,12 @@ public enum SubagentSettings {
     public static let yours = "Yours"
     public static let tierSaveFailed = "Couldn't save the tier"
     public static let columnQuality = "Quality"
-    public static let qualitySubagents = "SubAgents"
-    public static let qualityTasks = "Tasks"
     public static let notEnoughRatings = "Not enough ratings"
     public static let notEnoughTasks = "Not enough tasks"
     public static let noRunsYet = "No runs yet"
+    public static let notEnoughData = "Not enough data"
+    /// A model's Tier or Price when its accounts differ.
+    public static let varies = "Varies"
     public static let qualityFooter = "Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating "
         + "of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their "
         + "first run; runs that hit a usage limit or a model at capacity are left out."
@@ -305,44 +315,21 @@ public enum SubagentSettings {
 
     // MARK: tiers table
 
-    /// The providers the Model tiers table lists: those with at least one model.
-    public static func tableProviders(_ providers: [ProviderTierRow]) -> [ProviderTierRow] {
-        providers.filter { !$0.models.isEmpty }
-    }
-
-    /// The table's rows, one block per model, as web's Model routing draws them: each model's rows right after its first,
-    /// in the order the first came. A row with no identity (an older server) is a block of its own.
-    public static func tableRows(_ providers: [ProviderTierRow]) -> [ModelTierTableRow] {
-        let listed = providers.flatMap { provider in provider.models.map { (provider, $0) } }
-        let key = { (provider: ProviderTierRow, model: ProviderModelTier) in model.identity?.key ?? provider.slug + "\n" + model.model }
-        var order: [String] = []
-        var blocks: [String: [(ProviderTierRow, ProviderModelTier)]] = [:]
-        for (provider, model) in listed {
-            let k = key(provider, model)
-            if blocks[k] == nil { order.append(k) }
-            blocks[k, default: []].append((provider, model))
+    /// A model's Quality on one line (web's qualitySummary).
+    public static func qualitySummary(_ quality: ModelQuality) -> QualitySummary {
+        let lines = qualityLines(quality)
+        if lines.empty { return QualitySummary(text: noRunsYet, muted: true, detail: nil) }
+        var parts: [String] = []
+        if let rating = quality.subagent.averageRating {
+            parts.append("Rated " + String(format: "%.1f", rating) + " (\(quality.subagent.ratedCount))")
         }
-        return order.flatMap { k -> [ModelTierTableRow] in
-            let block = blocks[k]!
-            var labels: [String] = []
-            for (provider, _) in block where !labels.contains(provider.label) { labels.append(provider.label) }
-            return block.enumerated().map { index, entry in
-                ModelTierTableRow(provider: entry.0, model: entry.1, name: entry.1.identity?.name ?? entry.1.model,
-                                  continues: index > 0, continued: index < block.count - 1,
-                                  pooledWith: labels.filter { $0 != entry.0.label })
-            }
+        if let rate = quality.tasks.firstPassRate {
+            parts.append("\(Int((rate * 100).rounded()))% first pass · \(quality.tasks.completedTaskCount) tasks")
         }
-    }
-
-    /// Under a model's Quality: how many providers its figures count, said only where there is a figure to explain.
-    public static func pooledText(_ lines: QualityLines, pooledWith: [String]) -> String? {
-        if pooledWith.isEmpty || lines.empty || (lines.subagents.muted && lines.tasks.muted) { return nil }
-        return "Pooled across \(pooledWith.count + 1) providers"
-    }
-
-    /// The pooled line's tooltip: the other providers by name.
-    public static func pooledTip(_ pooledWith: [String]) -> String {
-        "Runs on " + pooledWith.joined(separator: ", ") + " are counted too"
+        let detail = (["SubAgents: " + lines.subagents.text, "Tasks: " + lines.tasks.text] + (lines.raters.map { [$0] } ?? []))
+            .joined(separator: "\n")
+        return parts.isEmpty ? QualitySummary(text: notEnoughData, muted: true, detail: detail)
+            : QualitySummary(text: parts.joined(separator: " · "), muted: false, detail: detail)
     }
 
     /// A model's Tier cell: "Not set", "S–XL by effort", or the levels joined ("L · XL").
@@ -352,17 +339,19 @@ public enum SubagentSettings {
         return levels.joined(separator: " · ")
     }
 
-    /// A model's Tier cell: `tierText`, but an older family member reads "Older · uses <newest>" in place of Not set.
+    /// A model's Tier cell: `tierText`, and for a later version that inherits its row's tiers
+    /// "<tiers> · Inherits <row> · Unmeasured" (docs/model-tier-table-design.md §6).
     public static func modelTierText(_ model: ProviderModelTier) -> String {
-        if model.levels.isEmpty, let newest = model.supersededBy { return "Older · uses \(newest)" }
-        return tierText(model.levels)
+        let text = tierText(model.levels)
+        if tierIsInherited(model), let row = model.inheritedFrom { return "\(text) · Inherits \(row) · Unmeasured" }
+        return text
     }
 
     /// Whether the Tier cell warns: a model with no tier ranks after every tiered one.
     public static func tierIsUnset(_ levels: [String]) -> Bool { levels.isEmpty }
 
-    /// Whether the Tier cell reads Older (grey, not a warning): no tier of its own, a newer family member routed instead.
-    public static func tierIsOlder(_ model: ProviderModelTier) -> Bool { model.levels.isEmpty && model.supersededBy != nil }
+    /// Whether the Tier cell reads Inherits (a warning): tiers taken from a model tier table row, unmeasured for this model.
+    public static func tierIsInherited(_ model: ProviderModelTier) -> Bool { !model.levels.isEmpty && model.inheritedFrom != nil }
 
     /// A model's Price / M out cell.
     public static func priceText(_ model: ProviderModelTier, billing: String) -> String {
@@ -386,6 +375,14 @@ public enum SubagentSettings {
 
     /// Whether the Tier cell carries the Yours tag: a tier the owner set.
     public static func showsYours(_ model: ProviderModelTier) -> Bool { model.source == "owner" }
+
+    /// The mark of each tier performance set on a model (web learnedTexts): "L · learned from 32 runs", or
+    /// "XL removed · learned from 16 runs".
+    public static func learnedTexts(_ model: ProviderModelTier) -> [String] {
+        model.learned.map { mark in
+            "\(mark.tier)\(mark.removed == true ? " removed" : "") · learned from \(mark.runs) run\(mark.runs == 1 ? "" : "s")"
+        }
+    }
 
     /// A model's Quality cell, as web's qualityLines reads it: "4.2 · 18 rated of 40" and "82% first pass · 34 tasks",
     /// each "Not enough …" below its minimum, and "Rated by Opus 5.5 (18)" for the tooltip where there is an average.

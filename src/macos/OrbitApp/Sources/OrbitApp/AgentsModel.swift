@@ -54,8 +54,8 @@ final class AgentsModel {
     /// keys, and what each engine can run on. Read when that page asks, unlike the catalogue above.
     private(set) var ownKeys: [ConfiguredProvider] = []
     private(set) var ownKeysState = ListLoadState()
-    /// Every provider with its models' SubAgent tiers (GET /providers/subagent-tiers): the Infrastructure
-    /// page's Model tiers and an Agent's SubAgents provider list. Nil until read.
+    /// Every provider with its models' SubAgent tiers (GET /providers/subagent-tiers): the Model routing
+    /// page's models and an Agent's SubAgents provider list. Nil until read.
     private(set) var subagentTiers: SubagentTiersResponse?
     private(set) var subagentTiersFailed = false
     /// The shared Codex pools this account is in (GET /providers/shared-pools), read into their own
@@ -210,6 +210,46 @@ final class AgentsModel {
         if deepSeekBalances[id] != reading { deepSeekBalances[id] = reading }
     }
 
+    // MARK: editing one of the account's own keys
+
+    /// Save an edit of one of the account's own keys, then read the keys again so its page and the
+    /// pickers say it. Why it didn't save (the server's sentence), or nil.
+    func updateKey(_ id: String, _ edit: ProviderKeyEdit) async -> String? {
+        do {
+            try await api.updatePersonalProvider(id, edit)
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        await reloadKeys()
+        // A new key or endpoint may be another DeepSeek account's: its balance is asked for again.
+        let key = PublicID.storageKey(id)
+        if edit.apiKey != nil || edit.baseUrl != nil,
+           let row = personalProviders.first(where: { $0.providerID.map(PublicID.storageKey) == key }),
+           DeepSeekBalance.applies(to: row) {
+            await readBalance(id, refresh: true)
+        }
+        return nil
+    }
+
+    /// Delete one of the account's own keys: it is gone from the lists. Why it didn't, or nil.
+    func deleteKey(_ id: String) async -> String? {
+        do {
+            try await api.deletePersonalProvider(id)
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        await reloadKeys()
+        return nil
+    }
+
+    private func reloadKeys() async {
+        if let mine = try? await api.personalProviders() {
+            assignIfChanged(\.personalProviders, mine)
+            assignIfChanged(\.ownKeys, mine)
+        }
+        if let providers = try? await api.providers() { assignIfChanged(\.configuredProviders, providers) }
+    }
+
     // MARK: a Cursor key's last check (P2 follow-up)
 
     /// Check Again on one of the account's own Cursor keys: one of its runners asks Cursor with the key,
@@ -260,6 +300,12 @@ final class AgentsModel {
         } catch {
             subagentTiersFailed = true
         }
+    }
+
+    /// How each model's SubAgent runs went in a period (GET /tasks/model-routing/report/subagents): the Model routing
+    /// page's runs beside each model's tier. Read by the page itself, each time its period changes.
+    func subagentRoutingReport(_ period: ModelRoutingPeriod) async throws -> SubagentRoutingReport {
+        try await api.subagentRoutingReport(since: period.since(now: Date()))
     }
 
     /// Set or clear (nil) the owner's tier for one model (of their own key, or of a built-in engine's catalogue),

@@ -1,0 +1,6 @@
+watching from 2026-12-05T23:25:04Z until 2026-12-06T03:25:37Z
+2026-12-05T23:36:01Z NEW orbit-cloud/mr-01a1e2e5-def9-77aa-9b59-ef9eaae1a96b created 2026-12-05T23:35:46Z ready_s 7 link
+2026-12-05T23:36:12Z NEW orbit-cloud/mr-01a1e190-373f-76ce-8a14-4a43c4ce5f4a created 2026-12-05T23:35:40Z ready_s 7 link
+2026-12-05T23:36:12Z NEW orbit-cloud/mr-01a2320d-da1b-7058-b6ae-15d7366f6a86 created 2026-12-05T23:35:52Z ready_s 11 lin
+./docs/evidence/pod-egress-window/prod-install/08-watch-runner-pods.sh: line 40: 1307597 Killed                  ssh -o 
+(the ssh session was killed here, together with job bgj_a84aba3de64f; the watch was restarted as a new job)

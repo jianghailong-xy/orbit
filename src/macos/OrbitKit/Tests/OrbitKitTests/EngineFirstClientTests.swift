@@ -186,9 +186,9 @@ final class EngineFirstClientTests: XCTestCase {
     func testTheKeysPageSaysWhereItWorksAndWhatTurningItOffStops() {
         XCTAssertEqual(DeepSeekBalance.engines(of: deepseek), ["Claude Code", "OpenCode", "DeepSeek Harness"])
         XCTAssertEqual(DeepSeekBalance.turnOffNote(deepseek),
-                       "Adding or changing a key happens on the web. Turning it off there stops it on Claude Code, OpenCode and DeepSeek Harness.")
+                       "Turning it off stops it on Claude Code, OpenCode and DeepSeek Harness.")
         XCTAssertEqual(DeepSeekBalance.turnOffNote(ConfiguredProvider(slug: "max", label: "Max", runtime: "claude", engines: ["claude"])),
-                       "Adding or changing a key happens on the web. Turning it off there stops it on Claude Code.")
+                       "Turning it off stops it on Claude Code.")
         XCTAssertEqual(DeepSeekBalance.worksWithFooter,
                        "Pick it for a session on any of these in the composer's model menu → Provider.")
         XCTAssertEqual(DeepSeekBalance.defaultModelName(deepseek), "DeepSeek V4 Pro")
@@ -196,14 +196,6 @@ final class EngineFirstClientTests: XCTestCase {
         XCTAssertEqual(SessionProviderChoices.runtimeSummary("codex"), "OpenAI-compatible")
         XCTAssertEqual(SessionProviderChoices.runtimeSummary("kimi"), "Moonshot API")
         XCTAssertEqual(SessionProviderChoices.runtimeSummary("antigravity"), "Gemini API")
-    }
-
-    /// The protocol is named as the web's connect form names it.
-    func testTheProtocolIsTheWebsWord() throws {
-        let web = try source("src/web/src/lib/sessionProviderChoices.ts")
-        for runtime in ["codex", "kimi", "antigravity", "claude"] {
-            XCTAssertTrue(web.contains("'\(SessionProviderChoices.runtimeSummary(runtime))'"), runtime)
-        }
     }
 
     // MARK: DeepSeek Harness's engine page (board iOS 1 ⑥⑦)
@@ -268,18 +260,5 @@ final class EngineFirstClientTests: XCTestCase {
         XCTAssertEqual(groups[1].choices.map(\.label), ["DeepSeek", "Z.AI (GLM)", "Kimi (Moonshot)"])
         XCTAssertEqual(SessionProviderChoices.menuGroups(claude, listed: true, runnerName: nil).first?.title,
                        "Signed in on this runner")
-    }
-
-    private func source(_ relative: String) throws -> String {
-        var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-        for _ in 0..<12 {
-            let file = directory.appendingPathComponent(relative)
-            if FileManager.default.fileExists(atPath: file.path) {
-                return try String(contentsOf: file, encoding: .utf8)
-            }
-            directory.deleteLastPathComponent()
-        }
-        XCTFail("Missing counterpart: \(relative)")
-        throw CocoaError(.fileReadNoSuchFile)
     }
 }

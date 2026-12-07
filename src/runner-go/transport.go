@@ -62,6 +62,15 @@ const (
 	// it is telling the control plane to file codex steers for this machine, and one whose
 	// loop still refuses them would make every mid-turn message fail instead of queue.
 	sessionCodexSteerV1 = "session-codex-steer-v1"
+	// Mid-turn delivery for the Antigravity runtime (`agy acp` concurrent `session/prompt`).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionAntigravitySteerV1 = "session-antigravity-steer-v1"
+	// Mid-turn delivery for the Kimi runtime (`kimi server` `POST /api/v1/sessions/{id}/steer`).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionKimiSteerV1 = "session-kimi-steer-v1"
+	// Mid-turn delivery for DeepSeek Harness (`orbit-steer` Cordis plugin calling `agent.steer()`).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionDshSteerV1 = "session-dsh-steer-v1"
 	// A cold session's supervisor takes its config from its claim: the job service's env and job, and the Claude
 	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
 	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
@@ -127,6 +136,7 @@ func init() {
 		codexAccountLoginCapabilityV1,
 		antigravityGoogleLoginCapabilityV1,
 		antigravityGoogleLoginMacOSCapabilityV1,
+		antigravityGoogleLoginWindowsCapabilityV1,
 		codexAccountRemoveCapabilityV1,
 		codexAccountMoveCapabilityV1,
 		claudeAccountLoginCapabilityV1,
@@ -134,6 +144,7 @@ func init() {
 		claudeAccountMoveCapabilityV1,
 		claudeAccountSwapCapabilityV1,
 		claudeScheduledCheckOnlyAsksCapabilityV1,
+		conditionRunHeldCapabilityV1,
 		antigravityAccountLoginCapabilityV1,
 		antigravityAccountRemoveCapabilityV1,
 		kimiLoginRegionCapabilityV1,
@@ -155,12 +166,14 @@ func init() {
 		claudeRegionCapabilityV1,
 		mainCheckoutGitCapabilityV1,
 		mainCheckoutDiscardCapabilityV1,
+		gitIdentityCapabilityV1,
 		selfUpdatePostponeCapabilityV1,
 		selfUpdateNowCapabilityV1,
 		taskForkCapabilityV1,
 		codelessCheckoutCapabilityV1,
 		machineResourcesCapabilityV1,
 		helpAskCapabilityV1,
+		driveChatCwdCapabilityV1,
 		subagentRemoteResumeCapabilityV1,
 		subagentRemoteInPlaceCapabilityV1,
 		bgOwnerStopCapabilityV1,
@@ -287,6 +300,8 @@ type Transport struct {
 	token      string
 	client     *http.Client
 	leaseOwner string
+	// direct is Drive's direct chunk transfer of this process (drive_direct.go).
+	direct driveDirect
 	// wiki is the client the wiki door's calls go out on (wiki_conn.go): made by the first of them, and
 	// made again when one fails on its way.
 	wikiMu sync.Mutex
@@ -429,7 +444,7 @@ func isLeaseOwnershipError(err error) bool {
 // It states protocol support only: whether dsh is installed on this machine is its health report's
 // (dsh_health.go), and a session started without it fails with that report's repair, not as Claude.
 // Cursor CLI is added to it only while this runner can run its sessions (supportedProvidersHeader).
-const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh"
+const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh,grok"
 
 func NewTransport(baseURL, token string) *Transport {
 	leaseOwner, err := newLeaseGeneration()
@@ -1827,6 +1842,22 @@ type backgroundWakeReceipt struct {
 func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWakeReceipt, error) {
 	var receipt backgroundWakeReceipt
 	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/background-wake", wake, &receipt, 15*time.Second)
+	return receipt, err
+}
+
+// replyFileWakeReceipt is what the control plane did with a reply-file wake: queued a turn of the session, whose id
+// it names (ENQUEUED), or nothing (DROPPED) — the session has ended, or the reply was itself a correction's.
+type replyFileWakeReceipt struct {
+	Outcome string `json:"outcome"`
+	TurnID  string `json:"turnId,omitempty"`
+}
+
+// replyFileWake asks the control plane to queue a turn telling the agent which files turnID's reply linked that
+// could not be attached (requestReplyFileSelfFix).
+func (t *Transport) replyFileWake(sessionID, turnID, message string) (replyFileWakeReceipt, error) {
+	var receipt replyFileWakeReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/reply-file-wake",
+		map[string]string{"turnId": turnID, "message": message}, &receipt, 15*time.Second)
 	return receipt, err
 }
 

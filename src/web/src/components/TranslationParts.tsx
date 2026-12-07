@@ -226,8 +226,9 @@ export function UntranslatedDecisionFoot({
  * languages on "Translated · Hide original" ↔ "Translated · Show both"; failed (2A),
  * "Couldn't translate this reply · Retry"; still to be translated, the chip "Translates when the
  * reply is done". The flip is drawn at the end of the reply's last line, shown on hover, and always
- * while the original is on screen (docs/mocks/translation-reply-hover): the transcript hands it to
- * the reply's markdown as its tail.
+ * while the original is on screen (docs/mocks/translation-reply-hover) or, with both languages on,
+ * hidden (docs/mocks/translation-bilingual-hover): the transcript hands it to the reply's markdown
+ * as its tail.
  */
 export function ReplyTranslationFoot({
   translation,
@@ -258,8 +259,10 @@ export function ReplyTranslationFoot({
     );
   }
   if (translation?.text !== undefined && actions?.bilingual) {
+    // Both languages on: the same tail, shown on hover; kept in sight once the original is hidden
+    // (docs/mocks/translation-bilingual-hover).
     return (
-      <div className="chat-translate-foot is-reply">
+      <span className={originalHidden ? 'chat-translate-foot is-reply is-tail is-flipped' : 'chat-translate-foot is-reply is-tail'}>
         <span>{COPY.translated}</span>
         {onHideOriginal && (
           <>
@@ -269,7 +272,7 @@ export function ReplyTranslationFoot({
             </button>
           </>
         )}
-      </div>
+      </span>
     );
   }
   if (translation?.text !== undefined) {

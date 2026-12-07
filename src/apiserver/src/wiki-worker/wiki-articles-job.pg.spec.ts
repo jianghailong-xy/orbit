@@ -235,7 +235,7 @@ async function owner(h: Harness): Promise<Owner> {
   return { id, spaceId, workspaceId, runnerId };
 }
 
-const ownerPrincipal = (o: Owner): WikiPrincipal => ({ origin: 'owner', ownerId: o.id, userId: o.id, sessionId: null, toolCallId: null });
+const ownerPrincipal = (o: Owner): WikiPrincipal => ({ origin: 'owner', ownerId: o.id, userId: o.id, sessionId: null });
 
 /** The owner's own adds, applied at once: their entry ids, in the order given. */
 async function adds(h: Harness, o: Owner, entries: Array<Record<string, unknown>>): Promise<string[]> {

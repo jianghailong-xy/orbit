@@ -45,7 +45,7 @@ class AddRunnerDialogTest {
         val session = fixture.session()
         runBlocking { fixture.signIn(session) }
         val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
-        compose.setContent { AddRunnerDialog(api, {}, {}) }
+        compose.setContent { AddRunnerDialog(api, {}) {} }
         compose.onNode(hasSetTextAction()).performTextInput(fixture.DEVICE_CODE)
         await("vmi3337007")
     }
@@ -59,6 +59,78 @@ class AddRunnerDialogTest {
         compose.waitForIdle()
     }
     private fun decisions() = fixture.calls.filter { it.startsWith("POST runners/device/") }
+
+    /** The agent already on that machine first (docs/mocks/add-runner-with-agent): its prompt with Copy prompt, then the command. */
+    @Test fun theAgentsPromptComesBeforeTheCommand() {
+        val session = fixture.session()
+        runBlocking { fixture.signIn(session) }
+        val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
+        compose.setContent { AddRunnerDialog(api, {}) {} }
+        val prompt = io.orbitd.android.composer.WelcomeCopy.welcomeAgentPrompt(RunnerPage.origin(api.handle.account.server))
+        await(prompt)
+        fun top(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().single().boundsInRoot.top
+        assertTrue(top(RunnerCopy.ASK_AGENT) < top(prompt))
+        assertTrue(top(prompt) < top(RunnerCopy.RUN_YOURSELF))
+        assertTrue(top(RunnerCopy.RUN_YOURSELF) < top(RunnerCopy.ADD_LEAD))
+        assertEquals(1, presses(io.orbitd.android.composer.WelcomeCopy.WELCOME_COPY_PROMPT))
+    }
+
+    /** Opened by an `/enroll?code=…` link: that machine's approval alone, its code already looked up — none of the setup. */
+    @Test fun anEnrollLinkOpensOnlyThatMachinesApproval() {
+        val session = fixture.session()
+        runBlocking { fixture.signIn(session) }
+        val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
+        compose.setContent { AddRunnerDialog(api, {}, enrollCode = fixture.DEVICE_CODE) {} }
+        await("vmi3337007")
+        assertEquals(1, compose.onAllNodesWithText(RunnerCopy.ENROLL_TITLE).fetchSemanticsNodes().size)
+        await(RunnerCopy.ENROLL_CODE_HINT)
+        await(RunnerCopy.ENROLL_NOTE)
+        assertEquals(1, compose.onAllNodesWithText(fixture.DEVICE_CODE).fetchSemanticsNodes().size)
+        assertEquals(1, presses(RunnerCopy.APPROVE))
+        for (setup in listOf(RunnerCopy.ASK_AGENT, RunnerCopy.RUN_YOURSELF, RunnerCopy.WAITING_FOR_NEW, RunnerCopy.NO_BROWSER,
+            RunnerCopy.DEVICE_CODE_FOOTER)) {
+            assertEquals(setup, 0, compose.onAllNodesWithText(setup).fetchSemanticsNodes().size)
+        }
+    }
+
+    private fun openLink() {
+        val session = fixture.session()
+        runBlocking { fixture.signIn(session) }
+        val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
+        compose.setContent { AddRunnerDialog(api, {}, enrollCode = fixture.DEVICE_CODE) {} }
+    }
+
+    /** A link whose request is gone opens the web page's expired state — title, how to get a new one, `orbit register` to copy — and
+     * never the server's "not found or expired". */
+    @Test fun aGoneLinkSaysItExpiredAndOffersOrbitRegister() {
+        fixture.deviceGone = true
+        openLink()
+        await(RunnerCopy.ENROLL_EXPIRED)
+        await(RunnerCopy.ENROLL_EXPIRED_DETAIL)
+        assertEquals(1, compose.onAllNodes(hasTestTag("enroll-register-command") and hasClickAction()).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("not found or expired", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, presses(RunnerCopy.APPROVE))
+    }
+
+    /** Gone while the dialog sat open: the press turns the page into the expired one, in place of the request. */
+    @Test fun aLinkGoneBeforeThePressTurnsIntoTheExpiredPage() {
+        openLink()
+        await("vmi3337007")
+        fixture.deviceGone = true
+        tap(RunnerCopy.APPROVE)
+        await(RunnerCopy.ENROLL_EXPIRED)
+        assertEquals(0, compose.onAllNodesWithText("not found or expired", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** A link's name-taken request is titled Re-register, and once approved offers the minted runner's first session. */
+    @Test fun aLinksRequestReregistersAndThenOffersASession() {
+        fixture.deviceConflict = true
+        openLink()
+        await(RunnerCopy.ENROLL_REREGISTER_TITLE)
+        tap(RunnerCopy.REREGISTER)
+        await(RunnerCopy.DEVICE_APPROVED)
+        await(io.orbitd.android.composer.MachineSetupCopy.START_A_SESSION)
+    }
 
     @Test fun aPendingRequestOffersDenyBesideApproveAndDenyingSaysNothingWasAdded() {
         lookUp()

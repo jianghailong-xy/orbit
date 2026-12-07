@@ -39,8 +39,6 @@ export interface SessionCapabilityFields extends SessionFilingFields {
   provider?: string | null;
   providerBuiltin?: boolean | null;
   permissionMode?: string | null;
-  /** Its runner reported Codex's sandbox cannot start there, so Codex Auto runs with it off. */
-  codexSandboxUnavailable?: boolean | null;
   finishedAt: Date | string | null;
   cancelRequestedAt: Date | string | null;
   startedAt: Date | string | null;
@@ -174,9 +172,5 @@ function derivePermissionSemanticsForSession(
   return derivePermissionSemantics(
     normalizeRuntimeProvider(session.provider, true),
     session.permissionMode,
-    undefined,
-    undefined,
-    undefined,
-    session.codexSandboxUnavailable,
   );
 }

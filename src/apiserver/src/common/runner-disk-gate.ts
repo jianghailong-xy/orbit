@@ -24,6 +24,9 @@ export function sessionDiskHoldSql(alias: string): Prisma.Sql {
     SELECT 1 FROM "workspace" disk_gate_w
       JOIN "runner" disk_gate_r ON disk_gate_r."id" = ${s}."assigned_runner_id"
      WHERE disk_gate_w."id" = ${s}."workspace_id"
+       -- Never the owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d): its directory is the mounted
+       -- drive, whose quota is no free disk; the heartbeat writes no reading for it, and this says so outright.
+       AND disk_gate_w."system_purpose" IS NULL
        AND disk_gate_w."work_dir_free_bytes" IS NOT NULL
        AND disk_gate_r."min_free_disk_mb" > 0
        AND disk_gate_w."work_dir_free_bytes" < disk_gate_r."min_free_disk_mb"::bigint * 1048576

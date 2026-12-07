@@ -43,6 +43,18 @@ cp "$here/../Assets.xcassets/AppIcon.appiconset/"icon_*.png "$iconset/"
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 # The Mermaid build that draws a wiki document's diagrams (WikiDiagram.swift), and its license: the package's resources.
 cp "$pkg/Sources/OrbitApp/Resources/mermaid.min.js" "$pkg/Sources/OrbitApp/Resources/mermaid-LICENSE.txt" "$app/Contents/Resources/"
+# The web's brand blue as the app's accent (board docs/mocks/macos-web-alignment, Shared foundation: Brand colour): the
+# asset catalog's AccentColor (#3370FF, dark #5B8CFF), compiled where Xcode's actool is. Without actool (a
+# Command Line Tools-only Mac) the app keeps the reader's system accent, as before.
+accent_key=""
+if xcrun --find actool >/dev/null 2>&1 \
+   && xcrun actool "$here/../Assets.xcassets" --compile "$app/Contents/Resources" --platform macosx \
+        --minimum-deployment-target 14.0 --accent-color AccentColor \
+        --output-partial-info-plist "$out/assets-info.plist" >/dev/null; then
+  accent_key="  <key>NSAccentColorName</key><string>AccentColor</string>"
+else
+  echo "  (no actool: the app keeps the system accent)"
+fi
 sparkle_keys=""
 if [ -n "$SU_PUBLIC_ED_KEY" ]; then
   sparkle_keys="  <key>SUFeedURL</key><string>$SU_FEED_URL</string>
@@ -81,6 +93,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   </dict></array>
   <!-- The App Group (signed into the entitlements below) that holds the share inbox and snapshot. -->
   <key>OrbitAppGroup</key><string>${APP_GROUP}</string>
+${accent_key}
 ${sparkle_keys}
 </dict></plist>
 PLIST

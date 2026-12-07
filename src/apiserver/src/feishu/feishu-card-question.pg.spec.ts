@@ -145,7 +145,7 @@ test('Feishu: the owner answers the agent\'s question on its card — single, mu
   await db.feishuApp.create({
     data: {
       ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), ownerOpenId: ALICE, ownerName: 'Alice',
-      messageDetail: 'FULL',
+      messageDetail: 'FULL', alertsInFeishu: true,
     },
   });
   const runnerId = randomUUID();

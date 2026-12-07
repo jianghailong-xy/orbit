@@ -74,7 +74,6 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
     doneCheck: JsonObject?, actions: CriteriaActions?, trailing: @Composable () -> Unit, notTranslated: Boolean,
     notTranslatedWhy: Pair<io.orbitd.android.core.translation.Translation.FailureReason, Int?>?, review: Boolean) {
     val counts = ProjectDone.counts(doc)
-    val nonCode = DoneFollowUps.nonCode(doc)
     val main = ProjectDone.mainBranch(doc)
     // The coordinator's call and gaps, and the project's title and criteria, in the owner's language (Settings › Translation),
     // flipped whole to their own words by the one foot.
@@ -106,8 +105,6 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
             Modifier.testTag("$tag-meta"), style = MaterialTheme.typography.labelMedium, color = muted)
         asked?.let { DoneHead(ProjectDone.coordinatorCall); DonePanel { Text(it.text("judgment").orEmpty(), Modifier.padding(12.dp).testTag("$tag-judgment")) } }
         if ((asked != null && translated != null) || project != null) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
-        // A non-code project says so first, who marked it and when, and where to change it (decided board ③ A).
-        if (nonCode) NonCodeBanner(doc, "$tag-non-code", actions?.changeMark)
         // Done when: the counts, and every criterion — open at once up to a dozen, one press away beyond.
         val criteria = ProjectDone.criteria(doc).zip(ProjectDone.criteria(shown)) { criterion, words -> criterion.copy(text = words.text) }
         val count = counts?.number("criteria") ?: criteria.size
@@ -117,12 +114,12 @@ private fun ProjectDoneQuestion(doc: JsonObject, request: JsonObject?, confirmed
                 Modifier.padding(top = 6.dp).clickable(role = Role.Button) { criteriaOpen = !criteriaOpen }.testTag("$tag-criteria"),
                 style = MaterialTheme.typography.labelMedium, color = accent)
         }
-        Text(ProjectDone.cardTally(counts, main, nonCode, DoneFollowUps.waitingConfirmation(doc)), Modifier.testTag("$tag-tally"),
+        Text(ProjectDone.cardTally(counts, main, DoneFollowUps.waitingConfirmation(doc)), Modifier.testTag("$tag-tally"),
             style = MaterialTheme.typography.labelMedium, color = muted)
         if (criteriaOpen) DonePanel {
             criteria.forEachIndexed { index, criterion ->
                 if (index > 0) HorizontalDivider()
-                DoneCriterionRow(doc, criterion, "${criterion.ordinal ?: index + 1}", nonCode, main, "$tag-row:${criterion.ordinal ?: index + 1}",
+                DoneCriterionRow(doc, criterion, "${criterion.ordinal ?: index + 1}", main, "$tag-row:${criterion.ordinal ?: index + 1}",
                     actions?.let { it::startConfirm })
             }
         }
@@ -350,7 +347,7 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
     val actions = remember(handle, projectId, open) { open?.let { link ->
         suspend fun <T> after(body: suspend () -> T): T = try { body() } finally { app.realtime.refreshSession(); app.realtime.refreshDirectory() }
         CriteriaActions(projectId, openTask = { link("orbit-task:$it") }, openProject = { link("orbit-project:$it") }, openSession = { link("orbit-session:$it") },
-            changeMark = { link("orbit-project:$projectId") }, projects = { api.index() },
+            projects = { api.index() },
             move = { key, body -> after { api.moveCriterion(projectId, key, body) } },
             confirm = { criterion, body -> after { api.confirmCriterion(projectId, criterion, body) } },
             upload = { name, mime, bytes -> api.uploadImage(name, mime, bytes) }, image = { api.attachmentBytes(it) })
@@ -373,7 +370,7 @@ fun CoordinatorDoneCard(app: OrbitApplication, handle: SessionHandle, sessionId:
     // The preview names the project in the owner's language; the card it opens offers Show original.
     val title = (OwnerCardTranslation.project(doc, LocalTranslation.current.cardLanguage) ?: doc).text("title").orEmpty()
     if (asking) CardPreviewView(tag, CardPreview(ProjectDone.heading,
-        "$title · ${ProjectDone.cardTally(ProjectDone.counts(doc), ProjectDone.mainBranch(doc), DoneFollowUps.nonCode(doc),
+        "$title · ${ProjectDone.cardTally(ProjectDone.counts(doc), ProjectDone.mainBranch(doc),
             DoneFollowUps.waitingConfirmation(doc))}", PreviewTone.BLUE)) { review(true) }
     else Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
         color = LocalOrbitColors.current.success.copy(alpha = 0.08f).compositeOver(MaterialTheme.colorScheme.surface)) {

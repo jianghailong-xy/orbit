@@ -68,6 +68,7 @@ import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import type { SessionFixture } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -181,12 +182,10 @@ suite('outside a project the dispatching session settles the evidence, and the o
         autoRunWhenReady: false,
       } as never, agent, dispatcher);
       const run = await conversation(`${title} — run`, { taskId: created.id, startsTaskWork: true });
-      await db.toolCall.create({
-        data: {
+      await seedToolCalls(db, {
           sessionId: run, name: 'Bash', toolUseId: `toolu_${run.slice(0, 8)}`,
           input: { command: 'npm test', description: 'the suite' }, isError: false,
-        },
-      });
+        });
       return { taskId: created.id, run };
     }
 
@@ -698,12 +697,10 @@ suite('outside a project the dispatching session settles the evidence, and the o
           },
         });
         const run = await conversation('standalone run', { taskId, startsTaskWork: true });
-        await db.toolCall.create({
-          data: {
+        await seedToolCalls(db, {
             sessionId: run, name: 'Bash', toolUseId: `toolu_${run.slice(0, 8)}`,
             input: { command: 'npm test', description: 'the suite' }, isError: false,
-          },
-        });
+          });
         const turnsBefore = await db.conversationTurn.count({ where: { clientTurnId: { startsWith: PREFIX } } });
         await submit({ taskId, run }, 'done');
         assert.equal(await db.conversationTurn.count({ where: { clientTurnId: { startsWith: PREFIX } } }), turnsBefore,

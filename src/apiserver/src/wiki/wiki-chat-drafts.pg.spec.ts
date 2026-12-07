@@ -62,6 +62,7 @@ import { wikiDocsFollowSectionsToday } from './wiki-docs-follow';
 import { WikiDocs, wikiDocsBuildJobPrincipal } from './wiki-docs';
 import { WikiService } from './wiki.service';
 import '../test-support/daemon-routes-over-http';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -257,8 +258,8 @@ test('a wiki chat drafts cards, and only the owner presses them', { skip: !URL_,
     [spaceId])).rows as Array<{ id: string; state: string; priority: number; input: { facts: Array<Record<string, unknown>> } }>;
   const draftRow = async (id: string) => (await sql.query(`SELECT * FROM "wiki_chat_draft" WHERE "id" = $1::uuid`, [id])).rows[0];
   /** A chat that read web content (contract `effectPolicy.taintedRule`): a WebFetch call of its session. */
-  const readTheWeb = (sessionId: string) => prisma.toolCall.create({
-    data: { sessionId, name: 'WebFetch', toolUseId: `web-${randomUUID()}`, input: { url: 'https://example.com/leases' }, isError: false },
+  const readTheWeb = (sessionId: string) => recordToolCall(sql, {
+    sessionId, name: 'WebFetch', toolUseId: `web-${randomUUID()}`, input: { url: 'https://example.com/leases' }, result: false,
   });
 
   /** Six ops, one of each kind a chat drafts: add, amend, reinforce, challenge, retire, and a principle's add. */

@@ -8,6 +8,7 @@ import {
   isMovableOutcome,
   movableFailure,
   moveReason,
+  accountMoveReason,
   noProviderMessage,
   subjectOfKey,
   trialSubject,
@@ -80,6 +81,16 @@ test('countedMoves: each attempt moved off counts, except a refused trial (§6.5
   assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), attempt(2, 'ACCESS_DENIED', 'provider:x'), attempt(3, 'USAGE_LIMIT')]), 2);
 });
 
+test('accountMoveReason names the account; countedMoves leaves out a move to another account', () => {
+  assert.equal(accountMoveReason('"B"', 'claude-fable-5-2', 'USAGE_LIMIT'),
+    "Moved to account \"B\" after claude-fable-5-2's account hit its limit");
+  const moved = { ...attempt(2, 'USAGE_LIMIT'), accountMove: true } as SubagentAttempt;
+  assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), moved]), 1, 'attempt 1 was moved off to an account: only attempt 2 counts');
+  const third = { ...attempt(3, 'RUNNING'), accountMove: true } as SubagentAttempt;
+  assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), moved, third]), 1);
+  assert.equal(countedMoves([attempt(1, 'USAGE_LIMIT'), moved, attempt(3, 'USAGE_LIMIT'), attempt(4, 'USAGE_LIMIT')]), 3);
+});
+
 test('noProviderMessage: says what each new outcome was', () => {
   const message = noProviderMessage({ level: 'M', candidates: [] }, [
     attempt(1, 'ACCOUNT_ACTION_REQUIRED'), attempt(2, 'ACCESS_DENIED'), attempt(3, 'ADMISSION_FAILED'), attempt(4, 'FAILED'),
@@ -88,6 +99,20 @@ test('noProviderMessage: says what each new outcome was', () => {
     + '- p1 (claude), m1: the account needed action\n'
     + '- p2 (claude), m2: the account did not allow this use\n'
     + '- p3 (claude), m3: it could not start');
+});
+
+test('noProviderMessage: names the tier asked and the nearest tier that can run when the rest is too far below', () => {
+  const message = noProviderMessage({
+    level: 'L',
+    candidates: [
+      { provider: 's-only', engine: 'claude', model: 'tiny', effort: 'low', reason: 'More than one tier below the asked tier', below: 'S' },
+      { provider: 'codex', engine: 'codex', model: null, effort: null, reason: 'codex is signed out on the parent\'s runner' },
+    ],
+  }, []);
+  assert.equal(message, 'No provider is left to run this SubAgent in tier L. Nothing in tier L or above, no untiered model and '
+    + "nothing one tier below can run: the nearest tier that can is S, more than one tier below L. Each provider's reason:\n"
+    + '- s-only (claude), tiny · low: More than one tier below the asked tier\n'
+    + "- codex (codex): codex is signed out on the parent's runner");
 });
 
 test('subjectOfKey reads every subject key back as the subject it names', () => {

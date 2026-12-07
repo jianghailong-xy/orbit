@@ -25,8 +25,8 @@ export function BrandMark({ choice, size }: { choice: Pick<EngineChoice, 'brand'
         height: size,
         borderRadius: Math.round(size * 0.26),
         background: `linear-gradient(135deg, ${choice.brand.from}, ${choice.brand.to})`,
-        // A near-black tile keeps an edge against a dark page (Antigravity's, and Cursor's cube).
-        border: choice.glyphKey === 'antigravity' || choice.glyphKey === 'cursor-api' ? '1px solid rgba(255,255,255,0.16)' : undefined,
+        // A near-black tile keeps an edge against a dark page (Cursor's cube).
+        border: choice.glyphKey === 'cursor-api' ? '1px solid rgba(255,255,255,0.16)' : undefined,
         boxShadow: size >= 40 ? `0 8px 22px ${hexAlpha(choice.brand.to, 0.34)}` : undefined,
       }}
     >
@@ -51,6 +51,12 @@ function hexAlpha(hex: string, alpha: number): string {
   const n = Number.parseInt(hex.replace('#', ''), 16);
   if (Number.isNaN(n)) return `rgba(0, 0, 0, ${alpha})`;
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/** A machine's name inside a sentence: the line may wrap around it but never inside it, at a hyphen
+ *  of `windows-t4-walk`. */
+function MachineName({ name }: { name: string }) {
+  return <span className="np-machine">{name}</span>;
 }
 
 /** Where a new session will run: its workspace and, where the workspace has folders, its folder. */
@@ -275,7 +281,9 @@ export function NewSessionProviderHero({
       >
         <BrandMark choice={engine} size={20} />
         <span className="np-row-name">{engine.label}</span>
-        <span className="np-row-model">{engine.provider.modelLabel}</span>
+        <span className="np-row-model" title={engine.provider.modelLabel}>
+          {engine.provider.modelLabel}
+        </span>
       </button>
     );
 
@@ -329,7 +337,7 @@ export function NewSessionProviderHero({
   // default is read, so the move is never silent. The reason's link is the one the blocked line had.
   const from = fellBackFrom?.provider?.unavailable ? fellBackFrom.provider : null;
   // Only a reason this machine has names it (OrbitKit's `fallbackLine` says the same).
-  const where = !from?.fixEngine ? '' : machine ? ` on ${machine}` : ' on this runner';
+  const where = !from?.fixEngine ? '' : machine ? <> on <MachineName name={machine} /></> : ' on this runner';
   const fallbackSummary = fellBackFrom && from && current.provider && (
     <div className="np-summary np-fallback">
       {fellBackFrom.slug === current.slug ? (
@@ -338,12 +346,24 @@ export function NewSessionProviderHero({
             Using <b>{providerNameOn(current.slug, current.provider)}</b>
           </span>
           <span className="np-dot">·</span>
-          {from.regionBlocked && machine
-            ? anthropicUnavailableOn(machine)
-            : `${providerNameOn(fellBackFrom.slug, from)}: ${from.unavailable}${where}`}
+          {from.regionBlocked && machine ? (
+            <span>
+              {anthropicUnavailableOn('')}
+              <MachineName name={machine} />
+            </span>
+          ) : (
+            <span>
+              {`${providerNameOn(fellBackFrom.slug, from)}: ${from.unavailable}`}
+              {where}
+            </span>
+          )}
         </>
       ) : (
-        <span>{`${fellBackFrom.label} can’t run${where}: ${from.unavailable}`}</span>
+        <span>
+          {`${fellBackFrom.label} can’t run`}
+          {where}
+          {`: ${from.unavailable}`}
+        </span>
       )}
       <span className="np-dot">·</span>
       <Link to={fixLink({ slug: fellBackFrom.slug, fixEngine: from.fixEngine, fixHref: from.fixHref })}>
@@ -354,7 +374,7 @@ export function NewSessionProviderHero({
   // Nothing here runs it (board ④): another provider's key is the way out on this machine.
   const cantRunNote = cantRun && (
     <div className="np-cant-run">
-      {machine ? `Nothing on ${machine} can run a session yet.` : 'Nothing on this runner can run a session yet.'}{' '}
+      {machine ? <>Nothing on <MachineName name={machine} /> can run a session yet.</> : 'Nothing on this runner can run a session yet.'}{' '}
       <Link to="/settings/providers">{CLAUDE_REGION_USE_ANOTHER_PROVIDER}</Link>
     </div>
   );

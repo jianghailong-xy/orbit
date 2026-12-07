@@ -47,6 +47,7 @@ import { DriveChunksService, DRIVE_CHUNK_MAX } from './drive-chunks.service';
 import { DriveContentService } from './drive-content.service';
 import { DriveDownloadLinks } from './drive-download-links';
 import { DriveUploadsService } from './drive-uploads.service';
+import { DriveUsageStore } from './drive-usage.service';
 import { DriveController, DriveDownloadController } from './drive.controller';
 import { DriveService } from './drive.service';
 import { DriveSyncsService } from './drive-syncs.service';
@@ -90,7 +91,7 @@ test('Documents drive: resumable upload and ranged download', { skip: !URL, conc
       // The controller's download-link route needs its signer; this spec does not call it.
       { provide: ConfigService, useValue: new ConfigService({ JWT_SECRET: `secret-${RUN}` }) },
       DriveService, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService,
-      DriveActivity,
+      DriveActivity, DriveUsageStore,
     ],
   })
   class DriveHarness {}
@@ -188,6 +189,36 @@ test('Documents drive: resumable upload and ranged download', { skip: !URL, conc
       assert.equal(reply.headers.get('content-security-policy'), 'sandbox');
       assert.equal(reply.headers.get('x-content-type-options'), 'nosniff');
     }
+  });
+
+  await t.test('(1c) a play URL streams a video under its own type, in ranges, and only a video gets one', async () => {
+    const upload = await open({ name: 'Episode 02.mkv', size: 10 });
+    assert.equal((await putChunk(upload.id, 0, Buffer.from('0123456789'))).status, 200);
+    const done = (await (await call('POST', `/uploads/${upload.id}/complete`)).json()) as { id: string };
+    const minted = await call('POST', `/entries/${done.id}/download-link`, { body: { play: true } });
+    assert.equal(minted.status, 200);
+    const link = (await minted.json()) as { path: string; expiresAt: string };
+    // Hours, not the download's five minutes: a <video> asks for ranges all through an episode.
+    assert.ok(Date.parse(link.expiresAt) - Date.now() > 5 * 60 * 60 * 1000, link.expiresAt);
+    const base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
+    const part = await fetch(`${base}${link.path}`, { headers: { range: 'bytes=2-5' } });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get('content-type'), 'video/x-matroska');
+    assert.equal(part.headers.get('content-range'), 'bytes 2-5/10');
+    assert.equal(Buffer.from(await part.arrayBuffer()).toString(), '2345');
+    // Still held to the user-file rule: no document, no sniffing.
+    assert.equal(part.headers.get('content-security-policy'), 'sandbox');
+    assert.equal(part.headers.get('x-content-type-options'), 'nosniff');
+    // A download URL of the same file stays a plain download.
+    const plain = (await (await call('POST', `/entries/${done.id}/download-link`, { body: {} })).json()) as { path: string };
+    assert.equal((await fetch(`${base}${plain.path}`)).headers.get('content-type'), 'application/octet-stream');
+    // A file that is not a video gets no play URL.
+    const text = await open({ name: 'notes.txt', size: 2 });
+    assert.equal((await putChunk(text.id, 0, Buffer.from('hi'))).status, 200);
+    const notes = (await (await call('POST', `/uploads/${text.id}/complete`)).json()) as { id: string };
+    const refused = await call('POST', `/entries/${notes.id}/download-link`, { body: { play: true } });
+    assert.equal(refused.status, 409);
+    assert.equal(((await refused.json()) as { code: string }).code, 'DRIVE_NOT_A_VIDEO');
   });
 
   await t.test('(2) a ranged download returns the requested bytes', async () => {

@@ -1,6 +1,7 @@
 import {
   CONDITION_STILL_WAITING_KIND,
   CONDITION_WAITING_KIND,
+  GIT_IDENTITY_COPY,
   SCHEDULE_COPY,
   SCHEDULE_WAITING_KINDS,
   type OwnerCardTranslation,
@@ -9,6 +10,7 @@ import {
 import { CONDITION_COPY } from './conditions';
 import { useEffect, useSyncExternalStore } from 'react';
 import { formatSpan, sameResourceId } from './watches';
+import { routeId } from './idCodec';
 
 /**
  * Owner requests: what a session has asked the account owner to do (apiserver `owner-requests`).
@@ -26,6 +28,8 @@ export type OwnerRequestKind =
   | 'BROWSER_SIGN_IN'
   // An agent proposing one setting of a runner, which the owner applies with one press (docs/design/owner-request-change.md).
   | 'CHANGE'
+  // A runner paused an unattended git write because git has no name or email for the repository (filed by the server).
+  | 'GIT_IDENTITY'
   // A scheduled task's items, which no session can file (apiserver schedules/schedule-attention.ts).
   | 'SCHEDULE_FAILED' | 'SCHEDULE_HELD' | 'SCHEDULE_APPROVAL' | 'SCHEDULE_WIDEN'
   // A condition's items (apiserver conditions/condition-attention.ts): it cannot be read, or a task's condition has
@@ -119,7 +123,8 @@ export interface OwnerRequest {
   resolvedBySessionId: string | null;
   resolutionNote: string | null;
   /** DECISION: the option and text; WIKI_CREATE once DONE: the wiki made. */
-  answer: { option?: number; text?: string; spaceId?: string; name?: string; applied?: number; actualBefore?: number } | null;
+  /** GIT_IDENTITY once DONE: `name` and `email`, the git identity saved to the repository. */
+  answer: { option?: number; text?: string; spaceId?: string; name?: string; email?: string; applied?: number; actualBefore?: number } | null;
   /** The client that ended it, from `X-Orbit-Client`. Not served yet: without it the summary names no device. */
   resolvedClient?: string | null;
   /** The agent-written fields in the owner's language (Settings › Translation); null or absent until translated. */
@@ -139,6 +144,7 @@ export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
   PROJECT_REOPEN: 'REOPEN',
   BROWSER_SIGN_IN: 'SIGN IN',
   CHANGE: 'SETTING',
+  GIT_IDENTITY: GIT_IDENTITY_COPY.tag,
   SCHEDULE_FAILED: SCHEDULE_COPY.waiting.kinds.schedule,
   SCHEDULE_HELD: SCHEDULE_COPY.waiting.kinds.schedule,
   SCHEDULE_APPROVAL: SCHEDULE_COPY.waiting.kinds.run,
@@ -147,12 +153,17 @@ export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
   CONDITION_STILL_WAITING: CONDITION_COPY.waitingKind,
 };
 
-/** The BROWSER_SIGN_IN card's words (Orbit Cloud browser board). Signed in is answered from the browser tab, not the card. */
+/**
+ * The BROWSER_SIGN_IN card's words (Orbit Cloud browser board). I'm signed in answers the card from the card itself or
+ * from the browser tab's banner: a command-line login ends on a page that says to close the window, and the owner comes
+ * back to the card.
+ */
 export const BROWSER_SIGN_IN_COPY = {
   eyebrow: 'Sign in needed · Orbit Cloud browser',
   fromSession: (title: string) => `From session ${title}`,
   note: 'You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.',
   openBrowser: 'Open browser',
+  imSignedIn: 'I’m signed in',
   notNow: 'Not now',
   signedIn: (site: string) => `Signed in to ${site}`,
   action: 'Sign in',
@@ -265,7 +276,7 @@ export function ownerRequestChatContext(request: Pick<OwnerRequest, 'id' | 'titl
 
 /* ── How a resolution turn reads ──────────────────────────────────────────────────────────────── */
 
-const RESOLUTION_HEAD = /^Orbit owner request \S+ \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] /;
+const RESOLUTION_HEAD = /^Orbit owner request (\S+) \([A-Z_]+\) ended (DONE|DECLINED|EXPIRED|WITHDRAWN)[:.] /;
 const RESOLUTION_MARK = 'This turn was queued by Orbit when the request ended, not typed by a person.';
 
 const RESOLUTION_LABELS: Readonly<Record<string, string>> = {
@@ -279,8 +290,34 @@ const RESOLUTION_LABELS: Readonly<Record<string, string>> = {
 export function resolutionTurnLabel(text: string): string | null {
   if (!text.includes(RESOLUTION_MARK)) return null;
   const head = RESOLUTION_HEAD.exec(text);
-  return head ? `${RESOLUTION_LABELS[head[1]]} · turn started automatically` : null;
+  return head ? `${RESOLUTION_LABELS[head[2]]} · turn started automatically` : null;
 }
+
+/**
+ * The request a resolution turn tells its session about, or null for any other turn. Nobody typed it, so it never
+ * waits in the reader's tray: the request's own card says where it stands (docs/mocks/owner-request-ended-turn, A).
+ */
+export function resolutionTurnRequestId(text: string): string | null {
+  if (!text.includes(RESOLUTION_MARK)) return null;
+  const id = RESOLUTION_HEAD.exec(text)?.[1];
+  // The server writes the row's UUID into the turn; every id the web holds is the public one.
+  return id ? routeId(id) : null;
+}
+
+/** Where the turn telling the agent a request ended stands, as the request's card says it. */
+export type ResolutionTurnProgress =
+  | { stage: 'queued'; sendNow?: () => void; sending?: boolean }
+  | { stage: 'steered' }
+  | { stage: 'read'; at?: string };
+
+export const RESOLUTION_PROGRESS_COPY = {
+  queued: 'Agent reads it next turn',
+  sendNow: 'Send now',
+  sendNowTip: 'Send into the current turn now',
+  sending: 'Sending…',
+  steered: 'Sent into this turn',
+  read: 'Agent has it',
+} as const;
 
 /* ── Remind me later ──────────────────────────────────────────────────────────────────────────────
    The server has no snooze, so a reminder belongs to this browser: it folds the card here, and

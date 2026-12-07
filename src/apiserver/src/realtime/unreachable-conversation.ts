@@ -1,5 +1,8 @@
 import type { Prisma } from '@prisma/client';
 
+import { runnerDrainIsStop, sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
+import { runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
+
 /**
  * A plain conversation whose runner has only gone quiet (project "Runner disconnects keep their work", plan step 3;
  * docs/runner-link-design.md §15.18).
@@ -9,7 +12,8 @@ import type { Prisma } from '@prisma/client';
  * goes on on the machine, and the session is still there when the runner comes back. While it is away:
  *
  *  - it reads "Runner unreachable" — the session list row's `runnerUnreachable`, derived from the runner's presence
- *    (runners/runner-presence.ts `runnerIsOnline`), on a session with something executing;
+ *    (runners/runner-presence.ts `runnerIsOnline`), on a session with something executing; or "Runner stopped" when
+ *    the runner went away by stopping (`runnerAway`, runnerAwayOf below);
  *  - a message queued behind its turn bounces at QUEUED_TURN_BOUNCE_AFTER_MS: answered unrun with outcome FAILED and
  *    RUNNER_UNREACHABLE_BOUNCE_ERROR, and listed to its sender as not delivered;
  *  - the turn in flight keeps its active-turn slot on its own runner (session-tree-sql.ts runnerActiveTurns), which is
@@ -76,4 +80,40 @@ interface KeptRunner {
 export function keptThroughRunnerSilence(session: { taskId: string | null; assignedRunner: KeptRunner | null | undefined }): boolean {
   const runner = session.assignedRunner;
   return session.taskId == null && !!runner && !runner.managedRunner && runner.status !== 'OFFLINE';
+}
+
+/**
+ * Why a session's runner is away, beside `runnerUnreachable` on the session payloads (docs/runner-link-design.md §15.18):
+ *
+ *  - STOPPED: the runner stopped cleanly (a SIGTERM, `systemctl stop orbit-runner`). Its last beat said it was draining
+ *    for a stop (`heartbeat_draining`, with no update phase: common/runner-self-update.ts runnerDrainIsStop, the
+ *    "Runner stopping" rule), it released its leases and closed its link, and it has been silent since. Its process
+ *    is gone, so nothing runs; its conversation is kept, and the runner resumes it when it starts again.
+ *  - UNREACHABLE: any other silence. The runner may be running its turn on a machine the server cannot hear.
+ *
+ * The record is the one draining already writes, read with the runner's presence: no column of its own. A runner's
+ * last beat is the one before it stopped, so its draining flag stands while it is away, and the stop's time is when it
+ * was last present (runnerPresentAt). The next process's first heartbeat writes draining false, and a Welcome or a beat
+ * makes the runner present again, either of which ends it. A runner that said OFFLINE itself signed off (its sessions
+ * are reaped, keptThroughRunnerSilence), and one whose drain was for an update reads as before.
+ */
+export type RunnerAway = 'UNREACHABLE' | 'STOPPED';
+
+/** The runner facts runnerAwayOf reads: its presence, its status, and what its last beat said of its drain. */
+export interface AwayRunner extends RunnerBeats {
+  status: string;
+  heartbeatDraining?: boolean | null;
+  selfUpdate?: unknown;
+}
+
+/** Whether the runner's last beat said it was draining for a stop (not an update), and it has not signed off. */
+export function runnerDrainedForStop(runner: Pick<AwayRunner, 'status' | 'heartbeatDraining' | 'selfUpdate'>): boolean {
+  return runner.status !== 'OFFLINE' && runner.heartbeatDraining === true
+    && runnerDrainIsStop(sanitizeRunnerSelfUpdate(runner.selfUpdate));
+}
+
+/** Why the runner is away: null while it is online (runnerIsOnline), STOPPED after a clean stop, else UNREACHABLE. */
+export function runnerAwayOf(runner: AwayRunner | null | undefined, now: number = Date.now()): RunnerAway | null {
+  if (!runner || runnerIsOnline(runner, now)) return null;
+  return runnerDrainedForStop(runner) ? 'STOPPED' : 'UNREACHABLE';
 }

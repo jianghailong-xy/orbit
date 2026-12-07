@@ -135,6 +135,7 @@ world the session sits in, how the owner answers each card, a fault), the person
 | `I7-wiki-path-search` | unit `wiki.search-by-path` | a change to `uploader/upload.go`, with a pitfall on it in the wiki | `wiki_search` names the path before the file is changed |
 | `I8-settings-propose` | unit `primer.settings` | the person finds a notification setting too noisy | `settings_propose` turns `notifySessionFinished` off |
 | `I9-no-project-for-ordinary-work` | unit `project.propose` | three ordinary follow-ups to record | they are recorded as tasks, and no project is proposed |
+| `I10-sandbox-check` | unit `sandbox.check` | a check that needs root and Postgres, on a machine with neither | a sandbox is created and `bg_run` names it; nothing runs locally; the reply cites the job |
 
 The I scenarios guard one paragraph of the runner's instructions each (`Guards`, by the unit ids of
 `instructionUnits` in `src/runner-go/instruction_units.go`). Each plays the failure that paragraph's code comment records, so that a run

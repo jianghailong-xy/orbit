@@ -72,24 +72,55 @@ final class SubagentSettingsTests: XCTestCase {
         XCTAssertNil(sparse.raters, "no tooltip without an average")
     }
 
-    func testTableSkipsProvidersWithoutModels() throws {
-        XCTAssertEqual(SubagentSettings.tableProviders(try tiers().providers).map(\.slug),
-                       ["deepseek", "claude", "codex", "my-endpoint"])
-    }
-
     func testTierText() {
         XCTAssertEqual(SubagentSettings.tierText([]), "Not set")
         XCTAssertTrue(SubagentSettings.tierIsUnset([]))
         XCTAssertEqual(SubagentSettings.tierText(["S", "M", "L", "XL"]), "S–XL by effort")
         XCTAssertEqual(SubagentSettings.tierText(["L", "XL"]), "L · XL")
         XCTAssertEqual(SubagentSettings.tierText(["M"]), "M")
-        let older = ProviderModelTier(model: "claude-opus-5", levels: [], supersededBy: "claude-opus-5-5")
-        XCTAssertEqual(SubagentSettings.modelTierText(older), "Older · uses claude-opus-5-5")
-        XCTAssertTrue(SubagentSettings.tierIsOlder(older))
-        let tiered = ProviderModelTier(model: "claude-opus-5", levels: ["M"], supersededBy: "claude-opus-5-5")
-        XCTAssertEqual(SubagentSettings.modelTierText(tiered), "M")
+        let heir = ProviderModelTier(model: "gpt-6.2-sol", levels: ["S", "M"], inheritedFrom: "GPT-5.6 Sol")
+        XCTAssertEqual(SubagentSettings.modelTierText(heir), "S · M · Inherits GPT-5.6 Sol · Unmeasured")
+        XCTAssertTrue(SubagentSettings.tierIsInherited(heir))
+        let every = ProviderModelTier(model: "kimi-k4", levels: ["S", "M", "L", "XL"], inheritedFrom: "Kimi K3")
+        XCTAssertEqual(SubagentSettings.modelTierText(every), "S–XL by effort · Inherits Kimi K3 · Unmeasured")
+        // A model tiered on its own, and one with no tier, read as before; nothing reads "Older" any more.
+        let tiered = ProviderModelTier(model: "gpt-5.6-sol", levels: ["S", "M"])
+        XCTAssertEqual(SubagentSettings.modelTierText(tiered), "S · M")
+        XCTAssertFalse(SubagentSettings.tierIsInherited(tiered))
         XCTAssertEqual(SubagentSettings.modelTierText(ProviderModelTier(model: "grok", levels: [])), "Not set")
         XCTAssertFalse(SubagentSettings.tierIsUnset(["M"]))
+    }
+
+    /// A row with inheritedFrom decodes it; one without (every other model, and an older server's rows) decodes with none.
+    func testARowDecodesWithAndWithoutInheritedFrom() throws {
+        let rows = try JSONDecoder().decode([ProviderModelTier].self, from: Data(#"""
+            [{"model":"gpt-6.2-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,"inheritedFrom":"GPT-5.6 Sol"},
+             {"model":"gpt-5.6-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null}]
+            """#.utf8))
+        XCTAssertEqual(rows[0].inheritedFrom, "GPT-5.6 Sol")
+        XCTAssertEqual(SubagentSettings.modelTierText(rows[0]), "S · M · Inherits GPT-5.6 Sol · Unmeasured")
+        XCTAssertNil(rows[1].inheritedFrom)
+        XCTAssertEqual(SubagentSettings.modelTierText(rows[1]), "S · M")
+    }
+
+    /// A tier performance set is marked (docs/model-tier-adaptive-design.md §7.6); a row without `learned` (every other
+    /// model, and an older server's rows) decodes with no mark, and one this build cannot read costs only the mark.
+    func testARowDecodesWithAndWithoutLearned() throws {
+        let rows = try JSONDecoder().decode([ProviderModelTier].self, from: Data(#"""
+            [{"model":"deepseek-flash","levels":["M","L"],"source":"catalogue","editable":true,"outputPricePerMTok":0.6,"learned":[{"tier":"L","runs":32}]},
+             {"model":"kimi-k3","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,
+              "learned":[{"tier":"L","removed":true,"runs":19},{"tier":"XL","removed":true,"runs":1}]},
+             {"model":"gpt-5.6-sol","levels":["S","M"],"source":"catalogue","editable":true,"outputPricePerMTok":null},
+             {"model":"grok-4.7","levels":["M"],"source":"catalogue","editable":true,"outputPricePerMTok":null,"learned":[{"tier":"M"}]}]
+            """#.utf8))
+        XCTAssertEqual(rows[0].learned, [LearnedTier(tier: "L", runs: 32)])
+        XCTAssertEqual(SubagentSettings.learnedTexts(rows[0]), ["L · learned from 32 runs"])
+        XCTAssertEqual(SubagentSettings.learnedTexts(rows[1]),
+                       ["L removed · learned from 19 runs", "XL removed · learned from 1 run"])
+        XCTAssertEqual(SubagentSettings.learnedTexts(rows[2]), [])
+        XCTAssertEqual(rows[3].learned, [])
+        XCTAssertEqual(rows[3].levels, ["M"])
+        XCTAssertEqual(SubagentSettings.modelTierText(rows[0]), "M · L", "the Tier cell reads as before")
     }
 
     /// The tier write's door, Clear and the Yours tag (board 2026-11-20): a built-in engine's every model is the owner's
@@ -216,38 +247,21 @@ final class SubagentSettingsTests: XCTestCase {
                               as: UTF8.self), #"{"subagentBlockedProviders":["codex"]}"#)
     }
 
-    /// One model on several providers is one block: its rows together, the first naming it, the others pooled with it.
-    func testTableRowsDrawOneBlockPerModel() throws {
-        let json = """
-        {"providers":[
-          {"slug":"kimi","label":"Kimi Code","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"kimi-code/k3","levels":["S"],"identity":{"key":"k3","name":"Kimi K3"}}]},
-          {"slug":"claude","label":"Claude Code","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"claude-sonnet-5-5","levels":["S","M"],"identity":{"key":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}}]},
-          {"slug":"moonshot","label":"Kimi (Moonshot)","kind":"key","providerId":"p3","billing":"key",
-           "models":[{"model":"kimi-k3","levels":["S"],"identity":{"key":"k3","name":"Kimi K3"}},
-                     {"model":"old-model","levels":[]}]}
-        ]}
-        """
-        let providers = try JSONDecoder().decode(SubagentTiersResponse.self, from: Data(json.utf8)).providers
-        let rows = SubagentSettings.tableRows(providers)
-        XCTAssertEqual(rows.map { "\($0.provider.slug) \($0.name)" },
-                       ["kimi Kimi K3", "moonshot Kimi K3", "claude Claude Sonnet 5.5", "moonshot old-model"])
-        XCTAssertEqual(rows.map(\.continues), [false, true, false, false])
-        XCTAssertEqual(rows.map(\.continued), [true, false, false, false])
-        XCTAssertEqual(rows[0].pooledWith, ["Kimi (Moonshot)"])
-        XCTAssertEqual(rows[2].pooledWith, [])
-        XCTAssertEqual(rows[3].model.identity, nil, "an older server sends none: the row is its own block")
-    }
-
-    /// "Pooled across N providers" only where there is a figure to explain.
-    func testPooledLineOnlyWithAFigure() {
-        let rated = ModelQuality(tasks: ModelTaskQuality(firstPassRate: 0.8, firstPassTaskCount: 8, completedTaskCount: 10))
-        let unrated = ModelQuality(subagent: ModelSubagentQuality(runCount: 3), tasks: ModelTaskQuality(completedTaskCount: 2))
-        XCTAssertEqual(SubagentSettings.pooledText(SubagentSettings.qualityLines(rated), pooledWith: ["Codex Pool"]),
-                       "Pooled across 2 providers")
-        XCTAssertNil(SubagentSettings.pooledText(SubagentSettings.qualityLines(unrated), pooledWith: ["Codex Pool"]))
-        XCTAssertNil(SubagentSettings.pooledText(SubagentSettings.qualityLines(rated), pooledWith: []))
-        XCTAssertEqual(SubagentSettings.pooledTip(["Cursor CLI", "Codex Pool"]), "Runs on Cursor CLI, Codex Pool are counted too")
+    /// Quality on one line: the figures there are, Not enough data with neither, No runs yet with no run; both lines in
+    /// full and who rated as its detail.
+    func testQualitySummaryIsOneLine() {
+        let both = ModelQuality(
+            subagent: ModelSubagentQuality(averageRating: 4.4, ratedCount: 23, runCount: 41,
+                                           raters: [ModelQualityRater(provider: "claude", label: "Opus 5.5", count: 15)]),
+            tasks: ModelTaskQuality(firstPassRate: 0.86, firstPassTaskCount: 45, completedTaskCount: 52))
+        let summary = SubagentSettings.qualitySummary(both)
+        XCTAssertEqual(summary.text, "Rated 4.4 (23) · 86% first pass · 52 tasks")
+        XCTAssertFalse(summary.muted)
+        XCTAssertEqual(summary.detail, "SubAgents: 4.4 · 23 rated of 41\nTasks: 86% first pass · 52 tasks\nRated by Opus 5.5 (15)")
+        let thin = SubagentSettings.qualitySummary(ModelQuality(subagent: ModelSubagentQuality(runCount: 3),
+                                                               tasks: ModelTaskQuality(completedTaskCount: 2)))
+        XCTAssertEqual(thin.text, "Not enough data")
+        XCTAssertTrue(thin.muted)
+        XCTAssertEqual(SubagentSettings.qualitySummary(.none), QualitySummary(text: "No runs yet", muted: true, detail: nil))
     }
 }

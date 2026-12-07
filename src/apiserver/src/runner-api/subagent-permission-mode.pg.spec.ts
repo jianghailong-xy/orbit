@@ -184,7 +184,7 @@ test('the mode a SubAgent is spawned in, and every substitution its spawn still 
         ownerId, workspaceId: develop, intent: 'Every morning, check the nightly build',
         title: 'Nightly build check', prompt: 'Check the nightly build.', rule: { kind: 'DAILY' }, timezone: 'UTC',
         startAt: new Date(), accessLevel: 'CHECK_ONLY', envelopeWorkspaceId: develop, envelopeAccessLevel: 'CHECK_ONLY',
-        envelopeRunsPerWeek: 7, envelopeRunLimitMinutes: 30,
+        envelopeRunsPerWeek: 7,
       },
     });
     const run = await prisma.scheduleRun.create({

@@ -283,7 +283,7 @@ test('the remaining modules read the facts, and answer as the stored word did', 
       data: {
         ownerId: ids.ownerId, workspaceId: ids.workspaceId, intent: 'x', title: 'x', prompt: 'x', rule: {}, timezone: 'UTC',
         startAt: new Date(), accessLevel: 'CHECK_ONLY', envelopeWorkspaceId: ids.workspaceId, envelopeAccessLevel: 'CHECK_ONLY',
-        envelopeRunsPerWeek: 1, envelopeRunLimitMinutes: 30,
+        envelopeRunsPerWeek: 1,
       },
     });
     const rows = await everyRow(db, ids);

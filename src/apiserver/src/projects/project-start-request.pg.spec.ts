@@ -16,8 +16,8 @@
  *       assignee has no runner, a project branch with no repository — is 409
  *       START_REQUEST_NOT_READY and files nothing, and one request can be refused by several at
  *       once, every finding in the one answer;
- *   (2) the two warnings — tasks set to start by hand, listed by id and title, and Automatic on a
- *       project branch with no merge check — do not refuse: the request is filed, and they come back
+ *   (2) the two warnings — tasks set to start by hand, listed by id and title, and a project
+ *       branch with no merge check — do not refuse: the request is filed, and they come back
  *       to the coordinator in the answer. They are not filed WITH it (the owner, 2026-10-07): they
  *       are about how the plan is written, which only the coordinator can change, so the stored
  *       request — what the owner's card is drawn from — carries none. Automatic left out is
@@ -27,14 +27,16 @@
  *       EXECUTABLE work, so the exact warning lists below are also its control — code work is not
  *       warned about;
  *   (3) a session that does not coordinate the project is refused 403 and files nothing — and the
- *       one that does is not refused for the Automatic switch being off;
+ *       one that does may ask;
  *   (4) a project that has started is 409 PROJECT_ALREADY_STARTED;
  *   (5) a newer request supersedes the open one, and the same request again writes nothing;
  *   (6) a task filed before the start supersedes the open request, and so does a criteria edit: the
  *       owner's read no longer draws it;
  *   (7) the start door answers the request: it is resolved APPROVED, and what the start records as
  *       asked for is the coordinator's suggestion, so the owner's change is the difference marked;
- *   (8) ask_owner works before the start, with the Automatic switch off, and the answer comes back;
+ *   (3b) a request that says Automatic off is refused 409 PROJECT_ALWAYS_AUTOMATIC and files
+ *       nothing; on, or the field left out, files it with `automatic: true` in its settings;
+ *   (8) ask_owner works before the start, and the answer comes back;
  *   (9) an open start request is an item waiting on the owner, so the coordinator cannot ask to record
  *       the project done over it (`project_request_done`); the start answers it, and it holds
  *       nothing back after;
@@ -302,7 +304,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
   /**
    * A project nobody has started, coordinated from a parked conversation in a workspace on the
    * runner, stating two criteria, with one task serving each — the plan a coordinator would ask to
-   * start. Every option takes one piece of that away. Automatic is off, as `project_create` leaves it.
+   * start. Every option takes one piece of that away.
    */
   async function planned(label: string, options: {
     criteria?: boolean;
@@ -346,10 +348,9 @@ test('a coordinator asks its owner to start the project, and the plan is checked
       });
       await prisma.taskDependency.create({ data: { taskId: tasks[1].id, dependsOnTaskId: tasks[0].id } });
     }
-    const [row] = (await sql.query<{ coordinator_enabled: boolean; started_at: Date | null }>(
-      `SELECT "coordinator_enabled", "started_at" FROM "project" WHERE "id" = $1::uuid`, [id],
+    const [row] = (await sql.query<{ started_at: Date | null }>(
+      `SELECT "started_at" FROM "project" WHERE "id" = $1::uuid`, [id],
     )).rows;
-    assert.equal(row.coordinator_enabled, false, 'the fixture project has Automatic off');
     assert.equal(row.started_at, null, 'the fixture project is not started');
     return { id, sessionId, coordinationWorkspaceId, criteria, tasks };
   }
@@ -625,7 +626,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     assert.equal('defaultProjectBranchName' in stored.payload, false, 'the default is not filed');
     assert.deepEqual(view.startRequest?.startRequest, { ...stored.payload, defaultProjectBranchName: defaultBranch });
     assert.equal(view.startRequest?.detailLine,
-      `project/warnings-${uuidToBase62(project.id).slice(0, 8)} · Automatic on · 3 tasks at a time · no merge check`);
+      `project/warnings-${uuidToBase62(project.id).slice(0, 8)} · 3 tasks at a time · no merge check`);
     assert.deepEqual(view.startRequest?.actions, []);
     assert.deepEqual(view.needsYou, [], 'not among the exceptions');
     assert.deepEqual(view.withCoordinator, []);
@@ -645,7 +646,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     assert.equal(stored.payload.settings.landingCheckTimeoutSeconds, 180);
   });
 
-  await t.test('(3) only the coordinating conversation may ask; the Automatic switch is not asked', async () => {
+  await t.test('(3) only the coordinating conversation may ask', async () => {
     const project = await planned('who-may-ask');
     const stranger = await conversation(project.coordinationWorkspaceId, '一个别的会话');
     for (const [label, session] of [
@@ -659,10 +660,47 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     }
     assert.deepEqual(await requests(project.id), [], 'and the refusals filed nothing');
 
-    // The conversation the project points at asks with Automatic off — the switch is one of the
-    // settings being asked for, not a condition of asking.
+    // The conversation the project points at may ask.
     const filed = await ask(project.id, ` ${project.sessionId} `);
     assert.equal(filed.state, 'OPEN');
+  });
+
+  // ═══ (3b) the retired Automatic switch (docs/all-projects-automatic-design.md §3.4) ═════════════
+
+  await t.test('(3b) a request that says Automatic off is 409 PROJECT_ALWAYS_AUTOMATIC and files nothing', async () => {
+    const project = await planned('retired-switch');
+    const rowOf = async () => (await sql.query<{ row: unknown }>(
+      `SELECT to_jsonb(p) AS "row" FROM "project" p WHERE p."id" = $1::uuid`, [project.id],
+    )).rows[0].row;
+    const before = await rowOf();
+
+    // An old runner always sends the field, `true` unless its agent asked for off.
+    const refusal = await refused(() => ask(project.id, project.sessionId, { ...SUGGESTED, automatic: false }));
+    assert.equal(refusal.status, 409);
+    assert.equal(refusal.body.code, 'PROJECT_ALWAYS_AUTOMATIC');
+    assert.equal(refusal.body.message,
+      'Every project is Automatic now: its coordinator decides when tasks are done, handles failed '
+        + 'checks and merges a project branch into main. Leave `automatic` out and send the request '
+        + 'again: nothing was filed.');
+    assert.deepEqual(await requests(project.id), [], 'the refused request was filed');
+    assert.deepEqual(await rowOf(), before, 'the refused request wrote to the project');
+    assert.equal((await openItems.list(ownerId, project.id)).startRequest, null, 'the owner was asked');
+
+    // On, as that runner sends it for every other request, and left out, as a current one does:
+    // both file the request, and the settings it carries name Automatic on for the installed
+    // clients that will not read them without it.
+    const on = await ask(project.id, project.sessionId, { ...SUGGESTED, automatic: true });
+    assert.equal(on.state, 'OPEN');
+    assert.equal(on.settings.automatic, true);
+    const { automatic: _left, ...withoutAutomatic } = SUGGESTED;
+    const absent = await ask(project.id, project.sessionId, withoutAutomatic as ProjectStartRequestBody);
+    assert.equal(absent.itemId, on.itemId, 'on and left out are the same request: the one already open');
+    assert.equal(absent.alreadyOpen, true);
+    assert.equal(absent.settings.automatic, true);
+    const stored = await requests(project.id);
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].payload.settings.automatic, true);
+    assert.deepEqual(await rowOf(), before, 'a start request writes nothing to the project, Automatic included');
   });
 
   // ═══ (4) a started project ═════════════════════════════════════════════════════════════════════
@@ -672,7 +710,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
     });
@@ -805,7 +842,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     const strayRefusal = await refused(async () => acceptance.startProject(ownerId, stray.id, {
       criteriaDigest: await seal(stray.id),
       line: 'MAIN',
-      automatic: false,
       maxConcurrentTasks: 1,
       mergeCheckCommand: null,
       requestId: filed.itemId,
@@ -819,7 +855,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
 
   // ═══ (8) ask_owner before the start ═══════════════════════════════════════════════════════════
 
-  await t.test('(8) before the start, with Automatic off, the coordinator can ask and hears back', async () => {
+  await t.test('(8) before the start, the coordinator can ask and hears back', async () => {
     const project = await planned('asks-first');
     const asked = await openItems.askOwner(ownerId, project.id, project.sessionId, {
       question: 'Should B wait for A to land, or start beside it?',
@@ -827,7 +863,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
       recommendedOption: 0,
       clientQuestionId: 'before-start',
     });
-    assert.equal(asked.state, 'OPEN', 'filed, although nothing has started and Automatic is off');
+    assert.equal(asked.state, 'OPEN', 'filed, although nothing has started');
     const stranger = await conversation(project.coordinationWorkspaceId, '不是协调会话');
     const refusal = await refused(() => openItems.askOwner(ownerId, project.id, stranger, {
       question: 'May I?',
@@ -838,7 +874,7 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     const answered = await openItems.answerOpenItem(ownerId, project.id, asked.itemId, { option: 0 });
     assert.equal(answered.resolution, 'ANSWERED');
     assert.equal(answered.delivery?.sessionId, project.sessionId,
-      'the answer reaches the coordinator with the switch off');
+      'the answer reaches the coordinator before the start');
     const { rows: turns } = await sql.query<{ client_turn_id: string; content: string }>(
       `SELECT "client_turn_id", "content" FROM "conversation_turn"
         WHERE "session_id" = $1::uuid AND "client_turn_id" LIKE 'owner-answer:v1:%'`,
@@ -876,7 +912,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       requestId: filed.itemId,
@@ -905,7 +940,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       mergeCheckTimeoutSeconds: 90,
@@ -935,7 +969,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, project.id, {
       criteriaDigest: await seal(project.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       requestId: filed.itemId,
@@ -955,7 +988,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, unnamed.id, {
       criteriaDigest: await seal(unnamed.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
     });
@@ -967,7 +999,6 @@ test('a coordinator asks its owner to start the project, and the plan is checked
     await acceptance.startProject(ownerId, cleared.id, {
       criteriaDigest: await seal(cleared.id),
       line: 'PROJECT_BRANCH',
-      automatic: false,
       maxConcurrentTasks: 3,
       mergeCheckCommand: 'npm test',
       mergeCheckTimeoutSeconds: null,

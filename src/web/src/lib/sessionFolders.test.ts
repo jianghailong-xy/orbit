@@ -3,6 +3,8 @@ import type { SessionMoveTarget, SessionMoveTargets } from '@orbit/shared';
 import { ApiError, type SessionFolder } from '../api';
 import {
   FOLDER_COPY,
+  SCHEDULED_RUNS_FOLDER,
+  filedListPage,
   folderNameDraft,
   folderNameFailure,
   foldersByName,
@@ -14,6 +16,7 @@ import {
   moveTargetFooter,
   moveTargetRows,
   movedToFolderToast,
+  placedByOwnFiling,
   sessionFolderListing,
   sessionsInFolder,
 } from './sessionFolders';
@@ -25,6 +28,35 @@ const readings = {
   needsYou: (s: Row) => !!s.needsYou,
   motion: (s: Row) => s.motion ?? null,
 };
+
+describe('filedListPage: where a conversation opened by its address puts the list', () => {
+  const folderId = '3570Fq1KjD23YPzNo1dbN';
+  it('is the folder it is filed in', () => {
+    expect(filedListPage({ runSource: 'MANUAL', folderId })).toBe(folderId);
+  });
+  it('is Scheduled runs for a scheduled run, filed or not', () => {
+    expect(filedListPage({ runSource: 'SCHEDULE', folderId })).toBe(SCHEDULED_RUNS_FOLDER);
+  });
+  it('is the workspace\'s own list for a session in no folder', () => {
+    expect(filedListPage({ runSource: 'MANUAL', folderId: null })).toBeNull();
+    expect(filedListPage({})).toBeNull();
+  });
+  it('never throws on an id it cannot read, since the splash calls it while it renders', () => {
+    expect(filedListPage({ folderId: 'not-an-id' })).toBe('not-an-id');
+  });
+});
+
+describe('placedByOwnFiling', () => {
+  it('holds for a session in no project, a coordinator and a landing', () => {
+    expect(placedByOwnFiling({})).toBe(true);
+    expect(placedByOwnFiling({ projectMembership: null })).toBe(true);
+    expect(placedByOwnFiling({ projectMembership: { role: 'COORDINATOR' } })).toBe(true);
+    expect(placedByOwnFiling({ projectMembership: { role: 'LANDING' } })).toBe(true);
+  });
+  it('does not hold for a project member, which goes where its coordinator is', () => {
+    expect(placedByOwnFiling({ projectMembership: { role: 'MEMBER' } })).toBe(false);
+  });
+});
 
 describe('listShowsFolders', () => {
   it('shows folders in Open and Completed, never in Trash or under a tag', () => {
@@ -72,6 +104,16 @@ describe('sessionFolderListing', () => {
     expect(release).toMatchObject({ needsYou: 1, running: true });
     // A background job in flight runs the folder too: no separate, quieter mark.
     expect(wiki).toMatchObject({ needsYou: 0, running: true });
+  });
+
+  it('waits where a full runner holds a session inside, read from the list\'s own reading, and never offline', () => {
+    const held = (s: Row) => s.id === 's1';
+    const [empty, release] = sessionFolderListing(sessions, folders, { view: 'open', byTag: false, ...readings, waiting: held }).folders;
+    expect([empty.waiting, release.waiting]).toEqual([false, true]);
+    // Without the reading no folder waits; with the Runner offline none does either.
+    expect(sessionFolderListing(sessions, folders, { view: 'open', byTag: false, ...readings }).folders.some((r) => r.waiting)).toBe(false);
+    expect(sessionFolderListing(sessions, folders, { view: 'open', byTag: false, runnerOffline: true, ...readings, waiting: held })
+      .folders.some((r) => r.waiting)).toBe(false);
   });
 
   it('draws no activity while the Runner is offline, but still counts who waits on you', () => {

@@ -206,6 +206,7 @@ public enum Notifications {
         case .browserSignIn: return BrowserSignInCopy.action
         case .change: return "Review"
         case .projectReopen: return "Review"
+        case .gitIdentity: return "Review"
         }
     }
 

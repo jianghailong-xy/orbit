@@ -47,6 +47,7 @@ import { wikiPlanWaiting } from './wiki-plan-waiting';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiController } from './wiki.controller';
 import { WikiService } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -213,9 +214,8 @@ async function session(h: Harness, ownerId: string, workspaceId: string, runnerI
 }
 
 async function toolCall(h: Harness, sessionId: string, output: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output","started_at") VALUES ($1,$2,'Bash',$3,now())`, [id, sessionId, JSON.stringify(output)]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).toolUseId!;
 }
 
 async function space(h: Harness, owner: Account, title: string): Promise<string> {

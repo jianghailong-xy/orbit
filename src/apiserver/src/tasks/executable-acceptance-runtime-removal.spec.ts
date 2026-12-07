@@ -201,6 +201,16 @@ const KEPT_0200_OBJECTS = [
   'executable_runtime_overlay_read_surface',
 ];
 
+/**
+ * Kept objects a later, separate removal dropped, and the one migration allowed to. 2167 took the heartbeat ledger and
+ * what read it once nothing had written a heartbeat for three months.
+ */
+const LATER_REMOVALS: Readonly<Record<string, string>> = {
+  executable_runtime_heartbeat: '2167_drop_executable_runtime_heartbeat',
+  executable_runtime_liveness: '2167_drop_executable_runtime_heartbeat',
+  executable_runtime_overlay_read_surface: '2167_drop_executable_runtime_heartbeat',
+};
+
 function migrations(): Array<{ dir: string; sql: string }> {
   return readdirSync(MIGRATIONS)
     .filter((dir) => /^\d{4}_/.test(dir))
@@ -613,9 +623,11 @@ test('(s) no compose service, daemon or replacement acceptance executor is intro
   // prometheus-data, pg-monitor-secret, grafana-data, loki-data and alloy-data, are the monitoring profile the account
   // owner decided on 2026-11-20 (project 350mFkGGRDovIfipePH2O), not this removal; test/compose-topology.test.mjs (t)
   // pins them.
+  // nginx-exporter and nats-exporter joined that profile on 2026-12-03 (task 3585Hs0wx8DObsWS9K0lg), pinned there too.
   assert.deepEqual(services,
     ['postgres', 'pgbackup', 'apiserver', 'wiki-worker', 'web', 'gateway', 'docker-channel', 'managed-runner-firewall',
-      'link-gateway', 'nats', 'prometheus', 'node-exporter', 'pg-monitor-role', 'postgres-exporter', 'grafana', 'loki',
+      'link-gateway', 'nats', 'prometheus', 'node-exporter', 'nginx-exporter', 'nats-exporter',
+    'pg-monitor-role', 'postgres-exporter', 'grafana', 'loki',
       'alloy']);
   for (const word of ['admission', 'acceptance', 'dead-man', 'watchdog', 'coordinator']) {
     assert.equal(compose.toLowerCase().includes(word), false,
@@ -686,7 +698,7 @@ test('the removal states, in its own text, what it keeps of 0200 and why', () =>
       `${kept} is kept silently — the removal must name it and say who owns it`);
     // Read from the removal forward: a migration that re-creates an object it dropped in the same
     // file (0200 does exactly that with the dispatch trigger) is not evidence of anything here.
-    const later = migrations().filter(({ dir }) => dir >= REMOVAL_DIR);
+    const later = migrations().filter(({ dir }) => dir >= REMOVAL_DIR && dir !== LATER_REMOVALS[kept]);
     for (const { dir, sql } of later) {
       assert.equal(
         new RegExp(`DROP\\s+(?:FUNCTION|VIEW|TABLE|TRIGGER)\\s+(?:IF\\s+EXISTS\\s+)?"?${kept}"?`, 'i')

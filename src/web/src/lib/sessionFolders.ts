@@ -4,6 +4,7 @@
 // move reads the same on every client. Pure, so each rule is tested without mounting the console.
 import type { SessionMoveFolder, SessionMoveTarget, SessionMoveTargets } from '@orbit/shared';
 import { ApiError, type SessionFolder } from '../api';
+import { routeId } from './idCodec';
 import type { SessionListView } from './queries';
 
 // ── The list ──
@@ -18,6 +19,9 @@ export interface SessionFolderRow {
   sessionCount: number;
   needsYou: number;
   running: boolean;
+  /** A session in it waits for a free slot on a full runner: the icon's clock while nothing in it runs
+   *  (board docs/mocks/queue-on-folder-and-workspace). */
+  waiting: boolean;
 }
 
 /** A workspace's list as it is drawn: the folder rows on top, then the sessions in no folder, which
@@ -33,6 +37,8 @@ export interface SessionFolderListing<T> {
 export interface FolderSessionReadings<T> {
   needsYou: (session: T) => boolean;
   motion: (session: T) => 'spinner' | 'pulse' | null;
+  /** Whether a full runner holds it (`heldByFullRunner`); absent, none waits. */
+  waiting?: (session: T) => boolean;
 }
 
 /** Whether this list shows folders at all. Trash is flat, and so is a list narrowed to or grouped by
@@ -87,6 +93,7 @@ export function sessionFolderListing<T extends { folderId?: string | null }>(
       needsYou: inside.filter(opts.needsYou).length,
       // An older server's row breathes for a background job rather than spinning: running here all the same.
       running: motions.some((motion) => motion !== null),
+      waiting: !opts.runnerOffline && !!opts.waiting && inside.some(opts.waiting),
     });
   }
   return { folders: rows, sessions: loose };
@@ -140,6 +147,22 @@ export const folderPageEmpty = (view: SessionListView, tag: string | null, place
  * workspace's scheduled runs opened, which every other list leaves out. Its page is `?folder=scheduled`.
  */
 export const SCHEDULED_RUNS_FOLDER = 'scheduled';
+
+/**
+ * The page of its workspace's list a session is filed on: Scheduled runs for a scheduled run, its folder's page,
+ * or null for the workspace's own list. A conversation's address names no page, so this is where the console puts
+ * the list for one it opens; the splash warms that page's read on a reload (BootGate). A project member is placed
+ * by its coordinator instead, which the caller decides. Never throws: an id in neither spelling is kept as it is
+ * (routeId), and the splash reads this while it renders.
+ */
+export const filedListPage = (session: { runSource?: string | null; folderId?: string | null }): string | null =>
+  session.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER : routeId(session.folderId);
+
+/** Whether a session is placed by its own filing: anything but a project member, which goes where its coordinator is. */
+export const placedByOwnFiling = (session: { projectMembership?: { role?: string | null } | null }): boolean => {
+  const role = session.projectMembership?.role;
+  return !role || role === 'COORDINATOR' || role === 'LANDING';
+};
 
 export const SCHEDULED_RUNS_COPY = {
   title: 'Scheduled runs',

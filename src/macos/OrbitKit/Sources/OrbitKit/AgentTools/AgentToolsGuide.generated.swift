@@ -818,9 +818,25 @@ let agentToolsGuideJSON = #"""
       ]
     },
     {
+      "id": "sandboxes",
+      "label": "Orbit Cloud sandboxes",
+      "tools": [
+        "sandbox_create",
+        "sandbox_delete",
+        "sandbox_extend",
+        "sandbox_list",
+        "sandbox_mount",
+        "sandbox_stop",
+        "sandbox_unmount",
+        "sandbox_wake"
+      ]
+    },
+    {
       "id": "providers",
       "label": "Providers",
       "tools": [
+        "model_tier_add",
+        "model_tier_list",
         "provider_create",
         "provider_delete",
         "provider_list",

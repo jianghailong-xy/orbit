@@ -183,17 +183,17 @@ test(
         attemptEndedUnsettledFact({ projectId, taskId, taskStatus: 'FAILED', sessionId })!;
       const key = wakeIdempotencyKey(fact());
 
-      const refused = await wakes.claim(fact(), refuse('COORDINATOR_DISABLED'));
+      const refused = await wakes.claim(fact(), refuse('PROJECT_FUSE_PAUSED'));
       assert.deepEqual(
         { outcome: refused.outcome, code: 'refusalCode' in refused ? refused.refusalCode : null },
-        { outcome: 'REFUSED', code: 'COORDINATOR_DISABLED' },
+        { outcome: 'REFUSED', code: 'PROJECT_FUSE_PAUSED' },
       );
 
       // The refusal is ON THE RECORD. A wake that vanished would leave "it silently did nothing"
       // as a state this table can be in, which is the one thing it exists to prevent.
       const afterRefusal = await wakeRows(db, projectId);
       assert.deepEqual(afterRefusal, [
-        { idempotencyKey: key, status: 'REFUSED', refusalCode: 'COORDINATOR_DISABLED' },
+        { idempotencyKey: key, status: 'REFUSED', refusalCode: 'PROJECT_FUSE_PAUSED' },
       ]);
 
       // ...and the key is free. This is the whole assertion: on `project_action`'s plain unique

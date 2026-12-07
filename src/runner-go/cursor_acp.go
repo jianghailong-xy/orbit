@@ -40,7 +40,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -145,7 +144,7 @@ func startCursorACP(ctx context.Context, spec CursorLaunchSpec, mapper *cursorEv
 		return nil, errors.New("CURSOR_CONFIG_CONFLICT: the Cursor CLI launch needs an absolute entry point and working directory")
 	}
 	procCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(procCtx, spec.Executable, spec.Args...)
+	cmd := engineCommandContext(procCtx, spec.Executable, spec.Args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir, cmd.Env = spec.Cwd, append([]string{}, spec.Env...)
 	stdin, err := cmd.StdinPipe()
@@ -644,7 +643,7 @@ func (a *cursorACPClient) prompt(ctx context.Context, sessionID string, blocks [
 // turn (§3.2).
 func (a *cursorACPClient) dispose() {
 	a.fail(errors.New("the Cursor CLI process was stopped"))
-	_ = a.cmd.Process.Signal(syscall.SIGTERM)
+	_ = askProcessToStop(a.cmd)
 	select {
 	case <-a.readDone:
 	case <-time.After(cursorStopGrace):
@@ -781,6 +780,7 @@ func prepareCursorPrompt(ctx context.Context, t *Transport, job *ClaimedSession,
 	if len(shellContext) > 0 {
 		text = strings.Join(shellContext, "\n") + "\n\n" + text
 	}
+	text = leadWithReplyFileCorrection(job.SessionID, resp, text)
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))
@@ -1286,6 +1286,8 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	stopped := false
 	refused := ""
 	var stopDeadline <-chan time.Time
+	// When the active turn's prompt went to Cursor: the commands it started from then on are the turn's.
+	var promptedAt time.Time
 	var queued []*RunInboxResponse
 	var shellContext []string
 	worktree := func(req *TurnCompleteRequest) {
@@ -1299,6 +1301,14 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 	settle := func(done cursorPromptResult) string {
 		// The turn is over: nothing it asked for may be answered but cancelled from here.
 		bridge.close()
+		if stopped && !promptedAt.IsZero() {
+			// Cursor CLI ends a stopped command itself on Linux (§3.3), but not on Windows, where it
+			// would run on to its end: the runner ends the ones this turn started.
+			if n := endCursorTurnCommands(app.cmd, promptedAt); n > 0 {
+				logln("cursor:", p.job.SessionID, "— ended", n, "command(s) the stopped turn left running")
+			}
+		}
+		promptedAt = time.Time{}
 		if refused != "" && done.err == nil {
 			done.err = errors.New(refused)
 		}
@@ -1418,6 +1428,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		}
 		instructions = ""
 		bridge.begin(turnID)
+		promptedAt = time.Now()
 		promptWG.Add(1)
 		go func() {
 			defer promptWG.Done()
@@ -1440,7 +1451,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stSucceeded, Result: "started in background", Subtype: "shell"}
 		} else {
 			var err error
-			req, err = runSynchronousShellTurn(p.ctx, p.t, p.job, p.execDir, resp, emit)
+			req, err = runSynchronousShellTurn(p.ctx, p.t, p.job, p.execDir, resp, emit, poller)
 			if err != nil {
 				req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: err.Error(), Subtype: "shell"}
 			}
@@ -1547,6 +1558,11 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 				refuseUnsupportedSteer(resp.TurnID, resp.Content, providerCursor, p.job, p.emitFor, p.completeTurn)
 			case "interrupt":
 				stopBackgroundWorkForTurn(p.bg, resp)
+				// A Stop that ended a `!` shell command wrote its marker with that turn, and Cursor, idle
+				// while the command ran, has nothing to cancel (shell_turn_stop.go).
+				if poller.stoppedShellTurn(resp) && activeID == "" {
+					continue
+				}
 				p.emit(evInterrupt, map[string]interface{}{})
 				if activeID != "" && !stopped {
 					stopped = true

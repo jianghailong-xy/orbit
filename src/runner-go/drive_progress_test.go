@@ -41,7 +41,7 @@ func TestDriveTransferReportsItsBytesAsToolOutput(t *testing.T) {
 	defer bg.stopAll()
 	dir := t.TempDir()
 	svc := &bgJobService{bg: bg, token: "test-token", execDir: dir, scratchDir: dir}
-	socket := filepath.Join(t.TempDir(), "bg.sock")
+	socket := filepath.Join(shortSocketDir(t), "bg.sock")
 	stopService, err := startBgJobService(context.Background(), svc, socket, filepath.Join(dir, "bg.token"))
 	if err != nil {
 		t.Fatal(err)

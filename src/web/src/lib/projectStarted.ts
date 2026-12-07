@@ -50,12 +50,15 @@ export function parseProjectStarted(payload: unknown): ProjectStartedCard | null
   };
 }
 
+/** The settings a start recorded. `automatic` is not required: every project is Automatic, so a
+ *  server may stop writing it, and a record from before may still carry it, which is kept as it
+ *  came and drawn nowhere. */
 function settingsOf(value: unknown): ProjectStartSettings | null {
   if (!value || typeof value !== 'object') return null;
   const settings = value as Record<string, unknown>;
   if (
     (settings.line !== 'PROJECT_BRANCH' && settings.line !== 'MAIN')
-    || typeof settings.automatic !== 'boolean'
+    || (settings.automatic !== undefined && typeof settings.automatic !== 'boolean')
     || count(settings.maxConcurrentTasks) === null
     || (settings.mergeCheckCommand !== null && typeof settings.mergeCheckCommand !== 'string')
   ) {
@@ -66,7 +69,7 @@ function settingsOf(value: unknown): ProjectStartSettings | null {
     ...(typeof settings.projectBranchName === 'string'
       ? { projectBranchName: settings.projectBranchName }
       : {}),
-    automatic: settings.automatic,
+    ...(typeof settings.automatic === 'boolean' ? { automatic: settings.automatic } : {}),
     maxConcurrentTasks: settings.maxConcurrentTasks as number,
     mergeCheckCommand: (settings.mergeCheckCommand as string | null) ?? null,
     // The main branch the start recorded, which the settings line's Directly into names.

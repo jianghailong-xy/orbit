@@ -54,8 +54,8 @@ func codexRuntimeWorkspaceRoots(permissionMode string, job *ClaimedSession, exec
 }
 
 func codexSandboxPolicy(permissionMode string, job *ClaimedSession, execDir, upDir string) map[string]interface{} {
-	if codexCloudSandboxOff(job, permissionMode) {
-		// Codex's sandbox cannot start in this Orbit Cloud Pod (codex_cloud_sandbox.go).
+	if codexCloudSandboxOff(permissionMode) {
+		// On Orbit Cloud the Pod is the sandbox (codex_cloud_sandbox.go).
 		return map[string]interface{}{"type": "dangerFullAccess"}
 	}
 	if permissionMode == "auto" {
@@ -71,10 +71,10 @@ func codexSandboxPolicy(permissionMode string, job *ClaimedSession, execDir, upD
 	return map[string]interface{}{"type": "dangerFullAccess"}
 }
 
-// codexThreadSandboxMode is codexSandboxMode for this claim: Auto with the sandbox off on an Orbit
-// Cloud runner whose Codex sandbox cannot start (codex_cloud_sandbox.go).
-func codexThreadSandboxMode(job *ClaimedSession, permissionMode string) string {
-	if codexCloudSandboxOff(job, permissionMode) {
+// codexThreadSandboxMode is codexSandboxMode on this runner: Auto and the read-only runs with Codex's sandbox
+// off on Orbit Cloud, where the Pod is the sandbox (codex_cloud_sandbox.go).
+func codexThreadSandboxMode(permissionMode string) string {
+	if codexCloudSandboxOff(permissionMode) {
 		return "danger-full-access"
 	}
 	return codexSandboxMode(permissionMode)
@@ -137,6 +137,20 @@ func codexAutoApproval(request codexApprovalRequest, params map[string]interface
 	if (codexAutoCommandTargetsOutsideRoots(command, cwd, autoContext.workspaceRoots) && !readOnlyGit) ||
 		codexAutoCommandNeedsApproval(command, autoContext.tempRoots) {
 		return false, false
+	}
+	// A command in a Windows shell is also read the way that shell reads it (codex_auto_powershell.go), its git paths
+	// included: there a backslash separates a path, where the POSIX reading above takes it for an escape and reads
+	// `git -C C:\other commit` as a directory inside the workspace.
+	if codexAutoWindowsCommandNeedsApproval(command) {
+		return false, false
+	}
+	if kind, body, _ := codexWindowsShellCommand(command); kind != windowsShellNone || codexCommandInPowerShellHere(command) {
+		if kind == windowsShellNone {
+			body = command
+		}
+		if codexAutoCommandTargetsOutsideRoots(strings.ReplaceAll(body, `\`, `\\`), cwd, autoContext.workspaceRoots) {
+			return false, false
+		}
 	}
 	return true, true
 }

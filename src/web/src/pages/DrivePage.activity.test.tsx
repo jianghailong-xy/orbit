@@ -201,7 +201,9 @@ async function open(path = '/drive'): Promise<void> {
 }
 
 const where = (): string | null => container.querySelector('output')?.getAttribute('data-where') ?? null;
-const icon = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.wk-chat-head .files-activity');
+const titleButton = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.wk-chat-head button.wk-chat-title');
+const count = (): string | null => document.querySelector('.wk-chat-title .wk-chat-count')?.textContent ?? null;
+const activityRow = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('.wk-chat-history-row.is-lead .wk-chat-history-open');
 const view = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-testid="drive-activity"]');
 const composer = (): HTMLElement | null => document.querySelector<HTMLElement>('.wk-chat-composer');
 const headings = (): string[] => [...document.querySelectorAll('.drive-act-h')].map((h) => h.textContent ?? '');
@@ -213,33 +215,44 @@ const press = async (node: Element | null | undefined): Promise<void> => {
   await settle();
 };
 const section = (name: string): HTMLElement => document.querySelector<HTMLElement>(`section[aria-label="${name}"]`)!;
+/** Activity is the first row of the title's menu (board drive-chat 03 ② ①, owner Q1 A). */
+const showActivity = async (): Promise<void> => {
+  await press(titleButton());
+  await press(activityRow());
+};
 
-describe('the activity icon in the panel header', () => {
-  it('carries the Agents button\'s count: one held group and three failed syncs no agent is working on', async () => {
+describe('Activity in the title menu (board drive-chat 03 ② ①, owner Q1 A)', () => {
+  it('counts beside the title what the Agents button counts: one held group and three failed syncs no agent is working on', async () => {
     await open();
     const agents = document.querySelector('.files-head-actions .files-agents-count');
     expect(agents?.textContent, 'anime-stage, scans and exports have agents on them; covers-stage asks the owner').toBe('4');
-    expect(icon()?.querySelector('.files-activity-count')?.textContent).toBe('4');
-    expect(icon()?.getAttribute('aria-label')).toBe('Show activity');
-    expect(icon()?.getAttribute('aria-pressed')).toBe('false');
+    expect(count()).toBe('4');
+    expect(document.querySelector('.wk-chat-title .wk-chat-count')?.getAttribute('aria-label')).toBe('4 need you');
+    expect(document.querySelector('.wk-chat-head .files-activity'), 'no activity icon in the head').toBeNull();
+    await press(titleButton());
+    expect(activityRow()?.textContent).toBe('Activity4 need you');
+    expect(activityRow()?.hasAttribute('aria-current')).toBe(false);
   });
 
-  it('toggles between the chat and the activity view, and remembers the view on this browser', async () => {
+  it('turns from the chat to the activity view and back, and remembers the view on this browser', async () => {
     await open();
     expect(composer(), 'the chat shows first').not.toBeNull();
     expect(view()).toBeNull();
 
-    await press(icon());
+    await showActivity();
     expect(view()).not.toBeNull();
     expect(document.querySelector('.wk-chat-title .t')?.textContent).toBe('Activity');
     expect(document.querySelector('.wk-chat-main')?.hasAttribute('hidden'), 'no chat box in the log').toBe(true);
-    expect(icon()?.getAttribute('aria-pressed')).toBe('true');
     expect(local.get('orbit:drive-panel-view')).toBe('activity');
 
     await open();
     expect(view(), 'a reload comes back to the activity view').not.toBeNull();
+    await press(titleButton());
+    expect(view(), 'the menu shows over the view').toBeNull();
+    expect(activityRow()?.getAttribute('aria-current')).toBe('true');
 
-    await press(icon());
+    // + goes back to a chat, as picking one does.
+    await press(document.querySelector('.wk-chat-head [aria-label="New chat"]'));
     expect(view()).toBeNull();
     expect(document.querySelector('.wk-chat-main')?.hasAttribute('hidden')).toBe(false);
     expect(local.get('orbit:drive-panel-view')).toBe('chat');
@@ -253,7 +266,7 @@ describe('the activity view', () => {
       uploadId: 'u', sentBytes: 400, status: 'uploading', error: null, rate: null, entryId: null, file: null,
     }];
     await open();
-    await press(icon());
+    await showActivity();
     expect(headings()).toEqual(['Needs you', 'Agents working on it', 'Running', 'Today', 'Yesterday']);
 
     const needs = section('Needs you');
@@ -284,7 +297,7 @@ describe('the activity view', () => {
 
   it('Review in chat opens that chat and Undo undoes the held group', async () => {
     await open();
-    await press(icon());
+    await showActivity();
     const held = document.querySelector<HTMLElement>(`[data-group="${HELD_GROUP!.id}"]`)!;
     await press(button(held, 'Undo'));
     expect(writes).toContainEqual({ method: 'POST', path: `/api/drive/chats/${CHAT}/groups/${HELD_GROUP!.id}/undo` });
@@ -297,17 +310,17 @@ describe('the activity view', () => {
 
   it('Clear marks a failed sync handled, and the row leaves', async () => {
     await open();
-    await press(icon());
+    await showActivity();
     const row = document.querySelector<HTMLElement>(`[data-sync="${FAILED_SYNC.id}"]`)!;
     await press(button(row, 'Clear'));
     expect(writes).toContainEqual({ method: 'POST', path: `/api/drive/syncs/${FAILED_SYNC.id}/handled` });
     expect(document.querySelector(`section[aria-label="Needs you"] [data-sync="${FAILED_SYNC.id}"]`)).toBeNull();
-    expect(icon()?.querySelector('.files-activity-count')?.textContent).toBe('3');
+    expect(count()).toBe('3');
   });
 
   it('the hand-off button reads by whether the sync\'s session can take a turn', async () => {
     await open();
-    await press(icon());
+    await showActivity();
     const own = document.querySelector<HTMLElement>(`section[aria-label="Needs you"] [data-sync="${FAILED_SYNC.id}"]`)!;
     expect(button(own, 'Have the agent fix it'), 'its session can take a turn').toBeTruthy();
     expect(button(own, 'Fix in a new chat')).toBeUndefined();
@@ -326,14 +339,14 @@ describe('the activity view', () => {
       return served(id);
     };
     await open();
-    await press(icon());
+    await showActivity();
     const row = document.querySelector<HTMLElement>(`section[aria-label="Needs you"] [data-sync="${FAILED_SYNC.id}"]`)!;
     await press(button(row, 'Have the agent fix it'));
     expect(writes).toContainEqual({ method: 'POST', path: `/api/drive/syncs/${FAILED_SYNC.id}/fix`, body: { mode: 'fix' } });
     expect(document.querySelector(`section[aria-label="Needs you"] [data-sync="${FAILED_SYNC.id}"]`), 'left Needs you before the answer').toBeNull();
     const moved = section('Agents working on it').querySelector<HTMLElement>(`[data-sync="${FAILED_SYNC.id}"]`);
     expect(moved?.textContent).toContain('Fixing 4 failed files');
-    expect(icon()?.querySelector('.files-activity-count')?.textContent).toBe('3');
+    expect(count()).toBe('3');
 
     answer();
     await settle();
@@ -346,17 +359,17 @@ describe('the activity view', () => {
   it('a refused hand-off puts the row back under Needs you', async () => {
     fixAnswer = async () => reply(409, { code: 'DRIVE_SYNC_HANDLED', message: "This sync's failures have been handled." });
     await open();
-    await press(icon());
+    await showActivity();
     const row = document.querySelector<HTMLElement>(`[data-sync="${ENDED_SYNC.id}"]`)!;
     await press(button(row, 'Fix in a new chat'));
     expect(writes).toContainEqual({ method: 'POST', path: `/api/drive/syncs/${ENDED_SYNC.id}/fix`, body: { mode: 'fix' } });
     expect(section('Needs you').querySelector(`[data-sync="${ENDED_SYNC.id}"]`)).not.toBeNull();
-    expect(icon()?.querySelector('.files-activity-count')?.textContent).toBe('4');
+    expect(count()).toBe('4');
   });
 
   it('Retry failed hands the failures off too, asking only for a resync', async () => {
     await open();
-    await press(icon());
+    await showActivity();
     const row = document.querySelector<HTMLElement>(`[data-sync="${FAILED_SYNC.id}"]`)!;
     await press(button(row, 'Retry failed'));
     expect(writes).toContainEqual({ method: 'POST', path: `/api/drive/syncs/${FAILED_SYNC.id}/fix`, body: { mode: 'retry' } });
@@ -365,7 +378,7 @@ describe('the activity view', () => {
 
   it('a hand-off whose agent asks something is back under Needs you with its question and Answer in session', async () => {
     await open();
-    await press(icon());
+    await showActivity();
     const row = section('Needs you').querySelector<HTMLElement>(`[data-sync="${ASKING_SYNC.id}"]`)!;
     expect(row.textContent).toContain('The agent needs you: 0977/cover.png is owned by root. Allow sudo?');
     expect(button(row, 'Have the agent fix it'), 'answered in the session, not handed off again').toBeUndefined();
@@ -375,7 +388,7 @@ describe('the activity view', () => {
 
   it('Undo a chat\'s change group and Restore a deletion call the routes that take them', async () => {
     await open();
-    await press(icon());
+    await showActivity();
     const today = section('Today');
     const lineOf = (text: string) => [...today.querySelectorAll<HTMLElement>('.drive-act-line')].find((l) => l.textContent?.includes(text))!;
     expect(button(lineOf('Wrote 2 files'), 'Undo'), 'plain writes have no undo').toBeUndefined();
@@ -389,7 +402,7 @@ describe('the activity view', () => {
 
   it('heads each group by its session: Open chat for a Drive chat, Open session otherwise', async () => {
     await open();
-    await press(icon());
+    await showActivity();
     const heads = [...section('Today').querySelectorAll<HTMLElement>('.drive-act-ghead')];
     const chatHead = heads.find((h) => h.textContent?.includes('Tidy up Books'))!;
     const sessionHead = heads.find((h) => h.textContent?.includes('Write the quarterly report'))!;
@@ -411,7 +424,7 @@ describe('the activity view', () => {
       dropKey: 'd', uploadId: 'u', sentBytes: 500, status: 'paused', error: null, rate: null, entryId: null, file: null,
     }];
     await open();
-    await press(icon());
+    await showActivity();
     const row = document.querySelector<HTMLElement>('[data-upload="up-paused"]')!;
     expect(row.textContent).toContain('Pack/sub/big.iso');
     expect(row.textContent).toContain('Paused · 25%');

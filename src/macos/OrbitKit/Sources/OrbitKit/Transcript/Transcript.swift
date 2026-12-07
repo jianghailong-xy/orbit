@@ -70,16 +70,19 @@ public struct MainCheckoutNoticeItem: Equatable, Sendable, Codable, Identifiable
     public let changed: MainCheckoutChangedNotice?
     /// Set for a result line.
     public let result: MainCheckoutActionResult?
+    /// GIT_IDENTITY_MISSING only: the refused action, sent again once set_identity is done.
+    public var retry: MainCheckoutRetry? = nil
     /// The event's `ts`: when the card was written, which decides whether the heartbeat can speak for it.
     public var ts: String? = nil
 
     public init(id: String, seq: Int, notice: String, changed: MainCheckoutChangedNotice? = nil,
-                result: MainCheckoutActionResult? = nil, ts: String? = nil) {
+                result: MainCheckoutActionResult? = nil, retry: MainCheckoutRetry? = nil, ts: String? = nil) {
         self.id = id
         self.seq = seq
         self.notice = notice
         self.changed = changed
         self.result = result
+        self.retry = retry
         self.ts = ts
     }
 }
@@ -264,7 +267,12 @@ public struct UserBubble: Equatable, Sendable, Codable {
     public var evidenceSendBack: EvidenceSendBackCard?
     public var runQuestion: RunQuestionCard?
     public var runNotice: RunNoticeCard?
+    public var taskFailure: TaskFailureCard?
     public var sessionOpening: SessionOpeningCard?
+    /// A scheduled run's opening turn, when the control plane recorded the run's card beside the echo
+    /// (`scheduledRun`, `ScheduledRunCard.parse`): the `<scheduled-run>` block and the prompt, drawn as
+    /// the run they start rather than as the owner's bubble. Nil for every other turn.
+    public var scheduledRun: ScheduledRunCard?
     /// The control plane wrote this queued turn itself (`QueuedTurnInfo.authoredByOrbit`), so nobody
     /// typed it: taken off the queue unrun, it hands nothing back to the composer.
     public var authoredByOrbit: Bool
@@ -334,7 +342,9 @@ public struct UserBubble: Equatable, Sendable, Codable {
                 evidenceSendBack: EvidenceSendBackCard? = nil,
                 runQuestion: RunQuestionCard? = nil,
                 runNotice: RunNoticeCard? = nil,
+                taskFailure: TaskFailureCard? = nil,
                 sessionOpening: SessionOpeningCard? = nil,
+                scheduledRun: ScheduledRunCard? = nil,
                 shell: Bool = false, receipt: Bool = false,
                 deliveryCode: String? = nil, deliveryReason: String? = nil,
                 opensTurn: TurnOpening? = nil, translation: TurnTranslation? = nil) {
@@ -368,7 +378,9 @@ public struct UserBubble: Equatable, Sendable, Codable {
         self.evidenceSendBack = evidenceSendBack
         self.runQuestion = runQuestion
         self.runNotice = runNotice
+        self.taskFailure = taskFailure
         self.sessionOpening = sessionOpening
+        self.scheduledRun = scheduledRun
         self.shell = shell
         self.receipt = receipt
         self.deliveryCode = deliveryCode
@@ -383,7 +395,7 @@ public struct UserBubble: Equatable, Sendable, Codable {
         case note, steer, delivery, itemCard, ownerAnswer, coordinatorDelivery, taskStart, startedCard
         case sessionMessage, externalSender, sessionReplies
         case authoredByOrbit, reviewRequest, reviewReturn, reviewAnswers, withdrawable, shell
-        case evidenceReview, evidenceSendBack, runQuestion, runNotice, sessionOpening
+        case evidenceReview, evidenceSendBack, runQuestion, runNotice, taskFailure, sessionOpening, scheduledRun
         case receipt, deliveryCode, deliveryReason, opensTurn, translation, opening, notSentReason
     }
     public init(from decoder: Decoder) throws {
@@ -427,7 +439,10 @@ public struct UserBubble: Equatable, Sendable, Codable {
         evidenceSendBack = try? c.decodeIfPresent(EvidenceSendBackCard.self, forKey: .evidenceSendBack)
         runQuestion = try? c.decodeIfPresent(RunQuestionCard.self, forKey: .runQuestion)
         runNotice = try? c.decodeIfPresent(RunNoticeCard.self, forKey: .runNotice)
+        taskFailure = try? c.decodeIfPresent(TaskFailureCard.self, forKey: .taskFailure)
         sessionOpening = try? c.decodeIfPresent(SessionOpeningCard.self, forKey: .sessionOpening)
+        // And for a scheduled run's opening turn: a snapshot from before it existed keeps the bubble.
+        scheduledRun = try? c.decodeIfPresent(ScheduledRunCard.self, forKey: .scheduledRun)
         shell = (try? c.decodeIfPresent(Bool.self, forKey: .shell)) ?? false
         // A snapshot from before receipts were drawn held none.
         receipt = (try? c.decodeIfPresent(Bool.self, forKey: .receipt)) ?? false

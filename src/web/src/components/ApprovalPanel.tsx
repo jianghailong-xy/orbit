@@ -8,7 +8,7 @@ import { CardActionButton, CardActions } from './CardAction';
 import { ReviewCard } from './ReviewCard';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
-import { buildBatchGraph, describeShape } from '../lib/batchGraph';
+import { buildBatchGraph, describeShape, validBatchTasks } from '../lib/batchGraph';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { markdownToPlainLines } from '../lib/markdownText';
@@ -598,7 +598,12 @@ function batchPreview(input: unknown, shown?: ApprovalTranslation): BatchPreview
   const obj = (input ?? {}) as { preview?: BatchPreview };
   const preview = obj.preview ?? {};
   if (!shown?.tasks || !preview.tasks) return preview;
-  return { ...preview, tasks: preview.tasks.map((t, i) => ({ ...t, title: shown.tasks?.[i]?.title || t.title })) };
+  return {
+    ...preview,
+    tasks: preview.tasks.map((t, i) =>
+      t && typeof t === 'object' ? { ...t, title: shown.tasks?.[i]?.title || t.title } : t,
+    ),
+  };
 }
 
 function dagInput(input: unknown, shown?: ApprovalTranslation): { preview: DagPreview; note: string } {
@@ -1424,7 +1429,7 @@ function ImpactPills({ preview, withZeroStarting }: {
  */
 function BatchCreateBody({ preview }: { preview: BatchPreview }): JSX.Element {
   const edges = (preview.internalEdges ?? 0) + (preview.externalEdges ?? 0);
-  const tasks = preview.tasks ?? [];
+  const tasks = validBatchTasks(preview.tasks);
   // Described from the window the card draws, not the whole batch — so the sentence says what the
   // picture shows, and the "+N more" below says what it does not.
   const graph = buildBatchGraph(tasks);

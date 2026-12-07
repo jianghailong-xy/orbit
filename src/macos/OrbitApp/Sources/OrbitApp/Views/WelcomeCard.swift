@@ -152,7 +152,7 @@ private struct NoMachineWelcomePage: View {
     }
 }
 
-/// Step 1 is connecting a computer — the install command, as Add Runner gives it — and steps 2–3 open
+/// Step 1 is connecting a computer — the agent's prompt, then the install command as Add Runner gives it — and steps 2–3 open
 /// after it. The machine list is read every 5 s, as the web's guide reads it, until one comes online.
 private struct NoMachineWelcomeCard: View {
     @Environment(AppModel.self) private var app
@@ -166,6 +166,12 @@ private struct NoMachineWelcomeCard: View {
             Divider().padding(.top, 12)
             SetupStepRow(number: 1, done: false) {
                 WelcomeStepHead(title: WelcomeCopy.WELCOME_COMPUTER, help: WelcomeCopy.WELCOME_COMPUTER_OWN)
+                AgentSetupPromptBox()
+                    .padding(.top, 8)
+                Text(WelcomeCopy.WELCOME_RUN_YOURSELF)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 12)
                 Picker(WelcomeCopy.WELCOME_COMPUTER, selection: $platform) {
                     ForEach(RunnerPageFormat.Platform.allCases) { platform in
                         Text(platform.label).tag(platform)
@@ -185,12 +191,15 @@ private struct NoMachineWelcomeCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.top, 8)
-                // Add Runner has the other way in: a machine with no browser, by its code.
-                Button(WelcomeCopy.WELCOME_HAVING_TROUBLE) { addingRunner = true }
-                    .buttonStyle(.plain)
-                    .font(.orbitLabel)
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.top, 6)
+                // Add Runner has the code entry for a machine with no browser, and the way to tell what went wrong.
+                HStack(spacing: 14) {
+                    Button(WelcomeCopy.WELCOME_NO_BROWSER) { addingRunner = true }
+                    Button(WelcomeCopy.WELCOME_HAVING_TROUBLE) { addingRunner = true }
+                }
+                .buttonStyle(.plain)
+                .font(.orbitLabel)
+                .foregroundStyle(Color.accentColor)
+                .padding(.top, 6)
             }
             Divider()
             SetupStepRow(number: 2, done: false) {

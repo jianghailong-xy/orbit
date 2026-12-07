@@ -11,7 +11,7 @@ import (
 // instructionTestShapes is every role with each switch flipped from a task run's, on a runner with and without the
 // drive: enough to reach every unit's appliesTo both ways.
 func instructionTestShapes() []SessionShape {
-	base := SessionShape{Role: roleTaskRun, InsideRecordedWork: true, Watches: true, Wiki: true, Workflows: true, CLI: "/usr/local/bin/orbit"}
+	base := SessionShape{Role: roleTaskRun, InsideRecordedWork: true, Watches: true, Wiki: true, Workflows: true, CLI: testOrbitExe}
 	var shapes []SessionShape
 	for _, role := range []sessionRole{roleTopLevel, roleTaskRun, roleSubAgent, roleCheckOnly, roleHelpAsk, roleCoordinator} {
 		for _, flip := range []func(*SessionShape){
@@ -89,7 +89,7 @@ func TestEveryUnitRendersOnEveryEngine(t *testing.T) {
 	}
 	for _, profile := range append(engineProfiles, unknownEngineProfile) {
 		for _, unit := range instructionUnits {
-			if text := renderInstructionUnit(unit.core, SessionShape{CLI: "/usr/local/bin/orbit"}, profile); strings.Contains(text, "{{") || strings.Contains(text, "}}") {
+			if text := renderInstructionUnit(unit.core, SessionShape{CLI: testOrbitExe}, profile); strings.Contains(text, "{{") || strings.Contains(text, "}}") {
 				t.Errorf("unit %s on %q keeps a placeholder: %q", unit.id, profile.Engine, text)
 			}
 		}
@@ -147,7 +147,7 @@ func TestComposedMCPInstructionsAreThePrimer(t *testing.T) {
 // A unit that names Orbit tools is left out of a session served none of them; one whose carrier does not know the
 // served set (Tools nil) is given every unit, as every carrier is today.
 func TestUnitsFollowTheServedTools(t *testing.T) {
-	shape := SessionShape{Role: roleTaskRun, InsideRecordedWork: true, Watches: true, Wiki: true, Workflows: true, CLI: "/usr/local/bin/orbit"}
+	shape := SessionShape{Role: roleTaskRun, InsideRecordedWork: true, Watches: true, Wiki: true, Workflows: true, CLI: testOrbitExe}
 	if !strings.Contains(compose(shape, claudeCodeProfile).System, orbitWikiPathInstructions) {
 		t.Fatal("a session whose served tools are not known is not given the wiki unit")
 	}
@@ -229,7 +229,7 @@ func TestEachShapeIsGivenOnlyTheUnitsThatApplyToIt(t *testing.T) {
 		return j
 	}
 	system := func(j *ClaimedSession) string {
-		return withOrbitInstructions(j.appendSystemPrompt(), compose(j.sessionShape("/usr/local/bin/orbit"), claudeCodeProfile).System)
+		return withOrbitInstructions(j.appendSystemPrompt(), compose(j.sessionShape(testOrbitExe), claudeCodeProfile).System)
 	}
 	has := func(text string, paragraphs ...string) bool {
 		for _, p := range paragraphs {

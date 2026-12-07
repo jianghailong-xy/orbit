@@ -1,0 +1,82 @@
+/* The one-tap card (docs/mocks/free-model-trial/01-one-tap-card): a card in the conversation, under the held
+   first message, as wide as the conversation's column allows. */
+.fmc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  margin: 12px 0 8px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--text-1);
+  border-radius: 14px;
+  background: var(--bg-raised);
+}
+.fmc-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+.fmc-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text-1);
+}
+.fmc-fine {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.fmc-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+.fmc-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.fmc-option:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.fmc-option-meta {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+/* The Connect a model dialog (ConnectModelDialog, board free-model-trial/04 ③): the card's connect options, grouped. */
+.fmc-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fmc-group {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.fmc-connect .fmc-fine {
+  margin-top: 6px;
+}
+.fmc-connect .fmc-fine a {
+  color: var(--text-3);
+}

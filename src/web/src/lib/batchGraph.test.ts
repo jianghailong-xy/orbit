@@ -76,6 +76,27 @@ describe('buildBatchGraph', () => {
   it('handles an empty batch', () => {
     expect(buildBatchGraph([])).toEqual({ nodes: [], edges: [], width: 0, depth: 0 });
   });
+
+  it('ignores null or non-object task entries without throwing', () => {
+    // Antigravity streams nested tool parameters as a display subset whose array items can arrive as null.
+    expect(buildBatchGraph([null, undefined, 'x'] as unknown as BatchTaskInput[])).toEqual({
+      nodes: [],
+      edges: [],
+      width: 0,
+      depth: 0,
+    });
+
+    const g = buildBatchGraph([
+      null,
+      { title: 'a', ref: 'a' },
+      null,
+      { title: 'b', ref: 'b', dependsOnRefs: ['a'] },
+    ] as unknown as BatchTaskInput[]);
+    expect(g.nodes.map((n) => n.title)).toEqual(['a', 'b']);
+    expect(g.edges).toEqual([{ from: 0, to: 1 }]);
+    expect(g.depth).toBe(2);
+    expect(g.width).toBe(1);
+  });
 });
 
 describe('describeShape', () => {
@@ -174,6 +195,19 @@ describe('batchPreviewGraph', () => {
     const { graph, waitsOutside } = batchPreviewGraph([]);
     expect(graph.marks).toEqual([]);
     expect(graph.edges).toEqual([]);
+    expect(waitsOutside).toBe(0);
+  });
+
+  it('skips null entries and keeps mark and edge indices aligned', () => {
+    const { graph, waitsOutside } = batchPreviewGraph([
+      null,
+      { title: 'first', ref: 'r' },
+      null,
+      { title: 'second', ref: 's', dependsOnRefs: ['r'] },
+    ] as unknown as BatchTaskInput[]);
+    expect(graph.marks.map((m) => m.id)).toEqual(['r', 's']);
+    expect(graph.edges).toEqual([{ sourceMarkId: 'r', targetMarkId: 's' }]);
+    expect(graph.taskCount).toBe(2);
     expect(waitsOutside).toBe(0);
   });
 });

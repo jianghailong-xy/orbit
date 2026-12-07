@@ -13,6 +13,7 @@ import {
   isConnectionFailureText,
 } from '@orbit/shared';
 import { initializesRuntimeDynamically } from '../common/runtime-provider';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { sessionEngine } from '../providers/session-engine';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
 import { heldFilter } from '../common/session-release';
@@ -33,6 +34,7 @@ import { newTerminalResumeHandoffOwner, retireSessionInboxGeneration } from '../
 import { PrismaService } from '../prisma/prisma.service';
 import { returnWaitingSessionsToOpen } from '../sessions/return-to-open';
 import { postRunFailureComment, reclaimStalledTask } from '../tasks/reclaim-stalled-task';
+import { deliverRunFailureToCreator } from '../tasks/task-failure-to-creator';
 import { RealtimeService } from './realtime.service';
 import { announceParkedSessionEnd, claimParkedSessionEnd, fixingLandingWithWakeSource } from './parked-session-end';
 import { readRuntimeStartupFacts, runtimeStartupClock, runtimeStartupOverdue } from './runtime-startup-clock';
@@ -58,8 +60,9 @@ import { settleUnrunWakeTurns, signalDrainedWakeups } from '../runner-api/wake-t
 import {
   APISERVER_PROCESS_QUIET_AFTER_MS,
   RUNNER_SILENT_AFTER_MS,
+  RUNNER_OFFLINE_AFTER_MS,
   RunnerPresenceService,
-  runnerIsOnline,
+  presenceRowPresentSql,
   runnerPresentAt,
   type CellLosses,
   type RunnerBeats,
@@ -309,6 +312,75 @@ function claimedLongAgo(now: number) {
 }
 
 /**
+ * How many held sessions the sweep reads in one page (`heldSessions`): a page's runner presence binds at most this many
+ * runner ids plus one, well under the 32,766 values Prisma lets one PostgreSQL statement bind.
+ */
+const SWEEP_PAGE = 5_000;
+
+/**
+ * How many runners one statement of alertRunnerPresence reads. Each read binds a few values and no relation (the presence
+ * row is joined, not loaded by id), so this bounds what a page holds in memory, not what it binds: read with Prisma's
+ * `presence` relation, the cell's whole live fleet was one statement binding every runner id, which past 32,766 of them
+ * failed every sweep (P2029, the 2026-12-01 GCP cell load test; runner-presence-alert-scale.pg.spec.ts).
+ */
+const PRESENCE_ALERT_PAGE = 5_000;
+
+/** The runner aliased `runner`, joined to its presence row aliased `presence`, when it was last present (runnerPresentAt). */
+const PRESENT_AT = Prisma.sql`GREATEST(${presenceRowPresentSql('presence')}, runner."last_heartbeat_at")`;
+
+/** A runner's `timestamp(3)` columns hold UTC with no zone: bound as an ISO string, cast to exactly that instant. */
+function at(ms: number): Prisma.Sql {
+  return Prisma.sql`${new Date(ms).toISOString()}::timestamp`;
+}
+
+/** The runners past `after` in id order, a page of them: the keyset alertRunnerPresence pages its reads by. */
+function presencePage(after: string | null): { from: Prisma.Sql; to: Prisma.Sql } {
+  return {
+    from: after === null ? Prisma.empty : Prisma.sql`AND runner."id" > ${after}::uuid`,
+    to: Prisma.sql`ORDER BY runner."id" LIMIT ${PRESENCE_ALERT_PAGE}`,
+  };
+}
+
+/**
+ * The runners pushed offline that are online again at `now` (runnerIsOnline): not signed off, and present within
+ * RUNNER_OFFLINE_AFTER_MS. Only these, never the rest of the alerted ones, a page past `after`.
+ */
+export function runnersBackSql(now: number, after: string | null): Prisma.Sql {
+  const page = presencePage(after);
+  return Prisma.sql`
+    SELECT runner."id", runner."offline_alerted_at" AS "offlineAlertedAt"
+      FROM "runner" runner LEFT JOIN "runner_presence" presence ON presence."runner_id" = runner."id"
+     WHERE runner."offline_alerted_at" IS NOT NULL
+       AND runner."status" <> 'OFFLINE'
+       AND ${PRESENT_AT} >= ${at(now - RUNNER_OFFLINE_AFTER_MS)}
+       ${page.from}
+     ${page.to}`;
+}
+
+/**
+ * The runners not yet pushed offline whose silence is news at `now`, a page past `after`: last present (runnerPresentAt)
+ * more than RUNNER_REAP_AFTER_MS ago but within RUNNER_OFFLINE_ALERT_WITHIN_MS, with a beat — its own record or its
+ * presence row's — inside that hour; not signed off, not draining (NULL, from a runner too old to say, is not), and not
+ * Orbit-managed. The silence is judged here, so the read returns the silent runners and never the live fleet.
+ */
+export function runnersGoneSilentSql(now: number, after: string | null): Prisma.Sql {
+  const since = at(now - RUNNER_OFFLINE_ALERT_WITHIN_MS);
+  const page = presencePage(after);
+  return Prisma.sql`
+    SELECT runner."id", ${PRESENT_AT} AS "presentAt"
+      FROM "runner" runner LEFT JOIN "runner_presence" presence ON presence."runner_id" = runner."id"
+     WHERE runner."offline_alerted_at" IS NULL
+       AND runner."status" <> 'OFFLINE'
+       AND runner."heartbeat_draining" IS NOT TRUE
+       AND NOT EXISTS (SELECT 1 FROM "managed_runner" managed WHERE managed."runner_id" = runner."id")
+       AND (runner."last_heartbeat_at" >= ${since} OR presence."last_beat_at" >= ${since})
+       AND ${PRESENT_AT} >= ${since}
+       AND ${PRESENT_AT} < ${at(now - RUNNER_REAP_AFTER_MS)}
+       ${page.from}
+     ${page.to}`;
+}
+
+/**
  * Background sweeper for interactive sessions (Route B). Without it, a session
  * whose runner dies mid-turn would sit RUNNING forever, leaking an active-turn slot.
  * An AWAITING_INPUT session is intentionally independent of runner liveness. One apiserver process
@@ -413,12 +485,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * Orbit-managed runner sleeps by design: none of them is pushed. `offline_alerted_at` records the alert (migration
    * 1800); set and cleared by a conditional update, so each is sent once whichever process sweeps. Only a runner whose
    * offline push was sent is pushed back online.
+   *
+   * Both reads judge presence in SQL and are paged by runner id (`runnersBackSql`, `runnersGoneSilentSql`): they return
+   * the runners back and the runners gone silent, never the live fleet around them.
    */
   async alertRunnerPresence(now: number = Date.now()): Promise<void> {
     if (!this.push) return;
-    const liveness = { id: true, offlineAlertedAt: true, heartbeatDraining: true, ...RUNNER_LIVENESS } as const;
-    for (const r of await this.prisma.runner.findMany({ where: { offlineAlertedAt: { not: null } }, select: liveness })) {
-      if (!runnerIsOnline(r, now)) continue;
+    for await (const r of this.pagesOf<{ id: string; offlineAlertedAt: Date }>((after) => runnersBackSql(now, after))) {
       const cleared = await this.prisma.runner.updateMany({
         where: { id: r.id, offlineAlertedAt: r.offlineAlertedAt },
         data: { offlineAlertedAt: null },
@@ -426,35 +499,27 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       if (cleared.count === 1) void this.push.notifyRunnerPresence(r.id, 'online');
     }
     if (this.databaseRefusedWorkLastSweep || (await this.silenceHold(now)) !== null) return;
-    const since = new Date(now - RUNNER_OFFLINE_ALERT_WITHIN_MS);
-    const silent = await this.prisma.runner.findMany({
-      where: {
-        offlineAlertedAt: null,
-        status: { not: 'OFFLINE' },
-        managedRunner: { is: null },
-        // `not: true` alone would leave out NULL, a runner too old to say whether it drains.
-        AND: [
-          { OR: [{ heartbeatDraining: null }, { heartbeatDraining: false }] },
-          { OR: [{ lastHeartbeatAt: { gte: since } }, { presence: { lastBeatAt: { gte: since } } }] },
-        ],
-      },
-      select: liveness,
-    });
-    const gone = silent.filter((r) => {
-      const at = runnerPresentAt(r)?.getTime();
-      return at !== undefined && at >= since.getTime() && now - at > RUNNER_REAP_AFTER_MS;
-    });
-    if (gone.length === 0) return;
-    const held = (await this.prisma.runnerMassDisconnect.findMany({
-      where: { lostTo: { gte: new Date(now - MASS_DISCONNECT_HOLD_MS) } },
-    })).map((row) => ({ from: row.lostFrom.getTime(), to: row.lostTo.getTime(), runners: row.runners, heard: row.heard }));
-    for (const r of gone) {
-      if (massDisconnectOf(held, r, now)) continue;
+    let held: MassDisconnect[] | undefined;
+    for await (const r of this.pagesOf<{ id: string; presentAt: Date }>((after) => runnersGoneSilentSql(now, after))) {
+      held ??= (await this.prisma.runnerMassDisconnect.findMany({
+        where: { lostTo: { gte: new Date(now - MASS_DISCONNECT_HOLD_MS) } },
+      })).map((row) => ({ from: row.lostFrom.getTime(), to: row.lostTo.getTime(), runners: row.runners, heard: row.heard }));
+      if (massDisconnectOf(held, { lastHeartbeatAt: r.presentAt }, now)) continue;
       const alerted = await this.prisma.runner.updateMany({
         where: { id: r.id, offlineAlertedAt: null },
         data: { offlineAlertedAt: new Date(now) },
       });
       if (alerted.count === 1) void this.push.notifyRunnerPresence(r.id, 'offline');
+    }
+  }
+
+  /** The rows of a read keyed by runner id, PRESENCE_ALERT_PAGE at a time: `page(after)` reads the ones past `after`. */
+  private async *pagesOf<Row extends { id: string }>(page: (after: string | null) => Prisma.Sql): AsyncGenerator<Row> {
+    for (let after: string | null = null; ;) {
+      const rows: Row[] = await this.prisma.$queryRaw<Row[]>(page(after));
+      yield* rows;
+      if (rows.length < PRESENCE_ALERT_PAGE) return;
+      after = rows.at(-1)!.id;
     }
   }
 
@@ -514,9 +579,12 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    */
   private async purgeTrash(): Promise<void> {
     const cutoff = new Date(Date.now() - TRASH_RETENTION_MS);
-    const res = await this.prisma.session.deleteMany({
-      where: { deletedAt: { lt: cutoff }, attachments: { none: KEEPS_SESSION_IN_TRASH } },
-    });
+    const where = { deletedAt: { lt: cutoff }, attachments: { none: KEEPS_SESSION_IN_TRASH } };
+    // Whose sessions go: their files go with them, and each account's stored usage is flagged for it
+    // (drive/drive-usage-sql.ts).
+    const owners = await this.prisma.session.findMany({ where, select: { ownerId: true }, distinct: ['ownerId'] });
+    const res = await this.prisma.session.deleteMany({ where });
+    await flagDriveUsage(this.prisma, owners.map((session) => session.ownerId));
     if (res.count > 0) {
       this.log.log(`purged ${res.count} trashed session(s) past ${TRASH_RETENTION_DAYS}-day retention`);
     }
@@ -551,48 +619,67 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } });
   }
 
+  /**
+   * Every held session the sweep judges, a page of SWEEP_PAGE at a time: their ids in one statement, then each page's rows
+   * with their task and runner. Prisma lets one PostgreSQL statement bind 32,766 values (P2029) and does not split every
+   * relation load to fit: read in one, a runner's presence was a statement binding every distinct assigned runner, so past
+   * ~32,765 of them every sweep failed and nothing was reaped (the 2026-11-30 runner-link load test;
+   * reaper-sweep-scale.pg.spec.ts). A page binds its ids, and each relation load at most a few times its size.
+   *
+   * Each row is judged by the same rules against the sweep's one `now`, as the single read's rows were; a page is only
+   * read later. A session released before its page is read is not held any more and is not read, as the next sweep's read
+   * would not read it; one whose task a page before it changed is judged on that task as it now stands.
+   */
+  private async *heldSessions() {
+    // A LANDING row is platform-driven and has no runner: it must never read as a dropped run,
+    // be force-finalized or be armed for a retry (§2.9 LS6).
+    const where = { ...heldFilter(), sessionKind: 'CONVERSATION' };
+    const ids = (await this.prisma.session.findMany({ where, select: { id: true } })).map((s) => s.id);
+    for (let i = 0; i < ids.length; i += SWEEP_PAGE) {
+      yield* await this.prisma.session.findMany({
+        where: { ...where, id: { in: ids.slice(i, i + SWEEP_PAGE) } },
+        select: {
+          id: true,
+          taskId: true,
+          assignedRunnerId: true,
+          // Where the turn stands for the runner (sessions/session-turn-state.ts).
+          ...TURN_STATE_SELECT,
+          provider: true,
+          providerBuiltin: true,
+          engine: true,
+          ownerId: true,
+          runtimeSessionId: true,
+          lastTurnAt: true,
+          // The claim of the current run: presence as much as a heartbeat (runnerLooksOffline).
+          runClaimedAt: true,
+          cancelRequestedAt: true,
+          endReason: true,
+          // The failure a held session's last turn reported under the new runner protocol, whose release never came:
+          // the cancel-grace branch keeps it (SESSION_RELEASE_V1).
+          lastTurnOutcome: true,
+          // And, for that hold, what its task is told: the failure's words, and whether a retry was armed for it.
+          error: true,
+          retryAt: true,
+          // §13.6 SU6: whether this run is DOING the task's work or looking at it. Only the first
+          // follows the task's lifecycle; see `shouldEndTerminalTask`.
+          startsTaskWork: true,
+          // `autoRunWhenReady` is read for the offline branch of `sweep`: it is the column every
+          // auto-run candidate scan requires, so it is the column that says whether the retry
+          // this reaper stands aside for exists at all.
+          task: { select: { status: true, autoRunWhenReady: true } },
+          assignedRunner: { select: RUNNER_LIVENESS },
+          // What is executing outside a turn, for an idle-looking session whose runner is lost (settleLostWork).
+          engineTurnActive: true,
+          runningSubagents: true,
+          runningBgJobs: true,
+        },
+      });
+    }
+  }
+
   private async sweep(): Promise<void> {
     const now = Date.now();
-    const sessions = await this.prisma.session.findMany({
-      // A LANDING row is platform-driven and has no runner: it must never read as a dropped run,
-      // be force-finalized or be armed for a retry (§2.9 LS6).
-      where: { ...heldFilter(), sessionKind: 'CONVERSATION' },
-      select: {
-        id: true,
-        taskId: true,
-        assignedRunnerId: true,
-        // Where the turn stands for the runner (sessions/session-turn-state.ts).
-        ...TURN_STATE_SELECT,
-        provider: true,
-        providerBuiltin: true,
-        engine: true,
-        ownerId: true,
-        runtimeSessionId: true,
-        lastTurnAt: true,
-        // The claim of the current run: presence as much as a heartbeat (runnerLooksOffline).
-        runClaimedAt: true,
-        cancelRequestedAt: true,
-        endReason: true,
-        // The failure a held session's last turn reported under the new runner protocol, whose release never came:
-        // the cancel-grace branch keeps it (SESSION_RELEASE_V1).
-        lastTurnOutcome: true,
-        // And, for that hold, what its task is told: the failure's words, and whether a retry was armed for it.
-        error: true,
-        retryAt: true,
-        // §13.6 SU6: whether this run is DOING the task's work or looking at it. Only the first
-        // follows the task's lifecycle; see `shouldEndTerminalTask`.
-        startsTaskWork: true,
-        // `autoRunWhenReady` is read for the offline branch below: it is the column every
-        // auto-run candidate scan requires, so it is the column that says whether the retry
-        // this reaper stands aside for exists at all.
-        task: { select: { status: true, autoRunWhenReady: true } },
-        assignedRunner: { select: RUNNER_LIVENESS },
-        // What is executing outside a turn, for an idle-looking session whose runner is lost (settleLostWork).
-        engineTurnActive: true,
-        runningSubagents: true,
-        runningBgJobs: true,
-      },
-    });
+    const sessions = this.heldSessions();
     // Whether THIS sweep has watched the database refuse a unit of work; see the field above for
     // why the answer outlives the sweep. Read together with it, so a refusal fences the rest of
     // this sweep as well as the next one.
@@ -623,7 +710,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }));
     // The sessions not reaped for their runner's silence, by why: logged once for the sweep, below.
     const held = new Map<string, string[]>();
-    for (const s of sessions) {
+    for await (const s of sessions) {
       try {
         const turn = turnStateOf(s);
         const offline = runnerLooksOffline(s.assignedRunner, now, s.runClaimedAt);
@@ -1409,11 +1496,18 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       if (taskId && failed && resetTaskTo === TaskStatus.FAILED && !held) {
         await postRunFailureComment(tx, taskId, opts.failureDetail ?? reason);
       }
+      // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED)
+      // notify the standalone task's creating session after commit, independent of task status.
+      const runFailed = Boolean(
+        taskId && failed && !held && retryAt == null
+        && (resetTaskTo === TaskStatus.FAILED || opts.taskFailure != null),
+      );
       return {
         ok: true,
         word,
         held,
         taskReclaimed,
+        runFailed,
         currentWorkTerminalized,
         // Or the WORK_ELSEWHERE item an identity frozen here opened (§12.15 P-M1). The dependents of a
         // task that delivered nothing are released by the 60 s ready sweep, which asks the same predicate.
@@ -1439,6 +1533,16 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       this.realtime.publishTaskChanged(sessionId, taskId);
       // And the exception item this sweep opened goes to whoever is responsible for it (§4.4 X-D4 1).
       await this.openItems?.deliverForTasks([taskId]);
+    }
+    if ('runFailed' in outcome && outcome.runFailed && taskId) {
+      const sessions = this.sessionsForWakes();
+      if (sessions) {
+        await deliverRunFailureToCreator(this.prisma, sessions, taskId, sessionId)
+          .catch((error) => this.log.warn(
+            `task failure of ${taskId} not handed to its creating session: `
+            + `${error instanceof Error ? error.message : error}`,
+          ));
+      }
     }
     // The item a DONE task's unknown identity opened when this finish settled its work (O-T1), or the
     // WORK_ELSEWHERE item its frozen identity opened (§12.15 P-M1).

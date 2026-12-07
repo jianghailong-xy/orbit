@@ -18,6 +18,7 @@ expect_plan() {
 
 expect_plan $'  src/apiserver/src/main.ts -> apiserver\nSuites: apiserver' src/apiserver/src/main.ts
 expect_plan $'  src/runner-go/integrate.go -> runner-go\nSuites: runner-go' src/runner-go/integrate.go
+expect_plan $'  src/sandbox-init/serve.go -> sandbox-init\nSuites: sandbox-init' src/sandbox-init/serve.go
 expect_plan $'  src/web/src/App.tsx -> web\nSuites: web' src/web/src/App.tsx
 expect_plan $'  src/android/core/build.gradle.kts -> android\nSuites: android' src/android/core/build.gradle.kts
 expect_plan $'  src/macos/OrbitKit/Package.swift -> orbitkit\nSuites: orbitkit' src/macos/OrbitKit/Package.swift

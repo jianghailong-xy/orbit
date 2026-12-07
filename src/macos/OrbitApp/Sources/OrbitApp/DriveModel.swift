@@ -4,6 +4,7 @@ import OrbitKit
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
+import ImageIO
 import UIKit
 #endif
 
@@ -28,6 +29,8 @@ final class DriveModel {
     private(set) var changes = 0
     /// Every entry a phone page has read, by id: a pushed page draws from here before its own read answers.
     private(set) var known: [String: DriveEntry] = [:]
+    /// The phone's Select (a folder's ⋯ menu) is on: the chat button steps aside for the Move and Trash bar.
+    var selecting = false
 
     // MARK: the folder
 
@@ -70,6 +73,8 @@ final class DriveModel {
     /// Which group each paused-link file went in (it may be deep in a deleted folder).
     private(set) var trashGroupOf: [String: String] = [:]
     private(set) var usage: DriveUsage?
+    /// Why the last read of `usage` failed; the figures read before it stay.
+    private(set) var usageError: String?
     private(set) var storage: StorageUsage?
     private(set) var storageError: String?
 
@@ -147,6 +152,7 @@ final class DriveModel {
             guard id == folderID else { return }
             listing = read
             if read.folder.parentId == nil { rootID = read.folder.id }
+            for entry in [read.folder] + read.entries { known[entry.id] = entry }
             loadError = nil
             selection = selection.filter { sel in read.entries.contains { $0.id == sel } }
             learnSessions(read.entries.map(\.lastWriter))
@@ -320,10 +326,12 @@ final class DriveModel {
 
     func preview(for entry: DriveEntry) -> Preview? { previews[previewKey(entry)] }
 
-    private func loadPreview(_ entry: DriveEntry) async {
+    /// Reads a file's preview once per version; a picture's page also reads its neighbours' before they are swiped to.
+    func loadPreview(_ entry: DriveEntry) async {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
         let key = previewKey(entry)
-        guard kind != .none, previews[key] == nil || previews[key] == .failed else { return }
+        // A video is never read here: its player streams it from a play URL (board drive-video-player 02).
+        guard kind != .none, kind != .video, previews[key] == nil || previews[key] == .failed else { return }
         previews[key] = .loading
         do {
             let data = try await api.driveContent(entry.id, maxBytes: DriveLogic.previewBytes(kind, size: entry.sizeBytes))
@@ -332,6 +340,69 @@ final class DriveModel {
             previews[key] = .failed
         }
     }
+
+    #if os(iOS)
+    /// Pictures decoded from their previews, so a picture's page and its viewer don't decode the bytes on every draw.
+    @ObservationIgnored private let pictureImages = NSCache<NSString, UIImage>()
+
+    /// A picture's preview, decoded; nil until its bytes are read, or when they aren't a picture.
+    func pictureImage(for entry: DriveEntry) -> UIImage? {
+        guard case .data(let data)? = preview(for: entry) else { return nil }
+        let key = previewKey(entry) as NSString
+        if let image = pictureImages.object(forKey: key) { return image }
+        guard let image = UIImage(data: data) else { return nil }
+        pictureImages.setObject(image, forKey: key, cost: data.count)
+        return image
+    }
+
+    /// Rows' picture thumbnails, by `<entry id>:<version id>` (board frames 3 and 11).
+    private(set) var thumbnails: [String: UIImage] = [:]
+    /// The thumbnails read or being read, so a row scrolled back into view does not read its picture again.
+    private var thumbnailsAsked: Set<String> = []
+
+    /// An earlier version a row draws instead of the file's current one.
+    struct ThumbnailVersion {
+        let id: String
+        let sizeBytes: Int
+    }
+
+    private func thumbnailKey(_ entry: DriveEntry, _ version: ThumbnailVersion?) -> String {
+        version.map { "\(entry.id):\($0.id)" } ?? previewKey(entry)
+    }
+
+    func thumbnail(for entry: DriveEntry, version: ThumbnailVersion? = nil) -> UIImage? {
+        thumbnails[thumbnailKey(entry, version)]
+    }
+
+    /// Reads a picture small enough to thumbnail and keeps it with `pixels` on its shorter side, so it fills a
+    /// square tile sharply; a failed read keeps the row's icon.
+    func loadThumbnail(_ entry: DriveEntry, version: ThumbnailVersion? = nil, pixels: Int) async {
+        let key = thumbnailKey(entry, version)
+        guard DriveLogic.thumbnailed(entry, size: version?.sizeBytes), thumbnailsAsked.insert(key).inserted else { return }
+        let read: Data?
+        if let version {
+            read = try? await api.driveContent(version.id, version: true)
+        } else {
+            read = try? await api.driveContent(entry.id)
+        }
+        guard let data = read else { return }
+        let image = await Task.detached(priority: .utility) { () -> UIImage? in
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            // The size option bounds the longer side: scale it by the picture's shape (at most 4x, for a strip).
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            let width = properties?[kCGImagePropertyPixelWidth] as? Double ?? 1
+            let height = properties?[kCGImagePropertyPixelHeight] as? Double ?? 1
+            let shape = min(4, max(width, height) / max(1, min(width, height)))
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true,
+                      kCGImageSourceThumbnailMaxPixelSize: Int((Double(pixels) * shape).rounded(.up)),
+                  ] as CFDictionary) else { return nil }
+            return UIImage(cgImage: cg)
+        }.value
+        if let image { thumbnails[key] = image }
+    }
+    #endif
 
     /// The file's replaced versions, newest first.
     func earlierVersions(of entry: DriveEntry) -> [DriveVersion] {
@@ -411,6 +482,31 @@ final class DriveModel {
         await move(entries: ids.compactMap { id in rows.first { $0.id == id } }, to: folder)
     }
 
+    /// Move rows whose entries may not be in this page's listing (a folder dragged from the tree) into a
+    /// folder the tree names: `folderID` nil is the root. Only rows this page knows are checked for already
+    /// being here; the server leaves a move to the same folder alone, so an unknown row is sent as it is.
+    func move(_ ids: [String], into folderID: String?, folderName: String) async {
+        guard let target = folderID ?? rootID else { return }
+        var moved = 0
+        for id in ids where id != target {
+            let entry = rows.first { $0.id == id }
+            if let entry, !DriveLogic.canMove(entry, into: target, ancestorsOfTarget: []) { continue }
+            do {
+                _ = try await api.driveMove(id, to: target)
+                moved += 1
+            } catch {
+                failed("Couldn't move \(entry?.name ?? "that item")", error)
+            }
+        }
+        if moved > 0 {
+            let name = ids.compactMap { id in rows.first { $0.id == id }?.name }.first
+            toast(moved == 1 && name != nil ? DriveLogic.moved(name!, to: folderName)
+                                             : "Moved \(DriveLogic.items(moved)) to \(folderName)", nil)
+        }
+        changes += 1
+        await reload()
+    }
+
     /// Move these entries into a folder (nil: the root) — the phone's pages hold their own rows.
     func move(entries: [DriveEntry], to folder: DriveEntry?) async {
         guard let target = folder?.id ?? rootID else { return }
@@ -438,6 +534,7 @@ final class DriveModel {
     func folders(in parent: String?) async -> (folder: DriveEntry, children: [DriveEntry])? {
         guard let read = try? await api.driveFolder(parent) else { return nil }
         if read.folder.parentId == nil { rootID = read.folder.id }
+        for entry in [read.folder] + read.entries where entry.isFolder { known[entry.id] = entry }
         return (read.folder, DriveLogic.sorted(read.entries.filter(\.isFolder)))
     }
 
@@ -467,6 +564,12 @@ final class DriveModel {
                 await self.refreshAfterWrite()
             }
         })
+    }
+
+    /// A video's play URL, which AVPlayer streams in ranges and a player app opens as it is; nil when the server
+    /// would not give one.
+    func playURL(_ entry: DriveEntry) async -> URL? {
+        try? await api.drivePlayURL(entry.id)
     }
 
     /// Download a file (or one version) into the Downloads folder and show it in Finder. The server mints a link that
@@ -634,13 +737,65 @@ final class DriveModel {
 
     // MARK: Storage
 
+    // MARK: what goes on in a folder (docs/mocks/drive-ios-files-native ③)
+
+    /// A folder's path under the drive's root, "/" for the root, walked up the folders read so far; nil when one on
+    /// the way has not been read.
+    func folderPath(of id: String?) -> String? {
+        guard var current = id else { return "/" }
+        var names: [String] = []
+        for _ in 0..<64 {
+            guard let entry = known[current] else { return nil }
+            guard let parent = entry.parentId else { return "/" + names.reversed().joined(separator: "/") }
+            names.append(entry.name)
+            current = parent
+        }
+        return nil
+    }
+
+    /// What a folder row says about the syncs and uploads going into the folder at `path`, or a sync into it that left
+    /// files behind; the syncs are the tray's, so one cleared on this device is gone here too.
+    func activity(atPath path: String) -> DriveLogic.FolderActivity? {
+        let sending = uploads.compactMap { item -> (path: String, item: DriveUploadItem)? in
+            guard let base = folderPath(of: item.parentID) else { return nil }
+            let dirs = (item.relativePath ?? "").split(separator: "/").dropLast().joined(separator: "/")
+            return ((base == "/" ? "" : base) + "/" + dirs, item)
+        }
+        return DriveLogic.folderActivity(folderPath: path, syncs: syncs, uploads: sending)
+    }
+
+    /// The sync into the folder at `path` whose failures still need the owner, for its Details.
+    func syncNeedingHandling(atPath path: String) -> DriveSync? {
+        syncs.first { $0.needsHandling && DriveLogic.path($0.destPath, isIn: path) }
+    }
+
     func loadStorage() async {
-        usage = try? await api.driveUsage()
+        await loadUsage()
         do {
             storage = try await api.storageUsage()
             storageError = nil
         } catch {
             storageError = APIClient.failureReason(error)
+        }
+    }
+
+    /// The account's figures alone: Storage's, and the summary at the end of the drive's top level.
+    func loadUsage() async {
+        do {
+            usage = try await api.driveUsage()
+            usageError = nil
+        } catch {
+            // A page that closed mid-read has not failed to read.
+            if !Task.isCancelled { usageError = APIClient.failureReason(error) }
+        }
+    }
+
+    /// While the server is still recomputing the figure, read it again every 15 s, for as long as the caller's task
+    /// (the open Storage page) lives.
+    func refreshStaleUsage() async {
+        while usage?.stale == true {
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            await loadUsage()
         }
     }
 
@@ -719,8 +874,11 @@ final class DriveModel {
         publishSyncs()
     }
 
-    /// The toolbar's ring and popover have something to show.
-    var trayShown: Bool { !uploads.isEmpty || !syncs.isEmpty }
+    /// The toolbar's ring and popover have something to show: an upload not yet in, or a sync running or with
+    /// failures not yet handled. A finished sync no longer keeps it up (docs/mocks/drive-mac-android-files-native ④).
+    var trayShown: Bool {
+        uploads.contains { $0.state != .done } || syncs.contains { $0.running || $0.needsHandling }
+    }
 
     private func uploadsMoved() {
         uploads = queue.items

@@ -4,10 +4,13 @@ import {
   DRIVE_CHAT_NOTE_TAG,
   driveChatContextErrors,
   driveChatGuidance,
+  driveChatUploadsDir,
   uuidToBase62,
   wikiChatNoteAttribute,
   type DriveChatContext,
+  type DriveChatGuidanceWhere,
 } from '@orbit/shared';
+import { isSystemWorkspace } from '../workspaces/visible-workspace';
 
 /**
  * What delivery appends to a Drive chat's message (drive/drive-chat.ts; modelled on wiki/wiki-chat-notes.ts): one
@@ -16,7 +19,10 @@ import {
  *
  *   - the standing guidance (@orbit/shared `driveChatGuidance`), on the chat's first message and on the first message
  *     after its text changed — the digest of what was sent is kept on the session (`drive_chat_prompt_digest`), written
- *     in this delivery's transaction, so a claim rolled back sends it again;
+ *     in this delivery's transaction, so a claim rolled back sends it again. Which text is the session's: in the owner's
+ *     Drive-chat workspace, the one that works in the drive itself with the session's own scratch directory; on another
+ *     workspace of an Orbit Cloud runner, the one that reads the drive at ~/Drive; elsewhere, the drive_* tools alone
+ *     (docs/drive-chat-runs-on-cloud.md S7);
  *   - the folder the owner had open and the items they selected, read NOW from the ids the message door kept
  *     (`conversation_turn.drive_context`): each item's path, kind, size and last writer as the drive holds them when the
  *     turn is handed out. An item in Trash, or gone, is left out and said so: Trash is invisible to agents.
@@ -28,7 +34,7 @@ import {
 export interface DriveChatDelivery {
   ownerId: string;
   sessionId: string;
-  /** The runner the session is assigned: an Orbit Cloud runner mounts the drive at ~/Files. */
+  /** The runner the session is assigned: an Orbit Cloud runner mounts the drive at ~/Drive. */
   runnerId: string | null;
   turn: { seq: number; kind: string; driveContext: unknown };
 }
@@ -50,9 +56,12 @@ export async function appendDriveChatNotes(
 ): Promise<string | undefined> {
   let guidance: string[] | null = null;
   if (delivery.turn.kind === 'message') {
-    const lines = driveChatGuidance(await onOrbitCloud(tx, delivery));
+    const told = await tx.session.findUnique({
+      where: { id: delivery.sessionId },
+      select: { driveChatPromptDigest: true, workspace: { select: { systemPurpose: true } } },
+    });
+    const lines = driveChatGuidance(await guidanceWhere(tx, delivery, isSystemWorkspace(told?.workspace)));
     const digest = driveChatGuidanceDigest(lines.join('\n'));
-    const told = await tx.session.findUnique({ where: { id: delivery.sessionId }, select: { driveChatPromptDigest: true } });
     if (told?.driveChatPromptDigest !== digest || (await opensTheChat(tx, delivery.sessionId, delivery.turn.seq))) {
       guidance = lines;
       await tx.session.updateMany({ where: { id: delivery.sessionId }, data: { driveChatPromptDigest: digest } });
@@ -75,14 +84,23 @@ export async function appendDriveChatNotes(
   return [content ?? '', [head, ...body, `</${DRIVE_CHAT_NOTE_TAG}>`].join('\n')].join('\n\n');
 }
 
-/** Whether the session runs on the account's Orbit Cloud runner, which mounts the drive at ~/Files. */
-async function onOrbitCloud(tx: Prisma.TransactionClient, delivery: DriveChatDelivery): Promise<boolean> {
-  if (!delivery.runnerId) return false;
+/**
+ * Which guidance the session is given: in the owner's Drive-chat workspace, the drive is its working directory and its
+ * scratch is its own uploads directory on the Cloud runner (the runner's `uploadsDir`, keyed by the session's UUID);
+ * otherwise whether it runs on the account's Orbit Cloud runner, which mounts the drive at ~/Drive.
+ */
+async function guidanceWhere(
+  tx: Prisma.TransactionClient,
+  delivery: DriveChatDelivery,
+  inDriveChatWorkspace: boolean,
+): Promise<DriveChatGuidanceWhere> {
+  if (inDriveChatWorkspace) return { kind: 'DRIVE', uploadsDir: driveChatUploadsDir(delivery.sessionId) };
+  if (!delivery.runnerId) return { kind: 'LOCAL' };
   const managed = await tx.managedRunner.findFirst({
     where: { runnerId: delivery.runnerId, ownerId: delivery.ownerId, desiredState: { not: 'DELETED' } },
     select: { id: true },
   });
-  return managed !== null;
+  return managed !== null ? { kind: 'CLOUD' } : { kind: 'LOCAL' };
 }
 
 /** Whether this is the chat's first message: no message or steer of the session comes before it. */

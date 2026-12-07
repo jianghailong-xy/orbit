@@ -530,6 +530,9 @@ var catalogRuntimes = []catalogRuntime{
 	// ACP's own list, with each model's parameters, read with the Default account's sign-in: it can
 	// differ by account, and there is none while that account is signed out (cursor_models.go).
 	{providerCursor, cursorCLIAvailable, fetchCursorModelCatalog},
+	// Live Grok Build models probed via ACP `session/new` (configOptions + models.availableModels)
+	// with fallback to `grok models` (grok_models.go).
+	{providerGrok, grokCLIAvailable, fetchGrokModelCatalog},
 }
 
 // models is where c keeps engine's list.
@@ -549,6 +552,8 @@ func (c *ModelCatalog) models(engine string) *[]ModelInfo {
 		return &c.Dsh
 	case providerCursor:
 		return &c.Cursor
+	case providerGrok:
+		return &c.Grok
 	}
 	return nil
 }
@@ -784,6 +789,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		CodelessCheckout:   r.CodelessCheckout,
 		CodelessBranch:     r.CodelessBranch,
 		CreateWorkDir:      r.CreateWorkDir,
+		DriveChat:          r.DriveChat,
 		WorkSubdir:         r.WorkSubdir,
 		MergeTarget:        r.MergeTarget,
 		AgentID:            r.AgentID,
@@ -793,6 +799,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		WikiDisabled:       r.WikiDisabled,
 		DocumentsDisabled:  r.DocumentsDisabled,
 		BrowserEnabled:     r.BrowserEnabled,
+		SandboxEnabled:     r.SandboxEnabled,
 		WorkflowsDisabled:  r.WorkflowsDisabled,
 		ScheduleRun:        r.ScheduleRun,
 		OrchestrationToken: r.OrchestrationToken,
@@ -1679,25 +1686,35 @@ func (l *runnerAgentList) snapshot() []RunnerAgent {
 }
 
 // assetRoots is what the slash-asset scan reads: each agent's workDir, tagged with the agent. Never
-// the runner's own workDir (see RunnerConfig.WorkDir): this scan repeats every five minutes.
+// the runner's own workDir (see RunnerConfig.WorkDir): this scan repeats every five minutes. Nor the
+// drive (drive_chat_cwd.go, S7d): its commands and skills are nobody's configuration, and a walk of it
+// would go over the mount every time.
 func (l *runnerAgentList) assetRoots() []assetRoot {
 	var roots []assetRoot
 	for _, a := range l.snapshot() {
+		if onDrive(a.WorkDir) {
+			continue
+		}
 		roots = append(roots, assetRoot{base: a.WorkDir, agentID: a.ID})
 	}
 	return roots
 }
 
 // repoDirs is what the shared-checkout health scan reads: each agent's workDir, and for the reason
-// assetRoots gives, never the runner's own. This scan repeats every minute.
+// assetRoots gives, never the runner's own. This scan repeats every minute. Never the drive either
+// (drive_chat_cwd.go, S7d): a .git at its top level is no repository of the workspace's.
 func (l *runnerAgentList) repoDirs() []agentWorkDir {
 	var dirs []agentWorkDir
 	for _, a := range l.snapshot() {
-		dirs = append(dirs, agentWorkDir{AgentID: a.ID, Dir: a.WorkDir})
+		if !onDrive(a.WorkDir) {
+			dirs = append(dirs, agentWorkDir{AgentID: a.ID, Dir: a.WorkDir})
+		}
 	}
 	l.mu.Lock()
 	for _, d := range l.sessionDirs {
-		dirs = append(dirs, d.agentWorkDir)
+		if !onDrive(d.Dir) {
+			dirs = append(dirs, d.agentWorkDir)
+		}
 	}
 	l.mu.Unlock()
 	return dirs
@@ -1848,6 +1865,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	go runAbandonedCheckoutScans(loopCtx, t, pool)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	// On Windows nothing sends a background runner SIGTERM: `orbit unregister` asks over a pipe instead,
+	// and the request starts the same drain (stop_channel_windows.go).
+	defer listenForStopRequests(machineHome(), func() {
+		select {
+		case sig <- syscall.SIGTERM:
+		default:
+		}
+	})()
 	monitorCtx, stopMonitor := context.WithCancel(context.Background())
 	monitorDone := make(chan struct{})
 	var updateRequested atomic.Bool
@@ -1960,7 +1985,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		hbCommands, hbSkills = commands, skills
 		assetMu.Unlock()
 	}
+	// Which engines are installed and signed in here (started below). Made before the quota probes,
+	// since they read by it while idle, and before the startup work below that spawns engine CLIs of its
+	// own: that work waits for the first probe (awaitFirstEngineProbe).
+	engineHealth := &engineHealthProbe{}
+	firstProbe := engineHealth.probed()
 	go func() {
+		// After the first engine probe, as below: this spawns `claude`, and beside the probe that starts a second
+		// CLI on a Cloud runner's two CPUs for what the probe alone does in a second.
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		// Publish the disk scan first — it's local and instant, so the first heartbeat carries
 		// the machine's own commands/skills without waiting on a process spawn. The CLI's own
 		// registry (built-ins, plugin skills, namespaced commands) is invisible to that scan and
@@ -1983,9 +2016,6 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 
-	// Which engines are installed and signed in here (started below). Made before the quota probes,
-	// since they read by it while idle.
-	engineHealth := &engineHealthProbe{}
 	// Default sign-outs in flight, one per engine (default_sign_out.go).
 	var signOuts defaultSignOuts
 	// Set as default for Claude Code (claude_account_swap_relay.go): once a swap has ended either way the
@@ -2104,6 +2134,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		modelSnapshotMu.Unlock()
 	}
 	go func() {
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		refreshModelCatalog()
 		ticker := time.NewTicker(time.Duration(modelCatalogRefreshHeartbeatTicks) * heartbeatInterval)
 		defer ticker.Stop()
@@ -2117,6 +2148,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 	go func() {
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		refreshRuntimeDefaults()
 		ticker := time.NewTicker(time.Duration(runtimeDefaultRefreshHeartbeatTicks) * heartbeatInterval)
 		defer ticker.Stop()
@@ -2577,6 +2609,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.mergeResult(req.SessionID, MergeResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, MergedSha: res.MergedSha, SourceSha: res.SourceSha, Message: res.Message,
+						Code: res.Code, Root: res.Root,
 						TargetBranch: res.TargetBranch, TargetShaBefore: res.TargetShaBefore,
 						RebaseBaseSha: res.RebaseBase, Conflicts: res.Conflicts,
 						AlreadyMerged: res.AlreadyMerged,
@@ -2662,6 +2695,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.commitResult(req.SessionID, CommitResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, Message: res.Message, Summary: res.Summary,
+						Code: res.Code, Root: res.Root,
 					}); err != nil {
 						logln("commit-result POST failed for", req.SessionID+":", err)
 						if !isRetryableTransportError(err) {
@@ -2852,7 +2886,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				syncManagedVolume("a checkout cleanup", expandTilde(rc.Root))
 				if err := t.repoCleanupResult(RepoCleanupResultRequest{
 					Root: rc.Root, Status: out.Status, State: out.State,
-					RescueBranch: out.RescueBranch, Message: out.Message,
+					RescueBranch: out.RescueBranch, Message: out.Message, Code: out.Code,
 				}); err != nil {
 					logln("repo-cleanup-result POST failed:", err)
 				}
@@ -3059,6 +3093,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		if job.HelpAsk != nil {
 			// An Ask runs in no workspace and no repository: a scratch folder of help articles (help_ask.go).
 			execDir = prepareHelpAskDir(cfg.ServerURL, job)
+		} else if isDriveChat(job) {
+			// A Drive chat works in the mounted drive, which is never made, checked out or probed here; its uploads
+			// directory is made now, before any engine or job of it starts (drive_chat_cwd.go).
+			execDir = prepareDriveChatDir(job, sessionExecDir(job.WorkDir))
 		} else {
 			execDir = pool.setupSupervisorCheckout(job, sessionExecDir(job.WorkDir), initiallyActive)
 			settleSessionCheckout(job, execDir)

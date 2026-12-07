@@ -14,7 +14,7 @@ import { AppLink } from '../components/AppLink';
 import { PublicShell } from '../components/PublicShell';
 import { COMPLETION_CRITERION_CHIP, SESSION_STATE_META } from '../components/TaskDetailPanel';
 import { TaskStatusPill } from '../components/TaskStatusPill';
-import { AttachmentResolverContext, MD, PublicLinkResolverCtx } from '../components/Transcript';
+import { AttachmentFolderContext, AttachmentResolverContext, MD, PublicLinkResolverCtx } from '../components/Transcript';
 import { checkDuration } from '../lib/checkDuration';
 import { encodeId } from '../lib/idCodec';
 import { projectLinkResolver, taskLinkResolver } from '../lib/publicLinks';
@@ -295,56 +295,58 @@ export function SharedTaskPage({
     >
       <PublicLinkResolverCtx.Provider value={resolve}>
         <AttachmentResolverContext.Provider value={attachment}>
-          <article className="share-task">
-            <header className="share-task-head" data-block="header">
-              <h1 className="share-task-title">{task.title}</h1>
-              <div className="share-task-meta">
-                <span className={`tdp-badge tone-${outcome.tone}`}>{outcome.label}</span>
-                {judged && (
-                  <span className="share-task-judged">
-                    <CheckOutlined />
-                    {judged}
-                  </span>
-                )}
-                <span className="share-muted">Created {shortDate(task.createdAt)}</span>
-              </div>
-              {task.supersededBy && (
-                <div className="share-task-superseded">
-                  Superseded by{' '}
-                  {task.supersededBy.id ? (
-                    <AppLink to={`/tasks/${encodeId(task.supersededBy.id)}`}>{task.supersededBy.title}</AppLink>
-                  ) : (
-                    task.supersededBy.title
+          <AttachmentFolderContext.Provider value={null}>
+            <article className="share-task">
+              <header className="share-task-head" data-block="header">
+                <h1 className="share-task-title">{task.title}</h1>
+                <div className="share-task-meta">
+                  <span className={`tdp-badge tone-${outcome.tone}`}>{outcome.label}</span>
+                  {judged && (
+                    <span className="share-task-judged">
+                      <CheckOutlined />
+                      {judged}
+                    </span>
                   )}
+                  <span className="share-muted">Created {shortDate(task.createdAt)}</span>
                 </div>
+                {task.supersededBy && (
+                  <div className="share-task-superseded">
+                    Superseded by{' '}
+                    {task.supersededBy.id ? (
+                      <AppLink to={`/tasks/${encodeId(task.supersededBy.id)}`}>{task.supersededBy.title}</AppLink>
+                    ) : (
+                      task.supersededBy.title
+                    )}
+                  </div>
+                )}
+              </header>
+              {/* The app task panel's order: what done means and the brief, then the plan. */}
+              <Acceptance task={task} />
+              {task.description && <Description text={task.description} />}
+              <Dependencies dependencies={task.dependencies} />
+              {task.inputs && task.inputs.length > 0 && (
+                <Card block="inputs" title="Inputs" hint={task.inputs.length}>
+                  <div className="share-inputs">
+                    {task.inputs.map((input) => (
+                      <InputFile key={input.id} token={token} input={input} />
+                    ))}
+                  </div>
+                </Card>
               )}
-            </header>
-            {/* The app task panel's order: what done means and the brief, then the plan. */}
-            <Acceptance task={task} />
-            {task.description && <Description text={task.description} />}
-            <Dependencies dependencies={task.dependencies} />
-            {task.inputs && task.inputs.length > 0 && (
-              <Card block="inputs" title="Inputs" hint={task.inputs.length}>
-                <div className="share-inputs">
-                  {task.inputs.map((input) => (
-                    <InputFile key={input.id} token={token} input={input} />
-                  ))}
-                </div>
+              <Card block="runs" title="Runs" hint={task.runs.length}>
+                {task.runs.length === 0 ? (
+                  <div className="share-muted">No runs yet</div>
+                ) : (
+                  <div className="share-runs">
+                    {task.runs.map((run, i) => (
+                      <RunRow key={run.sessionId ?? `${run.startedAt}-${i}`} token={token} run={run} />
+                    ))}
+                  </div>
+                )}
               </Card>
-            )}
-            <Card block="runs" title="Runs" hint={task.runs.length}>
-              {task.runs.length === 0 ? (
-                <div className="share-muted">No runs yet</div>
-              ) : (
-                <div className="share-runs">
-                  {task.runs.map((run, i) => (
-                    <RunRow key={run.sessionId ?? `${run.startedAt}-${i}`} token={token} run={run} />
-                  ))}
-                </div>
-              )}
-            </Card>
-            {task.comments && <Comments comments={task.comments} />}
-          </article>
+              {task.comments && <Comments comments={task.comments} />}
+            </article>
+          </AttachmentFolderContext.Provider>
         </AttachmentResolverContext.Provider>
       </PublicLinkResolverCtx.Provider>
     </PublicShell>

@@ -4,8 +4,8 @@
  * from empty, through the production apiserver's POST /api/sessions/:id/run-now, GET /api/sessions and the runner's
  * GET /api/runner/sessions/claim and POST /api/runner/sessions/:id/turn-complete. What it is held to:
  *
- *   (1) a passed turn is claimed on a runner at its max while turns < max + burst, with overCapacity on the claim, and
- *       not at max + burst: there the list and the door say the runner is as far over as it may go;
+ *   (1) a passed turn is claimed on a runner at its max, with overCapacity on the claim, however far over its max the
+ *       runner already is: Run now has no ceiling of its own;
  *   (2) an ordinary queued turn is not claimed while the runner is at or over its max, and the overflow turns count
  *       as active, so it waits until the count drops below the max (decision F);
  *   (3) when the overflow turn ends, the pass is spent: the session's next message queues like any other;
@@ -14,9 +14,9 @@
  *   (5) a personal access token, a request carrying an acting session, a runner credential and another account are
  *       refused, and write nothing;
  *   (6) a runner that does not declare over-capacity/v1 is refused with an English reason, in the list and at the door,
- *       and no overflow claim is made for it; nor for a runner whose Extra sessions on demand is 0;
- *   (7) the pass lifts a full batch and a full run too (decision D), and the runner's Extra sessions on demand is
- *       edited where its max is (PATCH /api/runners/:id).
+ *       and no overflow claim is made for it;
+ *   (7) the pass lifts a full batch and a full run too (decision D), and a runner has no Extra sessions on demand to
+ *       edit (PATCH /api/runners/:id drops it).
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/queued-run-now.pg.spec.ts
  *
@@ -51,7 +51,7 @@ const GB = 1024n * 1024n * 1024n;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const CAPABLE = ['source-pin/v1', OVER_CAPACITY_V1];
 
-test('Run now starts one queued turn over its runner\'s limit, up to max + burst, and lifts nothing but the slot gates', {
+test('Run now starts one queued turn over its runner\'s limit, with no ceiling, and lifts nothing but the slot gates', {
   skip: !URL, concurrency: 1, timeout: 600_000,
 }, async (t) => {
   const url = URL!;
@@ -151,8 +151,8 @@ test('Run now starts one queued turn over its runner\'s limit, up to max + burst
     return String(reply.json?.message);
   };
 
-  await t.test('(1)(2) an overflow turn is claimed at max and below max + burst, not at max + burst; ordinary turns wait', async () => {
-    const r = await runner('hpc', { maxConcurrent: 2, burstConcurrent: 1 });
+  await t.test('(1)(2) an overflow turn is claimed at and past max with no ceiling; ordinary turns wait', async () => {
+    const r = await runner('hpc', { maxConcurrent: 2 });
     const s1 = await session(r, 'running one', RunStatus.RUNNING);
     const s2 = await session(r, 'running two', RunStatus.RUNNING);
     const q1 = await session(r, 'the screenshot request', RunStatus.PENDING);
@@ -165,7 +165,7 @@ test('Run now starts one queued turn over its runner\'s limit, up to max + burst
     assert.equal(before.queuedLimit, 2);
     assert.equal(before.runNowAvailable, true, 'the button presses');
     assert.equal(before.runNowRefusal, null);
-    assert.equal(before.queuedBurstLimit, 1, 'the runner\'s Extra sessions on demand');
+    assert.equal('queuedBurstLimit' in before, false, 'there is no ceiling over the limit to report');
     assert.equal(before.runningOverLimit, null);
 
     assert.equal(await claim(r), null, '(2) at its max, an ordinary queued turn is not claimed');
@@ -183,32 +183,27 @@ test('Run now starts one queued turn over its runner\'s limit, up to max + burst
     assert.equal(again.json.alreadyPassed, true, 'a second press changes nothing');
     assert.equal((await row(q1)).runNowAvailable, false);
     assert.match((await row(q1)).runNowRefusal, /already starting over/);
-    assert.equal((await runNow(q2)).status, 200, 'q2 is passed too while there is room for one more');
+    assert.equal((await runNow(q2)).status, 200, 'q2 is passed too');
 
     const first = await claim(r);
-    assert.equal(claimedId(first), q1, '(1) the passed turn is claimed at max (2 of 2), under max + burst (3)');
+    assert.equal(claimedId(first), q1, '(1) the passed turn is claimed at max (2 of 2)');
     assert.equal(first!.overCapacity, true, 'the runner is told it admits this one past its max');
     assert.equal(toUuid(String(first!.overCapacityTurnId)), passTurn.id);
     assert.deepEqual(await state(q1), { status: 'RUNNING', pass: passTurn.id }, 'the pass stands while its turn runs');
     assert.deepEqual((await row(q1)).runningOverLimit, { active: 3, limit: 2, runnerName: r.name }, 'over limit · 3/2');
 
-    assert.equal(await claim(r), null, '(1) at max + burst the next passed turn is not claimed');
-    assert.equal((await state(q2)).status, 'PENDING');
-    const full = await row(q3);
-    assert.equal(full.queuedActive, 3, 'the overflow turn counts as active');
-    assert.equal(full.runNowAvailable, false);
-    assert.equal(full.runNowRefusal, `${r.name} is already 1 over its limit, the most it can take. Wait, or stop another session.`);
-    assert.equal(refusal(await runNow(q3)), full.runNowRefusal, 'the door refuses in the list\'s words');
+    const second = await claim(r);
+    assert.equal(claimedId(second), q2, '(1) one over its max, the next passed turn is claimed too: no ceiling');
+    assert.equal(second!.overCapacity, true);
+    assert.equal(await claim(r), null, '(2) the ordinary turn is not claimed over its max');
+    const over = await row(q3);
+    assert.equal(over.queuedActive, 4, 'the overflow turns count as active');
+    assert.equal(over.runNowAvailable, true, 'and Run now still presses, however far over the runner is');
+    assert.equal(over.runNowRefusal, null);
     assert.equal((await state(q3)).pass, null);
 
-    // One ordinary turn ends: 2 of 2. The ordinary q3 still waits; the passed q2 goes over again (2 < 3).
+    // Both ordinary turns end: two overflow turns run, 2 of 2, and q3 still waits for a count below the max.
     await finish(s1);
-    const second = await claim(r);
-    assert.equal(claimedId(second), q2, 'a pass still waiting is claimed when there is burst room again');
-    assert.equal(second!.overCapacity, true);
-    assert.equal((await state(q3)).status, 'PENDING', '(2) the ordinary turn is not claimed at its max');
-    assert.equal(await claim(r), null);
-    // The other ordinary turn ends: two overflow turns run, 2 of 2, and q3 still waits for a count below the max.
     await finish(s2);
     assert.equal(await claim(r), null, '(2) overflow turns count as active: the ordinary turn waits while they run');
     assert.equal((await state(q3)).status, 'PENDING');
@@ -219,7 +214,7 @@ test('Run now starts one queued turn over its runner\'s limit, up to max + burst
   });
 
   await t.test('(3) when the overflow turn ends, its follow-up queues normally', async () => {
-    const r = await runner('one-slot', { maxConcurrent: 1, burstConcurrent: 1 });
+    const r = await runner('one-slot', { maxConcurrent: 1 });
     const busy = await session(r, 'the long turn', RunStatus.RUNNING);
     const q = await session(r, 'the urgent one', RunStatus.PENDING);
     const pressed = await runNow(q);
@@ -336,7 +331,7 @@ test('Run now starts one queued turn over its runner\'s limit, up to max + burst
     assert.equal((await runNow(q)).status, 200, 'the owner, signed in, is answered');
   });
 
-  await t.test('(6) a runner too old to admit an overflow turn, or with no extra sessions, is refused with the reason', async () => {
+  await t.test('(6) a runner too old to admit an overflow turn is refused with the reason', async () => {
     const old = await runner('old', { maxConcurrent: 1, capabilities: ['source-pin/v1'] });
     await session(old, 'running', RunStatus.RUNNING);
     const q = await session(old, 'queued on an old runner', RunStatus.PENDING);
@@ -349,26 +344,15 @@ test('Run now starts one queued turn over its runner\'s limit, up to max + burst
     await passWithoutTheDoor(q);
     assert.equal(await claim(old), null, 'no overflow claim is made for a runner that does not declare it');
     assert.equal((await state(q)).status, 'PENDING');
-
-    const off = await runner('no-burst', { maxConcurrent: 1, burstConcurrent: 0 });
-    await session(off, 'running', RunStatus.RUNNING);
-    const onOff = await session(off, 'queued where Run now is off', RunStatus.PENDING);
-    assert.equal((await row(onOff)).runNowRefusal, `${off.name} takes no sessions over its limit: its Extra sessions on demand is 0.`);
-    assert.equal((await row(onOff)).queuedBurstLimit, 0);
-    assert.equal(refusal(await runNow(onOff)), `${off.name} takes no sessions over its limit: its Extra sessions on demand is 0.`);
   });
 
-  await t.test('(7) a full batch and a full run are lifted too; Extra sessions on demand is edited beside the max', async () => {
+  await t.test('(7) a full batch and a full run are lifted too; there is no Extra sessions on demand to edit', async () => {
     const r = await runner('roomy', { maxConcurrent: 4 });
     const patched = await api('PATCH', `/api/runners/${uuidToBase62(r.id)}`, alice.login, { maxConcurrent: 4, burstConcurrent: 3 });
     assert.equal(patched.status, 200, patched.text);
-    assert.equal(patched.json.burstConcurrent, 3);
+    assert.equal('burstConcurrent' in patched.json, false, 'an old client\'s value is dropped, and none is answered');
     const listed = await api('GET', '/api/runners', alice.login);
-    assert.equal((listed.json as Array<Record<string, any>>).find((x) => toUuid(String(x.id)) === r.id)?.burstConcurrent, 3);
-    assert.equal((await api('PATCH', `/api/runners/${uuidToBase62(r.id)}`, alice.login, { burstConcurrent: -1 })).status, 400);
-    assert.equal((await db.runner.findUniqueOrThrow({ where: { id: r.id } })).burstConcurrent, 3);
-    assert.equal((await db.runner.findUniqueOrThrow({ where: { id: (await runner('defaulted', {})).id } })).burstConcurrent, 2,
-      'a runner starts at 2');
+    assert.equal('burstConcurrent' in ((listed.json as Array<Record<string, any>>).find((x) => toUuid(String(x.id)) === r.id) ?? {}), false);
 
     const batchId = randomUUID();
     await session(r, 'batch member running', RunStatus.RUNNING, { batchId, batchMaxConcurrent: 1 });

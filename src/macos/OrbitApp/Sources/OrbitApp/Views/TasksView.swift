@@ -29,18 +29,21 @@ struct TasksListView: View {
     var body: some View {
         if let tasks = model.tasks {
             @Bindable var tasks = tasks
-            VStack(spacing: 0) {
-                #if !os(iOS)
-                if tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
+            Group {
+                #if os(macOS)
+                // Nothing selected: the web's table over the whole panel. Beside a task, the narrow list.
+                if rowNavigation == .selection && model.selectedTaskID == nil && model.taskOverPageID == nil {
+                    MacTasksTable(tasks: tasks, decorate: { row, task in AnyView(rowActions(row, tasks, task)) }) {
+                        if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
+                        if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
+                    }
+                } else {
+                    listColumn(tasks)
+                        .searchable(text: $tasks.searchText, prompt: "Search tasks")
+                }
+                #else
+                listColumn(tasks)
                 #endif
-                if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
-                if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
-                #if !os(iOS)
-                if let creator = tasks.creatorFilter { creatorChip(creator, tasks: tasks) }
-                toolbar(tasks)
-                Divider()
-                #endif
-                taskList(tasks, selection: listSelection)
             }
             #if os(iOS)
             // The Sessions list's bar, which the Projects list took too: nothing in the middle — the
@@ -53,10 +56,28 @@ struct TasksListView: View {
                         prompt: tasks.viewMode == .batches ? TaskListCopy.searchLabels : TaskListCopy.searchTasks)
             #else
             .navigationTitle(tasks.scopeTitle)
-            .searchable(text: $tasks.searchText, prompt: "Search tasks")
             #endif
             .task { await navigationRefreshLoop(tasks) }
             .task(id: tasks.queryKey) { await listRefreshLoop(tasks) }
+            // Hosted once on the list instead of per row so SwiftUI does not register N modal
+            // preference emitters in `List` / `MacTasksTable`.
+            .orbitConfirmation("Delete this task?", isPresented: deletePresented) {
+                if let task = taskToDelete {
+                    Button("Delete \(task.title)", role: .destructive) {
+                        let id = task.id
+                        taskToDelete = nil
+                        Task {
+                            if await tasks.deleteTask(id), model.selectedTaskID == id {
+                                model.selectedTaskID = nil
+                            }
+                        }
+                    }
+                    .disabled(tasks.isMutating(task.id))
+                }
+                Button("Cancel", role: .cancel) { taskToDelete = nil }
+            } message: {
+                Text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped.")
+            }
             #if os(iOS)
             .toolbar { compactToolbar(tasks) }
             .environment(\.editMode, .constant(selecting ? .active : .inactive))
@@ -83,6 +104,22 @@ struct TasksListView: View {
             #endif
         } else {
             ProgressView()
+        }
+    }
+
+    private func listColumn(_ tasks: TasksModel) -> some View {
+        VStack(spacing: 0) {
+            #if !os(iOS)
+            if tasks.overview.total > 0 { TaskProgressSummary(overview: tasks.overview) }
+            #endif
+            if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
+            if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }
+            #if !os(iOS)
+            if let creator = tasks.creatorFilter { creatorChip(creator, tasks: tasks) }
+            toolbar(tasks)
+            Divider()
+            #endif
+            taskList(tasks, selection: listSelection)
         }
     }
 
@@ -354,16 +391,54 @@ struct TasksListView: View {
         #else
         List(selection: selection) {
             ForEach(TaskListLogic.listRows(tasks.visible, hasMore: tasks.hasMore)) { row in
-                switch row {
-                case .task(let task): taskRow(tasks, task)
-                case .loadMore:       loadMoreRow(tasks)
-                }
+                macTaskListRow(tasks, row)
             }
         }
         .orbitRevealSurface()
+        .orbitListSelectionByRows()
         .overlay { emptyOverlay(tasks) }
         #endif
     }
+
+    #if os(macOS)
+    /// Statically unary macOS task list row: wrapping the `TaskListRow` switch in `ZStack` keeps
+    /// `ForEach` out of SwiftUI's `DynamicViewList` O(N^2) diffing path while preserving outer
+    /// `.tag`, `.selectionDisabled`, `.orbitListRow`, `.swipeActions`, and `.contextMenu`.
+    private func macTaskListRow(_ tasks: TasksModel, _ row: TaskListRow) -> some View {
+        let task: TaskItem?
+        switch row {
+        case .task(let item): task = item
+        case .loadMore:       task = nil
+        }
+        return ZStack {
+            switch row {
+            case .task(let item): TaskRowView(task: item)
+            case .loadMore:       loadMoreRow(tasks)
+            }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if let task, TaskListLogic.canStart(task) {
+                runButton(tasks, task)
+                    .tint(task.status == .failed ? .orange : .blue)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let task {
+                Button(role: .destructive) { taskToDelete = task } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(tasks.isMutating(task.id))
+            }
+        }
+        .contextMenu {
+            if let task { rowMenu(tasks, task) }
+        }
+        .tag(task?.id ?? "")
+        .selectionDisabled(task == nil)
+        .orbitListRow(selected: task.map { model.selectedTaskID == $0.id } ?? false,
+                      minHeight: OrbitTokens.ListRow.taskHeight)
+    }
+    #endif
 
     private func loadMoreRow(_ tasks: TasksModel) -> some View {
         Button {
@@ -521,6 +596,9 @@ struct TasksListView: View {
         switch rowNavigation {
         case .selection:
             rowActions(row, tasks, task).tag(task.id)
+                #if os(macOS)
+                .orbitListRow(selected: model.selectedTaskID == task.id, minHeight: OrbitTokens.ListRow.taskHeight)
+                #endif
         case .push:
             // A `Button`, not a `NavigationLink(value:)`: the link's disclosure indicator has no
             // usable hiding place on iOS 17/18 (see `AppModel.push` — which also keeps the detail
@@ -554,25 +632,6 @@ struct TasksListView: View {
                 .disabled(tasks.isMutating(task.id))
             }
             .contextMenu { rowMenu(tasks, task) }
-            // On the row that asks — the swipe and the long-press menu both raise it — so the panel
-            // opens against the row rather than at the top of the page.
-            .orbitConfirmation("Delete this task?", isPresented: deletePresented) {
-                if let task = taskToDelete {
-                    Button("Delete \(task.title)", role: .destructive) {
-                        let id = task.id
-                        taskToDelete = nil
-                        Task {
-                            if await tasks.deleteTask(id), model.selectedTaskID == id {
-                                model.selectedTaskID = nil
-                            }
-                        }
-                    }
-                    .disabled(tasks.isMutating(task.id))
-                }
-                Button("Cancel", role: .cancel) { taskToDelete = nil }
-            } message: {
-                Text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped.")
-            }
     }
 
     @ViewBuilder
@@ -1068,6 +1127,19 @@ struct TaskStatusPill: View {
     let pill: TaskPill
 
     var body: some View {
+        #if os(macOS)
+        // The web's `.status-pill`: 22 high, 12 semibold, an 8pt dot (a square while in progress, a ring while open).
+        HStack(spacing: 5) {
+            if pill.kind == .running { SpinnerGlyph(color: color).scaleEffect(0.8).frame(width: 10, height: 10) }
+            else { dot.frame(width: 8, height: 8) }
+            Text(pill.label).font(.orbitLabel.weight(.semibold)).lineLimit(1)
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, 9)
+        .frame(height: 22)
+        .background(fill, in: Capsule())
+        .foregroundStyle(ink)
+        #else
         HStack(spacing: 4) {
             // The session list's spinner, not `ProgressView`: that one bridges to a UIKit activity
             // indicator that draws blank once a List row is detached and reattached (open a task,
@@ -1080,7 +1152,36 @@ struct TaskStatusPill: View {
         .padding(.vertical, 2)
         .background(color.opacity(0.15), in: Capsule())
         .foregroundStyle(color)
+        #endif
     }
+
+    #if os(macOS)
+    @ViewBuilder private var dot: some View {
+        switch pill.kind {
+        case .open:       Circle().strokeBorder(OrbitTokens.Palette.text4, lineWidth: 1.5)
+        case .cancelled:  Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1.5)
+        case .inProgress: RoundedRectangle(cornerRadius: 2).fill(OrbitTokens.Palette.brand)
+        default:          Circle().fill(color)
+        }
+    }
+
+    private var fill: Color {
+        switch pill.kind {
+        case .open, .cancelled:     return OrbitTokens.Palette.fillMuted
+        case .inProgress, .running: return OrbitTokens.Palette.brandTint
+        default:                    return color.opacity(0.12)
+        }
+    }
+
+    private var ink: Color {
+        switch pill.kind {
+        case .open:                 return OrbitTokens.Palette.text2
+        case .cancelled:            return OrbitTokens.Palette.text3
+        case .inProgress, .running: return OrbitTokens.Palette.brandStrong
+        default:                    return color
+        }
+    }
+    #endif
 
     private var color: Color {
         switch pill.kind {
@@ -1166,6 +1267,12 @@ private struct TaskDetailContent: View {
     @State private var planOpen = false
     @State private var importingInputInSheet = false
     @State private var composeTo: ComposeTarget?
+    @Namespace private var inputPreviewNS
+    @State private var inputPreviewTarget: ImagePreviewTarget?
+    @State private var inputPreviewItems: [TaskInput] = []
+    @Namespace private var sheetInputPreviewNS
+    @State private var sheetInputPreviewTarget: ImagePreviewTarget?
+    @State private var sheetInputPreviewItems: [TaskInput] = []
     /// The task card over one of the task's own runs (docs/task-run-sidebar-design.md): the branch that
     /// run works on, what is unfolded, and whether ⤢ asked for the whole page instead.
     @State fileprivate var cardSession: SessionDetail?
@@ -1379,6 +1486,8 @@ private struct TaskDetailContent: View {
             TaskRouteWhySheet(why: why)
         }
         .sheet(isPresented: $editingEnvelope) { envelopeSheet }
+        .taskInputImagePreview($inputPreviewTarget, inputs: inputPreviewItems, ns: inputPreviewNS,
+                               store: model.consoleRegistry?.attachments)
         .fileImporter(isPresented: $importingInput, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task { await addInputs(urls) }
@@ -1558,8 +1667,7 @@ private struct TaskDetailContent: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             // The browser's status line: one status (with how long a run has been going), who has the
-            // task, what its newest run is on, and what its runs have cost. When it was filed is on
-            // the Activity timeline.
+            // task, and what its newest run is on. When it was filed is on the Activity timeline.
             HStack(spacing: 8) {
                 TaskStatusPill(pill: TaskDetailLogic.headPill(task))
                 if let assignee = task.assignee {
@@ -1568,12 +1676,8 @@ private struct TaskDetailContent: View {
                         Text(assignee.name ?? "Unassigned").lineLimit(1)
                     }
                 }
-                // Model and cost are one item with the dot between them, as on the web, so neither
-                // stands alone behind a leading "·" (docs/mocks/task-panel-header).
-                let ranOn = (task.sessions ?? []).first(where: { $0.model != nil })?.model
-                let modelAndCost = [ranOn.map { runModelName($0, task) }, TaskDetailLogic.totalCost(task)].compactMap { $0 }
-                if !modelAndCost.isEmpty {
-                    Text(modelAndCost.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
+                if let ranOn = (task.sessions ?? []).first(where: { $0.model != nil })?.model {
+                    Text(runModelName(ranOn, task)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .font(.orbitSubtext)
@@ -1975,11 +2079,10 @@ private struct TaskDetailContent: View {
         }
     }
 
-    /// `Started 7m ago · Opus 5.5 · $0.84 so far`.
+    /// `Started 7m ago · Opus 5.5`.
     private func nowSubline(_ run: SessionRef, _ task: TaskItem) -> String {
         [run.createdAt.flatMap { RelativeTime.format($0) }.map { "Started \($0)" },
-         run.model.map { runModelName($0, task) },
-         TaskDetailLogic.costLabel(run.costUsd).map { "\($0) so far" }]
+         run.model.map { runModelName($0, task) }]
             .compactMap { $0 }
             .joined(separator: " · ")
     }
@@ -2178,7 +2281,7 @@ private struct TaskDetailContent: View {
                             if TaskListLogic.isBusy(task) { Text(TaskDetailCopy.changesApplyToNextRun) }
                         }
                     }
-                    inputsSection(task, addFile: { importingInputInSheet = true })
+                    inputsSection(task, inSheet: true, addFile: { importingInputInSheet = true })
                 }
                 .taskPageListStyle()
                 .navigationTitle(TaskDetailCopy.runsWithHeading)
@@ -2207,6 +2310,8 @@ private struct TaskDetailContent: View {
                     })
                 }
             }
+            .taskInputImagePreview($sheetInputPreviewTarget, inputs: sheetInputPreviewItems,
+                                   ns: sheetInputPreviewNS, store: model.consoleRegistry?.attachments)
             .fileImporter(isPresented: $importingInputInSheet, allowedContentTypes: [.item],
                           allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
@@ -2669,20 +2774,29 @@ private struct TaskDetailContent: View {
                 set: { if !$0 { inputToRemove = nil } })
     }
 
-    private func inputsSection(_ task: TaskItem, addFile: @escaping () -> Void) -> some View {
+    private func inputsSection(_ task: TaskItem, inSheet: Bool = false, addFile: @escaping () -> Void) -> some View {
         let inputs = task.attachments ?? []
+        let previewNS = inSheet ? sheetInputPreviewNS : inputPreviewNS
         return Section {
             Text(TaskDetailCopy.inputsHint).font(.orbitSubtext).foregroundStyle(.secondary)
             ForEach(inputs) { input in
                 HStack(spacing: 10) {
-                    TaskInputThumbnail(input: input)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(input.fileName ?? input.mimeType).lineLimit(1).truncationMode(.middle)
-                        Text(TaskDetailLogic.humanSize(input.sizeBytes))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.secondary)
+                    if input.isImage {
+                        HStack(spacing: 10) {
+                            TaskInputThumbnail(input: input)
+                                .imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) },
+                                          sourceID: input.id, ns: previewNS)
+                            inputMeta(input)
+                            Spacer(minLength: 8)
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }
+                        .accessibilityAddTraits(.isButton)
+                    } else {
+                        TaskInputThumbnail(input: input)
+                        inputMeta(input)
+                        Spacer(minLength: 8)
                     }
-                    Spacer(minLength: 8)
                     Button { inputToRemove = input } label: {
                         Image(systemName: "trash")
                     }
@@ -2710,6 +2824,28 @@ private struct TaskDetailContent: View {
             .disabled(tasks.isMutating(task.id))
         } header: {
             sectionHeader(TaskDetailCopy.inputsHeading, detail: "\(inputs.count)")
+        }
+    }
+
+    private func inputMeta(_ input: TaskInput) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(input.fileName ?? input.mimeType).lineLimit(1).truncationMode(.middle)
+            Text(TaskDetailLogic.humanSize(input.sizeBytes))
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func openInputPreview(_ input: TaskInput, in inputs: [TaskInput], inSheet: Bool) {
+        let images = inputs.filter(\.isImage)
+        guard let index = images.firstIndex(where: { $0.id == input.id }) else { return }
+        let target = ImagePreviewTarget(index: index, id: input.id)
+        if inSheet {
+            sheetInputPreviewItems = images
+            sheetInputPreviewTarget = target
+        } else {
+            inputPreviewItems = images
+            inputPreviewTarget = target
         }
     }
 
@@ -2984,9 +3120,6 @@ private struct TaskDetailContent: View {
                     }
                     if let route, route.applied {
                         routeTierTag(route)
-                    }
-                    if let cost = TaskDetailLogic.costLabel(session.costUsd) {
-                        Text("· \(cost)").foregroundStyle(Color.secondary).lineLimit(1)
                     }
                 }
                 .font(.orbitSubtext)
@@ -3330,7 +3463,7 @@ extension TaskDetailContent {
                         .foregroundStyle(cardTone(landing.tone))
                         .lineLimit(1)
                 }
-                if let meta = TaskRunCardLogic.meta(task, state: state, run: here, day: cardDay) {
+                if let meta = TaskRunCardLogic.meta(state: state, run: here, day: cardDay) {
                     Text(meta).font(.orbitSubtext).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -3601,11 +3734,11 @@ extension TaskDetailContent {
         return Section {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
                 let isHere = PublicID.storageKey(run.id) == PublicID.storageKey(here.id)
-                let sub = [cardDay(run.createdAt), TaskDetailLogic.costLabel(run.costUsd)].compactMap { $0 }
+                let sub = cardDay(run.createdAt)
                 let line = HStack(spacing: 8) {
                     Circle().fill(sessionColor(run)).frame(width: 8, height: 8)
                     (Text(TaskRunCardCopy.run(runs.count - index)).fontWeight(.semibold)
-                        + Text(sub.isEmpty ? "" : " · " + sub.joined(separator: " · "))
+                        + Text(sub.map { " · \($0)" } ?? "")
                         + Text(isHere ? " · \(TaskRunCardCopy.thisConversation)" : "").foregroundStyle(Color.secondary))
                         .font(.orbitSubtext)
                     Spacer(minLength: 0)

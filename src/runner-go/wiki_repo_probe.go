@@ -33,7 +33,7 @@ func wikiRepoOpProbe(cmd WikiRepoOpCommand) wikiRepoOpOutcome {
 		}
 		return wikiRepoOpFailedWith(wikiRepoOpReasonf(wikiRepoReasonNotFound, "%s was not found on this machine: %v", workDir, statErr))
 	}
-	root, err := wikiImportGit(workDir, "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(wikiImportGit(workDir, "rev-parse", "--show-toplevel"))
 	if err != nil || root == "" {
 		return wikiRepoOpSucceeded(map[string]interface{}{"tier": "folder"})
 	}

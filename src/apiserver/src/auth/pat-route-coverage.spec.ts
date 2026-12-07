@@ -112,7 +112,7 @@ const NEVER_GRANTABLE: ReadonlyArray<{
 // where a controller is mounted, as in the rows above, not the folder it is written in:
 // PatDeviceLoginController (`orbit login` through the browser) is written in auth/ but mounted at
 // /access-tokens/device, and the token row above holds it to TOKEN_MANAGEMENT.
-const AUTH_CONTROLLERS = ['AuthController', 'GoogleAuthController'];
+const AUTH_CONTROLLERS = ['AuthController', 'GoogleAuthController', 'AppleAuthController'];
 
 // ── §6.5: the token acting on itself ────────────────────────────────────────────────────────────
 // The two routes every token reaches whatever it holds: reading itself (`orbit whoami`, `orbit login

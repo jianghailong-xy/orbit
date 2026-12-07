@@ -182,7 +182,6 @@ async function world(
   stack: Stack,
   label: string,
   line: 'PROJECT_BRANCH' | 'MAIN' = 'PROJECT_BRANCH',
-  automatic = true,
 ): Promise<World> {
   const db = stack.db;
   const ownerId = randomUUID();
@@ -250,7 +249,6 @@ async function world(
       ownerId,
       title: `${label} project`,
       goal: 'every finished task reaches the line',
-      coordinatorEnabled: automatic,
       coordinatorWorkspaceId: workspaceId,
       coordinatorSessionId,
     },
@@ -820,8 +818,11 @@ test('a stolen push records the moved commits: Automatic re-checks, the owner co
       assert.equal(nextRow.kind, 'CHECK_PROMOTION');
       assert.equal(nextRow.landingId, round.id);
 
-      // Automatic off: the clean recheck opens the owner's card, and the owner confirms.
-      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorEnabled: false } });
+      // A runner from before promotion-automatic-land/v1 ran the recheck: its clean result opens the
+      // owner's card, and the owner confirms.
+      await stack.db.runner.update({
+        where: { id: w.runnerId }, data: { capabilities: [INTEGRATION_JOB_CLAIM, INTEGRATION_PROGRESS_V2] },
+      });
       await reportDirect(stack, w, recheck, promotionReady('1'.repeat(40)));
       await stack.promotions.confirm({ userId: w.ownerId }, w.projectId, promotionId);
       const ownerLanding = await claimLanding(stack, w, 'lease-a-owner', 'LAND_PROMOTION');
@@ -962,7 +963,7 @@ test('a stolen push records the moved commits: Automatic re-checks, the owner co
       const confirmation = firstLanding.find((entry) => entry.kind === 'CONFIRMATION')!;
       assert.equal(confirmation.actor?.type, 'AUTOMATIC');
       const attempt = firstLanding.find((entry) => entry.kind === 'AUTOMATIC_ATTEMPT')!;
-      assert.match(attempt.text, /Automatic merge 1 of 3/);
+      assert.match(attempt.text, /Merge 1 of 3/);
       // The v4 board order: the automatic landing's refused push is drawn with the commits main
       // gained, before the answer and the recheck it decided; the owner-confirmed landing's ends
       // with the next generation, after the push it was refused.

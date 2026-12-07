@@ -108,6 +108,14 @@ public final class APIClient: @unchecked Sendable {
         return res
     }
 
+    /// Sign in with Apple (`POST /auth/apple`): the server verifies Apple's identity token and answers
+    /// what `login` answers, kept the same way.
+    public func signInWithApple(_ request: AppleSignInRequest) async throws -> LoginResponse {
+        let res: LoginResponse = try await post("auth/apple", body: request)
+        try keepSession(res)
+        return res
+    }
+
     /// Store a new session's tokens, then read them back: the store can drop a write without saying
     /// so (see `TokenNotStoredError`), and half a session — an access token with no refresh token —
     /// would fail later just as silently.
@@ -159,6 +167,9 @@ public final class APIClient: @unchecked Sendable {
     }
     /// Remove the account's profile photo (`DELETE /users/me/avatar`); answers with the account.
     public func removeAvatar() async throws -> User { try await delete("users/me/avatar") }
+    /// Delete the account signed in (`DELETE /users/me`): closed at once — signed out everywhere — and
+    /// its content erased by the answer's `purgeBy`. The caller signs out after.
+    public func deleteAccount() async throws -> AccountClosed { try await delete("users/me") }
     /// The account's profile photo, as its bytes (`GET /users/me/avatar`). Bearer-guarded, so the
     /// app fetches it and draws it itself.
     public func avatar() async throws -> Data {
@@ -314,6 +325,12 @@ public final class APIClient: @unchecked Sendable {
     /// (web `startAnyway`). People only: refused with a reason when nothing holds it there any more.
     public func startAnyway(_ id: String) async throws {
         _ = try await postRaw("sessions/\(id)/start-anyway", body: Optional<Empty>.none)
+    }
+
+    /// `POST /sessions/:id/run-now`: start the oldest turn a full runner, run or batch holds, over the
+    /// limit, this turn only (web `runQueuedSessionNow`, docs/mocks/queued-run-now). People only.
+    public func runNow(_ id: String) async throws {
+        _ = try await postRaw("sessions/\(id)/run-now", body: Optional<Empty>.none)
     }
 
     /// One session request as it stands now — the state a request card shows (`SessionRequestView`).
@@ -513,10 +530,52 @@ public final class APIClient: @unchecked Sendable {
         return try decoder.decode(Completed.self, from: data).completed
     }
     public func restoreSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/restore", body: Optional<Empty>.none) }
+    /// A missing route means sandbox support is off. The caller stops polling this server.
+    public func sessionSandboxes(_ sessionID: String) async throws -> [SessionSandbox]? {
+        do {
+            let rows: [SessionSandbox] = try await getCancellable("sandboxes", query: [
+                URLQueryItem(name: "runsForSessionId", value: sessionID)
+            ])
+            return SessionSandbox.ordered(rows, for: sessionID)
+        } catch APIError.http(status: 404, body: _) {
+            return nil
+        }
+    }
+
+    public func stopSandbox(_ id: String) async throws {
+        let _: SessionSandbox = try await postEmpty("sandboxes/\(id)/stop")
+    }
+
+    /// Every sandbox this account has had, newest first, a deleted one included (Settings → Sandboxes, §9).
+    public func accountSandboxes() async throws -> [AccountSandbox] {
+        try await get("sandboxes/account")
+    }
+
+    /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
+    public func sandboxUsage() async throws -> SandboxUsage {
+        try await get("sandboxes/usage")
+    }
+
+    /// One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (Settings → Sandboxes, §9).
+    public func sandboxHistory(_ id: String) async throws -> [SandboxEvent] {
+        try await get("sandboxes/\(id)/history")
+    }
+
+    /// Permanently delete a sandbox and its kept disk (Settings → Sandboxes, §9).
+    public func deleteSandbox(_ id: String) async throws {
+        try await deleteRaw("sandboxes/\(id)")
+    }
+
     public func deleteSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)") }
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
     public func purgeSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)/purge") }
+    /// Empty Trash: permanently delete every session one workspace's Trash lists. Answers how many went.
+    public func emptySessionTrash(workspaceID: String) async throws -> Int {
+        struct Purged: Decodable { let purged: Int }
+        let answer: Purged = try await delete("sessions/trash", query: [URLQueryItem(name: "workspaceId", value: workspaceID)])
+        return answer.purged
+    }
     /// Pin/unpin: personal ordering that floats the session to the top of every list (POST to set,
     /// DELETE to clear). After either the caller refetches the list to pick up the new order.
     public func pinSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/pin", body: Optional<Empty>.none) }
@@ -698,6 +757,12 @@ public final class APIClient: @unchecked Sendable {
         return list.sessions
     }
 
+    /// Leave a session shared with you: it leaves Shared with me, its guest door answers 404 after,
+    /// and your messages still queued are withdrawn. Web parity: `leaveGuestSession`.
+    public func leaveGuestSession(_ sessionID: String) async throws {
+        try await postRaw("guest-sessions/\(sessionID)/leave", body: Optional<Empty>.none)
+    }
+
     /// The guest view's root: the head and the newest `limit` events. A 404 is "not shared with you"
     /// — removed, left, Trash and deleted all read the same. Web parity: `getGuestSession`.
     public func guestSession(_ sessionID: String, limit: Int) async throws -> GuestSession {
@@ -763,6 +828,31 @@ public final class APIClient: @unchecked Sendable {
         try await post("guest-sessions/\(sessionID)/turns",
                        body: GuestTurnRequest(clientTurnId: clientTurnId, content: content,
                                               attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
+    }
+
+    /// Withdraw one of the guest's own messages still waiting in the queue (only before the runner
+    /// picks it up). Web parity: `cancelGuestTurn`.
+    public func cancelGuestTurn(_ sessionID: String, turnId: String) async throws {
+        _ = try await send(makeRequest("guest-sessions/\(sessionID)/turns/\(turnId)", method: "DELETE",
+                                       body: Optional<Empty>.none))
+    }
+
+    /// The caller's own messages not delivered yet — queued, or held for their translation — oldest
+    /// first. Web parity: `getGuestTurns`.
+    public func guestTurns(_ sessionID: String) async throws -> [GuestQueuedTurn] {
+        try await get("guest-sessions/\(sessionID)/turns")
+    }
+
+    /// Translate one of the guest's own held messages again (FAILED or lost TRANSLATING → TRANSLATING),
+    /// as the owner's Retry does. Web parity: `retryGuestTurnTranslation`.
+    public func retryGuestTurnTranslation(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/retry")
+    }
+
+    /// Deliver one of the guest's own held messages as they wrote it, untranslated (SENT_AS_WRITTEN),
+    /// as the owner's Send as written does. Web parity: `sendGuestTurnAsWritten`.
+    public func sendGuestTurnAsWritten(_ sessionID: String, turnId: String) async throws -> TranslationActionResponse {
+        try await postEmpty("guest-sessions/\(sessionID)/turns/\(turnId)/translation/send-as-written")
     }
 
     // MARK: personal access tokens — listed and revoked here, issued only on the web
@@ -1062,12 +1152,6 @@ public final class APIClient: @unchecked Sendable {
                           body: Empty())
     }
 
-    /// The owner's non-code mark (How it runs' Delivers row), written by the owner's PATCH.
-    public func setProjectNonCode(_ projectID: String, nonCode: Bool) async throws {
-        _ = try await send(makeRequest("projects/\(projectID)", method: "PATCH",
-                                       body: ProjectNonCodeBody(nonCode: nonCode)))
-    }
-
     /// "Met by: …" — the set restated with one criterion's mode changed. A change of mode is a
     /// criteria change, so the server may hold it for a decision; the answer then says so.
     public func setCriteriaModes(_ projectID: String, _ body: CriteriaModeBody) async throws -> CriteriaModeAnswer {
@@ -1113,6 +1197,15 @@ public final class APIClient: @unchecked Sendable {
         try await post("owner-requests/\(id)/apply", body: body)
     }
 
+    /// A GIT_IDENTITY card's Save and continue: the server saves the name and email to the repository's .git/config on its
+    /// runner, resumes the paused writes and settles the card DONE. 400 for a blank or multi-line value, nothing sent.
+    public func answerOwnerRequestGitIdentity(_ id: String, _ body: OwnerRequestGitIdentityBody) async throws -> OwnerRequest {
+        var request = try makeRequest("owner-requests/\(id)/git-identity", method: "POST", body: body)
+        // The server waits up to a minute for the runner to save it before answering, so this waits longer than that.
+        request.timeoutInterval = 75
+        return try decoder.decode(OwnerRequest.self, from: try await send(request))
+    }
+
     /// A SETTINGS_CHANGE card's Save changes (design §5.2): writes the proposed values and settles the card DONE. A value
     /// that moved since is refused 409 SETTINGS_STALE and nothing is written.
     public func applyOwnerRequestSettings(_ id: String) async throws -> OwnerRequest {
@@ -1148,6 +1241,43 @@ public final class APIClient: @unchecked Sendable {
     /// The owner's saved secrets, by label: no route returns a value.
     public func accountSecrets() async throws -> AccountSecretList {
         try await get("account-secrets")
+    }
+
+    // Settings → Secrets (the web's lib/accountSecrets.ts): the saved secrets with their dates and live copies, every
+    // copy on a machine, and the page's four writes. No answer carries a value.
+
+    /// The saved secrets as the Secrets page lists them: `GET /account-secrets`, read in full.
+    public func savedAccountSecrets() async throws -> [SavedAccountSecret] {
+        let list: SavedAccountSecretList = try await get("account-secrets")
+        return list.secrets
+    }
+
+    /// Every copy on a machine: live, and removed in the last 30 days (`removed=30d`, as the web asks).
+    public func secretGrants() async throws -> [SecretGrant] {
+        let list: SecretGrantList = try await get("account-secrets/grants",
+                                                  query: [URLQueryItem(name: "removed", value: "30d")])
+        return list.grants
+    }
+
+    /// Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled.
+    public func revokeSecretGrant(_ id: String) async throws {
+        try await postRaw("account-secrets/grants/\(id)/revoke", body: Optional<Empty>.none)
+    }
+
+    /// Add a saved secret. The answer is its label and dates, never the value.
+    public func createSavedSecret(label: String, value: String) async throws -> SavedAccountSecret {
+        try await post("account-secrets", body: CreateAccountSecretBody(label: label, value: value))
+    }
+
+    /// Replace a saved secret's value. Answered with no content.
+    public func replaceSavedSecret(_ id: String, value: String) async throws {
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "PUT", body: ReplaceAccountSecretBody(value: value)))
+    }
+
+    /// Delete a saved secret; `revokeCopies` also revokes every live copy made from it.
+    public func deleteSavedSecret(_ id: String, revokeCopies: Bool) async throws {
+        let query = revokeCopies ? [URLQueryItem(name: "revokeCopies", value: "true")] : []
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "DELETE", query: query, body: Optional<Empty>.none))
     }
 
     // MARK: a project's owner items — the merge to confirm, and the coordinator's question
@@ -1962,6 +2092,12 @@ public final class APIClient: @unchecked Sendable {
     /// Every provider with its models' SubAgent tiers and prices (GET /providers/subagent-tiers): the
     /// Providers page's Model tiers table and the SubAgents settings' provider list.
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
+    /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
+    /// page's runs beside each model's tier. Nil `since` is All time.
+    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
+        try await get("tasks/model-routing/report/subagents",
+                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.
     public func setModelTier(path: String, model: String, tier: String?) async throws {
@@ -1975,6 +2111,14 @@ public final class APIClient: @unchecked Sendable {
     public func providerBalance(_ id: String, refresh: Bool = false) async throws -> ProviderBalance {
         try await get("providers/mine/\(id)/balance", query: refresh ? [URLQueryItem(name: "refresh", value: "1")] : [])
     }
+
+    /// Change one of the account's own keys (PATCH /api/providers/mine/:id): only the fields the edit carries.
+    public func updatePersonalProvider(_ id: String, _ edit: ProviderKeyEdit) async throws {
+        _ = try await send(makeRequest("providers/mine/\(id)", method: "PATCH", body: edit))
+    }
+
+    /// Delete one of the account's own keys (DELETE /api/providers/mine/:id).
+    public func deletePersonalProvider(_ id: String) async throws { try await deleteRaw("providers/mine/\(id)") }
 
     /// Check Again on one of the account's own Cursor keys (POST /api/providers/mine/:id/key-check): one
     /// of its runners asks Cursor CLI's `agent models` with the key, which never comes here, and the
@@ -2554,6 +2698,14 @@ public final class APIClient: @unchecked Sendable {
     /// `DELETE /attachments/:id` — removing a task input. Runs already started keep their copy.
     public func deleteAttachment(_ id: String) async throws { try await deleteRaw("attachments/\(id)") }
 
+    /// The folder bundle a link to `id` opens (`GET /attachments/:id/folder`), or nil when the id
+    /// is one file. Owner-only: another account's id (or an unknown one) is a 404, which the caller
+    /// treats as "not a folder" — the link stays a chip, as on web.
+    public func attachmentFolder(_ id: String) async throws -> AttachmentFolder? {
+        let data = try await send(makeRequest("attachments/\(id)/folder", method: "GET", body: Optional<Empty>.none))
+        return try decoder.decode(AttachmentFolderResponse.self, from: data).folder
+    }
+
     /// Fetch an attachment's raw bytes (GET /attachments/:id). Bearer-guarded, so an `<img src>`
     /// can't carry the token — the transcript fetches the blob and decodes it client-side.
     public func downloadAttachment(_ id: String) async throws -> Data {
@@ -2894,6 +3046,18 @@ public final class APIClient: @unchecked Sendable {
         return url
     }
 
+    /// A video's play URL: six hours, sent with the video's own type and answered in ranges, so AVPlayer streams it
+    /// with no login header and seeks without reading it whole (board drive-video-player 02).
+    public func drivePlayURL(_ fileID: String) async throws -> URL {
+        let link: DriveDownloadLink = try await post("drive/entries/\(fileID)/download-link",
+                                                     body: DriveDownloadBody(versionId: nil, play: true))
+        let base = baseURL.absoluteString.hasSuffix("/") ? String(baseURL.absoluteString.dropLast()) : baseURL.absoluteString
+        guard let url = URL(string: base + (link.path.hasPrefix("/") ? link.path : "/" + link.path)) else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
     // Resumable uploads: open, send chunks of at most `chunkSize`, complete.
 
     public func driveOpenUpload(parentID: String?, name: String, size: Int, relativePath: String?,
@@ -2924,7 +3088,10 @@ public final class APIClient: @unchecked Sendable {
 
     private struct DriveFolderBody: Encodable { let parentId: String?; let name: String }
     private struct DriveEntryPatch: Encodable { let name: String?; let parentId: String? }
-    private struct DriveDownloadBody: Encodable { let versionId: String? }
+    private struct DriveDownloadBody: Encodable {
+        let versionId: String?
+        var play: Bool? = nil
+    }
     private struct DriveUploadBody: Encodable {
         let parentId: String?
         let name: String

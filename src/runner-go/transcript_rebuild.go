@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -491,7 +490,7 @@ func summarizeReplayHead(ctx context.Context, head []replayMessage) string {
 	defer os.RemoveAll(tmp)
 	cctx, cancel := context.WithTimeout(ctx, transcriptSummaryTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "claude", "-p", transcriptSummaryPrompt+digest,
+	cmd := engineCommandContext(cctx, "claude", "-p", transcriptSummaryPrompt+digest,
 		"--model", transcriptSummaryModel, "--output-format", "text")
 	cmd.Dir = tmp
 	cmd.Env = claudeQuietEnv(nil, nil)
@@ -711,7 +710,7 @@ func claudeCLIVersion() string {
 		claudeVersionVal = "0.0.0"
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "claude", "--version").Output()
+		out, err := engineCommandContext(ctx, "claude", "--version").Output()
 		if err != nil {
 			return
 		}

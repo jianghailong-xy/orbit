@@ -18,6 +18,28 @@ const realLoginOutput = "\x1b[?25l\x1b[?2004h Welcome to Claude Code v2.1.220\r\
 	"\x1b]8;id=q0xz7o;https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&code_challenge=frcAznfHKdQ3nNYn157q799r9SIaDMeJqq9HqdHD2JQ&code_challenge_method=S256&state=D_hsM6JpU6Uy2Ji8q0WtyOhF_Lq8iTIkuetcNISuRs\x07ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.co\x1b]8;;\x07\r\n" +
 	"\r\nPaste code here if prompted > "
 
+// What `claude auth login` 2.1.335 drew in the pseudoconsole a Windows runner hosts (Windows Server 2025,
+// 2026-12-03), through a code that was refused: the link is an OSC 8 target ended by ST instead of BEL and is
+// drawn whole, the terminal being 4096 columns wide, and the CLI exits once it has said why.
+const realWindowsLoginOutput = "\x1b[?9001h\x1b[?1004h\x1b[?25l\x1b[2J\x1b[m\x1b[H\x1b]0;claude\x07\x1b[?25hOpening browser to sign in.\r\n" +
+	"If the browser didn't open, visit:\x1b[94m\x1b]8;id=10104-1;https://claude.ai/oauth/authorize?fixture-oauth-request-token\x1b\\\r\n" +
+	"https://claude.ai/oauth/authorize?fixture-oauth-request-token\x1b[m\x1b]8;;\x1b\\\r\n" +
+	"Paste code here if prompted > "
+
+const realWindowsLoginRefusal = "not-a-real-code#state\r\nSigning in.\r\n" +
+	"Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code.\r\n" +
+	"\x1b[?9001l\x1b[?1004l"
+
+func TestLoginReadsWhatClaudeDrawsInAWindowsPseudoconsole(t *testing.T) {
+	if got, want := latestLoginURL(realWindowsLoginOutput), "https://claude.ai/oauth/authorize?fixture-oauth-request-token"; got != want {
+		t.Fatalf("link = %q, want %q", got, want)
+	}
+	want := "Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code."
+	if got := loginFailureDetail(realWindowsLoginOutput + realWindowsLoginRefusal); got != want {
+		t.Fatalf("failure detail = %q, want %q", got, want)
+	}
+}
+
 func TestLoginURLScrape(t *testing.T) {
 	got := loginURLRe.FindString(realLoginOutput)
 	if got == "" {

@@ -482,6 +482,10 @@ export const WIKI_PLAN_NO_DRAFT = {
   changed: 'The plan changed while it was being written.',
   unreachable: 'The repository or the model couldn’t be reached.',
   unexpected: 'Something went wrong on Orbit’s side.',
+  /** The space's folder changed under the draft twice: a read at its snapshot could not be answered. */
+  folderMoved: 'The folder kept changing while the draft was being written. Try again once it isn’t being edited.',
+  /** As folderMoved, but the runner said its store could not keep the folder's snapshot: the folder changing is not why. */
+  folderNotKept: 'The runner couldn’t keep a copy of the folder to write the draft from. Try again; if it happens again, the runner’s log says why.',
   /** A job from before a draft's last round was settled, which ended with the gate's errors: read, never written now. */
   check: 'It didn’t pass the plan check.',
 } as const;

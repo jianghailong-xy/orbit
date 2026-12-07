@@ -43,7 +43,10 @@ import {
 } from '../projects/coordinator-pg-test-safety';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
+import { assertFailedRunFiled, seedFailedTaskRun } from '../test-support/failed-task-run';
+import { TasksService } from './tasks.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -143,15 +146,13 @@ async function fixture(db: PrismaClient) {
       startsTaskWork: false,
     },
   });
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId: workerSessionId,
       name: 'Bash',
       toolUseId: 'toolu_confirm',
       input: { command: 'npm run test:outcome-reconciler:fast-gate', description: 'the work' },
       isError: false,
-    },
-  });
+    });
 
   return { ownerId, workspaceId, projectId, criterionId, taskId, workerSessionId, coordinatorSessionId };
 }
@@ -187,7 +188,11 @@ suite('one CONFIRM from an independent session derives DONE, and self-judgment d
       RESTART IDENTITY CASCADE
     `);
     const f = await fixture(db);
-    const service = new TaskCompletionEvidenceService(db as unknown as PrismaService);
+    const failed = await seedFailedTaskRun(db, f);
+    const prisma = db as unknown as PrismaService;
+    const realtime = { publishSessionUpdated: () => {}, publishForUser: () => {} };
+    const tasks = new TasksService(prisma, {} as never, realtime as never);
+    const service = new TaskCompletionEvidenceService(prisma, tasks);
     const actor = { type: CreatorType.AGENT, id: f.workspaceId } as const;
     const key = uuidToBase62(f.criterionId);
 
@@ -258,5 +263,6 @@ suite('one CONFIRM from an independent session derives DONE, and self-judgment d
         assert.equal(await decisionCount(), 1, 'one decision, on the revision that was answered');
         // The claim of this file, read from the row and not from the receipt above.
         assert.equal(await status(), 'DONE');
+        await assertFailedRunFiled(db, failed);
       });
   });

@@ -11,7 +11,7 @@ import {
 } from './managed-runner-concurrency';
 
 /**
- * A managed runner's concurrency follows its memory (managed-runner-concurrency.ts): floor((limit − 1 GiB) / 1 GiB),
+ * A managed runner's concurrency follows its memory (managed-runner-concurrency.ts): floor(limit / 1 GiB),
  * at least 1, clamped where the owner writes the row. A runner somebody runs themselves is never clamped.
  */
 
@@ -27,27 +27,27 @@ function runtimeWith(memory: string, backend: 'kubernetes' | 'docker' = 'kuberne
   return { available: true, profile } as never;
 }
 
-test('the ceiling is one session per GiB above the first, and never less than 1', () => {
-  assert.equal(concurrencyCeilingForMemory(4 * GiB), 3, 'the production profile: 4 GiB runs 3');
-  assert.equal(concurrencyCeilingForMemory(8 * GiB), 7);
-  assert.equal(concurrencyCeilingForMemory(2 * GiB), 1);
+test('the ceiling is one session per GiB, and never less than 1', () => {
+  assert.equal(concurrencyCeilingForMemory(4 * GiB), 4, 'the production profile: 4 GiB runs 4, the default');
+  assert.equal(concurrencyCeilingForMemory(8 * GiB), 8);
+  assert.equal(concurrencyCeilingForMemory(2 * GiB), 2);
   assert.equal(concurrencyCeilingForMemory(1.5 * GiB), 1);
-  assert.equal(concurrencyCeilingForMemory(GiB), 1, 'a runner always runs one');
-  assert.equal(concurrencyCeilingForMemory(512 * 2 ** 20), 1);
+  assert.equal(concurrencyCeilingForMemory(GiB), 1);
+  assert.equal(concurrencyCeilingForMemory(512 * 2 ** 20), 1, 'a runner always runs one');
 });
 
 test('the limit is the Kubernetes runner container\'s or the Docker container\'s, as the profile states it', () => {
   assert.equal(managedRunnerMemoryLimitBytes((runtimeWith('4Gi') as { profile: never }).profile), 4 * GiB);
   assert.equal(managedRunnerMemoryLimitBytes((runtimeWith('6Gi', 'docker') as { profile: never }).profile), 6 * GiB);
-  assert.deepEqual(managedConcurrencyCeiling(runtimeWith('4Gi')), { ceiling: 3, limitBytes: 4 * GiB });
+  assert.deepEqual(managedConcurrencyCeiling(runtimeWith('4Gi')), { ceiling: 4, limitBytes: 4 * GiB });
   assert.equal(managedConcurrencyCeiling(null), null, 'no runtime, no ceiling');
   assert.equal(managedConcurrencyCeiling({ available: false, problems: ['x'] }), null, 'no profile, no ceiling');
-  assert.equal(clampManagedConcurrency(8, { ceiling: 3, limitBytes: 4 * GiB }), 3);
-  assert.equal(clampManagedConcurrency(2, { ceiling: 3, limitBytes: 4 * GiB }), 2);
+  assert.equal(clampManagedConcurrency(8, { ceiling: 4, limitBytes: 4 * GiB }), 4);
+  assert.equal(clampManagedConcurrency(2, { ceiling: 4, limitBytes: 4 * GiB }), 2);
   assert.equal(clampManagedConcurrency(8, null), 8);
   assert.equal(
-    managedConcurrencyClampNotice(8, { ceiling: 3, limitBytes: 4 * GiB }),
-    'This managed runner has 4 GiB of memory, enough for 3 sessions at once, so Max Concurrent was set to 3 instead of 8.',
+    managedConcurrencyClampNotice(8, { ceiling: 4, limitBytes: 4 * GiB }),
+    'This managed runner has 4 GiB of memory, enough for 4 sessions at once, so Max Concurrent was set to 4 instead of 8.',
   );
   assert.equal(
     managedConcurrencyClampNotice(2, { ceiling: 1, limitBytes: 1536 * 2 ** 20 }),
@@ -79,14 +79,14 @@ function runnersWorld(options: { managed: boolean; runtime?: unknown }) {
   return { service: new RunnersService(prisma, undefined, options.runtime as never), writes, mappingReads };
 }
 
-test('maxConcurrent 8 on a managed runner with a 4 GiB limit stores 3, and the answer tells the owner why', async () => {
+test('maxConcurrent 8 on a managed runner with a 4 GiB limit stores 4, and the answer tells the owner why', async () => {
   const w = runnersWorld({ managed: true, runtime: runtimeWith('4Gi') });
   const answer = await w.service.updateRunner(OWNER_ID, RUNNER_ID, { maxConcurrent: 8 });
-  assert.equal(w.writes.at(-1)?.maxConcurrent, 3, 'the row holds the clamped value');
-  assert.equal(answer.maxConcurrent, 3);
+  assert.equal(w.writes.at(-1)?.maxConcurrent, 4, 'the row holds the clamped value');
+  assert.equal(answer.maxConcurrent, 4);
   assert.equal(
     (answer as { notice?: string }).notice,
-    'This managed runner has 4 GiB of memory, enough for 3 sessions at once, so Max Concurrent was set to 3 instead of 8.',
+    'This managed runner has 4 GiB of memory, enough for 4 sessions at once, so Max Concurrent was set to 4 instead of 8.',
   );
   assert.deepEqual(w.mappingReads, [{ runnerId: RUNNER_ID }]);
 });

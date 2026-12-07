@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Interrupt, driven through the real session loop against the fake CLI.
@@ -259,5 +260,91 @@ func TestSessionDeliversAnInterruptFollowUpOnlyAfterTheTurnEnds(t *testing.T) {
 	}
 	if got := run.deliveryStates("turn-2"); len(got) == 0 || got[len(got)-1] != string(deliveryAcknowledged) {
 		t.Errorf("the follow-up's delivery ended at %v, want it acknowledged by the CLI", got)
+	}
+}
+
+// Stop pressed again while the engine has not yet answered the first: a person pressing because
+// the first is slow, which it is while the engine winds a tool down. Every press used to go to the
+// CLI as its own request, and the CLI answered each, so one stop read as "⊘ interrupted" three
+// times. The presses after the first ride the request already out: one request, one marker.
+func TestSessionAsksOnceForAStopPressedAgainBeforeTheEngineAnswers(t *testing.T) {
+	firstAsked := make(chan struct{})
+	run := runDeliverySessionWith(t,
+		[]fakeStep{
+			{Await: "user"},
+			{Emit: "replay_user"},
+			{Emit: "assistant", Text: "running a slow command"},
+			{Await: "control_request", Subtype: ctrlInterrupt},
+			// The engine takes its time: the test says when it answers.
+			{Await: "release", Text: "answer"},
+			{Emit: "control_response"},
+			{Emit: "result", Subtype: "error_during_execution", Text: "interrupted"},
+			{Emit: "eof"},
+		},
+		[]scriptedTurn{
+			messageTurn("turn-1", "run the slow thing"),
+			interruptTurn("int-1"),
+			{turn: RunInboxResponse{TurnID: "int-2", Kind: "interrupt"}, ungated: true, afterHeld: firstAsked},
+			{turn: RunInboxResponse{TurnID: "int-3", Kind: "interrupt"}, ungated: true, afterHeld: firstAsked},
+		},
+		func(r *deliverySession) bool { return r.turnResult("turn-1") != nil },
+		deliveryOptions{started: func(r *deliverySession) {
+			go func() {
+				for len(interruptRequests(r.fake)) == 0 {
+					time.Sleep(5 * time.Millisecond)
+				}
+				close(firstAsked) // the two presses after it reach the runner now
+				// Long beside the harness's 2 ms inbox poll, so both have been read before the answer.
+				time.Sleep(500 * time.Millisecond)
+				r.fake.Release("answer")
+			}()
+		}})
+
+	if reqs := interruptRequests(run.fake); len(reqs) != 1 {
+		t.Fatalf("the CLI received %d interrupt control_request(s) for one stop, want 1", len(reqs))
+	}
+	if markers := run.interruptMarkers(); len(markers) != 1 {
+		t.Fatalf("the transcript shows %d interrupt marker(s) for one stop, want 1", len(markers))
+	}
+	if msgs := run.errorMessages(); len(msgs) != 0 {
+		t.Errorf("a confirmed interrupt also reported failures: %v", msgs)
+	}
+}
+
+// Once the engine has answered, the next Stop is a new one and is asked: a turn the engine starts
+// after the first stop must never be left with a button that does nothing.
+func TestSessionAsksAgainForAStopPressedAfterTheEngineAnswered(t *testing.T) {
+	answered := make(chan struct{})
+	run := runDeliverySessionWith(t,
+		[]fakeStep{
+			{Await: "user"},
+			{Emit: "replay_user"},
+			{Emit: "assistant", Text: "working"},
+			{Await: "control_request", Subtype: ctrlInterrupt},
+			{Emit: "control_response"},
+			{Emit: "result", Subtype: "error_during_execution", Text: "interrupted"},
+			// The engine carries on with a turn of its own, and is stopped again.
+			{Emit: "assistant", Text: "a background task finished, carrying on"},
+			{Await: "control_request", Subtype: ctrlInterrupt},
+			{Emit: "control_response"},
+			{Emit: "eof"},
+		},
+		[]scriptedTurn{
+			messageTurn("turn-1", "start something"),
+			interruptTurn("int-1"),
+			{turn: RunInboxResponse{TurnID: "int-2", Kind: "interrupt"}, ungated: true, afterHeld: answered},
+		},
+		func(r *deliverySession) bool { return len(r.interruptMarkers()) >= 2 },
+		deliveryOptions{started: func(r *deliverySession) {
+			go func() {
+				for len(r.interruptMarkers()) == 0 {
+					time.Sleep(5 * time.Millisecond)
+				}
+				close(answered)
+			}()
+		}})
+
+	if reqs := interruptRequests(run.fake); len(reqs) != 2 {
+		t.Fatalf("the CLI received %d interrupt control_request(s) for two stops, want 2", len(reqs))
 	}
 }

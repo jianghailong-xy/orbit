@@ -36,23 +36,27 @@ object PageBar {
     private var center by mutableStateOf<(@Composable () -> Unit)?>(null)
     private var actions by mutableStateOf<(@Composable RowScope.() -> Unit)?>(null)
     private var folded by mutableStateOf(false)
+    private var floating by mutableStateOf(false)
 
     /** [subtitle] is the second line iOS draws under a page's title in the bar (a `.principal` title block).
      *  [center] is a page's own content in the bar's middle in place of any title (iOS's `.principal` item), between back and
      *  the page's buttons: what it draws, or nothing — never the shell's route name.
      *  [folds] takes the bar away altogether while the page itself gives the screen to its composer
-     *  (iOS `ConsoleView.foldsChrome`): back, title and the page's button come back with the keyboard. */
+     *  (iOS `ConsoleView.foldsChrome`): back, title and the page's button come back with the keyboard.
+     *  [floats] replaces the opaque Material TopAppBar with a floating iOS-style header bar overlaid over the page's content
+     *  (iOS `ConsoleView`'s floating navigation controls over the transcript). */
     @Composable
     internal fun Bind(route: OrbitRoute, title: String?, subtitle: String? = null, folds: Boolean = false,
+        floats: Boolean = false,
         center: (@Composable () -> Unit)? = null, actions: (@Composable RowScope.() -> Unit)? = null) {
         DisposableEffect(route) {
             owner = route
             // Identity, not equality: a page pushed again with the same values (Back, then the same link) is a new bind,
             // and the old page's disposal must not clear the bar the new one has already set.
             onDispose { if (owner === route) { owner = null; this@PageBar.title = null; this@PageBar.subtitle = null
-                this@PageBar.center = null; this@PageBar.actions = null; this@PageBar.folded = false } }
+                this@PageBar.center = null; this@PageBar.actions = null; this@PageBar.folded = false; this@PageBar.floating = false } }
         }
-        SideEffect { if (owner == route) { this.title = title; this.subtitle = subtitle; this.center = center; this.actions = actions; this.folded = folds } }
+        SideEffect { if (owner == route) { this.title = title; this.subtitle = subtitle; this.center = center; this.actions = actions; this.folded = folds; this.floating = floats } }
     }
 
     /** The bar's title for a Wiki/Watch route, or null to keep the shell's own. */
@@ -61,6 +65,9 @@ object PageBar {
     /** Whether the page on screen has folded the bar away — a phone's composer holding the keyboard
      *  (iOS `ConsoleView.foldsChrome`). */
     fun folds(route: OrbitRoute): Boolean = owner == route && folded
+
+    /** Whether the page on screen uses a floating header bar overlaid on top of its content instead of an opaque TopAppBar. */
+    fun floats(route: OrbitRoute): Boolean = owner == route && floating
 
     /** The bar's middle as the page bound it — its own content, or its title with the second line when it has one — else [fallback]. */
     @Composable

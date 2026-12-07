@@ -12,10 +12,13 @@ public struct SessionDisplayFacts: Equatable, Sendable {
     public var activity: String?
     public var pendingApprovals: Int?
     public var runningBgCount: Int?
+    /// A conversation whose turn runs but whose runner is not answering (`Session.runnerUnreachable`).
+    public var runnerUnreachable: Bool?
 
     public init(phase: SessionPhase?, released: Bool?, lastTurnOutcome: SessionTurnOutcome? = nil,
                 waitingOn: SessionWaitingOn? = nil, endReason: String? = nil, workFinished: Bool? = nil,
-                activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil) {
+                activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil,
+                runnerUnreachable: Bool? = nil) {
         self.phase = phase
         self.released = released
         self.lastTurnOutcome = lastTurnOutcome
@@ -23,6 +26,7 @@ public struct SessionDisplayFacts: Equatable, Sendable {
         self.endReason = endReason
         self.workFinished = workFinished
         self.activity = activity
+        self.runnerUnreachable = runnerUnreachable
         self.pendingApprovals = pendingApprovals
         self.runningBgCount = runningBgCount
     }
@@ -54,7 +58,7 @@ public enum SessionDisplayState: String, Equatable, Sendable, CaseIterable {
 /// One fact that is not activity, drawn as its own mark after the state word, never in place of the
 /// state icon. Declared in drawing order.
 public enum SessionMark: String, Equatable, Sendable, CaseIterable {
-    case needsYou, failed, retrying, onHold
+    case needsYou, failed, retrying, onHold, runnerUnreachable
 
     public var word: String {
         switch self {
@@ -62,6 +66,7 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
         case .failed:      return "Failed"
         case .retrying:    return "Retrying"
         case .onHold:      return "On hold"
+        case .runnerUnreachable: return "Runner unreachable"
         }
     }
 
@@ -71,6 +76,7 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
         case .failed:      return "xmark"
         case .retrying:    return "arrow.clockwise"
         case .onHold:      return "pause"
+        case .runnerUnreachable: return "wifi.slash"
         }
     }
 
@@ -169,6 +175,7 @@ public enum SessionDisplay {
         if f.waitingOn == .person || (f.pendingApprovals ?? 0) > 0 { out.append(.needsYou) }
         if releasedByFailure(f) { out.append(f.waitingOn == .wake ? .retrying : .failed) }
         if f.waitingOn == .hold { out.append(.onHold) }
+        if f.runnerUnreachable == true { out.append(.runnerUnreachable) }
         return out
     }
 
@@ -214,7 +221,7 @@ extension Session {
         SessionDisplayFacts(phase: phase, released: released, lastTurnOutcome: lastTurnOutcome,
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
                             activity: activity, pendingApprovals: pendingApprovals,
-                            runningBgCount: runningBgCount)
+                            runningBgCount: runningBgCount, runnerUnreachable: runnerUnreachable)
     }
 }
 

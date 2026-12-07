@@ -9,6 +9,10 @@ import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.watch.Watch
+import io.orbitd.android.watch.WatchTarget
+import io.orbitd.android.watch.WatchTargetKind
+import io.orbitd.android.watch.WatchTargetState
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -110,8 +114,8 @@ class WatchWakeViewsTest {
     @Test fun targetsAreNamedInTheOrderTheClientHoldsThem() {
         val uuid = "0199a8f0-2222-7aaa-8bbb-00000000c0de"
         val publicId = io.orbitd.android.navigation.ObjectId.toPublic(uuid)
-        val watches = listOf(buildJsonObject { put("id", io.orbitd.android.navigation.ObjectId.toPublic(watchId))
-            putJsonArray("targets") { addJsonObject { put("targetKind", "TASK"); put("targetResourceId", publicId); put("targetTitle", "From the watch") } } })
+        val watches = listOf(Watch(id = io.orbitd.android.navigation.ObjectId.toPublic(watchId),
+            targets = listOf(WatchTarget(WatchTargetKind.TASK, publicId, WatchTargetState.SATISFIED, targetTitle = "From the watch"))))
         val created = buildJsonObject { putJsonArray("items") { addJsonObject { put("id", publicId); put("title", "From the Tasks card") } } }
         val task = target("TASK", uuid, "DONE")
         assertEquals("From the watch", watchTargetName(watchId, task, watches, { null }, created))

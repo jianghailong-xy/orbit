@@ -26,8 +26,14 @@ flock -w "${ANDROID_DEVICE_LOCK_WAIT:-900}" 9
 adb() { "$adb_bin" -s "$serial" "$@" 9>&-; }
 fixture_pid=''
 old_error_dialogs=''
+old_size=''; old_density=''; old_night=''
 cleanup() {
   local result=$?
+  if [[ -n "$old_night" ]]; then
+    adb shell wm size "${old_size:-reset}" >/dev/null || true
+    adb shell wm density "${old_density:-reset}" >/dev/null || true
+    adb shell cmd uimode night "$old_night" >/dev/null || true
+  fi
   if [[ -n "$old_error_dialogs" ]]; then
     if [[ "$old_error_dialogs" == null ]]; then adb shell settings delete global hide_error_dialogs >/dev/null || true
     else adb shell settings put global hide_error_dialogs "$old_error_dialogs" >/dev/null || true; fi
@@ -48,6 +54,16 @@ install() {
     adb install "$2" >> "$3"
   fi
 }
+# GUEST_DISPLAY=WIDTHxHEIGHT@DPI picks another phone's display for screenshots, e.g. 1280x2856@480 (Pixel 10 Pro); light unless GUEST_NIGHT=yes.
+if [[ -n "${GUEST_DISPLAY:-}" ]]; then
+  [[ "$GUEST_DISPLAY" =~ ^[0-9]+x[0-9]+@[0-9]+$ ]] || { echo "GUEST_DISPLAY must be WIDTHxHEIGHT@DPI" >&2; exit 2; }
+  old_size="$(adb shell wm size | sed -n 's/Override size: //p' | tr -d '\r')"
+  old_density="$(adb shell wm density | sed -n 's/Override density: //p' | tr -d '\r')"
+  old_night="$(adb shell cmd uimode night | awk '{print $NF}' | tr -d '\r')"
+  adb shell wm size "${GUEST_DISPLAY%@*}"
+  adb shell wm density "${GUEST_DISPLAY#*@}"
+  adb shell cmd uimode night "${GUEST_NIGHT:-no}"
+fi
 install "$package" "$apk" "$output/install-app.txt"
 install "$package.test" "$tests" "$output/install-tests.txt"
 python3 "$(dirname "$0")/guest-fixture.py" --port "$port" > "$output/fixture.log" 2>&1 9>&- &
@@ -61,7 +77,7 @@ adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null || true
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-adb shell am instrument -w -r -e guest_server "http://127.0.0.1:$port" -e class io.orbitd.android.reader.GuestDeviceTest "$runner" \
+adb shell am instrument -w -r -e guest_server "http://127.0.0.1:$port" -e class "io.orbitd.android.reader.${GUEST_TEST:-GuestDeviceTest}" "$runner" \
   > "$output/instrumentation.txt" 2>&1 || true
 adb shell run-as "$package" tar -cf files/guest.tar -C files guest > "$output/capture-create.txt" 2>&1 || true
 adb exec-out run-as "$package" cat files/guest.tar > "$output/captures.tar"

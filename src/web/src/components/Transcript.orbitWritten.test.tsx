@@ -1,0 +1,167 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { Transcript, type RunEvent } from './Transcript';
+import { orbitWrittenName } from './OrbitEventLine';
+import { parseOrbitWrittenNotice, shortSandboxImage } from '../lib/orbitWrittenNotice';
+
+/**
+ * A turn Orbit wrote in words of its own is nobody's message (owner 2026-12-05, after the orphan
+ * sweep's notice drew on the reader's side). The server marks its echo `authoredByOrbit` by the turn's
+ * key (apiserver orbit-message.ts); a turn no card or line of its own knows is then rendered as a
+ * compact left-aligned Orbit system card, never the reader's bubble. Recognised notices (sandbox
+ * lifecycle, unreachable reply files) render with a human-readable title, summary, semantic tone
+ * and structured facts instead of raw UUIDs, image digests or second-person agent instructions.
+ */
+
+const SANDBOX_RUNNING = 'Sandbox a0c354d6-fe4a-4421-a843-d7f60b9054d5 is running, 10.66.0.3:30500/orbit-sandbox@sha256:afc5 '
+  + '(sha256:afc5), until 2026-12-05T16:14:09.507Z. Its checkout is in /work. It waited 2 min for room.';
+const SANDBOX_QUEUED = 'Sandbox 76985d3b-6fbb-4c6a-93ad-090e959c944e is queued: Orbit Cloud has no room for it right now. '
+  + 'Position 1. It starts when room frees, and you are told.';
+const SANDBOX_TTL = 'Sandbox 34sbx123 stops at 2026-12-05T17:00:00.000Z, in 10 min, when its TTL runs out. Its files are kept.';
+const SANDBOX_IDLE = 'Sandbox 34sbx123 has been idle since 2026-12-05T16:00:00.000Z: no command runs in it. '
+  + 'It stops at 2026-12-05T16:30:00.000Z, in 5 min, unless something runs in it. Its files are kept.';
+const SANDBOX_OOM = 'Sandbox 34sbx123 ran out of memory at 4 GiB and stopped; its files are kept. '
+  + 'Wake it with more cpu (sandbox_wake cpu): memory follows CPU at 2 GiB per core.';
+const SANDBOX_FAILED = 'Sandbox 34sbx123 failed: image pull timed out after 5 minutes.';
+const SANDBOX_NO_CAPACITY = 'Sandbox 34sbx123 was not woken: Orbit Cloud has no room for it, and nothing was stopped to make room.';
+
+const REPLY_FILE_MISSING = '[Orbit: your last reply linked a file the user cannot open: `../DESIGN.md` does not exist. '
+  + 'Only a file inside `/work` is attached: copy it into one of them and link the copy. Do it now, then reply '
+  + 'with the corrected links only: do not repeat the rest of your reply.]';
+const REPLY_FILE_MULTI = '[Orbit: your last reply linked a file the user cannot open: `/tmp/a.png` is outside the directories '
+  + 'a reply can link from; `missing.png` does not exist. Only a file inside `/work` is attached.]';
+
+const ORPHAN = '[Nobody has this: a pending item of task “Fix the claim”]\n\n'
+  + 'Task “Fix the claim” has a running session. It has reported no progress since 2026-12-04T11:10:54.086Z.\n'
+  + 'Nobody can move it now.';
+
+const GENERIC = '[Orbit] Scheduled maintenance finished on orbit-ws01.';
+const RUNNER_UPDATE = '[Orbit] The runner update interrupted this turn; continue.';
+
+const event = (text: string, authoredByOrbit: boolean): RunEvent => ({
+  seq: 7,
+  type: 'user',
+  turnId: 'turn-1',
+  ts: '2026-12-05T15:16:33.486Z',
+  payload: { text, ...(authoredByOrbit ? { authoredByOrbit: true } : {}) },
+});
+
+describe('a turn Orbit wrote in words of its own', () => {
+  it('draws a sandbox running notice as a structured Sandbox running card without dumping UUIDs or digests in the header', () => {
+    const html = renderToStaticMarkup(<Transcript events={[event(SANDBOX_RUNNING, true)]} />);
+
+    expect(html).toContain('data-orbit-event-kind="sandbox"');
+    expect(html).toContain('data-orbit-event-tone="ok"');
+    expect(html).toContain('<span class="bgwake-title">Sandbox running</span>');
+    expect(html).toContain('<span class="bgwake-name">orbit-sandbox · until ');
+    expect(html).not.toContain('<span class="bgwake-name">orbit-sandbox · until 2026-12-05T');
+    expect(html).not.toContain('<span class="bgwake-name">Sandbox a0c354d6');
+    expect(html).toContain('orbitwake-facts');
+    expect(html).toContain('/work');
+    expect(html).toContain('2 min for room');
+    expect(html).toContain('What the agent read');
+    expect(html).not.toContain('chat-user');
+  });
+
+  it('draws a sandbox queued notice cleanly with its queue position', () => {
+    const html = renderToStaticMarkup(<Transcript events={[event(SANDBOX_QUEUED, true)]} />);
+
+    expect(html).toContain('data-orbit-event-kind="sandbox"');
+    expect(html).toContain('data-orbit-event-tone="neutral"');
+    expect(html).toContain('<span class="bgwake-title">Sandbox queued</span>');
+    expect(html).toContain('<span class="bgwake-name">Position 1 · waiting for room</span>');
+    expect(html).not.toContain('chat-user');
+  });
+
+  it('draws an unreachable reply-file wake in human language without raw backticks or second-person prompt prose', () => {
+    const html = renderToStaticMarkup(<Transcript events={[event(REPLY_FILE_MISSING, true)]} />);
+
+    expect(html).toContain('data-orbit-event-kind="reply-file"');
+    expect(html).toContain('data-orbit-event-tone="warn"');
+    expect(html).toContain('<span class="bgwake-title">Reply link couldn’t be attached</span>');
+    expect(html).toContain('<span class="bgwake-name">../DESIGN.md · file not found</span>');
+    expect(html).toContain('Orbit asked the agent to copy and re-link');
+    expect(html).toContain('What the agent read');
+    expect(html).not.toContain('chat-user');
+  });
+
+  it('draws an uncarded legacy orphan notice with warning tone and clean unwrapped heading', () => {
+    const html = renderToStaticMarkup(<Transcript events={[event(ORPHAN, true)]} />);
+
+    expect(html).toContain('data-orbit-event-kind="orbit"');
+    expect(html).toContain('data-orbit-event-tone="warn"');
+    expect(html).toContain('<span class="bgwake-title">From Orbit</span>');
+    expect(html).toContain('<span class="bgwake-name">Nobody has this: a pending item of task “Fix the claim”</span>');
+    expect(html).toContain('What the agent read');
+    expect(html).not.toContain('chat-user');
+  });
+
+  it('draws an unrecognised Orbit-written turn as a neutral From Orbit card', () => {
+    const html = renderToStaticMarkup(<Transcript events={[event(GENERIC, true)]} />);
+
+    expect(html).toContain('data-orbit-event-kind="orbit"');
+    expect(html).toContain('data-orbit-event-tone="neutral"');
+    expect(html).toContain('<span class="bgwake-title">From Orbit</span>');
+    expect(html).toContain('<span class="bgwake-name">Scheduled maintenance finished on orbit-ws01.</span>');
+    expect(html).not.toContain('chat-user');
+  });
+
+  it('leaves the same words the reader’s bubble when the server does not say Orbit wrote them', () => {
+    const html = renderToStaticMarkup(<Transcript events={[event(SANDBOX_RUNNING, false)]} />);
+
+    expect(html).toContain('chat-user');
+    expect(html).not.toContain('Sandbox running');
+    expect(html).not.toContain('From Orbit');
+  });
+
+  it('keeps a turn the reader attached something to as their bubble', () => {
+    const withFile: RunEvent = {
+      ...event(SANDBOX_RUNNING, true),
+      payload: { text: SANDBOX_RUNNING, authoredByOrbit: true, attachments: [{ id: 'a1', mime: 'image/png' }] },
+    };
+    expect(renderToStaticMarkup(<Transcript events={[withFile]} />)).toContain('chat-user');
+  });
+
+  it('parses every sandbox lifecycle variant and multi-file reply wake cleanly', () => {
+    const fmt = () => '5:00 PM';
+    expect(shortSandboxImage('10.66.0.3:30500/orbit-sandbox@sha256:afc5 (sha256:afc5)')).toBe('orbit-sandbox');
+    expect(shortSandboxImage('postgres:17 (sha256:deadbeef)')).toBe('postgres:17');
+
+    expect(parseOrbitWrittenNotice(SANDBOX_TTL, fmt)).toMatchObject({
+      title: 'Sandbox stopping soon',
+      summary: 'in 10 min · files kept',
+      tone: 'warn',
+    });
+    expect(parseOrbitWrittenNotice(SANDBOX_IDLE, fmt)).toMatchObject({
+      title: 'Sandbox idle',
+      summary: 'stops in 5 min · files kept',
+      tone: 'warn',
+    });
+    expect(parseOrbitWrittenNotice(SANDBOX_OOM, fmt)).toMatchObject({
+      title: 'Sandbox out of memory',
+      summary: 'stopped at 4 GiB · files kept',
+      tone: 'error',
+    });
+    expect(parseOrbitWrittenNotice(SANDBOX_FAILED, fmt)).toMatchObject({
+      title: 'Sandbox failed',
+      summary: 'image pull timed out after 5 minutes',
+      tone: 'error',
+    });
+    expect(parseOrbitWrittenNotice(SANDBOX_NO_CAPACITY, fmt)).toMatchObject({
+      title: 'Sandbox not woken',
+      tone: 'error',
+    });
+    expect(parseOrbitWrittenNotice(REPLY_FILE_MULTI, fmt)).toMatchObject({
+      title: 'Reply link couldn’t be attached',
+      summary: '2 files couldn’t be attached',
+      tone: 'warn',
+    });
+  });
+
+  it('names an unparsed line by the first line, less the frame Orbit’s words open with', () => {
+    expect(orbitWrittenName(ORPHAN)).toBe('Nobody has this: a pending item of task “Fix the claim”');
+    expect(orbitWrittenName('From Orbit · handoff note\n\nThe owner is handing this project over.')).toBe('handoff note');
+    expect(orbitWrittenName(RUNNER_UPDATE)).toBe('The runner update interrupted this turn; continue.');
+    expect(orbitWrittenName(SANDBOX_RUNNING)).toBe(SANDBOX_RUNNING);
+  });
+});

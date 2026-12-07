@@ -65,9 +65,40 @@ def a06c_events():
     return rows
 A06C = a06c_events()
 
+# SCHEDULED_RUN: a scheduled run's session — its opening turn is the control plane's <scheduled-run> block with the card
+# recorded beside the echo (docs/mocks/scheduled-run-opening-card), then one reply, so the whole card stays within two shots.
+def scheduled_run_events():
+    rows = []
+    def add(kind, payload): rows.append({'seq': len(rows) + 1, 'type': kind, 'payload': payload, 'ts': '2026-12-05T10:00:00.000Z'})
+    card = {'scheduleId': '019a0000-0000-7000-8000-000000000010', 'runNumber': 17, 'title': 'EU-TTP readiness check, 18:00 daily', 'trigger': 'SCHEDULED',
+            'plannedLocal': '18:00 Asia/Singapore', 'intent': 'Create scheduled tasks separately for US_TTP, EU_TTP, and SG with app_id = 55',
+            'lastRun': {'state': 'NO_CHANGE', 'date': '2026-09-27'},
+            'reported': [{'key': 'olap-ready:euttp:app55:20260910', 'firstReported': None},
+                         {'key': 'olap-ready:euttp:app55:20260913', 'firstReported': '2026-09-13'},
+                         {'key': 'olap-ready:euttp:app55:20260914', 'firstReported': '2026-09-14'},
+                         {'key': 'olap-ready:euttp:app55:20260918', 'firstReported': '2026-09-18'}],
+            'reportedMore': 1,
+            'note': 'Readings taken at 18:01–18:03 SGT from the source.\nThe target day was unchanged.\nAll four keys were checked.\nThe baseline still applies.',
+            'accessLevel': 'OPEN_PR', 'firing': None,
+            'prompt': 'Check EU-TTP (euttp) app_id=55 rows.\nConfirm the readiness day advanced to D.\nIf it did not, find the cause.\nReport only new findings.'}
+    keys = ''.join(f"    {row['key']}  " +
+                   (f"first reported {row['firstReported']}" if row['firstReported'] else 'baseline') + '\n'
+                   for row in card['reported'])
+    text = ('<scheduled-run>\n  Run 17 of "EU-TTP readiness check, 18:00 daily", planned 18:00 (Asia/Singapore), started 18:00.\n'
+            '  The person asked: "Create scheduled tasks separately for US_TTP, EU_TTP, and SG with app_id = 55"\n'
+            '  Last run: NO_CHANGE on 2026-09-27.\n  Already reported (do not report again; link these instead of opening new ones):\n'
+            f"{keys}    …and 1 more (schedule_get lists them all).\n"
+            f"  Note from the last run: {card['note']}\n  Access: OPEN_PR.\n</scheduled-run>\n{card['prompt']}")
+    add('user', {'text': text, 'scheduledRun': card})
+    add('assistant', {'text': "I'll work out the target business day first, then read app 55's markers on EU-TTP."})
+    return rows
+SCHEDULED_RUN = scheduled_run_events()
+
 def event(seq, mode='DS3', full=False):
     if mode == 'A06C':
         return A06C[seq - 1]
+    if mode == 'SCHEDULED_RUN':
+        return SCHEDULED_RUN[seq - 1]
     if mode == 'REVIEW':
         kind, payload = 'assistant', {'text': f'Protected record {seq}'}
         if seq == 414: kind, payload = 'turn_end', {'subtype': 'completed'}
@@ -128,7 +159,8 @@ class State:
     merge_at = 0.
     merge_target = 'main'
     @property
-    def base(self): return len(A06C) if self.mode == 'A06C' else 420 if self.mode == 'REVIEW' else 10000 if self.mode == 'DS3' else 100000
+    def base(self):
+        return {'A06C': len(A06C), 'REVIEW': 420, 'DS3': 10000, 'SCHEDULED_RUN': len(SCHEDULED_RUN)}.get(self.mode, 100000)
     @property
     def count(self): return self.base + len(self.extra)
 state = State()
@@ -185,6 +217,9 @@ class Handler(BaseHTTPRequestHandler):
         session = {'id':SESSION,'title':'Long conversation','workspaceId':WORKSPACE,'status':'RUNNING','runState':'RUNNING','lifecycleState':'OPEN',
                    'branch':'orbit/a06-reading','baseSha':'a'*40,'isolationStatus':'isolated','worktreeDirty':True,
                    'changedFiles':[{'path':'reader.kt','additions':12,'deletions':3}], 'taskId':TASK, 'capabilities':{'canComplete':True}}
+        if state.mode == 'SCHEDULED_RUN':
+            session.update({'title': 'EU-TTP scheduled run', 'status': 'AWAITING_INPUT', 'runState': 'AWAITING_INPUT'})
+            if path.endswith('/background'): return self.reply([])
         if state.mode == 'A06C':
             if state.merge == 'pending' and time.monotonic() - state.merge_at > 1.0: state.merge = 'merged'
             session.update({'status': 'AWAITING_INPUT', 'runState': 'AWAITING_INPUT', 'isolationStatus': 'worktree', 'branch': 'orbit/a06c-reader-85cfd1', 'worktreeDirty': False,

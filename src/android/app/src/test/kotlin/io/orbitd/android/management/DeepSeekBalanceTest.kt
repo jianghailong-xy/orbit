@@ -69,9 +69,9 @@ class DeepSeekBalanceTest {
     }
     private fun await(text: String) = compose.waitUntil(60_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     /** Machines & models, or one of its pages: its API keys are the account's own, as GET providers/mine lists them. */
-    private fun machinesAndModels(record: String?, opened: MutableList<OrbitRoute> = mutableListOf()) {
+    private fun machinesAndModels(record: String?, opened: MutableList<OrbitRoute> = mutableListOf(), back: () -> Unit = {}) {
         val api = api()
-        compose.setContent { MachinesAndModelsSettings(api, revision, record, { opened += it }, {}) }
+        compose.setContent { MachinesAndModelsSettings(api, revision, record, { opened += it }, back) }
     }
 
     @Test fun aDeepSeekKeysRowEndsWithItsBalanceAndOpensItsPage() {
@@ -123,7 +123,7 @@ class DeepSeekBalanceTest {
         compose.onAllNodesWithText("Runs on", substring = true).assertCountEquals(0)
         compose.onNodeWithText("deepseek-chat").assertExists()
         compose.onNodeWithText("api.deepseek.com").assertExists()
-        compose.onNodeWithText("Adding or changing a key happens on the web. Turning it off there stops it on Claude Code, OpenCode and DeepSeek Harness.")
+        compose.onNodeWithText("Turning it off stops it on Claude Code, OpenCode and DeepSeek Harness.")
             .performScrollTo().assertExists()
         compose.onNode(hasText("Refresh", substring = true) and hasClickAction()).performScrollTo().performClick()
         compose.waitUntil(60_000) { fixture.queries.contains("GET providers/mine/$deepseek/balance?refresh=1") }
@@ -145,12 +145,39 @@ class DeepSeekBalanceTest {
         fixture.balances[deepseek] = """{"ok":false,"reason":"KEY_REJECTED","message":"DeepSeek refused this key (401 Authentication Fails).","fetchedAt":"${Instant.now()}"}"""
         machinesAndModels("key:$deepseek")
         await("Couldn't get the balance")
-        compose.onNodeWithText("DeepSeek refused this key (401 Authentication Fails). Change the key on the web, then retry.").assertExists()
+        compose.onNodeWithText("DeepSeek refused this key (401 Authentication Fails). Edit the key, then retry.").assertExists()
         compose.onNodeWithText("Unknown").assertExists()
         compose.onNodeWithText("Last tried").assertExists()
         compose.onNodeWithText("No amount is shown until DeepSeek answers.").assertExists()
         compose.onNode(hasText("Retry", substring = true) and hasClickAction()).assertExists()
         compose.onAllNodesWithText("¥", substring = true).assertCountEquals(0)
+    }
+
+    /** Edit key sends only what changed: a rename alone carries no endpoint or key for the server to re-check. */
+    @Test fun editKeySendsOnlyWhatChanged() {
+        machinesAndModels("key:$deepseek")
+        await("Edit key")
+        compose.onNode(hasText("Edit key") and hasClickAction()).performScrollTo().performClick()
+        await("Leave blank to keep the current key")
+        compose.onNode(hasText("Save") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction() and hasText("DeepSeek")).performTextReplacement("Work DeepSeek")
+        compose.onNode(hasText("Save") and hasClickAction()).performClick()
+        compose.waitUntil(60_000) { fixture.bodies.any { it.startsWith("PATCH providers/mine/$deepseek ") } }
+        assertEquals(listOf("""PATCH providers/mine/$deepseek {"label":"Work DeepSeek"}"""), fixture.bodies.filter { it.startsWith("PATCH") })
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Leave blank to keep the current key").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun deleteKeyAsksFirstThenDeletesAndGoesBack() {
+        var wentBack = false
+        machinesAndModels("key:$deepseek", back = { wentBack = true })
+        await("Delete key")
+        compose.onNode(hasText("Delete key") and hasClickAction()).performScrollTo().performClick()
+        await("Delete “DeepSeek”?")
+        compose.onNodeWithText("Sessions can no longer use it. This can't be undone.").assertExists()
+        assertFalse(fixture.calls.contains("DELETE providers/mine/$deepseek"))
+        compose.onAllNodes(hasText("Delete key") and hasClickAction()).onLast().performClick()
+        compose.waitUntil(60_000) { wentBack }
+        assertTrue(fixture.calls.contains("DELETE providers/mine/$deepseek"))
     }
 
     @Test fun aKeyThatIsGoneSaysSo() {

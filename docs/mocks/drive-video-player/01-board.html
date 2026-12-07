@@ -1,0 +1,88 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9eaee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329}
+.board{width:1760px;padding:40px;background:#f4f5f7}
+h1{font-size:30px;margin:0 0 6px}
+.sub{color:#646a73;font-size:16px;margin-bottom:28px;max-width:1300px;line-height:1.5}
+h2{font-size:21px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+.n{display:inline-flex;width:28px;height:28px;border-radius:50%;background:#1f2329;color:#fff;font-size:15px;align-items:center;justify-content:center}
+.sec{background:#fff;border-radius:14px;padding:24px;margin-bottom:24px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.row{display:flex;gap:28px;align-items:flex-start}
+.notes{font-size:15px;line-height:1.55;color:#373c43}
+.notes li{margin-bottom:10px}
+.notes h4{margin:0 0 6px;font-size:15px}
+.mark{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#f54a45;color:#fff;font-size:13px;font-weight:600;align-items:center;justify-content:center;margin-right:6px}
+.pin{position:absolute;width:30px;height:30px;border-radius:50%;background:#f54a45;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 0 3px #fff}
+.ring{position:absolute;border:3px solid #f54a45;border-radius:10px}
+.shot{width:100%;border-radius:10px;border:1px solid #dcdfe3;display:block}
+.cap{font-size:13px;color:#646a73;margin:8px 2px 0;line-height:1.45}
+.cap b{color:#1f2329}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #e6e8eb;padding:9px 10px;text-align:left;vertical-align:top;line-height:1.45}
+th{background:#f7f8fa;font-weight:600;color:#4e5359}
+td.p{font-weight:600;white-space:nowrap}
+.rec{background:#e8f7ee;color:#1a7f3c;font-size:12px;font-weight:600;border-radius:5px;padding:1px 7px;margin-left:6px;white-space:nowrap}
+.tag{font-size:12px;color:#8f959e}
+.callout{font-size:14px;line-height:1.5;background:#fff8e6;border:1px solid #f5d48a;border-radius:10px;padding:12px 14px;color:#5c4a12}
+code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:#f2f3f5;border-radius:4px;padding:0 4px}
+</style></head>
+</head>
+<body><div class="board">
+<h1>Drive · playing a video</h1>
+<div class="sub">Videos don't open today: a click on an .mkv or .mp4 shows the details pane, and the only way to watch is Download. Documents and pictures open full-window since board <code>drive-file-viewer</code> 01. Below: today, the proposal (videos play in that same viewer), what happens when the browser can't play the file, and three decisions for you. The frames are the real web console with the proposal drawn over the real viewer. The file names are stand-ins for yours.</div>
+
+<div class="sec"><h2><span class="n">1</span>Today</h2>
+<div class="row">
+  <div style="width:1000px;flex:none"><img class="shot" src="img/v-today.jpg"><div class="cap"><b>An episode clicked.</b> It's 842 MB of H.264 in an .mkv. Drive shows its facts and Download, and nothing plays.</div></div>
+  <ul class="notes" style="margin:0;padding-left:18px">
+    <li><b>Why not like a picture:</b> the viewer reads a picture's whole file into the page before drawing it. A 1.6 GB episode can't be read that way.</li>
+    <li><b>What the server already has:</b> the download URL (<code>/api/drive/dl/&lt;token&gt;</code>) answers <code>Range</code> requests, so a <code>&lt;video&gt;</code> can stream from it and seek without reading the file whole. Two gaps: the URL lasts <b>5 minutes</b>, shorter than an episode, and it says <code>application/octet-stream</code> rather than the video's own type, which Safari needs.</li>
+    <li><b>MKV is the hard part.</b> Every browser plays MP4 (H.264/AAC) and WebM. MKV depends on the browser: Chromium-based browsers read many MKV files with H.264/AAC inside, and Safari and the iPhone read none. I can't play your files on this host, so I'll check them in a real Chrome and Safari before building.</li>
+  </ul>
+</div></div>
+
+<div class="sec"><h2><span class="n">2</span>Proposal: a video opens and plays in the viewer<span class="rec">recommended</span></h2>
+<div class="row">
+  <div style="width:1100px;flex:none"><img class="shot" src="img/v-play.jpg"><div class="cap"><b>An episode, one click on its row.</b> The same viewer as documents and pictures: the video fitted to the room above the caption, with the browser's own controls (play, the seek bar, volume, full screen, picture-in-picture). The counter, the caption and the pill (Download, Share link…, ⓘ Details) are as for any file.</div></div>
+  <div class="notes">
+    <h4>How it plays</h4>
+    <ul style="padding-left:18px;margin:0 0 14px">
+      <li>Nothing loads until you press play. Then the browser streams from a play URL in <code>Range</code> requests, and a seek fetches from the new spot. Nothing is read into the page whole.</li>
+      <li><b>Space</b> plays and pauses. The seek bar and its own keys seek. <b>←/→ still page to the next file</b>, as everywhere in the viewer. Closing the viewer, or paging away, stops the video.</li>
+      <li>Full screen and picture-in-picture are the browser's own.</li>
+      <li>Rows: a video gets a video icon in the list.</li>
+    </ul>
+    <h4>Types</h4>
+    <ul style="padding-left:18px;margin:0">
+      <li>.mp4, .m4v, .mov, .webm and .mkv open in the viewer. The browser tries each one, and one it can't play shows ③ in its place.</li>
+      <li>Audio files (.mp3, .m4a, .wav, .flac…) could play the same way with a small player bar. Not part of this board unless you want it.</li>
+    </ul>
+  </div>
+</div></div>
+
+<div class="sec"><h2><span class="n">3</span>When the browser can't play it (Q2)</h2>
+<div class="row">
+  <div style="width:1100px;flex:none"><img class="shot" src="img/v-safari.jpg"><div class="cap"><b>An .mkv in Safari.</b> The viewer stays open on the file, says so plainly and offers Download. ←/→ still pages on to the next episode. The second button, Make an MP4 copy, is option B's; A leaves it out.</div></div>
+  <div class="notes">
+    <p style="margin-top:0"><b>A (recommended now): say so and offer Download.</b> Honest and small. The card appears when the browser reports it can't decode the file.</p>
+    <p><b>B: also "Make an MP4 copy".</b> An agent re-wraps the file as MP4 without re-encoding (<code>ffmpeg -c copy</code>): same picture, about a minute per GB, saved beside it as a second file of the same size. It fits "say it to an agent", but it needs ffmpeg in the Cloud runner image and doubles the storage each episode takes, so I'd make it its own task.</p>
+    <p><b>C: the server converts while you watch.</b> Plays everywhere with no copy, but it means ffmpeg and a segmenting stream in the apiserver: a project of its own.</p>
+  </div>
+</div></div>
+
+<div class="sec"><h2><span class="n">4</span>For you to decide</h2>
+<table>
+<tr><th style="width:230px">Question</th><th>A</th><th>B</th><th>C</th></tr>
+<tr><td class="p">Q1 · Which videos open</td><td>.mp4 .m4v .mov .webm and .mkv: try each, and show ③ when one won't play <span class="rec">recommended</span></td><td>Only .mp4 .m4v .mov .webm. An .mkv stays a details-pane file</td><td></td></tr>
+<tr><td class="p">Q2 · A file that won't play</td><td>Say so, with Download (③) <span class="rec">recommended</span></td><td>A, plus "Make an MP4 copy" by an agent, as its own task after this</td><td>Convert on the server while playing</td></tr>
+<tr><td class="p">Q3 · The play URL</td><td>A play link for one version, valid for 6 hours, sent with the video's own type <span class="rec">recommended</span></td><td>Keep the 5-minute link and fetch a new one when it runs out mid-play (a short stall at most)</td><td></td></tr>
+</table>
+<div class="callout" style="margin-top:16px"><b>One more thing to know:</b> orbitd.io appears to sit behind Cloudflare's proxy. Cloudflare's self-serve terms restrict using its CDN to serve video unless you use its paid video or storage products. Downloads already take that path, but playback makes it routine, with gigabytes per episode. Worth a look before many episodes are watched this way.</div>
+<p class="notes" style="margin:16px 0 0"><b>Files touched:</b> <code>src/apiserver/src/drive/drive-download-links.ts</code> and <code>drive.controller.ts</code> (a play link, inline, with the video's type), <code>src/web/src/lib/drive.ts</code> (video types), <code>src/web/src/pages/DrivePage.tsx</code> (a <code>VideoPage</code> on the viewer's stage, the ③ card, a video row icon), <code>DrivePage.css</code>, plus tests for both. iOS, macOS and Android follow in a second step after you OK the web version.</p>
+</div>
+
+</div></body></html>

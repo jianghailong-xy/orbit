@@ -61,7 +61,7 @@ struct OwnerRequestCard: View {
     @State private var resend: ((Bool) -> Void)?
     var onChat: ((OwnerRequest) -> Void)? = nil
 
-    private enum Field: Hashable { case secret, answer, reason }
+    private enum Field: Hashable { case secret, answer, reason, gitName, gitEmail }
 
     /// The key being typed lives here and nowhere else: not in the model, not on disk, not in a URL.
     /// SwiftUI drops it with the card, and a press empties it before the request goes out.
@@ -70,6 +70,9 @@ struct OwnerRequestCard: View {
     @State private var text = ""
     /// CHANGE: the Max Concurrent the stepper holds, prefilled with the requested value.
     @State private var maxValue: Int
+    /// GIT_IDENTITY: the name and email typed. The request carries none git already has, so both start empty.
+    @State private var gitName = ""
+    @State private var gitEmail = ""
     @State private var declining = false
     @State private var reason = ""
     @State private var busy = false
@@ -80,6 +83,8 @@ struct OwnerRequestCard: View {
     /// Closes the review sheet this card may be drawn in, so the composer it arms is in view.
     @Environment(\.dismissApprovalReview) private var dismissReview
     @Environment(\.openURL) private var openURL
+    @Environment(\.opensPagesOverConsole) private var overConsole
+    @Environment(\.opensTasksOverPage) private var opensTasksOverPage
 
     init(model: OwnerRequestsModel, request: OwnerRequest, onChat: ((OwnerRequest) -> Void)? = nil) {
         self.model = model
@@ -179,11 +184,21 @@ struct OwnerRequestCard: View {
                         Text(OwnerRequests.holdingUp).foregroundStyle(.secondary)
                         HStack(spacing: 6) {
                             ForEach(request.blocksTaskIds, id: \.self) { id in
-                                Link(destination: DeepLink.url(for: .task(id))) {
+                                // Borderless/plain button rather than SwiftUI `Link`: inside the
+                                // transcript `List`, default-styled `Link`s bind to the whole row, so
+                                // tapping a step's `Open` fired every blocked-task link alongside it.
+                                Button {
+                                    dismissReview()
+                                    appModel.openFromConversation(.task(PublicID.toPublic(id)),
+                                                                  overConsole: overConsole,
+                                                                  overPage: opensTasksOverPage)
+                                } label: {
                                     Text(model.taskTitle(id))
                                         .padding(.horizontal, 8).padding(.vertical, 2)
                                         .background(Color.accentColor.opacity(0.10), in: Capsule())
                                 }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
                             }
                         }
                     }
@@ -219,6 +234,8 @@ struct OwnerRequestCard: View {
             EmptyView()
         case .change:
             if let spec = request.changeSpec { changeSetting(spec) }
+        case .gitIdentity:
+            if let facts = GitIdentityRequest(request) { gitIdentity(facts) }
         case .browserSignIn:
             VStack(alignment: .leading, spacing: 6) {
                 if let from = BrowserSignInCopy.fromSessionLine(request) {
@@ -229,6 +246,45 @@ struct OwnerRequestCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// A GIT_IDENTITY card's form (web `GitIdentityForm`): name and email, where they are saved, and how many paused
+    /// writes run again.
+    private func gitIdentity(_ facts: GitIdentityRequest) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(GitIdentityCopy.nameLabel).font(.orbitSubtext.weight(.semibold))
+                TextField("", text: $gitName)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textContentType(.name)
+                    #endif
+                    .focused($field, equals: .gitName)
+                    .accessibilityLabel(GitIdentityCopy.nameLabel)
+                    .accessibilityIdentifier("owner-request-git-name")
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(GitIdentityCopy.emailLabel).font(.orbitSubtext.weight(.semibold))
+                TextField("", text: $gitEmail)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .focused($field, equals: .gitEmail)
+                    .accessibilityLabel(GitIdentityCopy.emailLabel)
+                    .accessibilityIdentifier("owner-request-git-email")
+            }
+            Text(facts.whereSaved).font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let paused = facts.pausedLine {
+                Text(paused).font(.orbitLabel).foregroundStyle(.secondary)
+            }
+        }
+        .disabled(busy || closed)
     }
 
     /// A CHANGE card's setting block: live value → stepper, what is running, and what the number would do.
@@ -425,7 +481,8 @@ struct OwnerRequestCard: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || grant?.state == .removing
-                          || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text))
+                          || !OwnerRequests.canSubmit(request, draft: draft, option: chosen, text: text,
+                                                     identity: GitIdentityCopy.body(name: gitName, email: gitEmail)))
                 .accessibilityIdentifier("owner-request-primary")
                 if request.kind == .secret, draft.savedID == nil, let saved = model.savedSecrets.first {
                     Button {
@@ -505,7 +562,7 @@ struct OwnerRequestCard: View {
     }
 
     /// A BROWSER_SIGN_IN card's (Orbit Cloud browser board): Open browser opens the runner's browser tab on the web and
-    /// answers nothing, since Signed in is pressed there; Not now declines.
+    /// answers nothing; I'm signed in answers the card as the tab's banner does; Not now declines.
     private var browserSignInActions: some View {
         VStack(alignment: .leading, spacing: 10) {
             ApprovalActions {
@@ -521,6 +578,12 @@ struct OwnerRequestCard: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || closed || request.browserRunnerId == nil)
                 .accessibilityIdentifier("owner-request-primary")
+                Button { run { try await model.complete(request, OwnerRequestDoneBody()) } } label: {
+                    Text(BrowserSignInCopy.imSignedIn).approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy || closed)
+                .accessibilityIdentifier("owner-request-signed-in")
                 Button { run { try await model.decline(request, reason: BrowserSignInCopy.notNow) } } label: {
                     Text(BrowserSignInCopy.notNow).approvalActionLabel()
                 }
@@ -555,6 +618,12 @@ struct OwnerRequestCard: View {
     }
 
     private func pressPrimary() {
+        if request.kind == .gitIdentity {
+            guard let body = GitIdentityCopy.body(name: gitName, email: gitEmail) else { return }
+            field = nil
+            run(failureText: GitIdentityCopy.refusal) { try await model.answerGitIdentity(request, body) }
+            return
+        }
         if request.kind == .change {
             let value = maxValue
             run { try await model.applyChange(request, maxConcurrent: value) }
@@ -578,7 +647,9 @@ struct OwnerRequestCard: View {
 
     /// `resend` is the press again, for an answer whose words could not be translated (Retry with
     /// `false`, Send as written with `true`).
-    private func run(resend: ((Bool) -> Void)? = nil, _ work: @escaping @MainActor () async throws -> Void) {
+    private func run(resend: ((Bool) -> Void)? = nil,
+                     failureText: @escaping (Error) -> String = { $0.localizedDescription },
+                     _ work: @escaping @MainActor () async throws -> Void) {
         busy = true
         failure = nil
         self.resend = nil
@@ -587,7 +658,7 @@ struct OwnerRequestCard: View {
                 if let resend, OwnerCardTranslations.refused(error) {
                     self.resend = { asWritten in resend(asWritten) }
                 } else {
-                    failure = error.localizedDescription
+                    failure = failureText(error)
                 }
             }
             busy = false
@@ -649,6 +720,7 @@ struct OwnerRequestKindTag: View {
 struct OwnerRequestSteps: View {
     let steps: [OwnerRequestStep]
     @State private var copied: Int?
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -663,7 +735,8 @@ struct OwnerRequestSteps: View {
                         if let link = step.link {
                             valueRow(link) {
                                 if let url = OwnerRequests.openableLink(link) {
-                                    Link("Open", destination: url).font(.orbitLabel.weight(.semibold))
+                                    Button("Open") { openURL(url) }
+                                        .buttonStyle(.borderless).font(.orbitLabel.weight(.semibold))
                                 }
                             }
                         }
@@ -770,10 +843,36 @@ struct TerminalApproveCard: View {
     }
 }
 
-/// A request that has ended, as one row: how, who, when, and from which device (panel 4).
+/// Where this conversation's requests' ending turns stand, and the Send now that sends one into the
+/// running turn (`ConsoleModel.resolutionTurns`). Nil where no console sets it.
+struct ResolutionTurnsHost: Equatable {
+    let progress: [String: ResolutionProgress]
+    var consoleID: ObjectIdentifier? = nil
+    let sendNow: @MainActor (String) -> Void
+
+    static func == (lhs: ResolutionTurnsHost, rhs: ResolutionTurnsHost) -> Bool {
+        lhs.consoleID == rhs.consoleID && lhs.progress == rhs.progress
+    }
+}
+
+private struct ResolutionTurnsKey: EnvironmentKey {
+    static let defaultValue: ResolutionTurnsHost? = nil
+}
+
+extension EnvironmentValues {
+    var resolutionTurns: ResolutionTurnsHost? {
+        get { self[ResolutionTurnsKey.self] }
+        set { self[ResolutionTurnsKey.self] = newValue }
+    }
+}
+
+/// A request that has ended, as one row: how, who, when, and from which device (panel 4). With the turn
+/// telling the agent under it — waiting, with Send now, sent in, or read — the device leaves the line
+/// (docs/mocks/owner-request-ended-turn, option A).
 struct OwnerRequestResolvedLine: View {
     let model: OwnerRequestsModel
     let request: OwnerRequest
+    @Environment(\.resolutionTurns) private var resolutionTurns
     @State private var busy = false
     @State private var failure: String?
 
@@ -800,9 +899,22 @@ struct OwnerRequestResolvedLine: View {
                 if let grant, let line = OwnerRequests.grantLine(grant, runner: runner) {
                     Text(line).font(.orbitLabel).foregroundStyle(.secondary)
                 }
-                Text([OwnerRequests.byLine(request), OwnerRequests.deviceLabel(request.resolvedClient)]
+                let progress = resolutionTurns?.progress[PublicID.toPublic(request.id)]
+                Text([OwnerRequests.byLine(request), progress == nil ? OwnerRequests.deviceLabel(request.resolvedClient) : nil]
                         .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.orbitLabel).foregroundStyle(.secondary)
+                if let progress {
+                    HStack(spacing: 0) {
+                        Text(progress.line { OwnerConfirmations.receiptTime($0) }).foregroundStyle(.secondary)
+                        if case .queued(let turnId?, _, true) = progress, let host = resolutionTurns {
+                            Text(" · ").foregroundStyle(.secondary)
+                            Button(OwnerRequests.progressSendNow) { host.sendNow(turnId) }
+                                .buttonStyle(.borderless)
+                                .accessibilityIdentifier("owner-request-\(request.id)-send-now")
+                        }
+                    }
+                    .font(.orbitLabel)
+                }
                 if let failure { Text(failure).font(.orbitLabel).foregroundStyle(.red) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

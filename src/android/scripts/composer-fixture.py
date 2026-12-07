@@ -34,6 +34,10 @@ class State:
         # Drive and its chat (board docs/mocks/drive-chat/02-native.html frames 9–12): the chats read's chats and button counts, each
         # chat's change groups and overwrite questions, and the chats made and presses taken through /api/drive/chats.
         self.driveChats=[]; self.driveFab={'needsYou':0,'working':False}; self.driveGroups=[]; self.driveQuestions=[]; self.drivePosts=[]
+        # The chats read's `cloud` (docs/drive-chat-runs-on-cloud.md S4): the Orbit Cloud runner's state and the hidden workspace once a chat made it.
+        self.driveCloud={'state':'READY'}; self.driveHidden=False
+        # Files → Storage's two reads (GET /drive/usage, GET /attachments/usage), which a scenario sets.
+        self.driveUsage={'totalBytes':0,'driveBytes':0,'trashBytes':0,'otherBytes':0}; self.storageUsage={'totalBytes':0,'fileCount':0,'projects':[],'tasks':[],'weeks':[]}
         # The task card's state (task_card_states.STATES): the task the conversation runs, and the reads beside it, by path.
         self.taskReads={}
         # The main checkout (docs/mocks/main-checkout-unpushed-commits): `{'files':N}` makes the workspace report it, 4 commits not pushed.
@@ -89,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get('reset'): state.reset()
                 for k in ['losses','uploadFailures','uploadDelay','denial','status','expired','discussion','rejectTurnOnce','rejectTurnStatus','postDelay','createDelay',
                           'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
-                          'driveChats','driveFab','driveGroups','driveQuestions','mainCheckout']:
+                          'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage']:
                     if k in body: setattr(state,k,body[k])
                 # The task card: this conversation becomes a run of a task in that state, on a branch of its own.
                 if body.get('taskCard'):
@@ -113,6 +117,10 @@ class Handler(BaseHTTPRequestHandler):
         state.revision+=1
         state.calls.append({'method':method,'path':self.path,'bodySha256':hashlib.sha256(raw).hexdigest(),
             'body':body if not multipart else {'multipartBytes':len(raw)}})
+        # A file's download or play link (board drive-video-player 02): a path the player streams with no login header.
+        if path.startswith('/api/drive/entries/') and path.endswith('/download-link'):
+            key=path.split('/')[4]
+            return self.reply({'path':f'/api/drive/dl/tok-{key}','expiresAt':'2026-11-26T20:30:00Z'})
         if path.startswith('/api/drive/chats'):
             rest=[x for x in path[len('/api/drive/chats'):].split('/') if x]
             state.drivePosts.append({'path':'/'.join(rest),'body':body})
@@ -120,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
                 chat={'sessionId':SESSION,'title':body.get('text','')[:40],'status':'RUNNING','open':True,'completed':False,'working':True,'needsYou':0,
                     'workspaceId':WORKSPACE,'createdAt':'2026-11-26T14:30:00Z','updatedAt':'2026-11-26T14:30:00Z','lastActiveAt':'2026-11-26T14:30:00Z'}
                 state.driveChats=[chat]+state.driveChats
-                return self.reply({'sessionId':SESSION,'chat':chat,'workspace':{'id':WORKSPACE,'name':'Composer fixture','runner':'Fixture runner','online':True}})
+                return self.reply({'sessionId':SESSION,'chat':chat,'workspace':{'id':WORKSPACE,'name':'Drive'}})
             if len(rest)==4 and rest[3] in ('undo','apply'):
                 for g in state.driveGroups:
                     if g['id']==rest[2]: g['status']='UNDONE' if rest[3]=='undo' else 'DONE'; return self.reply(g)
@@ -213,6 +221,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url=urlparse(self.path); path=url.path
         if path=='/__stats': return self.reply(state.stats())
+        # A link's bytes, as /api/drive/dl/<token> serves them: no login, in ranges, under the video's own type.
+        if path.startswith('/api/drive/dl/tok-'): return self.video(path[len('/api/drive/dl/tok-'):])
         if not self.authorized(): return
         if path=='/api/events' or path in [f'/api/sessions/{SESSION}/events',f'/api/sessions/{CREATED}/events']:
             self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.end_headers()
@@ -249,6 +259,7 @@ class Handler(BaseHTTPRequestHandler):
             'clientRequestId':'x','accountFingerprint':'x','status':'PENDING','consumeState':'PENDING','refreshState':'PENDING',
             'createdAt':'2026-10-09T00:00:00Z','updatedAt':'2026-10-09T00:00:00Z'})
         if path=='/api/providers/pools': return self.reply(state.pools)
+        if path=='/api/attachments/usage': return self.reply(state.storageUsage)
         if path.startswith('/api/attachments/'):
             att=state.attachments.get(path.split('/')[-1])
             if att: state.downloads.append({'path':path,'sha256':att['sha256']})
@@ -267,10 +278,23 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/projects/sidebar': return self.reply(composer_refs_fixture.projects(PROJECT))
         if path=='/api/tasks/page': return self.reply(composer_refs_fixture.tasks(parse_qs(url.query).get('q',[''])[0]))
         return self.reply([])
+    def video(self,key):
+        if key not in VIDEOS: return self.reply({'message':'no such link'},404)
+        data,mime=VIDEOS[key]; start,end=0,len(data)-1
+        m=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
+        if m: start=int(m.group(1)); end=min(int(m.group(2)),end) if m.group(2) else end
+        self.send_response(206 if m else 200); self.send_header('Content-Type',mime); self.send_header('Accept-Ranges','bytes')
+        if m: self.send_header('Content-Range',f'bytes {start}-{end}/{len(data)}')
+        self.send_header('Content-Length',str(end-start+1)); self.end_headers()
+        try: self.wfile.write(data[start:end+1])
+        except (BrokenPipeError,ConnectionResetError): pass
     def drive(self,url):
         path=url.path[len('/api/drive/'):]; query=parse_qs(url.query)
-        if path=='chats': return self.reply({'workspace':{'id':WORKSPACE,'name':'Orbit Cloud','runner':'Fixture runner','online':True},
-            'workspaceFrom':'ORBIT_CLOUD','fab':state.driveFab,'chats':state.driveChats,'more':False})
+        if path=='chats':
+            cloud={'state':'READY','runner':'Orbit Cloud','online':True,'runnerId':RUNNER,
+                'seed':{'engine':'claude','provider':'claude','providerBuiltin':True,'model':'claude-opus-5-5','effort':None},**state.driveCloud}
+            return self.reply({'workspace':{'id':WORKSPACE,'name':'Drive'} if state.driveHidden else None,
+                'workspaceFrom':'ORBIT_CLOUD' if state.driveHidden else None,'cloud':cloud,'fab':state.driveFab,'chats':state.driveChats,'more':False})
         if path.startswith('chats/') and path.endswith('/groups'): return self.reply({'groups':state.driveGroups})
         if path.startswith('chats/') and path.endswith('/questions'): return self.reply({'questions':state.driveQuestions})
         if path=='entries':
@@ -280,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('entries/') and path.endswith('/versions'): return self.reply({'entry':drive_entry(path.split('/')[1]),'versions':[]})
         if path=='trash': return self.reply({'groups':[],'nextCursor':None})
         if path=='syncs': return self.reply({'syncs':[]})
-        if path=='usage': return self.reply({'totalBytes':0,'driveBytes':0,'trashBytes':0,'otherBytes':0})
+        if path=='usage': return self.reply(state.driveUsage)
         return self.reply({'message':'unsupported drive path'},404)
 
 # The drive the Drive chat's captures browse, as the board draws it: id → (parent, kind, name, size, writer session or None, when).
@@ -304,7 +328,13 @@ DRIVE={
     'totals':('receipts','FILE','2026 totals.xlsx',44000,SESSION,'2026-11-26T14:32:00Z'),
     'shop':('receipts','FILE','shop index.pdf',88000,SESSION,'2026-11-26T14:32:00Z'),
     'bluebottle':('r10','FILE','2026-10-03 Blue Bottle.pdf',88000,SESSION,'2026-11-26T14:32:00Z'),
+    # Videos the player opens (board drive-video-player 02): one that plays, and an .mkv whose bytes no player reads.
+    'videos':('root','FOLDER','Video',0,None,'2026-11-24T01:51:00Z'),
+    'ep1':('videos','FILE','Episode 01.mkv',882_900_000,None,'2026-11-24T01:51:00Z'),
+    'ep2':('videos','FILE','Episode 02.webm',42_553,None,'2026-11-24T01:51:00Z'),
 }
+VIDEOS={'ep1':(bytes(range(256))*64,'video/x-matroska'),
+    'ep2':(Path(os.path.dirname(os.path.abspath(__file__)),'drive-video-fixture.webm').read_bytes(),'video/webm')}
 def drive_path(key):
     names=[]
     while key and DRIVE[key][0] is not None: names.append(DRIVE[key][2]); key=DRIVE[key][0]

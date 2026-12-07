@@ -40,6 +40,7 @@ import io.orbitd.android.navigation.LastWorkspace
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * Orbit in the system share sheet (docs/share-to-orbit-design.md §3.2, board 2): "Add to session" lists what was shared, a New session
@@ -223,7 +224,7 @@ private fun NewSessionRow(workspaces: List<DirectoryWorkspace>, workspace: Direc
                     Text(shown.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
                     Icon(painterResource(R.drawable.ic_chevron_forward), ShareCopy.CHOOSE_WORKSPACE, Modifier.size(16.dp))
                 }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                OrbitDropdownMenu(menu, onDismissRequest = { menu = false }) {
                     workspaces.forEach { w -> DropdownMenuItem(text = { Text(w.name) }, onClick = { menu = false; choose(w.id) }) }
                 }
             }

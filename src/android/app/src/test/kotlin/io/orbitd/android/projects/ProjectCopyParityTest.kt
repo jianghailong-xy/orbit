@@ -65,7 +65,9 @@ class ProjectCopyParityTest {
      * them to the same file, since OrbitKit gains them in its own task. */
     @Test fun runSettingsWords() = assertIn(RunSettings, swift("${kit}ProjectRunSettings.swift", "${kit}StartProject.swift"),
         composed = setOf("defaultMainBranch", "mainBranch", "mainBranchHint", "lastChosen", "typeABranch",
-            "delivery", "deliveryPlatform", "deliveryAgentPush"))
+            "delivery", "deliveryPlatform", "deliveryAgentPush",
+            // Rule 4 of docs/design/start-card-system.md (web RUN_MERGE_CHECK_TIMEOUT*): the Swift card has no such field yet.
+            "mergeCheckTimeout", "mergeCheckTimeoutPlaceholder", "mergeCheckTimeoutHint"))
     @Test fun markdownWords() = assertIn(ProjectMarkdown, swift("${kit}ShareMarkdown.swift"))
     @Test fun crossingsWords() = assertIn(ProjectCrossings, swift("${kit}ProjectCrossings.swift"))
     @Test fun staleRequestWordsMatchWebAndNewestRowWins() {

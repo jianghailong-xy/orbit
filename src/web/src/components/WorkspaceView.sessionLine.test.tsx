@@ -10,6 +10,29 @@ import { SENT_BY_ORBIT, SENT_BY_YOU, sessionLine, statusLabel } from './Workspac
  * cases are asserted on both sides.
  */
 describe('sessionLine', () => {
+  // The runner stopped cleanly: nothing runs, so the row says so in place of a running line (§15.18). A runner that
+  // only went silent keeps the running line beside its Runner unreachable chip.
+  it('says Runner stopped — resumes when it restarts for a stopped runner, and the running line for an unreachable one', () => {
+    const away = {
+      phase: 'RUNNING',
+      released: false,
+      runState: 'RUNNING',
+      engineStartedAt: '2026-12-01T10:00:00Z',
+      lastUserText: 'Run the migration',
+      runnerUnreachable: true,
+    };
+    expect(sessionLine({ ...away, runnerAway: 'STOPPED' }, true)).toEqual({
+      text: 'Runner stopped — resumes when it restarts',
+      tone: 'queued',
+    });
+    expect(sessionLine({ ...away, engineStartedAt: null, runnerAway: 'STOPPED' }, true)).toEqual({
+      text: 'Runner stopped — resumes when it restarts',
+      tone: 'queued',
+    });
+    expect(sessionLine({ ...away, runnerAway: 'UNREACHABLE' }, true)).toEqual({ text: 'You: Run the migration', tone: 'preview' });
+    expect(sessionLine({ ...away, lastUserText: null, runnerAway: 'UNREACHABLE' }, true)).toEqual({ text: 'Running…', tone: 'running' });
+  });
+
   // The runner went quiet before the engine said anything: the turn runs on its machine, so the row reads as a
   // running one. With the runner there, the same row is still a start.
   it('says what a running session says, not Starting, while the runner is unreachable', () => {

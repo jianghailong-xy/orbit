@@ -1,0 +1,69 @@
+<!doctype html><meta charset="utf-8"><title>Session list: multi-select, permanent delete, Empty Trash</title>
+<style>
+body{margin:0;background:#eef0f3;font-family:Inter,'Noto Sans SC',sans-serif;color:#1f2328}
+.board{width:1600px;padding:36px 40px;box-sizing:border-box;background:#eef0f3}
+h1{font-size:26px;margin:0 0 6px} .sub{color:#57606a;font-size:15px;margin:0 0 24px}
+.row{display:flex;gap:28px;align-items:flex-start;margin-bottom:28px;flex-wrap:wrap}
+.f{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.f:has(img.list){width:325px}
+.f h3{margin:0 0 4px;font-size:16px} .f p{margin:0 0 10px;font-size:13px;color:#57606a;max-width:520px;line-height:1.5}
+.f img.list{width:325px;display:block;border-radius:8px;border:1px solid #e5e7eb}
+.f img.wide{width:600px;display:block;border-radius:8px;border:1px solid #e5e7eb}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:#dbeafe;color:#1d4ed8;margin-right:6px}
+.tag.today{background:#e5e7eb;color:#374151}
+table{border-collapse:collapse;font-size:13px;background:#fff;border-radius:12px;overflow:hidden;width:100%}
+td,th{border-bottom:1px solid #eaecef;padding:8px 10px;text-align:left;vertical-align:top;line-height:1.5}
+th{background:#f6f8fa} code{font-family:'JetBrains Mono',monospace;font-size:12px;background:#f3f4f6;padding:0 4px;border-radius:4px}
+.cols{display:grid;grid-template-columns:1.25fr 1fr;gap:28px}
+.decide{background:#fff7e6;border:1px solid #f5c26b;border-radius:12px;padding:14px 18px;font-size:13px;line-height:1.6}
+.decide h3{margin:0 0 6px;font-size:16px}
+</style>
+<div class="board">
+<h1>会话列表：Shift 多选删除 · 回收站多选彻底删除 · 清空回收站（Web）</h1>
+<p class="sub">真实 Web 控制台截图（vite + 假数据），② 起为在真实页面上注入的提案 DOM。界面文案为英文；注释为中文。</p>
+
+<div class="row">
+ <div class="f"><h3><span class="tag today">① 现状</span>Open</h3><p>只能一行一行操作：⋯ / 右键 → Delete（进回收站，可撤销）。</p><img class="list" src="frames/before-open.png"></div>
+ <div class="f"><h3><span class="tag today">① 现状</span>Trash</h3><p>每行 ⋯ → Move to Open / Delete Permanently…（逐个确认）。没有「清空回收站」。</p><img class="list" src="frames/before-trash.png"></div>
+ <div class="f"><h3><span class="tag">②</span>Open / Completed：多选</h3><p>点一行后 Shift+点另一行 = 选中区间；⌘/Ctrl+点 = 加/减单行。选中 ≥1 行时，搜索框位置换成选择条：<b>3 selected · Move to Trash · Done</b>。Move to Trash 不弹确认（和单行一致），给一个 toast「3 sessions moved to Trash · Undo」。Esc / Done 退出选择。</p><img class="list" src="frames/p1-open-selected.png"></div>
+</div>
+
+<div class="row">
+ <div class="f"><h3><span class="tag">③</span>Trash：清空入口</h3><p>回收站列表顶部一行：左边计数「N sessions in Trash」，右边红字 <b>Empty Trash…</b>。回收站为空时不显示这行。</p><img class="list" src="frames/p2-trash-empty-entry.png"></div>
+ <div class="f"><h3><span class="tag">④</span>Trash：多选</h3><p>同样的 Shift / ⌘ 手势。选择条：<b>3 selected · Move to Open · Delete…</b>。Delete… 先弹确认（⑤），因为无法恢复。</p><img class="list" src="frames/p3-trash-selected.png"></div>
+ <div style="display:flex;flex-direction:column;gap:28px">
+  <div class="f"><h3><span class="tag">⑤</span>多选彻底删除的确认</h3><p>沿用现有的 Delete permanently? 弹窗，只改数量文案。</p><img class="wide" src="frames/p4-trash-purge-confirm.png"></div>
+  <div class="f"><h3><span class="tag">⑥</span>清空回收站的确认</h3><p>明确写出「无法恢复」，确认按钮为红色 <b>Empty Trash</b>（同 Drive 的 Empty Trash…）。</p><img class="wide" src="frames/p5-empty-confirm.png"></div>
+ </div>
+</div>
+
+<div class="cols">
+<table>
+<tr><th>规则</th><th>说明</th></tr>
+<tr><td>Shift+点</td><td>从「锚点」到这一行的连续区间（按列表当前显示顺序，跨日期分组）。锚点 = 上次普通点/⌘点的那行；还没有时 = 当前打开的会话。</td></tr>
+<tr><td>⌘/Ctrl+点</td><td>切换单行，不打开会话。</td></tr>
+<tr><td>普通点</td><td>选择中普通点一行 = 退出选择并打开它（Open/Completed）；Trash 行本来不打开，普通点只设锚点。</td></tr>
+<tr><td>选择中的右键 / ⋯</td><td>作用在选中的全部行上（菜单只留批量能做的动作）。</td></tr>
+<tr><td>Delete / Backspace 键</td><td>有选择时等于点选择条的红色按钮（Open: 进回收站；Trash: 弹 ⑤）。</td></tr>
+<tr><td>切换视图 / 工作区</td><td>清空选择。</td></tr>
+<tr><td>部分失败</td><td>逐个调用现有接口；toast 说「Moved 2 of 3 to Trash」并保留失败的那行为选中。</td></tr>
+<tr><td>清空回收站</td><td>新接口 <code>DELETE /sessions/trash?workspaceId=</code>：服务端逐个 purge（每个一个事务，单个 cascade 在生产上 7–36 s），返回删除数。范围 = 当前工作区的回收站（即列表显示的那些）。</td></tr>
+<tr><td>手机 / 触屏</td><td>本次不做（没有 Shift）；长按菜单不变。</td></tr>
+</table>
+<div>
+<table>
+<tr><th>会改的文件</th></tr>
+<tr><td><code>src/web/src/components/WorkspaceView.tsx</code> — 选择状态、Shift/⌘ 点击、选择条、批量动作、Empty Trash 行与确认</td></tr>
+<tr><td><code>src/web/src/components/SessionListRow.tsx</code> — 点击带修饰键时不打开，<code>selected</code> 样式</td></tr>
+<tr><td><code>src/web/src/index.css</code> — 选择条、选中行、回收站计数行</td></tr>
+<tr><td><code>src/web/src/api.ts</code>（或同处）— <code>emptySessionTrash()</code></td></tr>
+<tr><td><code>src/apiserver/src/sessions/sessions.controller.ts / .service.ts</code> — <code>DELETE /sessions/trash</code> + pg spec</td></tr>
+<tr><td>测试：WorkspaceView 多选 / 清空 vitest；服务端 pg spec</td></tr>
+</table>
+<div class="decide" style="margin-top:18px"><h3>待你定</h3>
+1. <b>客户端范围</b>：先只做 Web（推荐）？还是 macOS / iOS / Android 一起？<br>
+2. <b>清空范围</b>：只清当前工作区的回收站（推荐，和列表看到的一致）／清空账号下所有回收站。<br>
+3. <b>清空确认强度</b>：⑥ 的普通确认（推荐，同 Drive）／再加一个「I understand these can't be recovered」勾选框才能点。<br>
+4. Open 里批量进回收站<b>不弹确认</b>、靠 Undo（推荐，和单行一致）／也弹确认。
+</div></div></div>
+</div>

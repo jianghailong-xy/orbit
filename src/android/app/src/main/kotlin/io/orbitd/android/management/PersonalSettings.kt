@@ -76,6 +76,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** A refresh must establish authority before another write. Late reads cannot undo invalidation. */
 internal class PersonalRecord(private val fetch: suspend () -> JsonElement) {
@@ -160,7 +161,7 @@ internal fun PersonalChoice(label: String, current: String, options: List<Pair<S
         OutlinedButton(onClick = { expanded = true }, enabled = enabled) {
             Text("$label: ${options.firstOrNull { it.first == current }?.second ?: current}")
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        OrbitDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (value, title) -> DropdownMenuItem(text = { Text(title) }, onClick = {
                 expanded = false; onSelect(value)
             }, enabled = enabled) }
@@ -312,7 +313,7 @@ fun EditProfile(api: ManagementApi, revision: Long, done: () -> Unit) {
                     Icon(painterResource(R.drawable.ic_camera), null, Modifier.padding(7.dp))
                 }
             }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("Photo library") }, onClick = {
                     menu = false; library.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 })

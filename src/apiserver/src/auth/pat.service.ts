@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { sha256 } from '../common/crypto.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { DisabledAccounts, accountDisabled } from './disabled-accounts';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * What every personal access token starts with. Secret scanners (GitHub, gitleaks) recognise a
@@ -365,8 +366,9 @@ export class PatService {
     if (!wanted.every((id) => UUID.test(id))) {
       throw new BadRequestException('workspaceIds must be workspace ids');
     }
+    // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
     const found = await this.prisma.workspace.count({
-      where: { id: { in: wanted }, ownerId, deletedAt: null },
+      where: { id: { in: wanted }, ownerId, ...VISIBLE_WORKSPACE },
     });
     if (found !== wanted.length) throw new NotFoundException('workspace not found');
     return wanted;

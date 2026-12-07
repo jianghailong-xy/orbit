@@ -846,7 +846,8 @@ function buildTable(): OpenItemDoorCell[] {
   cells.push({ todoType: 'LANDED_WITHOUT_CONFIRMATION', sourceJob: 'DIRECT', failureClass: 'ERROR',
     assignee: 'OWNER',
     doors: doorsForCell({ todoType: 'LANDED_WITHOUT_CONFIRMATION', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee: 'OWNER' }) });
-  // 1110: undecided evidence is the owner's from birth.
+  // 1110: undecided evidence was the owner's from birth. Retired (`evidence-undecided.ts`): nothing opens
+  // one, and the backstop closes an OPEN one `RETIRED`, an ending no door writes. The cell stays with the kind.
   cells.push({ todoType: 'EVIDENCE_UNDECIDED', sourceJob: 'DIRECT', failureClass: 'ERROR',
     assignee: 'OWNER',
     doors: doorsForCell({ todoType: 'EVIDENCE_UNDECIDED', sourceJob: 'DIRECT', failureClass: 'ERROR', assignee: 'OWNER' }) });

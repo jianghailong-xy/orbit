@@ -93,7 +93,7 @@ func engineGone(t *testing.T, s *supervisedSession) bool {
 	if len(spawns) != 1 {
 		t.Fatalf("%d engines were started, want the one", len(spawns))
 	}
-	return errors.Is(syscall.Kill(spawns[0].PID, 0), syscall.ESRCH)
+	return errors.Is(testKill(spawns[0].PID, 0), syscall.ESRCH)
 }
 
 // supervisorGone is whether the pool no longer holds the session: its supervisor returned.

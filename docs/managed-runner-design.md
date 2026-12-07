@@ -952,7 +952,7 @@ identity checks, stored proofs, reason codes and messages.
 | Area | As implemented |
 | --- | --- |
 | Interface | `ManagedRunnerBackend` (`managed-runner-backend.ts`): its name; the words operator details use for its objects; its location — where a new mapping's volume lives (cluster key, namespace) and the key of its capacity pool — and the fixed names of a runner's objects; the pool's budget and one runner's compute and storage shares; the data volume (read, create once, identity check, the storage it is bound to and that storage's identity, and what still holds it — nothing holding it means released); the bootstrap credential of a generation (read, issue, identity check, removal of a retired one by UID); the instance (read — UID, machine, running, terminated, stop confirmed by its host, being removed — proof of the single-instance guard before a create, create once, identity check, removal by UID); the stop proof (the recorded observation of an instance's own stop, and an operator's fencing receipt); and what a failure means (transient, or a definite refusal with its reason code). A backend observes and acts; the manager decides and writes every row. |
-| Kubernetes | `KubernetesBackend` (`kubernetes-backend.ts`) over the unchanged client of `kube-client.ts`: the PVC and its PV, VolumeAttachments, the Secret, the bare Pod, the kubelet's terminal container states, the ConfigMap receipt and the admission dry-run probe. 401 and 403 are `KUBERNETES_FORBIDDEN`, other refusals `KUBERNETES_REJECTED`; ambiguous answers, 429 and 5xx are retried. The object builders and checks (`managed-runner-resources.ts`), the receipt reader (`managed-runner-fencing.ts`) and the admission webhook stay where they were. |
+| Kubernetes | `KubernetesBackend` (`kubernetes-backend.ts`) over the unchanged client of `kube-client.ts`: the PVC and its PV, VolumeAttachments, the Secret, the bare Pod, the kubelet's terminal container states, the ConfigMap receipt and the admission dry-run probe. 401 and 403 are `KUBERNETES_FORBIDDEN` (except a quota's 403, `KUBERNETES_QUOTA_EXCEEDED`, and an admission webhook's, `KUBERNETES_ADMISSION_REFUSED` with the webhook's words as the detail; the single-Pod guard logs each refusal it gives), other refusals `KUBERNETES_REJECTED`; ambiguous answers, 429 and 5xx are retried. The object builders and checks (`managed-runner-resources.ts`), the receipt reader (`managed-runner-fencing.ts`) and the admission webhook stay where they were. |
 | Manager | `managed-runner-manager.ts` keeps the states, capacity admission, the single-writer gate, wake and sleep, a disabled owner's runner, every database write and every reason sentence, and calls no Kubernetes API. Its one Kubernetes import is for its constructor: a bare Kubernetes client — how every caller and spec built a manager before — runs on KubernetesBackend. The service takes a new mapping's location and volume name from the backend; the capacity pool is keyed by the backend's location and holds the backend's budget. The stored vocabulary stays for every backend: the mapping's columns (`pvcName`, `pvcUid`, `pvUid`, `volumeHandle`, `podName`, `podUid`, `nodeName`), the resource operation kinds (`CREATE_PVC`, `CREATE_SECRET`, `CREATE_POD`, `DELETE_POD`, `DELETE_SECRET`) and the reason codes, which a backend reads as the data volume, the storage behind it, the credential and the instance. |
 | Not in the interface | No call stops a running instance and none removes a data volume. An instance stops by itself — it accepted a sleep request, or its owner's account was disabled and the runner door refuses it — and nothing is forced; a volume stays until an explicit deletion workflow exists. A backend that needs a forced stop has to add it together with what the gate then accepts as proof. |
 | Profile | Optional `backend`. Absent, it is `kubernetes`, as every existing profile is read; `kubernetes` is accepted; `docker` is refused with the one problem `backend is "docker", which this server does not implement yet; it does not run managed runners on Kubernetes instead`, which leaves the enabled feature unavailable (`MANAGED_RUNNER_UNAVAILABLE`) with no Kubernetes client built; any other value is refused. The shipped example is unchanged. |
@@ -1976,3 +1976,34 @@ owner's retry. The heartbeat identity checks were not at fault.
 
 The local evidence is cases (5) and (6) of `managed-runner-image-roll.pg.spec.ts`, run with `scripts/run-pg-spec.sh`.
 The Pod's pull is played by the in-memory cluster's Pending status, not a real kubelet.
+
+## Implementation record: the cluster's words in a stored failure
+
+Recorded 2026-12-01, from production. On 2026-11-30 at 12:30:58Z, during an image roll that overlapped a deploy, the
+single-Pod admission guard refused the manager's Pod create for the hosted runner (`NOT_THE_TEMPLATE: … a container does
+not run the pinned runner image`, k3s journal on `orbit-ws03`). That release read every 403 as `KUBERNETES_FORBIDDEN`
+and stored `HTTP 403 Forbidden` alone as the detail; the guard's words were only in the apiserver's log, which the next
+deploy removed with its container. `75ef1eac92` has since made a webhook's 403 `KUBERNETES_ADMISSION_REFUSED` with
+the webhook's words as the detail. This record adds what that left out.
+
+| Area | As implemented |
+| --- | --- |
+| The cluster's words in the detail | `KUBERNETES_FORBIDDEN` and `KUBERNETES_REJECTED` now store `HTTP <status> <reason>: <the API server's message>` as the detail, not the status line alone, so the reason outlives the apiserver's container (`kubernetes-backend.ts`, `failure`). Every detail taken from the cluster, the admission refusal's included, is cut at 1000 characters. Clients never see the detail. |
+
+The local evidence is `managed-runner-backend.spec.ts` ("KubernetesBackend proves the admission guard before a Pod, and
+words failures as the manager did"). Why the guard refused a Pod the manager built from its own profile is
+docs/managed-runner-image-skew-design.md.
+
+## Implementation record: one runner image across apiservers during a deploy
+
+Design: docs/managed-runner-image-skew-design.md; plan: docs/managed-runner-image-skew-plan.md. Lab evidence is the S7
+report (file 357F8FDwjhxjW8REXzgeN, records 357F8GyLRNjS6ery08Bmz), five gapless deploys on the ws03 k3s lab.
+
+| Area | As implemented |
+| --- | --- |
+| Agreement | Each apiserver process records its runner image pin in its process row (migration `2050_apiserver_process_runner_image`, renumbered 1903→1930→1990→2020→2030→2050 as main moved). The manager creates, rolls or updates nothing while live peers pin other images, and a starting runner waits with `RUNNER_IMAGE_SKEW`. |
+| Previous image | The deploy writes the image it replaces as `runner.previousImage` in the same rename as `runner.image`; the guard admits either. |
+| Visibility | A mapping meeting a skew logs a warn line once; a skew standing 10 minutes logs an error line, and again each hour (`managed-runner-manager.ts`). |
+| Measured (S7) | 0 real Pod creates denied across the five deploys (all 19 webhook rejections were the manager's dry-run probes). Each idle runner rolled exactly once per image change. A wake in the ~2.4 s handover window was admitted on the old image via `previousImage` and rolled once. A STARTING runner waited on `RUNNER_IMAGE_SKEW` (attempt 0, no deadline) and came up READY. A rollback from the new checkout was admitted. A deploy killed with `-next` running logged the standing-skew error once, from `-next`, 10 min 4 s after the skew began. |
+| Open | A rollback to an image neither pinned nor previous; Docker's roll flap (F3); the lock-blip window (F9). |
+| Main's reds fixed on the way | `e27504d89d`, `d1808af76a`, `31bed37455`, `58ee8d7478` (compose, ledger and census). |

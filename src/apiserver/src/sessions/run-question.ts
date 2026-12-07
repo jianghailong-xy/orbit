@@ -22,7 +22,7 @@ export async function questionRecipient(db: Db, sessionId: string) {
     ownerId: true, task: { select: { project: true } }, owner: { select: { preferences: true } },
   } });
   const project = run?.task?.project;
-  if (!run || !project?.coordinatorEnabled) return null;
+  if (!run || !project) return null;
   const coordinator = project.coordinatorSessionId
     ? await db.session.findUnique({ where: { id: project.coordinatorSessionId }, select: COORDINATOR_PAUSE_SELECT }) : null;
   const reason = !project.coordinatorSessionId ? 'NO_COORDINATOR'
@@ -46,7 +46,7 @@ export async function questionHolds(db: Db, approvalIds: string[], now = new Dat
     ]);
     const project = run?.task?.project;
     result.set(request.approvalId!, runItemHold({
-      kind: 'QUESTION', project: { automatic: true, coordinatorEnabled: project?.coordinatorEnabled ?? false },
+      kind: 'QUESTION',
       coordinatorSessionId: project?.coordinatorSessionId ?? null,
       coordinatorSession: project?.coordinatorSessionId === request.toSessionId ? recipient : null,
       answered: request.state === 'REPLIED' || request.state === 'OWNER_ANSWERED' || approval?.status !== 'PENDING',

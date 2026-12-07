@@ -128,8 +128,8 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 	// background shells working exactly as before.
 	if path, err := writeClaudeSettings(scratchDir, orbitExe, a.FastMode); err == nil && path != "" {
 		// A scheduled CHECK_ONLY run keeps the user settings' env and credential helpers through this file, since it
-		// loads no settings file of its own below (schedule_check_only.go).
-		if a.ScheduledCheckOnly {
+		// loads no settings file of its own below (schedule_check_only.go); so does a condition's run (condition_run.go).
+		if a.ScheduledCheckOnly || a.ConditionRun {
 			_ = mergeIntoSettingsFile(path, checkOnlyUserSettings(a.Env))
 		}
 		args = append(args, "--settings", path)
@@ -140,6 +140,14 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 		args = append(args, "--setting-sources", "")
 		// And only the built-in tools a check uses (schedule_check_only.go checkOnlyBuiltinTools).
 		args = append(args, "--tools", strings.Join(checkOnlyBuiltinTools, ","))
+	} else if a.ConditionRun {
+		// A run its schedule's condition started, at any other level, loads none either (condition_run.go).
+		args = append(args, "--setting-sources", "")
+	} else if isDriveChat(job) {
+		// A Drive chat's working directory is the owner's drive (drive_chat_cwd.go, S7c): a .claude/settings.json,
+		// CLAUDE.md, rule, skill, hook or .mcp.json anything put there would be this engine's own configuration. The
+		// user's settings stay; the project's and local ones go. Not --strict-mcp-config: that would drop Orbit's own.
+		args = append(args, "--setting-sources", "user")
 	}
 	// Orbit's playbooks skill, as a plugin in the session's own directory (agent_tools_guide.go): never the
 	// user's ~/.claude, and only for a CLI known to take the flag. A plugin that could not be written leaves
@@ -205,10 +213,12 @@ func writeClaudeSettings(scratchDir, orbitExe string, fastMode bool) (string, er
 		"useAutoModeDuringPlan":     false,
 	}
 	if orbitExe != "" {
-		guard := []map[string]interface{}{{"type": "command", "command": orbitExe + " hook bg-guard"}}
+		guard := []map[string]interface{}{{"type": "command", "command": orbitHookCommandWord(orbitExe) + " hook bg-guard"}}
 		settings["hooks"] = map[string]interface{}{
 			"PreToolUse": []map[string]interface{}{
 				{"matcher": "Bash", "hooks": guard},
+				// Claude Code's second shell tool on Windows, with the same run_in_background.
+				{"matcher": "PowerShell", "hooks": guard},
 				{"matcher": "BashOutput|KillShell|TaskOutput|TaskStop", "hooks": guard},
 				{"matcher": "ScheduleWakeup|CronCreate", "hooks": guard},
 				// Claude's own alert, which reaches the engine's sign-in rather than the person (bgGuardPushNotificationReason).
@@ -250,7 +260,7 @@ type claudeSpawn struct {
 // resolved through PATH per spawn (never an absolute path captured earlier), which is
 // also what lets tests put a fake CLI in front of it.
 func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args []string) (*claudeSpawn, error) {
-	cmd := exec.CommandContext(ctx, "claude", args...)
+	cmd := engineCommandContext(ctx, "claude", args...)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	// Start from the runner's own env, then layer the agent's custom env vars on top.
@@ -276,6 +286,7 @@ func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args 
 		envWiki+"="+wikiEnv(job.WikiDisabled),
 		envDocuments+"="+documentsEnv(job.DocumentsDisabled),
 		envBrowser+"="+browserEnv(job.BrowserEnabled),
+		envSandbox+"="+sandboxEnv(job.SandboxEnabled),
 		envWorkflows+"="+workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun+"="+scheduleRunEnv(job.ScheduleRun),
 		envScheduledCheckOnly+"="+scheduledCheckOnlyEnv(job.Agent.ScheduledCheckOnly),
@@ -290,6 +301,11 @@ func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args 
 	// A claude that does not talk to Anthropic runs while the region check answers blocked, with its nonessential
 	// traffic off: that keeps a Claude login stored here from going to Anthropic with it (claude_region.go).
 	cmd.Env = claudeQuietEnv(cmd.Env, job.Agent.Env)
+	// The workspace is trusted, so the CLI applies its .claude/settings.json (claude_workspace_trust.go).
+	// A failure leaves the spawn as it was: the CLI then only warns and ignores those settings.
+	if err := recordClaudeWorkspaceTrust(cmd.Env, execDir); err != nil {
+		logln("claude workspace trust not recorded for", execDir+":", err)
+	}
 	sp := &claudeSpawn{cmd: cmd}
 	var err error
 	if sp.stdin, err = cmd.StdinPipe(); err != nil {

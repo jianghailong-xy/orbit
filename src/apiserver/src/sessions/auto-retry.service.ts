@@ -66,6 +66,7 @@ import { ACCOUNT_MOVE_CAPABILITY } from '../providers/account-move-capability';
 import { engineBaseEnv, isBuiltinProvider } from '../providers/custom-provider';
 import { recordedEngine } from '../providers/session-engine';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import {
   classifyTransactionError,
   loggedRetry,
@@ -371,6 +372,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         engine: true,
         provider: true,
         providerBuiltin: true,
+        model: true,
         retryAt: true,
         retryAttempts: true,
         ...RELEASE_FAILURE_SELECT,
@@ -412,7 +414,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       const column = ACCOUNT_CHOICE[engine];
       const account = runAccount(engine, engineBaseEnv(session.workspace?.env as Record<string, string> | null, session.env), { [column]: session[column] ?? session.workspace?.[column] }, runner, now);
       const usage = withEnginePlanUsage(runner.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner.engines));
-      if (!planUsageBlockedUntil(usage, engine, now, account)) continue;
+      if (!planUsageBlockedUntil(usage, engine, now, account, session.model)) continue;
       // An account that account health takes out has no room for it, as a paused one has none (§7.6): the dispatch
       // would not move the session there (accountBeforeDispatch).
       const elsewhere = accountAfterUsageLimitAt(
@@ -463,6 +465,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         ownerId: true,
         engine: true,
         provider: true,
+        model: true,
         prompt: true,
         numTurns: true,
         retryAttempts: true,
@@ -720,6 +723,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                 session.assignedRunner,
                 now,
               ),
+              session.model,
             );
         // A session on Automatic is not held by its own account alone, on a runner that carries its
         // conversation to another: room on another of the runner's accounts re-sends it now — its
@@ -888,7 +892,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
           // Nothing was re-sent, so the copies made for it are not history — just bytes. Dropped
           // before anything else in this catch, which has paths that rethrow and paths that end
           // the retry, and would leak a copy of every image on each of them otherwise.
-          await this.discardCopies(attachmentIds);
+          await this.discardCopies(session.ownerId, attachmentIds);
           // The claim was taken back before the re-send could be written: the owner turned the
           // retry off or re-armed it, a message of their own took its place, or the claim outlived
           // its lease and was given up. Whoever took it has already said what becomes of this retry,
@@ -1638,17 +1642,19 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       });
       copies.push(copy.id);
     }
+    await flagDriveUsage(this.prisma, [...new Set(sent.map((a) => a.ownerId))]);
     return copies;
   }
 
   /** Drop copies made for a re-send that did not happen. `turnId: null` is the whole guard:
    *  one that did reach a turn is that turn's image now, not this sweep's to delete. */
-  private async discardCopies(ids: string[]): Promise<void> {
+  private async discardCopies(ownerId: string, ids: string[]): Promise<void> {
     if (ids.length === 0) return;
     try {
       await this.prisma.attachment.deleteMany({
         where: { id: { in: ids }, turnId: null },
       });
+      await flagDriveUsage(this.prisma, [ownerId]);
     } catch {
       // Bytes nobody will ever see, in the failure path of a retry that still has a backoff to
       // arm. Losing the cleanup must not lose that too; the session's deletion collects them.

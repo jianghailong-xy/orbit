@@ -214,7 +214,12 @@ func (e *scriptedEngine) stop(*evalSession) {
 
 // orbitCLIInstructionsFor is the engine-side instructions this session's engine is given (contract §2.6).
 func orbitCLIInstructionsFor(job *ClaimedSession, exe string) string {
-	return withOrbitCLIInstructions(job.Agent.AppendSystemPrompt, exe, job.insideRecordedWork(), job.watchesOn(), agentDelegates(job.Agent), true)
+	shape := testShape(exe, job.insideRecordedWork(), job.watchesOn(), agentDelegates(job.Agent), true)
+	// The tool set is named only for a session served the sandbox tools: a nil set counts as serving every tool.
+	if job.SandboxEnabled {
+		shape.Tools = job.sessionShape(exe).Tools
+	}
+	return withOrbitInstructions(job.Agent.AppendSystemPrompt, compose(shape, claudeCodeProfile).System)
 }
 
 // ── The golden agent ───────────────────────────────────────────────────────────────────────────────

@@ -152,6 +152,7 @@ import { orderedIds } from '../common/lock-order';
 import { loggedRetry, withTransactionRetry, type RetryLogger } from '../common/transaction-retry';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import { MAX_LANDING_CHECK_EXEMPT_REASON_CHARS } from '../tasks/task-landing-check-exempt';
+import { gitIdentityRefusal, pauseForGitIdentity } from '../owner-requests/git-identity';
 
 /**
  * The heartbeat's half of the integration queue: what a runner is handed, and what it reports back
@@ -549,9 +550,9 @@ async function handOut(
   }
   if (row.confirmedAutomatically && row.promotionId) {
     // M-T11 read again at the last moment the platform decides anything: the owner may have
-    // taken the Automatic setting back since the check. A landing it no longer covers is ended
-    // here as the owner's card (M-T12) instead of going out on a yes that was withdrawn — and one
-    // whose authorization cannot be read at all is not sent either.
+    // paused the project since the check. A landing the rule no longer covers is ended here as
+    // the owner's card (M-T12) instead of going out on a yes that was withdrawn — and one whose
+    // authorization cannot be read at all is not sent either.
     const refusal = await automaticLandingRefusal(prisma, row.promotionId, landsAutomatically)
       .catch((error) => `the authorization could not be read: ${error?.message ?? error}`);
     if (refusal) {
@@ -2107,6 +2108,8 @@ export interface IntegrationResultAftermath {
   observed?: boolean;
   /** The receipts this result wrote: a landing into main among them is a fact the wiki follows (`docs.follow`). */
   receiptIds?: string[];
+  /** The promotion this result moved to MERGED, whose coordinator is told of the merge. */
+  mergedPromotionId?: string | null;
   /** The pull requests this result left waiting on GitHub (docs/design/protected-branch-landing.md §4.2 J-T14), for
    *  the pull request door to open after the commit. */
   pullRequestIds?: string[];
@@ -2906,7 +2909,7 @@ export async function applyIntegrationJobResult(
     const recoveredReceiptIds = await recoverUnknownPushReceipts(repairs, recoveryHeld);
     // §4.7 H2 for a candidate: the coordinator's rerun of a blocked candidate's check passed, so the
     // items it was handling are HANDLED in its name — BEFORE the promotion is applied below, because
-    // the Automatic setting's own rule counts every open integration item of the project (M-T11), and
+    // the platform's own rule counts every open integration item of the project (M-T11), and
     // an item this very check just answered must not be what keeps the candidate from it. An item the
     // owner holds by now is not touched, and is counted: the merge then waits on their card.
     if (job.kind === 'CHECK_PROMOTION' && job.promotionId && state === 'READY') {
@@ -3179,7 +3182,39 @@ export async function applyIntegrationJobResult(
     // confirmation. Nobody is being asked to fix anything — the candidate is still the owner's, and
     // the new landing is already queued — so an item would be a todo whose only answer is "wait".
     // The third consecutive one is BLOCKED instead, and that result opens its item as any failure.
-    if (itemKind && !candidateMovedOn && !cancelRequested && promotion?.requeuedUnderConfirmation !== true && !caughtUp) {
+    // A task's landing that its runner refused because git has no name or email for the repository wrote nothing: it is
+    // paused, not failed. No item is opened about it — nobody has a fix to make — and the account owner is asked for an
+    // identity instead (owner-requests/git-identity.ts), whose answer queues the next generation of this landing. The
+    // job row keeps the ERROR · GIT_IDENTITY_MISSING it ended with; the task and its landing subject stay as they are.
+    // A promotion's check or landing is paused the same way when its candidate kept its place for it
+    // (`pausedForGitIdentity`, project-promotion.service.ts): it joins the same request, and the answer resumes it
+    // through the candidate's own doors.
+    const pausable = state === 'ERROR' && !!job.runnerId && !cancelRequested
+      && (job.kind === 'LAND_TASK' ? !!liveTaskId : promotion?.pausedForGitIdentity === true);
+    const identity = pausable
+      ? gitIdentityRefusal(body.errorCode, (body.errorDetail as Record<string, unknown> | null | undefined)?.root)
+      : null;
+    if (identity) {
+      const landingSession = job.landingId
+        ? (await tx.projectLanding.findUnique({ where: { id: job.landingId }, select: { sessionId: true } }))?.sessionId ?? null
+        : null;
+      const coordinator = landingSession || job.sessionId ? null
+        : (await tx.project.findUnique({ where: { id: job.projectId }, select: { coordinatorSessionId: true } }))?.coordinatorSessionId ?? null;
+      const askingSessionId = landingSession ?? job.sessionId ?? coordinator;
+      if (askingSessionId) {
+        await pauseForGitIdentity(tx, {
+          ownerId: job.ownerId,
+          runnerId: job.runnerId!,
+          root: identity.root,
+          askingSessionId,
+          projectId: job.projectId,
+          write: job.kind === 'LAND_TASK'
+            ? { kind: 'LANDING', sessionId: job.sessionId, taskId: liveTaskId, projectId: job.projectId, jobId: job.id }
+            : { kind: 'PROMOTION', sessionId: null, taskId: null, projectId: job.projectId, jobId: job.id, promotionId: job.promotionId! },
+        });
+      }
+    }
+    if (itemKind && !identity && !candidateMovedOn && !cancelRequested && promotion?.requeuedUnderConfirmation !== true && !caughtUp) {
       // A promotion's item is named after the merge it is about: into the project's main branch.
       const mainBranch = job.kind === 'LAND_TASK'
         ? null
@@ -3482,6 +3517,7 @@ export async function applyIntegrationJobResult(
         considerPromotionProjectId:
           job.kind === 'LAND_TASK' || job.kind === 'LAND_PROMOTION' ? job.projectId : null,
         receiptIds: [...receiptIds, ...promotionReceiptIds, ...recoveredReceiptIds],
+        ...(promotion?.state === 'MERGED' ? { mergedPromotionId: promotion.promotionId } : {}),
       },
     };
   }, onRetry).catch((error: unknown) => {

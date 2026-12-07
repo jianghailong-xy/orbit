@@ -29,7 +29,7 @@ import { EMPTY_LIVE_TASK_PROGRESS, type LiveTaskProgress } from '../lib/liveTask
 import { TaskProgressBlock } from './TaskProgressBlock';
 import { stopBackgroundJob } from '../api';
 import { Popconfirm } from './ui/Popconfirm';
-import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { Tooltip } from './ui/Tooltip';
 
 /** The Job card a bg_run job's row scrolls to (JobCard marks it), where it is on the page. */
 const jobCardOf = (jobId: string): HTMLElement | null =>
@@ -214,7 +214,7 @@ function useDocumentHidden(): boolean {
   return hidden;
 }
 
-interface Rotation {
+export interface Rotation {
   step: number;
   changing: boolean;
 }
@@ -224,7 +224,7 @@ interface Rotation {
  * after each advance while the old name leaves. It holds while `paused` (the list is open) or the
  * tab is hidden, and starts again from the newest when the running set changes.
  */
-function useRotation(name: BackgroundRowName | null, paused: boolean): Rotation {
+export function useRotation(name: BackgroundRowName | null, paused: boolean): Rotation {
   const hidden = useDocumentHidden();
   const rotate = name?.mode === 'rotate' ? name : null;
   const key = rotate?.items.map((i) => i.id).join('\n') ?? '';
@@ -255,7 +255,7 @@ function useRotation(name: BackgroundRowName | null, paused: boolean): Rotation 
  * pushes the old name up and the new one in from below (translateY); under prefers-reduced-motion
  * the two crossfade in place. The rotating text is aria-hidden: the toggle's label says the count.
  */
-function FoldedName({ name, rotation }: { name: BackgroundRowName; rotation: Rotation }) {
+export function FoldedName({ name, rotation }: { name: BackgroundRowName; rotation: Rotation }) {
   if (name.mode !== 'rotate') return <RowName item={name.item} className="bg-tray-name" />;
   const { items, changeMs } = name;
   const { step, changing } = rotation;
@@ -317,7 +317,8 @@ function BgShellRow({
       <div className="bg-shell-head" onClick={onToggle}>
         <BgStatusIcon status={shell.status} />
         {task && <span className="bg-shell-kind">{shell.kind === 'workflow' ? 'Workflow' : 'Agent'}</span>}
-        <Tooltip content={shell.command || title} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+        {/* The title's own words, only when cut off (docs/mocks/web-tooltips-c ①, ③); the command is in the details. */}
+        <Tooltip content={title} truncatedOnly mono align="start">
           <span className="bg-shell-cmd">
             {title}
           </span>

@@ -30,6 +30,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import io.orbitd.android.OrbitApplication
@@ -44,6 +45,10 @@ import io.orbitd.android.navigation.NeedsYouCount
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.tasks.TaskTime
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
+import io.orbitd.android.ui.orbitMenuIconTint
 import io.orbitd.android.watch.WatchSessionSummary
 import io.orbitd.android.watch.watchKey
 import io.orbitd.android.wiki.WikiDate
@@ -74,7 +79,9 @@ internal object SessionListCopy {
     const val PINNED_HIDES = "Hides the pinned sessions"
     const val NEEDS_YOU_SHOWS = "Shows the sessions waiting for you"
     const val NEEDS_YOU_HIDES = "Hides the sessions waiting for you"
-    const val FOLDER_ACTIONS = "Folder actions"
+    const val FOLDER_RENAME = "Rename…"
+    const val FOLDER_DELETE = "Delete Folder…"
+    const val FOLDER_TRASH_LEAVES = "Opens the workspace’s Trash"
     const val FOLDER_EMPTY = "Nothing in this folder"
     const val FOLDER_RUNNING = "Session running"
     const val WORKSPACES_FAILED = "Workspaces couldn't be loaded"
@@ -88,6 +95,18 @@ internal object SessionListCopy {
     fun startSessionIn(folder: String) = "Start a new session in $folder"
     fun noSessions(view: SessionView) = "No ${view.label.lowercase()} sessions"
     fun folderSessions(count: Int) = "$count sessions"
+    /** A folder page's ≡ (iOS `SessionFolderPage.folderMenu`), and Scheduled runs', which holds the view alone. */
+    fun folderMenu(view: SessionView) = "Folder view, filters and actions, ${view.label}"
+    fun scheduledMenu(view: SessionView) = "Session view, ${view.label}"
+    /** What an empty folder page says: the folder, and the view or tag that emptied it (iOS `SessionFolderPage.emptyTitle`). */
+    fun folderEmpty(view: SessionView, tag: String?): String {
+        val kind = if (view == SessionView.OPEN) "" else "${view.label.lowercase()} "
+        return when {
+            tag != null -> "No ${kind}sessions tagged \u201C$tag\u201D in this folder"
+            view == SessionView.OPEN -> FOLDER_EMPTY
+            else -> "No ${kind}sessions in this folder"
+        }
+    }
 }
 
 internal object ScheduledRunsFolderCopy {
@@ -320,42 +339,76 @@ internal fun BottomSearch(list: LazyListState, query: String, onQuery: (String) 
     }
 }
 
+/** A folder page's own end of [SessionOptionsMenu] (iOS `SessionFolderPage.folderMenu`, docs/mocks/ios-folder-page-scope option A):
+ * Rename… and Delete Folder… where the list has New Folder… and Settings. [scheduled]: Scheduled runs, whose menu is the view alone. */
+internal class FolderMenu(val scheduled: Boolean, val onRename: () -> Unit, val onDelete: () -> Unit)
+
 /** iOS `sessionOptionsMenu`, the bar's ≡ on a phone: the scope, the tag filter and grouping when the account has tags, a new folder (not
- * in Trash, where no folder row is drawn) and the workspace's settings. The filled glyph keeps an active tag filter in sight. */
+ * in Trash, where no folder row is drawn) and the workspace's settings. The filled glyph keeps an active tag filter, or a view other
+ * than Open, in sight. On a folder's page ([folder]) Trash says it leaves the folder, and the folder's own actions end the menu. */
 @Composable
 internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?, byTag: Boolean,
-    onView: (SessionView) -> Unit, onTag: (String?) -> Unit, onByTag: (Boolean) -> Unit, onNewFolder: () -> Unit, onSettings: () -> Unit) {
+    onView: (SessionView) -> Unit, onTag: (String?) -> Unit, onByTag: (Boolean) -> Unit, onNewFolder: () -> Unit, onSettings: () -> Unit,
+    folder: FolderMenu? = null) {
     var open by remember { mutableStateOf(false) }
     var choosingTag by remember { mutableStateOf(false) }
+    val label = when {
+        folder == null -> SessionListCopy.scope(view)
+        folder.scheduled -> SessionListCopy.scheduledMenu(view)
+        else -> SessionListCopy.folderMenu(view)
+    }
     Box {
         IconButton(onClick = { open = true; choosingTag = false }) {
-            Icon(painterResource(if (tag == null) R.drawable.ic_filter else R.drawable.ic_filter_on), SessionListCopy.scope(view))
+            Icon(painterResource(if (tag == null && view == SessionView.OPEN) R.drawable.ic_filter else R.drawable.ic_filter_on), label)
         }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            @Composable fun Choice(label: String, on: Boolean, press: () -> Unit) = DropdownMenuItem(text = { Text(label) }, modifier = Modifier.semantics { selected = on },
-                leadingIcon = { if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp)) },
-                onClick = { press(); open = false })
+        OrbitDropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.widthIn(min = 250.dp, max = 280.dp).testTag("session-options-menu"),
+            offset = DpOffset((-8).dp, 6.dp),
+        ) {
+            @Composable fun Choice(label: String, on: Boolean, note: String? = null, press: () -> Unit) = OrbitMenuItem(
+                label = label,
+                icon = if (on) R.drawable.ic_check else null,
+                leadingSlot = true,
+                note = note,
+                selected = on,
+                iconTint = MaterialTheme.colorScheme.onSurface,
+                onClick = { press(); open = false },
+            )
             if (choosingTag) {
                 Choice(SessionListCopy.ALL_TAGS, tag == null) { onTag(null) }
                 // Choosing the active tag again clears it, as All does.
                 tags.forEach { t -> Choice(t.name, ObjectId.same(tag, t.id)) { onTag(t.id.takeUnless { ObjectId.same(tag, it) }) } }
             } else {
-                SessionView.entries.forEach { option -> Choice(option.label, view == option) { onView(option) } }
-                HorizontalDivider()
-                if (tags.isNotEmpty()) {
-                    val active = tags.firstOrNull { ObjectId.same(tag, it.id) }
-                    DropdownMenuItem(text = { Column {
-                        Text(SessionListCopy.FILTER_BY_TAG)
-                        active?.let { Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    } }, leadingIcon = { Icon(painterResource(R.drawable.ic_tag), null, Modifier.size(20.dp)) },
-                        trailingIcon = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp)) }, onClick = { choosingTag = true })
-                    Choice(SessionListCopy.GROUP_BY_TAG, byTag) { onByTag(!byTag) }
-                    HorizontalDivider()
+                SessionView.entries.forEach { option ->
+                    val note = if (folder != null && option == SessionView.TRASH) SessionListCopy.FOLDER_TRASH_LEAVES else null
+                    Choice(option.label, view == option, note = note) { onView(option) }
                 }
-                if (view != SessionView.TRASH) DropdownMenuItem(text = { Text(SessionListCopy.NEW_FOLDER) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_folder_plus), null, Modifier.size(20.dp)) }, onClick = { onNewFolder(); open = false })
-                DropdownMenuItem(text = { Text(SessionListCopy.SETTINGS) }, leadingIcon = { Icon(painterResource(R.drawable.ic_settings), null, Modifier.size(20.dp)) },
-                    onClick = { onSettings(); open = false })
+                if (folder?.scheduled != true) {
+                    OrbitMenuDivider()
+                    if (tags.isNotEmpty()) {
+                        val active = tags.firstOrNull { ObjectId.same(tag, it.id) }
+                        OrbitMenuItem(
+                            label = SessionListCopy.FILTER_BY_TAG,
+                            icon = R.drawable.ic_tag,
+                            note = active?.name,
+                            trailing = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = orbitMenuIconTint()) },
+                            onClick = { choosingTag = true },
+                        )
+                        Choice(SessionListCopy.GROUP_BY_TAG, byTag) { onByTag(!byTag) }
+                        OrbitMenuDivider()
+                    }
+                    if (folder != null) {
+                        OrbitMenuItem(SessionListCopy.FOLDER_RENAME, icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
+                        OrbitMenuItem(SessionListCopy.FOLDER_DELETE, icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
+                    } else {
+                        if (view != SessionView.TRASH) {
+                            OrbitMenuItem(SessionListCopy.NEW_FOLDER, icon = R.drawable.ic_folder_plus, onClick = { onNewFolder(); open = false })
+                        }
+                        OrbitMenuItem(SessionListCopy.SETTINGS, icon = R.drawable.ic_settings, onClick = { onSettings(); open = false })
+                    }
+                }
             }
         }
     }

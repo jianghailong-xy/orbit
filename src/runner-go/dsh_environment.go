@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -36,6 +37,9 @@ type DshAgentOverlay struct {
 	Uploads string
 	// Drive is the drive's roots (the parent included), writable beside Uploads; empty when none is mounted.
 	Drive []string
+	// ConditionRun is a session, or a SubAgent, serving a run its schedule's condition started: Orbit's tool gate then
+	// asks before every shell command, so that each reaches the approval door (condition_run.go).
+	ConditionRun bool
 }
 
 func (i DshLaunchInput) String() string {
@@ -286,7 +290,11 @@ export function apply(ctx, config) {
 `
 
 // dshToolGatePlugin asks before a call acts on another system — a shell command that meets one of
-// the runner's rules, or a third-party MCP tool — in every permission mode. Its ask reaches the
+// the runner's rules, or a third-party MCP tool — in every permission mode. In a run its schedule's
+// condition started (config.everyCommand, condition_run.go) it asks before every shell command: the
+// file sandbox confines no command's network, and such a run may run only its diagnostic commands.
+// The shell tool is bash, and
+// pwsh where dsh gives a Windows session that in its place (dshShellTool). Its ask reaches the
 // runner as session/request_permission, which answers it for the mode (dshPermissionBridge):
 // measured on 0.2.0-rc.2, a denied or refused call never runs. An escalation is left to the
 // sandbox's own approval, which already asks once. The patterns are the runner's
@@ -319,7 +327,10 @@ export function apply(ctx, config) {
       return { kind: 'ask', reason: 'Orbit asks before the MCP tool ' + exec.name };
     }
     const args = exec.arguments ?? {};
-    if (exec.name !== 'bash' || typeof args.command !== 'string' || args.sandbox_permissions !== undefined) return decision;
+    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || typeof args.command !== 'string' || args.sandbox_permissions !== undefined) return decision;
+    if (config.everyCommand === true) {
+      return { kind: 'ask', reason: 'Orbit asks before every command of a run its schedule\'s condition started' };
+    }
     const text = gateText(args.command);
     const rule = rules.find((candidate) => candidate.pattern.test(text));
     return rule === undefined ? decision : { kind: 'ask', reason: 'Orbit asks before ' + rule.name };
@@ -341,15 +352,29 @@ export function apply(ctx, config) {
 //
 // This plugin wraps the sandbox seam itself (ctx.sandbox.confine) and adds the root to the
 // profile the selected platform runner already built, just before the command: a `--bind` mount
-// beside bwrap's workspace bind, a `--rw` grant beside the Landlock launcher's. Read-only mode is
+// beside bwrap's workspace bind, a `--rw` grant beside the Landlock launcher's, and on macOS a
+// `(allow file-write* (subpath …))` form after the Seatbelt profile's own, by each root's real path,
+// which is the one Seatbelt matches (/tmp and /var/folders are links into /private).
+//
+// On Windows the sandbox is dsh's ACL restricted-token runner, whose token writes only where a DACL entry
+// names its workspace write SID (--write-sid). There is no flag to add a root: a root is granted by giving
+// that SID an entry on it, which dsh's own AclWriteGrant does (config.windowsAcl names its module in this
+// install). Only the session's uploads directory is granted (config.windowsGrant): it is the session's own
+// and small. The shared cache root and Drive folders are not. Each session has its own worktree, so its own
+// SID, and every grant rewrites the security of the whole tree beneath it and leaves an entry there for
+// good; on a multi-gigabyte cache that is minutes per new session and a list that only grows (owner,
+// 2026-12-02). A confined command writing there escalates on Windows, as before. Read-only mode is
 // left exactly as it was, and a profile this does not recognize is left as it was too — the
 // command then meets the same denial, and the same escalation, it met before: never a wider
 // sandbox, and never a command that fails differently.
 const dshSandboxCacheRootPlugin = `// Orbit: the runner's shared toolchain cache is a writable root of the session's own sandbox.
+import { realpathSync } from 'node:fs';
 export const name = 'orbit-sandbox-cache-root';
 export const inject = ['sandbox'];
 export function apply(ctx, config) {
   const roots = [config.root, ...(Array.isArray(config.extra) ? config.extra : [])].filter((root) => typeof root === 'string' && root !== '');
+  const windowsGrant = (Array.isArray(config.windowsGrant) ? config.windowsGrant : []).filter((root) => typeof root === 'string' && root !== '');
+  const granted = new Set();
   const sandbox = ctx.sandbox;
   if (roots.length === 0 || typeof sandbox?.confine !== 'function') return;
   const confine = sandbox.confine.bind(sandbox);
@@ -362,6 +387,41 @@ export function apply(ctx, config) {
     const head = wrapped.argv.slice(0, separator);
     const extra = head.includes('--ro-bind') ? roots.flatMap((root) => ['--bind', root, root])
       : head.includes('--rw') ? roots.flatMap((root) => ['--rw', root]) : undefined;
+    const profile = head.indexOf('-p') + 1;
+    if (extra === undefined && profile > 0 && typeof head[profile] === 'string' && head[profile].includes('(deny file-write*)')) {
+      const real = (root) => { try { return realpathSync(root); } catch { return root; } };
+      const quoted = roots.map((root) => '(subpath "' + real(root).replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '")');
+      const seatbelt = [...head];
+      seatbelt[profile] += ' (allow file-write* ' + quoted.join(' ') + ')';
+      return { ...wrapped, argv: [...seatbelt, ...wrapped.argv.slice(separator)] };
+    }
+    const writeSid = head.indexOf('--write-sid') + 1;
+    if (extra === undefined && writeSid > 0 && typeof head[writeSid] === 'string') {
+      const sid = head[writeSid];
+      const pending = windowsGrant.filter((root) => !granted.has(sid + '\0' + root));
+      if (pending.length > 0 && typeof config.windowsAcl === 'string') {
+        try {
+          const { AclWriteGrant } = await import(config.windowsAcl);
+          const grant = AclWriteGrant.create(sid);
+          try {
+            for (const root of pending) {
+              grant.add(root, true);
+              granted.add(sid + '\0' + root);
+            }
+          } finally {
+            grant.dispose();
+          }
+        } catch (error) {
+          console.warn('orbit-sandbox-cache-root: could not grant ' + pending.join(', ') + ' to the Windows sandbox: ' + (error?.message ?? error));
+        }
+      }
+      const stay = roots.filter((root) => !windowsGrant.includes(root));
+      if (!told && stay.length > 0) {
+        told = true;
+        console.warn('orbit-sandbox-cache-root: on Windows ' + stay.join(', ') + ' stay read-only inside the sandbox; a command writing there runs outside it after asking');
+      }
+      return wrapped;
+    }
     if (extra === undefined) {
       if (!told) {
         told = true;
@@ -373,6 +433,161 @@ export function apply(ctx, config) {
   };
 }
 `
+
+// dshSteerPlugin exposes DeepSeek Harness's native mid-turn `agent.steer(message)` API to
+// Orbit over a per-process authenticated loopback HTTP endpoint. The `dsh-acp` adapter keeps
+// `session/prompt` open until `agent.whenIdle()` and projects every step's output as ordered
+// `session/update` notifications, so injecting into `agent.inbox["next-step"]` folds the
+// steered user message directly into the running turn without leaving the ACP transport.
+//
+// The plugin reads and immediately deletes ORBIT_DSH_STEER_TOKEN and ORBIT_DSH_STEER_INFO_FILE
+// from process.env on startup so child shell commands spawned by the agent never inherit them.
+const dshSteerPlugin = `// Orbit: expose agent.steer() + claim receipts to the runner over authenticated loopback HTTP.
+import { createServer } from 'node:http';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { renameSync, unlinkSync, writeFileSync } from 'node:fs';
+
+export const name = 'orbit-steer';
+export const inject = ['agents'];
+
+export function apply(ctx) {
+  const token = process.env.ORBIT_DSH_STEER_TOKEN || '';
+  const infoFile = process.env.ORBIT_DSH_STEER_INFO_FILE || '';
+  delete process.env.ORBIT_DSH_STEER_TOKEN;
+  delete process.env.ORBIT_DSH_STEER_INFO_FILE;
+  if (!token || !infoFile) return;
+
+  const expected = Buffer.from('Bearer ' + token);
+  const authorized = (req) => {
+    const auth = req.headers.authorization;
+    if (typeof auth !== 'string') return false;
+    const actual = Buffer.from(auth);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  };
+
+  const waiters = new Map();
+  const claimedIds = new Set();
+
+  ctx.on('agent/inbox/claimed', ({ message }) => {
+    const id = message?.id;
+    if (!id) return;
+    claimedIds.add(id);
+    const w = waiters.get(id);
+    if (w) {
+      waiters.delete(id);
+      w.resolve('claimed');
+    }
+  });
+
+  ctx.on('agent/status', ({ agent, status }) => {
+    if (status !== 'idle') return;
+    for (const [id, w] of [...waiters.entries()]) {
+      if (w.sessionId === agent?.id) {
+        waiters.delete(id);
+        w.resolve('unclaimed');
+      }
+    }
+  });
+
+  const server = createServer(async (req, res) => {
+    const reply = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (!authorized(req)) return reply(401, { ok: false, code: 'E-UNAUTHORIZED', message: 'unauthorized' });
+
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    let body = {};
+    try {
+      body = raw ? JSON.parse(raw) : {};
+    } catch {
+      return reply(400, { ok: false, code: 'E-BAD-JSON', message: 'invalid JSON body' });
+    }
+
+    if (req.method === 'POST' && req.url === '/steer') {
+      const { sessionId, text } = body;
+      if (typeof sessionId !== 'string' || !sessionId) {
+        return reply(400, { ok: false, code: 'E-BAD-REQUEST', message: 'sessionId is required' });
+      }
+      const agent = ctx.agents.get(sessionId);
+      if (!agent) {
+        return reply(409, { ok: false, code: 'E-NO-SESSION', message: 'session is not active' });
+      }
+      if (agent.status !== 'running') {
+        return reply(409, { ok: false, code: 'E-NO-ACTIVE-TURN', message: 'no turn is running to steer' });
+      }
+      const id = randomUUID();
+      const message = Object.freeze({
+        id,
+        role: 'user',
+        content: Object.freeze([Object.freeze({ type: 'text', text: String(text ?? '') })]),
+        source: Object.freeze({ kind: 'user' }),
+      });
+      try {
+        agent.steer(message);
+      } catch (err) {
+        return reply(500, { ok: false, code: 'E-STEER-FAILED', message: String(err?.message ?? err) });
+      }
+      return reply(200, { ok: true, messageId: id });
+    }
+
+    if (req.method === 'POST' && req.url === '/steer/await') {
+      const { sessionId, messageId } = body;
+      if (typeof messageId !== 'string' || !messageId) {
+        return reply(400, { ok: false, code: 'E-BAD-REQUEST', message: 'messageId is required' });
+      }
+      if (claimedIds.has(messageId)) {
+        claimedIds.delete(messageId);
+        return reply(200, { ok: true, status: 'claimed' });
+      }
+      const agent = ctx.agents.get(sessionId);
+      if (!agent || agent.status !== 'running') {
+        return reply(200, { ok: true, status: 'unclaimed' });
+      }
+      const status = await new Promise((resolve) => {
+        waiters.set(messageId, { sessionId, resolve });
+        req.on('close', () => {
+          if (waiters.delete(messageId)) resolve('closed');
+        });
+      });
+      claimedIds.delete(messageId);
+      return reply(200, { ok: true, status });
+    }
+
+    return reply(404, { ok: false, code: 'E-NOT-FOUND', message: 'not found' });
+  });
+
+  server.listen(0, '127.0.0.1', () => {
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') return;
+    const tmp = infoFile + '.tmp';
+    try {
+      writeFileSync(tmp, JSON.stringify({ port: addr.port }), { mode: 0o600 });
+      renameSync(tmp, infoFile);
+    } catch {}
+  });
+  server.unref();
+  ctx.effect(() => () => {
+    for (const w of waiters.values()) w.resolve('unclaimed');
+    waiters.clear();
+    server.close();
+    try { unlinkSync(infoFile); } catch {}
+  }, 'orbit-steer.server');
+}
+`
+
+// dshSandboxGOOS is the platform whose sandbox the cache-root plugin is configured for. Tests set it.
+var dshSandboxGOOS = runtime.GOOS
+
+// dshFileURL is path as a file: URL, which an ES module import takes: file:///C:/... for a Windows path.
+func dshFileURL(path string) string {
+	slashed := filepath.ToSlash(path)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return (&url.URL{Scheme: "file", Path: slashed}).String()
+}
 
 // Tools whose work runs in a child agent. A child's escalation never reaches ACP and its tool
 // calls are not projected (P4 evidence), so Orbit could neither ask about nor show them.
@@ -404,12 +619,16 @@ func dshAgentOverlayPatch(home string, agent DshAgentOverlay) ([]byte, error) {
 			return err
 		}
 		rows = append(rows, map[string]interface{}{"insert": []interface{}{map[string]interface{}{
-			"id": id, "name": (&url.URL{Scheme: "file", Path: entry}).String(), "config": config,
+			"id": id, "name": dshFileURL(entry), "config": config,
 		}}})
 		return nil
 	}
-	if err := insert("orbit-tool-gate", "tool-gate", dshToolGatePlugin, map[string]interface{}{"rules": dshToolGateRules,
-		"heredoc": dshHeredoc.String(), "interpreter": dshHeredocInterpreter.String(), "message": dshGitMessage.String()}); err != nil {
+	gate := map[string]interface{}{"rules": dshToolGateRules,
+		"heredoc": dshHeredoc.String(), "interpreter": dshHeredocInterpreter.String(), "message": dshGitMessage.String()}
+	if agent.ConditionRun {
+		gate["everyCommand"] = true
+	}
+	if err := insert("orbit-tool-gate", "tool-gate", dshToolGatePlugin, gate); err != nil {
 		return nil, err
 	}
 	// The same root runnerCacheEnv points the session's toolchains at, so the confined command and
@@ -424,7 +643,15 @@ func dshAgentOverlayPatch(home string, agent DshAgentOverlay) ([]byte, error) {
 	if len(extra) > 0 {
 		rootsConfig["extra"] = extra
 	}
+	// Windows grants the uploads directory alone, through dsh's own ACL module (dshSandboxCacheRootPlugin).
+	if dshSandboxGOOS == "windows" && strings.TrimSpace(agent.Uploads) != "" {
+		rootsConfig["windowsGrant"] = []string{agent.Uploads}
+		rootsConfig["windowsAcl"] = dshFileURL(filepath.Join(dshVersionDir(), "node_modules", "@deepseek-ai", "dsh-sandbox-windows-acl", "lib", "index.js"))
+	}
 	if err := insert("orbit-sandbox-cache-root", "sandbox-cache-root", dshSandboxCacheRootPlugin, rootsConfig); err != nil {
+		return nil, err
+	}
+	if err := insert("orbit-steer", "steer", dshSteerPlugin, map[string]interface{}{}); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(agent.AppendSystemPrompt) != "" {
@@ -446,6 +673,7 @@ func dshSessionAgentOverlay(job *ClaimedSession) *DshAgentOverlay {
 		overlay.Uploads = upDir
 	}
 	overlay.Drive = driveGrantRoots()
+	overlay.ConditionRun = job.Agent.ConditionRun
 	return overlay
 }
 
@@ -501,7 +729,7 @@ func privateDshDir(dir string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("invalid session directory")
 	}
-	return os.Chmod(dir, machineHomePerm)
+	return chmodPrivate(dir, machineHomePerm)
 }
 
 func writeDshConfigFile(path string, data []byte) error {
@@ -533,7 +761,11 @@ func writeDshConfigFile(path string, data []byte) error {
 func dshBaseEnv() []string {
 	keys := []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TMPDIR",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"}
-	env := []string{"HOME=" + userHome(), "PATH=" + dshServicePath(), envRunnerChild + "=1"}
+	env := append([]string{"HOME=" + userHome(), "PATH=" + dshServicePath(), envRunnerChild + "=1"}, windowsProcessEnv()...)
+	if runtime.GOOS == "windows" {
+		// Node's home on Windows, and where its tools keep their data.
+		keys = append(keys, "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+	}
 	for _, key := range keys {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)

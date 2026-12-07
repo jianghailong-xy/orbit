@@ -62,8 +62,8 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(chat.contains("case .drive:\n            return Copy(history: DriveChatCopy.history"))
         XCTAssertTrue(chat.contains("if origin == .drive { return await loadDrive() }"))
         XCTAssertTrue(chat.contains("if origin == .drive { return await loadDriveCards(chat: sessionID) }"))
-        assertOrder(chat, ["if origin == .drive {", "DriveChatLogic.createRequest(first, workspaceId: workspaceID, context: driveContext,",
-                           "made = try await api.createDriveChat(request).sessionId"], "a new Drive chat is made by /drive/chats")
+        assertOrder(chat, ["if origin == .drive {", "DriveChatLogic.createRequest(first, context: driveContext,",
+                           "let answer = try await api.createDriveChat(request)"], "a new Drive chat is made by /drive/chats")
         XCTAssertTrue(chat.contains("origin == .drive ? DriveChatLogic.toOpen(chats) : WikiChatLogic.toOpen(chats)"))
     }
 
@@ -109,7 +109,7 @@ final class DriveChatWiringTests: XCTestCase {
     /// button is pressed (frame 1 note 5).
     func testOpenByDefaultInAColumnAndXIsKeptPerAccount() throws {
         let views = code(try source("Views/DriveChatViews.swift"))
-        let live = try slice(views, from: "private struct DriveChatLive: ViewModifier {", to: "private var choices:")
+        let live = try slice(views, from: "private struct DriveChatLive: ViewModifier {", to: "private var followKey:")
         assertOrder(live, ["chat.signedIn(app.user?.id)", "await chat.load(spaceID: DriveChatLogic.scope)",
                            "chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)",
                            ".onChange(of: sheet, initial: true) { _, sheet in", "chat.asSheet = sheet"], "the default opening")
@@ -121,22 +121,29 @@ final class DriveChatWiringTests: XCTestCase {
 
     // MARK: what a message carries (frames 1, 3, 6)
 
-    /// The folder open is the first chip and the file open (iPhone, iPad) or the Mac's selection the next; what they
-    /// show is what the message carries beside the words, on a new chat and on every later message.
-    func testTheChipsFollowTheFolderAndTheFilesAndGoBesideTheWords() throws {
+    /// The folder open and the file open (iPhone, iPad) or the Mac's selection follow the page; they are what the message
+    /// carries beside the words, on a new chat and on every later message, and one grey line under the box says them
+    /// (board drive-chat 03 ② ④: no chips).
+    func testTheFolderAndTheFilesFollowThePageAndGoBesideTheWords() throws {
         let views = code(try source("Views/DriveChatViews.swift"))
         let follow = try slice(views, from: "private func follow() {", to: "extension View {")
         assertOrder(follow, ["chat.follow(spaceID: DriveChatLogic.scope,",
-                             "page: .folder(folderId: page.folderID, label: DriveChatCopy.folderLabel(page.folderName)))",
+                             "page: .folder(folderId: page.folderID, label: page.folderName))",
                              "chat.files(page.fileIDs.isEmpty ? nil : WikiChatLogic.Files(ids: page.fileIDs, names: page.fileNames))"],
-                    "the chips")
+                    "what a message carries")
         XCTAssertTrue(views.contains("let rows = drive.rows.filter { drive.selection.contains($0.id) }"), "the Mac's selection")
         XCTAssertTrue(views.contains("if case .driveFile(let id)? = app.nav.path.last, let entry = drive.known[id] {"),
                       "the file page open elsewhere")
         let console = code(try source("ConsoleModel.swift"))
         XCTAssertTrue(console.contains("let driveContext = driveContext ?? (fromComposer ? wikiChat?.driveContext() : nil)"))
         let panel = code(try source("Views/WikiChatViews.swift"))
-        XCTAssertTrue(panel.contains("if let files = WikiChatLogic.shownFiles(chat.attachments) { filesChip(files) }"))
+        XCTAssertFalse(panel.contains("filesChip"), "Drive's composer has no chips")
+        let composer = try slice(panel, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
+        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)))",
+                               "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
+                               ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
+        XCTAssertTrue(panel.contains("if chat.origin != .drive {\n                headButton(\"arrow.right\""),
+                      "Drive's head has no ↗")
     }
 
     // MARK: the cards and the marks (frames 2, 3, 5, 7, 8)
@@ -162,19 +169,24 @@ final class DriveChatWiringTests: XCTestCase {
                               "if stacked {", "VStack(spacing: 8) { keep; replace }"], "the overwrite card")
     }
 
-    /// What a chat made, moved in or renamed carries its mark after the name, on a light green row, until the row is
-    /// opened — on the iPhone's and iPad's folder page and in the Mac's table.
+    /// What a chat made, moved in or renamed carries its mark after the name, on a light green row, shown once (and
+    /// cleared right away if opened) — on the iPhone's and iPad's folder page and in the Mac's table.
     func testTheListsCarryTheMarksUntilOpened() throws {
         let phone = code(try source("Views/DrivePhoneViews.swift"))
-        assertOrder(phone, ["let mark = app.driveChat?.mark(entry.id)", "mark: mark) {", ".listRowBackground(mark != nil ? Color.driveMarkedRow : nil)"],
+        assertOrder(phone, ["let mark = app.driveChat?.mark(entry.id)", "mark: mark, activity: path.flatMap(model.activity(atPath:)),", ".listRowBackground(mark != nil ? Color.driveMarkedRow : nil)"],
                     "the folder page's rows")
         XCTAssertTrue(phone.contains("if let mark { DriveMarkPill(mark: mark) }"))
         XCTAssertTrue(phone.contains("app.driveChat?.opened(entry.id)"))
+        XCTAssertTrue(phone.contains("app.driveChat?.shown(in: markScope, keys: keys)"))
+        XCTAssertTrue(phone.contains("app.driveChat?.commitShown(in: markScope)"))
         let mac = code(try source("Views/DriveViews.swift"))
         XCTAssertTrue(mac.contains("if let mark = app.driveChat?.mark(entry.id) { DriveMarkPill(mark: mark) }"))
         XCTAssertEqual(mac.components(separatedBy: ".modifier(MarkedCell(marked: marked(entry)))").count - 1, 4,
                        "every column of a marked row is green")
         XCTAssertTrue(mac.contains("if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }"))
+        XCTAssertTrue(mac.contains("app.driveChat?.shown(in: markScope, keys: keys)"))
+        XCTAssertTrue(mac.contains("app.driveChat?.commitShown(in: old ?? \"root\")"))
+        XCTAssertTrue(mac.contains("app.driveChat?.commitShown(in: markScope)"))
     }
 
     /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,

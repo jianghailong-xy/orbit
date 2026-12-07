@@ -384,7 +384,7 @@ test('a project’s main branch is chosen by its owner, remembered per account a
 
     // Not a full ref: refused by the door's own rule, before anything is written.
     const bare = await press(f, {
-      line: 'MAIN', upstreamRef: 'master', automatic: false, maxConcurrentTasks: 2, mergeCheckCommand: null,
+      line: 'MAIN', upstreamRef: 'master', maxConcurrentTasks: 2, mergeCheckCommand: null,
     });
     assert.equal(bare.status, 400, bare.body);
     assert.match(bare.body, /CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref/);
@@ -393,12 +393,12 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     let sent: Answer | undefined;
     firstChoice = await chosenWithin(f, async () => {
       sent = await press(f, {
-        line: 'MAIN', upstreamRef: 'refs/heads/master', automatic: false, maxConcurrentTasks: 2, mergeCheckCommand: null,
+        line: 'MAIN', upstreamRef: 'refs/heads/master', maxConcurrentTasks: 2, mergeCheckCommand: null,
       });
     });
     assert.equal(sent!.status, 201, sent!.body);
     const settings = {
-      line: 'MAIN', upstreamRef: 'refs/heads/master', automatic: false, maxConcurrentTasks: 2, mergeCheckCommand: null,
+      line: 'MAIN', upstreamRef: 'refs/heads/master', automatic: true, maxConcurrentTasks: 2, mergeCheckCommand: null,
       mergeCheckTimeoutSeconds: null,
     };
     assert.deepEqual(sent!.json.settings, settings);
@@ -424,13 +424,13 @@ test('a project’s main branch is chosen by its owner, remembered per account a
       [f.sessionId],
     );
     assert.equal(told.length, 1);
-    assert.ok(told[0].content.includes('It runs with: tasks land directly into master · Automatic off'),
+    assert.ok(told[0].content.includes('It runs with: tasks land directly into master · at most 2 tasks at a time'),
       told[0].content);
 
     // A project branch takes a main branch too: the branch it is merged into.
     const branched = await project(owner, 'start-branch-develop', OTHER_REPO_URL);
     const onBranch = await press(branched, {
-      line: 'PROJECT_BRANCH', upstreamRef: 'refs/heads/develop', automatic: false, maxConcurrentTasks: 1,
+      line: 'PROJECT_BRANCH', upstreamRef: 'refs/heads/develop', maxConcurrentTasks: 1,
       mergeCheckCommand: null,
     });
     assert.equal(onBranch.status, 201, onBranch.body);
@@ -468,11 +468,11 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     // A start that names no main branch binds the same way, and records none.
     const started = await project(owner, 'remembered-by-start', REPO_URL);
     const pressed = await press(started, {
-      line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+      line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null,
     });
     assert.equal(pressed.status, 201, pressed.body);
     assert.deepEqual(pressed.json.settings,
-      { line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+      { line: 'MAIN', automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: null,
         mergeCheckTimeoutSeconds: null },
       'a start that named no main branch records none');
     const startedRow = await bindingOf(started);
@@ -607,12 +607,12 @@ test('a project’s main branch is chosen by its owner, remembered per account a
 
     // The start keeps the line and the main branch it is on, records no choice, and says so.
     const started = await press(f, {
-      line: 'MAIN', upstreamRef: 'refs/heads/main', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+      line: 'MAIN', upstreamRef: 'refs/heads/main', maxConcurrentTasks: 1, mergeCheckCommand: null,
     });
     assert.equal(started.status, 201, started.body);
     assert.equal(started.json.lineLocked, true);
     assert.deepEqual(started.json.settings, {
-      line: 'MAIN', upstreamRef: 'refs/heads/develop', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+      line: 'MAIN', upstreamRef: 'refs/heads/develop', automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: null,
       mergeCheckTimeoutSeconds: null,
     });
     assert.deepEqual(started.json.differsFromRequest, ['line']);
@@ -658,7 +658,7 @@ test('a project’s main branch is chosen by its owner, remembered per account a
 
     // The start door refuses a session's start whole, main branch and all.
     const fromSession = await press(f, {
-      line: 'MAIN', upstreamRef: 'refs/heads/master', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null,
+      line: 'MAIN', upstreamRef: 'refs/heads/master', maxConcurrentTasks: 1, mergeCheckCommand: null,
     }, uuidToBase62(f.sessionId));
     assert.equal(fromSession.status, 403, fromSession.body);
     assert.equal(await bindingOf(f), undefined);
@@ -807,7 +807,7 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     assert.equal(upstreamOf(stored.payload.settings), 'refs/heads/master', 'the request keeps it as suggested');
     const view = await openItems.list(f.ownerId, f.projectId);
     assert.equal(view.startRequest?.detailLine,
-      'Directly into master · Automatic on · 2 tasks at a time · merge check set');
+      'Directly into master · 2 tasks at a time · merge check set');
     assert.equal(await bindingOf(f), undefined, 'a suggestion binds nothing and records nothing');
 
     // A start that answers it on a client with no Main branch row: the project is bound on main —
@@ -815,13 +815,12 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     const answered = await acceptance.startProject(f.ownerId, f.projectId, {
       criteriaDigest: await seal(f),
       line: 'MAIN',
-      automatic: false,
       maxConcurrentTasks: 2,
       mergeCheckCommand: 'npm test',
       requestId: filed.itemId,
     });
     assert.equal(upstreamOf(answered.settings), 'refs/heads/main');
-    assert.deepEqual(answered.differsFromRequest, ['line', 'automatic']);
+    assert.deepEqual(answered.differsFromRequest, ['line']);
     assert.equal((await bindingOf(f))?.upstream_ref_chosen_at, null);
 
     // Answered with the branch it suggested: nothing differs, and the owner's choice is recorded.
@@ -857,7 +856,7 @@ test('a project’s main branch is chosen by its owner, remembered per account a
     } as never);
     assert.equal(upstreamOf(plain.settings), undefined);
     assert.equal((await openItems.list(nowhere.ownerId, nowhere.projectId)).startRequest?.detailLine,
-      'Directly into main · Automatic on · 2 tasks at a time · no merge check',
+      'Directly into main · 2 tasks at a time · no merge check',
       'a request that suggests no main branch reads as it always has');
   });
 

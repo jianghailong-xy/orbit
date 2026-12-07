@@ -242,13 +242,10 @@ func TestTerminalCredentialFallsBackToA0600FileUnderOrbitHome(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := filepath.Join(home, "terminal.json")
-			info, err := os.Stat(path)
-			if err != nil {
+			if _, err := os.Stat(path); err != nil {
 				t.Fatalf("no file under ORBIT_HOME: %v", err)
 			}
-			if info.Mode().Perm() != 0o600 {
-				t.Fatalf("%s has mode %o, want 0600", path, info.Mode().Perm())
-			}
+			checkPrivateMode(t, path, 0o600)
 			data, _ := os.ReadFile(path)
 			if !strings.Contains(string(data), fakeTerminalToken) {
 				t.Fatalf("the file holds no credential: %s", data)

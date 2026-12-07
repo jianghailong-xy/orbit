@@ -90,8 +90,8 @@ class LandingCheckShotsTest {
         val state = ProjectPageState().apply { integration = json("""{"line":"PROJECT_BRANCH","locked":true,
           "mergeCheckCommand":"make test-all","mergeCheckTimeoutSeconds":3600,"landingCheckCommand":null,
           "landingCheckTimeoutSeconds":null,"escalationSeconds":7200}""") }
-        show { RunSettingsSection(state, json("""{"coordinatorEnabled":true,"maxConcurrentTasks":3}"""), Instant.now(),
-            true, {}, {}, {}, {}, {}) }
+        show { RunSettingsSection(state, json("""{"maxConcurrentTasks":3}"""), Instant.now(),
+            true, {}, {}, {}, {}) }
         compose.onNodeWithText("Landing check").assertExists()
         compose.onNodeWithText("Uses merge check: make test-all").assertExists()
         shot("settings")

@@ -67,6 +67,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.util.UUID
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** How often a project's page is read while its line has a job in flight, which no event announces. */
 private const val DETAIL_IN_FLIGHT_MS = 15_000L
@@ -74,7 +76,7 @@ private const val DETAIL_IN_FLIGHT_MS = 15_000L
 /** Projects keep the host's object stack, the A03 handle and A04's account stream. */
 @Composable
 fun ProjectsScreen(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, open: (OrbitRoute) -> Unit, back: () -> Unit = {}) {
-    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle) }
+    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     CompositionLocalProvider(LocalReaderResources provides resources) {
         val id = route.id
         if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back)
@@ -287,7 +289,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     val auth by app.session.state.collectAsState()
     val connected = writable(live, handle, (auth as? AuthState.SignedIn)?.handle)
     val clipboard = LocalClipboardManager.current
-    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle) }
+    val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     val link = rememberReaderLinkHandler(resources, open)
     var dialog by remember { mutableStateOf<ProjectDialog?>(null) }
     // The crossing whose second press is showing, and the answer it would give (true: approve) — one at a time — and the door's
@@ -351,7 +353,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
 
     /** One write: busy while it is out and until the page has read it back; a refusal comes back as the sentence to show
      * (`write`/`runWrite`). The read is inside busy, where iOS's `defer` puts it: a press before it lands would go out over what
-     * the page read before the write — Automatic and At most under the revision the write has just moved on, refused as stale
+     * the page read before the write — At most under the revision the write has just moved on, refused as stale
      * (A15 F-22). The write belongs to the app, not to the page (iOS's model-owned Task): whoever waits on it may go away — the
      * page, a sheet — and it still finishes. */
     suspend fun attempt(refusal: String, body: suspend () -> Unit): String? {
@@ -416,17 +418,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         app.realtime.refreshDirectory()
         if (state.attached) load(settled = true)
     }
-    /** How it runs, brought into view: Change on the done card's non-code banner (web `#delivers`). */
-    fun revealRuns() = scope.launch {
-        delay(300)
-        for (index in 0 until listState.layoutInfo.totalItemsCount) {
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "runs" }?.let { listState.animateScrollToItem(it.index); return@launch }
-            listState.scrollToItem(index)
-        }
-    }
     val criteriaActions = remember(handle, id) { CriteriaActions(id, openTask,
         openProject = { open(OrbitRoute(Destination.PROJECT, it)) }, openSession = { open(OrbitRoute(Destination.SESSION, it)) },
-        changeMark = { dialog = null; revealRuns() },
         projects = { api.index() },
         move = { key, body -> criteriaWrite { api.moveCriterion(id, key, body) } },
         confirm = { criterion, body -> criteriaWrite { api.confirmCriterion(id, criterion, body) } },
@@ -505,14 +498,14 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             Box {
                 TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = "Project actions" }) {
                     Text("⋯", style = MaterialTheme.typography.titleLarge) }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     if (status == "OPEN") {
                         DropdownMenuItem(text = { Text("Record as done") }, enabled = enabled, onClick = {
                             menu = false; dialog = if (ProjectDone.hasDoneDoor(doc)) ProjectDialog.Done else ProjectDialog.Status("DONE")
                         })
                         DropdownMenuItem(text = { Text("Record as cancelled") }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("CANCELLED") })
                     } else DropdownMenuItem(text = { Text("Reopen project") }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("OPEN") })
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied })
                     DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(state.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
                         onClick = { menu = false; dialog = ProjectDialog.Share })
@@ -520,7 +513,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks)))
                         state.copied = SharePanelCopy.markdownCopied
                     })
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     DropdownMenuItem(text = { Text(ProjectPage.deletePress, color = MaterialTheme.colorScheme.error) }, enabled = enabled && ProjectDoc.taskCount(doc) == 0,
                         onClick = { menu = false; dialog = ProjectDialog.Delete })
                 }
@@ -535,14 +528,8 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         if (started != false) item(key = "runs") {
             RunSettingsSection(state, doc, now, enabled, editMergeCheck = { dialog = ProjectDialog.MergeCheck },
                 integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
-                automatic = { next ->
-                    val body = RunSettings.authorization(doc, automatic = next)
-                    if (body == null) state.notice = "${RunSettings.notSaved} — reload the project and try again."
-                    else write("${RunSettings.notSaved} — ") { api.authorize(id, body) }
-                },
                 stepConcurrency = { stepConcurrency(it) },
                 pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
-                nonCode = { next -> write("${RunSettings.notSaved} — ") { api.setNonCode(id, next) } },
                 // Read at the press: a merge still live asks before the agent takes over. One that cannot be read asks too.
                 mergeLive = {
                     try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
@@ -671,7 +658,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             scope.launch { delay(300); listState.animateScrollToItem(maxOf(0, listState.layoutInfo.totalItemsCount - tasksTail(state))) }
         }, close = { dialog = null }) { body -> attempt("${StartProjectCopy.notRecorded} — ") { api.start(id, body) } }
         ProjectDialog.MergeCheck -> state.integration?.let { view ->
-            MergeCheckEditor(view, doc.flag("coordinatorEnabled"), enabled, close = { dialog = null }) { body ->
+            MergeCheckEditor(view, enabled, close = { dialog = null }) { body ->
                 if (body == null || body.isEmpty()) null else attempt("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) }
             }
         } ?: run { dialog = null }
@@ -715,7 +702,6 @@ private fun Header(state: ProjectPageState, doc: JsonObject, now: Instant, conne
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val running = ProjectDoc.status(doc) == "OPEN" && ProjectDoc.started(doc) != false
             Chip(ProjectDoc.statusLabel(doc), if (running) TagTone.BRAND else TagTone.NEUTRAL, Modifier.testTag("project-status"))
-            if (doc.flag("nonCode")) Chip(DoneCopy.NON_CODE_BADGE, TagTone.NEUTRAL, Modifier.testTag("project-non-code"))
             if (ProjectDone.readyToClose(ProjectDoc.status(doc), state.openItems)) Chip(ProjectDone.readyToClose, TagTone.WARNING, Modifier.testTag("project-ready-to-close"))
             val count = ProjectDoc.taskCount(doc)
             Text("$count task${if (count == 1) "" else "s"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -725,9 +711,6 @@ private fun Header(state: ProjectPageState, doc: JsonObject, now: Instant, conne
         val view = state.integration
         val facts = view?.let { ProjectPage.integrationFacts(it, now) }
         when {
-            // A non-code project reads no landing (board 01 G): the mark, where the branch would be.
-            doc.flag("nonCode") -> Text(DoneCopy.NON_CODE_PROJECT_LINE, Modifier.testTag("project-non-code-line"),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             facts != null -> Text("${if (view.text("line") == "PROJECT_BRANCH") "⎇" else "↓"} ${facts.joinToString(" · ")}", Modifier.testTag("project-integration-facts"),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             view != null && view["line"].let { it == null || it is JsonNull } && ProjectDoc.started(doc) == false -> {
@@ -1110,7 +1093,7 @@ private fun LazyListScope.coordinatorSection(state: ProjectPageState, doc: JsonO
                     Box {
                         FilledTonalButton(onClick = { more = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier.testTag("project-coordinator-more").semantics { contentDescription = "More coordinator actions" }) { Text("▾") }
-                        DropdownMenu(more, { more = false }) {
+                        OrbitDropdownMenu(more, { more = false }) {
                             DropdownMenuItem(text = { Text(CoordinatorChange.button) }, onClick = { more = false; change() },
                                 modifier = Modifier.testTag("project-coordinator-change"))
                             DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {

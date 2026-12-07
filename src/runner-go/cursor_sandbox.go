@@ -59,6 +59,11 @@ func detectCursorSandbox(ctx context.Context, job *ClaimedSession, workspace str
 		if err != nil {
 			return nil, "Cursor sandbox writable root is unavailable: " + err.Error()
 		}
+		// A working directory in the drive is granted through the mount's parent, never by a bind of the mount it
+		// resolves to: that bind would keep the dead mount after a remount (§7.2; drive_chat_cwd.go, S7b).
+		if driveMounted() && (root == driveMountPath || strings.HasPrefix(root, driveMountPath+string(filepath.Separator))) {
+			root = driveParentPath
+		}
 		if root == string(filepath.Separator) {
 			return nil, "Cursor sandbox cannot grant writes to the filesystem root"
 		}

@@ -56,7 +56,7 @@ What changed from revision 1:
 
 ## 2. Main flow (web desktop)
 
-1. **Chat** sits at the far right of the header's tools row, after *Show past runs* (D1). While the panel is open,
+1. **Chat** sits at the far right of the header's tools row, after the workspace filter (D1; *Show past runs* was removed on 2026-12-03). While the panel is open,
    the button shows as pressed, and it carries the state of §3.
 2. The panel docks on the right at full height. The inspector, when a row is selected, sits between the list and
    the chat. Widths follow D2.

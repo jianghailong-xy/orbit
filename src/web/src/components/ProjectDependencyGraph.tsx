@@ -93,6 +93,7 @@ import type { ProjectDependencyGraphResponse, ProjectGraphOverview } from '../li
 import { PublicLinkResolverCtx, publicDestination } from '../lib/publicLinks';
 import { ProjectTaskLink } from './ProjectTaskLink';
 import { projectDependencyGraphQuery } from '../lib/queries';
+import { PLAN_GRAPH_MIN_FIT, PLAN_GRAPH_READABLE_ZOOM, PLAN_PREVIEW_HEIGHT } from '../lib/startCardSystem';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import {
   getTaskDependencyVisualState,
@@ -101,6 +102,7 @@ import {
 // The one palette, imported rather than restated: these two graphs must not disagree about what
 // a released prerequisite looks like, and the values there are the ones measured against
 // deuteranopia/protanopia simulation in `lib/statusPalette.test.ts`.
+import { refreshCardKeys } from './CardHotkey';
 import { EDGE_COLORS } from './TaskDependencyGraph';
 import { TaskStatusPill, taskStatusLabel } from './TaskStatusPill';
 import { Alert } from './ui/Alert';
@@ -759,10 +761,13 @@ const MIN_ZOOM = 0.05;
  * fitted can still be read: below this the view opens on the frontier instead and the whole shape
  * stays one fit-view button away, which is the reading that was always meant to be one press off.
  */
-const MIN_FIT_ZOOM = 0.7;
+const MIN_FIT_ZOOM = PLAN_GRAPH_MIN_FIT;
 
 /** What a 168px card needs for its title to survive. */
-const READABLE_ZOOM = 0.75;
+const READABLE_ZOOM = PLAN_GRAPH_READABLE_ZOOM;
+
+/** How far below the canvas's top edge a frontier opened at the top sits: clear of its summary. */
+const FRONTIER_TOP_INSET = 56;
 
 /** Below this many units the mini map is a picture of what is already on screen. */
 const MINIMAP_MIN_UNITS = 20;
@@ -781,12 +786,17 @@ const MINIMAP_MIN_UNITS = 20;
  *
  * `alwaysFit` is the start card's picture (`embedded`): it is drawn only when the whole plan fits
  * legibly (`startPlanGraphFits`), so the frontier reading would only ever move a fitting plan.
+ *
+ * `frontierAtTop` opens a top-to-bottom plan with its frontier near the canvas's top edge rather than
+ * at its centre: the start card's plan, where the work then reads down from where it starts and the
+ * half above the first tasks is not empty.
  */
 export function planProjectGraphViewport(
   overview: ProjectGraphOverview,
   canvas: { width: number; height: number },
   padding: number,
   alwaysFit = false,
+  frontierAtTop = false,
 ): { viewport: Viewport; fitted: boolean } | null {
   // React Flow reports 0x0 until it has measured; a plan made against that would centre on nothing.
   if (canvas.width <= 0 || canvas.height <= 0 || overview.unitCount === 0) return null;
@@ -804,7 +814,10 @@ export function planProjectGraphViewport(
   return {
     viewport: {
       x: canvas.width / 2 - (overview.frontier.x + overview.frontier.width / 2) * READABLE_ZOOM,
-      y: canvas.height / 2 - (overview.frontier.y + overview.frontier.height / 2) * READABLE_ZOOM,
+      // Under the summary the canvas draws at its top-left (`tdg-visible-count`).
+      y: frontierAtTop
+        ? FRONTIER_TOP_INSET - overview.frontier.y * READABLE_ZOOM
+        : canvas.height / 2 - (overview.frontier.y + overview.frontier.height / 2) * READABLE_ZOOM,
       zoom: READABLE_ZOOM,
     },
     fitted: false,
@@ -822,8 +835,10 @@ export function planProjectGraphViewport(
  * Exported for tests: it is a rule about a number, and a rule about a number is worth asserting on
  * rather than eyeballing at one window size.
  *
- * The start card's picture takes a higher ceiling (`EMBEDDED_STRIP_CEILING`): it is drawn top to
- * bottom, so it is tall rather than wide, and there is no task list under it to push away.
+ * An `embedded` picture takes a higher ceiling (`EMBEDDED_STRIP_CEILING`): it is drawn top to
+ * bottom, so it is tall rather than wide, and there is no task list under it to push away. With no
+ * ceiling at all (`START_STRIP_CEILING`) it is as tall as the width's own fit needs, padding
+ * included, so that the height never takes the fit below what the width allows.
  */
 export function planStripHeight(
   bounds: { width: number; height: number },
@@ -831,31 +846,41 @@ export function planStripHeight(
   ceiling = 520,
 ): number | undefined {
   if (canvasWidth <= 0 || bounds.width <= 0) return undefined;
+  if (ceiling === Number.POSITIVE_INFINITY) {
+    const fit = Math.min(1, canvasWidth / (bounds.width * (1 + STRIP_PADDING)));
+    return Math.max(240, Math.ceil(bounds.height * fit * (1 + STRIP_PADDING)));
+  }
   const zoom = Math.min(1, (canvasWidth * 0.88) / bounds.width);
   return Math.round(Math.min(ceiling, Math.max(240, bounds.height * zoom + 48)));
 }
 
-/** How tall the start card's picture of the plan may grow. */
+/** How tall an `embedded` picture of a plan may grow, unless its card says otherwise. */
 export const EMBEDDED_STRIP_CEILING = 760;
+/** The start card has no such cap (docs/design/start-card-system.md §4): only the width decides
+ *  whether the whole plan is drawn, as tall as it needs to be. */
+export const START_STRIP_CEILING = Number.POSITIVE_INFINITY;
 
 /** The fit the canvas gives a strip that is not full screen. */
 const STRIP_PADDING = 0.12;
 
 /**
- * Whether the start card draws its plan as this graph: laid out top to bottom, the whole plan
+ * Whether a card draws its plan as this graph whole: laid out top to bottom, the whole plan
  * fitted into a strip `width` wide lands at `MIN_FIT_ZOOM` or above — the same line this view
- * draws between fitting a plan and opening on its frontier. Below it the card lists the plan by
- * level and offers this graph full screen instead. A folded or truncated read is never drawn on
- * the card: its marks stand for more tasks than a fitted picture shows.
+ * draws between fitting a plan and opening on its frontier. A folded or truncated read is never
+ * fitted onto a card: its marks stand for more tasks than a fitted picture shows.
  */
-export function startPlanGraphFits(data: ProjectDependencyGraphResponse, width: number): boolean {
+export function startPlanGraphFits(
+  data: ProjectDependencyGraphResponse,
+  width: number,
+  ceiling: number = EMBEDDED_STRIP_CEILING,
+): boolean {
   if (width <= 0 || data.folded || data.truncated) return false;
   // What the canvas itself lays out, with nothing opened yet.
   const none = new Set<string>();
   const layout = layoutProjectDependencyGraph(expandRunMarks(foldSettledMarks(data, none), none), 'TB');
   const overview = projectGraphOverview(layout);
   if (overview.unitCount === 0) return false;
-  const height = planStripHeight(overview.bounds, width, EMBEDDED_STRIP_CEILING);
+  const height = planStripHeight(overview.bounds, width, ceiling);
   if (height === undefined) return false;
   const { zoom } = getViewportForBounds(overview.bounds, width, height, MIN_ZOOM, 1, STRIP_PADDING);
   return zoom >= MIN_FIT_ZOOM;
@@ -877,6 +902,8 @@ function ProjectCanvas({
   focusMarkId,
   onHover,
   embedded = false,
+  preview = false,
+  frontierAtTop = false,
 }: {
   elements: ReturnType<typeof buildProjectFlowElements>;
   overview: ProjectGraphOverview;
@@ -888,15 +915,21 @@ function ProjectCanvas({
   onHover: (markId: string | null) => void;
   /** The start card's picture (`ProjectDependencyGraph`'s `embedded`). */
   embedded?: boolean;
+  /** The start card's one-column preview (`ProjectDependencyGraph`'s `preview`). */
+  preview?: boolean;
+  /** `planProjectGraphViewport`'s `frontierAtTop`. */
+  frontierAtTop?: boolean;
 }) {
+  // A picture nobody can move: the card it lies on scrolls past it, and answers its press.
+  const still = embedded || preview;
   const { setCenter, setViewport, getZoom } = useReactFlow();
   const width = useStore((state) => state.width);
   const height = useStore((state) => state.height);
   const zoom = useStore((state) => state.transform[2]);
   const padding = fullScreen ? 0.2 : STRIP_PADDING;
   const plan = useMemo(
-    () => planProjectGraphViewport(overview, { width, height }, padding, embedded),
-    [embedded, height, overview, padding, width],
+    () => planProjectGraphViewport(overview, { width, height }, padding, embedded, frontierAtTop && !fullScreen),
+    [embedded, frontierAtTop, fullScreen, height, overview, padding, width],
   );
   // Once the fit control has actually zoomed out, stop instructing the reader to do it. The old
   // static hint stayed behind over the whole-plan overview (as in the phone screenshot).
@@ -910,7 +943,7 @@ function ProjectCanvas({
   // viewport underneath the very thing they clicked. A picture nobody can pan is the exception:
   // it is refitted to whatever size its card now has.
   const appliedRef = useRef<string | null>(null);
-  const planKey = `${fullScreen ? 'full' : 'inline'}:${vertical ? 'TB' : 'LR'}${embedded ? `:${width}x${height}` : ''}`;
+  const planKey = `${fullScreen ? 'full' : 'inline'}:${vertical ? 'TB' : 'LR'}${still ? `:${width}x${height}` : ''}`;
   useLayoutEffect(() => {
     if (!plan || appliedRef.current === planKey) return;
     appliedRef.current = planKey;
@@ -945,13 +978,13 @@ function ProjectCanvas({
       nodesDraggable={false}
       nodesConnectable={false}
       elementsSelectable={false}
-      // On the start card the graph is a picture in a scrolling conversation: the wheel scrolls
-      // the conversation past it, and moving around it is what full screen is for.
-      zoomOnScroll={!embedded}
-      zoomOnPinch={!embedded}
-      zoomOnDoubleClick={!embedded}
-      panOnDrag={!embedded}
-      preventScrolling={!embedded}
+      // On a card the graph is a picture in a scrolling page: the wheel scrolls the page past it,
+      // and moving around it is what full screen is for.
+      zoomOnScroll={!still}
+      zoomOnPinch={!still}
+      zoomOnDoubleClick={!still}
+      panOnDrag={!still}
+      preventScrolling={!still}
       onNodeMouseEnter={(_, node) => onHover(node.id)}
       onNodeMouseLeave={() => onHover(null)}
       proOptions={{ hideAttribution: true }}
@@ -971,9 +1004,9 @@ function ProjectCanvas({
           and things snap to them". Nothing here is draggable (`nodesDraggable={false}`), so on a
           canvas this size it is several thousand high-frequency marks encoding nothing, over the
           one drawing they sit behind. */}
-      {/* The start card's picture says neither: its section head already counts the tasks, and
-          it is drawn only when the whole plan fits, so it has no zoom to control either. */}
-      {panel && !embedded && (
+      {/* A card's picture says neither: its section head already counts the tasks, and nobody
+          can zoom it. */}
+      {panel && !still && (
         // Said where the reader is looking. Two different things are worth saying and they are
         // both about scale: that these marks stand for more tasks than they look like, and that
         // what is on screen is a part of something bigger than the canvas.
@@ -981,7 +1014,7 @@ function ProjectCanvas({
           {panel}
         </Panel>
       )}
-      {!embedded && <Controls showInteractive={false} fitViewOptions={{ padding, maxZoom: 1 }} />}
+      {!still && <Controls showInteractive={false} fitViewOptions={{ padding, maxZoom: 1 }} />}
       {fullScreen && overview.unitCount > MINIMAP_MIN_UNITS && (
         <MiniMap
           pannable
@@ -1010,6 +1043,8 @@ function ProjectFlow(props: {
   focusMarkId: string | null;
   onHover: (markId: string | null) => void;
   embedded?: boolean;
+  preview?: boolean;
+  frontierAtTop?: boolean;
 }) {
   return (
     <ReactFlowProvider>
@@ -1023,16 +1058,22 @@ function ProjectFlow(props: {
  * proposed batch's, which no project has yet — instead of reading a project's own; nothing is
  * fetched then, and `projectId` is not needed.
  *
- * The start card draws the same graph two more ways (docs/mocks/start-card-web-width, board 02):
+ * The start card draws the same graph more ways (docs/design/start-card-system.md §4):
  * `embedded`, its picture of a plan that fits — top to bottom (`direction`), fitted, deaf to the
- * wheel — and `fullScreenOnly`, the full-screen graph its "Task graph" opens for a plan that does
- * not, which closes through `onClose`.
+ * wheel; `preview`, one column's picture of a plan that does not — a fixed height, as still, opened
+ * on its frontier, with the card answering its press; and `fullScreenOnly`, the full-screen graph
+ * that press opens, which closes through `onClose`. In the wide start dialog's plan column a plan
+ * that does not fit is drawn as this page draws it, opened with its frontier at the top
+ * (`frontierAtTop`).
  */
 export function ProjectDependencyGraph({
   projectId,
   data,
   direction,
   embedded = false,
+  stripCeiling = EMBEDDED_STRIP_CEILING,
+  preview = false,
+  frontierAtTop = false,
   fullScreenOnly = false,
   onClose,
 }: {
@@ -1042,10 +1083,22 @@ export function ProjectDependencyGraph({
   /** Which way dependencies advance; by default down a phone and across anything wider. */
   direction?: 'LR' | 'TB';
   embedded?: boolean;
+  /** How tall the `embedded` picture may grow (`startPlanGraphFits` reads the same). */
+  stripCeiling?: number;
+  preview?: boolean;
+  /** Open a plan too big to fit with its frontier near the top rather than centred. */
+  frontierAtTop?: boolean;
   fullScreenOnly?: boolean;
   onClose?: () => void;
 }) {
   const [fullScreen, setFullScreen] = useState(fullScreenOnly);
+  // The full-screen canvas covers whatever card it was opened from, and its focus rests on the
+  // dialog's own panel: a bare Enter there would reach that card — `Start the project`.
+  const suspendCardKeys = useCallback(() => {
+    refreshCardKeys();
+    // Told again once it is out of the document, which is what the cards read.
+    return () => queueMicrotask(refreshCardKeys);
+  }, []);
   // A portrait phone has far more height than width. Advancing dependencies down the canvas there
   // turns the old tiny horizontal ribbon into a readable plan that uses the modal's long axis.
   const narrow = useMediaQuery('(max-width: 640px)');
@@ -1141,9 +1194,9 @@ export function ProjectDependencyGraph({
   }, [view]);
   const stripHeight = useMemo(
     () => (view
-      ? planStripHeight(view.overview.bounds, stripWidth, embedded ? EMBEDDED_STRIP_CEILING : undefined)
+      ? planStripHeight(view.overview.bounds, stripWidth, embedded ? stripCeiling : undefined)
       : undefined),
-    [embedded, stripWidth, view],
+    [embedded, stripCeiling, stripWidth, view],
   );
 
   if (graph.isLoading) {
@@ -1177,19 +1230,22 @@ export function ProjectDependencyGraph({
         <div
           ref={stripRef}
           className={`tdg-canvas pdg-canvas${vertical ? ' is-vertical' : ''}`}
-          style={stripHeight ? { height: stripHeight } : undefined}
+          style={preview ? { height: PLAN_PREVIEW_HEIGHT } : stripHeight ? { height: stripHeight } : undefined}
           data-testid="project-dependency-graph"
         >
-          <Tooltip content="Open full-screen graph">
-            <button
-              type="button"
-              className="tdg-maximize"
-              onClick={() => setFullScreen(true)}
-              aria-label="Open project task graph full screen"
-            >
-              <FullscreenOutlined />
-            </button>
-          </Tooltip>
+          {/* The preview is one press as a whole, and its card draws it. */}
+          {preview ? null : (
+            <Tooltip content="Open full-screen graph">
+              <button
+                type="button"
+                className="tdg-maximize"
+                onClick={() => setFullScreen(true)}
+                aria-label="Open project task graph full screen"
+              >
+                <FullscreenOutlined />
+              </button>
+            </Tooltip>
+          )}
           {/* Only one canvas is mounted at a time: two React Flow instances over the same elements
               would both measure and both fit, for a picture the reader cannot see. */}
           {!fullScreen && (
@@ -1202,6 +1258,8 @@ export function ProjectDependencyGraph({
               vertical={vertical}
               onHover={setHoverMarkId}
               embedded={embedded}
+              preview={preview}
+              frontierAtTop={frontierAtTop}
             />
           )}
         </div>
@@ -1216,7 +1274,9 @@ export function ProjectDependencyGraph({
         width={narrow ? '100vw' : 'calc(100vw - 48px)'}
         title="Task graph"
       >
-        <div className="tdg-full-canvas">
+        {/* `review-card-content` with `data-review-open` is what suspends the cards behind it
+            (`CardHotkey.ts`). */}
+        <div ref={suspendCardKeys} className="review-card-content tdg-full-canvas" data-review-open="true">
           <ProjectFlow
             elements={elements}
             overview={view.overview}

@@ -85,7 +85,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
   const owner = { userId: ownerId } as AuthUser;
   await db.user.create({ data: { id: ownerId, email: `owner-${RUN}@feishu-card-close.invalid`, name: 'The owner', passwordHash: 'x' } });
   await db.feishuApp.create({
-    data: { ownerId, platform: APP.platform, appId: APP.appId, appSecretEnc: encryptSecret(APP.appSecret), ownerOpenId: OWNER_OPEN_ID },
+    data: { ownerId, platform: APP.platform, appId: APP.appId, appSecretEnc: encryptSecret(APP.appSecret), ownerOpenId: OWNER_OPEN_ID, alertsInFeishu: true },
   });
   const runnerId = randomUUID();
   await db.runner.create({
@@ -222,7 +222,7 @@ test('a card whose matter was settled elsewhere is drawn as its outcome, without
     const coordinator = await session(`coordinate ${RUN}`, RunStatus.AWAITING_INPUT);
     const projectId = randomUUID();
     await db.project.create({
-      data: { id: projectId, ownerId, title: `project ${RUN}`, coordinatorEnabled: true, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator },
+      data: { id: projectId, ownerId, title: `project ${RUN}`, coordinatorWorkspaceId: workspaceId, coordinatorSessionId: coordinator },
     });
     await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
     const itemId = randomUUID();

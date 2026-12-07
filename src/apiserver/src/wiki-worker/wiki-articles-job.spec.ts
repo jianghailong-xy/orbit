@@ -243,7 +243,7 @@ test('the job asks what the runner asks: every call of wiki-article-writer.fixtu
 
   // Every read and write went as the server's own job: maintenance, no session and no user.
   for (const principal of d.principals) {
-    assert.deepEqual(principal, { origin: 'maintenance', ownerId: 'owner-1', userId: null, sessionId: null, toolCallId: null, authorKind: 'system' });
+    assert.deepEqual(principal, { origin: 'maintenance', ownerId: 'owner-1', userId: null, sessionId: null, authorKind: 'system' });
   }
   assert.equal(report.written, 2);
   assert.equal(report.failed, 0);

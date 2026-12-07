@@ -1,0 +1,44 @@
+# The runner link on the internal TLS listener (../README.md, "The runner link"), for a deployment whose link gateway has
+# a host name of its own and TLS of its own on port 443, published on the host's public address only. Runner Pods that
+# resolve that name to the private address arrive here, and this server passes each connection to the link gateway
+# over the project's network, as TLS with the link's own name, so the gateway's certificate and routes are the ones
+# runners on the public route meet.
+#
+# An example: it names a deployment's host. Render it to link.conf beside it, which the http-level glob in
+# gateway/nginx.conf loads:
+#
+#   sed 's/__LINK_HOST__/c1.link.example.com/g' link.conf.example > link.conf
+#
+# The certificate is the listener's (server/listen.conf), so it must name this host too (certbot's -d, or --expand).
+# The web server is this port's default_server, so a request for any other name goes there, never to the link.
+#
+# Every runner on this route reaches the link gateway from this gateway's one address, as every cloud runner already
+# reached it from its node's one public address; the gateway believes no forwarding header (src/link-gateway,
+# clientIP), so its per-address limit on new connections counts them together, as before.
+server {
+    listen 443 ssl;
+    server_name __LINK_HOST__;
+    ssl_certificate     /etc/nginx/internal-tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/internal-tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    access_log /var/log/nginx/access.log orbit;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
+    # One WebSocket per runner. The link gateway pings every 20 s, so a read that waits 120 s has lost it, as in
+    # gateway/nginx.conf's location /runner-link. The variable form starts this gateway whether or not a link gateway
+    # runs; while none does, this answers 502.
+    location / {
+        set $link_gateway link-gateway:8443;
+        proxy_pass https://$link_gateway;
+        proxy_ssl_server_name on;
+        proxy_ssl_name __LINK_HOST__;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Request-Id $request_id;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $orbit_link_connection;
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+}

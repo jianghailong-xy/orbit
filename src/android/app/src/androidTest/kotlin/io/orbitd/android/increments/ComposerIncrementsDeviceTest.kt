@@ -169,14 +169,14 @@ class ComposerIncrementsDeviceTest : IncrementDeviceTest() {
         note("catalogue tries at uptime ${tries.joinToString()}")
         verify("the second try waited about 300 ms (${tries[1] - tries[0]} ms)", tries[1] - tries[0] in 250..5_000)
         verify("the third try waited about 600 ms (${tries[2] - tries[1]} ms)", tries[2] - tries[1] in 550..5_000)
-        awaitText("Context: 0 / 200000 tokens")
+        awaitText("Not reported yet · 200K window")
         capture("01-catalogue-after-three-tries")
         // A minute of page time on: the runner is read again, and its new window drawn.
         window = 400_000
         val before = calls.count { it == "GET runners" }
         compose.mainClock.advanceTimeBy(61_000)
         await("a minute on, the runner is read again") { calls.count { it == "GET runners" } > before }
-        awaitText("Context: 0 / 400000 tokens")
+        awaitText("Not reported yet · 400K window")
         capture("02-minute-re-read")
         // A reconnect reads it again at once.
         window = 300_000
@@ -184,7 +184,7 @@ class ComposerIncrementsDeviceTest : IncrementDeviceTest() {
         reconnect()
         await("the stream reconnected") { connected() }
         await("the reconnect reads the runner") { calls.count { it == "GET runners" } > beforeReconnect }
-        awaitText("Context: 0 / 300000 tokens")
+        awaitText("Not reported yet · 300K window")
         capture("03-reconnect-re-read")
     }
 

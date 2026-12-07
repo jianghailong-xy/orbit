@@ -117,6 +117,9 @@ final class ConsoleModel {
     /// runs no stream, and `send()` calls `createSession` for this agent instead of POSTing a turn
     /// (see `createDraftSession`). A live console leaves this nil.
     private let draftAgent: Agent?
+    /// A Drive draft has no workspace before its first message. Its provider and engine come from the server.
+    private let driveDraftSeed: DriveChatCloud.Seed?
+    var isDriveDraft: Bool { driveDraftSeed != nil }
     /// Draft only: the folder whose page opened this draft (a folder page's ✎), whose sessions the
     /// session it creates is filed in — the create request carries it as `folderId`
     /// (docs/session-folders-move-design.md §3.3). Nil for a draft opened from a list.
@@ -270,7 +273,7 @@ final class ConsoleModel {
             statusMessage = "\(ClaudeRegionCopy.CLAUDE_REGION_CHECK_FAILED) — \(APIClient.failureReason(error))."
             return
         }
-        let askedAt = asked.requestedAt ?? ISO8601DateFormatter().string(from: Date())
+        let askedAt = asked.requestedAt ?? RelativeTime.isoString(from: Date())
         let started = Date()
         while !Task.isCancelled, Date().timeIntervalSince(started) < ClaudeRegion.checkWait {
             await VisibilityGate.app.pause(ClaudeRegion.checkPollInterval)   // not while hidden (§4 R3)
@@ -469,7 +472,7 @@ final class ConsoleModel {
     var composerRunConflict: TaskRunHandoff.Conflict? {
         autoRetryTakenOver == nil ? runConflict : nil
     }
-    var isDraft: Bool { draftAgent != nil }
+    var isDraft: Bool { draftAgent != nil || isDriveDraft }
     /// Draft only: fired with the freshly created session so the caller can open its live console.
     var onSessionCreated: ((Session) -> Void)?
     /// Set while a wiki chat's panel draws this console's composer (board 43): what its messages carry beside the
@@ -499,6 +502,15 @@ final class ConsoleModel {
         let settlement = TranscriptSettlement(state.items)
         settlementCache = (stateRevision, settlement)
         return settlement
+    }
+    /// Copy + timestamp footers for each finished turn's last reply, cached per `stateRevision` so
+    /// scroll/selection/unrelated-session updates never rescan `state.items`.
+    @ObservationIgnored private var turnFeetCache: (revision: Int, feet: [String: String])?
+    var turnFeet: [String: String] {
+        if let cached = turnFeetCache, cached.revision == stateRevision { return cached.feet }
+        let feet = TurnFoot.feet(state.items, ends: state.turnEnds)
+        turnFeetCache = (stateRevision, feet)
+        return feet
     }
     /// Bumped whenever the LOCAL user sends a message from this console. The transcript observes it
     /// to force a scroll to the live tail on send — even when the user had scrolled up to read
@@ -702,6 +714,10 @@ final class ConsoleModel {
     /// credentials expired). Loaded with the footer context.
     private(set) var runnerID: String?
     private(set) var runnerName: String?
+    /// The runner's sessions at work and its limit: what Run now's line counts beside a full run or
+    /// batch (`QueuedCapacity.runNowNote`).
+    private(set) var runnerActiveSessions: Int?
+    private(set) var runnerMaxConcurrent: Int?
     /// Where that machine's Claude connection last came out (`Runner.region`, with the effective
     /// verdict): the place the region card names, and what gates Anthropic credentials in the Provider
     /// menu. Nil for a runner that does not check, which is never gated.
@@ -881,12 +897,7 @@ final class ConsoleModel {
     }
 
     private static func codexResetDate(_ value: String) -> Date? {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return parser.date(from: value) ?? {
-            parser.formatOptions = [.withInternetDateTime]
-            return parser.date(from: value)
-        }()
+        RelativeTime.parse(value)
     }
 
     private static func isCodexResetFingerprint(_ value: String) -> Bool {
@@ -1391,7 +1402,7 @@ final class ConsoleModel {
 
     private var reducer = TranscriptReducer()
     private let stream: EventStreaming
-    private let api: APIClient
+    let api: APIClient
     /// Shared image cache (owned by the registry) — seeded on send so the sent bubble shows its
     /// image instantly, and read by the transcript's `ChatAttachmentImage`.
     let attachments: AttachmentImageStore
@@ -1403,6 +1414,7 @@ final class ConsoleModel {
         self.unsentStore = unsentSends ?? UnsentSendDefaultsStore(baseURL: baseURL)
         self.agentID = agentID
         self.draftAgent = nil
+        self.driveDraftSeed = nil
         self.draftFolderID = nil
         self.attachments = attachments
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
@@ -1428,7 +1440,8 @@ final class ConsoleModel {
     /// to `onSessionCreated`, after which the caller opens its live console. The model pill is
     /// seeded from the account's remembered choice or the owning runner's Runtime heartbeat;
     /// permission and effort remain agent/account settings.
-    init(draftFor agent: Agent, defaultModel: String,
+    init(draftFor agent: Agent?, defaultModel: String,
+         driveSeed: DriveChatCloud.Seed? = nil, driveRunnerID: String? = nil,
          configuredProviders: [ConfiguredProvider] = [],
          configuredProvidersLoaded: Bool = false,
          providerPools: [ProviderPool] = [],
@@ -1439,8 +1452,10 @@ final class ConsoleModel {
          attachments: AttachmentImageStore, session: URLSession = .orbitREST) {
         self.sessionID = ""
         self.unsentStore = UnsentSendMemoryStore()
-        self.agentID = agent.id
+        self.agentID = agent?.id
         self.draftAgent = agent
+        self.driveDraftSeed = driveSeed
+        self.runnerID = driveRunnerID
         self.draftFolderID = folderID
         self.attachments = attachments
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
@@ -1454,11 +1469,11 @@ final class ConsoleModel {
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
         self.stream = URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })
-        self.agentName = agent.name
+        self.agentName = agent?.name
         // What this workspace last ran on: the engine as well as the credential — a DeepSeek key it ran
         // on DeepSeek Harness opens on Harness, not on the key's own Claude Code.
-        self.provider = agent.defaultProvider
-        self.recordedEngine = agent.lastEngine
+        self.provider = driveSeed?.provider ?? agent?.defaultProvider ?? "claude"
+        self.recordedEngine = driveSeed != nil ? "claude" : agent?.lastEngine
         // The parent's pools too, so a workspace that runs on one opens on its tile and badge rather
         // than waiting for this draft's own read.
         self.providerPools = providerPools
@@ -1476,7 +1491,7 @@ final class ConsoleModel {
         // workspace default retained for accounts that have never written that preference. `??` in
         // the resolver deliberately preserves an explicit account "" (Default).
         self.effort = AgentDefaults.newSessionEffort(
-            accountDefault: accountDefaultEffort, legacyWorkspaceDefault: agent.effort,
+            accountDefault: driveSeed?.effort ?? accountDefaultEffort, legacyWorkspaceDefault: agent?.effort,
             for: engine, provider: provider, model: defaultModel, catalog: modelCatalog,
             configured: configuredProviders)
         wireWorktree()
@@ -1980,14 +1995,30 @@ final class ConsoleModel {
     // 200ms still reads as live typing.)
     private var publishScheduled = false
     private func scheduleStatePublish() {
+        guard !holdsPublishes else { heldPublish = true; return }
         guard !publishScheduled else { return }
         publishScheduled = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard let self else { return }
+            guard !self.holdsPublishes else { self.publishScheduled = false; self.heldPublish = true; return }
             self.publishStateNow()
         }
     }
+
+    /// True while the iOS app is in the background (`ConsoleRegistry.setInBackground`). Streamed events
+    /// still fold into the reducer, but their publishes wait: each one re-renders the whole transcript,
+    /// which on a long, busy session takes seconds, and a background scene update has 10 s in all —
+    /// TestFlight 0.1.261 (17217) was killed for it twice on 12-02 (0x8BADF00D scene-update, main thread
+    /// in the transcript's graph update). Nobody sees the transcript there; coming back publishes once.
+    @ObservationIgnored var holdsPublishes = false {
+        didSet {
+            guard oldValue, !holdsPublishes, heldPublish else { return }
+            heldPublish = false
+            publishStateNow()
+        }
+    }
+    @ObservationIgnored private var heldPublish = false
     private func publishStateNow() {
         publishScheduled = false
         trimWindow()
@@ -2321,7 +2352,7 @@ final class ConsoleModel {
         let api = self.api
         let sessionID = self.sessionID
         return JobCardHost(procs: procs, wakes: BgJobCard.wakes(state.items), dontSend: dontSend,
-                           live: isLive, place: place,
+                           live: isLive, place: place, consoleID: ObjectIdentifier(self),
                            tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
     }
@@ -2592,6 +2623,8 @@ final class ConsoleModel {
 
     private func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
+        runnerActiveSessions = runner.activeSessions
+        runnerMaxConcurrent = runner.maxConcurrent
         runnerRegion = runner.region
         runnerOnline = runner.online
         runnerHeartbeatLeaseOwner = runner.heartbeatLeaseOwner
@@ -2609,6 +2642,8 @@ final class ConsoleModel {
     }
 
     private func clearRunnerSnapshot() {
+        runnerActiveSessions = nil
+        runnerMaxConcurrent = nil
         runnerRegion = nil
         runnerOnline = nil
         runnerHeartbeatLeaseOwner = nil
@@ -3314,7 +3349,8 @@ final class ConsoleModel {
     /// The model a draft starts on: its workspace's `lastModel` while it is on that workspace's
     /// `lastEngine`/`lastProvider`, else `fallback`.
     private func draftModelSeed(_ fallback: String, runtimeDefaults: [String: String]? = nil) -> String {
-        AgentDefaults.newSessionModel(
+        if let model = driveDraftSeed?.model { return model }
+        return AgentDefaults.newSessionModel(
             engine: engine, provider: provider, workspace: draftAgent, fallback: fallback,
             catalog: modelCatalog, configured: configuredProviders,
             runtimeDefaults: runtimeDefaults ?? runtimeDefaultModels)
@@ -3715,7 +3751,7 @@ final class ConsoleModel {
                                             steer: SteerDelivery.isSteerKind(accepted.kind),
                                             translation: accepted.turnTranslation,
                                             placement: accepted.placement,
-                                            acceptedAt: ISO8601DateFormatter().string(from: Date()))
+                                            acceptedAt: RelativeTime.isoString(from: Date()))
                 publishStateNow()
             }
         } catch {
@@ -4273,8 +4309,7 @@ final class ConsoleModel {
     /// attachments (uploaded session-less) ride along via `attachmentIds`. On success the caller
     /// opens the live console; the pills already carry the agent's seeded config.
     private func createDraftSession() async {
-        guard let agent = draftAgent else { return }
-        // A new wiki chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
+        // A new Wiki or Drive chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
         // the files staged here and what the toolbar shows. Words go first: files ride with them, never alone.
         if let create = wikiChat?.create {
             guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -4282,7 +4317,8 @@ final class ConsoleModel {
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
                 words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
-                model: providerCapabilitiesResolved ? modelID : nil, permissionMode: permissionMode.rawValue,
+                model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
+                permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode))
             guard made else { return }
             composerText = ""
@@ -4290,6 +4326,7 @@ final class ConsoleModel {
             if permissionModeWasEdited { rememberDefaultPermissionMode(permissionMode.rawValue) }
             return
         }
+        guard let agent = draftAgent else { return }
         let (text, shell) = ComposerLogic.parseShell(composerText)
         guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
             if shell { composerText = "" }
@@ -4450,7 +4487,7 @@ final class ConsoleModel {
         var runtimeDefaults: [String: String]?
         var runnerSnapshotLoaded = false
         var agentRunner: Runner?
-        if let rid = draftAgent?.runnerId {
+        if let rid = draftAgent?.runnerId ?? runnerID {
             if let rows = await fetchRunners() {
                 fleetKnowsCursor = rows.contains(where: CursorRuntime.runnerKnows)
                 if let r = rows.first(where: { $0.id == rid }) {
@@ -4475,7 +4512,7 @@ final class ConsoleModel {
         }
         // AgentsModel resolves the seed from its cached runner snapshot so the composer is correct
         // immediately. Re-resolve only while no explicit picker action has ever occurred.
-        if draftAgent != nil, modelSelectionRevision.isPristine {
+        if isDraft, modelSelectionRevision.isPristine {
             let fallback = AgentDefaults.refreshedDefaultModel(
                 currentModel: modelID, engine: engine, provider: provider, catalog: modelCatalog,
                 configured: configuredProviders, runtimeDefaults: runtimeDefaults,
@@ -4827,6 +4864,19 @@ final class ConsoleModel {
     /// offers nothing more until the server answers (`steerQueued`).
     private(set) var steeringTurns: Set<String> = []
 
+    /// Where each of this session's requests' ending turns stands, by request id, for the request's card
+    /// to say — the turn waits there rather than in the tray (`OwnerRequests.resolutionTurns`;
+    /// docs/mocks/owner-request-ended-turn, A) — and its Send now, the tray's Steer for that turn.
+    func resolutionTurns(turnRunning: Bool) -> ResolutionTurnsHost {
+        let progress = OwnerRequests.resolutionTurns(
+            state: state, steering: steeringTurns,
+            steerOffered: turnRunning && SteerDelivery.runtimeTakesMidTurnSteer(engine))
+        return ResolutionTurnsHost(progress: progress, consoleID: ObjectIdentifier(self)) { [weak self] turnId in
+            guard let self, let bubble = self.state.queued.first(where: { $0.turnId == turnId }) else { return }
+            Task { await self.steerQueued(bubble) }
+        }
+    }
+
     /// The tray above the composer (`PendingTray.rows`): the reader's messages nothing has read yet.
     /// `turnRunning` is the session's authoritative word that a turn is in flight, which the view
     /// reads as the Stop button does (`ComposerView.sendControls`): Steer is offered only then, and
@@ -5036,6 +5086,27 @@ final class ConsoleModel {
 
     func removeAttachment(_ att: PendingAttachment) {
         pendingAttachments.removeAll { $0.id == att.id }
+    }
+
+    /// A draft refiled from its place pill is a new draft: the chips staged in the one left (`other`)
+    /// come along. A draft uploads session-less, so an uploaded chip's id is good here as it is; one
+    /// still going up waits for that upload and takes its answer — its id, or its drop and reason.
+    func adoptStagedAttachments(from other: ConsoleModel) {
+        for chip in other.pendingAttachments where !pendingAttachments.contains(where: { $0.id == chip.id }) {
+            pendingAttachments.append(chip)
+            guard chip.remoteID == nil, let upload = other.uploadTasks[chip.id] else { continue }
+            uploadTasks[chip.id] = Task {
+                defer { uploadTasks[chip.id] = nil }
+                await upload.value
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == chip.id }) else { return }
+                if let id = other.pendingAttachments.first(where: { $0.id == chip.id })?.remoteID {
+                    pendingAttachments[idx].remoteID = id
+                } else {
+                    pendingAttachments.remove(at: idx)
+                    statusMessage = other.statusMessage
+                }
+            }
+        }
     }
 
     // MARK: approvals
@@ -5759,12 +5830,12 @@ final class ConsoleModel {
     }
 
     /// The start card's settings as the owner has left them: their edits on this request, or the
-    /// coordinator's suggestion with Automatic on, on the main branch the integration read puts first
+    /// coordinator's suggestion, on the main branch the integration read puts first
     /// (`StartSettingsDraft(_:standing:)`).
     func startDraft(for row: ProjectOpenItemRow) -> StartSettingsDraft {
         if let draft = startDrafts[row.itemId] { return draft }
         guard let request = row.startRequest else {
-            return StartSettingsDraft(line: .projectBranch, automatic: true, maxConcurrentTasks: 3)
+            return StartSettingsDraft(line: .projectBranch, maxConcurrentTasks: 3)
         }
         return StartSettingsDraft(request.settings, standing: startIntegration)
     }

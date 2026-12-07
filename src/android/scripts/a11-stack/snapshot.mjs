@@ -12,7 +12,7 @@ for (const [k, p] of Object.entries(seed.projects)) {
   const promo = await call('GET', `/projects/${p.id}/promotions/current`, T).catch(() => null);
   const page = await call('GET', `/projects/${p.id}/tasks/page?limit=200`, T);
   fin.projects[k] = {
-    id: p.id, title: doc.title, status: doc.status, started: !!doc.startedAt, coordinatorEnabled: doc.coordinatorEnabled,
+    id: p.id, title: doc.title, status: doc.status, started: !!doc.startedAt,
     tasks: page.items.map((t) => ({ id: t.id, title: t.title, status: t.status })),
     openItems: [...oi.needsYou.map((i) => ({ ...i, where: 'needsYou' })), ...oi.withCoordinator.map((i) => ({ ...i, where: 'withCoordinator' }))]
       .map((i) => ({ id: i.itemId, kind: i.kind, title: i.title, assignee: i.assignee, assigneeReason: i.assigneeReason, where: i.where, taskId: i.taskId ?? null, promotionId: i.promotionId ?? null })),

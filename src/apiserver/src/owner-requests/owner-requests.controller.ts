@@ -1,10 +1,13 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body, Controller, Get, Headers, HttpCode, HttpStatus, Optional, Param, Post, Query, Req, ServiceUnavailableException, UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { actingSession } from '../wiki/wiki.controller';
-import { ApplyOwnerRequestChangeDto, CompleteOwnerRequestDto, DeclineOwnerRequestDto, SubmitOwnerSecretDto } from './dto';
+import { AnswerGitIdentityDto, ApplyOwnerRequestChangeDto, CompleteOwnerRequestDto, DeclineOwnerRequestDto, SubmitOwnerSecretDto } from './dto';
+import { GitIdentityRequestsService } from './git-identity-requests.service';
 import { OwnerRequestsService, ownerRequestClient } from './owner-requests.service';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
 
@@ -19,6 +22,8 @@ export class OwnerRequestsController {
   constructor(
     private readonly requests: OwnerRequestsService,
     private readonly secrets: OwnerSecretsService,
+    /** Optional so the specs that build this controller by hand need not build the sessions it resumes through. */
+    @Optional() private readonly gitIdentity?: GitIdentityRequestsService,
   ) {}
 
   /** `?state=open` (the default), `done`, `declined`, `expired`, `withdrawn` or `all`; newest first. */
@@ -123,6 +128,25 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     return this.requests.applyChange(user.userId, id, dto.maxConcurrent, ownerRequestClient(client));
+  }
+
+  /**
+   * The owner's answer on a GIT_IDENTITY card: the git name and email for the request's repository on its runner. Sent to
+   * that runner as the main-checkout set_identity action, which writes them to the repository's .git/config only; once
+   * saved, the card is settled DONE and every write paused on it is asked for again. 400 GIT_IDENTITY_INVALID for a blank
+   * or multi-line value, with nothing sent. Guarded as Apply is: no access token writes to a runner's repository.
+   */
+  @Post(':id/git-identity')
+  @PatForbidden('RUNNER_CONTROL')
+  @HttpCode(HttpStatus.OK)
+  answerGitIdentity(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: AnswerGitIdentityDto,
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    if (!this.gitIdentity) throw new ServiceUnavailableException('answering a git identity request is not available here');
+    return this.gitIdentity.answer(user.userId, id, dto, ownerRequestClient(client));
   }
 
   /**

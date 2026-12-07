@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
 /**
- * Storage moved into Drive (docs/mocks/drive, board choice a): /settings/storage, and the address of one of its
- * rows' files, lead to Drive → Storage, with the address bar left at the new address.
+ * Storage is a page of Settings (docs/mocks/drive-settings-to-settings): /drive/storage, and the address of one of its
+ * rows' files, lead to Settings → Storage, with the address bar left at the new address.
  */
 
 vi.mock('./api', async (original) => ({ ...(await original<typeof import('./api')>()), api: vi.fn() }));
@@ -91,15 +91,15 @@ async function visit(path: string): Promise<void> {
 const addressBar = (): string => window.location.pathname + window.location.search + window.location.hash;
 
 describe('the Storage addresses', () => {
-  it('/settings/storage leads to Drive → Storage', async () => {
-    await visit('/settings/storage');
-    expect(addressBar()).toBe('/drive/storage');
+  it('/drive/storage leads to Settings → Storage', async () => {
+    await visit('/drive/storage');
+    expect(addressBar()).toBe('/settings/storage');
     expect(container.textContent).toContain('files storage');
   });
 
-  it('/settings/storage/projects/:id leads to the same rows under Drive', async () => {
-    await visit('/settings/storage/projects/abc');
-    expect(addressBar()).toBe('/drive/storage/projects/abc');
+  it('/drive/storage/projects/:id leads to the same rows in Settings, its query kept', async () => {
+    await visit('/drive/storage/projects/abc?order=size');
+    expect(addressBar()).toBe('/settings/storage/projects/abc?order=size');
     expect(container.textContent).toContain('files storage rows');
   });
 
@@ -116,14 +116,14 @@ describe('the old /files and /documents addresses', () => {
     ['/files?folder=f1&file=e1', '/drive?folder=f1&file=e1'],
     ['/files/trash', '/drive/trash'],
     ['/files/trash?x=1', '/drive/trash?x=1'],
-    ['/files/storage', '/drive/storage'],
-    ['/files/storage/projects/abc?order=size', '/drive/storage/projects/abc?order=size'],
+    ['/files/storage', '/settings/storage'],
+    ['/files/storage/projects/abc?order=size', '/settings/storage/projects/abc?order=size'],
     ['/files/x', '/drive/x'],
     ['/documents', '/drive'],
     ['/documents/x', '/drive/x'],
     ['/documents?folder=f1', '/drive?folder=f1'],
     ['/documents/trash?x=1', '/drive/trash?x=1'],
-    ['/documents/storage/projects/abc', '/drive/storage/projects/abc'],
+    ['/documents/storage/projects/abc', '/settings/storage/projects/abc'],
   ])('%s leads to %s', async (from, to) => {
     await visit(from);
     expect(addressBar()).toBe(to);

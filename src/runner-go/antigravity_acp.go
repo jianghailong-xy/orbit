@@ -1,0 +1,2115 @@
+package main
+
+// Antigravity CLI (`agy acp`) runtime integration with mid-turn steering.
+//
+// Each Orbit session runs one resident `agy acp --stdio` process against the session's private
+// Gemini directory (`antigravity_home.go`): newline-delimited JSON-RPC 2.0 on stdio.
+//
+// Protocol facts verified against `agy 1.5.25`:
+//   - Handshake: `initialize`, then `authenticate` (`gemini-api-key`) in API-key mode; in Google
+//     mode `authenticate` is omitted so `agy acp` silently loads `<geminiDir>/antigravity-cli/
+//     antigravity-oauth-token` on `session/new` or `session/resume`.
+//   - Continuity: `session/resume` resumes conversations created by both `agy acp` and legacy
+//     `agy --print --input-format stream-json`.
+//   - Mid-turn steering: sending a second `session/prompt` while one is active transfers ownership
+//     of the running turn to the new request — `agy acp` immediately resolves the previous prompt
+//     with `{"stopReason":"end_turn"}` (carrying any `usage` already accrued by model calls that
+//     completed before the handoff, or omitting `usage` if none completed yet) and keeps streaming
+//     under the same active turn until the latest owner prompt settles with the remaining `usage`.
+//     If the running turn is blocked on a permission or question prompt, `agy acp` rejects the
+//     second prompt with JSON-RPC `-32603` ("waiting for a permission or question answer") and
+//     leaves the active turn intact.
+//   - Interruption: `session/cancel` cancels the active turn (`stopReason: "cancelled"`) and keeps
+//     the resident `agy acp` process alive for subsequent turns.
+//   - Permissions: `session/request_permission` bridges directly to Orbit's approval cards (no
+//     PreToolUse hook script needed). `--dangerously-skip-permissions` bypasses all permission asks.
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	agyACPInitTimeout     = 30 * time.Second
+	agyACPConfigTimeout   = 15 * time.Second
+	agyACPSteerQueueDepth = 32
+	agyACPAuthRequiredErr = -32000
+	agyACPNotFoundErr     = -32002
+)
+
+var (
+	errAgySteerTargetExpired = errors.New("the CURRENT_WORK target turn is no longer active")
+	errAgySteerBacklogged    = errors.New("too many messages are already waiting to join this turn; send it again once the turn ends")
+	errAgySteerEngineGone    = errors.New("the engine stopped before this message could be written into the running turn; send it again")
+	errAgySteerDropped       = errors.New("the turn ended before Antigravity accepted this message into the conversation; it was not delivered")
+	errAgySteerDuplicate     = errors.New("this message had already been delivered into the running turn")
+	errAgySteerBlockedOnAsk  = errors.New("Antigravity is waiting for a permission or question answer; answer it before steering")
+)
+
+type agyACPRPCError struct {
+	Code    int         `json:"code"`
+	Message string      `json:"message"`
+	Data    interface{} `json:"data,omitempty"`
+}
+
+type agyACPRPCMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      interface{}     `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+	Result  json.RawMessage `json:"result,omitempty"`
+	Error   *agyACPRPCError `json:"error,omitempty"`
+}
+
+type agyACPCallError struct {
+	Code    int
+	Message string
+}
+
+func (e *agyACPCallError) Error() string {
+	return e.Message
+}
+
+type agyACPReply struct {
+	Result json.RawMessage
+	Err    error
+}
+
+type agyACPWrite struct {
+	wire []byte
+	ack  chan error
+}
+
+type agyACPPermReq struct {
+	id     interface{}
+	params map[string]interface{}
+}
+
+type agyACPClient struct {
+	cmd       *exec.Cmd
+	cancel    context.CancelFunc
+	stdin     io.WriteCloser
+	google    bool
+	tokenCopy string
+	logFile   string
+
+	mu          sync.Mutex
+	nextID      int
+	pending     map[string]chan agyACPReply
+	promptReqs  map[string]bool
+	terminalErr error
+
+	writes     chan agyACPWrite
+	updates    chan map[string]interface{}
+	permReqs   chan agyACPPermReq
+	promptDone chan agyACPPromptSettled
+	done       chan struct{}
+	exited     chan struct{}
+	closeOnce  sync.Once
+
+	stderrMu   sync.Mutex
+	lastStderr string
+	waitErr    error
+	exitCode   int
+}
+
+func antigravityACPArgs(job *ClaimedSession, geminiDir string, google bool) []string {
+	args := []string{
+		"acp",
+		"--stdio",
+		"--gemini-dir", geminiDir,
+		"--disable-telemetry",
+	}
+	if strings.TrimSpace(job.Agent.PermissionMode) == "bypassPermissions" {
+		args = append(args, "--dangerously-skip-permissions")
+	}
+	if google {
+		args = append(args, "--log-file", antigravityGoogleLogFile(geminiDir))
+	}
+	return args
+}
+
+func startAgyACPClient(ctx context.Context, job *ClaimedSession, execDir, geminiDir string, google bool, emit emitFn) (*agyACPClient, error) {
+	procCtx, cancel := context.WithCancel(ctx)
+	args := antigravityACPArgs(job, geminiDir, google)
+	env := antigravityEnv(job, execDir)
+	if google {
+		env = antigravityGoogleEnv(env, geminiDir)
+	}
+	cmd := exec.CommandContext(procCtx, agyExecutable, args...)
+	configureSessionProcessTree(cmd)
+	cmd.Dir = execDir
+	cmd.Env = env
+
+	c := &agyACPClient{
+		cmd:        cmd,
+		cancel:     cancel,
+		google:     google,
+		pending:    map[string]chan agyACPReply{},
+		promptReqs: map[string]bool{},
+		writes:     make(chan agyACPWrite, 64),
+		updates:    make(chan map[string]interface{}, 256),
+		permReqs:   make(chan agyACPPermReq, 32),
+		promptDone: make(chan agyACPPromptSettled, 64),
+		done:       make(chan struct{}),
+		exited:     make(chan struct{}),
+	}
+	if google {
+		c.tokenCopy = antigravityTokenFile(geminiDir)
+		c.logFile = antigravityGoogleLogFile(geminiDir)
+	}
+
+	stderrWriter := &agyACPStderrWriter{client: c, emit: emit}
+	cmd.Stderr = stderrWriter
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		_ = stdin.Close()
+		cancel()
+		return nil, err
+	}
+	c.stdin = stdin
+	if err := startSessionEngine(cmd, job.SessionID); err != nil {
+		_ = stdin.Close()
+		cancel()
+		return nil, err
+	}
+
+	// Single writer goroutine.
+	go func() {
+		defer func() { _ = stdin.Close() }()
+		for {
+			select {
+			case w := <-c.writes:
+				_, err := stdin.Write(w.wire)
+				if w.ack != nil {
+					w.ack <- err
+				}
+				if err != nil {
+					return
+				}
+			case <-c.done:
+				return
+			}
+		}
+	}()
+
+	// Reader + process reaper goroutine.
+	go func() {
+		defer close(c.exited)
+		defer cancel()
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" {
+				continue
+			}
+			var msg agyACPRPCMessage
+			if err := json.Unmarshal([]byte(line), &msg); err != nil {
+				logln("antigravity acp: invalid JSON from agy:", firstLine(line))
+				continue
+			}
+			c.dispatchMessage(msg)
+		}
+		if err := sc.Err(); err != nil {
+			logln("antigravity acp: reading stdout failed:", err)
+		}
+		waitErr := waitSessionProcessTree(cmd)
+		stderrWriter.flush()
+		if c.tokenCopy != "" {
+			if err := os.Remove(c.tokenCopy); err != nil && !errors.Is(err, os.ErrNotExist) {
+				logln("antigravity acp: removing Google sign-in copy failed:", err)
+			}
+		}
+		exitCode := -1
+		if cmd.ProcessState != nil {
+			exitCode = cmd.ProcessState.ExitCode()
+		}
+		c.stderrMu.Lock()
+		c.waitErr = waitErr
+		c.exitCode = exitCode
+		c.stderrMu.Unlock()
+
+		c.failAllPending(errors.New(c.exitDetail()))
+		c.closeOnce.Do(func() { close(c.done) })
+		close(c.updates)
+		close(c.permReqs)
+		close(c.promptDone)
+	}()
+
+	return c, nil
+}
+
+func (c *agyACPClient) dispatchMessage(msg agyACPRPCMessage) {
+	// Inbound server -> client request (has both method and id).
+	if msg.Method != "" && msg.ID != nil {
+		if msg.Method == "session/request_permission" {
+			var params map[string]interface{}
+			if len(msg.Params) > 0 {
+				_ = json.Unmarshal(msg.Params, &params)
+			}
+			select {
+			case c.permReqs <- agyACPPermReq{id: msg.ID, params: params}:
+			case <-c.done:
+			}
+			return
+		}
+		// Never hang the server on unknown client callbacks.
+		_ = c.respond(msg.ID, nil, &agyACPRPCError{Code: -32601, Message: "method not supported: " + msg.Method})
+		return
+	}
+	// Inbound server -> client notification.
+	if msg.Method != "" {
+		if msg.Method == "session/update" && len(msg.Params) > 0 {
+			var params map[string]interface{}
+			if json.Unmarshal(msg.Params, &params) == nil {
+				select {
+				case c.updates <- params:
+				case <-c.done:
+				}
+			}
+		}
+		return
+	}
+	// Response to a client -> server request.
+	if msg.ID == nil {
+		return
+	}
+	key := agyACPIDKey(msg.ID)
+	c.mu.Lock()
+	ch := c.pending[key]
+	delete(c.pending, key)
+	isPrompt := c.promptReqs[key]
+	if isPrompt {
+		delete(c.promptReqs, key)
+	}
+	c.mu.Unlock()
+	if isPrompt {
+		settled := agyACPPromptSettled{reqID: key}
+		if msg.Error != nil {
+			settled.err = &agyACPCallError{Code: msg.Error.Code, Message: msg.Error.Message}
+		} else {
+			settled.result = msg.Result
+		}
+		select {
+		case c.promptDone <- settled:
+		case <-c.done:
+		}
+		return
+	}
+	if ch == nil {
+		return
+	}
+	var reply agyACPReply
+	if msg.Error != nil {
+		reply.Err = &agyACPCallError{Code: msg.Error.Code, Message: msg.Error.Message}
+	} else {
+		reply.Result = msg.Result
+	}
+	ch <- reply
+	close(ch)
+}
+
+func agyACPIDKey(id interface{}) string {
+	switch v := id.(type) {
+	case string:
+		return v
+	case float64:
+		return strconv.FormatInt(int64(v), 10)
+	case int:
+		return strconv.Itoa(v)
+	case int64:
+		return strconv.FormatInt(v, 10)
+	default:
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+}
+
+func (c *agyACPClient) failAllPending(err error) {
+	c.mu.Lock()
+	if c.terminalErr == nil {
+		c.terminalErr = err
+	}
+	pending := c.pending
+	c.pending = map[string]chan agyACPReply{}
+	c.promptReqs = map[string]bool{}
+	c.mu.Unlock()
+	for _, ch := range pending {
+		ch <- agyACPReply{Err: err}
+		close(ch)
+	}
+}
+
+func (c *agyACPClient) writeWire(payload interface{}, wait bool) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	w := agyACPWrite{wire: raw}
+	if wait {
+		w.ack = make(chan error, 1)
+	}
+	select {
+	case c.writes <- w:
+	case <-c.done:
+		return errors.New("Antigravity ACP connection closed")
+	}
+	if !wait {
+		return nil
+	}
+	select {
+	case err := <-w.ack:
+		return err
+	case <-c.done:
+		return errors.New("Antigravity ACP connection closed")
+	}
+}
+
+func (c *agyACPClient) startRequest(method string, params interface{}) (string, <-chan agyACPReply, error) {
+	c.mu.Lock()
+	if c.terminalErr != nil {
+		err := c.terminalErr
+		c.mu.Unlock()
+		return "", nil, err
+	}
+	c.nextID++
+	idNum := c.nextID
+	key := strconv.Itoa(idNum)
+	ch := make(chan agyACPReply, 1)
+	c.pending[key] = ch
+	c.mu.Unlock()
+
+	req := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      idNum,
+		"method":  method,
+	}
+	if params != nil {
+		req["params"] = params
+	}
+	if err := c.writeWire(req, true); err != nil {
+		c.mu.Lock()
+		delete(c.pending, key)
+		c.mu.Unlock()
+		return "", nil, err
+	}
+	return key, ch, nil
+}
+
+// startPrompt sends a `session/prompt` request whose reply is delivered on c.promptDone in strict
+// wire order so concurrent steer handoffs can never overtake each other across goroutines.
+func (c *agyACPClient) startPrompt(params interface{}) (string, error) {
+	c.mu.Lock()
+	if c.terminalErr != nil {
+		err := c.terminalErr
+		c.mu.Unlock()
+		return "", err
+	}
+	c.nextID++
+	idNum := c.nextID
+	key := strconv.Itoa(idNum)
+	c.promptReqs[key] = true
+	c.mu.Unlock()
+
+	req := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      idNum,
+		"method":  "session/prompt",
+		"params":  params,
+	}
+	if err := c.writeWire(req, true); err != nil {
+		c.mu.Lock()
+		delete(c.promptReqs, key)
+		c.mu.Unlock()
+		return "", err
+	}
+	return key, nil
+}
+
+func (c *agyACPClient) request(ctx context.Context, method string, params interface{}) (json.RawMessage, error) {
+	key, ch, err := c.startRequest(method, params)
+	if err != nil {
+		return nil, err
+	}
+	select {
+	case reply := <-ch:
+		return reply.Result, reply.Err
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, key)
+		c.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+func (c *agyACPClient) notify(method string, params interface{}) error {
+	msg := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"method":  method,
+	}
+	if params != nil {
+		msg["params"] = params
+	}
+	return c.writeWire(msg, false)
+}
+
+func (c *agyACPClient) respond(id interface{}, result interface{}, rpcErr *agyACPRPCError) error {
+	msg := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      id,
+	}
+	if rpcErr != nil {
+		msg["error"] = rpcErr
+	} else {
+		msg["result"] = result
+	}
+	return c.writeWire(msg, false)
+}
+
+func (c *agyACPClient) close(grace time.Duration) {
+	c.closeOnce.Do(func() { close(c.done) })
+	select {
+	case <-c.exited:
+		return
+	case <-time.After(grace):
+	}
+	c.cancel()
+	<-c.exited
+}
+
+func (c *agyACPClient) exitDetail() string {
+	c.stderrMu.Lock()
+	waitErr := c.waitErr
+	last := c.lastStderr
+	c.stderrMu.Unlock()
+	code := "exited"
+	if waitErr != nil {
+		var exitErr *exec.ExitError
+		if errors.As(waitErr, &exitErr) && exitErr.ExitCode() >= 0 {
+			code = "exited with code " + strconv.Itoa(exitErr.ExitCode())
+		} else {
+			code = waitErr.Error()
+		}
+	}
+	reason := strings.TrimPrefix(strings.TrimSpace(last), "error: ")
+	if reason == "" {
+		return "Antigravity " + code + " before finishing the turn"
+	}
+	return "Antigravity " + code + " before finishing the turn: " + reason
+}
+
+type agyACPStderrWriter struct {
+	client *agyACPClient
+	emit   emitFn
+	buf    []byte
+}
+
+func (w *agyACPStderrWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	for {
+		i := bytes.IndexByte(w.buf, '\n')
+		if i < 0 {
+			break
+		}
+		w.line(string(w.buf[:i]))
+		w.buf = w.buf[i+1:]
+	}
+	if len(w.buf) > 64*1024 {
+		w.flush()
+	}
+	return len(p), nil
+}
+
+func (w *agyACPStderrWriter) flush() {
+	if len(w.buf) > 0 {
+		w.line(string(w.buf))
+		w.buf = nil
+	}
+}
+
+func (w *agyACPStderrWriter) line(raw string) {
+	line := strings.TrimRight(stripANSI(raw), "\r")
+	if strings.TrimSpace(line) == "" {
+		return
+	}
+	w.client.stderrMu.Lock()
+	w.client.lastStderr = line
+	w.client.stderrMu.Unlock()
+	if strings.HasPrefix(line, "AGY_ERROR: ") || strings.HasPrefix(line, "Error: authentication required") {
+		logln("antigravity acp:", line)
+		return
+	}
+	w.emit(evSystem, map[string]interface{}{"stderr": line + "\n"})
+}
+
+// ── Turn & Steer state ───────────────────────────────────────────────────────────────────────────
+
+type agyACPSteer struct {
+	orbitTurnID string
+	targetTurn  string
+	text        string
+	attachments []map[string]interface{}
+	requeueOK   bool
+	reqID       string
+	prevReqID   string
+	state       deliveryState
+	done        chan struct{}
+	doneOnce    sync.Once
+}
+
+func (s *agyACPSteer) finishWorker() {
+	s.doneOnce.Do(func() { close(s.done) })
+}
+
+type agyACPToolInfo struct {
+	id      string
+	rawName string
+	name    string
+	input   interface{}
+}
+
+type agyACPActiveTurn struct {
+	orbitTurnID string
+
+	ownerReqID   string
+	pendingSteer *agyACPSteer
+	steersSeen   map[string]bool
+
+	acknowledged bool
+	thinkingBuf  strings.Builder
+	textBuf      strings.Builder
+	allText      strings.Builder
+
+	toolsOpen    map[string]bool
+	toolsOrder   []string
+	toolsDone    map[string]bool
+	toolsInfo    map[string]agyACPToolInfo
+	refusedTools map[string]string
+
+	inlineError   string
+	usage         TokenUsage
+	contextTokens int
+	contextWindow int
+	failure       engineFailure
+
+	interrupted bool
+	finishing   bool
+
+	permCtx     context.Context
+	cancelPerms context.CancelFunc
+	permMu      sync.Mutex
+	permActive  map[string]context.CancelFunc
+}
+
+func newAgyACPActiveTurn(parentCtx context.Context, orbitTurnID, ownerReqID string) *agyACPActiveTurn {
+	permCtx, cancelPerms := context.WithCancel(parentCtx)
+	return &agyACPActiveTurn{
+		orbitTurnID:  orbitTurnID,
+		ownerReqID:   ownerReqID,
+		steersSeen:   map[string]bool{},
+		toolsOpen:    map[string]bool{},
+		toolsDone:    map[string]bool{},
+		toolsInfo:    map[string]agyACPToolInfo{},
+		refusedTools: map[string]string{},
+		permCtx:      permCtx,
+		cancelPerms:  cancelPerms,
+		permActive:   map[string]context.CancelFunc{},
+	}
+}
+
+func (turn *agyACPActiveTurn) addUsage(u *agyACPPromptUsage) {
+	if u == nil {
+		return
+	}
+	turn.usage.InputTokens += u.InputTokens
+	turn.usage.OutputTokens += u.OutputTokens
+	turn.usage.CacheReadInputTokens += u.CachedReadTokens
+	turn.usage.CacheCreationInputTokens += u.CachedWriteTokens
+	if turn.contextTokens == 0 && u.TotalTokens > 0 {
+		turn.contextTokens = u.TotalTokens
+	}
+}
+
+func (turn *agyACPActiveTurn) admission() *bool {
+	return turnAdmission(strings.TrimSpace(turn.allText.String()) != "" || len(turn.toolsOpen) > 0 || len(turn.toolsDone) > 0, &turn.usage, 0)
+}
+
+func (turn *agyACPActiveTurn) cancelAllPermissions() {
+	turn.cancelPerms()
+	turn.permMu.Lock()
+	for id, cancel := range turn.permActive {
+		cancel()
+		delete(turn.permActive, id)
+	}
+	turn.permMu.Unlock()
+}
+
+type agyACPPromptSettled struct {
+	reqID  string
+	result json.RawMessage
+	err    error
+}
+
+type agyACPSteerSubmit struct {
+	resp        *RunInboxResponse
+	promptText  string
+	attachments []map[string]interface{}
+	done        chan struct{}
+}
+
+type agyACPPromptUsage struct {
+	InputTokens       int `json:"inputTokens"`
+	OutputTokens      int `json:"outputTokens"`
+	CachedReadTokens  int `json:"cachedReadTokens"`
+	CachedWriteTokens int `json:"cachedWriteTokens"`
+	ThoughtTokens     int `json:"thoughtTokens"`
+	TotalTokens       int `json:"totalTokens"`
+}
+
+type agyACPPromptResult struct {
+	StopReason string             `json:"stopReason"`
+	Usage      *agyACPPromptUsage `json:"usage,omitempty"`
+}
+
+func parseAgyACPPromptResult(raw json.RawMessage) agyACPPromptResult {
+	var r agyACPPromptResult
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &r)
+	}
+	return r
+}
+
+type agyACPSteerRefusal struct {
+	code      string
+	retryable bool
+	requeue   bool
+}
+
+func classifyAgyACPSteerFailure(err error) agyACPSteerRefusal {
+	msg := strings.ToLower(err.Error())
+	switch {
+	case errors.Is(err, errNoTurnToSteer):
+		return agyACPSteerRefusal{code: "E-NO-ACTIVE", retryable: true, requeue: true}
+	case errors.Is(err, errAgySteerTargetExpired):
+		return agyACPSteerRefusal{code: "E-MISMATCH", retryable: true, requeue: true}
+	case errors.Is(err, errAgySteerBacklogged) || errors.Is(err, errAgySteerEngineGone):
+		return agyACPSteerRefusal{code: "E-UNSENT", retryable: true, requeue: true}
+	case errors.Is(err, errAgySteerBlockedOnAsk) ||
+		strings.Contains(msg, "waiting for a permission or question answer"):
+		return agyACPSteerRefusal{code: "E-WAITING-APPROVAL", retryable: true, requeue: true}
+	case errors.Is(err, errAgySteerDuplicate):
+		return agyACPSteerRefusal{code: "E-DUPLICATE", retryable: false}
+	case errors.Is(err, errAgySteerDropped):
+		return agyACPSteerRefusal{code: "E-DROPPED", retryable: true}
+	case errors.Is(err, errSteerAbandoned):
+		return agyACPSteerRefusal{code: "E-ABANDONED", retryable: true}
+	default:
+		return agyACPSteerRefusal{code: "E-UNKNOWN", retryable: true}
+	}
+}
+
+// agyACPDriver owns one resident `agy acp` process and the active turn/steer state.
+type agyACPDriver struct {
+	ctx          context.Context
+	t            *Transport
+	job          *ClaimedSession
+	execDir      string
+	scratchDir   string
+	emit         emitFn
+	emitFor      emitTurnFn
+	setTurn      func(string)
+	completeTurn turnCompleter
+
+	client    *agyACPClient
+	inbox     *inboxPoller
+	sessionID string
+	google    bool
+	signedOut bool
+	turn      *agyACPActiveTurn
+
+	stopTimer *time.Timer
+	ctxPing   contextPinger
+
+	// Tracks the last process-level settings so reloads know whether a live config update suffices
+	// or a process restart is required (e.g. permission mode/env/account changes that rewrite settings.json).
+	launchedMode      string
+	launchedGoogle    bool
+	autoFallbackNoted bool
+}
+
+func (d *agyACPDriver) spawn() error {
+	orbitExe := orbitCLIExecutable()
+	auth := antigravitySessionAuth(d.job)
+	google := auth == antigravityAuthGoogle
+	logln("antigravity acp:", d.job.SessionID+":", "starting agy acp, auth source", auth)
+
+	dir, err := prepareAntigravityGeminiDir(d.scratchDir, d.job, orbitExe, google)
+	if err != nil {
+		return fmt.Errorf("prepare the private Gemini directory: %w", err)
+	}
+	// Remove any legacy PreToolUse hook left behind by a prior stream-json run so ACP's native
+	// session/request_permission is the sole approval gate.
+	if err := removeAntigravityApprovalGate(dir); err != nil {
+		return fmt.Errorf("remove legacy approval hook: %w", err)
+	}
+
+	started := false
+	defer func() {
+		if google && !started {
+			_ = removeAntigravityToken(dir)
+		}
+	}()
+
+	client, err := startAgyACPClient(d.ctx, d.job, d.execDir, dir, google, d.emit)
+	if err != nil {
+		return err
+	}
+	started = true
+
+	// Clean up process if handshake fails.
+	ready := false
+	defer func() {
+		if !ready {
+			client.close(agyStopGrace)
+		}
+	}()
+
+	initCtx, cancelInit := context.WithTimeout(d.ctx, agyACPInitTimeout)
+	defer cancelInit()
+
+	if _, err := client.request(initCtx, "initialize", map[string]interface{}{
+		"protocolVersion":    1,
+		"clientCapabilities": map[string]interface{}{},
+		"clientInfo":         map[string]interface{}{"name": "orbit", "version": version},
+	}); err != nil {
+		return fmt.Errorf("initialize agy acp: %w", err)
+	}
+
+	if !google {
+		if _, err := client.request(initCtx, "authenticate", map[string]interface{}{
+			"methodId": "gemini-api-key",
+		}); err != nil {
+			return fmt.Errorf("authenticate agy acp: %w", err)
+		}
+	}
+
+	sessionID, err := d.openSession(initCtx, client, google)
+	if err != nil {
+		return err
+	}
+
+	d.client = client
+	d.sessionID = sessionID
+	d.google = google
+	d.launchedMode = strings.TrimSpace(d.job.Agent.PermissionMode)
+	d.launchedGoogle = google
+	d.autoFallbackNoted = false
+
+	if err := d.applySessionConfig(initCtx); err != nil {
+		logln("antigravity acp:", d.job.SessionID+":", "applying initial session config:", err)
+	}
+
+	ready = true
+	return nil
+}
+
+func (d *agyACPDriver) openSession(ctx context.Context, client *agyACPClient, google bool) (string, error) {
+	requested := strings.TrimSpace(d.job.RuntimeSessionID)
+	var raw json.RawMessage
+	var err error
+	if requested != "" {
+		raw, err = client.request(ctx, "session/resume", map[string]interface{}{
+			"sessionId":  requested,
+			"cwd":        d.execDir,
+			"mcpServers": []interface{}{},
+		})
+		if err != nil {
+			if authErr := d.classifyGoogleACPError(err, client, google); authErr != nil {
+				return "", authErr
+			}
+			if isAgyACPSessionNotFound(err) {
+				d.emit(evSystem, map[string]interface{}{
+					"notice": "Antigravity could not find this session's earlier conversation (" + requested +
+						") and started a new one: what was said before is not in its context.",
+					"noticeKind": "antigravity-conversation-lost",
+				})
+				d.job.RuntimeSessionID = ""
+				writeSessionMeta(d.scratchDir, d.job, d.execDir)
+				requested = ""
+			} else {
+				return "", fmt.Errorf("session/resume: %w", err)
+			}
+		}
+	}
+	if requested == "" {
+		raw, err = client.request(ctx, "session/new", map[string]interface{}{
+			"cwd":        d.execDir,
+			"mcpServers": []interface{}{},
+		})
+		if err != nil {
+			if authErr := d.classifyGoogleACPError(err, client, google); authErr != nil {
+				return "", authErr
+			}
+			return "", fmt.Errorf("session/new: %w", err)
+		}
+	}
+
+	var resp struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil || strings.TrimSpace(resp.SessionID) == "" {
+		return "", fmt.Errorf("agy acp returned no sessionId")
+	}
+	if d.job.RuntimeSessionID != resp.SessionID {
+		d.job.RuntimeSessionID = resp.SessionID
+		writeSessionMeta(d.scratchDir, d.job, d.execDir)
+	}
+	d.emit(evSystem, map[string]interface{}{
+		"subtype":   "init",
+		"sessionId": resp.SessionID,
+		"provider":  providerAntigravity,
+	})
+	return resp.SessionID, nil
+}
+
+func (d *agyACPDriver) classifyGoogleACPError(err error, client *agyACPClient, google bool) error {
+	if !google {
+		return nil
+	}
+	var callErr *agyACPCallError
+	if !errors.As(err, &callErr) {
+		return nil
+	}
+	if callErr.Code != agyACPAuthRequiredErr && !strings.Contains(strings.ToLower(callErr.Message), "authentication required") {
+		return nil
+	}
+	if bytes.Contains(readAgyLog(client.logFile), []byte("due to network error")) {
+		return errAgySignInUnchecked
+	}
+	return errAgySignInRefused
+}
+
+func isAgyACPSessionNotFound(err error) bool {
+	var callErr *agyACPCallError
+	if errors.As(err, &callErr) && callErr.Code == agyACPNotFoundErr {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "failed to read session") ||
+		strings.Contains(lower, "not found") ||
+		strings.Contains(lower, "no such session")
+}
+
+func (d *agyACPDriver) applySessionConfig(ctx context.Context) error {
+	if d.client == nil || d.sessionID == "" {
+		return nil
+	}
+	// Permission mode.
+	mode := strings.TrimSpace(d.job.Agent.PermissionMode)
+	acpMode := agyACPModeID(mode)
+	if acpMode != "" {
+		if _, err := d.client.request(ctx, "session/set_mode", map[string]interface{}{
+			"sessionId": d.sessionID,
+			"modeId":    acpMode,
+		}); err != nil {
+			if acpMode == "auto" {
+				// Auto mode requires OS sandbox support and rollout; fall back to default and
+				// surface a notice so approvals do not appear unexplained.
+				logln("antigravity acp: auto mode unavailable, falling back to default:", err)
+				_, _ = d.client.request(ctx, "session/set_mode", map[string]interface{}{
+					"sessionId": d.sessionID,
+					"modeId":    "default",
+				})
+				if !d.autoFallbackNoted {
+					d.autoFallbackNoted = true
+					d.emit(evSystem, map[string]interface{}{
+						"noticeKind": "antigravity-auto-unavailable",
+						"provider":   providerAntigravity,
+						"notice":     "Antigravity Auto mode is unavailable here (" + strings.TrimSpace(err.Error()) + "), so this session fell back to Default mode and will ask before edits and commands.",
+					})
+				}
+			} else {
+				return fmt.Errorf("session/set_mode(%s): %w", acpMode, err)
+			}
+		}
+	}
+
+	// Model and reasoning effort.
+	base, effort := agyACPModelAndEffort(d.job.Agent.Model, d.job.Agent.Effort)
+	if base != "" {
+		if _, err := d.client.request(ctx, "session/set_config_option", map[string]interface{}{
+			"sessionId": d.sessionID,
+			"configId":  "model",
+			"value":     base,
+		}); err != nil {
+			// Fallback to session/set_model with full slug if model config option rejects base.
+			modelID := base
+			if effort != "" {
+				modelID = base + "-" + effort
+			}
+			if _, err2 := d.client.request(ctx, "session/set_model", map[string]interface{}{
+				"sessionId": d.sessionID,
+				"modelId":   modelID,
+			}); err2 != nil {
+				return fmt.Errorf("set model %q: %w", base, err)
+			}
+			return nil
+		}
+		if effort != "" {
+			if _, err := d.client.request(ctx, "session/set_config_option", map[string]interface{}{
+				"sessionId": d.sessionID,
+				"configId":  "thought_level",
+				"value":     effort,
+			}); err != nil {
+				logln("antigravity acp: set thought_level", effort, "failed:", err)
+			}
+		}
+	}
+	return nil
+}
+
+func agyACPModeID(orbitMode string) string {
+	switch strings.TrimSpace(orbitMode) {
+	case "bypassPermissions":
+		return ""
+	case "acceptEdits":
+		return "accept-edits"
+	case "plan":
+		return "plan"
+	case "auto":
+		return "auto"
+	default:
+		// default, dontAsk, ""
+		return "default"
+	}
+}
+
+func agyACPModelAndEffort(model, effort string) (string, string) {
+	args := antigravityModelArgs(model, effort, antigravityCatalogModels())
+	var base, level string
+	for i := 0; i < len(args)-1; i++ {
+		switch args[i] {
+		case "--model":
+			base = args[i+1]
+		case "--effort":
+			level = args[i+1]
+		}
+	}
+	if base != "" && level == "" {
+		b, l := splitAntigravityModelSlug(base)
+		if l != "" {
+			return b, l
+		}
+	}
+	return base, level
+}
+
+func (d *agyACPDriver) signOut() {
+	d.signedOut = true
+	logln("antigravity acp:", d.job.SessionID+":", "agy refused this runner's Google sign-in; the session ends signed out")
+	if d.turn != nil {
+		d.finishTurn(nil, antigravityGoogleSignedOutMessage)
+	} else {
+		d.emit(evError, map[string]interface{}{"message": antigravityGoogleSignedOutMessage})
+	}
+	noteEngineSignedOut()
+}
+
+func (d *agyACPDriver) retire() {
+	if d.client != nil {
+		d.client.close(agyStopGrace)
+		d.client = nil
+		d.sessionID = ""
+	}
+	d.autoFallbackNoted = false
+}
+
+func (d *agyACPDriver) updatesCh() <-chan map[string]interface{} {
+	if d.client == nil {
+		return nil
+	}
+	return d.client.updates
+}
+
+func (d *agyACPDriver) permReqsCh() <-chan agyACPPermReq {
+	if d.client == nil {
+		return nil
+	}
+	return d.client.permReqs
+}
+
+func (d *agyACPDriver) promptDoneCh() <-chan agyACPPromptSettled {
+	if d.client == nil {
+		return nil
+	}
+	return d.client.promptDone
+}
+
+func (d *agyACPDriver) exitedCh() <-chan struct{} {
+	if d.client == nil {
+		return nil
+	}
+	return d.client.exited
+}
+
+func (d *agyACPDriver) stopTimerC() <-chan time.Time {
+	if d.stopTimer == nil {
+		return nil
+	}
+	return d.stopTimer.C
+}
+
+// startTurn launches an ordinary executable turn over `session/prompt`.
+func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
+	d.setTurn(resp.TurnID)
+	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx)
+	userEvent := map[string]interface{}{"text": resp.Content}
+	if len(refs) > 0 {
+		userEvent["attachments"] = refs
+	}
+	d.emit(evUser, userEvent)
+
+	if d.client == nil {
+		if err := d.spawn(); errors.Is(err, errAgySignInRefused) {
+			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+			d.signOut()
+			return
+		} else if errors.Is(err, errAgySignInUnchecked) {
+			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+			d.finishTurn(nil, antigravityGoogleUnreachableMessage)
+			return
+		} else if err != nil {
+			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+			d.finishTurn(nil, "failed to start Antigravity: "+err.Error())
+			return
+		}
+	}
+
+	reqID, err := d.client.startPrompt(map[string]interface{}{
+		"sessionId": d.sessionID,
+		"prompt":    []map[string]interface{}{{"type": "text", "text": text}},
+	})
+	if err != nil {
+		d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+		d.finishTurn(nil, "send prompt to Antigravity: "+err.Error())
+		return
+	}
+	d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, reqID)
+	d.emit(evUserDelivery, map[string]interface{}{
+		"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
+	})
+	d.turn.acknowledged = true
+}
+
+// handleSteerSubmit runs on the main event loop and injects a mid-turn steer via `session/prompt`.
+func (d *agyACPDriver) handleSteerSubmit(sub agyACPSteerSubmit) {
+	resp := sub.resp
+	if d.turn == nil || d.turn.finishing || d.turn.interrupted || d.client == nil {
+		d.refuseSteer(resp, errNoTurnToSteer)
+		close(sub.done)
+		return
+	}
+	if resp.TargetTurnID != "" && d.turn.orbitTurnID != resp.TargetTurnID {
+		d.refuseSteer(resp, errAgySteerTargetExpired)
+		close(sub.done)
+		return
+	}
+	if d.turn.steersSeen[resp.TurnID] {
+		d.refuseSteer(resp, errAgySteerDuplicate)
+		close(sub.done)
+		return
+	}
+	d.turn.steersSeen[resp.TurnID] = true
+
+	prevReqID := d.turn.ownerReqID
+	reqID, err := d.client.startPrompt(map[string]interface{}{
+		"sessionId": d.sessionID,
+		"prompt":    []map[string]interface{}{{"type": "text", "text": sub.promptText}},
+	})
+	if err != nil {
+		d.refuseSteer(resp, errAgySteerEngineGone)
+		close(sub.done)
+		return
+	}
+
+	steer := &agyACPSteer{
+		orbitTurnID: resp.TurnID,
+		targetTurn:  resp.TargetTurnID,
+		text:        resp.Content,
+		attachments: sub.attachments,
+		requeueOK:   resp.SteerRequeue,
+		reqID:       reqID,
+		prevReqID:   prevReqID,
+		state:       deliveryEnqueued,
+		done:        sub.done,
+	}
+	d.turn.pendingSteer = steer
+}
+
+func (d *agyACPDriver) refuseSteer(resp *RunInboxResponse, cause error) {
+	refusal := classifyAgyACPSteerFailure(cause)
+	if refusal.code == "E-DUPLICATE" {
+		logln("antigravity steer E-DUPLICATE for", d.job.SessionID+":", resp.TurnID)
+		return
+	}
+	if refusal.requeue && resp.SteerRequeue {
+		logln("antigravity steer", refusal.code, "for", d.job.SessionID+": provably not delivered, requeuing —", cause.Error())
+		requeueSteerTurn(resp.TurnID, d.job, d.completeTurn)
+		return
+	}
+	logln("antigravity steer", refusal.code, "for", d.job.SessionID+":", cause.Error())
+	d.emitFor(resp.TurnID, evUser, map[string]interface{}{
+		"text": resp.Content, "steer": true, "delivery": string(deliveryFailed),
+	})
+	d.emitFor(resp.TurnID, evUserDelivery, map[string]interface{}{
+		"turnId": resp.TurnID, "delivery": string(deliveryFailed),
+		"reason": cause.Error(), "retryable": refusal.retryable,
+	})
+	settleSteerTurn(resp.TurnID, cause, d.job, d.completeTurn)
+}
+
+func (d *agyACPDriver) failPendingSteer(steer *agyACPSteer, cause error) {
+	if steer == nil || steer.state == deliveryAcknowledged || steer.state == deliveryFailed {
+		return
+	}
+	steer.state = deliveryFailed
+	defer steer.finishWorker()
+	refusal := classifyAgyACPSteerFailure(cause)
+	if refusal.requeue && steer.requeueOK {
+		logln("antigravity steer", refusal.code, "for", d.job.SessionID+": provably not delivered, requeuing —", cause.Error())
+		requeueSteerTurn(steer.orbitTurnID, d.job, d.completeTurn)
+		return
+	}
+	logln("antigravity steer", refusal.code, "for", d.job.SessionID+":", cause.Error())
+	userEv := map[string]interface{}{
+		"text": steer.text, "steer": true, "delivery": string(deliveryFailed),
+	}
+	if len(steer.attachments) > 0 {
+		userEv["attachments"] = steer.attachments
+	}
+	d.emitFor(steer.orbitTurnID, evUser, userEv)
+	d.emitFor(steer.orbitTurnID, evUserDelivery, map[string]interface{}{
+		"turnId": steer.orbitTurnID, "delivery": string(deliveryFailed),
+		"reason": cause.Error(), "retryable": refusal.retryable,
+	})
+	settleSteerTurn(steer.orbitTurnID, cause, d.job, d.completeTurn)
+}
+
+func (d *agyACPDriver) acknowledgeSteer(steer *agyACPSteer) {
+	if steer == nil || steer.state == deliveryAcknowledged {
+		return
+	}
+	steer.state = deliveryAcknowledged
+	userEv := map[string]interface{}{
+		"text": steer.text, "steer": true, "delivery": string(deliveryAcknowledged),
+	}
+	if len(steer.attachments) > 0 {
+		userEv["attachments"] = steer.attachments
+	}
+	d.emitFor(steer.orbitTurnID, evUser, userEv)
+	d.emitFor(steer.orbitTurnID, evUserDelivery, map[string]interface{}{
+		"turnId": steer.orbitTurnID, "delivery": string(deliveryAcknowledged),
+	})
+	settleSteerTurn(steer.orbitTurnID, nil, d.job, d.completeTurn)
+	steer.finishWorker()
+}
+
+func (d *agyACPDriver) drainUpdates() {
+	if d.client == nil {
+		return
+	}
+	ch := d.client.updates
+	for {
+		select {
+		case upd, ok := <-ch:
+			if !ok {
+				return
+			}
+			d.handleUpdate(upd)
+		default:
+			return
+		}
+	}
+}
+
+func (d *agyACPDriver) drainPromptDone() {
+	if d.client == nil {
+		return
+	}
+	ch := d.client.promptDone
+	for d.client != nil {
+		select {
+		case settled, ok := <-ch:
+			if !ok {
+				return
+			}
+			d.handlePromptSettled(settled)
+		default:
+			return
+		}
+	}
+}
+
+// handlePromptSettled processes any settled `session/prompt` response, distinguishing steer handoffs
+// from real turn completions and permission-blocked steer rejections.
+func (d *agyACPDriver) handlePromptSettled(settled agyACPPromptSettled) {
+	// Drain any session/update notifications queued before this JSON-RPC response arrived so tail
+	// text chunks, tool results, and usage_update notifications are never dropped by select ordering.
+	d.drainUpdates()
+	turn := d.turn
+	if turn == nil {
+		return
+	}
+
+	// Case 1: A pending steer's own request settled with an error (e.g. blocked on permission card).
+	// The original turn (`ownerReqID`) keeps running untouched!
+	if turn.pendingSteer != nil && settled.reqID == turn.pendingSteer.reqID {
+		steer := turn.pendingSteer
+		turn.pendingSteer = nil
+		if settled.err != nil {
+			d.failPendingSteer(steer, settled.err)
+			return
+		}
+		// Unlikely without prior handoff, but if the steer settled cleanly, acknowledge it.
+		d.acknowledgeSteer(steer)
+		return
+	}
+
+	// Case 2: The previous owner request settled while a steer is waiting to take over.
+	if turn.pendingSteer != nil && settled.reqID == turn.pendingSteer.prevReqID {
+		steer := turn.pendingSteer
+		parsed := parseAgyACPPromptResult(settled.result)
+		// `agy acp` signals steer handoff by resolving the previous prompt with `stopReason:
+		// "end_turn"` — carrying any `usage` accrued by earlier model calls in this turn — while
+		// the steer prompt stays open and streams the remainder. Even in the narrow race where the
+		// previous prompt finished naturally right before `agy acp` received the steer, the steer
+		// prompt is already executing on `agy acp`; transferring ownership keeps the base Orbit
+		// turn open until the steer finishes so the steer is acknowledged before turn completion,
+		// usage sums cleanly, and a single `evTurnEnd` closes the turn.
+		if settled.err == nil && parsed.StopReason != "cancelled" && !turn.interrupted {
+			d.flushThinking(turn)
+			d.flushAssistantText(turn)
+			turn.addUsage(parsed.Usage)
+			turn.ownerReqID = steer.reqID
+			turn.pendingSteer = nil
+			d.acknowledgeSteer(steer)
+			return
+		}
+		// Base prompt failed or was cancelled while the steer was in flight: settle both and
+		// retire the process so any steer already written to stdin cannot keep running orphaned.
+		d.finishTurn(&settled, "")
+		d.retire()
+		return
+	}
+
+	// Case 3: Current owner prompt settled — the active turn is done.
+	if settled.reqID == turn.ownerReqID {
+		d.finishTurn(&settled, "")
+	}
+}
+
+// handleUpdate maps one ACP `session/update` notification into Orbit transcript events.
+func (d *agyACPDriver) handleUpdate(params map[string]interface{}) {
+	turn := d.turn
+	if turn == nil {
+		return
+	}
+	upd := mapValue(params["update"])
+	if upd == nil {
+		return
+	}
+	kind := firstString(upd, "sessionUpdate")
+	switch kind {
+	case "agent_thought_chunk":
+		text := agyACPChunkText(upd)
+		if text != "" {
+			turn.thinkingBuf.WriteString(text)
+			d.emit(evThinkingDelta, map[string]interface{}{"text": text})
+		}
+	case "agent_message_chunk":
+		d.flushThinking(turn)
+		text := agyACPChunkText(upd)
+		if text == "" {
+			return
+		}
+		if errMsg, ok := extractAgyACPInlineError(text); ok {
+			turn.inlineError = errMsg
+			return
+		}
+		turn.textBuf.WriteString(text)
+		turn.allText.WriteString(text)
+		d.emit(evTextDelta, map[string]interface{}{"text": text})
+	case "tool_call", "tool_call_update":
+		d.flushThinking(turn)
+		d.flushAssistantText(turn)
+		d.handleToolUpdate(turn, upd)
+	case "usage_update":
+		used := toInt(upd["used"])
+		size := toInt(upd["size"])
+		if used > 0 {
+			turn.contextTokens = used
+		}
+		if size > 0 {
+			turn.contextWindow = size
+		}
+		d.ctxPing.ping(func(eventType string, payload map[string]interface{}) {
+			if turn.contextWindow > 0 {
+				payload["contextWindow"] = turn.contextWindow
+			}
+			d.emit(eventType, withAntigravityContextWindow(payload, d.job))
+		}, turn.contextTokens, d.job)
+	case "available_commands_update", "session_info_update", "current_mode_update", "config_option_update", "user_message_chunk":
+		// Metadata / mode / command updates — nothing to emit into the transcript.
+	default:
+		logUnhandledStreamKind("antigravity-acp", kind)
+	}
+}
+
+func agyACPChunkText(upd map[string]interface{}) string {
+	content := mapValue(upd["content"])
+	if content == nil {
+		return ""
+	}
+	if firstString(content, "type") != "text" {
+		return ""
+	}
+	s, _ := content["text"].(string)
+	return s
+}
+
+func extractAgyACPInlineError(chunk string) (string, bool) {
+	trimmed := strings.TrimSpace(chunk)
+	if rest, ok := strings.CutPrefix(trimmed, "⚠"); ok {
+		rest = strings.TrimSpace(rest)
+		if strings.HasPrefix(rest, "agent executor error:") || strings.Contains(rest, "Error 400") ||
+			strings.Contains(rest, "Error 401") || strings.Contains(rest, "Error 402") ||
+			strings.Contains(rest, "Error 403") || strings.Contains(rest, "Error 429") ||
+			strings.Contains(rest, "API key not valid") {
+			return rest, true
+		}
+	}
+	return "", false
+}
+
+func (d *agyACPDriver) flushThinking(turn *agyACPActiveTurn) {
+	if turn.thinkingBuf.Len() > 0 {
+		d.emit(evThinking, map[string]interface{}{"text": turn.thinkingBuf.String()})
+		turn.thinkingBuf.Reset()
+	}
+}
+
+func (d *agyACPDriver) flushAssistantText(turn *agyACPActiveTurn) {
+	if turn.textBuf.Len() > 0 {
+		d.emit(evAssistant, map[string]interface{}{"text": turn.textBuf.String()})
+		turn.textBuf.Reset()
+	}
+}
+
+func (d *agyACPDriver) handleToolUpdate(turn *agyACPActiveTurn, upd map[string]interface{}) {
+	toolID := firstString(upd, "toolCallId", "tool_call_id")
+	if toolID == "" {
+		return
+	}
+	rawName := firstString(upd, "name")
+	rawInput := upd["rawInput"]
+	if rawInput == nil {
+		rawInput = upd["args"]
+	}
+	if !turn.toolsOpen[toolID] {
+		turn.toolsOpen[toolID] = true
+		turn.toolsOrder = append(turn.toolsOrder, toolID)
+		name, input := canonicalAgyTool(rawName, rawInput)
+		turn.toolsInfo[toolID] = agyACPToolInfo{id: toolID, rawName: rawName, name: name, input: input}
+		d.emit(evToolUse, map[string]interface{}{"id": toolID, "name": name, "input": input})
+	}
+	status := strings.ToLower(firstString(upd, "status"))
+	if (status == "completed" || status == "failed" || status == "error" || status == "cancelled") && !turn.toolsDone[toolID] {
+		turn.toolsDone[toolID] = true
+		content, isError := agyACPToolOutput(upd, status)
+		turn.permMu.Lock()
+		reason, refused := turn.refusedTools[toolID]
+		turn.permMu.Unlock()
+		if refused {
+			content = reason
+			isError = true
+		}
+		d.emit(evToolResult, map[string]interface{}{
+			"toolUseId": toolID,
+			"content":   content,
+			"isError":   isError,
+		})
+	}
+}
+
+func agyACPToolOutput(upd map[string]interface{}, status string) (string, bool) {
+	isError := status == "failed" || status == "error" || status == "cancelled"
+	if contentArr, ok := upd["content"].([]interface{}); ok && len(contentArr) > 0 {
+		var parts []string
+		for _, item := range contentArr {
+			m := mapValue(item)
+			if inner := mapValue(m["content"]); inner != nil {
+				if txt, _ := inner["text"].(string); txt != "" {
+					parts = append(parts, txt)
+				}
+			} else if txt, _ := m["text"].(string); txt != "" {
+				parts = append(parts, txt)
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, "\n"), isError
+		}
+	}
+	if rawOut := upd["rawOutput"]; rawOut != nil {
+		switch v := rawOut.(type) {
+		case string:
+			return v, isError
+		case map[string]interface{}:
+			if out := firstString(v, "output", "error", "message"); out != "" {
+				return out, isError
+			}
+			b, _ := json.Marshal(v)
+			return string(b), isError
+		default:
+			b, _ := json.Marshal(v)
+			return string(b), isError
+		}
+	}
+	if isError {
+		return "the tool failed", true
+	}
+	return "", false
+}
+
+// handlePermissionRequest bridges `session/request_permission` to Orbit's approval card system.
+func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
+	client := d.client
+	turn := d.turn
+	if client == nil || turn == nil || turn.finishing || turn.interrupted {
+		if client != nil {
+			_ = client.respond(req.id, agyACPCancelledOutcome(), nil)
+		}
+		return
+	}
+
+	toolCall := mapValue(req.params["toolCall"])
+	if toolCall == nil {
+		toolCall = mapValue(req.params["tool_call"])
+	}
+	toolCallID := firstString(toolCall, "toolCallId", "tool_call_id")
+	rawName := firstString(toolCall, "name")
+	rawInput := toolCall["rawInput"]
+	if rawInput == nil {
+		rawInput = toolCall["args"]
+	}
+	name, input := canonicalAgyTool(rawName, rawInput)
+	if rawName == "" && toolCallID != "" {
+		if info, ok := turn.toolsInfo[toolCallID]; ok {
+			rawName = info.rawName
+			name = info.name
+			input = info.input
+		}
+	}
+	allowOpt, denyOpt := agyACPPermissionOptions(req.params["options"])
+
+	if agyACPAllowsOrbitMCP(rawName, rawInput, name, mapValue(input), d.job.Agent.DisallowedTools) {
+		_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
+		return
+	}
+
+	mode := strings.TrimSpace(d.job.Agent.PermissionMode)
+	if mode == "dontAsk" || mode == "plan" {
+		if toolCallID != "" {
+			turn.permMu.Lock()
+			turn.refusedTools[toolCallID] = "Not run: " + agyRefusal(rawName)
+			turn.permMu.Unlock()
+		}
+		_ = client.respond(req.id, agyACPSelectedOutcome(denyOpt), nil)
+		return
+	}
+
+	reqKey := agyACPIDKey(req.id)
+	permCtx, cancel := context.WithCancel(turn.permCtx)
+	turn.permMu.Lock()
+	turn.permActive[reqKey] = cancel
+	turn.permMu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			turn.permMu.Lock()
+			delete(turn.permActive, reqKey)
+			turn.permMu.Unlock()
+		}()
+		approvalID, err := d.t.createApproval(permCtx, d.job.SessionID, map[string]interface{}{
+			"toolName":  name,
+			"input":     input,
+			"toolUseId": toolCallID,
+		})
+		if err != nil {
+			_ = client.respond(req.id, agyACPCancelledOutcome(), nil)
+			return
+		}
+		dec, err := awaitApprovalDecision(permCtx, d.t, d.job.SessionID, approvalID)
+		if err != nil || dec == nil {
+			_ = client.respond(req.id, agyACPCancelledOutcome(), nil)
+			return
+		}
+		if dec.Status == "ALLOWED" {
+			_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
+			return
+		}
+		reason := strings.TrimSpace(dec.Message)
+		if reason == "" {
+			reason = "Denied by user."
+		}
+		if toolCallID != "" {
+			turn.permMu.Lock()
+			turn.refusedTools[toolCallID] = reason
+			turn.permMu.Unlock()
+		}
+		_ = client.respond(req.id, agyACPSelectedOutcome(denyOpt), nil)
+	}()
+}
+
+func agyACPAllowsOrbitMCP(rawName string, rawInput interface{}, canonicalName string, canonicalInput map[string]interface{}, disallowed []string) bool {
+	if !agyOrbitMCPCall(rawName, mapValue(rawInput)) && !strings.HasPrefix(canonicalName, "mcp__orbit__") {
+		return false
+	}
+	for _, rule := range disallowed {
+		if agyRuleDenies(rule, canonicalName, canonicalInput) {
+			return false
+		}
+	}
+	return true
+}
+
+func agyACPPermissionOptions(raw interface{}) (allowID, denyID string) {
+	allowID, denyID = "allow", "deny"
+	list, _ := raw.([]interface{})
+	for _, item := range list {
+		opt := mapValue(item)
+		id := firstString(opt, "optionId")
+		kind := firstString(opt, "kind")
+		if id == "" {
+			continue
+		}
+		switch kind {
+		case "allow_once":
+			allowID = id
+		case "reject_once":
+			denyID = id
+		}
+	}
+	return allowID, denyID
+}
+
+func agyACPSelectedOutcome(optionID string) map[string]interface{} {
+	return map[string]interface{}{
+		"outcome": map[string]interface{}{
+			"outcome":  "selected",
+			"optionId": optionID,
+		},
+	}
+}
+
+func agyACPCancelledOutcome() map[string]interface{} {
+	return map[string]interface{}{
+		"outcome": map[string]interface{}{
+			"outcome": "cancelled",
+		},
+	}
+}
+
+func (d *agyACPDriver) interrupt() {
+	if d.turn == nil {
+		return
+	}
+	d.turn.interrupted = true
+	d.turn.cancelAllPermissions()
+	if d.client == nil || d.sessionID == "" {
+		return
+	}
+	_ = d.client.notify("session/cancel", map[string]interface{}{
+		"sessionId": d.sessionID,
+	})
+	if d.stopTimer == nil {
+		d.stopTimer = time.NewTimer(agyInterruptGrace)
+	}
+}
+
+func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) {
+	turn := d.turn
+	if turn == nil {
+		return
+	}
+	turn.finishing = true
+	turn.cancelAllPermissions()
+	if d.stopTimer != nil {
+		d.stopTimer.Stop()
+		d.stopTimer = nil
+	}
+
+	// Any steer that was never handed off before the turn ended must be settled.
+	if turn.pendingSteer != nil {
+		steer := turn.pendingSteer
+		turn.pendingSteer = nil
+		d.failPendingSteer(steer, errAgySteerDropped)
+	}
+
+	d.flushThinking(turn)
+	d.flushAssistantText(turn)
+
+	var parsed agyACPPromptResult
+	if settled != nil && settled.err == nil {
+		parsed = parseAgyACPPromptResult(settled.result)
+		turn.addUsage(parsed.Usage)
+	}
+
+	status, subtype, errText := stSucceeded, "success", ""
+	switch {
+	case turn.interrupted || parsed.StopReason == "cancelled":
+		status, subtype = stInterrupted, "interrupted"
+	case failure != "":
+		status, subtype, errText = stFailed, "error", failure
+	case settled != nil && settled.err != nil:
+		turn.failure = antigravityTurnFailureOf(nil, settled.err.Error(), time.Now())
+		status, subtype, errText = stFailed, "error", turn.failure.Text
+	case turn.inlineError != "":
+		turn.failure = antigravityTurnFailureOf(nil, turn.inlineError, time.Now())
+		status, subtype, errText = stFailed, "error", turn.failure.Text
+	}
+
+	// Close any tool call left open when the turn ended early.
+	unansweredText := agyUnansweredToolText(status)
+	for _, toolID := range turn.toolsOrder {
+		if !turn.toolsDone[toolID] {
+			turn.toolsDone[toolID] = true
+			d.emit(evToolResult, map[string]interface{}{
+				"toolUseId": toolID,
+				"content":   unansweredText,
+				"isError":   true,
+			})
+		}
+	}
+
+	if errText != "" {
+		d.emit(evError, map[string]interface{}{"message": errText})
+	}
+
+	endPayload := map[string]interface{}{
+		"subtype":       subtype,
+		"numTurns":      1,
+		"costUsd":       0,
+		"contextTokens": turn.contextTokens,
+	}
+	if turn.contextWindow > 0 {
+		endPayload["contextWindow"] = turn.contextWindow
+	}
+	d.emit(evTurnEnd, withAntigravityContextWindow(endPayload, d.job))
+
+	usage := turn.usage
+	liveFiles, livePatches := liveDiff(d.job.WT)
+	if err := d.completeTurn(TurnCompleteRequest{
+		TurnID:           turn.orbitTurnID,
+		Status:           status,
+		Result:           strings.TrimSpace(turn.allText.String()),
+		Error:            errText,
+		Subtype:          subtype,
+		NumTurns:         1,
+		Usage:            &usage,
+		RuntimeSessionID: currentRuntimeSessionID(d.job),
+		IsolationStatus:  d.job.IsolationStatus,
+		ChangedFiles:     liveFiles,
+		ChangedDiff:      livePatches,
+		BaseSha:          d.job.WT.baseSha(),
+		WorktreeDirty:    worktreeIsDirty(d.job.WT),
+		BranchSha:        effectiveBranchSha(d.job.WT),
+		BranchCommits:    branchCommits(d.job.WT),
+		BranchMerged:     branchMergedInto(d.job.WT),
+		WorktreeBranch:   currentBranch(d.job.WT),
+	}.withFailure(turn.failure, turn.admission())); err != nil {
+		logln("antigravity acp: turn-complete failed for", d.job.SessionID+":", err)
+	}
+	if d.inbox != nil {
+		d.inbox.clearInflight(turn.orbitTurnID)
+	}
+	d.turn = nil
+	d.setTurn("")
+}
+
+func (d *agyACPDriver) processExited() {
+	d.drainUpdates()
+	d.drainPromptDone()
+	c := d.client
+	if c == nil {
+		return
+	}
+	if d.stopTimer != nil {
+		d.stopTimer.Stop()
+		d.stopTimer = nil
+	}
+	detail := c.exitDetail()
+	d.client = nil
+	d.sessionID = ""
+	if d.turn != nil {
+		d.finishTurn(nil, detail)
+	} else {
+		logln("antigravity acp: process for", d.job.SessionID, "stopped between turns ("+detail+"); next turn resumes")
+	}
+}
+
+// runAntigravityACPSessionProcess drives one engine generation of an Antigravity session over ACP,
+// supporting mid-turn steering (`session-antigravity-steer-v1`).
+func runAntigravityACPSessionProcess(
+	ctx context.Context,
+	shutdownCtx context.Context,
+	t *Transport,
+	job *ClaimedSession,
+	leaseGeneration, execDir, scratchDir string,
+	emit emitFn,
+	emitFor emitTurnFn,
+	setTurn func(string),
+	_ bool,
+	bg *bgTailer,
+	completeTurn turnCompleter,
+	waitTurnPermit turnPermitWaiter,
+	onLeaseLost leaseLossHandler,
+) (string, bool, bool) {
+	setTurn("")
+	if err := guardAntigravityProjectConfig(execDir, job.Agent.PermissionMode); err != nil {
+		emit(evError, map[string]interface{}{"message": err.Error()})
+		return stFailed, true, false
+	}
+
+	d := &agyACPDriver{
+		ctx: ctx, t: t, job: job, execDir: execDir, scratchDir: scratchDir,
+		emit: emit, emitFor: emitFor, setTurn: setTurn, completeTurn: completeTurn,
+	}
+	defer func() {
+		if d.stopTimer != nil {
+			d.stopTimer.Stop()
+		}
+		if d.turn != nil {
+			d.turn.cancelAllPermissions()
+		}
+		if d.client != nil {
+			d.client.close(agyStopGrace)
+		}
+	}()
+
+	if err := d.spawn(); errors.Is(err, errAgySignInRefused) {
+		d.signOut()
+		return stFailed, true, false
+	} else if errors.Is(err, errAgySignInUnchecked) {
+		logln("antigravity acp: agy for", job.SessionID, "could not check Google sign-in (network error); next turn retries")
+	} else if err != nil {
+		emit(evError, map[string]interface{}{"message": "failed to start Antigravity: " + err.Error()})
+		return stFailed, true, false
+	}
+
+	inboxCtx, stopInbox := contextUntilEither(ctx, shutdownCtx)
+	defer stopInbox()
+	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
+	inbox.holdTurns(waitTurnPermit, job, completeTurn)
+	d.inbox = inbox
+	defer inbox.close()
+
+	inboxCh := make(chan agyInboxResult, 16)
+	go func() {
+		for {
+			resp, err := inbox.next(inboxCtx)
+			if err != nil && !isLeaseOwnershipError(err) {
+				return
+			}
+			select {
+			case inboxCh <- agyInboxResult{response: resp, err: err}:
+			case <-inboxCtx.Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	// Dedicated serialized steer worker so attachment fetches never block the main loop and
+	// chained steers arrive in strict inbox order.
+	steerQueue := make(chan *RunInboxResponse, agyACPSteerQueueDepth)
+	steerSubmitCh := make(chan agyACPSteerSubmit)
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+	defer cancelWorker()
+	go func() {
+		for {
+			select {
+			case resp := <-steerQueue:
+				text, refs := prepareTextOnlyPrompt(workerCtx, t, job, resp, nil)
+				if workerCtx.Err() != nil {
+					d.refuseSteer(resp, errAgySteerEngineGone)
+					continue
+				}
+				done := make(chan struct{})
+				select {
+				case steerSubmitCh <- agyACPSteerSubmit{resp: resp, promptText: text, attachments: refs, done: done}:
+				case <-workerCtx.Done():
+					d.refuseSteer(resp, errAgySteerEngineGone)
+					continue
+				}
+				// Wait for handoff or rejection before sending the next steer so chained steers
+				// advance ownerReqID cleanly one at a time.
+				select {
+				case <-done:
+				case <-workerCtx.Done():
+				}
+			case <-workerCtx.Done():
+				return
+			}
+		}
+	}()
+
+	enqueueSteer := func(resp *RunInboxResponse) {
+		select {
+		case steerQueue <- resp:
+		default:
+			d.refuseSteer(resp, errAgySteerBacklogged)
+		}
+	}
+
+	var queued []*RunInboxResponse
+	queuedIDs := map[string]bool{}
+	var pendingShellCtx []string
+	var pendingReloads []*RunInboxResponse
+	endRequested := false
+	draining := false
+	var drainTimer <-chan time.Time
+	shutdownDone := shutdownCtx.Done()
+
+	applyReloads := func() {
+		if len(pendingReloads) == 0 {
+			return
+		}
+		envChanged := false
+		for _, reload := range pendingReloads {
+			applyRuntimeReload(job, reload.Content)
+			if len(reload.Env) > 0 {
+				envChanged = true
+			}
+			applyProviderEnv(job, reload)
+		}
+		pendingReloads = nil
+		wantMode := strings.TrimSpace(job.Agent.PermissionMode)
+		wantGoogle := antigravitySessionAuth(job) == antigravityAuthGoogle
+		if envChanged || wantMode != d.launchedMode || wantGoogle != d.launchedGoogle || d.client == nil {
+			d.retire()
+		} else {
+			cfgCtx, cancelCfg := context.WithTimeout(ctx, agyACPConfigTimeout)
+			if err := d.applySessionConfig(cfgCtx); err != nil {
+				logln("antigravity acp: live reload config failed, retiring process:", err)
+				d.retire()
+			}
+			cancelCfg()
+		}
+		writeSessionMeta(scratchDir, job, execDir)
+		emit(evSystem, map[string]interface{}{"subtype": "resumed", "reason": "config_changed"})
+	}
+
+	handleIdle := func(resp *RunInboxResponse) (string, bool) {
+		switch resp.Kind {
+		case "message":
+			if inbox.isInflight(resp.TurnID) {
+				return "", false
+			}
+			if !waitTurnPermit(ctx) {
+				return stCancelled, true
+			}
+			inbox.markInflight(resp.TurnID)
+			d.startTurn(resp, pendingShellCtx)
+			pendingShellCtx = nil
+		case "shell":
+			if inbox.isInflight(resp.TurnID) {
+				return "", false
+			}
+			if !waitTurnPermit(ctx) {
+				return stCancelled, true
+			}
+			inbox.markInflight(resp.TurnID)
+			setTurn(resp.TurnID)
+			if command, background := shellTurnBackgroundCommand(resp); background {
+				runShellTurnBackground(bg, execDir, scratchDir, command, resp.TurnID, emit, job.Agent.Env)
+				if err := completeTurn(TurnCompleteRequest{
+					TurnID: resp.TurnID, Status: stSucceeded, Result: "started in background", Subtype: "shell",
+					RuntimeSessionID: currentRuntimeSessionID(job), BranchSha: effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
+				}); err != nil {
+					logln("shell turn-complete failed for", job.SessionID+":", err)
+				}
+			} else {
+				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
+				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
+				stopShell()
+				if shellErr != nil {
+					logln("executable shell start failed for", job.SessionID+":", shellErr)
+					req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
+				}
+				if req.ShellOutput != nil {
+					pendingShellCtx = append(pendingShellCtx, fmt.Sprintf("<bash-input>%s</bash-input>\n<bash-stdout>%s</bash-stdout>", resp.Content, *req.ShellOutput))
+				}
+				req.RuntimeSessionID = currentRuntimeSessionID(job)
+				req.BranchSha = effectiveBranchSha(job.WT)
+				if err := completeTurn(req); err != nil {
+					logln("shell turn-complete failed for", job.SessionID+":", err)
+				}
+			}
+			inbox.clearInflight(resp.TurnID)
+			setTurn("")
+		case "steer":
+			// No turn is running: provably not delivered, so requeue if the control plane supports it.
+			d.refuseSteer(resp, errNoTurnToSteer)
+		case "interrupt":
+			stopBackgroundWorkForTurn(bg, resp)
+			if !inbox.stoppedShellTurn(resp) {
+				emit(evInterrupt, map[string]interface{}{})
+			}
+		case "reload":
+			pendingReloads = append(pendingReloads, resp)
+			applyReloads()
+		case "diff":
+			reportOpenCodeDiff(inboxCtx, t, job)
+		case "end":
+			return stSucceeded, true
+		default:
+			reportUnknownInboxKind(resp, job, completeTurn)
+		}
+		return "", false
+	}
+
+	for {
+		if d.turn == nil {
+			if d.signedOut {
+				return stFailed, true, false
+			}
+			if endRequested {
+				return stSucceeded, true, false
+			}
+			if ctx.Err() != nil || draining {
+				return stCancelled, true, false
+			}
+			if len(queued) > 0 {
+				resp := queued[0]
+				queued = queued[1:]
+				delete(queuedIDs, resp.TurnID)
+				if status, done := handleIdle(resp); done {
+					return status, true, false
+				}
+				continue
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return stCancelled, true, false
+		case <-shutdownDone:
+			shutdownDone = nil
+			draining = true
+			stopInbox()
+			drainTimer = time.After(stopDrainBudget(shutdownCtx, shutdownDrainTimeout))
+		case <-drainTimer:
+			logln("Antigravity ACP drain timeout for", job.SessionID+"; stopping the running turn")
+			emit(evInterrupt, stopInterruptPayload(shutdownCtx))
+			return stCancelled, true, false
+		case <-d.stopTimerC():
+			d.stopTimer = nil
+			if d.client != nil {
+				logln("antigravity acp: agy did not cancel within grace; killing process tree")
+				d.client.cancel()
+			}
+		case upd, ok := <-d.updatesCh():
+			if !ok {
+				d.processExited()
+				if d.turn == nil {
+					applyReloads()
+				}
+				continue
+			}
+			d.handleUpdate(upd)
+		case req, ok := <-d.permReqsCh():
+			if !ok {
+				continue
+			}
+			d.handlePermissionRequest(req)
+		case settled, ok := <-d.promptDoneCh():
+			if !ok {
+				d.processExited()
+				if d.turn == nil {
+					applyReloads()
+				}
+				continue
+			}
+			d.handlePromptSettled(settled)
+			if d.turn == nil {
+				applyReloads()
+			}
+		case sub := <-steerSubmitCh:
+			d.handleSteerSubmit(sub)
+		case <-d.exitedCh():
+			d.processExited()
+			if d.turn == nil {
+				applyReloads()
+			}
+		case item := <-inboxCh:
+			if item.err != nil {
+				stopInbox()
+				onLeaseLost(item.err)
+				return stCancelled, true, false
+			}
+			resp := item.response
+			if draining {
+				continue
+			}
+			if d.turn == nil && len(queued) == 0 {
+				if status, done := handleIdle(resp); done {
+					return status, true, false
+				}
+				continue
+			}
+			switch resp.Kind {
+			case "interrupt":
+				stopBackgroundWorkForTurn(bg, resp)
+				emit(evInterrupt, map[string]interface{}{})
+				d.interrupt()
+			case "steer":
+				enqueueSteer(resp)
+			case "end":
+				endRequested = true
+				queued, queuedIDs = nil, map[string]bool{}
+				d.interrupt()
+			case "reload":
+				pendingReloads = append(pendingReloads, resp)
+			case "diff":
+				reportOpenCodeDiff(inboxCtx, t, job)
+			default:
+				if resp.TurnID != "" && !inbox.isInflight(resp.TurnID) && !queuedIDs[resp.TurnID] && !endRequested &&
+					(d.turn == nil || resp.TurnID != d.turn.orbitTurnID) {
+					queued = append(queued, resp)
+					queuedIDs[resp.TurnID] = true
+				}
+			}
+		}
+	}
+}

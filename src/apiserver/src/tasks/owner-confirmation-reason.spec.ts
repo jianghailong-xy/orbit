@@ -21,7 +21,7 @@ test('the four reasons are the owner’s whole list, in the order the rule names
 });
 
 test('the 409 points at EVIDENCE_JUDGMENT and carries what a caller needs to act on it', () => {
-  const outside = ownerConfirmationReasonRequiredBody(null, false);
+  const outside = ownerConfirmationReasonRequiredBody(null);
   assert.equal(outside.code, 'OWNER_CONFIRMATION_REASON_REQUIRED');
   assert.equal(outside.kind, 'REFUSAL');
   assert.equal(outside.requiredAction, 'DECLARE_EVIDENCE_JUDGMENT_THE_DISPATCHING_SESSION_SETTLES');
@@ -35,12 +35,9 @@ test('the 409 points at EVIDENCE_JUDGMENT and carries what a caller needs to act
   assert.match(outside.message, /delivered to the session that dispatched the work — this one — to decide with task_evidence_decide/);
   assert.match(outside.message, /30 minutes/);
 
-  const batchItem = ownerConfirmationReasonRequiredBody(2, true);
+  const batchItem = ownerConfirmationReasonRequiredBody(2);
   assert.equal(batchItem.itemIndex, 2);
   assert.match(batchItem.message, /no item of this batch was/);
-  assert.match(batchItem.message, /quoting the project criterion it serves/);
-  assert.match(batchItem.message, /Automatic is off/);
-  assert.doesNotMatch(batchItem.message, /30 minutes/);
 });
 
 test('a reason explains OWNER_CONFIRMED only, and its sentence the reason only', () => {

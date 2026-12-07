@@ -13,6 +13,7 @@
  * the reader's own: which chat the panel shows (`?chat=`), the panel's width, and the composer's attachments.
  */
 import {
+  type DriveChatCloud,
   WIKI_CHAT_COPY,
   WIKI_CHAT_RULES,
   wikiChatAppliedInReview,
@@ -193,6 +194,8 @@ export interface ChatHostList {
   choices: WikiChatWorkspace[];
   fab: WikiChatFabCounts;
   chats: WikiChatRow[];
+  /** Drive's: where a new chat runs is Orbit Cloud, never picked; its state draws the panel's frames. Absent for the Wiki. */
+  cloud?: DriveChatCloud;
   /** More chats match past this page (contract `chat.list.page`). Absent from an older server, read as none. */
   more?: boolean;
 }

@@ -1,0 +1,79 @@
+== targets: 192.168.1.12/3300 10.42.0.1/10250
+== k3s: k3s version v1.37.2+k3s1 (f6973cb8)
+== policies in force:
+NAMESPACE               NAME               POD-SELECTOR   AGE
+orbit-cloud-sandboxes   sandbox-egress     <none>         3d22h
+orbit-cloud             runner-egress      <none>         37h
+orbit-drive-system      drive-csi-egress   <none>         37h
+namespace/netpol-window-sandbox-copy created
+networkpolicy.networking.k8s.io/sandbox-egress created
+copy spec identical
+pod 1: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 2: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 3: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 4: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 5: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 6: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 7: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 8: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 9: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 10: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 11: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 12: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=TIMEOUT 
+pod 13: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 14: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 15: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 16: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 17: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 18: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 19: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 20: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 21: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 22: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 23: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 24: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 25: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 26: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 27: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 28: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 29: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 30: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+== SUMMARY namespace=orbit-cloud N=30
+target 192.168.1.12/3300: first connection got through in 30 of 30 Pods; Pods with any connection through: 30
+target 10.42.0.1/10250: first connection got through in 29 of 30 Pods; Pods with any connection through: 29
+pod 1: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 2: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 3: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 4: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 5: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 6: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 7: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 8: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 9: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 10: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 11: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 12: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 13: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 14: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 15: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 16: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 17: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 18: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 19: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 20: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 21: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 22: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 23: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 24: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=TIMEOUT 
+pod 25: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 26: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 27: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 28: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=TIMEOUT 
+pod 29: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+pod 30: first attempt: 192.168.1.12/3300=OPEN 10.42.0.1/10250=OPEN 
+== SUMMARY namespace=netpol-window-sandbox-copy N=30
+target 192.168.1.12/3300: first connection got through in 30 of 30 Pods; Pods with any connection through: 30
+target 10.42.0.1/10250: first connection got through in 28 of 30 Pods; Pods with any connection through: 28
+namespace "netpol-window-sandbox-copy" deleted
+No resources found
+== cleanup done

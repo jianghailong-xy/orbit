@@ -88,6 +88,7 @@ import { WikiPlans } from './wiki-plan';
 import { WikiPlanController } from './wiki-plan.controller';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -930,7 +931,7 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
 
   // An agent session that read the web proposed into the space too, and ended without its op's verdict.
   const reader = await session(h, s.owner.id, { workspaceId: s.workspaceId, runnerId: s.machine.id, status: 'RUNNING' });
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,'WebFetch',$3)`, [randomUUID(), reader, JSON.stringify('a page from the web')]);
+  await recordToolCall(h.sql, { sessionId: reader, name: 'WebFetch', input: { url: 'https://example.com' }, output: 'a page from the web' });
   const web = await call(h, { runner: s.machine.token, session: reader }, 'POST', '/runner/wiki/changesets',
     { ops: [{ op: 'add', entry: concept('A claim a session that read the web made'), sources: cite }], rationale: 'read off the web', idempotencyKey: randomUUID() });
   expectStatus(web, 200, 'the agent proposes');
@@ -984,7 +985,7 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
   await t.test('nobody but the space\'s maintenance run adopts them, and another owner meets a 404', async () => {
     // A session's own list is its own ops: none of the failed run's.
     const ordinary = await session(h, s.owner.id, { workspaceId: s.workspaceId, runnerId: s.machine.id, status: 'RUNNING' });
-    const theirs = await h.service.listVerifications({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: ordinary, toolCallId: null }, s.spaceId);
+    const theirs = await h.service.listVerifications({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: ordinary }, s.spaceId);
     assert.deepEqual(theirs.items, [], "an ordinary session's own list");
     // A job of the space that is not its maintenance run adopts nothing.
     const verifyJob = randomUUID();

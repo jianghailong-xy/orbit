@@ -39,7 +39,7 @@ class GuestDisplayRowsTest {
             assertEquals("$case $kind marks", marks, shown.marks?.map { it.word })
             assertEquals("$case $kind tone", tone, shown.tone)
         }
-        assertEquals("$case Shared with me", "${row.ownerName} · ${(listOf(state.word) + marks).joinToString(" · ")}", SharedWithMe.subtitle(row))
+        assertEquals("$case Shared with me", "${row.ownerName} · ${(listOf(state.word) + marks).joinToString(" · ")}", SharedWithMe.about(row))
         olderServer(case)
     }
 
@@ -48,7 +48,7 @@ class GuestDisplayRowsTest {
         val row = row(JsonObject(payload(case, "guestRow") - facts))
         val head = head(JsonObject(payload(case, "sharedHead") - facts))
         for (shown in listOf(row.state, head)) assertNull("$case without facts", shown.marks)
-        assertEquals("$case without facts", before, listOf(SharedWithMe.subtitle(row).substringAfter(" · "), row.state.tone.name,
+        assertEquals("$case without facts", before, listOf(SharedWithMe.about(row).substringAfter(" · "), row.state.tone.name,
             head.word, head.tone.name))
     }
 
@@ -82,12 +82,13 @@ class GuestDisplayRowsTest {
     @Test fun approvalBesideABackgroundJob_matchesWeb() = matchesWeb("approval beside a background job", R, listOf("Needs you"))
     @Test fun interruptedAProcessUpRetryArmed_matchesWeb() = matchesWeb("interrupted, a process up, retry armed", I, listOf<String>())
 
-    /** A filed session: the state and marks as ever (Finished is not drawn), then Completed (web puts it after them, never instead). */
-    @Test fun aFiledSessionSaysCompletedAfterItsStateAndMarks() {
+    /** A filed session: the state and marks as ever (Finished is not drawn); Shared with me never says Completed, which is the
+     * owner's state, not the guest's (board 15). */
+    @Test fun aFiledSessionSaysItsStateAndMarksAndNotCompleted() {
         val row = row(JsonObject(payload("SUCCEEDED", "guestRow") + ("lifecycleState" to JsonPrimitive("COMPLETED"))))
         assertEquals("Idle", row.state.word)
         assertEquals(GuestTone.IDLE, row.state.tone)
-        assertEquals("${row.ownerName} · Idle · Completed", SharedWithMe.subtitle(row))
+        assertEquals("${row.ownerName} · Idle", SharedWithMe.about(row))
     }
 
     /** What a mark reads beside the facts: the approvals count too, where a payload sends it. */

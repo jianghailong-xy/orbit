@@ -5,7 +5,8 @@ import type { SessionStateSource } from './sessionState';
  * What every web surface draws for a session's state (the approved board, docs/mocks/session-display-three-states,
  * capture/rules.mjs minus its Disconnected mark: the owner's approval of 2026-11-25). Two functions and nothing else:
  *
- * - sessionDisplayState: the state icon and word, from `phase` alone. Exactly three.
+ * - sessionDisplayState: the state icon and word, from `phase` alone. Exactly three, and "Runner stopped" for a
+ *   running session whose runner stopped cleanly (`runnerAway`, docs/runner-link-design.md §15.18).
  * - sessionMarks: everything that is not activity, one mark per fact the server sends, in drawing order.
  *
  * Both answer null for a payload from a control plane too old to send `phase` and `released`: the surface then draws
@@ -37,10 +38,24 @@ const phaseOf = (session: SessionStateSource): SessionPhase | null =>
 const hasFacts = (session: SessionStateSource): boolean =>
   phaseOf(session) !== null && typeof session.released === 'boolean';
 
-/** The state: `phase` alone. Null from an older control plane. */
+/** What a session whose runner stopped cleanly says in place of a running turn: its row's line, and the foot of its
+ *  open turn in the conversation. */
+export const RUNNER_STOPPED_LINE = 'Runner stopped — resumes when it restarts';
+
+/** The state word of such a session: nothing runs, so neither Running nor its spinner. */
+export const RUNNER_STOPPED_WORD = 'Runner stopped';
+
+/** Whether the session's runner stopped cleanly while it was running (the server's `runnerAway`, STOPPED): its process
+ *  is gone, and the runner resumes the session when it starts again. Read only beside a RUNNING phase. */
+export const sessionRunnerStopped = (session: SessionStateSource): boolean =>
+  phaseOf(session) === 'RUNNING' && session.runnerAway === 'STOPPED';
+
+/** The state: `phase` alone, except a RUNNING session whose runner stopped cleanly, which is not running and reads
+ *  "Runner stopped" with the waiting clock. Null from an older control plane. */
 export function sessionDisplayState(session: SessionStateSource): SessionDisplayState | null {
   const phase = phaseOf(session);
   if (!phase || !hasFacts(session)) return null;
+  if (sessionRunnerStopped(session)) return { phase, word: RUNNER_STOPPED_WORD, icon: 'clock' };
   return { phase, ...STATES[phase] };
 }
 
@@ -96,7 +111,8 @@ export function sessionMarks(session: SessionMarkSource): SessionMark[] | null {
   if (waitingOn === 'PERSON' || (session.pendingApprovals ?? 0) > 0) out.push('NEEDS_YOU');
   if (failure) out.push(waitingOn === 'WAKE' ? 'RETRYING' : 'FAILED');
   if (waitingOn === 'HOLD') out.push('ON_HOLD');
-  if (session.runnerUnreachable === true) out.push('RUNNER_UNREACHABLE');
+  // A runner that stopped cleanly is said by the state word instead ("Runner stopped").
+  if (session.runnerUnreachable === true && !sessionRunnerStopped(session)) out.push('RUNNER_UNREACHABLE');
   return out;
 }
 

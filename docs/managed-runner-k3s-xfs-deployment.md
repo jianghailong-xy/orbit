@@ -20,9 +20,12 @@ What that gives each account, and what the environment admits together:
 
 | | Per runner | Environment budget |
 | --- | --- | --- |
-| Data volume | 100 GiB, thin XFS PVC | 10 TiB usable, 1 TiB headroom |
-| Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 8 CPU / 32 GiB / 32 GiB ephemeral, 32 Pods, 32 attachments |
+| Data volume | 100 GiB, thin XFS PVC | 9 TiB usable, 1 TiB headroom |
+| Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 4 CPU / 16 GiB / 24 GiB ephemeral, 24 Pods, 24 attachments |
 | Users awake at once | 1 | `maxActiveUsers` 32 |
+
+The environment budget was 10 TiB, 8 CPU / 32 GiB / 32 GiB ephemeral, 32 Pods and 32 attachments until 2026-12-02,
+when sandboxes took their share of it ([Sandboxes](#sandboxes), Q8).
 
 Raised on 2026-11-16 by the owner from 3 awake runners (2 CPU / 4 GiB requests = limits) to 32, by overcommitting:
 each runner reserves 250m CPU / 1 GiB and may burst to its 2 CPU / 4 GiB limits. The node has 8 CPU / 62 GiB and
@@ -97,7 +100,7 @@ archive at `/root/orbit-cloud-runner-main-dcb75cb6e.tar.gz` on the node.
 ### From the registry, with each release
 
 From then on the image comes with the release tag (docs/release-process.md, "Orbit Cloud runner image"). When /release
-creates a tag, the build host builds `10.66.0.1:5000/orbit-cloud-runner:<version>` from the tag's commit and pushes it
+creates a tag, the build host builds `10.66.0.3:30500/orbit-cloud-runner:<version>` from the tag's commit and pushes it
 (`deploy/two-stage/publish-managed-runner.sh`); its runner reports that version. A two-stage deploy builds no runner
 image: it takes the one of the newest release tag at or behind the commit it deploys, and stops before changing anything
 when that image is not in the registry. The deploy on `10.66.0.4` sets the profile's `runner.image` to it by digest,
@@ -115,9 +118,14 @@ starts, from `/etc/rancher/k3s/registries.yaml`:
 
 ```yaml
 mirrors:
+  "10.66.0.3:30500":
+    endpoint:
+      - "http://10.66.0.3:30500"
+  # The registry's address before it moved to k3s (deploy/registry, 2026-12-03): references that still name it
+  # (a hosted runners' image written into the profile before the move) are pulled from the new one.
   "10.66.0.1:5000":
     endpoint:
-      - "http://10.66.0.1:5000"
+      - "http://10.66.0.3:30500"
 ```
 
 then `systemctl restart k3s`. Without it, a runner woken on a release's image ends in `ImagePullBackOff`, and its
@@ -256,6 +264,475 @@ ceph osd pool get-quota orbit-files.rgw.buckets.data
 Set `ORBIT_DRIVE_STORE_QUOTA_BYTES` to the verified pool quota at the corresponding apiserver
 configuration rollout.
 
+### Direct chunk transfer (2026-12-06)
+
+Runners and the Drive mount daemon PUT and GET chunk bytes straight to RGW through presigned URLs, and the apiserver
+keeps only the decisions ([design](drive-direct-s3-transfer-design.md), step 5 of §7). Browsers stay on the door path
+(§9, decision 7): RGW has no public name, TLS or CORS rule.
+
+**State: on since 2026-12-06 02:10Z** (release v0.1.261-beta.166, commit 43fc95fd1e). The first try, on 2026-12-05
+with 81040b5273, was turned off within minutes. Its probe failed with `S3 HEAD incoming/probe-… answered 403`: an
+object PUT through a URL that `orbit-drive-direct` signed is owned by `orbit-drive-direct`, and RGW 20.2.5 refuses
+HEAD and GET on it to the bucket owner `orbit-apiserver`, whose key the confirm, the door and the retention sweep use.
+RGW has no S3 Object Ownership (`?ownershipControls` answers with a bucket listing). Since beta.166 every direct PUT
+signs `x-amz-acl: bucket-owner-full-control`, and the probe HEADs and GETs what it wrote with the owner's key. The
+runners have the direct client from their image (hosted runners move to a release's image when idle). The mount
+daemons have it from the `orbit-drive-csi` image, which no deploy rolls: build it from the release's commit
+(`deploy/managed-runner/drive-csi/README.md`, "Restart and upgrade"), push it to `10.66.0.3:30500`, then
+`kubectl -n orbit-drive-system set image ds/orbit-drive-csi plugin=<image@digest>` and delete the plugin Pod. On
+2026-12-06 the image was `10.66.0.3:30500/orbit-drive-csi@sha256:b557d5f9ee55abc732d38940afcbae0d49bdb809d207f817af267e6534efe71a`,
+built from 43fc95fd1e. The new plugin was ready 10 s after the old Pod's deletion and adopted the node's 4 drives.
+
+- **Endpoint.** `ORBIT_DRIVE_S3_DIRECT_ENDPOINT=http://10.66.0.2:7480`, plain HTTP on the internal network (§9,
+  decision 4), in production's private Compose env file beside the store's own settings. The URL's signature covers
+  this host and port, so callers must reach RGW by exactly this address. Comment out the three
+  `ORBIT_DRIVE_S3_DIRECT_*` lines and redeploy to send every chunk through the apiserver again.
+- **Signing user.** The RGW user `orbit-drive-direct` (`--max-buckets -1`: it owns no bucket and cannot create one)
+  signs the URLs. Its keys are `ORBIT_DRIVE_S3_DIRECT_ACCESS_KEY_ID` and `ORBIT_DRIVE_S3_DIRECT_SECRET_ACCESS_KEY` in
+  the same env file. Its access ends at `orbit-files`' bucket policy, which `orbit-apiserver`, the bucket's owner,
+  set. It is the only statement there:
+
+  ```json
+  {"Sid": "DriveDirectSigner", "Effect": "Allow", "Principal": {"AWS": ["arn:aws:iam:::user/orbit-drive-direct"]},
+   "Action": ["s3:PutObject", "s3:GetObject"],
+   "Resource": ["arn:aws:s3:::orbit-files/incoming/*", "arn:aws:s3:::orbit-files/files/*"]}
+  ```
+
+  Checked as that user on 2026-12-05: PUT and GET under `incoming/` and a ranged GET of a `files/` chunk are
+  answered; a PUT outside both prefixes, a DELETE, a listing and reading the bucket's policy or lifecycle are
+  refused, `403`. HEAD, CopyObject and DELETE stay with the store's own key. To rotate the user's key:
+  `radosgw-admin key create --uid orbit-drive-direct --key-type s3 --gen-access-key --gen-secret`, put the new pair
+  in the env file, redeploy, then `radosgw-admin key rm --uid orbit-drive-direct --access-key <old id>`.
+- **Lifecycle rule.** `orbit-files` has one rule, `expire-incoming-1d`: objects under `incoming/` expire after
+  1 day (and unfinished multipart uploads there after 1 day). `incoming/` holds only grants' own keys and the
+  probe's objects, which nothing names once a day has passed. Nothing expires `files/`: there the retention sweep is
+  the only deleter (design §4.3). `radosgw-admin lc list` shows the bucket; RGW runs lifecycle in its nightly window.
+- **Integrity probe.** The apiserver checks that RGW refuses a body that does not match its signed checksum at start
+  and every hour. While it fails, every chunk goes through the apiserver. It logs `direct chunk transfer is on: the
+  integrity probe of the direct S3 endpoint passed` (or `… is off …: the integrity probe failed: <why>`), and
+  `/metrics` has `orbit_drive_direct_probe_passed` (1 or 0), `…_timestamp_seconds` and `…_failures_total`.
+- **Reach from `.3`.** Measured on 2026-12-05 from throwaway Pods of the Cloud runner image (uid 10001, no
+  capabilities) and from the node itself: `10.66.0.2:7480` and `192.168.1.12:7480` answer `200`. The runner Pods
+  (`orbit-cloud`) are allowed through by `runner-egress`, and the Drive CSI plugin (`orbit-drive-system`) by
+  `drive-csi-egress`. Both NetworkPolicies allow TCP 7480 to those two addresses only, and refuse every other port
+  there (`10.66.0.2:22` and `:6800` are refused). The node has no NetworkPolicy. Sandboxes (`orbit-cloud-sandboxes`) are not
+  allowed to reach RGW: `sandbox-egress` leaves out `10.0.0.0/8` and `192.168.0.0/16`. The `192.168.1.12:7480` exception is not needed now that the endpoint is `10.66.0.2`, and
+  can be removed from both policies.
+- **A new Pod's first moment.** On 2026-12-05 a Pod's first connection, made within about a second of its start,
+  reached `10.66.0.2:22`, which the policy refused 15 s later: kube-router applies a policy to a Pod only after the Pod
+  has started. Since 2026-12-05 23:25Z `orbit-pod-egress-gate` on `.3` holds a new Pod's first packets until
+  kube-router has programmed it (`docs/evidence/pod-egress-window/`). A new Pod's first DNS lookup and first RGW
+  connect therefore take about 5 s, and run normally after that.
+- **Measured in production, 2026-12-06 02:19–02:54Z.** From a hosted runner session (workspace `orbit-ws02`,
+  beta.166 image) into a throwaway Drive folder, deleted afterwards: a 5 GiB `orbit drive put` took 205 s
+  (26.1 MB/s) and a 5 GiB `cp` into `~/Drive` 169 s (31.9 MB/s); both read back by `orbit drive get` and the cp
+  also through the mount, with equal sha256. The gateway log for the window has 720 chunk-grant and 1,278
+  chunk-confirm calls, 2 chunk PUTs through the door, and 1,923 chunk GETs answered `307` to RGW. Ceph stayed
+  `HEALTH_OK` with 4/4 OSDs up and in and no PG scrubbing during the transfers, but other clients were writing
+  15–45 MB/s at the same time. This is a third of step 4b's 101.9 MB/s put and 83.5 MB/s cp on a quiet cluster;
+  the cause was not isolated.
+
+### nbd read-ahead (2026-12-06)
+
+ceph-csi maps runner home volumes with `rbd-nbd`, whose default queue limits (`read_ahead_kb=128`,
+`max_sectors_kb=128`) capped the cold sequential read of a Drive upload's source file at ~46–62 MB/s and starved the
+direct transfer: `orbit drive put` kept only 2 of its 4 chunk PUTs in flight, `cp` into `~/Drive` about 1. A throwaway
+volume A/B showed 90 MB/s cold reads with both at 4096, so on 2026-12-06 07:32Z (owner approval 07:24Z) `.3` got
+`/etc/udev/rules.d/99-orbit-nbd-readahead.rules`:
+
+```udev
+ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="nbd*", ATTR{queue/read_ahead_kb}="4096", ATTR{queue/max_sectors_kb}="4096"
+```
+
+`udevadm control --reload` plus `udevadm trigger --action=change --subsystem-match=block --sysname-match='nbd*'`
+applies it to already-mapped devices; fresh maps get it on map (verified with a throwaway PVC). No k3s, ceph-csi or
+Pod restart. Re-measured 07:38–08:35Z from `orbit-ws02`'s hosted runner Pod, 5 GiB cold source, page cache dropped,
+sha256 read-backs equal: `drive put` ×3 ran 59.0/55.3/56.9 MB/s (before: 39.2/18.0/24.0) with 3.4–3.5 of 4 PUTs in
+flight; `cp` ×3 ran 65.2/67.8/65.6 MB/s (before: 40.7/29.5/27.1). Ceph stayed `HEALTH_OK`, no dmesg errors and no
+Pod or runner disrupted. **Roll back:** delete the rules file, `udevadm control --reload`, and write `128` back to
+`queue/read_ahead_kb` and `queue/max_sectors_kb` of every `/sys/block/nbd*`.
+
+## Sandboxes
+
+The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2), and what T19 applied (below).
+Collecting the inputs changed nothing on `.3`.
+
+**Who decided:** the account owner, who answered each item on an Orbit request card on 2026-12-01 (times in UTC).
+"Measured" means a read-only check of `.3` the owner allowed the same day (09:25Z), run from workspace `orbit-ws03`.
+
+### Q2: gVisor and the network policy controller (owner, 09:35Z)
+
+- **gVisor may be installed at T19.** (Since installed: see [Applied by T19](#applied-by-t19-2026-12-02-with-the-owners-approval).)
+  At collection it was not: measured, there was no `runsc`, no
+  `containerd-shim-runsc-v1` and no gVisor RuntimeClass. The host has Debian 12, kernel 6.1.0-52, k3s v1.37.2+k3s1,
+  containerd 2.3.7-k3s1, cgroup v2, user namespaces and seccomp. That `.3` **can run** the shim is therefore not yet
+  proven; the lab spike (T1) and the install at T19 have to show it.
+- **k3s's network policy controller is on** (measured: v2.11.1-k3s1, `KUBE-ROUTER` and `KUBE-NWPLCY` chains loaded,
+  not disabled). There was no NetworkPolicy object in any namespace that day; the sandboxes' came with
+  T19 and the runners' are in [Runner egress](#runner-egress-2026-12-04). Pods are IPv4 only.
+
+### Q5: the public path (owner, 09:35Z)
+
+`orbitd.io` is behind Cloudflare's proxy on a **non-Enterprise** plan, with no custom WebSocket limit, no Worker,
+Tunnel, WAF or rate rule on `/api`, and no other proxy besides Orbit's own gateway.
+[Cloudflare's WebSocket documentation](https://developers.cloudflare.com/network/websockets/), read 2026-12-01:
+WebSockets work on all plans; a connection with no data in either direction is closed after a period, so the exec
+relay must ping; Cloudflare's own restarts can drop connections. No maximum duration is stated there.
+
+### Q8: the sandbox budget (owner, 09:25Z; ephemeral storage 09:34Z)
+
+It comes out of the runners' budget, which shrinks by the same amount. The canary Pod counts inside it.
+
+Since 2026-12-02 these figures are the namespace's ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` and
+nowhere else: the operator sets them there (`deploy/managed-runner/sandbox/README.md`), and the managed-runner
+profile has no sandbox budget for T19 to write (docs/sandbox-design.md §5). The owner raised sandbox memory to
+24 GiB on 2026-12-02 (00:28Z) and to **32 GiB on 2026-12-04**, so the quota's `requests.memory` and `limits.memory`
+on .3 are `32Gi`. The second change was a `kubectl patch` of those two values alone; read back, the quota's hard
+memory is 32Gi and every other dimension is as it was (`requests.cpu` 4, 8 Pods, 100 PVCs, 1 TiB of storage, 8 GiB
+of ephemeral storage). The live object's `orbit.dev/totals` annotation still says 24Gi: it is text, and is the
+operator's to bring in line with the template. Volume attachments have no quota line; the quota bounds PVCs instead.
+
+Why 24 GiB, then 32: a full TypeScript build of this repository needs an 8 GiB sandbox, and a sandbox holds its whole
+memory as a request, so 16 GiB held two such sandboxes across all accounts. .3 has 62 GiB, with 37–46 GiB free beside
+the runners when the owner chose 24 GiB. On 2026-12-04 the owner also decided that a sandbox's memory follows its CPU
+at 4 GiB per core (docs/sandbox-design.md S23), so the 4 CPU of requests are now reached before the memory: sandboxes
+that fill them hold 16 GiB ([runbook](sandbox-operations.md#choosing-the-totals)).
+
+| Dimension | Sandboxes | Runners, now → after |
+| --- | --- | --- |
+| Ceph bytes (all kept sandboxes) | 1 TiB | 10 TiB → 9 TiB usable |
+| CPU requests | 4 | 8 → 4 |
+| Memory requests | 32 GiB (owner, 2026-12-04; 24 GiB from 2026-12-02) | 32 → 16 GiB |
+| Ephemeral storage | 8 GiB | 32 → 24 GiB |
+| Pods | 8 | 32 → 24 |
+| Volume attachments | no quota line; PVCs at most 100 (owner, 2026-12-02) | 32 → 24 |
+
+### Network lists
+
+- **`sandboxBlockedCidrs`** (owner, 09:34Z): three IPv4 `/32`s, beyond the private and reserved ranges the design
+  already refuses. This repository is public, so the owner decided (09:36Z) to keep the addresses out of it: they are
+  in the comment of 2026-12-01 on Orbit task "T2 Collect the operator and owner inputs for .3", and T19 writes them
+  into the profile. One of them is `.3`'s own public egress address; if it changes, the list must follow.
+  T19 (2026-12-02) checked every cluster host for a public address of its own and added a **fourth** `/32`, kept
+  out of the repository the same way: 10.66.0.4, the apiserver's host, which also runs a Ceph monitor, has one. The
+  Ceph OSD host (10.66.0.2 / 192.168.1.12) has none: it leaves through the same address as `.3`. The registry host
+  10.66.0.1's public address was already one of the three.
+- **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
+  `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
+  `10.66.0.1:5000` (the registry until 2026-12-04, when it moved to k3s and `10.66.0.3:30500` replaced it, refused from
+  a gVisor Pod under a copy of `sandbox-egress`), `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
+  once named, are refused from `.3` even unconfined, so they would prove nothing.
+  T19 added the Ceph daemons that appeared since, each measured open from `.3` unconfined on 2026-12-02: the monitor
+  on `.3` itself (`192.168.1.11:3300`, `:6789`), the monitor on 10.66.0.4 (`10.66.0.4:3300`, `:6789`) and an OSD on
+  `192.168.1.12:6800`.
+- **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
+
+### Kubelet image GC (owner, 09:34Z)
+
+Keep the current thresholds: `imageGCHighThresholdPercent` **85**, `imageGCLowThresholdPercent` **80**. No kubelet
+change. Measured: `imageMinimumGCAge` 2m, no maximum age, hard eviction below 5% free; images share `/` (937 GB, 72%
+used, 255 GB free).
+
+When GC does run, it can remove unused images. 27 `orbit-cloud-runner` digests on the node were unused, and the three
+of them sampled were not in the registry (404), so GC could remove old rollback images for good.
+
+### Applied by T19 (2026-12-02, with the owner's approval)
+
+- **Adopted from T1b, not recreated:** gVisor `release-20261123.2` with its shim and `gvisor-bin/` sidecars, the
+  `gvisor` RuntimeClass, StorageClass `sandbox-data-xfs`, namespace `orbit-cloud-sandboxes` and its NetworkPolicy
+  `sandbox-egress`. Each now carries T8's label `app.kubernetes.io/name: orbit-sandbox`.
+  - `sandbox-data-xfs` differs from T8's template as `runner-data-xfs` does on .3: it has the node-publish secret
+    parameters and no explicit `tryOtherMounters`, which defaults to false.
+- **The policy** gained the fourth public `/32`. A gVisor probe Pod under it was refused, at once, at every private
+  target: both node addresses' API and kubelet, every Ceph monitor and an OSD, the registry, the API service, cluster
+  DNS over TCP and UDP, and a runner Pod. It was also refused at the public `/32`s and at a temporary listener on
+  .3's own public address. It still resolved through `1.1.1.1` and `8.8.8.8` and reached
+  `https://one.one.one.one`. The same Pod without the policy reached every one of them.
+- **Q7 on k3s v1.37.2:** a WebSocket `pods/exec` gets 403 with `get` alone and 403 with `create` alone, and 101 with
+  both.
+- **The manager's identity** (`manager-rbac.json`) and its long-lived token Secret `orbit-sandbox-manager-token`.
+  With that token alone, it is refused every read and exec in `orbit-cloud`.
+- **ResourceQuota `sandbox-budget`:** `requests.cpu` 4, `requests.memory` and `limits.memory` 24Gi (32Gi since
+  2026-12-04, Q8),
+  `requests.ephemeral-storage` and `limits.ephemeral-storage` 8Gi, `requests.storage` 1Ti (also for
+  `sandbox-data-xfs`), `pods` 8, `persistentvolumeclaims` 100.
+- **Both sandbox webhooks** (`orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`), with no `caBundle`
+  (`orbitd.io`'s certificate is publicly trusted).
+  - While the switch is off, they refuse every sandbox Pod and every manager exec (`NO_SANDBOXES`).
+  - With `orbitd.io` unreachable from k3s, the manager's exec is refused, and an operator's `kubectl exec` into a
+    runner Pod still works.
+- **k3s `node-name: workstation`**, after the incident below.
+- **The policy across a k3s restart** (owner-approved, 15:55:42Z, with node-name pinned).
+  - The sandbox webhook admits no hand-made Pod in `orbit-cloud-sandboxes`. So the confined probe ran in a scratch
+    namespace, under a copy of `sandbox-egress` whose spec was checked identical. Before the restart, the copy gave
+    the same full matrix as the original.
+  - The probe checked once a second from 15:55:27Z to 15:59:46Z, the restart included: 209 checks, the API at
+    `192.168.1.11:6443` never reached, `1.1.1.1:443` always reached.
+  - An unconfined probe reached that API in 205 of its 207 checks over the same window.
+  - The node stayed `workstation`. The four runners kept running (0 restarts), every volume stayed attached, and
+    csi-attacher kept its lease.
+
+### Switched on by T19 (2026-12-02, with the owner's approval)
+
+- **Release:** production runs `f8a4a2c8fb` (apiserver started 23:16:15Z), on main after `d3762088b4`, with the
+  sandbox images of `v0.1.261-beta.136`: `10.66.0.1:5000/orbit-sandbox-base@sha256:bdd2cc4d…79dbdd` and
+  `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…1cc1d8`.
+- **The profile's `sandbox` section:** `context` with kubeconfig `kubeconfig-orbit-ws03-sandbox.json` (mode 0600,
+  `/var/lib/orbit-cloud-runners/` in the container), context `orbit-ws03-sandbox-manager`, server
+  `https://10.66.0.3:6443`, namespace `orbit-cloud-sandboxes`, username
+  `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`; `runtimeClass` `gvisor`; `storageClass`
+  `sandbox-data-xfs`; `baseImage` and `defaultImage` as printed by `publish-sandbox-images.sh`; the four `/32`s;
+  the thirteen probe targets above; resolvers `1.1.1.1` and `8.8.8.8`. No `clusterDns`: `kube-dns` is
+  `10.43.0.10`, the default. No `budget`.
+- **The runners' `capacity`** cut by the sandboxes' share in the same write: `cpu` 4, `memory` 16Gi,
+  `ephemeralStorage` 24Gi, `pods` 24, `attachments` 24, storage `usable` 9Ti. The profile before it is
+  `profile.json.bak-20261202T231533Z-before-t19-sandbox`.
+- **The switch:** `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true` in `.env` (the one before it is
+  `.env.bak-20261202T231551Z-before-t19-sandbox-switch`), read inside the container with `docker exec … env`.
+- **Readiness:** the RuntimeClass and the StorageClass were ready at 23:16:24Z. The first canary failed on the
+  startup race ([the runbook](sandbox-operations.md#enable)), and the next passed: `the sandbox network is ready` at
+  23:17:36Z.
+- **Checked from sandboxes Orbit made** (T19's evidence report has each output):
+  - Every private probe target, cluster DNS, the router, the apiserver's host and the public `/32`s were refused.
+    A listener on `.3`'s own public address, and one in a scratch Pod on the Pod network, were refused too. The
+    scratch Pod stood in for a runner Pod, which listens on nothing. The node reached each of them.
+  - The webhook refused nine shape changes of a sandbox's run Pod at its wake (`NOT_THE_SANDBOX_SHAPE`).
+  - The manager's exec into `orbit-cloud` was refused (403).
+  - A create the quota could not fit failed `SANDBOX_NO_CAPACITY` and left no PVC.
+  - With the RuntimeClass, and then the StorageClass, deleted for a minute, a create was refused
+    `SANDBOX_RUNTIME_MISSING`, then `SANDBOX_STORAGE_MISSING`. Each was put back from its saved copy and read ready
+    again within a minute.
+  - Stopped sandboxes woke in another session with their files, packages and Postgres data.
+  - A Cloud session ran the apiserver's sandbox pg specs in a sandbox of 8 GiB, peaking under 3.3 GiB, and its
+    runner was held awake only while the sandbox ran.
+
+### Read back (2026-12-03, read-only, with the owner's approval)
+
+On `.3`, against this section:
+- gVisor `release-20261123.2`; `runsc` and the shim in `/usr/local/bin` with `gvisor-bin/` beside them; the k3s
+  containerd template and `/etc/containerd/runsc.toml` as the [runbook](sandbox-operations.md#before-switching-on)
+  gives them. k3s v1.37.2+k3s1; node `workstation`, pinned; network policy not disabled, four `KUBE-NWPLCY` chains.
+- ResourceQuota `sandbox-budget`: every total as listed above.
+- NetworkPolicy `sandbox-egress`: no ingress, one egress rule, 19 `except` entries, four of them the public `/32`s.
+- RuntimeClass `gvisor`, StorageClass `sandbox-data-xfs`, the manager's Role and RoleBinding, and both sandbox
+  webhooks (`failurePolicy: Fail`, at `orbitd.io`, no `caBundle`).
+- Kubelet image GC 85/80, minimum age 2m, hard eviction below 5% free. 62 GiB of memory, 36 GiB available with one
+  8 GiB sandbox running.
+
+On the apiserver's host:
+- The switch reads `true` in the container and in `docker compose config apiserver`.
+- The profile's `sandbox` section and the runners' `capacity` are as listed above (four blocked `/32`s, the thirteen
+  probe targets, both resolvers, the two image digests; no `sizes`, `deadlines`, `clusterDns` or `budget`), and the
+  apiserver's own parser accepts it. `maxActiveUsers` is 32 and storage `headroom` 1Ti.
+- The release had moved on from `f8a4a2c8fb`: a deploy of main was under way (`26bf753f62` to `4f31252623`). The
+  apiserver's log, read during it, began at about 02:38Z and showed the sandbox runtime, storage and network ready
+  within 11 seconds of sandboxes starting.
+
+## Incident 2026-12-02: a k3s restart under a new host name
+
+At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when
+.3 got its Ceph monitor. k3s had no `node-name`, so the next restart, T19's at 15:22:37Z, registered a second node,
+`gateway`.
+- Its kubelet stopped every container of node `workstation`: the four Orbit Cloud runners (all READY, killed with
+  exit 137) and the CSI node plugins.
+- The manager started the runners' next generations, and the scheduler put them on `gateway`.
+- `node-name: workstation`, pinned at 15:26:38Z in `/etc/rancher/k3s/config.yaml.d/90-node-name.yaml`, brought the
+  node back at 15:26:46Z, before any eviction.
+- Deleting node `gateway` (15:30:40Z) left those four Pods `Failed` by the taint manager without having started.
+  That is no proof of a stop, so each runner waited in `FENCING` (`PREDECESSOR_STOP_UNPROVEN`).
+- No session was lost. The one session on those runners was idle between turns; the reaper settled no work.
+
+**Recovery, with the owner's approval (15:36Z):** a storage fence per runner, following [Failover](managed-runner-kubernetes-operations.md#failover).
+- The only Ceph client of each runner image was an idle, unmounted `rbd-nbd` re-attach on .3. It was unmapped
+  through the Ceph-CSI node plugin, and its client blocklisted by address and nonce.
+- A `STORAGE_FENCE` receipt was written as ConfigMap `mr-fence-<runner uuid>`, and the stop-report finalizer was
+  removed with the UID-tested patch.
+- The runners were READY on `workstation` again at about 15:42Z.
+
+**Ceph blocklist entries this left** (OSD map epoch 441). Each names one dead `rbd-nbd` instance by its random nonce,
+so it matches no other client. They run to Ceph's maximum, 2106-02-07, because a receipt accepts no expiring fence:
+
+| Entry | Runner image (pool `kubernetes`) |
+| --- | --- |
+| `192.168.1.11:0/4089012878` | `csi-vol-d858346b-0440-40a1-acfc-4ec3d63f44fb` |
+| `192.168.1.11:0/3292658088` | `csi-vol-e03b2341-4ec0-44a3-82e7-6819a19d7c87` |
+| `192.168.1.11:0/3802907078` | `csi-vol-0b6f84c1-d86e-4bf1-9fcf-1ad5fda8623c` |
+| `192.168.1.11:0/3038498112` | `csi-vol-33853311-d881-4a98-a0e3-4598fce1af7c` |
+
+`ceph osd blocklist ls` lists them. Leave them: removing one (`ceph osd blocklist rm <entry>`) gains nothing. The
+four `mr-fence-*` ConfigMaps in `orbit-cloud` are the receipts; the manager has recorded them.
+
+**Before any k3s restart on .3,** check that `node-name` is still pinned and that `kubectl get nodes` lists only
+`workstation`. Also check the conditions of [the kubelet change's step 3](managed-runner-kubernetes-operations.md#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill):
+no runner mid-turn, and no volume attaching.
+
+## Runner egress (2026-12-04)
+
+Runner Pods and the Drive plugin's Pod reach cluster DNS and public IPv4 and, of everything private, only what is
+named below. Both policies come from [deploy/managed-runner/network](../deploy/managed-runner/network/README.md)
+and were applied from workspace `orbit-ws03` with the owner's agreement (times in UTC):
+
+| Namespace | NetworkPolicy | Applied | Canary |
+| --- | --- | --- | --- |
+| `orbit-cloud` | `runner-egress` | 2026-12-04 01:12 | refused at 25 targets, DNS answered, public reached |
+| `orbit-drive-system` | `drive-csi-egress` | 2026-12-04 01:20 | refused at 23 targets, DNS answered, public reached |
+
+**What the owner decided (2026-12-04):**
+
+- Nothing private is allowed by default; an exception is one address and one port, named in an annotation.
+- **Ceph RGW** is the one exception, in both namespaces: `10.66.0.2:7480` and `192.168.1.12:7480`, for
+  [direct S3 transfer](drive-direct-s3-transfer-design.md) (§9, decision 2). It narrows to one address once the
+  direct endpoint is chosen.
+- The gateway's plain-HTTP port `10.66.0.4:2086` is refused. The owner allowed it for as long as the upload
+  measurements needed it; both had ended before the policy was applied, so no rule was added.
+- The Drive plugin's namespace gets the policy too, with the Kubernetes API server (`192.168.1.11:6443`, the
+  endpoint behind `10.43.0.1:443`) allowed: the plugin reads mount credentials from it.
+
+**The blocked list** is three public `/32`s: the sandbox list (above) without orbit-prod's public address. The link
+gateway's name resolves to that address and every runner holds a connection to it, so it must stay reachable. The
+addresses are in the Orbit task "Cloud runner internal route D1", not here.
+
+**Inventory before applying.** `conntrack` is not installed on `.3`, so a sampler read `/proc/net/nf_conntrack`
+every 5 seconds from 2026-12-03 18:17 to the apply, and kept each private destination a Pod opened a connection to.
+Runner Pods used cluster DNS and the link gateway's address. One runner Pod also used `10.66.0.2:7480`,
+`192.168.1.12:7480`, `10.66.0.4:2086` and `192.168.1.12:17480` between 18:21 and 19:17: the upload measurements
+of that night, the last one through a listener that no longer exists. The Drive plugin's Pod used DNS and the API
+server. Nothing else private was used, by either namespace. The window was a night and the first hour of a working
+day.
+
+**Baseline.** Before any policy, the canary failed in both namespaces, as it must: a Pod connected to all 25
+targets, and the LAN router answered its DNS query.
+
+**Probe targets** (each connected from a Pod in the baseline): `10.66.0.4:5432`, `:2086`, `:443` and `:22`;
+`10.66.0.3:6443`, `:10250` and `:30500`; `192.168.1.11:6443` and `:10250`; `10.43.0.1:443`; `10.66.0.1:22`;
+`10.66.0.2:22` and `:9100`; `192.168.1.12:22`, `:3300` and `:6789`; `192.168.1.1:80`, `:443` and `:53`;
+`192.168.1.254:80` and `:443`; and ports 22 and 80 of two addresses of the blocked list. In `orbit-drive-system`
+the two API server targets are reached on purpose and are not among the refused 23.
+
+**From a real runner Pod**, six minutes after the apply: a session ran a turn, `https://github.com` and
+`https://orbitd.io/healthz` answered 200, thirteen of the targets above were refused, both RGW addresses connected,
+and the Drive was mounted and connected. Every running runner kept its link connection through the apply.
+
+To check again, after every upgrade or restart of k3s and after any change to a policy (the image is the
+`orbit-sandbox-base` of the running release, by digest):
+
+```sh
+deploy/managed-runner/network/verify.sh --namespace orbit-cloud --image <registry>/orbit-sandbox-base@sha256:<digest> \
+  --refused 10.66.0.4:5432,10.66.0.4:2086,10.66.0.3:6443,10.66.0.3:10250,10.43.0.1:443,10.66.0.1:22,10.66.0.2:22,192.168.1.12:6789,192.168.1.1:80,192.168.1.254:80
+```
+
+To remove one: `kubectl -n orbit-cloud delete networkpolicy runner-egress`, or
+`kubectl -n orbit-drive-system delete networkpolicy drive-csi-egress`. It takes effect at once.
+
+**Checked again 2026-12-05 14:56** (read-only, from `orbit-ws03`): both policies unchanged since the apply. The
+canary refused 20 targets in `orbit-cloud` and 18 in `orbit-drive-system`, each open from the node, among them the
+gateway's internal listener `10.66.0.4:443` (D2), which runner Pods reach only once D3 adds its own exception rule.
+DNS answered and `1.1.1.1:443` was reached, and a runner-image Pod reached both RGW exceptions (and, in
+`orbit-drive-system`, `192.168.1.11:6443`). Four runners were running with no restarts, the Drive was connected,
+and the Drive plugin's log of the last 24 hours had no `secret`, `forbidden`, `timeout` or `refused` line.
+
+**Not established:** nothing runs the canary on a schedule, and the inventory did not cover a whole working day.
+A session that needs another private address is refused it until the owner names an exception.
+
+### The internal route (2026-12-05)
+
+Runner Pods and the Drive plugin now reach orbit-prod over the overlay, through the gateway's internal listener
+`10.66.0.4:443`, instead of through the CDN. The owner chose this on 2026-12-04 whatever the speed difference; how
+it works is in [An internal route for managed runners on Kubernetes](self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes).
+Times in UTC:
+
+| When | What |
+| --- | --- |
+| 15:35 | Both policies gained one rule, `10.66.0.4/32` TCP 443 (annotation `orbit.dev/internal-route`). The canary then refused 19 targets in `orbit-cloud` and 17 in `orbit-drive-system`, and reached `10.66.0.4:443`. |
+| 15:48 | `runner.hostAliases` set in the production profile: `orbitd.io` and `c1.link.orbitd.io` to `10.66.0.4`. |
+| 15:50 | Release `2d43d85cb7` deployed (apiservers handed over without a gap). The internal listener started serving the link host and proxying it to the link gateway. |
+| 15:52 | The Drive plugin's DaemonSet got the same host entries; its Pod was replaced by hand (OnDelete) and adopted the 4 mounted drives. |
+| 16:05 | The owner's runner, put to sleep and woken, started in the first aliased runner Pod. |
+
+**The link (branch B, as amended after D2).** D2 had already given the link gateway the public address alone, so
+the internal listener's `443` belongs to nginx. A second server block there answers the link host and proxies it to
+the link gateway over TLS ([gateway/internal-listener](../gateway/internal-listener/README.md#the-runner-link)).
+The link gateway was not restarted. It sees these connections as coming from nginx's container address.
+
+**Measured** from the owner's runner Pod, 1 GiB of random data each, the same Pod size and node:
+
+| | Before (CDN) | After (internal) |
+| --- | --- | --- |
+| `orbit drive put` | 63.40 s (16.9 MB/s) | 53.15 s (20.2 MB/s) |
+| `cp` into `~/Drive` then `sync` | 51.21 s (21.0 MB/s) | 26.98 s (39.8 MB/s) |
+
+**Checked from that Pod:** both names resolve to `10.66.0.4` and answer with a verified certificate (web 200, link
+426 to a plain request). `10.66.0.4:5432`, `:2086` and `:22`, `10.66.0.3:6443` and `:10250`, `10.66.0.1:22`,
+`192.168.1.12:6789` and `192.168.1.1:80` are refused. The gateway's access log showed the runner's API calls,
+the Drive's chunk uploads, a key-gateway turn (`POST /api/gw/codex/responses`) and a sandbox exec WebSocket (101)
+arriving from `10.66.0.3`. The region check answered `unknown` to a request carrying forged `CF-IPCountry` and
+`X-Forwarded-For` headers, and the runner kept its last decided region, as O2 decided.
+
+**Not yet moved:** runner Pods started before 15:48 keep the CDN route until their next start.
+
+## Monitoring (2026-12-03)
+
+Production's Prometheus on `10.66.0.4` watches this cluster ([self-hosting, Kubernetes](self-hosting.md#kubernetes))
+from the release that carries the three scrape jobs, once the two targets files below exist.
+The owner approved installing the two components; they were applied from workspace `orbit-ws03` with
+`kubectl apply -f deploy/monitoring/k8s/`, into a new namespace, `orbit-monitoring`. Nothing else on the node changed:
+no k3s file, no restart, no other namespace.
+
+| Piece | Actual |
+| --- | --- |
+| kube-state-metrics | Deployment `kube-state-metrics`, v2.20.0, `registry.k8s.io/kube-state-metrics/kube-state-metrics@sha256:42cfe372…fc5b`; `--resources=nodes,persistentvolumeclaims,pods,resourcequotas`; ClusterRole `orbit-kube-state-metrics`, list and watch on those four; NodePort **30808** |
+| Kubelet metrics proxy | Deployment `kubelet-metrics`, Caddy 2.11.9, `docker.io/library/caddy@sha256:003a9780…36f0`; forwards `GET /metrics` and `GET /metrics/resource` to `https://192.168.1.11:10250` with its own ServiceAccount token, checking the kubelet's certificate (issued by the k3s server CA for `workstation`); ClusterRole `orbit-kubelet-metrics`, get on `nodes/metrics`; NodePort **30910** |
+| Reach | Both NodePorts answer on `10.66.0.3` (WireGuard) and on no other address of the node: `kube-proxy-arg: nodeport-addresses=10.66.0.3/32`. Plain HTTP, no password |
+| Images | Pulled from upstream by digest. The same digests are also in the registry as `kube-state-metrics/kube-state-metrics:v2.20.0` and `library/caddy:2.11.9-alpine`, at `10.66.0.1:5000` and at `10.66.0.3:30500` |
+| Scrape cost | The kubelet's `/metrics` is 7.2 MB (k3s serves the API server's metrics there too), 0.3 MB compressed. Prometheus reads it once a minute and keeps the 54 `kubelet_volume_stats_*` series; `/metrics/resource` is about 200 series every 15 seconds |
+
+No token for the cluster is on `10.66.0.4`: the proxy adds its own inside the cluster, and Prometheus asks it without
+one. The two files Prometheus finds the cluster through, on `10.66.0.4` under `/root/orbit`, both mode 644:
+
+`data/monitoring/targets/kube-state-metrics/k3s.yml`
+
+```yaml
+- targets:
+    - 10.66.0.3:30808
+  labels:
+    cluster: orbit-ws03
+```
+
+`data/monitoring/targets/kubelet/k3s.yml`
+
+```yaml
+- targets:
+    - 10.66.0.3:30910
+  labels:
+    cluster: orbit-ws03
+```
+
+The alerts are in [self-hosting, Alerts](self-hosting.md#alerts). "Pod restarting repeatedly" watches every namespace
+whose name starts with `orbit-`: the runners, the sandboxes, the Drive and documents CSI, the registry, the Postgres
+standby and `orbit-monitoring` itself. The others watch the whole cluster, qBittorrent and Ceph-CSI included. A
+sleeping runner's volume is not mounted, so the kubelet has no figure for it and "Volume claim over 85%" cannot see
+it until the runner wakes. A sandbox volume is 10 GiB, always under the 10 GiB floor, so it alerts at 85% full.
+
+To have the node pull these two images from the WireGuard registry instead of upstream, use `10.66.0.3:30500` in the
+manifests' `image:` lines: the node's `registries.yaml` lists it.
+
+To remove it: `kubectl delete -f deploy/monitoring/k8s/`, and delete the two targets files on `10.66.0.4`.
+
+Checked on 2026-12-03, before any release carried the jobs:
+
+- Both Deployments rolled out in 9 seconds with 0 restarts. Every other Pod of the cluster had the same UID, start
+  time and restart counts before and after: the five runners, the Drive and documents CSI, the registry, the
+  Postgres standby, Ceph-CSI, `kube-system` and qBittorrent.
+- From the node, the two NodePorts answered 200 on `10.66.0.3` and nothing on `192.168.1.11`, `192.168.1.240` and
+  `127.0.0.1`; from another machine of the LAN, nothing on `192.168.1.11`. The proxy answered 404 to
+  `/metrics/cadvisor`, `/pods`, `/stats/summary`, `/logs/`, `/configz` and to a POST.
+- A Prometheus and a Grafana started from the repository's own files on another WireGuard machine scraped the three
+  jobs. All 16 panels of the `Kubernetes` dashboard had data and all 7 rules evaluated.
+- A throwaway Pod that exits at once, in a throwaway namespace `orbit-alert-test`, raised "Pod restarting repeatedly"
+  5 minutes after the rule first saw it, with the rules as shipped. Between restarts the kubelet reported the
+  container now as `terminated`, now as waiting in `CrashLoopBackOff`; the rule reads both. The namespace was deleted
+  afterwards.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes
@@ -271,3 +748,4 @@ rollback.
 - [Session checkout storage design](session-checkout-storage-design.md)
 - [Ceph-CSI XFS reflink patch](../deploy/managed-runner/csi-xfs-reflink/README.md)
 - [Ceph RBD storage preparation](../deploy/managed-runner/storage/README.md)
+- [Cluster monitoring manifests](../deploy/monitoring/k8s/kube-state-metrics.yaml)

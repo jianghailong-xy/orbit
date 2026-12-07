@@ -39,7 +39,6 @@ export class CoordinatorFactQueueService {
     try {
       const projects = await this.prisma.project.findMany({
         where: {
-          coordinatorEnabled: true,
           status: 'OPEN',
           ...(sessionId ? { coordinatorSessionId: sessionId } : {
             coordinatorSession: {
@@ -88,7 +87,7 @@ export class CoordinatorFactQueueService {
           if (resend) {
             await this.deliveries.requeue(fact, resend);
           } else {
-            // All three producers compose the same Automatic switch and convergence authorizer.
+            // All three producers compose the same convergence authorizer.
             await this.deliveries.queue(fact, this.stopped.authorize, { holdWhilePaused: true, waited: true });
           }
         }

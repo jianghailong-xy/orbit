@@ -3,6 +3,7 @@ package io.orbitd.android.directory
 import io.orbitd.android.core.protocol.SessionFacts
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
@@ -30,7 +31,10 @@ enum class SessionMark(val word: String, val tone: Tone) {
     NEEDS_YOU("Needs you", Tone.AMBER),
     FAILED("Failed", Tone.RED),
     RETRYING("Retrying", Tone.GREY),
-    ON_HOLD("On hold", Tone.GREY);
+    ON_HOLD("On hold", Tone.GREY),
+    /** A conversation whose turn runs but whose runner is not answering, so nothing arrives until it is back (the server's
+     * `runnerUnreachable`; web and OrbitKit draw it too). */
+    RUNNER_UNREACHABLE("Runner unreachable", Tone.GREY);
 
     enum class Tone { AMBER, RED, GREY }
 }
@@ -62,7 +66,7 @@ object SessionDisplay {
     /** The six facts (contracts/session-state.contract.json) and the two counts beside them that a mark reads, as the payload sent them. */
     data class Facts(val phase: String?, val released: Boolean?, val lastTurnOutcome: String? = null, val waitingOn: String? = null,
         val endReason: String? = null, val workFinished: Boolean? = null, val activity: String? = null, val pendingApprovals: Int = 0,
-        val runningBgCount: Int = 0)
+        val runningBgCount: Int = 0, val runnerUnreachable: Boolean? = null)
 
     private fun phaseOf(f: Facts): SessionDisplayState? = when (f.phase) {
         "PENDING" -> SessionDisplayState.QUEUED
@@ -87,6 +91,7 @@ object SessionDisplay {
             if (f.waitingOn == "PERSON" || f.pendingApprovals > 0) add(SessionMark.NEEDS_YOU)
             if (failure) add(if (f.waitingOn == "WAKE") SessionMark.RETRYING else SessionMark.FAILED)
             if (f.waitingOn == "HOLD") add(SessionMark.ON_HOLD)
+            if (f.runnerUnreachable == true) add(SessionMark.RUNNER_UNREACHABLE)
         }
     }
 
@@ -113,5 +118,6 @@ object SessionDisplay {
     /** The facts of a session ref as a task or a link carries it. */
     fun facts(o: JsonObject): Facts = Facts(SessionFacts.phase(o), SessionFacts.released(o), SessionFacts.lastTurnOutcome(o), SessionFacts.waitingOn(o),
         SessionFacts.endReason(o), SessionFacts.workFinished(o), (o["activity"] as? JsonPrimitive)?.contentOrNull,
-        (o["pendingApprovals"] as? JsonPrimitive)?.intOrNull ?: 0, (o["runningBgCount"] as? JsonPrimitive)?.intOrNull ?: 0)
+        (o["pendingApprovals"] as? JsonPrimitive)?.intOrNull ?: 0, (o["runningBgCount"] as? JsonPrimitive)?.intOrNull ?: 0,
+        (o["runnerUnreachable"] as? JsonPrimitive)?.booleanOrNull)
 }

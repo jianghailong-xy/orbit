@@ -1,0 +1,194 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
+import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
+import { ApiError, listSandboxes, stopSandbox } from '../api';
+import {
+  accountDiskLine,
+  historyTime,
+  imageLine,
+  orderSandboxes,
+  purposeLine,
+  queuedCountLine,
+  stateLine,
+  timeLine,
+} from '../lib/sandboxRows';
+import { useToast } from '../lib/toast';
+import { ago } from '../lib/watches';
+import { FoldedName, useRotation } from './BackgroundShellsTray';
+import { Popconfirm } from './ui/Popconfirm';
+import { useNow } from './WatchParts';
+
+const QUERY_KEY = 'sandboxes';
+const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
+
+/**
+ * The Sandboxes row of the session panel (docs/sandbox-design.md §9, S11): one row per sandbox that runs for the
+ * open session, running first, then stopped, then deleted. Each is headed by its purpose, with its image's short name and digest,
+ * its disk used of its size and the time left or the purge date under it, and its state beside it; one made before
+ * create asked for a purpose is headed by its image. Stop is on a running one, and asks first; a queued one says
+ * "Waiting for room" with its place and since when, and has Stop waiting in Stop's place, the same stop (§16.8). There
+ * is no Delete here: a stopped sandbox is deleted by itself 30 days after its last stop (Settings → Sandboxes keeps Delete). Drawn in the Background processes tray's shell (`.bg-tray`) and rows (`.bg-shell`), and folded
+ * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
+ * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
+ * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
+ * is named and marked with the running ones but counted apart: "1 running · 1 queued", or "1 queued" (§16.8). Unlike that row, a settled sandbox stays after the
+ * person's next message: the panel keeps every sandbox of the session, deleted ones too. Hidden while the session has
+ * none and while the server has sandboxes off (the route is a 404).
+ */
+export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
+  const [open, setOpen] = useState(false);
+  const toast = useToast();
+  const client = useQueryClient();
+  const now = useNow(30_000);
+  const query = useQuery({
+    queryKey: [QUERY_KEY, sessionId],
+    queryFn: () => listSandboxes(sessionId),
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+    // A stop or a wake takes seconds: read again soon while any sandbox is between states.
+    refetchInterval: (q) => (q.state.data?.some((row) => row.state !== 'RUNNING' && !SETTLED.has(row.state)) ? 3_000 : 30_000),
+  });
+  const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
+  const stop = useMutation({
+    mutationFn: (id: string) => stopSandbox(id),
+    onSuccess: refresh,
+    onError: (error: Error) => toast.error(error.message),
+  });
+  // The server narrows the list to this session; an apiserver from before that parameter answers the whole account's.
+  const rows = orderSandboxes((query.data ?? []).filter((row) => row.runsForSessionId === sessionId));
+  // No cut-off: a settled sandbox stays named until it leaves the list.
+  const folded = backgroundRow(rows.map(asBackgroundItem), null, true);
+  const rotation = useRotation(folded.hidden ? null : folded.name, open);
+  if (folded.hidden) return null;
+  const { name } = folded;
+  const count = queuedCountLine(rows) ?? folded.countLine;
+  // The rule names a running sandbox whenever one runs.
+  const anyRunning = name.mode === 'rotate' || name.item.mark === 'running';
+  const spoken = count ?? (name.mode === 'rotate' ? name.items[0].name : name.item.name);
+  return (
+    <div className={`bg-tray sandbox-strip${open ? ' bg-open' : ''}`}>
+      <div className="bg-tray-row" onClick={() => setOpen((o) => !o)}>
+        <CloudServerOutlined className="bg-tray-ico" />
+        {open ? (
+          <>
+            <span className="bg-tray-title">Sandboxes</span>
+            {count && <span className="bg-tray-count">{count}</span>}
+          </>
+        ) : (
+          <>
+            <span className="bg-tray-title bg-tray-label">Sandboxes</span>
+            <FoldedName name={name} rotation={rotation} />
+          </>
+        )}
+        <span className="wt-spacer" />
+        {!open && count && <span className="bg-tray-count">{count}</span>}
+        {!open && anyRunning && <LoadingOutlined spin className="chat-tool-status running" />}
+        <button
+          type="button"
+          className="wt-expand"
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen((o) => !o);
+          }}
+          aria-expanded={open}
+          aria-label={open ? 'Hide sandboxes' : `Sandboxes, ${spoken}`}
+        >
+          {open ? '▾' : '▸'}
+        </button>
+      </div>
+      {open && (
+        <div className="bg-tray-list">
+          {rows.map((row) => (
+            <SandboxRow
+              key={row.id}
+              row={row}
+              now={now}
+              onStop={() => stop.mutateAsync(row.id)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A sandbox as an item of the Background row's rule: named by its purpose, else its image; running until it settles.
+ * No stop time is kept, so a stopped one ends at its purge date (always 30 days after its last stop), a deleted one when
+ * it was deleted, and a failed one, which has neither, when it was created.
+ */
+function asBackgroundItem(row: SandboxView): BackgroundRowInput {
+  return {
+    shellId: row.id,
+    command: imageLine(row).image,
+    description: purposeLine(row) ?? undefined,
+    startedSeq: Date.parse(row.createdAt),
+    status: !SETTLED.has(row.state) ? 'running' : row.state === 'FAILED' ? 'failed' : 'killed',
+    endedAt: row.purgedAt ?? row.purgeAt ?? row.createdAt,
+  };
+}
+
+function SandboxRow({
+  row,
+  now,
+  onStop,
+}: {
+  row: SandboxView;
+  now: number;
+  onStop: () => Promise<unknown>;
+}) {
+  const { image, digest } = imageLine(row);
+  const purpose = purposeLine(row);
+  const imageText = (
+    <>
+      {image}
+      {digest && <span className="bg-shell-id sandbox-digest"> @{digest}</span>}
+    </>
+  );
+  const time = timeLine(row, now);
+  const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
+  return (
+    <div className={`bg-shell sandbox-row sandbox-${row.state.toLowerCase()}`} data-sandbox-state={row.state}>
+      <div className="bg-shell-head">
+        {purpose ? (
+          <span className="bg-shell-cmd sandbox-purpose" title={purpose}>
+            {purpose}
+          </span>
+        ) : (
+          <span className="bg-shell-cmd sandbox-image">{imageText}</span>
+        )}
+        <span className="sandbox-state" title={purgedAt ? historyTime(purgedAt) : undefined}>
+          {stateLine(row)}{purgedAt && ` ${ago(purgedAt, now)}`}
+        </span>
+        {row.state === 'QUEUED' && (
+          <button type="button" className="chat-subagent-link chat-job-stop-btn" onClick={() => void onStop().catch(() => undefined)}>
+            Stop waiting
+          </button>
+        )}
+        {row.state === 'RUNNING' && (
+          <Popconfirm
+            title="Stop this sandbox?"
+            description="Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
+            confirmText="Stop"
+            danger
+            onConfirm={onStop}
+            trigger={
+              <button type="button" className="chat-subagent-link chat-job-stop-btn">
+                Stop
+              </button>
+            }
+          />
+        )}
+      </div>
+      <div className="bg-shell-sub sandbox-facts">
+        {purpose && (
+          <>
+            <span className="sandbox-image">{imageText}</span>
+            {' · '}
+          </>
+        )}
+        {[accountDiskLine(row), time].filter(Boolean).join(' · ')}
+      </div>
+    </div>
+  );
+}

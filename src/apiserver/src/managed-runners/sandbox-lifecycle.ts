@@ -1,0 +1,1659 @@
+import { randomUUID } from 'node:crypto';
+
+import { BadRequestException, ConflictException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import type {
+  ManagedSandbox,
+  ManagedSandboxExecState,
+  ManagedSandboxPurgeReason,
+  ManagedSandboxQueueCause,
+  ManagedSandboxQueueOutcome,
+  ManagedSandboxState,
+  ManagedSandboxStopReason,
+  Prisma,
+  PrismaClient,
+} from '@prisma/client';
+
+import { KubeApiError, sandboxPodState, type KubeEvent, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
+import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
+import { sandboxSizes } from './sandbox-sizes';
+import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_KEPT_CAP, wakeSandbox } from './managed-sandbox-capacity';
+import {
+  buildSandboxRunPod,
+  buildSandboxUnpackPod,
+  SANDBOX_APP_LABEL_VALUE,
+  SANDBOX_DEPLOYMENT_LABEL,
+  SANDBOX_ID_LABEL,
+  SANDBOX_INIT,
+  SANDBOX_TERMINATION_GRACE_SECONDS,
+  sandboxDeploymentId,
+  sandboxPvcName,
+  sandboxRunPodName,
+  sandboxUnpackPodName,
+} from './managed-sandbox-pods';
+import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
+import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
+import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
+import {
+  parseImageReference,
+  RegistryUnavailable,
+  resolvedDefaultImage,
+  SandboxImageRefused,
+  type ResolvedSandboxImage,
+  type SandboxImageResolver,
+} from './sandbox-registry';
+import type { SandboxRefusal } from './sandbox-readiness';
+import {
+  noSmaller,
+  queuedAheadNoLarger,
+  quotaRefused,
+  roomQueuedFor,
+  SANDBOX_CANNOT_FIT_FAILURE,
+  SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS,
+  SANDBOX_QUEUE_LEASE_MS,
+  SANDBOX_QUEUE_PASS_EVERY_MS,
+  sandboxQueueJoined,
+  sandboxQueuePosition,
+  schedulerMessage,
+  unschedulableAt,
+  type SandboxAsk,
+  type SandboxRoom,
+} from './sandbox-queue';
+import { eventClause, quoteKubernetes, readStuckPod, type StuckReasonContext } from './sandbox-stuck-reason';
+
+export { quotaRefused };
+
+/**
+ * A sandbox's lifecycle (docs/sandbox-design.md §4.2, §4.3, §4.5, §6), as the manager drives it:
+ *
+ *   create: RESOLVING → PROVISIONING → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
+ *   wake:                                                 STOPPED → WAKING → RUNNING
+ *   STOPPED ─(30 days, a delete, or recycled by a create at the kept limit)─▶ PURGED;  any state before RUNNING may
+ *   go to FAILED
+ *   PROVISIONING, UNPACKING, STARTING or WAKING ─(the quota has no room)─▶ QUEUED ─(room)─▶ the state it left;
+ *   UNPACKING, STARTING or WAKING ─(its Pod Unschedulable for 30 s, S33)─▶ QUEUED, the Pod deleted;
+ *   a create or a wake behind an earlier queued request ─▶ QUEUED at the call;
+ *   QUEUED ─(cannot fit, §16.4)─▶ FAILED (a create) or STOPPED, NO_CAPACITY (a wake); there is no time limit (S35)
+ *
+ *   RESOLVING     the image resolved to a digest; its Env, WorkingDir and compressed size read from the registry, the
+ *                 4 GiB ceiling enforced (sandbox-registry.ts); the default image is read from the profile instead,
+ *                 which names it by digest with all three
+ *   PROVISIONING  the PVC `sandbox-<id>` of `diskGiB`, labelled with the sandbox and the deployment, until it is Bound
+ *   UNPACKING     the unpack Pod: only Orbit's copier, under its pinned command, with an ephemeral-storage limit; its
+ *                 image pulled within the pull allowance (§4.5)
+ *   STARTING      the run Pod of §4.3; `hasRun` is set when its supervisor first accepts commands (its egress proven)
+ *   SEEDING       the runner copies the checkout in (T16): `seedProgress` and `seedEnded`; a seed that fails or stalls
+ *                 is recorded in `seedFailure` and the sandbox runs on
+ *   RUNNING       its run Pod watched: gone or failed under it is LOST, OOMKilled is OUT_OF_MEMORY (T1b)
+ *   STOPPING      the run Pod deleted with its 30 s grace; past STOPPING's deadline, with none
+ *   STOPPED       the volume kept, its compute given back, its purge date 30 days on
+ *   WAKING        compute taken again (managed-sandbox-capacity.ts), the volume's old VolumeAttachment waited out, a
+ *                 new run Pod on the same volume
+ *   QUEUED        waiting for room (§16): no Pod, a volume only if it had one, its reservation kept so it is not
+ *                 recycled while waiting, and no deadline. `queuedFrom` is the state it goes back to, with that state's
+ *                 deadline counted afresh, when a queue pass is given the object it waits for (`queuePass`);
+ *                 `queueCause` says why it waits: QUOTA, SCHEDULER or BEHIND
+ *   PURGED        the PVC deleted, and with it the RBD image (reclaimPolicy Delete); no Pod is ever started for it
+ *
+ * The rules every step keeps:
+ *   - the row is written before any Kubernetes object: each state is committed, naming the object, before the
+ *     object is made, and the admission webhook admits a Pod only while its row is in the state that makes it;
+ *   - each state has a deadline (sandbox-deadlines.ts, profile values); past it the sandbox is FAILED with the state
+ *     and the deadline in `failure`, except SEEDING (the seed fails, the sandbox runs) and STOPPING (no grace). A
+ *     state that waited on its Pod quotes Kubernetes' own reason, read when it fails (S34, sandbox-stuck-reason.ts);
+ *     QUEUED has no deadline (S35);
+ *   - a failure before the first run deletes the volume and gives back its disk; a failure in WAKING keeps it, to be
+ *     woken again or purged on its date;
+ *   - the namespace's ResourceQuota refusing its volume or a Pod (403, "exceeded quota") puts the sandbox in the queue,
+ *     never a wait to that state's deadline and never LOST; so does the scheduler reporting its Pod `Unschedulable`
+ *     for 30 seconds (S33, §16.11), the Pod deleted first. It waits there until room frees or it is cancelled (S35):
+ *     only a request the quota refuses alone in the namespace twice, 30 s apart, ends as SANDBOX_NO_CAPACITY: a
+ *     create is FAILED before its first run, so its volume goes; a wake is STOPPED again with its volume kept (§5,
+ *     §16.4). Orbit keeps no total of its own to check first, and reads no node;
+ *   - the queue's order is the order of asking, kept by the gate and the skip (sandbox-queue.ts): a sandbox about to
+ *     ask for a volume or a Pod joins the queue without asking when an earlier, no larger request waits for the same
+ *     kind of room, and only the apiserver holding the pass lease asks for queued sandboxes;
+ *   - compute is given back in the transaction that marks a sandbox STOPPED, FAILED or PURGED, and its disk in the
+ *     account's transaction that records its volume's deletion, right after the API server accepted it: Kubernetes is
+ *     never called inside a transaction (managed-sandbox-capacity.ts), so a row still holding its disk in PURGED, or
+ *     FAILED before it ran, is one whose volume the next step deletes;
+ *   - every write is a compare-and-set on the state it was read in, under the account's lock, so two apiservers, or a
+ *     step and a stop, never both move a sandbox; every Kubernetes step is idempotent and is simply taken again;
+ *   - a create, each stop, each wake, a failure and a purge write a line of the sandbox's history, and a run is opened
+ *     when it is RUNNING or SEEDING and ended when its stop is recorded, in the transaction that moves it
+ *     (sandbox-history.ts): the history and the core-hours are of what was committed.
+ *
+ * The manager never reads the volume (§4.2): what it knows of the image comes from the registry and is on the row.
+ */
+
+/** A stopped sandbox's volume is kept this long after its last stop (S13). */
+export const SANDBOX_KEEP_DAYS = 30;
+/** A run's TTL when the call names none, and the most one run may be given (§6). */
+export const SANDBOX_TTL_DEFAULT_MINUTES = 120;
+export const SANDBOX_TTL_MAX_MINUTES = 480;
+
+export const SANDBOX_IMAGE_INVALID = 'SANDBOX_IMAGE_INVALID';
+export const SANDBOX_TTL_INVALID = 'SANDBOX_TTL_INVALID';
+/** sandbox_extend of a sandbox that is not running (§7.1). */
+export const SANDBOX_NOT_RUNNING = 'SANDBOX_NOT_RUNNING';
+/** sandbox_extend past 8 hours from the run's start (§6): refused, not clamped. */
+export const SANDBOX_TTL_OVER_MAX = 'SANDBOX_TTL_OVER_MAX';
+/** A create or a wake while the switch is off (§3): the sweep still stops and purges, nothing starts. */
+export const SANDBOXES_OFF = 'SANDBOXES_OFF';
+
+const DAY_MS = 86_400_000;
+/** How long the manager waits for the supervisor's `ctl status`; unanswered, it asks again on the next step. */
+const STATUS_TIMEOUT_MS = 15_000;
+
+/** Before the first run: a failure here deletes the volume (§6). */
+const BEFORE_RUN: readonly ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING'];
+/** With a run Pod a stop ends. */
+const WITH_RUN_POD: readonly ManagedSandboxState[] = ['RUNNING', 'SEEDING', 'WAKING'];
+/** The states the worker visits on every pass. */
+const ACTIVE: ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'STOPPING'];
+/** An image's pull that waiting longer cannot cure. */
+const PULL_NEVER: readonly string[] = ['InvalidImageName', 'ErrImageNeverPull'];
+
+/** What sandbox_create asks for (§7.1), once the route has settled who asks and for which session. */
+export interface SandboxCreateRequest {
+  accountId: string;
+  createdBySessionId: string | null;
+  /** Null: the owner's own terminal (S17). */
+  runsForSessionId: string | null;
+  createdByRunnerId: string | null;
+  /** What it is for, checked by the route (sandbox-control.ts): one trimmed line of at most 200 characters. */
+  purpose?: string;
+  /** Absent: the profile's default image, `orbit-sandbox` (§4.5, §7.1). */
+  imageRef?: string;
+  /** Its CPU; its memory and its disk follow (sandbox-sizes.ts). */
+  cpuMillis?: number;
+  /** An older runner's `memoryGiB`: accepted only when it is what the CPU gives (managed-sandbox-capacity.ts). */
+  memoryMiB?: number;
+  /** An older runner's `diskGiB`: accepted only when it is what the CPU gives (managed-sandbox-capacity.ts). */
+  diskGiB?: number;
+  ttlMinutes?: number;
+  /** `seed: checkout`: STARTING ends in SEEDING. */
+  seed?: boolean;
+}
+
+/** What sandbox_wake asks for (§7.1): any session of the account, or none (S9, S17), and a new CPU if it needs one. */
+export interface SandboxWakeRequest {
+  accountId: string;
+  sandboxId: string;
+  runsForSessionId: string | null;
+  cpuMillis?: number;
+  memoryMiB?: number;
+  ttlMinutes?: number;
+}
+
+type DeadlineState = 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'WAKING' | 'STOPPING';
+
+/**
+ * What a session is told without asking (§6): its sandbox is RUNNING or FAILED after a create or a wake, it ran out of
+ * memory, the cluster had no room to wake it (NO_CAPACITY: STOPPED again, its storage kept), or it joined the queue
+ * for room after its receipt said RESOLVING or WAKING (QUEUED, §16.5).
+ */
+export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY' | 'QUEUED';
+
+/** What one queue pass did (§16.3): for the log, and what the specs read. */
+export interface SandboxQueuePass {
+  /**
+   * `idle`: nothing is queued. `not-due`: no pass is due, or another apiserver holds the lease. `refused`: this
+   * apiserver's readiness refuses for a real reason, so it tried nothing. `no-room`: its canary was refused room, so
+   * nothing queued would fit either. `passed`: the queue was read and tried in order.
+   */
+  outcome: 'idle' | 'not-due' | 'refused' | 'no-room' | 'passed';
+  /** The queued sandboxes asked about, in order, and those that left the queue for the state they came from. */
+  tried: string[];
+  moved: string[];
+}
+
+/** The columns a sandbox has only while it is QUEUED, cleared when it leaves the queue. */
+const NOT_QUEUED = { queuedFrom: null, queuedAt: null, queueEmptyRefusedAt: null, queueCause: null } as const;
+
+/** What the supervisor's `ctl status` says (T4, serve.go): its state, and every probe target a re-probe reached. */
+export interface SupervisorStatus {
+  state: string;
+  breaches: Array<{ target: string; at?: string }>;
+  /** Commands running now, and clients attached to any command (T5): what S12's idle reads. */
+  commandsRunning: number;
+  attached: number;
+  /**
+   * Its worktree mounts (docs/sandbox-worktree-mount-plan.md §6.6.2). Neither count above includes one: a mount,
+   * attached or not, does not keep a sandbox from idling.
+   */
+  mounts: SupervisorMount[];
+  /** The sandbox volume's used and total bytes (statfs), when the supervisor reported them. */
+  disk?: { usedBytes: number; totalBytes: number };
+}
+
+/**
+ * What the lifecycle asks of runtime readiness (sandbox-readiness.ts). Only `refusal` is required: the rest is the
+ * canary's part in the queue (§16.6), which a readiness without a canary leaves out.
+ */
+export interface SandboxLifecycleReadiness {
+  refusal(): Promise<SandboxRefusal | null>;
+  waitingForRoom?(): boolean;
+  canaryIsDueForQueue?(): boolean;
+  startCanary?(): Promise<void>;
+  canaryRun?(): Promise<void> | undefined;
+}
+
+export class SandboxLifecycle {
+  readonly deploymentId: string;
+  readonly deadlines: SandboxDeadlines;
+  /** The profile's sandbox section: its sizes, deadlines and the rest. */
+  readonly sandbox: ManagedRunnerSandboxProfile;
+  private readonly now: () => Date;
+  private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
+  /** What each sandbox last waited on, said in its failure if its deadline passes. In memory: a hint, never a fact. */
+  private readonly waiting = new Map<string, string>();
+  /** Told when a sandbox wants a step now: a create, a wake, a stop. The worker sets it. */
+  onChange: (sandboxId: string) => void = () => undefined;
+  /** Told when a sandbox became RUNNING or FAILED, or ran out of memory: the sweep tells its session (§6). */
+  onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
+  /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
+  readonly enabled: boolean;
+  private readonly readiness?: SandboxLifecycleReadiness;
+  /** The most sandboxes one account keeps (§5); a create at it recycles the oldest stopped one. */
+  private readonly keptLimit: number;
+  /** Who this lifecycle is on the queue's pass lease (§16.3): one per apiserver process. */
+  private readonly passId = randomUUID();
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    /** The sandbox namespace's client; the exec relay (sandbox-exec.ts) opens its `pods/exec` through it too. */
+    readonly kube: SandboxKubeClient,
+    private readonly profile: ManagedRunnerProfile,
+    private readonly images: SandboxImageResolver,
+    options: {
+      now?: () => Date;
+      log?: Pick<Logger, 'log' | 'warn' | 'error'>;
+      /** False while the switch is off. Default true. */
+      enabled?: boolean;
+      /** Runtime readiness (sandbox-readiness.ts): a create or a wake is refused while it gives a refusal. */
+      readiness?: SandboxLifecycleReadiness;
+      /** The kept limit, for a spec that reaches it with a few sandboxes. Default 1000 (SANDBOX_KEPT_CAP). */
+      keptLimit?: number;
+    } = {},
+  ) {
+    if (!profile.sandbox) throw new Error('the managed runner profile has no sandbox section');
+    this.sandbox = profile.sandbox;
+    this.deploymentId = sandboxDeploymentId(profile);
+    this.deadlines = sandboxDeadlines(profile.sandbox);
+    this.now = options.now ?? (() => new Date());
+    this.log = options.log ?? new Logger('Sandboxes');
+    this.enabled = options.enabled ?? true;
+    this.readiness = options.readiness;
+    this.keptLimit = options.keptLimit ?? SANDBOX_KEPT_CAP;
+  }
+
+  // ---- the calls -------------------------------------------------------------------------------------------------
+
+  /**
+   * sandbox_create: the row, RESOLVING and holding its reservation, before anything else exists (§5, §6). Returns at
+   * once; the worker takes it from there. At the kept limit the account's oldest stopped sandbox was recycled in the
+   * same transaction (§5), and its volume is deleted here, as a delete's is.
+   */
+  async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
+    const { noRoom } = await this.mayStart();
+    const imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
+    try {
+      parseImageReference(imageRef);
+    } catch (error) {
+      if (error instanceof SandboxImageRefused) throw new BadRequestException({ code: SANDBOX_IMAGE_INVALID, message: error.message });
+      throw error;
+    }
+    const ttlMinutes = checkedTtl(request.ttlMinutes);
+    const id = randomUUID();
+    const now = this.now();
+    const { created: row, recycled } = await createSandbox(this.prisma, {
+      id,
+      accountId: request.accountId,
+      createdBySessionId: request.createdBySessionId,
+      runsForSessionId: request.runsForSessionId,
+      createdByRunnerId: request.createdByRunnerId,
+      deploymentId: this.deploymentId,
+      purpose: request.purpose,
+      imageRef,
+      pvcName: sandboxPvcName(id),
+      stateDeadlineAt: deadlineOf(this.deadlines, 'RESOLVING', now),
+      seedRequested: request.seed === true,
+      ttlMinutes,
+      cpuMillis: request.cpuMillis,
+      memoryMiB: request.memoryMiB,
+      diskGiB: request.diskGiB,
+      at: now,
+      queue: { noRoom },
+    }, sandboxSizes(this.sandbox), this.keptLimit);
+    if (recycled) await this.dropRecycled(recycled);
+    this.onChange(row.id);
+    return row;
+  }
+
+  /**
+   * sandbox_wake: compute again, at the size it asks for, and WAKING; the worker starts the run Pod. Like a create, it
+   * is QUEUED at the call instead when it may not pass an earlier queued request, or the canary waits for room (§16.1).
+   */
+  async wake(request: SandboxWakeRequest): Promise<ManagedSandbox> {
+    const { noRoom } = await this.mayStart();
+    const now = this.now();
+    const row = await wakeSandbox(this.prisma, {
+      accountId: request.accountId,
+      sandboxId: request.sandboxId,
+      runsForSessionId: request.runsForSessionId,
+      stateDeadlineAt: deadlineOf(this.deadlines, 'WAKING', now),
+      cpuMillis: request.cpuMillis,
+      memoryMiB: request.memoryMiB,
+      ttlMinutes: checkedTtl(request.ttlMinutes),
+      at: now,
+      queue: { noRoom },
+    }, sandboxSizes(this.sandbox));
+    this.onChange(row.id);
+    return row;
+  }
+
+  /**
+   * A stop, for `reason` (§6): a sandbox with a run Pod is STOPPING, and STOPPED once the Pod is gone, its volume kept.
+   * One that never ran is FAILED instead: a half-made sandbox is never kept (§6). A queued one is taken out of the
+   * queue the same two ways (§16.4): a queued wake stops with its volume kept, a queued create is FAILED with nothing
+   * kept. Anything else is left as it is.
+   */
+  async stop(accountId: string, sandboxId: string, reason: ManagedSandboxStopReason): Promise<ManagedSandbox> {
+    const now = this.now();
+    const row = await inSandboxAccount(this.prisma, accountId, async (tx) => {
+      const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
+      if (!found) throw new NotFoundException('sandbox not found');
+      if (WITH_RUN_POD.includes(found.state)) {
+        await this.stopIn(tx, found, reason, now);
+      } else if (BEFORE_RUN.includes(found.state) || (found.state === 'QUEUED' && found.queuedFrom !== 'WAKING')) {
+        await this.failIn(tx, found, `${found.state}: stopped (${reason}) before it first ran.`, now);
+      } else if (found.state === 'QUEUED') {
+        await this.stopIn(tx, found, reason, now);
+      }
+      return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
+    });
+    this.onChange(row.id);
+    return row;
+  }
+
+  /** A queued sandbox's position (§16.5): the queued requests of the deployment asked for earlier, plus one. */
+  queuePosition(row: Pick<ManagedSandbox, 'id' | 'deploymentId' | 'requestedAt'>): Promise<number> {
+    return sandboxQueuePosition(this.prisma, row);
+  }
+
+  /**
+   * sandbox_extend (§7.1): `minutes` more for the running sandbox's TTL, refused past 8 hours from this run's start
+   * (§6), not clamped. The one place that rule lives: the control routes (sandbox-control.ts) call it. The row with its
+   * new stop time.
+   */
+  async extend(accountId: string, sandboxId: string, minutes: number): Promise<ManagedSandbox> {
+    if (!Number.isInteger(minutes) || minutes < 1) {
+      throw new BadRequestException({ code: SANDBOX_TTL_INVALID, message: `An extension is a whole number of minutes, at least 1; ${String(minutes)} was asked for.` });
+    }
+    return inSandboxAccount(this.prisma, accountId, async (tx) => {
+      const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
+      if (!found) throw new NotFoundException('sandbox not found');
+      if ((found.state !== 'RUNNING' && found.state !== 'SEEDING') || !found.stopsAt || !found.runStartedAt) {
+        throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: 'Only a running sandbox can be extended.', state: found.state });
+      }
+      const latest = new Date(found.runStartedAt.getTime() + SANDBOX_TTL_MAX_MINUTES * 60_000);
+      const stopsAt = new Date(found.stopsAt.getTime() + minutes * 60_000);
+      if (stopsAt > latest) {
+        throw new ConflictException({
+          code: SANDBOX_TTL_OVER_MAX,
+          message: `A run lasts at most ${SANDBOX_TTL_MAX_MINUTES / 60} hours from its start. This one can be extended until ${latest.toISOString()}.`,
+          latest: latest.toISOString(),
+        });
+      }
+      await this.move(tx, found, { stopsAt, ttlMinutes: found.ttlMinutes + minutes });
+      return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
+    });
+  }
+
+  /**
+   * What the sweep found about a sandbox, written only if it is still in the state the sweep read: when it was last
+   * active (S12), or when its supervisor reached a probe target (NETWORK_UNCONFINED). Whether it was written.
+   */
+  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date; diskUsedBytes?: bigint; diskMeasuredAt?: Date }): Promise<boolean> {
+    return inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, data));
+  }
+
+  /** sandbox_delete (§7.1): stops it if it runs, and deletes its storage at once. No Pod is started to do it. */
+  async delete(accountId: string, sandboxId: string, reason: 'AGENT' | 'OWNER' | 'ACCOUNT_DELETED'): Promise<ManagedSandbox> {
+    return this.purge(accountId, sandboxId, reason, this.now());
+  }
+
+  /**
+   * The account is being deleted (§6): every sandbox of this deployment it has is deleted, ACCOUNT_DELETED, and one
+   * already purged keeps its reason; whatever Pod or volume any of them still names goes. A step is taken after each
+   * delete, which clears the name of a Pod that has gone. What is still there is the caller's to see
+   * (sandbox-account-deletion.ts).
+   */
+  async deleteAccount(accountId: string): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { accountId, deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }, { podName: { not: null } }] },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    for (const { id } of rows) {
+      await this.delete(accountId, id, 'ACCOUNT_DELETED');
+      await this.advance(id);
+    }
+  }
+
+  /**
+   * Every kept sandbox of this deployment 30 days after its last stop (S13): its volume deleted as it lies, with no
+   * Pod started. `now` is the clock the purge dates are read against. The ids purged.
+   */
+  async purgeExpired(now = this.now()): Promise<string[]> {
+    const due = await this.prisma.managedSandbox.findMany({
+      where: {
+        deploymentId: this.deploymentId,
+        purgeAt: { lte: now },
+        reservedDiskGiB: { gt: 0 },
+        OR: [{ state: 'STOPPED' }, { state: 'FAILED', hasRun: true }],
+      },
+      orderBy: { purgeAt: 'asc' },
+      take: 50,
+      select: { id: true, accountId: true },
+    });
+    const purged: string[] = [];
+    for (const { id, accountId } of due) {
+      try {
+        if ((await this.purge(accountId, id, 'EXPIRED', now)).state === 'PURGED') purged.push(id);
+      } catch (error) {
+        this.log.error(`sandbox ${id}: the purge failed and is tried again: ${(error as Error).message}`);
+      }
+    }
+    return purged;
+  }
+
+  /** A byte of the seed arrived (T16): SEEDING's stall deadline starts again, never past its cap. */
+  async seedProgress(accountId: string, sandboxId: string): Promise<void> {
+    const row = await this.prisma.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
+    if (row?.state !== 'SEEDING' || !row.runStartedAt) return;
+    await this.transition(row, { stateDeadlineAt: seedingDeadlineAfterProgress(this.deadlines, row.runStartedAt, this.now()) });
+  }
+
+  /** The seed is in, or failed with `failure` (T16): RUNNING either way, the failure recorded (§6). */
+  async seedEnded(accountId: string, sandboxId: string, failure: string | null): Promise<ManagedSandbox> {
+    const row = await this.prisma.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
+    if (!row) throw new NotFoundException('sandbox not found');
+    if (row.state === 'SEEDING') await this.endSeed(row, failure);
+    return this.prisma.managedSandbox.findFirstOrThrow({ where: { id: row.id } });
+  }
+
+  /** The sandboxes of this deployment with something for the worker to do, oldest first. */
+  async due(limit: number): Promise<string[]> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: {
+        deploymentId: this.deploymentId,
+        OR: [
+          { state: { in: ACTIVE } },
+          // A Pod of a failed or purged sandbox still to delete, or a volume still to delete.
+          { state: { in: ['FAILED', 'PURGED'] }, podName: { not: null } },
+          { state: 'PURGED', reservedDiskGiB: { gt: 0 } },
+          { state: 'FAILED', hasRun: false, reservedDiskGiB: { gt: 0 } },
+        ],
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  // ---- one step --------------------------------------------------------------------------------------------------
+
+  /**
+   * One step of one sandbox: what its state asks for, given what the registry and Kubernetes say now. Idempotent, and
+   * safe beside any other step of any apiserver. True while it is on its way somewhere and wants the next step soon.
+   */
+  async advance(sandboxId: string): Promise<boolean> {
+    const row = await this.prisma.managedSandbox.findFirst({ where: { id: sandboxId, deploymentId: this.deploymentId } });
+    if (!row) return false;
+    const now = this.now();
+    // A queued sandbox has no step of its own (S35): the queue pass moves it, and a cancel takes it out.
+    if (row.state === 'QUEUED') return false;
+    if (row.stateDeadlineAt && now >= row.stateDeadlineAt) {
+      if (BEFORE_RUN.includes(row.state) || row.state === 'WAKING') {
+        await this.fail(row, await this.deadlineFailure(row));
+        return true;
+      }
+      if (row.state === 'SEEDING') {
+        await this.endSeed(row, this.seedTimeout(row, now));
+        return true;
+      }
+    }
+    switch (row.state) {
+      case 'RESOLVING':
+        return this.resolve(row);
+      case 'PROVISIONING':
+        return this.provision(row);
+      case 'UNPACKING':
+        return this.unpack(row, now);
+      case 'STARTING':
+      case 'WAKING':
+        return this.start(row);
+      case 'SEEDING':
+      case 'RUNNING':
+        return this.watch(row);
+      case 'STOPPING':
+        return this.finishStop(row, now);
+      case 'FAILED':
+      case 'PURGED':
+        return this.settle(row);
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * RESOLVING: what the image is, from its registry, before anything is made for it (§4.5). The default image is the
+   * profile's, digest and description both, and no registry is asked about it: it lives in the deployment's own
+   * registry, where an agent's reference is never resolved.
+   */
+  private async resolve(row: ManagedSandbox): Promise<boolean> {
+    let image: ResolvedSandboxImage;
+    try {
+      image = row.imageRef === this.sandbox.defaultImage.image
+        ? resolvedDefaultImage(this.sandbox.defaultImage)
+        : await beforeDeadline(this.images.resolve(row.imageRef), row.stateDeadlineAt, this.now());
+    } catch (error) {
+      if (error instanceof SandboxImageRefused) {
+        await this.fail(row, `RESOLVING: ${error.message}`);
+      } else {
+        this.waiting.set(row.id, `asking the registry (${(error as Error).message})`);
+      }
+      return true;
+    }
+    await this.transition(row, {
+      state: 'PROVISIONING',
+      imageDigest: image.digest,
+      imageEnv: image.env,
+      imageWorkingDir: image.workingDir,
+      imageSizeBytes: BigInt(image.sizeBytes),
+      stateDeadlineAt: deadlineOf(this.deadlines, 'PROVISIONING', this.now()),
+    });
+    return true;
+  }
+
+  /** PROVISIONING: the sandbox's volume, made once and waited for until it is Bound (§4.2). */
+  private async provision(row: ManagedSandbox): Promise<boolean> {
+    let claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
+    if (!claim) {
+      if (await this.gated(row, 'volume')) {
+        await this.enqueue(row, { cause: 'BEHIND' });
+        return false;
+      }
+      try {
+        claim = await this.kube.persistentVolumeClaims.create(this.claimOf(row));
+      } catch (error) {
+        if (!quotaRefused(error) && !(error instanceof KubeApiError && error.status === 409)) throw error;
+        // Made by another apiserver's step of this row in the meantime, it is there under its name, whichever the
+        // answer was; a quota refusal with no claim there is one for want of room.
+        claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
+        if (!claim && quotaRefused(error)) {
+          await this.refusedRoom(row, `its volume ${row.pvcName}`, error, false);
+          return false;
+        }
+      }
+      if (!claim) return true;
+    }
+    if (!this.ours(claim.metadata, row)) {
+      await this.fail(row, `PROVISIONING: a volume named ${row.pvcName} is there, and it is not this sandbox's.`);
+      return true;
+    }
+    const phase = claim.status?.phase;
+    if (phase === 'Lost') {
+      await this.fail(row, `PROVISIONING: its volume ${row.pvcName} is Lost.`);
+      return true;
+    }
+    if (phase !== 'Bound') {
+      this.waiting.set(row.id, `waiting for its volume to be bound (${phase ?? 'no phase yet'})`);
+      return true;
+    }
+    await this.transition(row, {
+      state: 'UNPACKING',
+      podName: sandboxUnpackPodName(row.id),
+      stateDeadlineAt: deadlineOf(this.deadlines, 'UNPACKING', this.now(), { imageBytes: row.imageSizeBytes }),
+    });
+    return true;
+  }
+
+  /** UNPACKING: the unpack Pod copies the image onto the volume, running only Orbit's copier (§4.3). */
+  private async unpack(row: ManagedSandbox, now: Date): Promise<boolean> {
+    const pod = (await this.kube.pods.get(sandboxUnpackPodName(row.id))) ?? (await this.createPod(row, buildSandboxUnpackPod(row, this.sandbox)));
+    if (!pod) return true;
+    // §16.11: no node has had room for it for 30 seconds, which is no room. Its deadline is always later.
+    if (unschedulableAt(pod, now)) {
+      await this.requeueUnschedulable(row, pod);
+      return false;
+    }
+    const phase = pod.status?.phase;
+    if (phase === 'Succeeded') {
+      // The copier renames the copy into place only when it is whole. The run Pod mounts the volume next.
+      await this.transition(row, { state: 'STARTING', podName: sandboxRunPodName(row.id), stateDeadlineAt: deadlineOf(this.deadlines, 'STARTING', now) });
+      await this.deletePod(pod, 0);
+      return true;
+    }
+    if (phase === 'Failed') {
+      await this.fail(row, `UNPACKING: ${podFailure(pod, 'the unpack Pod')} The sandbox's disk is ${row.diskGiB} GiB.`);
+      return true;
+    }
+    const image = pod.status?.containerStatuses?.find((c) => c.name === 'unpack')?.state;
+    if (!image?.running && !image?.terminated) {
+      const waiting = image?.waiting;
+      // Both endings quote Kubernetes' own reason, read now (§16.12): "pulling its image" only when its event says so.
+      if (waiting?.reason && PULL_NEVER.includes(waiting.reason)) {
+        await this.fail(row, `UNPACKING: its image cannot be pulled (${await this.podClause(row, pod)}).`);
+        return true;
+      }
+      // §4.5's ceiling on the pull itself, measured on the unpack Pod: from its init container's end.
+      const initEnded = pod.status?.initContainerStatuses?.[0]?.state?.terminated?.finishedAt;
+      const pullMs = this.deadlines.unpacking.pullSeconds * 1000;
+      if (initEnded && now.getTime() - Date.parse(initEnded) > pullMs) {
+        await this.fail(row, `UNPACKING: its image was not pulled within ${spokenDuration(pullMs)} (${await this.podClause(row, pod)}).`);
+        return true;
+      }
+      this.waiting.set(row.id, `waiting for its unpack Pod (${describePod(pod)})`);
+      return true;
+    }
+    this.waiting.set(row.id, 'copying its image onto the volume');
+    return true;
+  }
+
+  /**
+   * STARTING and WAKING: the run Pod of §4.3 on the volume, and the end of the state when its supervisor first
+   * accepts commands, its egress proven (§4.3 step 2). A wake first waits out the volume's previous attachment (§4.2).
+   */
+  private async start(row: ManagedSandbox): Promise<boolean> {
+    // The unpack Pod is done with the volume before the run Pod mounts it.
+    const unpackPod = await this.kube.pods.get(sandboxUnpackPodName(row.id));
+    if (unpackPod) {
+      await this.deletePod(unpackPod, 0);
+      this.waiting.set(row.id, 'waiting for the unpack Pod to go');
+      return true;
+    }
+    const runName = sandboxRunPodName(row.id);
+    const expected = buildSandboxRunPod(row, this.sandbox);
+    let pod = await this.kube.pods.get(runName);
+    if (pod && (pod.metadata.deletionTimestamp || !sameResources(pod, expected))) {
+      // A run Pod of an earlier run, going or of another size: not this run's.
+      await this.deletePod(pod, 0);
+      this.waiting.set(row.id, 'waiting for an earlier run Pod to go');
+      return true;
+    }
+    if (!pod) {
+      if (row.state === 'WAKING') {
+        const held = await this.attachmentsOf(row);
+        if (held === null) {
+          await this.fail(row, `WAKING: its volume ${row.pvcName} is gone.`);
+          return true;
+        }
+        if (held.length > 0) {
+          this.waiting.set(row.id, `waiting for its volume's previous attachment to go (${held.join(', ')})`);
+          return true;
+        }
+        if (row.podName !== runName && !(await this.transition(row, { podName: runName }))) return true;
+      }
+      pod = await this.createPod(row, expected);
+      if (!pod) return true;
+    }
+    // §16.11, as for the unpack Pod.
+    if (unschedulableAt(pod, this.now())) {
+      await this.requeueUnschedulable(row, pod);
+      return false;
+    }
+    const seen = sandboxPodState(pod);
+    if (seen.state === 'ENDED') {
+      await this.fail(row, `${row.state}: ${podFailure(pod, "the sandbox's supervisor")}`);
+      return true;
+    }
+    if (seen.state !== 'RUNNING') {
+      this.waiting.set(row.id, `waiting for its run Pod (${describePod(pod)})`);
+      return true;
+    }
+    const status = await this.supervisorState(runName);
+    if (status !== 'confined') {
+      this.waiting.set(row.id, `waiting for its supervisor to accept commands (${status})`);
+      return true;
+    }
+    const now = this.now();
+    const seeding = row.state === 'STARTING' && row.seedRequested;
+    const moved = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const started = await this.move(tx, row, {
+        state: seeding ? 'SEEDING' : 'RUNNING',
+        hasRun: true,
+        runStartedAt: now,
+        stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
+        stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
+      });
+      // The run its core-hours are metered from, at the size this run asked for: nothing is counted for a wait (§16.1).
+      if (started) await openSandboxRun(tx, row.id, row.cpu, now);
+      // A request that waited for room has run: its waiting is over, and this is how long it was in all.
+      if (started && row.queuedMs > 0) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUE_ENDED', queueOutcome: 'STARTED', waitedMs: row.queuedMs, at: now });
+      return started;
+    });
+    if (moved) this.waiting.delete(row.id);
+    if (moved && !seeding) await this.tell(row.id, 'RUNNING');
+    return seeding;
+  }
+
+  /** RUNNING and SEEDING: its run Pod gone or failed under it is LOST, killed at its memory limit OUT_OF_MEMORY (§6). */
+  private async watch(row: ManagedSandbox): Promise<boolean> {
+    const pod = await this.kube.pods.get(sandboxRunPodName(row.id));
+    const seen = sandboxPodState(pod);
+    if (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN') return row.state === 'SEEDING';
+    // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
+    // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
+    const reason: ManagedSandboxStopReason = pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
+    const now = this.now();
+    const moved = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.stopIn(tx, row, reason, now));
+    if (moved) this.waiting.delete(row.id);
+    if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
+    if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
+    return true;
+  }
+
+  /** STOPPING: the run Pod deleted, with its grace, or past the deadline with none; STOPPED once it is gone. */
+  private async finishStop(row: ManagedSandbox, now: Date): Promise<boolean> {
+    const pod = await this.kube.pods.get(sandboxRunPodName(row.id));
+    if (pod) {
+      const late = row.stateDeadlineAt !== null && now >= row.stateDeadlineAt;
+      // The supervisor's SIGTERM, its 20 s wait and its sync (§4.3); past STOPPING's deadline, no grace (§6).
+      if (late || !pod.metadata.deletionTimestamp) await this.deletePod(pod, late ? 0 : SANDBOX_TERMINATION_GRACE_SECONDS);
+      this.waiting.set(row.id, late ? 'waiting for its run Pod to go after a delete with no grace' : 'waiting for its run Pod to stop');
+      return true;
+    }
+    const stopped = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const moved = await this.move(tx, row, {
+        state: 'STOPPED',
+        stoppedAt: now,
+        purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS),
+        podName: null,
+        stateDeadlineAt: null,
+      });
+      if (!moved) return false;
+      await releaseSandboxCompute(tx, row.id, now);
+      await this.endExecs(tx, row.id, execEndOf(row.stopReason), now);
+      return true;
+    });
+    if (stopped) {
+      this.waiting.delete(row.id);
+      this.log.log(`sandbox ${row.id} stopped (${row.stopReason}); its volume is kept until the purge`);
+    }
+    return false;
+  }
+
+  /**
+   * FAILED and PURGED: no Pod of the sandbox is left, and the volume goes unless it is kept, which only one that has
+   * run and is not purged is (§6). True while a Pod is still going.
+   */
+  private async settle(row: ManagedSandbox): Promise<boolean> {
+    let podsLeft = false;
+    for (const name of [sandboxUnpackPodName(row.id), sandboxRunPodName(row.id)]) {
+      const pod = await this.kube.pods.get(name);
+      if (!pod) continue;
+      podsLeft = true;
+      await this.deletePod(pod, 0);
+    }
+    if ((row.state === 'PURGED' || !row.hasRun) && row.reservedDiskGiB > 0) await this.dropVolume(row);
+    if (!podsLeft && row.podName !== null) await this.transition(row, { podName: null });
+    return podsLeft;
+  }
+
+  // ---- transitions -----------------------------------------------------------------------------------------------
+
+  /** A purge (EXPIRED) or a delete: PURGED, compute given back if it held some, then its Pods and volume deleted. */
+  private async purge(accountId: string, sandboxId: string, reason: ManagedSandboxPurgeReason, now: Date): Promise<ManagedSandbox> {
+    const row = await inSandboxAccount(this.prisma, accountId, async (tx) => {
+      const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
+      if (!found) throw new NotFoundException('sandbox not found');
+      if (found.state === 'PURGED') return found;
+      const kept = found.state === 'STOPPED' || (found.state === 'FAILED' && found.hasRun);
+      // The clock takes only what is still kept and due: a sandbox woken in the meantime is not purged (§6).
+      if (reason === 'EXPIRED' && !(kept && found.purgeAt && found.purgeAt <= now)) return found;
+      const running = found.reservedPods > 0;
+      const queued = found.state === 'QUEUED';
+      const moved = await this.move(tx, found, {
+        state: 'PURGED',
+        purgeReason: reason,
+        purgedAt: now,
+        stateDeadlineAt: null,
+        ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
+        ...(queued ? { ...NOT_QUEUED, queuedMs: waitedMs(found, now) } : {}),
+      });
+      // A delete takes a queued sandbox out of the queue (§16.4).
+      if (moved && queued) await this.queueEndedIn(tx, found, 'CANCELLED', now);
+      if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
+      if (moved && running) {
+        await releaseSandboxCompute(tx, found.id, now);
+        await this.endExecs(tx, found.id, 'KILLED', now);
+        await closeSandboxRun(tx, found.id, now);
+      }
+      return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
+    });
+    if (row.state === 'PURGED') {
+      this.waiting.delete(row.id);
+      // At once: its Pods (a running one has no grace to wait out) and its volume, which takes the RBD image with it.
+      await this.settle(row);
+      this.onChange(row.id);
+    }
+    return row;
+  }
+
+  /**
+   * The sandbox a create recycled is PURGED already (managed-sandbox-capacity.ts): its volume goes now, with no Pod
+   * started, as after a delete. The create it made room for is committed, so a volume Kubernetes will not delete now
+   * does not fail it: the row still holds its disk, and the worker's next pass deletes it (`due`).
+   */
+  private async dropRecycled(row: ManagedSandbox): Promise<void> {
+    this.waiting.delete(row.id);
+    this.log.log(`sandbox ${row.id} was recycled: its account was at the limit of ${this.keptLimit} kept sandboxes, and it was the oldest stopped one`);
+    try {
+      await this.settle(row);
+    } catch (error) {
+      this.log.error(`sandbox ${row.id}: its volume was not deleted after it was recycled and is tried again: ${(error as Error).message}`);
+    }
+    this.onChange(row.id);
+  }
+
+  /** FAILED, with `failure`, outside any transaction of the caller's; `settle` then takes what the failure leaves. */
+  private async fail(row: ManagedSandbox, failure: string): Promise<void> {
+    const now = this.now();
+    const failed = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.failIn(tx, row, failure, now));
+    if (!failed) return;
+    this.waiting.delete(row.id);
+    this.log.warn(`sandbox ${row.id} failed: ${failure}`);
+    await this.tell(row.id, 'FAILED');
+  }
+
+  /**
+   * FAILED, in the account's transaction, with its compute given back there. One that has run (a wake that failed) is
+   * kept as a stopped one is, from now; one that never ran keeps nothing, and its volume goes next (§6).
+   */
+  private async failIn(
+    tx: Prisma.TransactionClient,
+    row: ManagedSandbox,
+    failure: string,
+    now: Date,
+    /** How the wait ended, for a row that is QUEUED: a stop is a cancel. */
+    queueOutcome: ManagedSandboxQueueOutcome = 'CANCELLED',
+  ): Promise<boolean> {
+    const queued = row.state === 'QUEUED';
+    const moved = await this.move(tx, row, {
+      state: 'FAILED',
+      failure: failure.slice(0, 4000),
+      stateDeadlineAt: null,
+      ...(row.hasRun ? { stoppedAt: now, purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS) } : {}),
+      ...(queued ? { ...NOT_QUEUED, queuedMs: waitedMs(row, now) } : {}),
+    });
+    if (!moved) return false;
+    await releaseSandboxCompute(tx, row.id, now);
+    if (queued) await this.queueEndedIn(tx, row, queueOutcome, now);
+    await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'FAILED', detail: failure.slice(0, 4000), at: now });
+    return true;
+  }
+
+  /** A queued request's waiting is over, in the transaction that took it out of the queue: how, and how long in all. */
+  private async queueEndedIn(tx: Prisma.TransactionClient, row: ManagedSandbox, outcome: ManagedSandboxQueueOutcome, now: Date): Promise<void> {
+    await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUE_ENDED', queueOutcome: outcome, waitedMs: waitedMs(row, now), at: now });
+  }
+
+  /**
+   * A stop is recorded, in the account's transaction: STOPPING for `reason`, its line of history written, and its run,
+   * if it had started one, ended here: core-hours count a run up to the moment its stop is recorded.
+   */
+  private async stopIn(tx: Prisma.TransactionClient, row: ManagedSandbox, reason: ManagedSandboxStopReason, now: Date): Promise<boolean> {
+    const queued = row.state === 'QUEUED';
+    const moved = await this.move(tx, row, {
+      state: 'STOPPING',
+      stopReason: reason,
+      stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', now),
+      ...(queued ? { ...NOT_QUEUED, queuedMs: waitedMs(row, now) } : {}),
+    });
+    if (!moved) return false;
+    // A queued wake that is stopped left the queue (§16.4); STOPPING then finds no run Pod, or deletes the one a pass made.
+    if (queued) await this.queueEndedIn(tx, row, 'CANCELLED', now);
+    await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: reason, at: now });
+    await closeSandboxRun(tx, row.id, now);
+    return true;
+  }
+
+  // ---- the queue (§16) ---------------------------------------------------------------------------------------------
+
+  /** The gate (§16.2): an earlier request, no larger than this one, is queued for the same kind of room. */
+  private gated(row: ManagedSandbox, room: SandboxRoom): Promise<boolean> {
+    return queuedAheadNoLarger(this.prisma, this.deploymentId, room, row, row);
+  }
+
+  /**
+   * The namespace's ResourceQuota refused the sandbox's volume or a Pod: there is no room for it now, and Orbit stops
+   * nothing to make some (§5). It joins the queue from the state it is in (§16.1). Kubernetes' own words, which carry
+   * the quota's figures, go to the operator's log only. A refused Pod with no other Pod of the deployment in the
+   * namespace is the first of the two refusals that say it cannot fit (§16.4).
+   */
+  private async refusedRoom(row: ManagedSandbox, what: string, error: KubeApiError, pod: boolean): Promise<void> {
+    this.log.warn(`sandbox ${row.id}: the namespace's ResourceQuota refused ${what} (${row.state}); it is queued for room: ${error.message}`);
+    await this.enqueue(row, { cause: 'QUOTA', lone: pod && (await this.aloneInNamespace()) });
+  }
+
+  /**
+   * The scheduler has found no node with room for the row's Pod for 30 seconds (§16.11, S33): no room, as a quota
+   * refusal is. The Pod is deleted first, with no grace and with the `uid` it was judged on, so only that Pod goes; a
+   * 409 says another step got there first, and that step moves the row. Then the row is queued from the state it is in,
+   * its volume and reservation kept, with the time its Pod waited unscheduled counted as waiting for room. Nothing
+   * makes a pass due: deleting the Pod gives the node no room. The scheduler's whole message goes to the operator's
+   * log only. An apiserver killed in between leaves a row with no Pod, whose next step asks for one again.
+   */
+  private async requeueUnschedulable(row: ManagedSandbox, pod: Pod): Promise<void> {
+    try {
+      await this.kube.pods.delete(pod.metadata.name, { uid: pod.metadata.uid, gracePeriodSeconds: 0 });
+    } catch (error) {
+      if (error instanceof KubeApiError && (error.status === 409 || error.status === 404)) return;
+      throw error;
+    }
+    const made = Date.parse(pod.metadata.creationTimestamp ?? '');
+    const unscheduledMs = Number.isNaN(made) ? 0 : Math.max(0, this.now().getTime() - made);
+    if (await this.enqueue(row, { cause: 'SCHEDULER', waitedMs: unscheduledMs })) {
+      this.log.warn(`sandbox ${row.id}: the scheduler could not place its ${pod.metadata.name} Pod (${row.state}) for 30 s; it is queued for room: ${schedulerMessage(pod)}`);
+    }
+  }
+
+  /**
+   * QUEUED, from the state the row is in, which it goes back to: its Pod's name and its reservation stay as they are,
+   * and it has no deadline (S35). `cause` says why (§16.11); `lone` is the first of the cannot-fit rule's two refusals,
+   * and any other entry clears it; `waitedMs` is time already spent waiting for room before this entry (a Pod's
+   * unscheduled time). The first time a request is queued its history says so and its session is told; a return to the
+   * queue writes nothing more. The compare-and-set also holds the wait the row was read with, so a step that read the
+   * row before it went through the queue and back never moves it.
+   */
+  private async enqueue(row: ManagedSandbox, how: { cause: ManagedSandboxQueueCause; lone?: boolean; waitedMs?: number }): Promise<boolean> {
+    const now = this.now();
+    const first = row.queuedMs === 0;
+    const queued = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const moved = await this.move(tx, row, {
+        state: 'QUEUED',
+        queuedFrom: row.state,
+        queuedAt: now,
+        queueCause: how.cause,
+        queueEmptyRefusedAt: how.lone ? now : null,
+        queuedMs: row.queuedMs + Math.round(how.waitedMs ?? 0),
+        stateDeadlineAt: null,
+        // A queued sandbox has no stop time (§16.1): a wake's is its last run's until it runs again.
+        stopsAt: null,
+      }, { queuedMs: row.queuedMs });
+      if (!moved) return false;
+      if (first) await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'QUEUED', queueCause: how.cause, at: now });
+      await sandboxQueueJoined(tx, this.deploymentId, now);
+      return true;
+    });
+    if (!queued) return false;
+    this.waiting.delete(row.id);
+    if (first) await this.tell(row.id, 'QUEUED');
+    return true;
+  }
+
+  /**
+   * Room was found: the row goes back to the state it left, with that state's deadline counted afresh and this wait
+   * added to the request's total (§16.1). A compare-and-set, as every move is, so a row leaves the queue once.
+   */
+  private async dequeue(row: ManagedSandbox): Promise<boolean> {
+    const from = row.queuedFrom ?? 'RESOLVING';
+    const now = this.now();
+    const moved = await this.transition(row, {
+      state: from,
+      ...NOT_QUEUED,
+      queuedMs: waitedMs(row, now),
+      stateDeadlineAt: deadlineOf(this.deadlines, from as DeadlineState, now, { imageBytes: row.imageSizeBytes }),
+    });
+    if (moved) this.onChange(row.id);
+    return moved;
+  }
+
+  /**
+   * A queued request that cannot fit ends without running (§16.4); since S35 nothing else ends one for its wait. As
+   * before the queue, a create is FAILED with SANDBOX_NO_CAPACITY, its reservation released and its volume deleted
+   * next; a wake is STOPPED with NO_CAPACITY, its volume kept and a purge date 30 days on.
+   */
+  private async endQueued(row: ManagedSandbox): Promise<void> {
+    const now = this.now();
+    const outcome = 'CANNOT_FIT';
+    const failure = SANDBOX_CANNOT_FIT_FAILURE;
+    if (row.queuedFrom !== 'WAKING') {
+      const failed = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.failIn(tx, row, failure, now, outcome));
+      if (!failed) return;
+      this.log.warn(`sandbox ${row.id} left the queue (${outcome}) and failed: ${failure}`);
+      await this.tell(row.id, 'FAILED');
+      return;
+    }
+    const stopped = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const moved = await this.move(tx, row, {
+        state: 'STOPPED',
+        stopReason: 'NO_CAPACITY',
+        failure,
+        stoppedAt: now,
+        purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS),
+        podName: null,
+        stateDeadlineAt: null,
+        ...NOT_QUEUED,
+        queuedMs: waitedMs(row, now),
+      });
+      if (!moved) return false;
+      await releaseSandboxCompute(tx, row.id, now);
+      await this.queueEndedIn(tx, row, outcome, now);
+      await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: 'NO_CAPACITY', at: now });
+      return true;
+    });
+    if (!stopped) return;
+    this.log.warn(`sandbox ${row.id} left the queue (${outcome}) and is stopped again, its volume kept: ${failure}`);
+    await this.dropRunPod(row);
+    await this.tell(row.id, 'NO_CAPACITY');
+  }
+
+  /** A row that ended STOPPED while queued deletes the run Pod a pass may have made for it, by name, if it is there (§16.3). */
+  private async dropRunPod(row: ManagedSandbox): Promise<void> {
+    try {
+      const pod = await this.kube.pods.get(sandboxRunPodName(row.id));
+      if (pod) await this.deletePod(pod, 0);
+    } catch (error) {
+      this.log.warn(`sandbox ${row.id}: its run Pod could not be looked for after it left the queue; the sweep deletes one after its grace: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * Whether the namespace holds no Pod of this deployment that counts in the quota: no sandbox's, no canary's. The
+   * manager lists Pods, never the quota (§16.4). A Pod in a terminal phase holds nothing, as Kubernetes counts it.
+   */
+  private async aloneInNamespace(): Promise<boolean> {
+    const pods = await this.kube.pods.list({ labelSelector: `${SANDBOX_DEPLOYMENT_LABEL}=${this.deploymentId}` });
+    return !pods.some((pod) => pod.status?.phase !== 'Succeeded' && pod.status?.phase !== 'Failed');
+  }
+
+  /**
+   * One pass over the queue, if one is due and no other apiserver is making one (§16.3). The worker calls it on every
+   * poll; it costs one read while nothing is queued.
+   *
+   *   1. this apiserver's readiness (§16.6): a real refusal tries nothing and holds no lease, so another apiserver
+   *      whose readiness holds can pass; a canary that is due runs first, and refused room again ends the pass, since
+   *      nothing queued is smaller than it;
+   *   2. the queue in order (`requestedAt`, then id), each request the skip rule allows asked for under the name its
+   *      row expects;
+   *   3. given the object, or finding it already there, the row goes back to the state it left; refused, it stays and
+   *      its size is noted for the skip rule;
+   *   4. the lease is cleared.
+   *
+   * Nothing but the order rests on the lease: the names are the rows', every move is a compare-and-set, and the cap is
+   * counted under the account's lock. A holder that is killed leaves its lease to run out, and the next pass finds
+   * the Pod it made under the same name.
+   */
+  async queuePass(): Promise<SandboxQueuePass> {
+    const pass: SandboxQueuePass = { outcome: 'idle', tried: [], moved: [] };
+    if (!this.enabled) return pass;
+    if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, state: 'QUEUED' }, select: { id: true } }))) return pass;
+    const canaryDue = () => this.readiness?.canaryIsDueForQueue?.() ?? false;
+    if (!canaryDue() && (await this.readiness?.refusal())) return { ...pass, outcome: 'refused' };
+    if (!(await this.takePassLease())) return { ...pass, outcome: 'not-due' };
+    let retryNow = false;
+    try {
+      const canary = canaryDue() ? this.readiness!.startCanary?.() : this.readiness?.canaryRun?.();
+      if (canary) await this.holdingPassLease(canary);
+      if (this.readiness?.waitingForRoom?.()) return { ...pass, outcome: 'no-room' };
+      if (await this.readiness?.refusal()) {
+        retryNow = true;
+        return { ...pass, outcome: 'refused' };
+      }
+      pass.outcome = 'passed';
+      const queued = await this.prisma.managedSandbox.findMany({
+        where: { deploymentId: this.deploymentId, state: 'QUEUED' },
+        orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
+      });
+      // The skip (§16.2): what was not given room in this pass, by the kind of room it waits for.
+      const waiting: Record<SandboxRoom, SandboxAsk[]> = { compute: [], volume: [] };
+      for (const row of queued) {
+        const room = roomQueuedFor(row.queuedFrom);
+        if (waiting[room].some((earlier) => noSmaller(room, row, earlier))) continue;
+        if (!(await this.renewPassLease())) break;
+        pass.tried.push(row.id);
+        let given: 'room' | 'none' | 'place';
+        try {
+          given = await this.tryQueued(row);
+        } catch (error) {
+          this.log.error(`sandbox ${row.id}: asking for its room failed and is tried again on the next pass: ${(error as Error).message}`);
+          given = 'none';
+        }
+        if (given !== 'none') pass.moved.push(row.id);
+        // One that was not given room is not passed by a later one that is no smaller; nor is one that went back to
+        // RESOLVING, which holds its place and has not asked for its room yet; nor, in this pass, one the scheduler
+        // refused before, which is presumed refused again once given its Pod: the scheduler answers 30 s later (§16.11).
+        if (given !== 'room' || row.queueCause === 'SCHEDULER') waiting[room].push(row);
+      }
+      return pass;
+    } finally {
+      await this.clearPassLease(retryNow);
+    }
+  }
+
+  /**
+   * Ask Kubernetes for the object a queued sandbox waits for, under the name its row expects (§16.3). `room`: it was
+   * given, or was already there, and the row went back to the state it left. `place`: the row was queued at the call
+   * and has nothing to ask for yet, so it went back to RESOLVING. `none`: refused, or not to be asked for yet.
+   */
+  private async tryQueued(row: ManagedSandbox): Promise<'room' | 'none' | 'place'> {
+    const from = row.queuedFrom;
+    if (from === 'RESOLVING' || from === null) return (await this.dequeue(row)) ? 'place' : 'none';
+    if (from === 'PROVISIONING') {
+      if (!(await this.kube.persistentVolumeClaims.get(row.pvcName))) {
+        try {
+          await this.kube.persistentVolumeClaims.create(this.claimOf(row));
+        } catch (error) {
+          if (quotaRefused(error)) {
+            if (row.queueCause !== 'QUOTA') await this.transition(row, { queueCause: 'QUOTA' });
+            return 'none';
+          }
+          if (!(error instanceof KubeApiError && error.status === 409)) throw error;
+        }
+      }
+      return (await this.dequeue(row)) ? 'room' : 'none';
+    }
+    const unpacking = from === 'UNPACKING';
+    const name = unpacking ? sandboxUnpackPodName(row.id) : sandboxRunPodName(row.id);
+    const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : buildSandboxRunPod(row, this.sandbox);
+    let pod = await this.kube.pods.get(name);
+    // The handover case (§16.3): a Pod already there moves the row only if the scheduler has not been refusing it
+    // for 30 seconds; if it has, it is deleted as a step deletes one, the row stays queued, and it is a refusal (§16.11).
+    if (pod && unschedulableAt(pod, this.now())) {
+      await this.deletePod(pod, 0);
+      await this.transition(row, { queueCause: 'SCHEDULER', queueEmptyRefusedAt: null });
+      this.log.warn(`sandbox ${row.id}: the scheduler could not place its ${name} Pod while it was queued; it stays queued: ${schedulerMessage(pod)}`);
+      return 'none';
+    }
+    if (!unpacking) {
+      // As `start` does before it makes a run Pod: the unpack Pod is done with the volume, an earlier run Pod is gone,
+      // and a wake's old attachment has been released. Until then there is nothing to ask for.
+      const unpackPod = await this.kube.pods.get(sandboxUnpackPodName(row.id));
+      if (unpackPod) {
+        await this.deletePod(unpackPod, 0);
+        return 'none';
+      }
+      if (pod && (pod.metadata.deletionTimestamp || !sameResources(pod, expected))) {
+        await this.deletePod(pod, 0);
+        return 'none';
+      }
+      if (!pod && from === 'WAKING') {
+        const held = await this.attachmentsOf(row);
+        // Its volume is gone: WAKING is where that is said.
+        if (held === null) return (await this.dequeue(row)) ? 'room' : 'none';
+        if (held.length > 0) return 'none';
+        if (row.podName !== name && !(await this.transition(row, { podName: name }))) return 'none';
+      }
+    }
+    if (!pod) {
+      try {
+        pod = await this.kube.pods.create(expected);
+      } catch (error) {
+        if (quotaRefused(error)) {
+          await this.refusedAgain(row);
+          return 'none';
+        }
+        if (error instanceof KubeApiError && error.status === 409) {
+          pod = await this.kube.pods.get(name);
+        } else if (error instanceof KubeApiError && error.status < 500 && error.status !== 429) {
+          this.log.warn(`sandbox ${row.id}: Kubernetes refused its ${name} Pod while it is queued (${error.message})`);
+          return 'none';
+        } else {
+          throw error;
+        }
+      }
+    }
+    if (await this.dequeue(row)) return 'room';
+    // The row left the queue another way while its Pod was being made. A stopped sandbox expects no Pod, and nothing
+    // else would delete this one before the sweep's grace; any other state takes its own step with the Pod.
+    const after = await this.prisma.managedSandbox.findUnique({ where: { id: row.id }, select: { state: true } });
+    if (pod && after?.state === 'STOPPED') await this.deletePod(pod, 0);
+    return 'none';
+  }
+
+  /**
+   * A queued request was refused its Pod by the quota again, which is now why it waits (QUOTA). With no other Pod of
+   * the deployment in the namespace, and refused in the same condition at least 30 seconds before, it cannot fit and
+   * ends at once (§16.4): the first such refusal may be the quota still counting a Pod that has just gone. Any other
+   * outcome clears the mark, an unschedulable Pod included: cannot-fit is the quota's rule alone (§16.11).
+   */
+  private async refusedAgain(row: ManagedSandbox): Promise<void> {
+    const now = this.now();
+    if (!(await this.aloneInNamespace())) {
+      if (row.queueEmptyRefusedAt || row.queueCause !== 'QUOTA') await this.transition(row, { queueEmptyRefusedAt: null, queueCause: 'QUOTA' });
+      return;
+    }
+    if (!row.queueEmptyRefusedAt) {
+      await this.transition(row, { queueEmptyRefusedAt: now, queueCause: 'QUOTA' });
+      return;
+    }
+    if (now.getTime() - row.queueEmptyRefusedAt.getTime() >= SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS) await this.endQueued(row);
+    else if (row.queueCause !== 'QUOTA') await this.transition(row, { queueCause: 'QUOTA' });
+  }
+
+  /**
+   * The pass lease, taken with one conditional UPDATE: a pass is due and no lease is live. Taking it also makes the
+   * next pass due 30 seconds on, which is what finds room no Orbit event announced.
+   */
+  private async takePassLease(): Promise<boolean> {
+    const now = this.now();
+    const { count } = await this.prisma.managedSandboxQueue.updateMany({
+      where: { deploymentId: this.deploymentId, retryAt: { lte: now }, OR: [{ passLeaseUntil: null }, { passLeaseUntil: { lte: now } }] },
+      data: { passLeaseUntil: new Date(now.getTime() + SANDBOX_QUEUE_LEASE_MS), passBy: this.passId, retryAt: new Date(now.getTime() + SANDBOX_QUEUE_PASS_EVERY_MS) },
+    });
+    return count === 1;
+  }
+
+  /** Renewed before each request; false when the lease ran out and may be another apiserver's, which ends this pass. */
+  private async renewPassLease(): Promise<boolean> {
+    const now = this.now();
+    const { count } = await this.prisma.managedSandboxQueue.updateMany({
+      where: { deploymentId: this.deploymentId, passBy: this.passId, passLeaseUntil: { gt: now } },
+      data: { passLeaseUntil: new Date(now.getTime() + SANDBOX_QUEUE_LEASE_MS) },
+    });
+    return count === 1;
+  }
+
+  /** The pass is over. After a real refusal of this apiserver's readiness, a pass is due at once for another apiserver. */
+  private async clearPassLease(retryNow: boolean): Promise<void> {
+    await this.prisma.managedSandboxQueue.updateMany({
+      where: { deploymentId: this.deploymentId, passBy: this.passId },
+      data: { passLeaseUntil: null, passBy: null, ...(retryNow ? { retryAt: this.now() } : {}) },
+    });
+  }
+
+  /** `work`, the canary of a pass, with the lease kept live while it runs: a canary may take longer than one lease. */
+  private async holdingPassLease<T>(work: Promise<T>): Promise<T> {
+    const timer = setInterval(() => void this.renewPassLease().catch(() => undefined), SANDBOX_QUEUE_LEASE_MS / 3);
+    timer.unref();
+    try {
+      return await work;
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
+  /** SEEDING ends: RUNNING, and the seed's failure, if any, recorded where the session reads it (§6). */
+  private async endSeed(row: ManagedSandbox, failure: string | null): Promise<void> {
+    if (await this.transition(row, { state: 'RUNNING', seedFailure: failure, stateDeadlineAt: null })) await this.tell(row.id, 'RUNNING');
+  }
+
+  /** `onEvent`, with the row as it is now; what it does never fails the step that moved the sandbox. */
+  private async tell(sandboxId: string, event: SandboxEvent): Promise<void> {
+    try {
+      const row = await this.prisma.managedSandbox.findUnique({ where: { id: sandboxId } });
+      if (row) this.onEvent(row, event);
+    } catch (error) {
+      this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * Refused while the switch is off or the runtime is not ready (§3). `noRoom`: this apiserver's canary is waiting
+   * for room, which is no room for any sandbox either, so the request is queued at the call (§16.6).
+   */
+  private async mayStart(): Promise<{ noRoom: boolean }> {
+    if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
+    const refusal = await this.readiness?.refusal();
+    if (refusal) throw new ServiceUnavailableException(refusal);
+    return { noRoom: this.readiness?.waitingForRoom?.() ?? false };
+  }
+
+  /** A change of one sandbox in the account's transaction, if it is still in the state it was read in. */
+  private async transition(row: ManagedSandbox, data: Prisma.ManagedSandboxUpdateManyMutationInput): Promise<boolean> {
+    const moved = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, data));
+    if (moved) this.waiting.delete(row.id);
+    return moved;
+  }
+
+  /** The compare-and-set every change is: on the row's id and the state it was read in. */
+  private async move(
+    tx: Prisma.TransactionClient,
+    row: Pick<ManagedSandbox, 'id' | 'state'>,
+    data: Prisma.ManagedSandboxUpdateManyMutationInput,
+    also: Prisma.ManagedSandboxWhereInput = {},
+  ): Promise<boolean> {
+    const { count } = await tx.managedSandbox.updateMany({ where: { ...also, id: row.id, state: row.state }, data });
+    return count === 1;
+  }
+
+  /** The sandbox's commands still recorded as running end with it: their processes are gone (§8, §10). */
+  private async endExecs(tx: Prisma.TransactionClient, sandboxId: string, state: ManagedSandboxExecState, now: Date): Promise<void> {
+    await tx.managedSandboxExec.updateMany({ where: { sandboxId, state: 'RUNNING' }, data: { state, endedAt: now, attachedCount: 0 } });
+  }
+
+  // ---- Kubernetes ------------------------------------------------------------------------------------------------
+
+  /** The sandbox's volume (§4.2): `diskGiB` of the sandbox StorageClass, labelled with the sandbox and the deployment. */
+  private claimOf(row: ManagedSandbox): PersistentVolumeClaim {
+    return {
+      apiVersion: 'v1',
+      kind: 'PersistentVolumeClaim',
+      metadata: { name: row.pvcName, namespace: this.kube.namespace, labels: this.labelsOf(row) },
+      spec: {
+        accessModes: ['ReadWriteOnce'],
+        storageClassName: this.sandbox.storageClass,
+        volumeMode: 'Filesystem',
+        resources: { requests: { storage: `${row.diskGiB}Gi` } },
+      },
+    };
+  }
+
+  private labelsOf(row: ManagedSandbox): Record<string, string> {
+    return { 'app.kubernetes.io/name': SANDBOX_APP_LABEL_VALUE, [SANDBOX_DEPLOYMENT_LABEL]: this.deploymentId, [SANDBOX_ID_LABEL]: row.id };
+  }
+
+  /** Whether an object carries this sandbox's and this deployment's labels. */
+  private ours(meta: KubeObjectMeta, row: ManagedSandbox): boolean {
+    return meta.labels?.[SANDBOX_ID_LABEL] === row.id && meta.labels?.[SANDBOX_DEPLOYMENT_LABEL] === this.deploymentId;
+  }
+
+  /**
+   * Create a Pod the row expects; one already there is read back. Behind an earlier, no larger request queued for
+   * compute, the sandbox joins the queue without asking (the gate, §16.2); refused by the namespace's ResourceQuota,
+   * it joins it too (`refusedRoom`); refused otherwise, the refusal is what the state waits on.
+   */
+  private async createPod(row: ManagedSandbox, pod: Pod): Promise<Pod | null> {
+    if (await this.gated(row, 'compute')) {
+      await this.enqueue(row, { cause: 'BEHIND' });
+      return null;
+    }
+    try {
+      return await this.kube.pods.create(pod);
+    } catch (error) {
+      if (error instanceof KubeApiError && error.status === 409) return this.kube.pods.get(pod.metadata.name);
+      if (quotaRefused(error)) {
+        // Two apiservers may step one row at once: the Pod the other has just made under this name is what the quota
+        // counted, and it is this sandbox's. Only a name that is still free was refused for want of room.
+        const there = await this.kube.pods.get(pod.metadata.name);
+        if (there) return there;
+        await this.refusedRoom(row, `its ${pod.metadata.name} Pod`, error, true);
+        return null;
+      }
+      if (error instanceof KubeApiError && error.status < 500 && error.status !== 429) {
+        this.waiting.set(row.id, `Kubernetes refused its ${pod.metadata.name} Pod (${error.message})`);
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  private async deletePod(pod: Pod, gracePeriodSeconds: number): Promise<void> {
+    try {
+      await this.kube.pods.delete(pod.metadata.name, { uid: pod.metadata.uid, gracePeriodSeconds });
+    } catch (error) {
+      // A successor under the same name is not this one to delete.
+      if (!(error instanceof KubeApiError && error.status === 409)) throw error;
+    }
+  }
+
+  /**
+   * Delete the volume, and give back its disk in the account's transaction that records it, once the API server
+   * has accepted the deletion; the claim's StorageClass deletes the RBD image with it (§4.2). A claim under the name
+   * that is not this sandbox's is left alone and reported: it may be someone's data (§6).
+   */
+  private async dropVolume(row: ManagedSandbox): Promise<void> {
+    const claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
+    if (claim && this.ours(claim.metadata, row)) {
+      await this.kube.persistentVolumeClaims.delete(row.pvcName, { uid: claim.metadata.uid });
+    } else if (claim) {
+      this.log.error(`sandbox ${row.id}: the volume named ${row.pvcName} is not this sandbox's; it is left in place`);
+    }
+    await inSandboxAccount(this.prisma, row.accountId, (tx) => releaseSandboxDisk(tx, row.id, this.now()));
+  }
+
+  /** The VolumeAttachments of the sandbox's volume; null when it has no volume of its own any more. */
+  private async attachmentsOf(row: ManagedSandbox): Promise<string[] | null> {
+    const claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
+    if (!claim || !this.ours(claim.metadata, row)) return null;
+    const volume = claim.spec.volumeName;
+    if (!volume) return [];
+    return (await this.kube.listVolumeAttachments()).filter((va) => va.spec.source.persistentVolumeName === volume).map((va) => va.metadata.name);
+  }
+
+  /** The supervisor's own state, from `ctl status` (T4): `confined` once it accepts commands. */
+  private async supervisorState(podName: string): Promise<string> {
+    const status = await this.supervisorStatus(podName);
+    return typeof status === 'string' ? status : status.state;
+  }
+
+  /**
+   * What the run Pod's supervisor says of itself (`ctl status`, T4): its state and the probe targets its re-probes
+   * reached. A string: why it could not be read, which proves nothing either way.
+   */
+  async supervisorStatus(podName: string): Promise<SupervisorStatus | string> {
+    const out: Buffer[] = [];
+    let exec: KubeExec;
+    try {
+      exec = await this.kube.exec(podName, { command: [SANDBOX_INIT, 'ctl', 'status'], onStdout: (chunk) => out.push(chunk) });
+    } catch (error) {
+      return `ctl status could not be run: ${(error as Error).message}`;
+    }
+    const timer = setTimeout(() => exec.close(), STATUS_TIMEOUT_MS);
+    timer.unref();
+    try {
+      const { exitCode } = await exec.done;
+      if (exitCode !== 0) return `ctl status exited ${exitCode}`;
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
+      if (typeof status.state !== 'string') return 'ctl status named no state';
+      const breaches = Array.isArray(status.breaches)
+        ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
+        : [];
+      const commands = Array.isArray(status.commands) ? (status.commands as Array<{ attached?: unknown }>) : [];
+      return {
+        state: status.state,
+        breaches,
+        commandsRunning: typeof status.commandsRunning === 'number' ? status.commandsRunning : 0,
+        attached: commands.reduce((n, c) => n + (typeof c.attached === 'number' ? c.attached : 0), 0),
+        mounts: supervisorMounts(status),
+        ...(typeof status.disk?.usedBytes === 'number' && typeof status.disk.totalBytes === 'number'
+          ? { disk: { usedBytes: status.disk.usedBytes, totalBytes: status.disk.totalBytes } }
+          : {}),
+      };
+    } catch (error) {
+      return `ctl status: ${(error as Error).message}`;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // ---- words -----------------------------------------------------------------------------------------------------
+
+  /**
+   * A deadline's failure: the state, its deadline and its allowance, and why. A state that waited on its Pod quotes
+   * Kubernetes' reason, read now by whichever apiserver writes the failure (§16.12); one that waited on a step of
+   * Orbit's own keeps what it last waited on.
+   */
+  private async deadlineFailure(row: ManagedSandbox): Promise<string> {
+    const allowance = deadlineOf(this.deadlines, row.state as DeadlineState, new Date(0), { imageBytes: row.imageSizeBytes }).getTime();
+    const sized = row.state === 'UNPACKING' ? ` for ${megabytes(row.imageSizeBytes)} of compressed image` : '';
+    let why: string | null = null;
+    try {
+      why = await this.deadlineClause(row);
+    } catch (error) {
+      this.log.error(`sandbox ${row.id}: Kubernetes could not be asked why ${row.state} did not finish: ${(error as Error).message}`);
+    }
+    const last = this.waiting.get(row.id);
+    why ??= last ? `it was ${last}` : null;
+    return `${row.state} did not finish within its deadline of ${spokenDuration(allowance)}${sized}, at ${row.stateDeadlineAt!.toISOString()}${why ? `: ${why}` : ''}.`;
+  }
+
+  /**
+   * Why UNPACKING, STARTING or WAKING did not finish (§16.12): the clause of its failure, or null for another state.
+   * Where the state waited on a step of Orbit's own (the unpack Pod or an earlier run Pod to go, the volume's previous
+   * attachment, the copy, the supervisor), the clause is that step's own words; where it waited on its Pod, it quotes
+   * Kubernetes.
+   */
+  private async deadlineClause(row: ManagedSandbox): Promise<string | null> {
+    if (row.state !== 'UNPACKING' && row.state !== 'STARTING' && row.state !== 'WAKING') return null;
+    const unpacking = row.state === 'UNPACKING';
+    if (!unpacking && (await this.kube.pods.get(sandboxUnpackPodName(row.id)))) return 'it was waiting for the unpack Pod to go';
+    const expected = unpacking ? buildSandboxUnpackPod(row, this.sandbox) : buildSandboxRunPod(row, this.sandbox);
+    const pod = await this.kube.pods.get(expected.metadata.name);
+    if (pod && (pod.metadata.deletionTimestamp || (!unpacking && !sameResources(pod, expected)))) {
+      return unpacking ? 'it was waiting for its unpack Pod to go' : 'it was waiting for an earlier run Pod to go';
+    }
+    if (!pod) {
+      if (row.state === 'WAKING') {
+        const held = await this.attachmentsOf(row);
+        if (held && held.length > 0) return `it was waiting for its volume's previous attachment to go (${held.join(', ')})`;
+      }
+      return this.noPodClause(row, expected);
+    }
+    const clause = await this.podClause(row, pod);
+    if (clause) return clause;
+    // A container runs: the copy, or the supervisor proving its egress, is Orbit's own step.
+    return `it was ${this.waiting.get(row.id) ?? (unpacking ? 'copying its image onto the volume' : 'waiting for its supervisor to accept commands')}`;
+  }
+
+  /**
+   * §16.12's first step: no Pod. If Kubernetes refuses to make it for a reason other than the quota, as a dry run of it
+   * shows now, its answer; otherwise it was simply not there.
+   */
+  private async noPodClause(row: ManagedSandbox, expected: Pod): Promise<string> {
+    try {
+      await this.kube.pods.create(expected, { dryRun: true });
+    } catch (error) {
+      if (!quotaRefused(error) && error instanceof KubeApiError && error.status !== 409 && error.status < 500) {
+        return `Kubernetes refused its Pod: ${quoteKubernetes(undefined, error.message, this.stuckContext(row, []))}`;
+      }
+    }
+    return 'its Pod was not there';
+  }
+
+  /**
+   * Kubernetes' reason `pod` has not started (§16.12, steps 2 to 4): the scheduler's condition, a container's waiting
+   * reason, or the Pod's latest event. Null when a container runs, which is a step of Orbit's.
+   */
+  private async podClause(row: ManagedSandbox, pod: Pod): Promise<string | null> {
+    const context = this.stuckContext(row, [pod.spec.nodeName ?? '']);
+    const read = readStuckPod(pod, context);
+    if (read.kind === 'kubernetes') return read.clause;
+    if (read.kind === 'running') return null;
+    return eventClause(await this.podEvents(row, read.uid), context);
+  }
+
+  /** The Pod's events (`events: list`, §4.1): null when the list is refused or fails, which the failure does not wait on. */
+  private async podEvents(row: ManagedSandbox, uid: string): Promise<KubeEvent[] | null> {
+    if (!uid) return [];
+    try {
+      return await this.kube.listEvents(`involvedObject.uid=${uid}`);
+    } catch (error) {
+      this.log.error(`sandbox ${row.id}: its Pod's events could not be read, so its failure says Kubernetes gave no reason: ${(error as Error).message}`);
+      return null;
+    }
+  }
+
+  /** What the cleaning of a quote keeps and takes out for this sandbox (§16.12). */
+  private stuckContext(row: ManagedSandbox, nodeNames: string[]): StuckReasonContext {
+    return { imageRef: row.imageRef, imageDigest: row.imageDigest, defaultImage: this.sandbox.defaultImage.image, nodeNames };
+  }
+
+  /** Why a seed ended at its deadline: it stalled, or it ran past its cap. */
+  private seedTimeout(row: ManagedSandbox, now: Date): string {
+    const capMs = this.deadlines.seeding.capSeconds * 1000;
+    if (row.runStartedAt && now.getTime() >= row.runStartedAt.getTime() + capMs) {
+      return `The seed did not finish within ${spokenDuration(capMs)} of the sandbox's start. The sandbox is running: copy the checkout in with cp.`;
+    }
+    return `The seed stalled: no byte of it arrived for ${spokenDuration(this.deadlines.seeding.stallSeconds * 1000)}. The sandbox is running: copy the checkout in with cp.`;
+  }
+}
+
+/**
+ * `work`, or RegistryUnavailable once `deadline` has passed. The registry is the agent's choice, and one that answers
+ * slowly or never holds no worker lane past its sandbox's RESOLVING deadline, which the next step then enforces.
+ */
+function beforeDeadline<T>(work: Promise<T>, deadline: Date | null, now: Date): Promise<T> {
+  if (!deadline) return work;
+  work.catch(() => undefined); // an answer after the deadline is dropped, never left unhandled
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new RegistryUnavailable("no answer before RESOLVING's deadline")), Math.max(0, deadline.getTime() - now.getTime()));
+    timer.unref();
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * How long a queued request has waited in all, were it to leave the queue at `now`: what it waited before, and this
+ * time in the queue. A time in the queue counts as at least a millisecond, so a request that has been queued reads as
+ * one whatever the clock (`queuedMs` above 0 is how a return to the queue, and a run after a wait, are told).
+ */
+function waitedMs(row: Pick<ManagedSandbox, 'queuedMs' | 'queuedAt'>, now: Date): number {
+  return row.queuedMs + Math.max(1, now.getTime() - (row.queuedAt ?? now).getTime());
+}
+
+/** A TTL the call asked for, or §6's default; refused outside 1 minute to 8 hours. */
+function checkedTtl(minutes: number | undefined): number {
+  const ttl = minutes ?? SANDBOX_TTL_DEFAULT_MINUTES;
+  if (!Number.isInteger(ttl) || ttl < 1 || ttl > SANDBOX_TTL_MAX_MINUTES) {
+    throw new BadRequestException({
+      code: SANDBOX_TTL_INVALID,
+      message: `A sandbox's TTL is a whole number of minutes from 1 to ${SANDBOX_TTL_MAX_MINUTES}; ${String(minutes)} was asked for.`,
+    });
+  }
+  return ttl;
+}
+
+/** How a running command ends when its sandbox stops for `reason`. */
+function execEndOf(reason: ManagedSandboxStopReason | null): ManagedSandboxExecState {
+  if (reason === 'OUT_OF_MEMORY') return 'OUT_OF_MEMORY';
+  if (reason === 'LOST') return 'LOST';
+  return 'KILLED';
+}
+
+/** The stop a delete or a purge makes of a running sandbox. */
+function stopReasonOfPurge(reason: ManagedSandboxPurgeReason): ManagedSandboxStopReason {
+  if (reason === 'OWNER') return 'OWNER';
+  if (reason === 'ACCOUNT_DELETED') return 'ACCOUNT_DISABLED';
+  return 'AGENT';
+}
+
+/** Whether the kubelet ended one of the Pod's containers for reaching its memory limit. */
+export function oomKilled(pod: Pod): boolean {
+  const all = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])];
+  return pod.status?.reason === 'OOMKilled' || all.some((c) => c.state?.terminated?.reason === 'OOMKilled');
+}
+
+/** What a Pod that ended said of itself: the exit, the reason and the termination message. */
+function podFailure(pod: Pod, what: string): string {
+  const all = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])];
+  const ended = all.map((c) => c.state?.terminated).find((t) => t && (t.exitCode !== 0 || t.message));
+  const parts = [
+    ended?.exitCode !== undefined ? `exit ${ended.exitCode}` : null,
+    ended?.reason ?? pod.status?.reason ?? null,
+  ].filter(Boolean);
+  const message = (ended?.message ?? pod.status?.message ?? '').trim();
+  return `${what} ended${parts.length ? ` (${parts.join(', ')})` : ''}${message ? `: ${message}` : '.'}`.replace(/([^.])$/, '$1.');
+}
+
+/** A Pod's phase and what its containers wait on, for a person reading why a state waited. */
+function describePod(pod: Pod): string {
+  const waits = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])]
+    .map((c) => (c.state?.waiting?.reason ? `${c.name} ${c.state.waiting.reason}` : c.state?.terminated ? `${c.name} exited ${c.state.terminated.exitCode ?? '?'}${c.state.terminated.reason ? ` ${c.state.terminated.reason}` : ''}` : null))
+    .filter(Boolean);
+  return `${pod.status?.phase ?? 'no phase'}${pod.metadata.deletionTimestamp ? ', being deleted' : ''}${waits.length ? `, ${waits.join(', ')}` : ''}`;
+}
+
+/** Whether a stored Pod asks for what the row's reservation says now: a wake may have changed its size. */
+function sameResources(pod: Pod, expected: Pod): boolean {
+  const resources = (p: Pod) => JSON.stringify(sortedKeys((p.spec.containers as Array<{ resources?: unknown }> | undefined)?.map((c) => c.resources) ?? []));
+  return resources(pod) === resources(expected);
+}
+
+/** A JSON value with every object's keys in order, so two the API server wrote in different orders compare equal. */
+function sortedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortedKeys);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortedKeys((value as Record<string, unknown>)[key])]));
+  }
+  return value;
+}
+
+function megabytes(bytes: bigint | number | null): string {
+  return `${Math.round(Number(bytes ?? 0) / 1_000_000)} MB`;
+}

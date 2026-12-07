@@ -38,7 +38,7 @@ import {
 } from '@prisma/client';
 import { appendBackgroundWakeContext, isBackgroundWakeTurn } from '../runner-api/background-job-wake';
 import { appendScheduledWakeupContext, endWakeupLoop, readSessionWakeups } from '../runner-api/scheduled-wakeup';
-import { checkOnlyCommandRules, checkOnlyRuleRefusal, runAccessLevel, SCHEDULE_CHECK_ONLY_RULE_REFUSED } from '../schedules/schedule-access';
+import { checkOnlyCommandRules, checkOnlyRuleRefusal, runAccessLevel, runTrigger, SCHEDULE_CHECK_ONLY_RULE_REFUSED } from '../schedules/schedule-access';
 import { settleUnrunWakeTurns } from '../runner-api/wake-turn-withdraw';
 import { linkNotFound } from '../share-links/share-link';
 import { freshRunningBgJobs } from './background-job-activity';
@@ -162,6 +162,7 @@ import {
   supportsTargetBoundCurrentWorkSteer,
   uuidToBase62,
   toUuid,
+  openCodeFreeModel,
   accountToMoveTo,
   isAccountEngine,
   planUsageBlockedUntil,
@@ -196,16 +197,19 @@ import {
   type AgentProviderSeed,
   type SessionOpenedBy,
 } from '../workspaces/workspace-provider';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
+import { returnedToolCalls, toolCallKey, toolUseInputSql } from '../common/run-event-tool-calls';
 import { diskBelowFloor, RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
 import { queuedReasonSql } from './queued-reason-sql';
 import {
   BOUNCED_TURN_WHERE,
   RUNNER_UNREACHABLE_BOUNCE_CODE,
   isBouncedTurn,
+  runnerAwayOf,
 } from '../realtime/unreachable-conversation';
 import {
   reprojectAfterSettledChecks,
@@ -240,7 +244,7 @@ import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorato
 import type { AuthCredential } from '../common/current-user.decorator';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
-import { normalizePermissionRules } from '../common/permission-rules';
+import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
 import { reachesPastOneMcpTool } from './remember-rules';
 import { runnerActiveTurns, runnerBackgroundHeldSessions } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
@@ -271,6 +275,7 @@ import { isCodelessTaskRun } from './codeless-checkout';
 import { readWikiChatContext, sameWikiChatContext, wikiContextOutsideChat } from '../wiki/wiki-chat-context';
 import { readSchedulePageChatContext, sameSchedulePageChatContext } from '../schedules/schedule-page-chat-note';
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
+import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { chatFiledItsOpening, sessionChatOrigin } from './chat-opening';
 import { branchName } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
@@ -290,6 +295,8 @@ import { MAX_UPLOAD_BYTES } from '../attachments/attachments.media';
 import { trashHoldOf } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { attachmentDisposition } from '../files/user-file-response';
+import { assertFreeTrialOffered, readFreeTrialRequest } from '../free-model-trial/free-model-trial';
+import { newWorkspaceTrialSeed } from '../workspaces/trial-default';
 import {
   CreateSessionDto,
   MoveSessionDto,
@@ -405,10 +412,12 @@ import {
   toPageEvent,
   type TranscriptAnchor,
   transcriptAnchorSql,
+  transcriptRecordOf,
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
 import { readSessionTurns } from './session-turns';
+import { ownerSentColumns } from './session-owner-last-sent';
 import {
   ClaudeRegionConflict,
   EngineSignedOutConflict,
@@ -432,6 +441,7 @@ import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readine
 import {
   DSH_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
+  GROK_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -700,7 +710,8 @@ interface ListedQueuedTurn extends TurnCards {
   turnId: string;
   kind: string;
   content: string;
-  attachments: Array<{ id: string; mimeType: string }>;
+  /** `name` is what the file was called when it was attached, absent when nobody said. */
+  attachments: Array<{ id: string; mimeType: string; name?: string }>;
   /** The control plane wrote this turn itself (`isOrbitAuthoredTurn`): nobody typed its words, so a
    *  client taking it off the queue unrun hands none of them back to the composer. Absent on every
    *  turn somebody sent. */
@@ -799,6 +810,13 @@ function chatWorktreeRequired(): ConflictException {
       + 'checkout. Turn worktrees on for it, or choose another workspace.',
   );
 }
+
+/**
+ * The mode a session another session opens (`session_create`) starts in when it names none: Auto, whatever the
+ * account default, as a task run does. The account default is a person's pick for the sessions they open; a Plan
+ * default made an agent's child refuse every command it was opened to run.
+ */
+const SPAWN_UNNAMED_PERMISSION_MODE = PermissionMode.AUTO;
 
 /** The mode a session gets when nobody names one, as create() stores it. */
 function modeOfNoneNamed(owner: { preferences: unknown }, engine: string | null): PermissionMode {
@@ -1326,6 +1344,8 @@ export class SessionsService {
   private async assertOwnedRefs(
     ownerId: string,
     refs: { workspaceId?: string; assignedRunnerId?: string },
+    // VISIBLE_WORKSPACE for every session but a Drive chat, which alone runs in the owner's Drive-chat workspace.
+    workspaceScope: Prisma.WorkspaceWhereInput = VISIBLE_WORKSPACE,
   ): Promise<void> {
     if (refs.assignedRunnerId) {
       const runner = await this.prisma.runner.findFirst({
@@ -1336,7 +1356,7 @@ export class SessionsService {
     }
     if (refs.workspaceId) {
       const workspace = await this.prisma.workspace.findFirst({
-        where: { id: refs.workspaceId, ownerId, deletedAt: null },
+        where: { id: refs.workspaceId, ownerId, ...workspaceScope },
         select: { id: true },
       });
       if (!workspace) throw new ForbiddenException('workspace not found');
@@ -1367,6 +1387,12 @@ export class SessionsService {
        * session asks for `worktree: false`.
        */
       noWorktree?: boolean;
+      /**
+       * The mode this session starts in when the request names none, in place of the account default. It is
+       * resolved as the account default is (a root runner or Cursor CLI substitutes one it keeps), not refused
+       * as a named mode would be. Set by `spawnFromSession`: a session another session opens starts in Auto.
+       */
+      unnamedPermissionMode?: PermissionMode;
       /**
        * §13.8: the task this session is ABOUT rather than one it executes.
        *
@@ -1476,6 +1502,11 @@ export class SessionsService {
        */
       openedBy?: SessionOpenedBy;
       /**
+       * The account owner wrote this session's opening (POST /sessions, SessionsController.create): a conversation
+       * they open with words or files and no task counts as their send (session-owner-last-sent.ts). Internal.
+       */
+      ownerSent?: boolean;
+      /**
        * The session this start follows when the request names neither an engine nor a provider
        * (start-anchor.ts, docs/workspace-default-model-design.md §2.1): a project's coordinator for its
        * task runs, the previous coordinator for a new one, the parent for an MCP child. Null falls back
@@ -1511,7 +1542,8 @@ export class SessionsService {
       releasesLostRun?: string;
     },
   ) {
-    refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode });
+    // Accepting the free-model trial is the owner's own decision, as a permission mode is.
+    refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode, freeTrialConsent: dto.freeTrialConsent });
     // A repeat of a request that already made its session answers with that session, before anything is checked
     // against the state of now or written: the first one's answer may have been lost on the way back (migration 1730).
     if (dto.clientRequestId !== undefined) {
@@ -1582,6 +1614,13 @@ export class SessionsService {
     ) {
       throw new BadRequestException('cursorAccount must be "default" or the id of one of the runner\'s accounts');
     }
+    // A free-model trial session (docs/opencode-free-model-trial-plan.md): OpenCode's built-in provider on a pinned free
+    // model, resolved as a request naming that pair is. Whether this owner, workspace and runner are offered it, and its
+    // consent, is checked once the runner is known (assertFreeTrialOffered, below).
+    const freeTrial = readFreeTrialRequest(dto);
+    const asked: CreateSessionDto = freeTrial
+      ? { ...dto, engine: AgentProvider.OPENCODE, provider: AgentProvider.OPENCODE, model: freeTrial.model }
+      : dto;
     // A workspace this session makes, on the machine the request names, in the transaction that creates it
     // (docs/first-workspace-contract.md §3). Read and refused before anything else is resolved, so another account's
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
@@ -1605,7 +1644,7 @@ export class SessionsService {
     // so the common path stays at the query count it had before this moved off the workspace.
     const accountPermissionMode = dto.permissionMode
       ? undefined
-      : accountDefaultPermissionMode(
+      : opts?.unnamedPermissionMode ?? accountDefaultPermissionMode(
           await this.prisma.user.findUnique({
             where: { id: ownerId },
             select: { preferences: true },
@@ -1633,9 +1672,14 @@ export class SessionsService {
     let workspaceEnv: unknown;
     // The accounts the workspace pins its sessions to, whose sign-ins the preflight below judges.
     let accountChoices: WorkspaceAccountChoices | undefined;
+    // The one door for sessions (docs/drive-chat-runs-on-cloud.md S5): the owner's Drive-chat workspace
+    // (workspaces/visible-workspace.ts) takes a Drive chat and nothing else. Every other session reads it as a
+    // workspace that is not there, whichever door it came through: the composer, a task's run, a spawn, a schedule,
+    // Feishu, a coordinator.
+    const workspaceScope: Prisma.WorkspaceWhereInput = driveChat ? { deletedAt: null } : VISIBLE_WORKSPACE;
     if (!assignedRunnerId && dto.workspaceId) {
       const workspace = await this.prisma.workspace.findFirst({
-        where: { id: dto.workspaceId, ownerId, deletedAt: null },
+        where: { id: dto.workspaceId, ownerId, ...workspaceScope },
         select: {
           runnerId: true,
           enableWorktree: true,
@@ -1663,7 +1707,7 @@ export class SessionsService {
       accountChoices = workspace;
     } else if (dto.workspaceId) {
       const workspace = await this.prisma.workspace.findFirst({
-        where: { id: dto.workspaceId, ownerId, deletedAt: null },
+        where: { id: dto.workspaceId, ownerId, ...workspaceScope },
         select: {
           enableWorktree: true, enabled: true, env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true,
           kimiAccount: true, cursorAccount: true,
@@ -1691,19 +1735,38 @@ export class SessionsService {
     // A workspace made with this session has no id for workspace-provider to seed yet. Give an
     // unnamed start on a managed runner the same initial provider as an existing empty workspace.
     let newWorkspaceProvider: string | undefined;
-    if (newWorkspace && !dto.engine && !dto.provider && !opts?.anchor) {
+    if (newWorkspace && !asked.engine && !asked.provider && !opts?.anchor) {
       const managed = await this.prisma.managedRunner.findUnique({
         where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },
       });
       if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId) ?? undefined;
     }
-    const resolved = await this.startResolution(ownerId, { ...dto, provider: dto.provider ?? newWorkspaceProvider, anchor: opts?.anchor });
+    // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
+    let trialSeed: ReadSeed | null = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
+      ? await newWorkspaceTrialSeed(this.prisma, ownerId, newWorkspace.runnerId)
+      : null;
+    const resolved = await this.startResolution(
+      ownerId,
+      { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider, anchor: opts?.anchor },
+      (read) => { trialSeed = read?.freeTrial ? read : null; },
+    );
     const { provider, providerBuiltin } = resolved;
-    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id.
-    const model = resolved.model ?? undefined;
+    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id. A start on a
+    // trial seed that names none runs the seed's, never OpenCode's own keyless default.
+    const model = resolved.model ?? trialSeed?.model ?? undefined;
+    // Asked as a trial, or started on the trial seed with a free model: the session is one (Session.freeTrial).
+    const onFreeTrial = !!freeTrial
+      || (!!trialSeed && resolved.provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
     // A key or an account pool brings its own credential; only an engine's own sign-in is the runner's.
     const bringsOwnCredentials = resolved.credential.kind !== 'login';
-    await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId });
+    await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId }, workspaceScope);
+    // Refused here, with nothing written, when the trial is not offered or not yet accepted. A workspace this request
+    // makes has no environment of its own yet.
+    const recordTrialConsent = freeTrial
+      ? (await assertFreeTrialOffered(
+          this.prisma, ownerId, assignedRunnerId, dto.workspaceId ? { env: workspaceEnv } : undefined, freeTrial,
+        )).recordConsent
+      : false;
     // §3.2: a session opened from a folder's page is filed in that folder, which has to be one of
     // the caller's folders in the workspace this session is created in. A plain read: a folder
     // never changes workspace, and one deleted before the INSERT fails its foreign key there.
@@ -1743,6 +1806,7 @@ export class SessionsService {
     if (
       runtime !== AgentProvider.DSH &&
       runtime !== AgentProvider.CURSOR &&
+      runtime !== AgentProvider.GROK &&
       requestedMode &&
       ROOT_REFUSED_PERMISSION_MODES.has(requestedMode)
     ) {
@@ -1888,6 +1952,10 @@ export class SessionsService {
     // Cursor CLI likewise only on a runner whose heartbeat declares it (migration 0426), refused here
     // rather than left waiting for one. A mode the caller named has to be one it keeps; a session nobody
     // named one for starts in one it does (cursorDefaultPermissionMode, below).
+    if (runtime === AgentProvider.GROK && (!targetRunner?.capabilitiesReportedAt ||
+        !targetRunner.capabilities?.includes('provider:grok'))) {
+      throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+    }
     if (runtime === AgentProvider.CURSOR) {
       if (!targetRunner?.capabilitiesReportedAt || !targetRunner.capabilities?.includes('provider:cursor')) {
         throw new ConflictException(cursorRunnerRefusal(targetRunner));
@@ -1970,12 +2038,14 @@ export class SessionsService {
     // A managed runner installs no engine on demand, so its first session runs on a runtime it reported
     // ready — the default derived above is the one it became READY with — or is refused MODEL_UNAVAILABLE
     // here (docs/managed-runner-design.md, "Provisioning retry wake and sleep" 3). Keyed on the runner,
-    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md).
+    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md). A free-trial
+    // session counts OpenCode there only while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on.
     if (targetRunner?.managedRunner) {
       await assertManagedFirstSessionRuntime(this.prisma, {
         runnerId: assignedRunnerId,
         runtime,
         bringsOwnCredentials,
+        freeTrial: !!freeTrial,
         workspaceEnv,
         runner: targetRunner,
       });
@@ -1990,7 +2060,7 @@ export class SessionsService {
     const runtimeSessionId = randomUUID();
     // The session INSERT, written by itself (writeFenced) or, for a session that makes its workspace, inside that
     // transaction with the workspace it made (createInNewWorkspace).
-    const insertSession = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => client.session.create({
+    const insertSessionRow = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => client.session.create({
       data: {
         ...(opts?.id ? { id: opts.id } : {}),
         ...(dto.clientRequestId ? { clientRequestId: dto.clientRequestId } : {}),
@@ -1999,6 +2069,10 @@ export class SessionsService {
         titleBeforeProjectManagement: null,
         promptByOrbit: opts?.promptByOrbit ?? false,
         openedBy: opts?.openedBy ?? SESSION_OPENED_BY_PERSON,
+        // The owner's own opening, as their message at the turn door counts (session-owner-last-sent.ts).
+        ...(opts?.ownerSent && !dto.taskId && !dto.shell && (dto.prompt?.trim() || dto.attachmentIds?.length)
+          ? { ownerLastSentAt: new Date() }
+          : {}),
         branch,
         workSubdir,
         prompt: dto.prompt,
@@ -2081,8 +2155,22 @@ export class SessionsService {
         ...(wikiChat ? { wikiChatSpaceId: wikiChat.spaceId } : {}),
         // An Ask for its whole life, from this statement (migration 0850); the guard refuses every later write of it.
         ...(opts?.helpAsk ? { helpAsk: opts.helpAsk as unknown as Prisma.InputJsonValue } : {}),
+        // What clients label it by ("<model> · Free trial"), from this statement.
+        ...(onFreeTrial ? { freeTrial: true } : {}),
       },
     });
+    // The account's acceptance of the free-model trial, in the transaction that inserts its first trial session (every
+    // path below runs this in one): kept from the first acceptance, never moved by a later one. Before the INSERT, so the
+    // user row is taken before the session.
+    const insertSession = async (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => {
+      if (recordTrialConsent) {
+        await client.user.updateMany({
+          where: { id: ownerId, freeModelTrialConsentedAt: null },
+          data: { freeModelTrialConsentedAt: new Date() },
+        });
+      }
+      return insertSessionRow(client, madeWorkspaceId);
+    };
     // The run this one replaces, released in the insert's own transaction (`releasesLostRun`): only a task's run, on a
     // write that is that task's.
     const lostRun = opts?.releasesLostRun && dto.taskId ? { sessionId: opts.releasesLostRun, taskId: dto.taskId } : null;
@@ -2117,7 +2205,7 @@ export class SessionsService {
             lostRunReleased = lostRun !== null
               && await releaseLostRun(client as Prisma.TransactionClient, lostRun);
             return insertSession(client);
-          }, { transaction: lostRun !== null })
+          }, { transaction: lostRun !== null || recordTrialConsent })
     ).catch(async (e: unknown) => {
       // The same request twice at once: the other one's INSERT won the key's index, so this one answers with the
       // session that one made. Re-read rather than parsed out of the error, as below.
@@ -2410,8 +2498,10 @@ export class SessionsService {
     const lockKey = parseInt(createHash('sha256').update(ownerId).digest('hex').slice(0, 8), 16) & 0x7fffffff;
     const made = await withTransactionRetry(this.prisma, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SessionsService.WORKSPACE_NAME_LOCK_NAMESPACE}, ${lockKey})`;
+      // Names the owner sees: the owner's Drive-chat workspace (named Drive) is not one, so their own Drive folder
+      // is not made "Drive 2" for it.
       const taken = await tx.workspace.findMany({
-        where: { ownerId, deletedAt: null, name: { startsWith: target.name } },
+        where: { ownerId, ...VISIBLE_WORKSPACE, name: { startsWith: target.name } },
         select: { name: true },
       });
       const workspace = await tx.workspace.create({
@@ -2535,7 +2625,7 @@ export class SessionsService {
       const cwd = dto.sourceCwd;
       if (!cwd) throw new BadRequestException('pick a workspace or pass the transcript cwd');
       const candidates = await this.prisma.workspace.findMany({
-        where: { ownerId, deletedAt: null },
+        where: { ownerId, ...VISIBLE_WORKSPACE },
         select: { id: true, name: true, workDir: true, runnerId: true, enableWorktree: true, enabled: true },
       });
       const matches = candidates
@@ -2970,7 +3060,7 @@ export class SessionsService {
       engine?: string;
       provider?: string;
       /** The child's own permission posture, never wider than the parent's: a wider one named is
-       *  refused. Omitted, it is the account default, or the parent's own mode where that is wider. */
+       *  refused. Omitted, it is Auto (not the account default), or the parent's own mode where Auto is wider. */
       permissionMode?: string;
       /** `false` opens the child in the workspace's own checkout, with no branch and no worktree, whatever the
        *  workspace's default. It can only turn isolation off: anything else leaves the workspace's setting. */
@@ -3176,6 +3266,7 @@ export class SessionsService {
         // (docs/workspace-default-model-design.md §2.1).
         anchor: parentAnchor,
         tree: { rootSessionId, depth: parent.spawnDepth + 1 },
+        unnamedPermissionMode: SPAWN_UNNAMED_PERMISSION_MODE,
         ...(dto.worktree === false ? { noWorktree: true } : {}),
       },
     );
@@ -3213,8 +3304,8 @@ export class SessionsService {
   }
 
   /**
-   * What a session may start, for `spawnFromSession`: a wider mode named is refused, and a default
-   * wider than the parent gives way to the parent's own mode, which is returned. Undefined leaves the
+   * What a session may start, for `spawnFromSession`: a wider mode named is refused, and Auto, what a
+   * child that names none starts in, gives way to the parent's own mode where it is wider, which is returned. Undefined leaves the
    * request as it came. An Auto or Bypass parent reads nothing more.
    */
   private async assertChildModeOrNarrow(
@@ -3243,7 +3334,10 @@ export class SessionsService {
           "the account owner to start it, or to switch this session's mode.",
       );
     }
-    return isWiderThanStarter(starter, modeOfNoneNamed(parent.owner, engine), engine) ? starter.mode : undefined;
+    const unnamed = engine === AgentProvider.CURSOR
+      ? cursorDefaultPermissionMode(SPAWN_UNNAMED_PERMISSION_MODE)
+      : SPAWN_UNNAMED_PERMISSION_MODE;
+    return isWiderThanStarter(starter, unnamed, engine) ? starter.mode : undefined;
   }
 
   /**
@@ -3444,7 +3538,7 @@ export class SessionsService {
   /** Resolve an @-mentioned workspace name to its id within the owner. Throws on no/ambiguous match. */
   private async resolveWorkspaceByName(ownerId: string, name: string): Promise<string> {
     const matches = await this.prisma.workspace.findMany({
-      where: { ownerId, name, deletedAt: null },
+      where: { ownerId, name, ...VISIBLE_WORKSPACE },
       select: { id: true },
       take: 10,
     });
@@ -4030,7 +4124,8 @@ export class SessionsService {
             WHERE s.owner_id = ${ownerId}::uuid
               AND s.kind = 'CONVERSATION' AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')
               AND s.workspace_id IN (
-                SELECT id FROM workspace WHERE ${matches(stripMarks(Prisma.sql`name`))}
+                -- Names the owner gave: not the Drive-chat workspace's (visible-workspace.ts).
+                SELECT id FROM workspace WHERE "system_purpose" IS NULL AND ${matches(stripMarks(Prisma.sql`name`))}
               )
             UNION
             SELECT s.id FROM session s
@@ -4290,6 +4385,8 @@ export class SessionsService {
    * `diskHeld` is the queued sessions Keep Free holds (queuedReason `disk_below_floor`, the list's own CASE): the
    * row's amber folder badge, while low disk costs a session its start (board docs/mocks/workspace-disk-low-mark, B).
    * A held session is also in `active`, as every queued one is.
+   * `capacityHeld` is the queued sessions a full runner holds (queuedReason `runner_at_capacity`, the same CASE): the
+   * row's waiting clock, shown while nothing in the workspace runs (board docs/mocks/queue-on-folder-and-workspace).
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4305,7 +4402,7 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies, diskHeld] = await Promise.all([
+    const [active, tallies, diskHeld, capacityHeld] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4313,15 +4410,16 @@ export class SessionsService {
       }),
       this.sessionTallies(ownerId, open),
       this.diskHeldWorkspaces(open),
+      this.capacityHeldSessions(open),
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number }
+      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0 };
+      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0 };
       counts.set(workspaceId, fresh);
       return fresh;
     };
@@ -4335,7 +4433,28 @@ export class SessionsService {
       else row(session.workspaceId).jobs += 1;
     }
     for (const { workspaceId } of diskHeld) row(workspaceId).diskHeld += 1;
+    for (const { workspaceId } of capacityHeld) row(workspaceId).capacityHeld += 1;
     return [...counts.values()];
+  }
+
+  /**
+   * One row per session `open` selects that a full runner holds, with its workspace: the queued ones whose reason, by
+   * the list's own CASE (queuedReasonSql), is runner_at_capacity. A run or batch limit is the project's to show, not
+   * the machine's, so those are left out. Queued sessions are a handful, so this stays a lookup.
+   */
+  private async capacityHeldSessions(open: Prisma.SessionWhereInput): Promise<Array<{ id: string; workspaceId: string }>> {
+    const candidates = await this.prisma.session.findMany({
+      where: { ...open, ...turnStateFilter(['QUEUED']), cancelRequestedAt: null },
+      select: { id: true },
+    });
+    if (candidates.length === 0) return [];
+    const ids = candidates.map((c) => c.id);
+    return this.prisma.$queryRaw<Array<{ id: string; workspaceId: string }>>(Prisma.sql`
+      SELECT s.id::text AS id, s.workspace_id::text AS "workspaceId"
+        FROM "session" s
+        LEFT JOIN runner r ON r.id = s.assigned_runner_id
+       WHERE s.id = ANY(${ids}::uuid[])
+         AND ${queuedReasonSql()} = 'runner_at_capacity'`);
   }
 
   /**
@@ -4968,14 +5087,9 @@ export class SessionsService {
           SELECT max(ct.delivered_at) FROM conversation_turn ct
            WHERE ct.session_id = s.id AND ct.answered_at IS NULL
         ) END AS "turnAt",
-        CASE WHEN cardinality(s.running_subagents) > 0 THEN (
-          SELECT NULLIF(btrim(tc.input->>'description'), '')
-            FROM tool_call tc
-           WHERE tc.session_id = s.id
-             AND tc.tool_use_id = s.running_subagents[cardinality(s.running_subagents)]
-           ORDER BY tc.started_at DESC NULLS LAST
-           LIMIT 1
-        ) END AS "subagentTitle"
+        CASE WHEN cardinality(s.running_subagents) > 0 THEN NULLIF(btrim(
+          ${toolUseInputSql(Prisma.sql`s.id`, Prisma.sql`s.running_subagents[cardinality(s.running_subagents)]`)}->>'description'
+        ), '') END AS "subagentTitle"
       FROM session s
       LEFT JOIN task t ON t.id = s.task_id
       LEFT JOIN task ctx ON ctx.id = s.context_task_id
@@ -5242,7 +5356,7 @@ export class SessionsService {
       : Prisma.empty;
     // Each project's coordinator as `projectPlacement` finds it: in either lifecycle, never in Trash, and
     // only while its own membership still names this project (one that coordinates another first is that one's).
-    const tallies = () => this.sessionTallies(ownerId, {
+    const tallyScope: Prisma.SessionWhereInput = {
       ownerId,
       workspaceId: opts.workspaceId,
       deletedAt: null,
@@ -5251,16 +5365,31 @@ export class SessionsService {
         : { NOT: { completedAt: null, archivedAt: null } }),
       sessionKind: SESSION_KIND_CONVERSATION,
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
-    });
+    };
+    // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
+    const tallies = async () => {
+      const [counted, capacityHeld] = await Promise.all([
+        this.sessionTallies(ownerId, tallyScope),
+        this.capacityHeldSessions(tallyScope),
+      ]);
+      return { ...counted, capacityHeld };
+    };
+    // The coordinator is read by its id inside a LATERAL, with OFFSET 0 so it stays one probe per project: as a
+    // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
+    // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
     const [found, tallied] = await Promise.all([
       projectIds.length === 0 ? [] : this.prisma.$queryRaw<Array<{ projectId: string } & Partial<ListingCoordinator>>>(Prisma.sql`
         SELECT p.id AS "projectId", c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
                c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
           FROM project p
-          LEFT JOIN session c
-            ON c.id = p.coordinator_session_id
-           AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
-           AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+          LEFT JOIN LATERAL (
+            SELECT c.id, c.workspace_id, c.folder_id, c.pinned_at, c.created_at
+              FROM session c
+             WHERE c.id = p.coordinator_session_id
+               AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
+               AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+            OFFSET 0
+          ) c ON true
          WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`),
       // A project entry reads them too: whether a member it holds runs, or has a job moving.
       (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,
@@ -5286,6 +5415,7 @@ export class SessionsService {
         // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
         // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
         jobs: new Set(activity.jobs.map((session) => session.id)),
+        capacityHeld: new Set(activity.capacityHeld.map((session) => session.id)),
         tasks: withTasks ?? undefined,
       },
     });
@@ -5397,6 +5527,7 @@ export class SessionsService {
       createdAt: Date;
       lastTurnAt: Date | null;
       listedAt: Date | null;
+      ownerLastSentAt: Date | null;
       currentTurnStartedAt: Date | null;
       startedAt: Date | null;
       numTurns: number;
@@ -5415,7 +5546,6 @@ export class SessionsService {
       permissionMode: string | null;
       actualPermissionMode: string | null;
       actualPermissionModeAt: Date | null;
-      codexSandboxUnavailable: boolean;
       effort: string | null;
       fastMode: boolean;
       /** SCHEDULE marks a scheduled run's session, which only a workspace's Scheduled runs folder lists. */
@@ -5468,6 +5598,8 @@ export class SessionsService {
       runnerName: string | null;
       runnerStatus: string | null;
       runnerLastHeartbeatAt: Date | null;
+      runnerHeartbeatDraining: boolean | null;
+      runnerDrainSelfUpdate: unknown;
       taskId: string | null;
       taskTitle: string | null;
       projectId: string | null;
@@ -5484,10 +5616,6 @@ export class SessionsService {
       queuedActive: number | null;
       queuedLimit: number | null;
       queuedHeldByJobs: number | bigint | null;
-      queuedRunnerActive: number | bigint | null;
-      queuedRunnerHeld: number | bigint | null;
-      queuedRunnerLimit: number | null;
-      queuedRunnerBurst: number | null;
       queuedRunnerOverflow: boolean | null;
       queuedPassPending: boolean | null;
       runnerLabel: string | null;
@@ -5517,6 +5645,8 @@ export class SessionsService {
         -- The list's order key (migration 1490): moved only when the session changes for its owner. NULL only on a row
         -- an older server inserted mid-deploy, which is read as its creation.
         COALESCE(s.listed_at, s.created_at) AS "listedAt",
+        -- When the owner last sent it a message of their own (migration 2101, session-owner-last-sent.ts); NULL when never.
+        s.owner_last_sent_at AS "ownerLastSentAt",
         -- When the turn now in flight was handed to the runner. last_turn_at cannot answer this:
         -- it is rewritten on every state move (turn delivered, awaiting input, the reaper's
         -- idle-clock reset), so on a running session it sits seconds behind now and a list of
@@ -5556,7 +5686,6 @@ export class SessionsService {
         s.permission_mode AS "permissionMode",
         s.actual_permission_mode AS "actualPermissionMode",
         s.actual_permission_mode_at AS "actualPermissionModeAt",
-        s.codex_sandbox_unavailable AS "codexSandboxUnavailable",
         s.effort,
         s.fast_mode       AS "fastMode",
         s.run_source      AS "runSource",
@@ -5633,15 +5762,11 @@ export class SessionsService {
         -- What the newest of those is doing, as its launch call described it (the Agent tool's and
         -- delegate's \`description\`): the row says "Agent: <this>…" rather than only that one runs.
         -- Launches are appended, so the last id is the newest; an id with no described call is null
-        -- and the row keeps "Running Agent…". One indexed lookup, on the few rows with one in flight.
-        (
-          SELECT NULLIF(btrim(tc.input->>'description'), '')
-          FROM tool_call tc
-          WHERE tc.session_id = s.id
-            AND tc.tool_use_id = s.running_subagents[cardinality(s.running_subagents)]
-          ORDER BY tc.started_at DESC NULLS LAST
-          LIMIT 1
-        ) AS "runningSubagentTitle",
+        -- and the row keeps "Running Agent…". One indexed lookup (the launch's tool_use event, through
+        -- run_event_tool_use_session_call_idx), on the few rows with one in flight.
+        CASE WHEN cardinality(s.running_subagents) > 0 THEN NULLIF(btrim(
+          ${toolUseInputSql(Prisma.sql`s.id`, Prisma.sql`s.running_subagents[cardinality(s.running_subagents)]`)}->>'description'
+        ), '') END AS "runningSubagentTitle",
         s.engine_turn_active AS "engineTurnActive",
         -- What it is doing beyond its status (sessionActivitySql): the one answer to whether a parked
         -- session is still working, so no client has to rebuild it from the columns around it.
@@ -5659,6 +5784,10 @@ export class SessionsService {
         r.status AS "runnerStatus",
         -- When it was last present: a beat from either record of it, or heard over the link (runners/runner-presence.ts).
         ${runnerPresenceSql('r')} AS "runnerLastHeartbeatAt",
+        -- What its last beat said of a drain: a runner gone silent after draining for a stop reads "Runner stopped"
+        -- (realtime/unreachable-conversation.ts runnerAwayOf). The update report only beside a drain.
+        r.heartbeat_draining AS "runnerHeartbeatDraining",
+        CASE WHEN r.heartbeat_draining THEN r.self_update END AS "runnerDrainSelfUpdate",
         s.task_id AS "taskId",
         t.title   AS "taskTitle",
         cp.id     AS "projectId",
@@ -5727,12 +5856,8 @@ export class SessionsService {
         q.active  AS "queuedActive",
         q."limit" AS "queuedLimit",
         q.held    AS "queuedHeldByJobs",
-        -- Run now (docs/mocks/queued-run-now): what the runner's counts, burst and capability say about starting
-        -- this queued message over the limit (runNowOf), and the name its sentences use.
-        q."runnerActive" AS "queuedRunnerActive",
-        q."runnerHeld"   AS "queuedRunnerHeld",
-        q."runnerLimit"  AS "queuedRunnerLimit",
-        q."runnerBurst"  AS "queuedRunnerBurst",
+        -- Run now (docs/mocks/queued-run-now): what the runner's capability says about starting this queued message
+        -- over the limit (runNowOf), and the name its sentences use.
         q."runnerOverflow" AS "queuedRunnerOverflow",
         q."passPending"  AS "queuedPassPending",
         COALESCE(NULLIF(btrim(r.display_name), ''), r.name) AS "runnerLabel",
@@ -5807,6 +5932,8 @@ export class SessionsService {
         lastTurnAt: r.lastTurnAt,
         // Where the row sits: the clients sort by this, never by lastTurnAt, which moves with every event.
         listedAt: r.listedAt,
+        // The share sheet's order: the owner's own last message, not activity (session-owner-last-sent.ts).
+        ownerLastSentAt: r.ownerLastSentAt,
         currentTurnStartedAt: r.currentTurnStartedAt,
         startedAt: r.startedAt,
         numTurns: r.numTurns,
@@ -5830,7 +5957,6 @@ export class SessionsService {
         // What the engine runs in, beside the intent (actual-permission-mode.ts); null until a claim since 1805.
         actualPermissionMode: r.actualPermissionMode,
         actualPermissionModeAt: r.actualPermissionModeAt,
-        codexSandboxUnavailable: r.codexSandboxUnavailable,
         effort: r.effort,
         fastMode: r.fastMode,
         runSource: r.runSource,
@@ -5902,7 +6028,7 @@ export class SessionsService {
         queuedHeldByJobs: r.queuedHeldByJobs == null ? null : Number(r.queuedHeldByJobs),
         // Only beside queuedReason 'runner_updating'; null on every other row.
         queuedRunnerUpdate: queuedRunnerUpdateOf(r),
-        // Run now (docs/mocks/queued-run-now) beside a slot gate, and how far over the runner may go.
+        // Run now (docs/mocks/queued-run-now) beside a slot gate.
         ...queuedRunNowOf(r),
         // Beside enginePhase waiting_for_slot only: what holds the runner's slots, the part background jobs hold, the limit.
         slotWait: r.slotWaitActive == null || r.slotWaitHeld == null || r.slotWaitLimit == null
@@ -5926,19 +6052,27 @@ export class SessionsService {
       rows.map((r) => r.id),
       new Map(rows.map((r) => [r.id, overlays.get(r.id)!.pendingApprovals])),
     );
+    // What each row's runner last said of a drain, for runnerAway below; the row itself does not carry it.
+    const drains = new Map(rows.map((r) => [r.id, { heartbeatDraining: r.runnerHeartbeatDraining, selfUpdate: r.runnerDrainSelfUpdate }]));
     // The tasks each row's session created that are running or queued now: the count beside its title.
     const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((r) => r.id));
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
-    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) =>
-      ({
+    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
+      // "Runner unreachable": something executes for the session and its runner is offline by presence
+      // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
+      // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back. `runnerAway` says
+      // why: STOPPED after a clean stop, UNREACHABLE otherwise (runnerAwayOf); `runnerUnreachable` stays true for
+      // both, as older clients read it.
+      const away = phases.get(s.id)?.phase === 'RUNNING' && s.assignedRunner != null
+        ? runnerAwayOf({ ...s.assignedRunner, ...drains.get(s.id) })
+        : null;
+      return {
         ...s, ...overlays.get(s.id)!, ...phases.get(s.id), createdTasksActive: createdTasks.get(s.id) ?? null,
-        // "Runner unreachable": something executes for the session and its runner is offline by presence
-        // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
-        // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back.
-        runnerUnreachable: phases.get(s.id)?.phase === 'RUNNING' && s.assignedRunner != null
-          && !runnerIsOnline(s.assignedRunner),
-      }));
+        runnerUnreachable: away !== null,
+        runnerAway: away,
+      };
+    });
   }
 
   /**
@@ -6357,11 +6491,23 @@ export class SessionsService {
       // in) ride along in the spread; here, how the actual mode came to be (actual-permission-mode.ts).
       ...permissionModeChangesOfDetail(permissionModeChanges),
     }, Date.now(), landing);
+    const phaseFields = await readOneSessionPhaseFields(this.prisma, session.id);
+    // Whether its runner is away and why, as the list row says it (listRowsByIds): only while something executes.
+    const runnerAway = phaseFields?.phase === 'RUNNING' && session.assignedRunner
+      ? runnerAwayOf({
+        ...session.assignedRunner,
+        ...await this.prisma.runner.findUnique({
+          where: { id: session.assignedRunner.id }, select: { heartbeatDraining: true, selfUpdate: true },
+        }),
+      })
+      : null;
     return {
       ...detail,
       // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), as every payload kind carries them.
       // Added after the words: withSessionState takes the stored `phase` off the row, which this read replaces.
-      ...(await readOneSessionPhaseFields(this.prisma, session.id)),
+      ...phaseFields,
+      runnerUnreachable: runnerAway !== null,
+      runnerAway,
       // The Background mark's inputs, activity and runningBgCount, as the list row reads them.
       ...(await readOneSessionBackgroundFields(this.prisma, session.id)),
     };
@@ -6854,13 +7000,14 @@ export class SessionsService {
     id: string,
     opts: { around: string; limit?: number; maxPayload?: number },
   ): Promise<TranscriptPage & { anchor: TranscriptAnchor }> {
+    const record = transcriptRecordOf(opts.around);
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
       select: { id: true },
     });
     if (!session) throw new NotFoundException('session not found');
     const [found] = await this.prisma.$queryRaw<{ kind: TranscriptRecordKind; seq: number | null }[]>(
-      transcriptAnchorSql(id, opts.around),
+      transcriptAnchorSql(id, record),
     );
     if (!found || found.seq === null) throw new NotFoundException('record not found in this session');
     const take = Math.min(Math.max(Math.trunc(opts.limit ?? 200), 1), 500);
@@ -6888,7 +7035,7 @@ export class SessionsService {
     ]);
     const page = pageAround(older, newer, take);
     return {
-      anchor: { kind: found.kind, id: opts.around, seq: found.seq },
+      anchor: { kind: found.kind, id: found.kind === 'tool_call' ? record.toolUseId! : record.id!, seq: found.seq },
       events: page.events.map((e) => toPageEvent(e, opts.maxPayload)),
       hasMore: page.before !== null,
       before: page.before,
@@ -7465,6 +7612,7 @@ export class SessionsService {
           await this.prisma.attachment.deleteMany({
             where: { id: attachment.id, turnId: turn.id, ownerId, sessionId: id },
           });
+          await flagDriveUsage(this.prisma, [ownerId]);
           if (!uploaded) throw new NotFoundException('File is no longer available.');
           return {
             data: uploaded.data, mimeType: uploaded.mimeType,
@@ -7680,6 +7828,7 @@ export class SessionsService {
         sha256,
       },
     });
+    await flagDriveUsage(this.prisma, [session.ownerId]);
   }
 
   /**
@@ -8561,7 +8710,7 @@ export class SessionsService {
         return {
           turn: await this.insertHeldTurnLocked(
             tx, ownerId, session, dto, translateFrom, intent, wikiContext, driveContext, scheduleContext, opts?.clearSettledWorktreeState === true,
-            opts?.listed === true,
+            opts?.listed === true, opts?.externalSender, opts?.onTurnWritten,
           ),
           placement: 'queued' as const,
           wakeQueue: false,
@@ -8775,6 +8924,8 @@ export class SessionsService {
           lastTurnAt: new Date(),
           // A person's message moves the row; anything else that queues a turn leaves it where it is.
           ...(opts?.listed ? { listedAt: new Date() } : {}),
+          // The owner's own message is what the share sheet orders by (session-owner-last-sent.ts).
+          ...ownerSentColumns(turn, { listed: opts?.listed, externalSender: opts?.externalSender, senderSessionId: opts?.senderSessionId }),
           // The message the list previews while it waits to be answered. Written here, at
           // enqueue, rather than when the runner reports the user turn: between the two lies the
           // whole wait — for a runner slot, and for a message queued behind a running turn the
@@ -8831,6 +8982,8 @@ export class SessionsService {
       // is shorter than a legitimate contender can hold it, so make the deadline explicit.
       transaction: { maxWait: 10_000, timeout: 30_000 },
     }));
+    // A file sent again is a new row (assertLinkableAttachments): the account's stored usage may not count it yet.
+    if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     if (queued.wakeQueue) this.queue.notifySessionQueued(turnRunnerId);
     if (queued.wakeInbox) this.realtime.notifyInbox(id);
     // A held message starts being translated now that the turn exists for everyone to see.
@@ -8882,6 +9035,9 @@ export class SessionsService {
     scheduleContext: SchedulePageChatContext | null,
     clearSettledWorktreeState: boolean,
     listed: boolean,
+    // A guest's message is held like the owner's, and stays the guest's (session-guests.service.ts).
+    externalSender?: ExternalTurnSender,
+    onTurnWritten?: (tx: Prisma.TransactionClient, turn: ConversationTurn) => Promise<void>,
   ): Promise<ConversationTurn> {
     const content = dto.content!;
     const attachmentIds = await this.assertLinkableAttachments(ownerId, session.id, dto.clientTurnId, dto.attachmentIds, tx);
@@ -8896,15 +9052,19 @@ export class SessionsService {
       ...(driveContext ? { driveContext: driveContext as unknown as Prisma.InputJsonValue } : {}),
       ...(scheduleContext ? { scheduleContext: scheduleContext as unknown as Prisma.InputJsonValue } : {}),
       ...heldTurnColumns(content, from),
+      ...externalSenderColumns(externalSender),
     });
     await this.linkAttachments(turn.id, attachmentIds, tx);
+    await onTurnWritten?.(tx, turn);
     await tx.session.update({
       where: { id: session.id },
       data: {
         lastTurnAt: new Date(),
         ...(listed ? { listedAt: new Date() } : {}),
-        // The owner's own words, as they wrote them.
-        ...pendingMessageColumns(content, null, null),
+        // The owner's own message is what the share sheet orders by (session-owner-last-sent.ts); a guest's is not.
+        ...ownerSentColumns(turn, { listed, externalSender }),
+        // The sender's own words, as they wrote them, and the guest who wrote them.
+        ...pendingMessageColumns(content, null, null, externalSenderOf(externalSenderColumns(externalSender))),
         // The owner took over, as in createTurn.
         retryAt: null,
         retryClaimedAt: null,
@@ -9410,6 +9570,7 @@ export class SessionsService {
           turnState: nextTurn,
           lastTurnAt: new Date(),
           ...(opts?.listed ? { listedAt: new Date() } : {}),
+          ...ownerSentColumns(turn, { listed: opts?.listed, senderSessionId: opts?.senderSessionId }),
           // The redirected message is what the session is waiting on now — previewed from here
           // exactly as in createTurn, with who sent it.
           ...(content ? pendingMessageColumns(content, sentBy, sentByOrbit) : {}),
@@ -9428,6 +9589,8 @@ export class SessionsService {
         idled: idleAfterStop,
       };
     }, loggedRetry(this.logger, 'sessions.interrupt'));
+    // As createTurn: a file sent again with the follow-up is a new row.
+    if (dto?.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     // The inbox is woken unconditionally: the interrupt turn is what it is waiting for, and
     // it is deliverable the moment this commits, whatever the follow-up's status implies.
     if (queued.wakeQueue) this.queue.notifySessionQueued(interruptRunnerId);
@@ -9539,7 +9702,7 @@ export class SessionsService {
         translationLang: true,
         translationFailureReason: true,
         translationHttpStatus: true,
-        attachments: { select: { id: true, mimeType: true } },
+        attachments: { select: { id: true, mimeType: true, fileName: true } },
       },
     });
     const initialClientTurnId = SessionsService.initialTurnClientId(id);
@@ -9603,6 +9766,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
           ...cards.get(turn.id),
           ...(isOrbitAuthoredTurnOf(session, turn.clientTurnId) ? { authoredByOrbit: true as const } : {}),
@@ -9687,6 +9851,7 @@ export class SessionsService {
           attachments: turn.attachments.map((attachment) => ({
             id: attachment.id,
             mimeType: attachment.mimeType,
+            ...(attachment.fileName ? { name: attachment.fileName } : {}),
           })),
         };
       });
@@ -9730,7 +9895,7 @@ export class SessionsService {
     const attachments = await this.prisma.attachment.findMany({
       where: { sessionId: session.id, turnId: null },
       orderBy: { createdAt: 'asc' },
-      select: { id: true, mimeType: true },
+      select: { id: true, mimeType: true, fileName: true },
     });
     return [{
       id: openingTurnId(session.id),
@@ -11520,26 +11685,13 @@ export class SessionsService {
     // left alone: this drops a card on evidence that it is over, never on the absence of it. The
     // read is skipped when there is nothing the turn could tell us about — no id to pair against,
     // or a turn that is not running, which leaves its cards over whatever the calls say.
-    const over =
-      raised.length === 0
-        ? new Set<string>()
-        : new Set(
-            (
-              await this.prisma.toolCall.findMany({
-                where: {
-                  sessionId: session.id,
-                  toolUseId: { in: raised },
-                  finishedAt: { not: null },
-                },
-                select: { toolUseId: true },
-              })
-            ).map((call) => call.toolUseId),
-          );
+    const over = await returnedToolCalls(this.prisma, raised.map((toolUseId) => ({ sessionId: session.id, toolUseId })));
+    const returned = (toolUseId: string | null) => toolUseId !== null && over.has(toolCallKey(session.id, toolUseId));
     return approvals.filter((a) =>
       a.subagentRunId
-        ? readByRunningSubagent(a, runningSubagentRuns) && (a.toolUseId === null || !over.has(a.toolUseId))
+        ? readByRunningSubagent(a, runningSubagentRuns) && !returned(a.toolUseId)
         : a.backgroundJobId === null
-          ? generating && (a.toolUseId === null || !over.has(a.toolUseId))
+          ? generating && !returned(a.toolUseId)
           : readByLiveBackgroundJob(a, session.runningBgShells),
     );
   }
@@ -11624,7 +11776,7 @@ export class SessionsService {
     // A workspace write's card holds its variables' values only while it asks (workspace-write-card-values.ts).
     const answering = await this.prisma.approval.findFirst({
       where: { id: approvalId, sessionId: id },
-      select: { toolName: true, input: true, translation: true, status: true },
+      select: { toolName: true, input: true, translation: true, status: true, backgroundJobId: true },
     });
     // CHECK_ONLY scheduled approvals remember only the complete command, computed here. Older clients'
     // prefixes express intent but never become the stored grant. Other approvals keep the client's rules.
@@ -11634,7 +11786,12 @@ export class SessionsService {
       const refused = checkOnlyRuleRefusal(answering!, dto.rememberRules!);
       if (refused) throw new BadRequestException({ code: SCHEDULE_CHECK_ONLY_RULE_REFUSED, message: refused });
     }
-    const rememberRules = checkOnlyRules ? checkOnlyCommandRules(answering!) : dto.rememberRules;
+    // A runner-hosted job's card keeps its rules to where its command runs: a sandbox's, or the machine's (§7.3).
+    const rememberRules = checkOnlyRules
+      ? checkOnlyCommandRules(answering!)
+      : dto.rememberRules && answering?.backgroundJobId
+        ? backgroundJobCardRules(answering.input, dto.rememberRules)
+        : dto.rememberRules;
     // Settings › Translation (3A, reply-translation.ts): what the engine reads is in the account's agent language —
     // options the owner picked in translation mapped back to the card's own, their own words translated. A failed translation
     // records nothing (422 TRANSLATION_FAILED). Only for a card still asking: a late click is a no-op anyway.
@@ -12489,6 +12646,10 @@ export class SessionsService {
       });
       // The engine it revives on is its own, whichever credential it now takes.
       const resumeRuntime = next.engine;
+      if (resumeRuntime === AgentProvider.GROK && (!current.assignedRunner?.capabilitiesReportedAt ||
+          !current.assignedRunner.capabilities?.includes('provider:grok'))) {
+        throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
       if (resumeRuntime === AgentProvider.CURSOR) {
         if (!current.assignedRunner?.capabilitiesReportedAt || !current.assignedRunner.capabilities?.includes('provider:cursor')) {
           throw new ConflictException(cursorRunnerRefusal(current.assignedRunner));
@@ -12592,6 +12753,7 @@ export class SessionsService {
           result: null,
           lastTurnAt: new Date(),
           ...(opts?.listed ? { listedAt: new Date() } : {}),
+          ...ownerSentColumns(turn, { listed: opts?.listed, externalSender: opts?.externalSender, senderSessionId: opts?.senderSessionId }),
           // Previewed from enqueue, as in createTurn: a revive waits for a slot like any other
           // turn, and until the runner reports it the row would show the reply from before. With
           // its sender, as there.
@@ -12663,6 +12825,8 @@ export class SessionsService {
     // Either way this delivery's receipt is that one, and none of the post-commit work below
     // belongs to it: nothing on THIS row was revived.
     if ('routed' in revived) return revived.routed;
+    // As createTurn: a file sent again is a new row.
+    if (dto.attachmentIds?.length) await flagDriveUsage(this.prisma, [ownerId]);
     // Un-filing is a list-membership change with no STATUS event of its own — mirror restore()
     // and signal the control plane, so every other client moves the row out of Completed and
     // into Open without polling.
@@ -13151,7 +13315,7 @@ export class SessionsService {
           // The account-level permission default, which replaced the per-workspace one.
           owner: { select: { preferences: true } },
           // A scheduled run's level, which holds its Claude engine in Auto (claimPermissionMode).
-          scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
+          scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
         },
       });
       if (isReleased(session)) {
@@ -13199,6 +13363,10 @@ export class SessionsService {
         !session.assignedRunner.capabilities?.includes('provider:dsh'))) {
         throw new ConflictException(DSH_RUNNER_UPGRADE_ERROR);
       }
+      if (exec.provider === AgentProvider.GROK && (!session.assignedRunner?.capabilitiesReportedAt ||
+          !session.assignedRunner.capabilities?.includes('provider:grok'))) {
+        throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
       if (exec.provider === AgentProvider.CURSOR && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:cursor'))) {
         throw new ConflictException(cursorRunnerRefusal(session.assignedRunner));
@@ -13214,6 +13382,7 @@ export class SessionsService {
         requestedPermissionMode,
         runAccessLevel(session.scheduleRun),
         session.assignedRunner?.runsAsRoot,
+        runTrigger(session.scheduleRun),
       );
       const normalizedPermissionMode = handed.mode;
       substitutionLine = handed.substitution
@@ -13455,6 +13624,7 @@ export class SessionsService {
           engine: true,
           provider: true,
           providerBuiltin: true,
+          model: true,
           retryAt: true,
           // Whether a Cursor CLI session has a conversation to carry (cursorMoveRefusal).
           numTurns: true,
@@ -13472,7 +13642,7 @@ export class SessionsService {
           cursorAccountPinned: true,
           workspace: {
             select: {
-              env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
+              env: true, model: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
             },
           },
           assignedRunnerId: true,
@@ -13521,7 +13691,8 @@ export class SessionsService {
         const offDefault = current === DEFAULT_ACCOUNT ? remainingAccount(engine, healthy, now) : null;
         const paused = runnerAccountPausedUntil(runner.accountPauses, engine, current, now) !== null;
         const block = paused ? null : accountBlockOn(engine, healthy, current, now);
-        const spent = paused || block !== null || planUsageBlockedUntil(usage, engine, now, current) != null;
+        const spent = paused || block !== null
+          || planUsageBlockedUntil(usage, engine, now, current, session.model ?? session.workspace?.model) != null;
         // Each with its pause, and an account health takes out read as paused (accountsOn).
         const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current) : null;
         if (offDefault) {
@@ -14015,6 +14186,8 @@ export class SessionsService {
             SELECT "id" FROM "workspace"
              WHERE "id" = ${workspaceId}::uuid AND "owner_id" = ${ownerId}::uuid
                AND "deleted_at" IS NULL AND "enabled" = TRUE
+               -- The owner's Drive-chat workspace takes no session moved into it (visible-workspace.ts).
+               AND "system_purpose" IS NULL
                FOR SHARE`
         : [];
       const [folder] = folderId
@@ -14097,7 +14270,7 @@ export class SessionsService {
     const { session, runtime, verdict } = subject;
     if (session.workspaceId === workspaceId || verdict.reason || !verdict.needsEnd) return;
     const target = await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, ownerId, deletedAt: null },
+      where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE },
       select: {
         enabled: true,
         runnerId: true,
@@ -14388,7 +14561,7 @@ export class SessionsService {
         ? moveNeedsRunnerOnline(sourceRunner)
         : null);
     const workspaces = await this.prisma.workspace.findMany({
-      where: { ownerId, deletedAt: null },
+      where: { ownerId, ...VISIBLE_WORKSPACE },
       orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }],
       select: {
         id: true,
@@ -14409,7 +14582,8 @@ export class SessionsService {
     const filed = folders.length
       ? await this.prisma.session.groupBy({
           by: ['folderId'],
-          where: { ownerId, deletedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
+          // Open sessions only, as the list's Open view has them: a completed one is not counted.
+          where: { ownerId, deletedAt: null, completedAt: null, archivedAt: null, runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] }, folderId: { in: folders.map((f) => f.id) } },
           _count: { _all: true },
         })
       : [];
@@ -14490,11 +14664,38 @@ export class SessionsService {
         throw new BadRequestException('session must be in Trash before it can be permanently deleted');
       }
       await tx.session.delete({ where: { id: session.id } });
-      // That one delete cascades through the session's run_event and tool_call rows — thousands of
+      // That one delete cascades through the session's run_event rows — thousands of
       // wide, TOASTed rows in the two largest tables. It took 1.2s idle and 7–36s on a loaded
       // production database (2026-11-20), so Prisma's 5s default expired it into a 500 every time.
     }, loggedRetry(this.logger, 'sessions.purge', { transaction: { timeout: 60_000, maxWait: 10_000 } }));
+    // The session's files went with it (`Attachment.session`, ON DELETE CASCADE).
+    await flagDriveUsage(this.prisma, [ownerId]);
     this.realtime.publishViewerRevoked({ sessionId: id });
     return { ok: true };
+  }
+
+  /**
+   * Empty Trash: permanently delete every session one workspace's Trash lists (`listQuery`'s trash
+   * view), the way a person deleting each one would (`purge`). One at a time, each in its own
+   * transaction: a single purge's cascade took up to 36 s on production. A session restored or purged
+   * elsewhere meanwhile is left alone. Pinned or cited files do not hold a session here, as they do the
+   * hourly purge: the person asked for it all to go.
+   */
+  async emptyTrash(ownerId: string, workspaceId: string): Promise<{ purged: number }> {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s.id FROM "session" s
+      WHERE s.owner_id = ${ownerId}::uuid AND s.workspace_id = ${workspaceId}::uuid
+        AND s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.help_ask IS NULL
+        AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')`;
+    let purged = 0;
+    for (const { id } of rows) {
+      try {
+        await this.purge(ownerId, id);
+        purged++;
+      } catch (err) {
+        if (!(err instanceof NotFoundException) && !(err instanceof BadRequestException)) throw err;
+      }
+    }
+    return { purged };
   }
 }

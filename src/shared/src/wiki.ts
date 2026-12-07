@@ -73,9 +73,9 @@ export const WIKI_SOURCE_REFS: Readonly<Record<WikiSourceKind, string>> = {
   turn: "the turn's id; a turn of the calling session takes no ref, and is { kind: 'turn', session: 'self' }",
   event: "the run event's id",
   tool_call:
-    "the tool call's id, or the tool_use_id its engine gave the call (toolu_…, call_…), which is the id a session "
-    + "reads in its own transcript and the one task_evidence_submit takes: the calling session's own call, or else "
-    + "the call of the one session of this owner's that made it",
+    "the tool_use_id its engine gave the call (toolu_…, call_…), which is the id a session reads in its own "
+    + "transcript and the one task_evidence_submit takes: the calling session's own call, or else the call of the one "
+    + "session of this owner's that made it",
   task: "the task's id",
   task_comment: "the task comment's id",
   approval: "the approval's id",
@@ -92,7 +92,7 @@ export const WIKI_SOURCE_REFS: Readonly<Record<WikiSourceKind, string>> = {
  * The kinds whose ref can only be a row's id (contract `sourceInput.rowIdKinds`). Such a ref that is neither
  * spelling of an id is refused WIKI_SCHEMA at its path before anything is looked up: it would be compared with a
  * uuid column, and the database answers a value that is not a uuid with an error, not with "no such row". A
- * `tool_call` is not one — it takes a tool_use_id too, which only the lookup can tell from a ref that names
+ * `tool_call` is not one — it takes a tool_use_id, which only the lookup can tell from a ref that names
  * nothing — and neither is a `commit`, which is a sha.
  */
 export const WIKI_SOURCE_ROW_ID_KINDS: readonly WikiSourceKind[] = [
@@ -1447,6 +1447,7 @@ export interface WikiErrorCluster {
   signature: string;
   sessions: number;
   occurrences: number;
+  /** `toolCallId` is the call's tool_use_id: the ref a `tool_call` source cites it by. */
   examples: Array<{ toolCallId: string; sessionId: string; firstLine: string }>;
 }
 

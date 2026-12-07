@@ -1,0 +1,142 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../../../src/web/src/components/Scheduled.css">
+<style>
+@font-face { font-family: Inter; src: url(/var/tmp/landing-mock-render/fonts/Inter.ttf); }
+body { margin: 0; background: #eef0f3; font-family: Inter, sans-serif; padding: 28px; width: 1440px; box-sizing: border-box; }
+.b-title { font-size: 22px; font-weight: 700; margin: 0 0 4px; }
+.b-sub { color: #555; font-size: 14px; margin: 0 0 20px; line-height: 1.5; }
+.b-cols { display: flex; gap: 24px; align-items: flex-start; }
+.b-panel { flex: 1; min-width: 0; }
+.b-cap { font-size: 15px; font-weight: 700; margin: 0 0 8px; }
+.b-cap small { font-weight: 400; color: #666; font-size: 13px; }
+.b-win { background: var(--bg-base); border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.12); overflow: hidden; }
+.b-win .sched-list { padding: 22px 28px 26px; overflow: visible; }
+.b-note { font-size: 13px; color: #444; line-height: 1.55; margin: 10px 2px 0; }
+.b-dec { background: #fff; border-radius: 10px; padding: 16px 20px; margin-top: 26px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.b-dec h3 { margin: 0 0 8px; font-size: 16px; }
+.b-dec ol { margin: 0; padding-left: 20px; font-size: 13.5px; line-height: 1.6; }
+.b-dec li { margin-bottom: 6px; }
+.b-rec { color: #1a7f37; font-weight: 600; }
+.b-strike { text-decoration: line-through; color: var(--text-3); }
+.b-mark { outline: 2px dashed #e5484d; outline-offset: 2px; border-radius: 4px; }
+/* proposal: the last-run line (would become .sched-row-last in Scheduled.css) */
+.b-last { display: flex; align-items: center; gap: 6px; }
+.b-last i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-4); }
+.b-last[data-tone='new'] i { background: var(--success-solid); }
+.b-last[data-tone='new'] b { color: var(--success); }
+.b-last[data-tone='fail'] i { background: var(--error); }
+.b-last[data-tone='fail'] b { color: var(--error); }
+.b-last[data-tone='held'] i { background: var(--warning-solid); }
+.b-last[data-tone='held'] b { color: var(--warning); }
+.b-last b { font-weight: 600; color: var(--text-2); }
+.b-last span { overflow: hidden; text-overflow: ellipsis; }
+/* phone sketch */
+.b-phone { width: 393px; background: var(--bg-base); border-radius: 36px; box-shadow: 0 1px 6px rgba(0,0,0,.18); padding: 20px 0 18px; flex: none; }
+.b-phone .sched-list { padding: 4px 16px 0; overflow: visible; }
+.b-phone .sched-head h1 { font-size: 28px; }
+</style></head>
+<body>
+<h1 class="b-title">Scheduled: drop "Show past runs", every schedule shows how its last run went</h1>
+<p class="b-sub">Hand-drawn board on the shipped <code>index.css</code> tokens and <code>Scheduled.css</code> classes (<code>.sched-row</code>, <code>.sched-circle</code>, <code>.sched-tag</code>); only the last-run line is new. Data is made up, "now" is Thu Dec 3, 09:20.</p>
+
+<div class="b-cols">
+  <!-- BEFORE -->
+  <div class="b-panel">
+    <div class="b-cap">① Today <small>— past runs are separate rows behind a switch; a schedule row says nothing about its last run unless it failed</small></div>
+    <div class="b-win"><div class="sched-list">
+      <header class="sched-head"><h1>Scheduled</h1><span class="sched-total">5</span></header>
+      <div class="sched-tools"><button class="sched-chip">All workspaces ▾</button>
+        <label class="sched-past-toggle b-mark"><span style="display:inline-block;width:28px;height:16px;border-radius:9px;background:#c9ccd1;position:relative"><span style="position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#fff"></span></span>Show past runs</label></div>
+      <section class="sched-group"><h2>Today <small>Thu, Dec 3</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Every day at 09:00 · orbit · Check only · running for 20 min</div></span><span class="sched-row-time">09:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">↻ Every day at 10:00 · orbit · Open a PR</div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 4</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Every day at 02:00 · orbit · Check only</div></span><span class="sched-tag" data-tone="fail">Failed 2 in a row</span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Every day at 09:00 · orbit · Check only</div></span><span class="sched-row-time">09:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Weekly cost report</span><div class="sched-row-line">↻ Every Friday at 17:00 · web · Check only</div></span><span class="sched-row-time">17:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Monday <small>Dec 7</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependency alerts sweep</span><div class="sched-row-line">↻ Every Monday at 09:00 · web · Check only</div></span><span class="sched-row-time">09:00</span></span></div>
+      </section>
+      <section class="sched-group" data-group="PAUSED"><h2>Paused <small>1</small></h2>
+        <div class="sched-row is-paused"><span class="sched-circle" data-circle="paused"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Flaky test sweep</span><div class="sched-row-line">↻ Every day at 06:00 · orbit · paused Nov 20</div></span><span class="sched-row-time"></span></span></div>
+      </section>
+    </div></div>
+  </div>
+
+  <!-- AFTER, recommended -->
+  <div class="b-panel">
+    <div class="b-cap">② Proposed (recommended) <small>— the switch is gone: today's finished runs always show under Today, ticked off; every other schedule row gets a last-run line (when, result, why)</small></div>
+    <div class="b-win"><div class="sched-list">
+      <header class="sched-head"><h1>Scheduled</h1><span class="sched-total">6</span></header>
+      <div class="sched-tools"><button class="sched-chip">All workspaces ▾</button></div>
+      <section class="sched-group"><h2>Today <small>Thu, Dec 3</small></h2>
+        <div class="sched-row is-past b-mark"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">The releases page returned 503</div></span><span class="sched-tag" data-tone="fail">Failed</span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row is-past b-mark"><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Docs link check</span><div class="sched-row-line">All 412 links resolve · not notified</div></span><span class="sched-tag" data-tone="new">Passed</span><span class="sched-row-time">07:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="running"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Every day at 09:00 · orbit · Check only · running for 20 min</div></span><span class="sched-row-time">09:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">↻ Every day at 10:00 · orbit · Open a PR</div><div class="sched-row-line b-last" data-tone="new"><i></i><span>Last run yesterday 10:00 · <b>Changed</b> · Bumped claude-code to 2.1.310, opened PR #812</span></div></span><span class="sched-row-time">10:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 4</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Every day at 02:00 · orbit · Check only</div></span><span class="sched-tag" data-tone="fail">Failed 2 in a row</span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Docs link check</span><div class="sched-row-line">↻ Every day at 07:00 · web · Check only</div></span><span class="sched-row-time">07:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Every day at 09:00 · orbit · Check only</div><div class="sched-row-line b-last" data-tone="new"><i></i><span>Last run yesterday 09:00 · <b>Passed</b> · All 6 runners on image 2026.12.01</span></div></span><span class="sched-row-time">09:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Weekly cost report</span><div class="sched-row-line">↻ Every Friday at 17:00 · web · Check only</div></span><span class="sched-row-time">17:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Monday <small>Dec 7</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Dependency alerts sweep</span><div class="sched-row-line">↻ Every Monday at 09:00 · web · Check only</div><div class="sched-row-line b-last" data-tone="new"><i></i><span>Last run Nov 30 09:00 · <b>Passed</b> · No open alerts</span></div></span><span class="sched-row-time">09:00</span></span></div>
+      </section>
+      <section class="sched-group" data-group="PAUSED"><h2>Paused <small>1</small></h2>
+        <div class="sched-row is-paused"><span class="sched-circle" data-circle="paused"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Flaky test sweep</span><div class="sched-row-line">↻ Every day at 06:00 · orbit · paused Nov 20</div><div class="sched-row-line b-last" data-tone="held"><i></i><span>Last run Nov 20 06:00 · <b>Missed</b> · Found no runner online</span></div></span><span class="sched-row-time"></span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note">• The run under way (top row) is unchanged: it keeps its own spinning row. The schedule's own row (Tomorrow) shows the last run that <i>ended</i>. The list's <code>lastRun</code> field already returns exactly that, so the server needs no change.<br>
+    • Today's finished runs (02:00 failed, 07:00 ✓ passed) are always listed under Today, as the switch used to show them. A schedule whose last run already has a row there gets no last-run line on its next occurrence, so the run isn't said twice (D6).<br>
+    • A run that ended well reads <b>Passed</b> in green: a green ✓ circle on its row, a green dot and word on the last-run line. "Changed" keeps its green and says a finding came back. "Failed" is red; "Missed" and "Held" are amber (D7).<br>
+    • "Weekly cost report" has never run, so it gets no line (D3).<br>
+    • Day words: today / yesterday / weekday within the week / date.</p>
+  </div>
+</div>
+
+<div class="b-cols" style="margin-top:28px">
+  <div class="b-panel" style="flex:1.25">
+    <div class="b-cap">③ Alternative A <small>— a status word in the tag slot only (shorter, but drops when and why)</small></div>
+    <div class="b-win"><div class="sched-list" style="padding-top:6px">
+      <section class="sched-group" style="margin-top:8px"><h2>Tomorrow <small>Fri, Dec 4</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Every day at 02:00 · orbit · Check only</div></span><span class="sched-tag" data-tone="fail">Failed 2 in a row</span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Engine version bump</span><div class="sched-row-line">↻ Every day at 10:00 · orbit · Open a PR</div></span><span class="sched-tag" data-tone="new">Changed</span><span class="sched-row-time">10:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Every day at 09:00 · orbit · Check only</div></span><span class="sched-tag" data-tone="new">Passed</span><span class="sched-row-time">09:00</span></span></div>
+      </section>
+    </div></div>
+  </div>
+  <div class="b-panel" style="flex:1">
+    <div class="b-cap">④ Phones (iOS / Android) with ② <small>— the same line, one line, cut at the end</small></div>
+    <div class="b-phone"><div class="sched-list">
+      <section class="sched-group" style="margin-top:0"><h2>Today <small>Thu, Dec 3</small></h2>
+        <div class="sched-row is-past"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">The releases page returned 503</div></span><span class="sched-tag" data-tone="fail">Failed</span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row is-past"><span class="sched-circle" data-circle="new">✓</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Docs link check</span><div class="sched-row-line">All 412 links resolve · not notified</div></span><span class="sched-tag" data-tone="new">Passed</span><span class="sched-row-time">07:00</span></span></div>
+      </section>
+      <section class="sched-group"><h2>Tomorrow <small>Fri, Dec 4</small></h2>
+        <div class="sched-row"><span class="sched-circle" data-circle="failed">!</span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Nightly e2e check</span><div class="sched-row-line">↻ Daily 02:00 · orbit · Failed 2 in a row</div></span><span class="sched-row-time">02:00</span></span></div>
+        <div class="sched-row"><span class="sched-circle" data-circle="open"></span><span class="sched-row-body"><span class="sched-row-text"><span class="sched-row-title">Runner image skew check</span><div class="sched-row-line">↻ Daily 09:00 · orbit</div><div class="sched-row-line b-last" data-tone="new"><i></i><span>Yesterday 09:00 · <b>Passed</b> · All 6 runners on image…</span></div></span><span class="sched-row-time">09:00</span></span></div>
+      </section>
+    </div></div>
+    <p class="b-note">On a phone today's runs are the same ticked rows. A narrow row has no room for the "Failed 2 in a row" tag, so the count moves into the rule line.</p>
+  </div>
+</div>
+
+<div class="b-dec">
+  <h3>Decisions (recommendation in green)</h3>
+  <ol>
+    <li><b>D1 Form:</b> <span class="b-rec">② a last-run line under the rule line (when · result · why)</span>, or ③ a status word in the tag slot only.</li>
+    <li><b>D2 A run under way:</b> <span class="b-rec">keep its own row with the spinner, as today</span>; the schedule's row shows the last run that ended. The other option folds "Running for 20 min" into the schedule's row and drops the run row.</li>
+    <li><b>D3 Never run:</b> <span class="b-rec">no line</span>, or a muted "Not run yet".</li>
+    <li><b>D4 Today's finished runs:</b> <span class="b-rec">always listed under Today, ticked off, both successful and failed ones</span> (what the switch showed when on). Earlier days' runs stay in the inspector's history. The other option is to list only the successful ones, since a failure already shows on the schedule's row.</li>
+    <li><b>D5 Scope:</b> <span class="b-rec">web, macOS, iOS and Android together</span>, since all four have the switch today (the shared logic is <code>scheduleTimeline</code> and its Swift and Kotlin twins). The other option is web first.</li>
+    <li><b>D6 No repeats:</b> <span class="b-rec">a schedule whose last run is already in Today's list gets no last-run line</span>. The other option is to show the line anyway.</li>
+    <li><b>D7 Success:</b> <span class="b-rec">a run with no change reads "Passed", green</span>, in place of today's grey ✓ "No change". The inspector's history says Passed too. A changed run stays "Changed" (or "New" for a new finding), also green.</li>
+  </ol>
+</div>
+</body></html>

@@ -317,7 +317,7 @@ func wikiRepoOpCheckout(cmd WikiRepoOpCommand, input wikiRepoOpInput) (string, s
 		}
 		return "", "", wikiRepoOpReasonf(wikiRepoReasonNotFound, "%s was not found on this machine: %v", workDir, statErr)
 	}
-	root, err := wikiImportGit(workDir, "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(wikiImportGit(workDir, "rev-parse", "--show-toplevel"))
 	if err != nil || root == "" {
 		return "", "", wikiRepoOpReasonf(wikiRepoReasonNotGit, "%s is not a git checkout: %v", workDir, err)
 	}
@@ -648,6 +648,13 @@ func wikiRepoOpReadOne(blob func(path string) (string, bool, error), item wikiRe
 		return piece, fmt.Errorf("a read item names no path")
 	}
 	text, exists, err := blob(path)
+	var large *wikiRepoTooLargeError
+	if errors.As(err, &large) {
+		// A folder's store keeps a size, not the content, of a file a read would not return anyway.
+		piece.Size = large.size
+		piece.Reason = "too_large"
+		return piece, nil
+	}
 	if err != nil {
 		return piece, err
 	}

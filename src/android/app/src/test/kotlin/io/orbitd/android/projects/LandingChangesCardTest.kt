@@ -58,7 +58,7 @@ class LandingChangesCardTest {
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme {
             var doc by remember { mutableStateOf(json("""{"title":"Payments","settingChanges":[$change,$exemption]}""")) }
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                RunSettingsSection(state, doc, now, true, {}, {}, {}, {}, {}, revertChange = { reverted ->
+                RunSettingsSection(state, doc, now, true, {}, {}, {}, {}, revertChange = { reverted ->
                     writes += reverted.id
                     // The page reads the project again after a revert; the server marks the row it put back.
                     val put = change.replace("\"revertedAt\":null,\"revertible\":true", "\"revertedAt\":\"$now\",\"revertible\":false")
@@ -106,7 +106,7 @@ class LandingChangesCardTest {
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme {
             val state = ProjectPageState().apply { integration = view }
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                RunSettingsSection(state, json("{}"), now, true, {}, { writes += it }, {}, {}, {})
+                RunSettingsSection(state, json("{}"), now, true, {}, { writes += it }, {}, {})
             }
         } } }
         compose.onNodeWithTag("project-landing-check-command", useUnmergedTree = true).assertExists()
@@ -139,7 +139,7 @@ class LandingChangesCardTest {
             ${row("stale", "COORDINATOR", false)}]}""")
         val state = ProjectPageState().apply { integration = json("""{"line":"PROJECT_BRANCH","landingCheckCommand":null}""") }
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme {
-            Column(Modifier.verticalScroll(rememberScrollState())) { RunSettingsSection(state, doc, now, true, {}, {}, {}, {}, {}) }
+            Column(Modifier.verticalScroll(rememberScrollState())) { RunSettingsSection(state, doc, now, true, {}, {}, {}, {}) }
         } } }
         compose.onNodeWithTag("project-coordinator-changes").performScrollTo().performClick()
         for (id in listOf("card", "owner")) {

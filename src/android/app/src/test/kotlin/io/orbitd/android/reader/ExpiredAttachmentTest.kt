@@ -37,7 +37,9 @@ class ExpiredAttachmentTest {
     private val older = """{"statusCode":410,"error":"Gone","message":"this file expired on 2026-09-14 and its bytes have been deleted"}"""
 
     private fun answering(status: Int, body: String) { server.respond = { ApiResponse(status, body.encodeToByteArray()) } }
-    private fun reads() = server.calls.filter { it.path.firstOrNull() == "attachments" }
+    /** Reads of the file's bytes. A non-picture link also asks once whether it is a folder bundle
+     *  (`GET /attachments/:id/folder`), which reads no bytes and is not counted. */
+    private fun reads() = server.calls.filter { it.path.firstOrNull() == "attachments" && it.path.lastOrNull() != "folder" }
 
     private fun show(markdown: String) {
         val handle = runBlocking { server.signIn() }
@@ -59,7 +61,7 @@ class ExpiredAttachmentTest {
         assertTrue(exists(hasText("${EvidenceFiles.expired}\n$onThatDay")))
         assertFalse("no retry", exists(hasText("Image unavailable · Retry")))
         assertFalse("nothing to open", exists(hasText("Open image")))
-        assertTrue("the name it had stays", exists(hasText("menu-open.png")))
+        assertFalse("no alt caption, matching iOS", exists(hasText("menu-open.png")))
         assertEquals("a file that went does not come back by asking again", 1, reads().size)
     }
 
@@ -78,7 +80,7 @@ class ExpiredAttachmentTest {
             show("![menu-open.png](orbit-attachment:$id)")
             await { exists(hasText("Image unavailable · Retry")) }
             assertFalse("$status", exists(hasTestTag("attachment-expired")))
-            assertTrue("$status", exists(hasText("Open image")))
+            assertFalse("$status", exists(hasText("Open image")))
         }
     }
 

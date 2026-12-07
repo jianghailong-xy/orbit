@@ -123,10 +123,18 @@ export const PERSONAL_SETTINGS = {
   photo: setting('photo', '/settings/profile', 'Photo'),
   name: setting('name', '/settings/profile', 'Name'),
   email: setting('email', '/settings/profile', 'Email'),
+  // Settings › Sandboxes (docs/sandbox-design.md §3, §9): the account's own switch. A page of Settings only where the
+  // server has sandboxes.
+  sandboxesEnabled: setting(
+    'sandboxesEnabled',
+    '/settings/sandboxes',
+    'Sandboxes',
+    'Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.',
+  ),
   storedFiles: setting(
     'storedFiles',
     '/settings/storage',
-    'Stored files',
-    'Each file counts once, however many sessions use it. Files agents upload expire after 14 days unless evidence keeps them.',
+    'Storage used',
+    'All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.',
   ),
 } as const;

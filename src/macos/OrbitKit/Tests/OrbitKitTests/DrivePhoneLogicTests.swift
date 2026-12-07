@@ -45,12 +45,30 @@ final class DrivePhoneLogicTests: XCTestCase {
 
     // MARK: a file's page (frames 4-5, 12)
 
+    func testAPicturePagesThroughItsFoldersPicturesInTheFoldersOrder() {
+        let entries = [
+            DriveEntry(id: "3", parentId: "f", kind: "FILE", name: "10-task.png", sizeBytes: 300_000),
+            DriveEntry(id: "1", parentId: "f", kind: "FILE", name: "2-home.png", sizeBytes: 200_000),
+            DriveEntry(id: "n", parentId: "f", kind: "FILE", name: "3-notes.md", sizeBytes: 1_000),
+            DriveEntry(id: "d", parentId: "f", kind: "FOLDER", name: "4-shots.png"),
+            DriveEntry(id: "h", parentId: "f", kind: "FILE", name: "5-huge.png", sizeBytes: 31 * 1024 * 1024),
+            DriveEntry(id: "0", parentId: "f", kind: "FILE", name: "1-login.jpg", sizeBytes: 800_000),
+        ]
+        let pictures = DriveLogic.pagedPictures(entries)
+        XCTAssertEqual(pictures.map(\.name), ["1-login.jpg", "2-home.png", "10-task.png"])
+        XCTAssertEqual(DriveLogic.pagePosition(of: "1", in: pictures), "2 of 3")
+        XCTAssertNil(DriveLogic.pagePosition(of: "n", in: pictures))
+        XCTAssertNil(DriveLogic.pagePosition(of: "0", in: Array(pictures.prefix(1))))
+    }
+
     func testAFilesPageNamesItsKindSizeAndWriter() {
         let png = DriveEntry(id: "e", parentId: "f", kind: "FILE", name: "sign-in-v3.png", sizeBytes: 1_200_000)
         XCTAssertEqual(DriveLogic.fileFacts(png, pixels: (1179, 2556), folder: "Orbit UI migration"),
                        "PNG · 1.2 MB · 1179 × 2556 · Orbit UI migration")
         let md = DriveEntry(id: "m", parentId: "f", kind: "FILE", name: "migration-notes.md", sizeBytes: 18_000)
         XCTAssertEqual(DriveLogic.fileFacts(md), "Markdown · 18 KB")
+        XCTAssertEqual(DriveLogic.fileFacts(png, pixels: (1320, 2868), folder: "iPhone 6.9", position: "2 of 5"),
+                       "PNG · 1.2 MB · 1320 × 2868 · iPhone 6.9 · 2 of 5")
         XCTAssertEqual(DriveLogic.kindName("Makefile"), "File")
         XCTAssertEqual(DriveLogic.lastWrittenBy("2026-11-24T14:02:00.000Z", now: now, calendar: utc),
                        "Last written today 14:02 by")

@@ -10,24 +10,37 @@ import Foundation
 public struct DriveChatWorkspace: Codable, Equatable, Sendable {
     public let id: String
     public let name: String
-    /// Its machine's name; nil when it has none.
-    public let runner: String?
-    public let online: Bool
-
-    public init(id: String, name: String, runner: String? = nil, online: Bool = true) {
+    public init(id: String, name: String) {
         self.id = id
         self.name = name
-        self.runner = runner
-        self.online = online
+    }
+}
+
+public struct DriveChatCloud: Codable, Equatable, Sendable {
+    public enum State: String, Codable, CaseIterable, Sendable {
+        case ready = "READY", asleep = "ASLEEP", updating = "UPDATING", noModel = "NO_MODEL"
+        case notProvisioned = "NOT_PROVISIONED", failed = "FAILED", unavailable = "UNAVAILABLE", off = "OFF"
     }
 
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-        runner = try c.decodeIfPresent(String.self, forKey: .runner)
-        online = try c.decodeIfPresent(Bool.self, forKey: .online) ?? true
+    public struct Reason: Codable, Equatable, Sendable {
+        public let code: String
+        public let message: String
     }
+
+    public struct Seed: Codable, Hashable, Sendable {
+        public let engine: String?
+        public let provider: String
+        public let providerBuiltin: Bool
+        public let model: String?
+        public let effort: String?
+    }
+
+    public let state: State
+    public let runner: String?
+    public let online: Bool
+    public let runnerId: String?
+    public let reason: Reason?
+    public let seed: Seed?
 }
 
 /// One Drive chat, as the list names it.
@@ -97,18 +110,18 @@ public struct DriveChatList: Codable, Equatable, Sendable {
         }
     }
 
-    /// The workspace a new chat runs in when it names none ("Runs in"), or nil when there is none.
+    /// The hidden workspace, once the first Drive chat creates it.
     public let workspace: DriveChatWorkspace?
-    /// `LAST_CHAT` or `ORBIT_CLOUD`; nil with no workspace.
-    public let workspaceFrom: String?
+    /// Nil for a server predating Cloud-backed Drive chats.
+    public let cloud: DriveChatCloud?
     public let fab: Fab
     public let chats: [DriveChatRow]
     public let more: Bool
 
-    public init(workspace: DriveChatWorkspace? = nil, workspaceFrom: String? = nil, fab: Fab = Fab(),
+    public init(workspace: DriveChatWorkspace? = nil, cloud: DriveChatCloud? = nil, fab: Fab = Fab(),
                 chats: [DriveChatRow] = [], more: Bool = false) {
         self.workspace = workspace
-        self.workspaceFrom = workspaceFrom
+        self.cloud = cloud
         self.fab = fab
         self.chats = chats
         self.more = more
@@ -117,7 +130,7 @@ public struct DriveChatList: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         workspace = try c.decodeIfPresent(DriveChatWorkspace.self, forKey: .workspace)
-        workspaceFrom = try c.decodeIfPresent(String.self, forKey: .workspaceFrom)
+        cloud = try c.decodeIfPresent(DriveChatCloud.self, forKey: .cloud)
         fab = try c.decodeIfPresent(Fab.self, forKey: .fab) ?? Fab()
         chats = try c.decodeIfPresent([DriveChatRow].self, forKey: .chats) ?? []
         more = try c.decodeIfPresent(Bool.self, forKey: .more) ?? false
@@ -159,7 +172,6 @@ public struct DriveChatContext: Codable, Equatable, Sendable {
 public struct DriveChatCreateRequest: Encodable, Equatable, Sendable {
     public let text: String
     public let clientTurnId: String
-    public let workspaceId: String?
     /// Nil sends `noFolder: true`.
     public let context: DriveChatContext?
     public let attachmentIds: [String]?
@@ -168,12 +180,11 @@ public struct DriveChatCreateRequest: Encodable, Equatable, Sendable {
     public let effort: String?
     public let fastMode: Bool?
 
-    public init(text: String, clientTurnId: String, workspaceId: String?, context: DriveChatContext?,
+    public init(text: String, clientTurnId: String, context: DriveChatContext?,
                 attachmentIds: [String]? = nil, model: String? = nil, permissionMode: String? = nil,
                 effort: String? = nil, fastMode: Bool? = nil) {
         self.text = text
         self.clientTurnId = clientTurnId
-        self.workspaceId = workspaceId
         self.context = context
         self.attachmentIds = attachmentIds
         self.model = model
@@ -183,7 +194,7 @@ public struct DriveChatCreateRequest: Encodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, clientTurnId, workspaceId, folderId, noFolder, entryIds, attachmentIds, model, permissionMode, effort,
+        case text, clientTurnId, folderId, noFolder, entryIds, attachmentIds, model, permissionMode, effort,
              fastMode
     }
 
@@ -191,7 +202,6 @@ public struct DriveChatCreateRequest: Encodable, Equatable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(text, forKey: .text)
         try c.encode(clientTurnId, forKey: .clientTurnId)
-        try c.encodeIfPresent(workspaceId, forKey: .workspaceId)
         if let context {
             if let folder = context.folderId { try c.encode(folder, forKey: .folderId) } else { try c.encodeNil(forKey: .folderId) }
             if !context.entryIds.isEmpty { try c.encode(context.entryIds, forKey: .entryIds) }

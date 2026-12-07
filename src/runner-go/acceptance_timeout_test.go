@@ -28,7 +28,7 @@ func runAcceptanceShellTurn(t *testing.T, resp *RunInboxResponse) TurnCompleteRe
 	t.Helper()
 	req, err := runSynchronousShellTurn(
 		context.Background(), nil, &ClaimedSession{}, t.TempDir(), resp,
-		func(string, map[string]interface{}) {},
+		func(string, map[string]interface{}) {}, &inboxPoller{},
 	)
 	if err != nil {
 		t.Fatal(err)

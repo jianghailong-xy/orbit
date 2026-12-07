@@ -169,4 +169,22 @@ class SessionDisplayRowsTest {
         val bare = session(9).copy(lastAssistantText = null, lastUserText = null, recapText = null)
         assertEquals("Idle", SessionLine.make(bare, live = true, now = now).text)
     }
+
+    /** The server's `runnerUnreachable` (a turn running on a runner that is not answering) is a grey chip drawn last, as on web and in
+     * OrbitKit: read from a list row and from a task's session ref alike, and never a title-line icon. */
+    @Test fun runnerUnreachable_isTheLastMarkAndAChip() {
+        val p = buildJsonObject {
+            put("id", "S1"); put("title", "Unreachable"); put("phase", "RUNNING"); put("released", false)
+            put("waitingOn", "PERSON"); put("runnerUnreachable", true)
+        }
+        val s = json.decodeFromJsonElement(DirectorySession.serializer(), p)
+        val both = listOf(SessionMark.NEEDS_YOU, SessionMark.RUNNER_UNREACHABLE)
+        assertEquals(both, SessionDisplay.marks(s.displayFacts))
+        assertEquals(both, SessionDisplay.marks(SessionDisplay.facts(p)))
+        assertEquals(both, SessionDisplay.rowMarks(s.displayFacts))
+        assertEquals(listOf<SessionRowIcon>(), SessionDisplay.rowIcons(s.displayFacts))
+        assertEquals("Running, Needs you, Runner unreachable", SessionDisplay.text(s.displayFacts, ", "))
+        val older = json.decodeFromJsonElement(DirectorySession.serializer(), JsonObject(p - "runnerUnreachable"))
+        assertEquals(listOf(SessionMark.NEEDS_YOU), SessionDisplay.marks(older.displayFacts))
+    }
 }

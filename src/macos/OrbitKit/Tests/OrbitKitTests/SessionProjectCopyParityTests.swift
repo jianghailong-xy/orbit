@@ -39,6 +39,9 @@ final class SessionProjectCopyParityTests: XCTestCase {
         let web = try web()
         let constants: [(String, String)] = [
             ("noCoordinator", SessionProjectCopy.noCoordinator),
+            ("coordinatorFailed", SessionProjectCopy.coordinatorFailed),
+            ("coordinatorRetrying", SessionProjectCopy.coordinatorRetrying),
+            ("pausedCoordinatorEnded", SessionProjectCopy.pausedCoordinatorEnded),
             ("openSession", SessionProjectCopy.openSession),
             ("complete", SessionProjectCopy.complete),
             ("openCoordinator", SessionProjectCopy.openCoordinator),
@@ -108,6 +111,7 @@ final class SessionProjectCopyParityTests: XCTestCase {
         "pageNotStarted", "startSuggestion",
         "pause", "resume", "pausedAtLimit", "pausedRuns", "pausedAgo", "pausedTitle", "pausedStill", "undo",
         "resumedTitle", "resumedLimitNote", "refusedTitle", "refusedReason",
+        "coordinatorFailed", "coordinatorRetrying", "pausedCoordinatorEnded",
     ]
     /// The web's words OrbitKit's table does not carry: the project page's status line before any count,
     /// its empty and failed states, and the title of a listed project the list knows no title for (the app
@@ -141,7 +145,7 @@ final class SessionProjectCopyParityTests: XCTestCase {
         XCTAssertEqual(SessionProjectCopy.pageNotStarted(tasks: 5), "Not started · 5 tasks")
         // Directly into the main branch the start names (`runLineMain`, `Directly into ${main}`): main, on a
         // project on main.
-        XCTAssertTrue(web.contains("`${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'} · Automatic ${settings.automatic ? 'on' : 'off'} · ${settings.maxConcurrentTasks} at a time`,"))
+        XCTAssertTrue(web.contains("`${settings.line === 'MAIN' ? runLineMain(main) : 'Project branch'} · ${settings.maxConcurrentTasks} at a time`,"))
         XCTAssertTrue(web.contains("main: string = mainBranchName(settings.upstreamRef),"))
         let words = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/projectStart.ts"),
                                encoding: .utf8)
@@ -149,10 +153,10 @@ final class SessionProjectCopyParityTests: XCTestCase {
                       "the web no longer says Directly into the project's main branch")
         XCTAssertEqual(SessionProjectCopy.startSuggestion(
             ProjectStartSettings(line: .projectBranch, automatic: true, maxConcurrentTasks: 2)),
-            "Project branch · Automatic on · 2 at a time")
+            "Project branch · 2 at a time")
         XCTAssertEqual(SessionProjectCopy.startSuggestion(
             ProjectStartSettings(line: .main, automatic: false, maxConcurrentTasks: 1)),
-            "Directly into main · Automatic off · 1 at a time")
+            "Directly into main · 1 at a time")
     }
 
     /// The compact landing line's own scale for a runner that has gone quiet — one step shorter than

@@ -41,7 +41,7 @@ class StartWithoutLineTest {
         assertEquals("seal1", body.text("criteriaDigest")); assertEquals("start1", body.text("requestId"))
         assertEquals("./verify", body.text("mergeCheckCommand"))
         // The card's own press, with the settings it drew (no line, a main branch it does not offer) says the same.
-        val pressed = Wire.json.parseToJsonElement(CardRequests.build(card, CardVerb.START, CardInput(settings = ProjectStartSettings(null, true, 3, "npm test",
+        val pressed = Wire.json.parseToJsonElement(CardRequests.build(card, CardVerb.START, CardInput(settings = ProjectStartSettings(null, 3, "npm test",
             upstreamRef = "refs/heads/main", deliveryMode = "PLATFORM", landingCheckCommand = "npm run check"))).body!!.decodeToString()).jsonObject
         assertFalse(pressed.containsKey("line"))
         assertFalse(pressed.containsKey("upstreamRef"))

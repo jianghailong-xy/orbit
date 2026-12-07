@@ -13,6 +13,7 @@ import { WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import {
   AuthErrorCtx,
   AutoRetryCtx,
+  FreeModelCtx,
   EventFullCtx,
   LiveToolOutputsCtx,
   PendingSendCtx,
@@ -52,6 +53,7 @@ export function SessionConversation({
   inserts,
   authErrorHelp,
   autoRetryHelp,
+  freeModelHelp = null,
   sandboxFixHelp = null,
   restoreUndelivered,
   steerWithdrawal,
@@ -75,6 +77,8 @@ export function SessionConversation({
   inserts: readonly TranscriptInsert[];
   authErrorHelp: ContextType<typeof AuthErrorCtx>;
   autoRetryHelp: ContextType<typeof AutoRetryCtx>;
+  /** The next free model under a free-model failure (`FreeModelCtx`); null where nothing can be sent. */
+  freeModelHelp?: ContextType<typeof FreeModelCtx>;
   /** Fix with an agent under a caught sandbox warning (`SandboxFixCtx`); null where there is no machine. */
   sandboxFixHelp?: ContextType<typeof SandboxFixCtx>;
   restoreUndelivered: ContextType<typeof UndeliveredCtx>;
@@ -134,14 +138,16 @@ export function SessionConversation({
                         <AnsweredQuestionsCtx.Provider value={answeredQuestions}>
                           <WikiDraftCardCtx.Provider value={wikiChat}>
                             <SandboxFixCtx.Provider value={sandboxFixHelp}>
-                              <Transcript
-                                events={stream.transcriptEvents}
-                                live={live}
-                                turnImages={turnImages}
-                                artifactSessionId={sessionId}
-                                streamingAfterSeq={stream.streamingAfterSeq}
-                                inserts={inserts}
-                              />
+                              <FreeModelCtx.Provider value={freeModelHelp}>
+                                <Transcript
+                                  events={stream.transcriptEvents}
+                                  live={live}
+                                  turnImages={turnImages}
+                                  artifactSessionId={sessionId}
+                                  streamingAfterSeq={stream.streamingAfterSeq}
+                                  inserts={inserts}
+                                />
+                              </FreeModelCtx.Provider>
                             </SandboxFixCtx.Provider>
                           </WikiDraftCardCtx.Provider>
                         </AnsweredQuestionsCtx.Provider>

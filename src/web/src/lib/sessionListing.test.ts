@@ -188,6 +188,21 @@ describe('sessionListingView', () => {
     expect(completed.map((r) => r.folder.id)).toEqual(['f1', 'f2']);
   });
 
+  it('marks a folder waiting when the server says a full runner holds a session in it, never with the Runner offline', () => {
+    const folders: SessionFolder[] = [{ id: 'f1', name: 'Release', workspaceId: 'here' }, { id: 'f2', name: 'Quiet', workspaceId: 'here' }];
+    const pages: SessionListingPage[] = [{
+      folders: [
+        { folderId: 'f1', rowCount: 2, needsYou: 0, running: false, jobs: false, waiting: true },
+        // A server before the field: no clock.
+        { folderId: 'f2', rowCount: 1, needsYou: 0, running: false, jobs: false },
+      ],
+      entries: [],
+      next: null,
+    }];
+    expect(sessionListingView(pages, folders, [], opts).folders.map((r) => [r.folder.id, r.waiting])).toEqual([['f2', false], ['f1', true]]);
+    expect(sessionListingView(pages, folders, [], { ...opts, runnerOffline: true }).folders.some((r) => r.waiting)).toBe(false);
+  });
+
   it('moves a row pinned since the read to the top of the loaded entries, and keeps the server order otherwise', () => {
     const pages: SessionListingPage[] = [
       { entries: [{ kind: 'session', session: session('a') }, { kind: 'session', session: session('b') }], next: 'n' },

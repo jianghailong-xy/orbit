@@ -13,6 +13,7 @@ import {
   type BgShell,
 } from '@orbit/shared';
 import type { RunEvent } from './Transcript';
+import { hoverTooltip } from '../test/tooltipHover';
 import { BackgroundShellsTray, lastAgentTurnStartedAt, lastUserMessageAt } from './BackgroundShellsTray';
 
 vi.mock('../api', async (importOriginal) => {
@@ -417,6 +418,32 @@ describe('a bg_run job in the opened list', () => {
     toggle();
     act(() => rowOf('bgj_bad').querySelector<HTMLElement>('.bg-shell-head')!.click());
     expect(rowOf('bgj_bad').classList.contains('bg-shell-open')).toBe(true);
+  });
+
+  // docs/mocks/web-tooltips-c ① and ③: the title's tip repeats the title, only when it is cut off, in the mono font.
+  // The command is not hovered out over the page: it is in the job's details.
+  const sized = (el: HTMLElement, client: number, scroll: number) => {
+    Object.defineProperty(el, 'clientWidth', { configurable: true, value: client });
+    Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scroll });
+  };
+
+  it('opens no tip on a title that fits, and never shows the command over it', async () => {
+    render(JOBS, SINCE, true);
+    toggle();
+    const title = rowOf('bgj_run').querySelector<HTMLElement>('.bg-shell-cmd')!;
+    sized(title, 300, 300);
+    expect(await hoverTooltip(title)).toBeNull();
+  });
+
+  it('shows a cut-off title in full, wide and monospace', async () => {
+    render(JOBS, SINCE, true);
+    toggle();
+    const title = rowOf('bgj_run').querySelector<HTMLElement>('.bg-shell-cmd')!;
+    sized(title, 40, 300);
+    expect(await hoverTooltip(title)).toBe('web suite');
+    const tip = document.querySelector('[role="tooltip"]')!;
+    expect(tip.classList.contains('orbit-tooltip-wide')).toBe(true);
+    expect(tip.classList.contains('orbit-tooltip-mono')).toBe(true);
   });
 
   it('offers Stop on a running job its runner can stop, behind a confirm that calls the stop route', async () => {

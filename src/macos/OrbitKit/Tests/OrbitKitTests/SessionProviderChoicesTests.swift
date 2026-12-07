@@ -278,8 +278,8 @@ final class SessionProviderChoicesTests: XCTestCase {
         XCTAssertEqual(providers("claude", sources([deepseek, custom])).first { $0.slug == "deepseek" }?.brandKey,
                        "deepseek")
         XCTAssertNil(providers("claude", sources([deepseek, custom])).first { $0.slug == "my-endpoint" }?.brandKey)
-        // Antigravity wears its own mark rather than the Gemini preset's, which is the Gemini API.
-        XCTAssertEqual(SessionProviderChoices.enginePreset["antigravity"], "antigravity")
+        // The Antigravity CLI wears Google Gemini's mark, as on the web (ENGINE_PRESET).
+        XCTAssertEqual(SessionProviderChoices.enginePreset["antigravity"], "gemini")
     }
 
     func testKeepsASignInTheRunnerDoesNotHaveInstalledWithTheReasonFixedOnItsOwnEngineRow() {
@@ -351,7 +351,7 @@ final class SessionProviderChoicesTests: XCTestCase {
         let row = providers("antigravity", sources(catalog: agy, antigravityKeyAvailable: true)).first
         XCTAssertEqual(row?.kind, .login)
         XCTAssertEqual(row?.labelDetail, "env key")
-        XCTAssertEqual(row?.brandKey, "antigravity")
+        XCTAssertEqual(row?.brandKey, "gemini")
         XCTAssertEqual(row?.modelLabel, "Gemini 3.8 Flash")
         XCTAssertNil(row?.accounts)
         // Before a runner reports its catalogue, the picker names the preset's default.

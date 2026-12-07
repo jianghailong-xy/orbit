@@ -380,7 +380,7 @@ func runtimeProvider(job *ClaimedSession) string {
 		p = strings.ToLower(strings.TrimSpace(job.Agent.Provider))
 	}
 	switch p {
-	case providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerDsh, providerCursor:
+	case providerCodex, providerKimi, providerOpenCode, providerAntigravity, providerDsh, providerCursor, providerGrok:
 		return p
 	}
 	return providerClaude
@@ -1236,6 +1236,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// of ending them (handOffJobs). Should that image never come, they are ended after this supervisor
 	// has returned, and reported through its event stream all the same — past the gates, which closed
 	// with it. Jobs the runner adopted for this session across such a re-exec are this supervisor's now.
+	// A bg_run {sandbox} job's kill calls the sandbox with the runner's credential, for this session (§7.3).
+	bg.sandboxCallsVia(t, job.SessionID)
 	bg.recordJobs(sessionID, pool, func(payload map[string]interface{}) error {
 		emitThrough(&eventEmissionGate{}, "", evBackgroundTask, payload)
 		reportCtx, cancelReport := context.WithTimeout(context.Background(), bgHandedOnReportTimeout)
@@ -1430,6 +1432,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				// What the turn wrote — the engine's transcript, its Git work — is on the volume
 				// before the control plane hears the turn is over.
 				syncManagedVolume("a turn", execDir)
+				// After the flush above, which attached the reply's files and knows the links it left, and before
+				// the completion, which keeps the session running when it finds the turn this queues.
+				requestReplyFileSelfFix(replyFiles, job, req, shutdownCtx.Err() != nil, func(turnID, message string) (replyFileWakeReceipt, error) {
+					return t.replyFileWake(sessionID, turnID, message)
+				})
 				return t.turnComplete(turnCompleteCtx, sessionID, req)
 			},
 		)
@@ -2121,6 +2128,16 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 		emit(evError, map[string]interface{}{"message": r.Code + ": " + reason})
 		return stFailed, true, false
 	}
+	// A Drive chat's engine starts only in the drive as it is mounted now (drive_chat_cwd.go, S7a): no link, a dangling
+	// one, a mount point whose daemon is gone or a connection that died fail the turn, and nothing is made in its place.
+	// Asked at every engine start, never kept: the next message finds the drive back.
+	if isDriveChat(job) {
+		if refusal := driveChatCwdRefusal(execDir); refusal != "" {
+			emit(evError, map[string]interface{}{"message": refusal})
+			return stFailed, true, false
+		}
+		ensureDriveChatUploadsDir(job.SessionID)
+	}
 	provider := runtimeProvider(job)
 	// An engine this runner knows but has no session driver for gets no engine either: nothing is
 	// installed or started for a session it cannot run. The control plane hands a Cursor CLI session
@@ -2365,6 +2382,8 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	rt := newClaudeRuntime(proc)
 	defer rt.close()
 	cmd, stdout, stderr := proc.cmd, proc.stdout, proc.stderr
+	// The shell calls the CLI has open, for a stop to end the commands it cuts (claude_turn_commands.go).
+	shellCalls := &openShellCalls{tools: claudeShellTools}
 
 	var stderrWg sync.WaitGroup
 	stderrWg.Add(1)
@@ -2383,6 +2402,8 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 
 	pending := make(chan string, 8) // message turnIds fed but not yet resulted (FIFO)
 	var shellsInFlight atomic.Int32 // runner shell turns running, until their turn-complete is sent
+	// An interrupt asked of this engine and not yet answered (the interrupt arm below).
+	var interruptAsked atomic.Bool
 	// The generation's inbox: what fetches its turns, and the turnIds being processed (dedup
 	// lease re-delivery).
 	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
@@ -2472,42 +2493,69 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 		})
 		defer unregister()
 	}
+	// A Drive chat's drive going away or mounted again under a running turn stops that turn the same way
+	// (drive_chat_cwd.go, S7b): watchDriveUnderTurn looks while a turn runs and sends the S7a sentence here. The
+	// stopped turn is answered FAILED with it (stopDriveTurn), as any failed turn ends the run, and the next message
+	// resumes the conversation in a fresh engine, or is refused while the drive is still gone. Only a Drive chat has
+	// a watcher.
+	driveStops := make(chan string, 1)
 	var regionStopMu sync.Mutex
 	regionStoppedTurn, regionStoppedWith := "", ""
+	stoppedForDrive := false
 	regionStopCtx, endRegionStops := context.WithCancel(procCtx)
 	defer endRegionStops()
 	regionStopDone := make(chan struct{})
+	driveWatchDone := make(chan struct{})
+	if isDriveChat(job) {
+		go func() {
+			defer close(driveWatchDone)
+			watchDriveUnderTurn(regionStopCtx, cmd.Process.Pid, execDir,
+				func() bool { return len(pending) > 0 || engineOwnTurn.Load() },
+				func(sentence string) {
+					select {
+					case driveStops <- sentence:
+					default: // one is on its way already
+					}
+				})
+		}()
+	} else {
+		close(driveWatchDone)
+	}
 	go func() {
 		defer close(regionStopDone)
 		for {
+			var sentence string
+			drive := false
 			select {
 			case <-regionStopCtx.Done():
 				return
-			case sentence := <-regionStops:
-				activeOrbitMu.Lock()
-				turnID := ""
-				select {
-				case turnID = <-pending:
-				default:
-				}
-				if turnID != "" && activeOrbitTurnID == turnID {
-					activeOrbitTurnID = "" // a steer has no turn to join now
-				}
-				activeOrbitMu.Unlock()
-				if turnID == "" && !engineOwnTurn.Load() {
-					continue
-				}
-				regionStopMu.Lock()
-				regionStoppedTurn, regionStoppedWith = turnID, sentence
-				regionStopMu.Unlock()
-				if turnID != "" {
-					logln("stopping turn", turnID, "of", job.SessionID+":", sentence)
-				} else {
-					logln("stopping the turn", job.SessionID, "is running on its own:", sentence)
-				}
-				procCancel()
-				return
+			case sentence = <-regionStops:
+			case sentence = <-driveStops:
+				drive = true
 			}
+			activeOrbitMu.Lock()
+			turnID := ""
+			select {
+			case turnID = <-pending:
+			default:
+			}
+			if turnID != "" && activeOrbitTurnID == turnID {
+				activeOrbitTurnID = "" // a steer has no turn to join now
+			}
+			activeOrbitMu.Unlock()
+			if turnID == "" && !engineOwnTurn.Load() {
+				continue
+			}
+			regionStopMu.Lock()
+			regionStoppedTurn, regionStoppedWith, stoppedForDrive = turnID, sentence, drive
+			regionStopMu.Unlock()
+			if turnID != "" {
+				logln("stopping turn", turnID, "of", job.SessionID+":", sentence)
+			} else {
+				logln("stopping the turn", job.SessionID, "is running on its own:", sentence)
+			}
+			procCancel()
+			return
 		}
 	}()
 
@@ -2849,7 +2897,13 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				} else {
 					// In flight for the shutdown drain until its result is sent (watchShutdownDrain).
 					shellsInFlight.Add(1)
-					req, shellErr := runSynchronousShellTurn(procCtx, t, job, execDir, resp, emit)
+					// Off this goroutine, which goes on reading the inbox meanwhile: an interrupt stops the
+					// command (shell_turn_stop.go). Whatever else is read waits for this turn to settle.
+					var req TurnCompleteRequest
+					var shellErr error
+					inbox.readWhile(pollCtx, func() {
+						req, shellErr = runSynchronousShellTurn(procCtx, t, job, execDir, resp, emit, inbox)
+					})
 					if shellErr != nil {
 						logln("executable shell start failed for", job.SessionID+":", shellErr)
 						req = TurnCompleteRequest{TurnID: resp.TurnID, Status: stFailed, Result: shellErr.Error(), Subtype: "shell"}
@@ -2894,16 +2948,42 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// hosts are its own to end. A turn without the flag leaves this untouched and
 				// is the interrupt this arm has always been.
 				stopBackgroundWorkForTurn(bg, resp)
+				// A Stop that ended a `!` shell command has stopped what it was pressed over, and that turn
+				// carries its marker (shell_turn_stop.go). The engine is still asked when it is in a turn of
+				// its own; an idle one is not, whose answer would only write a second marker.
+				if inbox.stoppedShellTurn(resp) && rt.currentPhase() != phaseWaiting && !engineOwnTurn.Load() {
+					continue
+				}
+				// A stop asked again before the engine has answered the last one is that same stop:
+				// a person pressing again because the first is slow, the engine stopping a tool
+				// before it answers. Asking again would only put a second "⊘ interrupted" in the
+				// transcript once the engine got round to both, so it rides the request already out,
+				// whose answer, or failure, is reported once. Asked again only after that answer, so
+				// a turn the engine starts later is never left unstoppable.
+				if !interruptAsked.CompareAndSwap(false, true) {
+					logln("interrupt", resp.TurnID, "for", job.SessionID, "joins the one the engine has not answered yet")
+					continue
+				}
+				// Listed before the CLI is asked: its answer closes the calls the stop cuts, and on
+				// Windows it ends the process the rest of a command's tree is found by.
+				cut := listTurnCommands(cmd, shellCalls.openSince())
 				w, err := rt.requestControl(ctrlInterrupt)
 				if err != nil {
+					interruptAsked.Store(false)
 					logln("interrupting", rt.String(), "failed for", job.SessionID+":", err)
 					emit(evError, map[string]interface{}{"message": interruptFailureMessage(err)})
 					continue
 				}
 				go func(w *controlWaiter) {
 					err := rt.awaitControl(procCtx, w, claudeInterruptTimeout)
+					interruptAsked.Store(false)
 					switch {
 					case err == nil:
+						// The CLI ends a stopped command itself, except where Windows refuses it the
+						// means: there the runner ends the commands this stop cut.
+						if n := cut.end(); n > 0 {
+							logln("claude:", job.SessionID, "— ended", n, "process tree(s) the stopped turn left running")
+						}
 						// The marker goes up only now. Emitting it on the way out would say
 						// the turn was stopped before anything had agreed to stop it — which
 						// is precisely the claim an unconfirmed interrupt cannot make.
@@ -3192,7 +3272,10 @@ scanLoop:
 			}
 			continue
 		}
-		handleMessage(msg, emit, bg)
+		handleMessage(msg, func(eventType string, payload map[string]interface{}) {
+			shellCalls.observe(eventType, payload)
+			emit(eventType, payload)
+		}, bg)
 		claudeNoteEngineMode(job, msg)
 		if msg["type"] == "system" && msg["subtype"] == "compact_boundary" && msg["parent_tool_use_id"] == nil {
 			contextReset.Store(true)
@@ -3412,8 +3495,9 @@ scanLoop:
 	// A region stop still on its way lands before the account below, or not at all.
 	endRegionStops()
 	<-regionStopDone
+	<-driveWatchDone
 	regionStopMu.Lock()
-	stoppedTurn, stoppedWith := regionStoppedTurn, regionStoppedWith
+	stoppedTurn, stoppedWith, forDrive := regionStoppedTurn, regionStoppedWith, stoppedForDrive
 	regionStopMu.Unlock()
 	// Account for the messages this process still owed before anything re-delivers them. The turn a region stop
 	// took is answered by the stop, once, after its message is accounted for like any other.
@@ -3430,7 +3514,9 @@ scanLoop:
 	if stoppedWith != "" {
 		// The sentence goes into the transcript as the refusals' does: a stopped turn has no card of its own.
 		emit(evError, map[string]interface{}{"message": stoppedWith})
-		if stoppedTurn != "" {
+		if stoppedTurn != "" && forDrive {
+			stopDriveTurn(stoppedTurn, job, completeTurn)
+		} else if stoppedTurn != "" {
 			stopRegionTurn(stoppedTurn, stoppedWith, job, completeTurn)
 		}
 	}
@@ -3440,6 +3526,12 @@ scanLoop:
 	procCancel()
 	<-pollDone
 
+	// A drive stop ends the run by its failed turn's report, as the S7a refusal at an engine start does. One that took
+	// no turn of Orbit's, only one the engine ran on its own, leaves the session as an engine that died does: cold, its
+	// next message resuming in a fresh engine.
+	if stoppedWith != "" && forDrive {
+		return stFailed, stoppedTurn != "", false
+	}
 	if stoppedWith != "" {
 		return sessionProcessRegionStopped, true, false
 	}

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import io.orbitd.android.core.guests.GuestSessionSummary
 import io.orbitd.android.core.guests.GuestWire
@@ -63,7 +64,7 @@ class GuestDisplayDrawTest {
             OrbitTheme {
                 Column {
                     GuestHead(GuestWire.state(shown.value["sharedHead"]!!.jsonObject))
-                    DrawerSharedWithMe(listOf(row(shown.value["guestRow"]!!.jsonObject)), null) { _, _ -> }
+                    DrawerSharedWithMe(listOf(row(shown.value["guestRow"]!!.jsonObject)), null, { it }, { }) { _, _ -> }
                 }
             }
         }
@@ -85,7 +86,8 @@ class GuestDisplayDrawTest {
             val said = compose.onNodeWithTag("guest-head", useUnmergedTree = true).fetchSemanticsNode().children
                 .mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() }
             assertEquals("$name marks said", if (marks.isEmpty()) listOf() else listOf(marks.joinToString(", ") { it.word }), said)
-            compose.onNodeWithText(SharedWithMe.subtitle(row(payloads["guestRow"]!!.jsonObject)), useUnmergedTree = true).assertExists()
+            val row = row(payloads["guestRow"]!!.jsonObject)
+            compose.onNodeWithContentDescription("${SharedWithMe.title(row)}, ${SharedWithMe.about(row)}").assertExists()
         }
     }
 

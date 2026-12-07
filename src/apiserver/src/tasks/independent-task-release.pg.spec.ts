@@ -108,13 +108,12 @@ async function project(
   db: PrismaClient,
   ids: World,
   label: string,
-  opts: { coordinatorEnabled?: boolean; maxConcurrentTasks?: number; paused?: boolean } = {},
+  opts: { maxConcurrentTasks?: number; paused?: boolean } = {},
 ): Promise<string> {
   const projectId = randomUUID();
   await db.project.create({
     data: {
       id: projectId, ownerId: ids.ownerId, title: label,
-      coordinatorEnabled: opts.coordinatorEnabled ?? true,
       maxConcurrentTasks: opts.maxConcurrentTasks ?? 3,
       startedAt: new Date(),
       ...(opts.paused ? { pausedAt: new Date(), pausedReason: 'OWNER' } : {}),
@@ -469,34 +468,27 @@ test("the release does not exceed the project's concurrency budget",
 // (6) The switch: whether the project moves — started and not paused. Automatic used to be it.
 // -------------------------------------------------------------------------------------------------
 
-test('a paused project releases nothing, and Automatic off no longer stops a started one',
+test('a paused project releases nothing, and a started one does',
   { skip, timeout: 120_000 }, async () => {
     assertCoordinatorPgUrlIsIsolated(URL!);
     const s = connect();
     try {
       const ids = await world(s.db, 'release-switch');
-      // Three projects of one owner, identical in every respect except the one column each is
-      // named for. All three completions are driven through the same edge in the same run, so the
-      // difference between the counts below cannot be anything else.
-      const on = await project(s.db, ids, 'release-switch-on', { coordinatorEnabled: true });
-      const off = await project(s.db, ids, 'release-switch-off', { coordinatorEnabled: false });
+      // Two projects of one owner, identical in every respect except the pause. Both completions are
+      // driven through the same edge in the same run, so the difference between the counts below
+      // cannot be anything else.
+      const on = await project(s.db, ids, 'release-switch-on');
       const paused = await project(s.db, ids, 'release-switch-paused', { paused: true });
       const finishedOn = await seedTask(s.db, ids, on, 'finished', { status: TaskStatus.DONE });
-      const finishedOff = await seedTask(s.db, ids, off, 'finished', { status: TaskStatus.DONE });
       const finishedPaused = await seedTask(s.db, ids, paused, 'finished', { status: TaskStatus.DONE });
       const releasedOn = await seedTask(s.db, ids, on, 'released');
-      const releasedOff = await seedTask(s.db, ids, off, 'released');
       const releasedPaused = await seedTask(s.db, ids, paused, 'released');
 
       await completionEdge(s, ids.ownerId, finishedOn);
-      await completionEdge(s, ids.ownerId, finishedOff);
       await completionEdge(s, ids.ownerId, finishedPaused);
 
       assert.equal(await sessionCount(s.db, releasedOn), 1,
-        'the coordinated project released nothing — the controls below prove nothing on their own');
-      assert.equal(await sessionCount(s.db, releasedOff), 1,
-        'a started project with Automatic off released nothing — Automatic says who decides, not '
-          + 'whether the project moves');
+        'the coordinated project released nothing — the control below proves nothing on its own');
       assert.equal(await sessionCount(s.db, releasedPaused), 0,
         'a paused project had the next task released on its behalf');
     } finally {
@@ -573,20 +565,17 @@ test('(8) the sweep does not start an independent task that opted out of auto-ru
     }
   });
 
-test('(9) the sweep does not start anything in a paused project, and does in one with Automatic off',
+test('(9) the sweep does not start anything in a paused project, and does in a started one',
   { skip, timeout: 120_000 }, async () => {
     assertCoordinatorPgUrlIsIsolated(URL!);
     const s = connect();
     try {
       const ids = await world(s.db, 'sweep-switch');
-      // Three projects of one owner, identical but for one column each, swept in the same call.
-      // Whether the project moves is what says anything may be started on its behalf; Automatic
-      // only says who decides for the owner.
-      const on = await project(s.db, ids, 'sweep-switch-on', { coordinatorEnabled: true });
-      const off = await project(s.db, ids, 'sweep-switch-off', { coordinatorEnabled: false });
+      // Two projects of one owner, identical but for the pause, swept in the same call. Whether the
+      // project moves is what says anything may be started on its behalf.
+      const on = await project(s.db, ids, 'sweep-switch-on');
       const paused = await project(s.db, ids, 'sweep-switch-paused', { paused: true });
       const releasedOn = await seedTask(s.db, ids, on, 'released');
-      const releasedOff = await seedTask(s.db, ids, off, 'released');
       const releasedPaused = await seedTask(s.db, ids, paused, 'released');
       await assertNothingFinished(s.db, ids);
 
@@ -596,8 +585,6 @@ test('(9) the sweep does not start anything in a paused project, and does in one
         'a paused project had a task started on its behalf by the clock');
       assert.equal(await sessionCount(s.db, releasedOn), 1,
         'the coordinated project started nothing either, so the control above proves nothing');
-      assert.equal(await sessionCount(s.db, releasedOff), 1,
-        'a started project with Automatic off started nothing on the clock');
     } finally {
       await s.db.$disconnect();
     }

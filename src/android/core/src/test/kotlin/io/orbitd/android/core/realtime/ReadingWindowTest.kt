@@ -61,4 +61,10 @@ class ReadingWindowTest {
         assertSame(window.events, next.events)
         assertEquals(ReadingWindow.LIMIT.toLong(), next.newerAfter)
     }
+    @Test fun emptyOlderPageStopsPagingEvenIfServerClaimsHasMore() {
+        val window = ReadingWindow().seed(EventPage(rows(201, 400), true))
+        val after = window.older(EventPage(emptyList(), hasMore = true))
+        assertFalse(after.hasOlder)
+        assertEquals(201L, after.events.first().seq)
+    }
 }

@@ -88,7 +88,7 @@ var agentPrimerHashes = map[string]string{
 // Regenerate with ORBIT_UPDATE_PRIMER_SNAPSHOTS=1 go test -run TestAgentPrimerSnapshots .
 func TestAgentPrimerSnapshots(t *testing.T) {
 	fakeDriveMount(t, false)
-	const exe = "/usr/local/bin/orbit"
+	const exe = testOrbitExe
 	snapshots := map[string]string{
 		"mcp-instructions.txt":                agentPrimer,
 		"engine-instructions-free.txt":        orbitCLIInstructions(exe, false, true, true, true),
@@ -529,7 +529,7 @@ func TestEveryEngineIsGivenTheSamePrimer(t *testing.T) {
 // primer back by its own means before the next turn: a new context generation, a re-injected developer
 // message, or the turn input that carries it every time.
 func TestCodexPutsThePrimerBackAfterCompaction(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := testOrbitExe
 	additional := &codexAppServer{instructionMode: codexInstructionsAdditionalContext}
 	_, before := additional.prepareInstructionContext(func() error { return nil })
 	additional.markInstructionContextForRefresh()
@@ -609,6 +609,7 @@ func TestOrbitMCPHelpMatchesTheRuntimesAndTheCatalogue(t *testing.T) {
 		t.Errorf("the browser is off and the help names it")
 	}
 	t.Setenv(envBrowser, "on")
+	t.Setenv(envSandbox, "on")
 	help := mcpHelp()
 	for _, argv := range [][]string{{"mcp", "help"}, {"mcp", "--help"}, {"mcp", "-h"}, {"help", "mcp"}} {
 		var out, errW bytes.Buffer

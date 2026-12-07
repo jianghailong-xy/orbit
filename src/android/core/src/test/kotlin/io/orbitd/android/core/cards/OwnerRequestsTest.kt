@@ -114,6 +114,7 @@ class OwnerRequestsTest {
             OwnerRequests.browserSignInNote)
         assertEquals("From session Fix CI", OwnerRequests.fromSession("Fix CI"))
         assertEquals("Not now", OwnerRequests.notNow)
+        assertEquals("I’m signed in", OwnerRequests.imSignedIn)
         assertEquals("https://orbit.example/runners/r9/browser?control=1", OwnerRequests.browserTabUrl("https://orbit.example/", "r9"))
         assertEquals("Signed in to github.com", OwnerRequests.outcomeLine(asked.copy(state = "DONE", resolvedByUserId = "u"), "mini"))
         assertEquals("Not now", OwnerRequests.outcomeLine(asked.copy(state = "DECLINED", resolutionNote = "Not now"), "mini"))
@@ -173,5 +174,9 @@ class OwnerRequestsTest {
             OwnerRequests.resolutionTurnLabel(turn("Orbit owner request 34uabc (WIKI_CREATE) ended DONE. The owner created the wiki w.")))
         assertNull(OwnerRequests.resolutionTurnLabel("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
         assertNull(OwnerRequests.resolutionTurnLabel(null))
+        // And which request it tells the session about, as the server wrote it.
+        assertEquals("34uabc", OwnerRequests.resolutionTurnRequestId(turn("Orbit owner request 34uabc (MANUAL_STEP) ended DONE: the owner did what was asked.")))
+        assertNull(OwnerRequests.resolutionTurnRequestId("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
+        assertNull(OwnerRequests.resolutionTurnRequestId(null))
     }
 }

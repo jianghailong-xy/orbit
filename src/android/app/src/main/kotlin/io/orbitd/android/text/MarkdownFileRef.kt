@@ -1,7 +1,6 @@
 package io.orbitd.android.text
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,9 +18,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.orbitd.android.attachments.AttachmentActions
+import io.orbitd.android.attachments.ImageViewer
+import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.core.cards.EvidenceFiles
 import kotlinx.coroutines.*
+import org.commonmark.node.Image
 import org.commonmark.node.Link
 
 /**
@@ -69,6 +70,16 @@ internal data class MarkdownFileRef(val href: String, val label: String, val nam
             return MarkdownFileRef(link.destination, label, link.title?.ifEmpty { null }).takeIf { it.shouldLoadImage }
         }
 
+        /** A link to an attachment that is not a picture: it leaves the prose as its file row, which
+         * the folder route may then turn into a folder card (iOS's `MarkdownFileLinkView`). An
+         * extensionless link matches too — its fallback keeps the decoder-decides row. */
+        fun attachmentLink(link: Link): MarkdownFileRef? {
+            if (!link.destination.startsWith("orbit-attachment:")) return null
+            if (link.children().any { it is Image }) return null
+            val label = plainText(link).trim()
+            return MarkdownFileRef(link.destination, label, link.title?.ifEmpty { null }).takeIf { !it.isImage }
+        }
+
         private fun plainText(node: org.commonmark.node.Node): String = when (node) {
             is org.commonmark.node.Text -> node.literal
             is org.commonmark.node.Code -> node.literal
@@ -87,29 +98,25 @@ internal data class MarkdownFileRef(val href: String, val label: String, val nam
 internal fun ImageFileRow(ref: MarkdownFileRef, open: (String) -> Unit) {
     val resources = LocalReaderResources.current
     var viewer by remember(ref) { mutableStateOf(false) }
-    var loading by remember(ref) { mutableStateOf(true) }
+    var loaded by remember(ref, resources) { mutableStateOf(resources?.cachedBitmap(ref.href)) }
+    var loading by remember(ref, resources) { mutableStateOf(loaded == null) }
     // Told its bytes have gone, the row says so and opens nothing.
-    var expired by remember(ref) { mutableStateOf<ExpiredRead?>(null) }
-    val bitmap by produceState<Bitmap?>(null, ref, resources) {
-        value = null; loading = true
-        try {
-            val bytes = resources?.bytes(ref.href) ?: error("Unavailable image")
-            value = withContext(Dispatchers.Default) {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                require(bounds.outWidth > 0 && bounds.outHeight > 0)
-                var sample = 1
-                while (bounds.outWidth / sample > 1_440 || bounds.outHeight / sample > 2_560) sample *= 2
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    var expired by remember(ref, resources) { mutableStateOf<ExpiredRead?>(null) }
+    LaunchedEffect(ref, resources) {
+        if (loaded != null) { loading = false; return@LaunchedEffect }
+        withContext(Dispatchers.Main.immediate) {
+            loading = true
+            try {
+                loaded = resources?.loadBitmap(ref.href) ?: error("Unavailable image")
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Exception) {
+                loaded = null
+                if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure))
             }
-        } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) {
-            value = null
-            if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure))
+            finally { loading = false }
         }
-        finally { loading = false }
     }
-    val image = bitmap
+    val image = loaded
     val label = ref.label.ifEmpty { ref.fileName }
     val accent = MaterialTheme.colorScheme.primary
     val shape = RoundedCornerShape(if (image == null) 9.dp else 14.dp)
@@ -141,17 +148,29 @@ internal fun ImageFileRow(ref: MarkdownFileRef, open: (String) -> Unit) {
             if (!loading && gone == null) Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    val docImages = LocalMarkdownImages.current
     if (viewer && image != null && resources?.available() == true) {
         // The session's other pictures stay one swipe away when this one is among them.
-        var selected by remember(ref) { mutableStateOf(ref.href) }
-        val gallery = resources.images()
-        val index = gallery.indexOf(selected)
-        val info = resources.metadata(selected)
-        AttachmentActions(if (selected == ref.href) ref.fileName else info?.first ?: "image",
-            info?.second?.takeIf { it.startsWith("image/") } ?: "image/*", { resources.bytes(selected) },
-            closeLabel = "Close image", contentKey = selected,
-            previous = if (index > 0) ({ selected = gallery[index - 1] }) else null,
-            next = if (index >= 0 && index < gallery.lastIndex) ({ selected = gallery[index + 1] }) else null) { viewer = false }
+        val sessionGallery = resources.images()
+        val sources = when {
+            ref.href in sessionGallery -> sessionGallery
+            ref.href in docImages -> docImages
+            else -> listOf(ref.href)
+        }
+        val startIndex = sources.indexOf(ref.href).coerceAtLeast(0)
+        ImageViewer(
+            pages = sources.map { src ->
+                val info = resources.metadata(src)
+                ImageViewerPage(
+                    key = src,
+                    name = if (src == ref.href) ref.fileName else info?.first ?: "image.png",
+                    mime = info?.second?.takeIf { it.startsWith("image/") } ?: "image/*",
+                    bytes = { resources.bytes(src) },
+                )
+            },
+            startIndex = startIndex,
+            close = { viewer = false },
+        )
     }
 }
 

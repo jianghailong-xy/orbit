@@ -183,7 +183,7 @@ type mainCheckoutPushJournal struct {
 
 // pushJournalPath is "" when the git dir can't be read (the push then runs without a journal).
 func pushJournalPath(ctx context.Context, root, requestID string) string {
-	gitDir, err := mcTrim(mcGit(ctx, root, nil, "rev-parse", "--absolute-git-dir"))
+	gitDir, err := gitPathOut(mcTrim(mcGit(ctx, root, nil, "rev-parse", "--absolute-git-dir")))
 	if err != nil || gitDir == "" || requestID == "" {
 		return ""
 	}

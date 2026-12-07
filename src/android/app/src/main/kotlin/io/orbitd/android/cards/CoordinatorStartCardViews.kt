@@ -35,8 +35,6 @@ import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.reader.personWords
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.JsonPrimitive
 
 // The three cards a coordinator conversation draws after a project starts (board-4; OrbitKit `CriteriaDecisionReceiptCard`,
 // `AcceptanceConfirmationReceiptCard`, `ProjectStartedCardView`), in place of the generic cards and the dimmed "When is this project
@@ -50,7 +48,8 @@ object RunSettingsSummary {
 
     data class Part(val key: String, val text: String, val differs: Boolean)
 
-    /** "project/34yca… · Automatic on · 3 tasks at a time · merge check set", every part the owner changed marked. */
+    /** "project/34yca… · 3 tasks at a time · merge check set", every part the owner changed marked. Every project is Automatic,
+     *  so the line says nothing of `automatic`, as web's `runSettingsParts` does not. */
     fun parts(settings: JsonObject, differs: List<String> = emptyList()): List<Part> {
         val tasks = settings.number("maxConcurrentTasks")
         val line = when {
@@ -58,10 +57,8 @@ object RunSettingsSummary {
             !settings.text("projectBranchName").isNullOrEmpty() -> RunSettings.shortBranch(settings.text("projectBranchName")!!)
             else -> RunSettings.lineProjectBranch
         }
-        val automatic = (settings["automatic"] as? JsonPrimitive)?.booleanOrNull == true
         return listOf(
             Part("line", line, "line" in differs),
-            Part("automatic", "${RunSettings.automatic} ${if (automatic) "on" else "off"}", "automatic" in differs),
             Part("maxConcurrentTasks", "$tasks ${RunSettings.tasksAtATime(tasks)}", "maxConcurrentTasks" in differs),
             Part("mergeCheckCommand", if (settings.text("mergeCheckCommand").isNullOrEmpty()) noMergeCheck else mergeCheckSet,
                 "mergeCheckCommand" in differs),

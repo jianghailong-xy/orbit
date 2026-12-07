@@ -20,8 +20,9 @@ import { spanInWords } from './evidence-undecided';
  * WHY THIS IS NOT `coordinator-opening.ts`
  * ========================================
  * That one is the opening of a user-origin conversation, and it is written for a reader who will
- * answer it: with the project's Automatic switch off it says "推进靠的是跟人对话" and
- * "没有任何自动的环会替你决定什么时候动". Both are true there and false here. This session was
+ * answer it: with the project's Automatic switch off it said "推进靠的是跟人对话" and
+ * "没有任何自动的环会替你决定什么时候动", until every project was Automatic. Both were true there and
+ * are false here. This session was
  * decided on by something automatic — a fact `CoordinatorWakeService` claimed — and there is
  * nobody on the other end of it. Reusing that opening would open every judgment by telling it two
  * things that are not so, which is the mistake 60dece5e removed from the OLD opening (it described
@@ -236,6 +237,17 @@ export function describeWakeFact(fact: WakeFact): string {
         + 'The landing jobs these commits belong to had reached a terminal state before the session wrote its '
         + 'last commit, so no promotion candidate ever named them — and after settlement no write will come '
         + 'along to rediscover them.'
+      );
+    }
+    case 'PROJECT_MERGED_INTO_UPSTREAM': {
+      const branch = String(detail.upstreamRef ?? 'main').replace(/^refs\/heads\//, '');
+      const count = Number(detail.taskCount ?? 0);
+      return (
+        `This project’s integration line was merged into ${branch} as ${String(detail.mergedSha ?? '').slice(0, 10)}, `
+        + `carrying ${count === 1 ? '1 task' : `${count} tasks`}. `
+        + (detail.automatic === true
+          ? 'Nobody pressed Merge: Orbit confirmed it after a clean merge check.'
+          : 'The account owner confirmed it.')
       );
     }
     default:
@@ -720,6 +732,7 @@ export function buildCoordinatorDeliveryMessage(
       criterion?: { key?: unknown; text?: unknown } | null;
       escalationSeconds?: unknown;
       waited?: { submittedAt?: unknown } | null;
+      recordedOnly?: unknown;
       files?: CitedFileLine[];
     };
     const taskId = uuidToBase62(fact.subjectId);
@@ -732,9 +745,14 @@ export function buildCoordinatorDeliveryMessage(
       : '';
     // A revision that waited while this conversation was paused, handed over now that it is back
     // (`CompletionEvidenceProducer.deliverWaiting`): said in so many words, because nothing else in
-    // the message tells the coordinator it is old and still nobody's.
+    // the message tells the coordinator it is old and still nobody's. One that was only recorded —
+    // every revision of a project while it was Manual — was sent to no conversation at all
+    // (`coordinator-evidence-queue.ts`, A REVISION ONLY RECORDED), and is told as that.
     const waited = typeof detail.waited?.submittedAt === 'string'
-      ? `This revision was submitted at ${detail.waited.submittedAt} while you were unavailable. `
+      ? (detail.recordedOnly === true
+        ? `This revision was submitted at ${detail.waited.submittedAt} and was recorded without being sent `
+          + 'to a coordinator. '
+        : `This revision was submitted at ${detail.waited.submittedAt} while you were unavailable. `)
         + 'It waited for you; nobody has decided it yet.\n\n'
       : '';
     return (
@@ -746,8 +764,8 @@ export function buildCoordinatorDeliveryMessage(
           + `“${String(criterion.text)}”\n\n`
         : '')
       + (detail.files?.length ? `${citedFilesBlock(detail.files)}\n\n` : '')
-      + 'This project has Automatic on: whether a task is done is yours to decide from its evidence, and it is '
-      + 'not handed to the account owner first. '
+      + 'Whether a task is done is yours to decide from its evidence, and it is not handed to the account owner '
+      + 'first. '
       + `First read revision ${revision} of the evidence with task_evidence_list (taskId: ${taskId}) — what it `
       + 'claims it achieved (claim), which checks it cites (checks), and what it admits it did not prove (gaps); '
       + `when you need to, read the task’s description and comments with task_get (taskId: ${taskId}). `
@@ -756,8 +774,9 @@ export function buildCoordinatorDeliveryMessage(
       + 'it is not, decide SEND_BACK, and say in the note what the next revision of the evidence has to prove — '
       + 'the note is delivered as a platform message straight to the run session that submitted this revision, '
       + 'which fixes it and submits the next one; the task stays OPEN.\n\n'
-      + `If you do not decide it, then once this project’s exceptionEscalationSeconds${escalation} have passed `
-      + 'since delivery, this revision goes to the account owner to decide in the app; the account owner can '
+      + 'If you do not decide it, it stays yours: no timer hands it to the account owner. Orbit reminds you once '
+      + `this project’s exceptionEscalationSeconds${escalation} have passed since you took this message up, and `
+      + 'again each time that wait doubles, until the revision is decided or replaced; the account owner can '
       + 'also decide it directly at any time. A question that really needs the account owner’s call is asked '
       + 'separately with ask_owner (each one with a recommended default); “I’d like the account owner to take a '
       + 'look” is not a reason to leave it undecided.\n\n'
@@ -813,6 +832,25 @@ export function buildCoordinatorDeliveryMessage(
       + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
       + 'you are reading it only after that turn ended, so go by the state you have just read from the '
       + 'database yourself — the run may already have moved on.'
+    );
+  }
+  if (fact.event === 'PROJECT_MERGED_INTO_UPSTREAM') {
+    const upstreamRef = (fact.detail as { upstreamRef?: unknown } | undefined)?.upstreamRef;
+    const branch = String(upstreamRef ?? 'main').replace(/^refs\/heads\//, '');
+    return (
+      `From Orbit · project “${projectTitle}” was merged into ${branch}\n\n`
+      + `${describeWakeFact(fact)}\n\n`
+      + 'Read what this merge did to the project with project_get: whether every acceptance criterion is now '
+      + `satisfied and on ${branch}, and whether the project is recorded DONE. If it is, tell the account owner the `
+      + `work is on ${branch}. If a criterion still reads unlanded, find out why from its tasks with task_list and `
+      + 'task_get — a task this merge did not carry, or work that never reached the integration line — and act '
+      + 'on it; do not wait for another message, because nothing else is coming for this merge.\n\n'
+      + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
+      + `state: project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
+      + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
+      + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
+      + 'you are reading it only after that turn ended, so go by the state you have just read from the '
+      + 'database yourself.'
     );
   }
   if (fact.event === 'PROJECT_SETTLED_UNMERGED') {

@@ -51,6 +51,7 @@ import { WikiModelStatusProbe } from './wiki-model-status';
 import { readWikiSystemModel, type WikiSystemModelConfig } from './wiki-system-model';
 import { wikiMaintainJobPrincipal } from './wiki-maintain-job';
 import { wikiVerifyJobRunner } from './wiki-verify-job';
+import { recordToolCall } from '../wiki/wiki-tool-call-fixture';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const skip = !URL_;
@@ -216,10 +217,8 @@ async function fixture(h: Harness): Promise<Fixture> {
   await h.prisma.session.create({
     data: { id: sessionId, title: 'a wiki session', prompt: 'p', ownerId: h.ownerId, creatorId: h.ownerId, dispatchOrigin: 'USER' },
   });
-  const cite = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,'Bash',$3)`, [
-    cite, sessionId, JSON.stringify('The build said: it went wrong.'),
-  ]);
+  // A call of the session's, as ingest records it: a source names it by its tool_use id.
+  const cite = (await recordToolCall(h.sql, { sessionId, name: 'Bash', output: 'The build said: it went wrong.' })).toolUseId!;
   return { spaceId, sessionId, cite };
 }
 
@@ -321,7 +320,7 @@ function pitfall(title: string): Record<string, unknown> {
 }
 
 function agent(h: Harness, fx: Fixture, over: Partial<WikiPrincipal> = {}): WikiPrincipal {
-  return { origin: 'agent', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId, toolCallId: null, ...over };
+  return { origin: 'agent', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId, ...over };
 }
 
 interface Outcome {

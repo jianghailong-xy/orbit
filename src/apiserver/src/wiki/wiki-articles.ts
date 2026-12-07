@@ -738,7 +738,7 @@ const WIKI_MEMBERSHIPS_KEPT = 8;
  * the server writes on its own account — and its revisions, were it to make any, authored `system`.
  */
 export function wikiArticlesJobPrincipal(ownerId: string): WikiPrincipal {
-  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, authorKind: 'system' };
 }
 
 @Injectable()
