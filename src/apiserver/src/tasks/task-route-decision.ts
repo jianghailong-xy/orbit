@@ -352,10 +352,13 @@ export function quotaTiming(
   expiresAt: number | null; expiryWindowMins: number | null; nearLimit: boolean;
   opusUtilization: number | null; fableUtilization: number | null;
 } {
-  // A model family's own window (Opus or Sonnet weekly, Fable's weekly limit) caps that family, not the account: it
-  // moves the family's rows (opusUtilization, fableUtilization), never the account's place.
-  // modelLimits is display-only for the account's place too: it never fed quotaExpiry or quotaNearLimit.
-  const account = snapshot ? { ...snapshot, sevenDayOpus: undefined, sevenDaySonnet: undefined } : snapshot;
+  // A model family's own window (Opus or Sonnet weekly, Fable's weekly limit, and Antigravity's
+  // per-model-group buckets) caps that family, not the account: it moves the family's rows, never
+  // the account's place. modelLimits is display-only for the account's place too: it never fed
+  // quotaExpiry or quotaNearLimit.
+  const account = snapshot
+    ? { ...snapshot, sevenDayOpus: undefined, sevenDaySonnet: undefined, buckets: undefined }
+    : snapshot;
   const { at, mins } = quotaExpiry(account, now);
   const opus = snapshot?.sevenDayOpus;
   const live = opus && !(Date.parse(opus.resetsAt ?? '') <= now.getTime());
@@ -385,7 +388,7 @@ export function fullestWindow(snapshot: PlanUsageSnapshot | null | undefined, no
       [snapshot.monthCode, 'monthly'],
       [snapshot.primary, windowName(snapshot.primary, 'primary')],
       [snapshot.secondary, windowName(snapshot.secondary, 'secondary')],
-      // Antigravity's shared buckets and a Cursor account's usage limit (accountCapWindows).
+      // A Cursor account's usage limit (accountCapWindows). Antigravity's buckets are per model group and judged per row.
       ...accountCapWindows(snapshot),
     ]
     : [];
@@ -477,8 +480,11 @@ export function engineState(
   // The weekly and monthly quotas of that very account, each with its own share, reset and length (docs/model-routing-design.md §6.1): what a
   // task run's pace is read from, per model. Only with the account named, so the reading is the one a run spends.
   const paceBuckets = subject ? longBuckets(engine, snapshot) : [];
+  // Antigravity's per-model-group buckets (gemini, 3p, model-own) are judged per model in model-routing.ts.
+  const buckets = engine === AgentProvider.ANTIGRAVITY && snapshot?.buckets?.length ? snapshot.buckets : undefined;
   return {
     signedOut, quota, ...quotaTiming(snapshot, now), ...(quotaUnread ? { quotaUnread } : {}), ...(regionBlocked ? { regionBlocked } : {}), ...(paused ? { paused } : {}),
+    ...(buckets ? { buckets } : {}),
     ...(entries?.length ? { health: entries } : {}),
     ...(paceBuckets.length ? { paceBuckets, paceSubject: subject! } : {}),
   };

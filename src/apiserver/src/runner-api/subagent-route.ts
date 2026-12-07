@@ -235,6 +235,7 @@ function accountOf(state: ModelRoutingEngineState) {
     nearLimit: state.nearLimit === true,
     opusUtilization: state.opusUtilization ?? null,
     fableUtilization: state.fableUtilization ?? null,
+    ...(state.buckets?.length ? { buckets: state.buckets } : {}),
     ...(state.health ? { health: state.health } : {}),
   };
 }

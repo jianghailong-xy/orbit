@@ -13581,6 +13581,7 @@ export class SessionsService {
           engine: true,
           provider: true,
           providerBuiltin: true,
+          model: true,
           retryAt: true,
           // Whether a Cursor CLI session has a conversation to carry (cursorMoveRefusal).
           numTurns: true,
@@ -13598,7 +13599,7 @@ export class SessionsService {
           cursorAccountPinned: true,
           workspace: {
             select: {
-              env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
+              env: true, model: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
             },
           },
           assignedRunnerId: true,
@@ -13647,7 +13648,8 @@ export class SessionsService {
         const offDefault = current === DEFAULT_ACCOUNT ? remainingAccount(engine, healthy, now) : null;
         const paused = runnerAccountPausedUntil(runner.accountPauses, engine, current, now) !== null;
         const block = paused ? null : accountBlockOn(engine, healthy, current, now);
-        const spent = paused || block !== null || planUsageBlockedUntil(usage, engine, now, current) != null;
+        const spent = paused || block !== null
+          || planUsageBlockedUntil(usage, engine, now, current, session.model ?? session.workspace?.model) != null;
         // Each with its pause, and an account health takes out read as paused (accountsOn).
         const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current) : null;
         if (offDefault) {

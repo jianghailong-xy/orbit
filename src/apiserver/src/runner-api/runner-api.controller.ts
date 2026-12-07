@@ -12913,6 +12913,7 @@ export class RunnerApiController {
       ownerId: string;
       provider: string;
       providerBuiltin?: boolean;
+      model?: string | null;
       codexAccount: string | null;
       claudeAccount?: string | null;
       antigravityAccount?: string | null;
@@ -12958,6 +12959,7 @@ export class RunnerApiController {
           runner,
           now,
         ),
+        session.model,
       ));
     const at = elsewhere && (!own || elsewhere < own) ? elsewhere : own;
     return at ? new Date(at.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS)) : null;

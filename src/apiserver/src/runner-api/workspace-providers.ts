@@ -116,7 +116,7 @@ export async function workspaceProviderView(
   // The default as a remote delegate judges it: the first provider of that slug, on the seed's engine.
   const start = seed.engine ? pairs.find((pair) => pair.provider === seed.provider && pair.engine === seed.engine) : undefined;
   if (start) start.default = true;
-  const defaultRefusal = seed.engine ? subagentCandidateRefusal(input, seed.provider, seed.engine) : null;
+  const defaultRefusal = seed.engine ? subagentCandidateRefusal(input, seed.provider, seed.engine, seed.model) : null;
   const missing = start ? null : `${seed.provider} is not a provider this account can run${seed.engine ? ` on ${seed.engine}` : ''}`;
   const reason = defaultRefusal ?? missing;
 

@@ -61,6 +61,7 @@ import {
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
 import { modelRoutingEnabled, modelRoutingEnabledSql, optimizeForOf } from '../common/model-routing-switch';
+import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import type { AuthCredential } from '../common/current-user.decorator';
 import {
   DEFAULT_AGENT_PROVIDER,
@@ -13394,6 +13395,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     tasks: Array<{
       id: string;
       ownerId: string;
+      model?: string | null;
       assignee: { provider: string; login?: boolean; runnerId: string | null; workspaceId: string } | null;
     }>,
   ): Promise<{ blocked: Map<string, Date>; blind: Set<string> }> {
@@ -13407,7 +13409,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (runnerIds.length === 0) return { blocked, blind };
     const runners = await this.prisma.runner.findMany({
       where: { id: { in: runnerIds } },
-      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true },
+      select: { id: true, planUsage: true, engines: true, defaultRemoved: true, accountPauses: true, runtimeDefaultModels: true },
     });
     const runnerById = new Map(runners.map((r) => [r.id, r]));
     // Which Codex or Claude account a run spends is its workspace's to say, so only those tasks' are
@@ -13426,7 +13428,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             await this.prisma.workspace.findMany({
               where: { id: { in: accountWorkspaceIds } },
               select: {
-                id: true, env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true,
+                id: true, env: true, model: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true,
                 cursorAccount: true,
               },
             })
@@ -13489,7 +13491,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         now,
       );
       if (!planUsageReported(usage, assignee.provider, account)) blind.add(t.id);
-      const until = planUsageBlockedUntil(usage, assignee.provider, now, account);
+      const model = t.model ?? workspace?.model ?? sanitizeRuntimeDefaultModels(reported?.runtimeDefaultModels)?.antigravity ?? null;
+      const until = planUsageBlockedUntil(usage, assignee.provider, now, account, model);
       if (until) blocked.set(t.id, until);
     }
     return { blocked, blind };
