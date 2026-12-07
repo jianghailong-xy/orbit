@@ -101,7 +101,17 @@ export function imageLine(row: SandboxView): { image: string; digest: string | n
   return { image, digest: full ? full.replace(/^sha256:/, '').slice(0, 12) : null };
 }
 
+export function androidLabel(row: SandboxView): string | null {
+  if (row.kind !== 'ANDROID') return null;
+  return row.profile ? `Android · ${row.profile}` : 'Android';
+}
+
+export const ANDROID_STOP_COPY = 'The Android device and its data are discarded. It cannot be woken.';
+
 export function stateLine(row: SandboxView): string {
+  if (row.kind === 'ANDROID' && row.state === 'PURGED') {
+    return row.stopReason ? `Stopped: ${STOP_WORDS[row.stopReason]} · Device discarded` : 'Device discarded';
+  }
   const word = STATE_WORDS[row.state];
   if (row.state === 'STOPPED' && row.stopReason) return `${word}: ${STOP_WORDS[row.stopReason]}`;
   return word;
@@ -125,7 +135,7 @@ export function timeLine(row: SandboxView, now: number): string | null {
     const m = minutes % 60;
     return `${h > 0 ? `${h}h ` : ''}${m}m left`.replace(/^0h /, '');
   }
-  if (row.state === 'STOPPED' && row.purgeAt) {
+  if (row.kind !== 'ANDROID' && row.state === 'STOPPED' && row.purgeAt) {
     return `Disk kept until ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
   }
   return null;
@@ -222,11 +232,15 @@ export function historyLine(event: SandboxEventView): string {
 export function deletedLine(row: AccountSandboxView): string | null {
   if (row.state !== 'PURGED') return null;
   const on = row.purgedAt ? ` on ${new Date(row.purgedAt).toLocaleDateString('en-US', DAY)}` : '';
+  if (row.kind === 'ANDROID') {
+    return `${stateLine(row)}${on}`;
+  }
   return `Deleted${on}${row.purgeReason ? `: ${PURGE_WORDS[row.purgeReason] ?? row.purgeReason}` : ''}`;
 }
 
 /** The disk as Settings → Sandboxes says it: used of its size while it is kept, its size alone once it is deleted. */
-export function accountDiskLine(row: SandboxView): string {
+export function accountDiskLine(row: SandboxView): string | null {
+  if (row.kind === 'ANDROID') return null;
   return row.state === 'PURGED' ? `${row.diskGiB} GB disk` : diskLine(row);
 }
 
@@ -248,16 +262,19 @@ export function stoppedByTurningOff<T extends Pick<SandboxView, 'state'>>(rows: 
 }
 
 /** The question the switch asks before it turns sandboxes off: how many will stop, and what is kept. */
-export function turnOffQuestion(running: number): { title: string; description: string } {
+export function turnOffQuestion(running: number, android = 0): { title: string; description: string } {
   const stops =
-    running === 0
+    android > 0
+      ? `${running === 1 ? '1 sandbox' : `${running} sandboxes`} will stop. Android devices are discarded.${running > android ? ' Linux disks are kept for 30 days.' : ''}`
+      : running === 0
       ? 'No sandbox is running.'
       : running === 1
         ? '1 running sandbox will stop. It keeps its disk for 30 days.'
         : `${running} running sandboxes will stop. Each keeps its disk for 30 days.`;
+  const actions = android > 0 ? 'create a sandbox or wake a Linux sandbox' : 'create or wake a sandbox';
   return {
     title: 'Turn sandboxes off?',
-    description: `${stops} Agents cannot create or wake a sandbox until you turn this on again.`,
+    description: `${stops} Agents cannot ${actions} until you turn this on again.`,
   };
 }
 
@@ -282,7 +299,7 @@ export function billName(row: SandboxView): string {
   const purpose = purposeLine(row);
   if (purpose) return purpose;
   const day = new Date(row.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${imageLine(row).image}, made ${day}`;
+  return `${androidLabel(row) ?? imageLine(row).image}, made ${day}`;
 }
 
 /** What is adding to this month's figure: "2 running now · 3 cores · adds 3 core-hours an hour", or "Nothing running
@@ -349,10 +366,10 @@ const RESOURCE_WARN_PERCENT = 90;
 const fmtOneDecimal = (n: number): string => (Math.round(n * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
 /** A sandbox's requested size on a starting/waking row: "2 cores · 8 GB · 20 GB disk". */
-export function sandboxSizeLine(row: Pick<SandboxView, 'cpuMillis' | 'memoryMiB' | 'diskGiB'>): string {
+export function sandboxSizeLine(row: Pick<SandboxView, 'kind' | 'cpuMillis' | 'memoryMiB' | 'diskGiB'>): string {
   const cores = row.cpuMillis / 1000;
   const memGB = row.memoryMiB / 1024;
-  return `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'} · ${fmtOneDecimal(memGB)} GB · ${row.diskGiB} GB disk`;
+  return `${fmtOneDecimal(cores)} ${cores === 1 ? 'core' : 'cores'} · ${fmtOneDecimal(memGB)} GB${row.kind === 'ANDROID' ? '' : ` · ${row.diskGiB} GB disk`}`;
 }
 
 export interface SandboxResourceStrip {

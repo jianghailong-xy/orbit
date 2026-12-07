@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountSandboxPage, AccountSandboxView, SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/sandboxSettingsPayloads.json';
+import androidPayloads from '../../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../../test/sandboxQueuePayloads.json';
 import { chartNumber, coreHoursLine, dayLabel, groupRank, imageLine, monthLabel } from '../../lib/sandboxRows';
 import type { Me } from '../../lib/queries';
@@ -473,7 +474,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     expect(row.closest('.settings-section')).toBeNull();
     expect([...container.querySelectorAll('.settings-section-title')].map(text)).not.toContain('Access');
     expect(text(container.querySelector('[data-setting-anchor="sandboxesEnabled"] .settings-row-description'))).toBe(
-      'Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.',
+      'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded.',
     );
   });
 
@@ -639,5 +640,52 @@ describe('Settings → Sandboxes: requested resources strip', () => {
 
     expect(billOf(starting).querySelector('.sandbox-meters')).toBeNull();
     expect(text(billOf(starting).querySelector('.sandbox-account-facts'))).toContain('Starting · 2 cores · 8 GB · 20 GB disk');
+  });
+});
+
+describe('Android sandboxes in Settings', () => {
+  const usage = androidPayloads.usage as SandboxUsageView;
+
+  it('shows Android profiles, core-hours and the ephemeral Stop confirmation', async () => {
+    const page = androidPayloads.running.account as AccountSandboxPage;
+    vi.setSystemTime(new Date(usage.asOf));
+    mockAccountPages(page.items, { usage });
+    vi.mocked(sandboxUsage).mockResolvedValue(usage);
+    await mount();
+
+    const row = billOf(page.items[0]);
+    expect(text(row)).toContain('Android · api36-phone');
+    const month = usage.months[0];
+    expect(text(row)).toContain(coreHoursLine(month.sandboxes.find((share) => share.sandboxId === page.items[0].id)!.coreHours));
+    const chart = container.querySelector(`[aria-label="Core-hours by day, ${monthLabel(month.month)}"]`);
+    expect(chart?.querySelectorAll('.sandbox-chart-col').length).toBeGreaterThan(0);
+    expect(row.querySelector('[data-resource="disk"]')).toBeNull();
+    expect(offered(row)).toEqual(['Stop']);
+    await click(button(row, 'Stop'));
+    expect(text(popup())).toContain('It stops adding core-hours. The Android device and its data are discarded.');
+    expect(text(popup())).not.toContain('30 days');
+    await click(button(popup()!, 'Stop'));
+    expect(stopSandbox).toHaveBeenCalledWith(page.items[0].id);
+
+    await click(theSwitch());
+    expect(text(popup())).toContain('Android devices are discarded.');
+    expect(text(popup())).not.toContain('30 days');
+  });
+
+  it.each(['queued', 'purged'] as const)('keeps %s Android devices in All sandboxes without Wake or retained storage', async (state) => {
+    const page = androidPayloads[state].account as AccountSandboxPage;
+    vi.setSystemTime(new Date(usage.asOf));
+    mockAccountPages(page.items, { usage });
+    vi.mocked(sandboxUsage).mockResolvedValue(usage);
+    await mount();
+    await openAllSandboxes();
+
+    for (const sandbox of page.items) {
+      const row = rowOf(sandbox);
+      expect(text(row)).toContain('Android · api36-phone');
+      expect(text(row)).toContain(state === 'queued' ? 'Queued: waiting for room' : 'Device discarded');
+      expect(text(row)).not.toMatch(/@|GB disk|Disk kept until|30 days/);
+      expect(offered(row)).toEqual([]);
+    }
   });
 });

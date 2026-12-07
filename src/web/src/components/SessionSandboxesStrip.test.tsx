@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxView } from '@orbit/shared';
 import payloads from '../test/sandboxPayloads.json';
+import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
 import { routeId } from '../lib/idCodec';
 import { historyTime, imageLine, purposeLine, stateLine, timeLine } from '../lib/sandboxRows';
@@ -395,5 +396,50 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     expect(queued.map((row) => row.querySelector('button')!.textContent)).toEqual(['Stop waiting', 'Stop waiting']);
     expect(stateLine(queue.stopWaitingReply)).toBe('Failed');
     expect(timeLine(queue.stopWaitingReply, Date.now())).toBeNull();
+  });
+});
+
+describe('Android sandboxes in the session panel', () => {
+  async function show(state: 'running' | 'queued' | 'purged') {
+    const session = androidPayloads[state].session as SandboxView[];
+    vi.mocked(listSandboxes).mockResolvedValue(session);
+    vi.setSystemTime(new Date(session[0].purgedAt ?? session[0].createdAt));
+    await mount(androidPayloads.sessionId);
+    await open();
+    expect(rows()).toHaveLength(session.length);
+    for (const row of rows()) {
+      expect(row.textContent).toContain('Android · api36-phone');
+      expect(row.textContent).not.toMatch(/@|GB disk|Disk kept until|Wake/);
+    }
+    return session;
+  }
+
+  it('keeps Stop and explains that stopping discards the Android device', async () => {
+    const session = await show('running');
+    const row = rows()[0];
+    expect(row.dataset.sandboxState).toBe('RUNNING');
+    expect(row.textContent).toMatch(/\d+m left/);
+    await act(async () => row.querySelector('button')!.click());
+    const popup = document.body.querySelector('.orbit-popconfirm')!;
+    expect(popup.textContent).toContain('The Android device and its data are discarded.');
+    expect(popup.textContent).not.toContain('30 days');
+    await act(async () => [...popup.querySelectorAll('button')].find((button) => button.textContent === 'Stop')!.click());
+    await settle();
+    expect(stopSandbox).toHaveBeenCalledWith(session[0].id);
+  });
+
+  it('shows queue position and still lets the owner stop waiting', async () => {
+    const session = await show('queued');
+    const row = rows()[0];
+    expect(row.textContent).toContain(`Waiting for room · position ${session[0].queuePosition}`);
+    expect(row.querySelector('button')?.textContent).toBe('Stop waiting');
+    await act(async () => row.querySelector('button')!.click());
+    expect(stopSandbox).toHaveBeenCalledWith(session[0].id);
+  });
+
+  it('keeps purged devices in the session with the stop reason', async () => {
+    await show('purged');
+    expect(container.textContent).toContain('Stopped: its time ran out · Device discarded');
+    expect(rows().every((row) => !row.querySelector('button'))).toBe(true);
   });
 });

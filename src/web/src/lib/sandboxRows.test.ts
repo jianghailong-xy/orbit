@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountSandboxView, SandboxEventView } from '@orbit/shared';
+import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import payloads from '../test/sandboxSettingsPayloads.json';
 import {
   chartNumber,
@@ -8,6 +9,7 @@ import {
   daysInMonth,
   monthSlots,
   accountDiskLine,
+  androidLabel,
   billName,
   coreHoursLine,
   coreHoursNumber,
@@ -250,5 +252,24 @@ describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when
   it('counts hours where a wait took hours', () => {
     expect([waitLine(45_000), waitLine(12 * 60_000), waitLine(12 * 60_000 + 5_000), waitLine(2 * 3_600_000), waitLine(130 * 60_000 + 9_000)])
       .toEqual(['45 s', '12 min', '12 min 5 s', '2 h', '2 h 10 min']);
+  });
+});
+
+describe('Android sandbox rows from the apiserver', () => {
+  it('uses the Android profile and never promises disk retention for a discarded device', () => {
+    const rows = androidPayloads.purged.account.items as AccountSandboxView[];
+    const expired = rows.find((row) => row.stopReason === 'TTL')!;
+    expect(androidLabel(expired)).toBe('Android · api36-phone');
+    expect(accountDiskLine(expired)).toBeNull();
+    expect(timeLine(expired, Date.parse(expired.purgedAt!))).toBeNull();
+    expect(deletedLine(expired)).toMatch(/^Stopped: its time ran out · Device discarded on /);
+    expect((androidPayloads.history as SandboxEventView[]).slice(-2).map(historyLine)).toEqual([
+      'Stopped: its time ran out', 'Deleted',
+    ]);
+  });
+
+  it('separates the stop behavior of Android and Linux when turning sandboxes off', () => {
+    const copy = turnOffQuestion(2, 1).description;
+    expect(copy).toContain('Android devices are discarded. Linux disks are kept for 30 days.');
   });
 });

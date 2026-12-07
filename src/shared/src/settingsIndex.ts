@@ -129,7 +129,7 @@ export const PERSONAL_SETTINGS = {
     'sandboxesEnabled',
     '/settings/sandboxes',
     'Sandboxes',
-    'Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days.',
+    'Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded.',
   ),
   storedFiles: setting(
     'storedFiles',
