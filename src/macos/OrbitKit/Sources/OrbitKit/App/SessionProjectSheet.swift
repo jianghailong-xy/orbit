@@ -92,6 +92,44 @@ public enum SessionProjectSheet {
                                      view: view)
     }
 
+    /// Minimum conversation width the Mac keeps beside the right-hand project sessions column
+    /// before auto-folding it (docs/mocks/project-sessions-column, board 4; web
+    /// `PROJECT_COLUMN_MIN_CONVERSATION`).
+    public static let minConversationWidthForColumn: Double = 480
+
+    /// Layout state of the Mac's right-hand project sessions column (board 2–4).
+    public struct DesktopColumnVisibility: Equatable, Sendable {
+        /// Whether the column is currently drawn.
+        public let open: Bool
+        /// Whether docking it side-by-side would squeeze the conversation below 480 pt.
+        public let crowds: Bool
+        /// Whether the open column floats over the conversation's right edge rather than squeezing it.
+        public let overlay: Bool
+
+        public init(open: Bool, crowds: Bool, overlay: Bool) {
+            self.open = open
+            self.crowds = crowds
+            self.overlay = overlay
+        }
+    }
+
+    /// Whether the Mac's right-hand project sessions column is open, auto-folded for narrow windows,
+    /// or floating on demand over the conversation's right edge (board 4; web `WorkspaceView`).
+    public static func desktopColumnVisibility(
+        hasProject: Bool,
+        handFolded: Bool,
+        detailWidth: Double?,
+        columnWidth: Double,
+        onDemand: Bool
+    ) -> DesktopColumnVisibility {
+        let crowds = detailWidth.map { $0 > 0 && ($0 - columnWidth - 1) < minConversationWidthForColumn } ?? false
+        guard hasProject else {
+            return DesktopColumnVisibility(open: false, crowds: crowds, overlay: false)
+        }
+        let open = !handFolded && (!crowds || onDemand)
+        return DesktopColumnVisibility(open: open, crowds: crowds, overlay: open && crowds && onDemand)
+    }
+
     /// The row a conversation opened from such a row lands on: the top of the card waiting on you,
     /// not the transcript's end, so a card taller than the screen shows its header and title. The
     /// first such row the transcript DRAWS (`TranscriptRows.build`): a pending approval, or a

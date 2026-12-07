@@ -389,4 +389,36 @@ final class SessionProjectSheetTests: XCTestCase {
             SessionProjectSheet.columnFollowingSelection(current: nil, session: sameMember,
                                                          fallbackAgentID: "w1", view: .open))
     }
+
+    func testDesktopColumnAutoFoldsWhenNarrowAndFloatsOnDemand() {
+        // Wide window (detail 900 - column 320 - 1 = 579 >= 480): docks side-by-side.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: false, detailWidth: 900, columnWidth: 320, onDemand: false),
+            .init(open: true, crowds: false, overlay: false))
+
+        // Wide window, hand-folded: stays closed.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: true, detailWidth: 900, columnWidth: 320, onDemand: false),
+            .init(open: false, crowds: false, overlay: false))
+
+        // Narrow window (detail 600 - column 320 - 1 = 279 < 480): auto-folds (board 4).
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: false, detailWidth: 600, columnWidth: 320, onDemand: false),
+            .init(open: false, crowds: true, overlay: false))
+
+        // Narrow window, unfolded on demand via header button: floats as overlay over conversation.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: true, handFolded: false, detailWidth: 600, columnWidth: 320, onDemand: true),
+            .init(open: true, crowds: true, overlay: true))
+
+        // No project attached: never open.
+        XCTAssertEqual(
+            SessionProjectSheet.desktopColumnVisibility(
+                hasProject: false, handFolded: false, detailWidth: 900, columnWidth: 320, onDemand: false),
+            .init(open: false, crowds: false, overlay: false))
+    }
 }

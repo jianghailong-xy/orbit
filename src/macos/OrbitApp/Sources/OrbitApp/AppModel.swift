@@ -4344,17 +4344,48 @@ final class AppModel {
     /// conversation header's Project sessions button unfolds it, or the open conversation is promoted
     /// to a project's coordinator.
     private(set) var macProjectColumnFolded: Bool = UserDefaults.standard.bool(forKey: "orbit.projectColumnFolded")
+    /// Last measured width of the Mac detail pane and column, for board 4's narrow-window auto-fold.
+    private var macProjectColumnDetailWidth: Double?
+    private var macProjectColumnWidth: Double = 320
+    /// Unfolded on demand by the header button while the window is too narrow for four columns
+    /// (docs/mocks/project-sessions-column, board 4): floats over the conversation's right edge
+    /// until folded or the window widens.
+    private(set) var macProjectColumnOnDemand = false
+
+    func updateMacProjectColumnLayout(detailWidth: Double, columnWidth: Double) {
+        macProjectColumnDetailWidth = detailWidth > 0 ? detailWidth : nil
+        macProjectColumnWidth = columnWidth
+        if !macProjectColumnVisibility.crowds || nav.projectSessionsColumn == nil {
+            macProjectColumnOnDemand = false
+        }
+    }
 
     func setMacProjectColumnFolded(_ folded: Bool) {
         macProjectColumnFolded = folded
+        macProjectColumnOnDemand = !folded && macProjectColumnVisibility.crowds
         UserDefaults.standard.set(folded, forKey: Self.projectColumnFoldedKey)
     }
 
+    var macProjectColumnVisibility: SessionProjectSheet.DesktopColumnVisibility {
+        let hasProject = nav.projectSessionsColumn != nil && !composingAgentSession
+            && guestSessionID == nil && machineDraftRunnerID == nil
+        return SessionProjectSheet.desktopColumnVisibility(
+            hasProject: hasProject,
+            handFolded: macProjectColumnFolded,
+            detailWidth: macProjectColumnDetailWidth,
+            columnWidth: macProjectColumnWidth,
+            onDemand: macProjectColumnOnDemand)
+    }
+
+    /// Whether the currently open Mac right-hand project column is floating as an overlay over the
+    /// conversation because the window is too narrow to dock all four columns (board 4).
+    var macProjectColumnOverlay: Bool { macProjectColumnVisibility.overlay }
+
     /// The project sessions column currently visible on the right of the Mac's conversation pane, or
-    /// nil while folded, composing a new session, viewing a guest session, or setting up a machine.
+    /// nil while folded (by hand or auto-folded for narrow windows), composing a new session,
+    /// viewing a guest session, or setting up a machine.
     var macProjectColumnAddress: SessionProjectAddress? {
-        guard !macProjectColumnFolded, !composingAgentSession,
-              guestSessionID == nil, machineDraftRunnerID == nil else { return nil }
+        guard macProjectColumnVisibility.open else { return nil }
         return nav.projectSessionsColumn
     }
 
@@ -4370,14 +4401,15 @@ final class AppModel {
     }
 
     /// The Mac conversation header's Project sessions button: folds/unfolds the column of the open
-    /// conversation's project, or opens it if another (or no) project column is attached.
+    /// conversation's project (floating on demand when narrow), or opens it if another (or no)
+    /// project column is attached.
     func toggleMacProjectColumn(projectID: String, session: Session?) {
         if let current = nav.projectSessionsColumn,
            PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {
-            setMacProjectColumnFolded(!macProjectColumnFolded)
+            setMacProjectColumnFolded(macProjectColumnVisibility.open)
         } else {
-            setMacProjectColumnFolded(false)
             nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
+            setMacProjectColumnFolded(false)
         }
     }
 

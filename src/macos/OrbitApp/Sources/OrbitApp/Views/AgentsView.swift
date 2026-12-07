@@ -1789,6 +1789,8 @@ struct AgentConsoleDetail: View {
     #else
     /// Width of the right-hand Project Sessions column, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
+    /// Measured width of this detail pane so the right-hand column auto-folds below 480pt conversation width (board 4).
+    @State private var detailWidth: CGFloat = 0
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
     /// unfolds and opens the project column beside the conversation without firing on ordinary opens.
     @State private var lastSeenSessionID: String?
@@ -1797,7 +1799,12 @@ struct AgentConsoleDetail: View {
 
     private var projectColWidthBinding: Binding<CGFloat> {
         Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
-                set: { projectColWidth = Double($0) })
+                set: { next in
+                    projectColWidth = Double(next)
+                    if detailWidth > 0 {
+                        app.updateMacProjectColumnLayout(detailWidth: Double(detailWidth), columnWidth: Double(next))
+                    }
+                })
     }
 
     private struct CoordinatorPromotionKey: Equatable {
@@ -1888,7 +1895,7 @@ struct AgentConsoleDetail: View {
                 ConsoleView(sessionID: sid, agentID: app.agentID(for: sid) ?? app.selectedAgentID, registry: registry)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 #if os(macOS)
-                if let address = app.macProjectColumnAddress {
+                if let address = app.macProjectColumnAddress, !app.macProjectColumnOverlay {
                     ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
                     SessionProjectPage(address: address, rowNavigation: .selection,
                                        onClose: { app.setMacProjectColumnFolded(true) })
@@ -1898,6 +1905,25 @@ struct AgentConsoleDetail: View {
                 #endif
             }
             #if os(macOS)
+            .overlay(alignment: .trailing) {
+                if let address = app.macProjectColumnAddress, app.macProjectColumnOverlay {
+                    let overlayWidth = min(projectColWidthBinding.wrappedValue,
+                                           max(240, detailWidth > 0 ? detailWidth - 40 : projectColWidthBinding.wrappedValue))
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { app.setMacProjectColumnFolded(true) })
+                        .frame(width: overlayWidth)
+                        .frame(maxHeight: .infinity)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                        }
+                        .shadow(color: .black.opacity(0.08), radius: 12, x: -4, y: 0)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+                detailWidth = width
+                app.updateMacProjectColumnLayout(detailWidth: Double(width),
+                                                 columnWidth: Double(projectColWidthBinding.wrappedValue))
+            }
             .onExitCommand {
                 if app.macProjectColumnAddress != nil { app.setMacProjectColumnFolded(true) }
             }

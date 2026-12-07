@@ -934,43 +934,16 @@ struct ConsoleView: View {
     }
 
     /// The Mac conversation header's Project sessions button (web `.workspace-header-project`, left
-    /// of ⋯ and Share): shows the project glyph (or brand spinner while active) and the session
-    /// count, highlighted when the right-hand column is open.
+    /// of ⋯ and Share, docs/mocks/project-sessions-column boards 2–4): shows the project glyph (or
+    /// brand spinner while active) and the session count, tinted brand blue while open and muted
+    /// grey while folded.
     private func macProjectSessionsButton(_ projectID: String, session: Session) -> some View {
         let count = appModel.projectSessionCount(projectID)
         let active = appModel.projectActive(projectID)
         let shown = appModel.isMacProjectColumnShowing(projectID)
-        return Button {
+        return MacProjectSessionsHeaderButton(count: count, active: active, shown: shown) {
             appModel.toggleMacProjectColumn(projectID: projectID, session: session)
-        } label: {
-            HStack(spacing: 4) {
-                if active {
-                    SpinnerGlyph(color: OrbitTokens.Palette.brand).frame(width: 16, height: 16)
-                } else {
-                    Image(systemName: SessionProjectSheet.glyph)
-                        .font(.orbitGlyph)
-                }
-                if let count {
-                    Text("\(count)")
-                        .font(.orbitMeta.weight(.medium))
-                        .monospacedDigit()
-                }
-            }
-            .foregroundStyle(shown ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
-            .padding(.horizontal, 8)
-            .frame(height: 28)
-            .background(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .fill(shown ? OrbitTokens.Palette.brandTint : Color.clear)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .help(SessionProjectSheet.buttonLabel)
-        .accessibilityLabel(SessionProjectSheet.buttonLabel)
-        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
-            .compactMap { $0 }.joined(separator: ", "))
-        .accessibilityIdentifier("project-sessions-button")
     }
     #endif
 
@@ -3288,3 +3261,50 @@ extension TranscriptView {
         self.hidesStickyQuestion = true
     }
 }
+
+#if os(macOS)
+/// The conversation header's Project sessions button (web `.workspace-header-project`,
+/// docs/mocks/project-sessions-column boards 2–4): brand-tinted while open, muted grey while folded,
+/// with subtle hover fill.
+private struct MacProjectSessionsHeaderButton: View {
+    let count: Int?
+    let active: Bool
+    let shown: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if active {
+                    SpinnerGlyph(color: OrbitTokens.Palette.brand).frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: SessionProjectSheet.glyph)
+                        .font(.orbitGlyph)
+                }
+                if let count {
+                    Text("\(count)")
+                        .font(.orbitMeta.weight(.medium))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(shown ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(shown ? OrbitTokens.Palette.brandTint
+                          : hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(SessionProjectSheet.buttonLabel)
+        .accessibilityLabel(SessionProjectSheet.buttonLabel)
+        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("project-sessions-button")
+    }
+}
+#endif

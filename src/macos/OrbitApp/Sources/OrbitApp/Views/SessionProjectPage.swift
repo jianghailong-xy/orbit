@@ -1053,26 +1053,16 @@ struct SessionProjectPage: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Button { openProject() } label: {
-                    Image(systemName: "square.grid.2x2")
-                        .font(.orbitGlyph)
-                        .foregroundStyle(OrbitTokens.Palette.text2)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(SessionProjectCopy.openProject)
-                .accessibilityLabel(SessionProjectCopy.openProject)
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(OrbitTokens.Palette.text2)
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Hide project sessions")
-                .accessibilityLabel("Hide project sessions")
+                MacProjectColumnHeaderIconButton(
+                    systemImage: "square.grid.2x2",
+                    font: .orbitGlyph,
+                    label: SessionProjectCopy.openProject,
+                    action: { openProject() })
+                MacProjectColumnHeaderIconButton(
+                    systemImage: "xmark",
+                    font: .orbitMeta.weight(.semibold),
+                    label: "Hide project sessions",
+                    action: onClose)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -1665,3 +1655,31 @@ private struct RequestedStartProjectSheet: View {
         }
     }
 }
+
+#if os(macOS)
+private struct MacProjectColumnHeaderIconButton: View {
+    let systemImage: String
+    let font: Font
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(font)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+#endif

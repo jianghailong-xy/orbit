@@ -1063,8 +1063,10 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertFalse(macListColumn.contains("SessionProjectPage("),
                        "the Mac keeps the workspace session list in the middle column")
         let detail = try slice(agents, from: "struct AgentConsoleDetail: View {", to: "struct NewSessionView: View {")
-        XCTAssertTrue(detail.contains("if let address = app.macProjectColumnAddress {"),
-                      "the Mac draws the project sessions column beside the conversation")
+        XCTAssertTrue(detail.contains("if let address = app.macProjectColumnAddress, !app.macProjectColumnOverlay {"),
+                      "the Mac draws the project sessions column beside the conversation when wide enough")
+        XCTAssertTrue(detail.contains("if let address = app.macProjectColumnAddress, app.macProjectColumnOverlay {"),
+                      "and floats it as an overlay when unfolded on demand in a narrow window (board 4)")
         XCTAssertTrue(detail.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
                       "the right-hand column renders SessionProjectPage")
         XCTAssertTrue(detail.contains("onClose: { app.setMacProjectColumnFolded(true) })"),
