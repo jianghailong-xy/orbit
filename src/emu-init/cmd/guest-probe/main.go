@@ -37,6 +37,8 @@ func main() {
 	if err != nil {
 		os.Exit(2)
 	}
+	// A host adb smart socket would let the guest impersonate the Pod.
+	n.Targets = append(n.Targets, netip.MustParseAddrPort("10.0.2.2:5037"))
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	err = probe.Run(func() error { return n.Private(ctx) }, func() error { return public(ctx, n.Resolvers) }, func() error { return console(ctx) }, func() error { return rpc(ctx) }, func() error { return adb(ctx) })
