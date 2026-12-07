@@ -45,17 +45,20 @@ public struct SidebarSectionRow: Equatable, Sendable, Identifiable {
     }
 }
 
-/// One open project row, with the drawer's one trailing mark. Like the work rows, the Projects group
-/// draws one view per row from this array.
+/// One open project row of the macOS sidebar, matching the web's `ProjectRow`: work in flight is
+/// the leading dot in the icon column (grey when idle, breathing brand blue while working) and what
+/// waits on you is the trailing amber count. Both can show at once — they answer different questions.
 public struct SidebarProjectRow: Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String
-    public let mark: ProjectDrawerMark
+    public let working: Bool
+    public let needsYou: Int
 
-    public init(id: String, title: String, mark: ProjectDrawerMark) {
+    public init(id: String, title: String, working: Bool = false, needsYou: Int = 0) {
         self.id = id
         self.title = title
-        self.mark = mark
+        self.working = working
+        self.needsYou = needsYou
     }
 }
 
@@ -154,17 +157,19 @@ public enum AgentListLogic {
         }
     }
 
-    /// The open projects, each with the one trailing mark the drawer gives it: what waits on you,
-    /// or its work in flight, or nothing. Duplicate ids keep their first row, as `sidebarRows` does.
+    /// The open projects, each carrying the two independent marks the web's rail draws: whether work
+    /// is in flight (the leading dot) and how many items wait on you (the trailing amber count).
+    /// Duplicate ids keep their first row, as `sidebarRows` does.
     public static func sidebarProjects(_ projects: [ProjectSummary],
                                        coordinators: [String: ProjectCoordinatorPulse]) -> [SidebarProjectRow] {
         var seen = Set<String>()
         return projects.map { project in
-            SidebarProjectRow(
+            let pulse = coordinators[PublicID.storageKey(project.id)]
+            return SidebarProjectRow(
                 id: project.id,
                 title: project.title,
-                mark: ProjectAttention.drawerMark(
-                    project, coordinator: coordinators[PublicID.storageKey(project.id)]))
+                working: ProjectAttention.isWorking(project, coordinator: pulse),
+                needsYou: ProjectAttention.needsYouItemCount(project))
         }.filter { seen.insert($0.id).inserted }
     }
 

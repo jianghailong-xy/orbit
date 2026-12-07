@@ -174,19 +174,32 @@ final class AgentListLogicTests: XCTestCase {
             .contains { $0.section == .scheduled })
     }
 
-    /// An open project row: its title and the drawer's one trailing mark, duplicate ids dropped.
-    func testSidebarProjectsCarryTheDrawersMarkPerRow() {
+    /// An open project row carries the two independent web marks: whether work is in flight (the
+    /// leading dot) and how many items wait on you (the trailing amber count), with duplicate ids
+    /// dropped. Both can be true/non-zero at once.
+    func testSidebarProjectsCarryWorkingAndNeedsYouIndependently() {
         let idle = ProjectSummary(id: "p1", title: "Quiet")
         let running = ProjectSummary(id: "p2", title: "Busy", buckets: ProjectBuckets(running: 2))
-        let rows = AgentListLogic.sidebarProjects([idle, running, idle], coordinators: [:])
-        XCTAssertEqual(rows.map(\.id), ["p1", "p2"])
-        XCTAssertEqual(rows.map(\.title), ["Quiet", "Busy"])
-        XCTAssertEqual(rows.map(\.mark), [.idle, .running])
-        // A coordinator working is the same running mark the drawer draws.
+        let both = ProjectSummary(
+            id: "p4", title: "BusyAndWaiting", buckets: ProjectBuckets(running: 1),
+            attention: ProjectListAttention(ownerItems: [
+                ProjectListOwnerItem(kind: .promotionApproval, count: 1, oldestWaitingSince: "2026-12-01T00:00:00Z"),
+                ProjectListOwnerItem(kind: .coordinatorQuestion, count: 2, oldestWaitingSince: "2026-12-01T00:10:00Z"),
+            ]))
+        let integrating = ProjectSummary(
+            id: "p5", title: "Landing",
+            integration: ProjectListIntegration(line: .projectBranch, ref: "project/p5", activeJobCount: 1))
+        let rows = AgentListLogic.sidebarProjects([idle, running, both, integrating, idle], coordinators: [:])
+        XCTAssertEqual(rows.map(\.id), ["p1", "p2", "p4", "p5"])
+        XCTAssertEqual(rows.map(\.title), ["Quiet", "Busy", "BusyAndWaiting", "Landing"])
+        XCTAssertEqual(rows.map(\.working), [false, true, true, true])
+        XCTAssertEqual(rows.map(\.needsYou), [0, 0, 3, 0])
+        // A live coordinator pulse drives the leading dot just like a running task.
         let coordinated = ProjectSummary(id: "p3", title: "Coord")
         let pulse = [PublicID.storageKey("p3"): ProjectCoordinatorPulse(working: true, lastTurnAt: nil)]
-        XCTAssertEqual(AgentListLogic.sidebarProjects([coordinated], coordinators: pulse).map(\.mark),
-                       [.running])
+        let coordRows = AgentListLogic.sidebarProjects([coordinated], coordinators: pulse)
+        XCTAssertEqual(coordRows.map(\.working), [true])
+        XCTAssertEqual(coordRows.map(\.needsYou), [0])
     }
 
     func testSidebarRowIDsAreUniqueAndKeepTheFirstRow() {

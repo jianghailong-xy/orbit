@@ -84,6 +84,7 @@ const COLORS = [
   ['warningSolid', '--warning-solid', 'the sidebar\'s waiting counts'],
   ['errorSolid', '--error-solid', 'a failed count, a cancelled prerequisite\'s lock'],
   ['successSolid', '--success-solid', 'an online dot'],
+  ['dotIdle', '--dot-idle', 'an idle project or status dot'],
   ['canvas', '--canvas', 'the window behind the panel, which the sidebar sits on', canvas],
 ];
 
