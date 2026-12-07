@@ -64,12 +64,13 @@ for profile in api36-phone api36-tablet; do
   if ! in_registry "$image"; then
     prepare_builder
     base="$context/base-$profile"
-    mkdir "$base"
+    scratch="$context/scratch-$profile"
+    mkdir "$base" "$scratch"
     # The emulator runs offline while the public key and clean state are baked.
     # This mount is an emptyDir equivalent just for the two cold boots.
     docker run --rm --platform linux/amd64 --network none --device /dev/kvm --cap-drop ALL \
       --security-opt no-new-privileges --cpus 4 --memory 8g \
-      -v "$keys:/run/orbit/build-key:ro" -v "$base:/opt/orbit/base" "$baker" "$profile"
+      -v "$scratch:/scratch" -v "$keys:/run/orbit/build-key:ro" -v "$base:/opt/orbit/base" "$baker" "$profile"
     [[ $(cat "$base/key.sha256") == "$fingerprint" && $(cat "$base/profile") == "$profile" ]]
     docker buildx build --platform linux/amd64 --provenance=false --target device --build-arg "SDK_IMAGE=$sdk" \
       --build-context "snapshot=$base" --label "org.opencontainers.image.revision=$commit" \

@@ -1,6 +1,6 @@
 # Build with publish-android-sandbox-images.sh. Only registered build contexts
 # supply the verified SDK and the public, unpacked snapshot.
-ARG SDK_IMAGE
+ARG SDK_IMAGE=scratch
 FROM golang:1.27.1-trixie@sha256:3b77fc618ec235a1ab412de7737f120dd507c57e8d87de4cbb7994fb94275ed5 AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOARCH=amd64 GOOS=linux
 WORKDIR /src
