@@ -1,5 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { LandingCandidateService } from '../projects/landing-candidate.service';
 import type { ProjectOpenItemService } from '../projects/project-open-item.service';
 import type { ProjectPromotionService } from '../projects/project-promotion.service';
 import type { PushService } from '../push/push.service';
@@ -15,6 +16,7 @@ export interface IntegrationAftermathDoors {
   mergeReceipts?: Pick<MergeReceiptService, 'deliverProjectFactsAfterCommit'>;
   openItems?: Pick<ProjectOpenItemService, 'deliverForItems'>;
   push?: Pick<PushService, 'notifyOwnerItem'>;
+  landingCandidates?: Pick<LandingCandidateService, 'onIntegrationJobSettled'>;
 }
 
 /**
@@ -66,5 +68,10 @@ export async function deliverIntegrationAftermath(
   // exception items opened above — still the coordinator's — answer null there and send nothing.
   if (openItemId) {
     void doors.push?.notifyOwnerItem(openItemId);
+  }
+  if (after.candidateJobResult) {
+    await doors.landingCandidates
+      ?.onIntegrationJobSettled(after.candidateJobResult)
+      .catch((error) => doors.logger.warn(`candidate job aftermath not delivered: ${(error as Error)?.message}`));
   }
 }

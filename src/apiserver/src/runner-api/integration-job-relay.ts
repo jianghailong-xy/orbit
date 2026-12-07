@@ -153,6 +153,8 @@ import { loggedRetry, withTransactionRetry, type RetryLogger } from '../common/t
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import { MAX_LANDING_CHECK_EXEMPT_REASON_CHARS } from '../tasks/task-landing-check-exempt';
 import { gitIdentityRefusal, pauseForGitIdentity } from '../owner-requests/git-identity';
+import { isCandidateJobKind } from '../projects/landing-candidate';
+import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
 
 /**
  * The heartbeat's half of the integration queue: what a runner is handed, and what it reports back
@@ -566,10 +568,18 @@ async function handOut(
   }
   // J12's receipt repair: the earlier landings on this serial key whose push outcome nobody could
   // read, so this job's fetch can check whether they landed after all. Not a check's business —
-  // a CHECK_PROMOTION never pushes.
-  const unknownPushes = row.kind === 'CHECK_PROMOTION'
-    ? []
-    : await unresolvedUnknownPushes(prisma, row);
+  // a CHECK_PROMOTION, PREPARE_CANDIDATE, or LANDING_STEP_SHELL never pushes to the target ref.
+  const unknownPushes =
+    row.kind === 'CHECK_PROMOTION'
+    || row.kind === 'PREPARE_CANDIDATE'
+    || row.kind === 'LANDING_STEP_SHELL'
+      ? []
+      : await unresolvedUnknownPushes(prisma, row);
+  // Agent-First Landing §7.1: populate candidate-specific command fields for PREPARE_CANDIDATE,
+  // LANDING_STEP_SHELL, and LAND_CANDIDATE.
+  const candidateFields = isCandidateJobKind(row.kind)
+    ? await readCandidateCommandFields(prisma, row)
+    : {};
   // §10.5 O-L5: a runner that declared integration-observe/v1 reads a TASK_BRANCH source that names
   // its commit as that commit, out of its own object store. One that has not is handed the check as it
   // always was — no commit, so it fetches the branch and resolves it (0293) — and the landing in
@@ -607,7 +617,7 @@ async function handOut(
     ...(row.upstreamShaChecked ? { upstreamShaChecked: row.upstreamShaChecked } : {}),
     ...(row.mergeTreeSha ? { mergeTreeSha: row.mergeTreeSha } : {}),
     ...(row.confirmedAutomatically ? { automatic: true } : {}),
-    checks: checksFor(row),
+    checks: isCandidateJobKind(row.kind) ? [] : checksFor(row),
     // §12.15 P-C2: `checks` already leaves the landing check out; this is what the runner records.
     ...(exemptReason !== null ? { landingCheckExemptReason: exemptReason } : {}),
     cancelRequested: row.cancelRequestedAt != null,
@@ -616,7 +626,70 @@ async function handOut(
     ...(row.progressProtocol === INTEGRATION_PROGRESS_V2_PROTOCOL ? { reportBeforePush: true as const } : {}),
     // §9 item 7: the mode travels only to a runner that declared it can act on it.
     ...(mode && landing ? landingCommandFields(mode, landing.runnerDeclares) : {}),
+    ...candidateFields,
   };
+}
+
+/** Populate typed candidate command fields for PREPARE_CANDIDATE, LANDING_STEP_SHELL, and LAND_CANDIDATE (§7.1). */
+async function readCandidateCommandFields(
+  prisma: PrismaService,
+  row: { id: string; kind: string; landingId?: string | null },
+): Promise<Partial<IntegrationJobCommand>> {
+  if (!row.landingId) return {};
+  const candidate = await prisma.projectLandingCandidate.findFirst({
+    where: { landingId: row.landingId },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      projectId: true,
+      candidateRef: true,
+      sourceCommits: true,
+      candidateCommitSha: true,
+      candidateTreeSha: true,
+    },
+  });
+  if (!candidate) return {};
+  const out: Partial<IntegrationJobCommand> = {
+    candidateId: candidate.id,
+    ...(candidate.candidateRef ? { candidateRef: candidate.candidateRef } : {}),
+  };
+  if (row.kind === 'PREPARE_CANDIDATE' && Array.isArray(candidate.sourceCommits)) {
+    out.candidateSourceCommits = candidate.sourceCommits as IntegrationJobCommand['candidateSourceCommits'];
+  }
+  if (row.kind === 'LANDING_STEP_SHELL' || row.kind === 'LAND_CANDIDATE') {
+    if (candidate.candidateCommitSha) out.candidateCommitSha = candidate.candidateCommitSha;
+    if (candidate.candidateTreeSha) out.candidateTreeSha = candidate.candidateTreeSha;
+  }
+  if (row.kind === 'LANDING_STEP_SHELL') {
+    const step = await prisma.projectLandingPlanStep.findFirst({
+      where: { integrationJobId: row.id },
+      select: { id: true, name: true, spec: true },
+    });
+    if (step) {
+      out.planStepId = step.id;
+      const spec = (step.spec ?? {}) as { command?: string; cwd?: string; expectedExitCode?: number };
+      if (typeof spec.command === 'string') {
+        out.shellStep = {
+          name: step.name,
+          command: spec.command,
+          ...(typeof spec.cwd === 'string' ? { cwd: spec.cwd } : {}),
+          ...(typeof spec.expectedExitCode === 'number' ? { expectedExitCode: spec.expectedExitCode } : {}),
+        };
+      }
+    }
+  }
+  if (row.kind === 'LAND_CANDIDATE') {
+    const policy = await prisma.projectLandingPolicy.findUnique({
+      where: { projectId: candidate.projectId },
+      select: { hardGuardrails: true },
+    });
+    const guardrails = Array.isArray(policy?.hardGuardrails) ? policy.hardGuardrails : [];
+    const requireGithubPr = guardrails.some(
+      (g) => g && typeof g === 'object' && (g as { kind?: unknown }).kind === 'REQUIRE_GITHUB_PR',
+    );
+    if (requireGithubPr) out.requireGithubPr = true;
+  }
+  return out;
 }
 
 /** What a hand-out knows about the process it hands to, for §3. */
@@ -1576,6 +1649,15 @@ export async function receiveIntegrationJobProgress(
     // one on this path. A report from a claim that was taken over, released or abandoned never
     // reaches here: the FOR NO KEY UPDATE read above matched no row.
     await resolveLeaseExpiredItems(tx, jobId);
+    // Agent-First Landing §7.3: mirror live `output_moved_at` onto `project_landing_plan_step`
+    // for `LANDING_STEP_SHELL` jobs so UI liveness (`QUIET`) reads directly from the step row.
+    if (before.kind === 'LANDING_STEP_SHELL' && report.outputIdleMs !== null) {
+      const outputMovedAt = new Date(Date.now() - report.outputIdleMs);
+      await tx.projectLandingPlanStep.updateMany({
+        where: { integrationJobId: jobId },
+        data: { outputMovedAt },
+      });
+    }
   }, loggedRetry(logger, 'integrationJob.progress'));
   // M-T7: the upstream moved after the owner confirmed, so the job is redoing the merge and the
   // checks on the new tip. A progress report rather than a question — the owner confirmed these
@@ -2120,6 +2202,11 @@ export interface IntegrationResultAftermath {
    * and a queue is only empty of rows that committed. Re-derivable: the next landing asks again, and
    * nothing about the rows it reads expires.
    */
+  /**
+   * Agent-First Landing §7.1–7.2: committed result of a `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`,
+   * or `LAND_CANDIDATE` job, handed to `LandingCandidateService.onIntegrationJobSettled` after commit.
+   */
+  candidateJobResult?: CandidateJobSettledEvent;
   considerPromotionProjectId: string | null;
 }
 
@@ -2463,6 +2550,60 @@ export async function applyIntegrationJobResult(
           considerPromotionProjectId: observed.receiptIds.length > 0 ? job.projectId : null,
           observed: true,
           receiptIds: observed.receiptIds,
+        },
+      };
+    }
+    // Agent-First Landing §7.1–7.2: record terminal candidate job result and drive the candidate
+    // state machine strictly on the post-commit edge (`LandingCandidateService.onIntegrationJobSettled`).
+    if (isCandidateJobKind(job.kind)) {
+      const checks = clipChecks(body.checks ?? []);
+      const now = new Date();
+      await tx.projectIntegrationJob.update({
+        where: { id: job.id },
+        data: {
+          state,
+          ...(body.phase !== undefined ? { phase: body.phase } : {}),
+          ...(body.upstreamSha !== undefined ? { upstreamSha: body.upstreamSha } : {}),
+          ...(body.testedSha !== undefined ? { testedSha: body.testedSha } : {}),
+          ...(body.testedTreeSha !== undefined ? { testedTreeSha: body.testedTreeSha } : {}),
+          ...(body.landedSha !== undefined ? { landedSha: body.landedSha } : {}),
+          ...(body.landedTreeSha !== undefined ? { landedTreeSha: body.landedTreeSha } : {}),
+          conflicts: Array.isArray(body.conflicts) ? body.conflicts : [],
+          checks: checks as unknown as Prisma.InputJsonValue,
+          errorCode: body.errorCode ?? null,
+          errorDetail: body.errorDetail !== undefined
+            ? (redactFailureDetail(body.errorDetail) as unknown as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+          finishedAt: now,
+          updatedAt: now,
+        },
+        select: { id: true },
+      });
+      await resolveLeaseExpiredItems(tx, job.id);
+      return {
+        answer: { accepted: true, state: state as never, receiptIds: [], openItemId: null },
+        after: {
+          projectId: job.projectId,
+          landedTaskId: null,
+          openItemIds: [],
+          considerPromotionProjectId: null,
+          candidateJobResult: {
+            jobId: job.id,
+            ownerId: job.ownerId,
+            projectId: job.projectId,
+            landingId: job.landingId,
+            kind: job.kind,
+            state,
+            upstreamSha: body.upstreamSha ?? null,
+            testedSha: body.testedSha ?? null,
+            testedTreeSha: body.testedTreeSha ?? null,
+            landedSha: body.landedSha ?? null,
+            pullRequestId: job.pullRequestId ?? null,
+            errorCode: body.errorCode ?? null,
+            errorDetail: body.errorDetail,
+            conflicts: Array.isArray(body.conflicts) ? body.conflicts : [],
+            checks,
+          },
         },
       };
     }

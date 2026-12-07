@@ -23,6 +23,7 @@ import { TURN_STATE_SELECT, turnStateFilter, turnStateOf, type TurnState } from 
 import { wasOutOfMemoryStop } from '../managed-runners/managed-runner-fencing';
 import { fileSubagentWake, fileWorkflowWake } from '../runner-api/subagent-wake';
 import { SessionsService } from '../sessions/sessions.service';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { fileLostJobWake, RUNNER_LIVENESS, settleLostRunnerWork, type RunnerLiveness } from './lost-runner-work';
 import {
   QUEUED_TURN_BOUNCE_AFTER_MS,
@@ -1110,6 +1111,15 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** LandingCandidateService, resolved after commit when a reaped session may be POLICY_GATE / LANDING_VERIFIER. */
+  private landingCandidatesForReap(): Pick<LandingCandidateService, 'handleSessionEnded'> | undefined {
+    try {
+      return this.moduleRef?.get(LandingCandidateService, { strict: false });
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Whether the reaper started, or took the sweeps over, less than STARTUP_GRACE_MS ago. */
   private inStartupGrace(now: number): boolean {
     return this.startedAt !== null && now - this.startedAt < STARTUP_GRACE_MS;
@@ -1559,6 +1569,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }
     if (outcome.currentWorkTerminalized > 0) {
       this.realtime.publishQueuedTurnsChanged(sessionId);
+    }
+    const landingCandidates = this.landingCandidatesForReap();
+    if (landingCandidates) {
+      await landingCandidates.handleSessionEnded(sessionId, 'REAP').catch((error) => this.log.warn(
+        `landing candidate reap hook for ${sessionId} failed: `
+        + `${error instanceof Error ? error.message : error}`,
+      ));
     }
     // A held run is not ending: nothing is cancelled. Its lease, reserved for a claim, is what tells the engine process
     // that held it to let go, at its next heartbeat (leaseLostSessionIds).

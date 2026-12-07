@@ -274,7 +274,8 @@ export const LOCK_ORDER = [
       + 'withdrawal, turnComplete, finalize, transitionEnd) or FOR NO KEY UPDATE through the status UPDATE it '
       + 'has just made (ReaperService.forceFinalize). Rank 30, then 60, so it meets the worker\'s drop and a '
       + 'stop on the loop row, in their order. The one-shot wakeup it re-arms for an armed retry is an INSERT '
-      + 'whose foreign key takes the session FOR KEY SHARE, which the held lock covers. `github_pull_request` (1527) is written beside the job row it belongs to, in the transaction that holds it: J-T14\'s runner result, the pull request door\'s J-T15, and a session\'s Merge result, which holds its session (30) first.',
+      + 'whose foreign key takes the session FOR KEY SHARE, which the held lock covers. `github_pull_request` (1527) is written beside the job row it belongs to, in the transaction that holds it: J-T14\'s runner result, the pull request door\'s J-T15, and a session\'s Merge result, which holds its session (30) first. '
+      + '`project_landing_candidate`, `project_landing_plan`, and `project_landing_plan_step` (2230, Agent-First Landing §10.2) stay strictly at rank 60: candidate/plan/step transactions pre-allocate deterministic UUIDs (`policy_session_id`, `verifier_session_id`) under the rank-60 row lock and never call `SessionsService.create`, `createTurn`, or `interrupt` (ranks 10–40) inside the transaction; every `POLICY_GATE` / `LANDING_VERIFIER` session spawn, turn, teardown, sandbox stop, and `settleCandidateLanding` (`session(30) → project_landing(60)`) runs strictly on the post-commit edge.',
   },
   {
     rank: 70,

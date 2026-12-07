@@ -60,7 +60,13 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 export const SANDBOX_REFUSED_IN_MODE = 'SANDBOX_REFUSED_IN_MODE';
 export const SANDBOX_SESSION_REFUSED = 'SANDBOX_SESSION_REFUSED';
-export { SANDBOX_NOT_RUNNING, SANDBOX_TTL_OVER_MAX } from './sandbox-lifecycle';
+export {
+  SANDBOX_NOT_RUNNING,
+  SANDBOX_TTL_OVER_MAX,
+  extractLandingStepIdFromPurpose,
+  tagPurposeWithLandingStep,
+} from './sandbox-lifecycle';
+import { extractLandingStepIdFromPurpose } from './sandbox-lifecycle';
 export const SANDBOXES_UNAVAILABLE = 'SANDBOXES_UNAVAILABLE';
 export const SANDBOX_PURPOSE_REQUIRED = 'SANDBOX_PURPOSE_REQUIRED';
 export const SANDBOX_PURPOSE_TOO_LONG = 'SANDBOX_PURPOSE_TOO_LONG';
@@ -148,11 +154,14 @@ export interface SandboxView {
   queuedAt: string | null;
   /** On the receipt of a create or a wake that was queued at the call: the sentence that says so. */
   message?: string;
+  /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
+  landingStepId?: string;
 }
 
 /** `queuePosition` is the caller's to read (sandbox-queue.ts): it is another row's business, not this one's. */
 export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null): SandboxView {
   const queued = row.state === 'QUEUED';
+  const landingStepId = extractLandingStepIdFromPurpose(row.purpose);
   return {
     id: row.id, kind: row.kind, profile: row.androidProfile,
     state: row.state,
@@ -174,6 +183,7 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
     createdAt: row.createdAt.toISOString(),
     queuePosition: queued ? queuePosition : null,
     queuedAt: queued ? row.queuedAt?.toISOString() ?? null : null,
+    ...(landingStepId ? { landingStepId } : {}),
   };
 }
 
@@ -268,7 +278,12 @@ export class SandboxControl {
    * to the calling runner, and be neither deleted nor completed; anything else is refused 403, and says nothing of
    * whether such a session exists.
    */
-  async callingSession(caller: SandboxCaller): Promise<{ id: string; permissionMode: string | null; actualPermissionMode: string | null } | null> {
+  async callingSession(caller: SandboxCaller): Promise<{
+    id: string;
+    permissionMode: string | null;
+    actualPermissionMode: string | null;
+    openedBy: string;
+  } | null> {
     const named = caller.sessionHeader?.trim();
     if (!named) return null;
     const refused = () =>
@@ -285,7 +300,7 @@ export class SandboxControl {
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: caller.accountId, assignedRunnerId: caller.runnerId, deletedAt: null, completedAt: null },
-      select: { id: true, permissionMode: true, actualPermissionMode: true },
+      select: { id: true, permissionMode: true, actualPermissionMode: true, openedBy: true },
     });
     if (!session) throw refused();
     return session;
@@ -315,11 +330,21 @@ export class SandboxControl {
     this.refuseInMode(session, 'create');
     await this.refuseIneligible(caller.accountId);
     const purpose = checkedPurpose(dto.purpose, caller.runnerId !== null);
+    let landingStepId: string | null = null;
+    if (session?.openedBy === 'LANDING_VERIFIER') {
+      const step = await this.prisma.projectLandingPlanStep.findFirst({
+        where: { verifierSessionId: session.id, ownerId: caller.accountId },
+        orderBy: { startedAt: 'desc' },
+        select: { id: true },
+      });
+      landingStepId = step?.id ?? null;
+    }
     const row = await lifecycle.create({
       ...(dto.kind && { kind: dto.kind }),
       ...(dto.profile !== undefined && { profile: dto.profile }),
       accountId: caller.accountId,
       purpose,
+      landingStepId,
       createdBySessionId: session?.id ?? null,
       runsForSessionId: session?.id ?? null,
       createdByRunnerId: caller.runnerId,
@@ -331,6 +356,16 @@ export class SandboxControl {
       seed: dto.seed === 'checkout',
     });
     return this.receipt(row);
+  }
+
+  /** Auto-stop every active/queued sandbox linked to a `SANDBOX_SMOKE` landing step (§6.4, §9.4). */
+  async stopForLandingStep(
+    accountId: string,
+    landingStepId: string,
+    verifierSessionIds: readonly string[] = [],
+  ): Promise<string[]> {
+    if (!this.runtime?.lifecycle) return [];
+    return this.runtime.lifecycle.stopForLandingStep(accountId, landingStepId, verifierSessionIds);
   }
 
   async wake(caller: SandboxCaller, sandboxId: string, dto: SandboxWakeDto): Promise<SandboxView> {

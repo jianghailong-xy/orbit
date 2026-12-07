@@ -43,6 +43,8 @@ import {
 } from '../projects/dto';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
 import { ProjectAcceptanceService } from '../projects/project-acceptance.service';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
+import { PolicyGateService } from '../projects/policy-gate.service';
 import { HANDOFF_STORED_STATES, type HandoffStoredState } from '../projects/project-handoff';
 import { ProjectHandoffService } from '../projects/project-handoff.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
@@ -127,6 +129,10 @@ export class RunnerProjectsController {
      * routes here; absent, that one route answers 503.
      */
     @Optional() private readonly ownerRequests?: OwnerRequestsService,
+    /** Agent-First Landing Phase 1 (§6, §10.3): Turn 1/Turn 2 POLICY_GATE endpoints. */
+    @Optional() private readonly policyGate?: PolicyGateService,
+    /** Agent-First Landing Phase 1 (§6.4, §7.2): LANDING_VERIFIER step result endpoint. */
+    @Optional() private readonly landingCandidates?: LandingCandidateService,
   ) {}
 
   /**
@@ -875,6 +881,84 @@ export class RunnerProjectsController {
     return this.openItems.observeIntegration(runner.ownerId, id, dto, {
       kind: 'SESSION',
       sessionId: sessionId?.trim() ?? '',
+    });
+  }
+
+  /**
+   * Policy Agent Turn 1 (`PLANNING` -> `policy_gate_submit_plan`, §6.3, §10.3).
+   * Only the candidate's active `POLICY_GATE` session may submit a guardrail-validated `InspectionPlan`.
+   */
+  @Post('projects/:id/landings/:candidateId/policy-gate/plan')
+  @HttpCode(200)
+  submitPolicyGatePlan(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.policyGate) {
+      throw new HttpException('policy gate is not available on this server', 503);
+    }
+    return this.policyGate.submitPlan({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawPlan: body,
+    });
+  }
+
+  /**
+   * Policy Agent Turn 2 (`JUDGING` -> `policy_gate_record_verdict`, mandatory per D2, §10.3).
+   * Only the candidate's active `POLICY_GATE` session may sign `PASS | FAIL | NEEDS_OWNER`.
+   */
+  @Post('projects/:id/landings/:candidateId/policy-gate/verdict')
+  @HttpCode(200)
+  recordPolicyGateVerdict(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.policyGate) {
+      throw new HttpException('policy gate is not available on this server', 503);
+    }
+    return this.policyGate.recordVerdict({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawVerdict: body,
+    });
+  }
+
+  /**
+   * Isolated `LANDING_VERIFIER` result submission (`verifier_report_step_result`, §6.4, §10.3).
+   * Enforces honesty (`PASS` without `evidenceFileIds` when `expectedEvidence` is declared ->
+   * `INCONCLUSIVE` + retry once) and auto-stops `SANDBOX_SMOKE` sandboxes on settle.
+   */
+  @Post('projects/:id/landings/:candidateId/steps/:stepId/verifier-result')
+  @HttpCode(200)
+  reportLandingVerifierResult(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Param('stepId', PublicIdPipe) stepId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.landingCandidates) {
+      throw new HttpException('landing verifier is not available on this server', 503);
+    }
+    return this.landingCandidates.reportVerifierStepResult({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      stepId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawReport: body,
     });
   }
 

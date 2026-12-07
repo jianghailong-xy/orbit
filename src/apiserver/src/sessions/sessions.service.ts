@@ -262,6 +262,7 @@ import {
   sessionWaitingKind,
 } from '../projects/owner-decision-signal';
 import {
+  candidateCommitSourceColumns,
   chatSourceColumns,
   decideSessionSource,
   forkSourceLine,
@@ -269,6 +270,7 @@ import {
   type SessionSourceDecision,
   type SessionSourceTaskRow,
 } from '../projects/session-source';
+import type { SourceCodebaseInput } from '../projects/source-selector';
 import { SourceResolutionRefusal } from '../projects/source-selector';
 import { forkRefusalBody } from '../tasks/task-fork';
 import { isCodelessTaskRun } from './codeless-checkout';
@@ -1525,6 +1527,16 @@ export class SessionsService {
        */
       changeSchedule?: { scheduleId: string; opening: unknown };
       /**
+       * Agent-First Landing §10.2: read-only `POLICY_GATE` or `LANDING_VERIFIER` session pinned to
+       * `refs/heads/orbit/candidate/<candidateId>` at `candidateCommitSha` (`SourceKind = CANDIDATE_COMMIT`).
+       * Written in the session's own INSERT so no claim sees an unbound selector. Internal.
+       */
+      candidateCommit?: {
+        codebase: SourceCodebaseInput;
+        candidateId: string;
+        candidateCommitSha: string;
+      };
+      /**
        * The run this session replaces: its task's run the reaper kept held for its lost runner, whose retry is spent
        * (sessions/lost-runner-run.ts). Released by `releaseLostRun` in the transaction that inserts this session, after
        * its run request's fence and before the insert, so the task has one live session throughout and the old run is
@@ -1845,9 +1857,11 @@ export class SessionsService {
     //
     // A wiki chat is the one session that executes no task and still freezes a selector: origin/main,
     // by a constant rule rather than the table (SR54).
-    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = wikiChat
-      ? { columns: chatSourceColumns(wikiChat.repository) }
-      : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
+    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = opts?.candidateCommit
+      ? { columns: candidateCommitSourceColumns(opts.candidateCommit) }
+      : wikiChat
+        ? { columns: chatSourceColumns(wikiChat.repository) }
+        : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
           // SR55's resolution-time refusal (a binding added to the project after the fork was filed),
           // answered in the shape the task's create door answers it in, rather than as a bare error.
           if (error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT') {
@@ -1908,7 +1922,8 @@ export class SessionsService {
       sourceKind: source.columns.sourceKind ?? null,
       task: sourceTask,
     });
-    let branch = (enableWorktree && !codelessRun) || source.columns.sourceKind === 'SESSION_FORK'
+    let branch = (enableWorktree && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT')
+      || source.columns.sourceKind === 'SESSION_FORK'
       ? makeBranchName(title)
       : null;
     // Refuse now if the machine this is bound for cannot start it at all, rather than creating a

@@ -153,6 +153,31 @@ const ACTIVE: ManagedSandboxState[] = ['RESOLVING', 'PROVISIONING', 'UNPACKING',
 /** An image's pull that waiting longer cannot cure. */
 const PULL_NEVER: readonly string[] = ['InvalidImageName', 'ErrImageNeverPull'];
 
+/** States stopped automatically when a `SANDBOX_SMOKE` landing step finishes, fails, or is cancelled (§6.4, §9.4). */
+const LANDING_STEP_STOPPABLE_STATES: ManagedSandboxState[] = [
+  'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED',
+];
+
+const LANDING_STEP_TAG_PATTERN = /\[landingStep:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]/i;
+const MAX_SANDBOX_PURPOSE_CHARS = 200;
+
+/** Tag a sandbox's purpose with its owning `ProjectLandingPlanStep.id` (Agent-First Landing §6.4, §9.4). */
+export function tagPurposeWithLandingStep(purpose: string | undefined, landingStepId: string): string {
+  const tag = `[landingStep:${landingStepId}]`;
+  const clean = (purpose ?? '').replace(LANDING_STEP_TAG_PATTERN, '').replace(/\s+/g, ' ').trim();
+  if (!clean) return tag;
+  const maxBody = Math.max(0, MAX_SANDBOX_PURPOSE_CHARS - tag.length - 1);
+  if (maxBody === 0) return tag.slice(0, MAX_SANDBOX_PURPOSE_CHARS);
+  return `${tag} ${clean.slice(0, maxBody)}`.trim();
+}
+
+/** Extract the tagged `landingStepId` from a sandbox's purpose, or null when untagged. */
+export function extractLandingStepIdFromPurpose(purpose: string | null | undefined): string | null {
+  if (!purpose) return null;
+  const match = LANDING_STEP_TAG_PATTERN.exec(purpose);
+  return match ? match[1] : null;
+}
+
 /** What sandbox_create asks for (§7.1), once the route has settled who asks and for which session. */
 export interface SandboxCreateRequest {
   kind?: 'LINUX' | 'ANDROID';
@@ -164,6 +189,8 @@ export interface SandboxCreateRequest {
   createdByRunnerId: string | null;
   /** What it is for, checked by the route (sandbox-control.ts): one trimmed line of at most 200 characters. */
   purpose?: string;
+  /** Optional `ProjectLandingPlanStep.id` for `SANDBOX_SMOKE` verifier sandboxes (auto-stopped on settle/cancel). */
+  landingStepId?: string | null;
   /** Absent: the profile's default image, `orbit-sandbox` (§4.5, §7.1). */
   imageRef?: string;
   /** Its CPU; its memory and its disk follow (sandbox-sizes.ts). */
@@ -331,6 +358,9 @@ export class SandboxLifecycle {
     const ttlMinutes = checkedTtl(request.ttlMinutes);
     const id = randomUUID();
     const now = this.now();
+    const purpose = request.landingStepId
+      ? tagPurposeWithLandingStep(request.purpose, request.landingStepId)
+      : request.purpose;
     const { created: row, recycled } = await createSandbox(this.prisma, {
       id,
       accountId: request.accountId,
@@ -338,7 +368,7 @@ export class SandboxLifecycle {
       runsForSessionId: request.runsForSessionId,
       createdByRunnerId: request.createdByRunnerId,
       deploymentId: this.deploymentId,
-      purpose: request.purpose,
+      purpose,
       imageRef,
       ...(android && { kind: 'ANDROID', androidProfile: profile, imageDigest: imageRef.split('@')[1], podName: sandboxRunPodName(id) }),
       pvcName: android ? null : sandboxPvcName(id),
@@ -402,6 +432,46 @@ export class SandboxLifecycle {
     });
     this.onChange(row.id);
     return row;
+  }
+
+  /**
+   * Auto-stop every active or queued sandbox tagged with `landingStepId` (or created/run by its
+   * `LANDING_VERIFIER` session(s)) on step completion, failure, or cancellation
+   * (docs/design/agent-first-landing.md §6.4, §7.2, §9.4).
+   */
+  async stopForLandingStep(
+    accountId: string,
+    landingStepId: string,
+    verifierSessionIds: readonly string[] = [],
+  ): Promise<string[]> {
+    const tag = `[landingStep:${landingStepId}]`;
+    const sessionIds = [...new Set(verifierSessionIds.filter((id) => id.trim() !== ''))];
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: {
+        accountId,
+        deploymentId: this.deploymentId,
+        state: { in: LANDING_STEP_STOPPABLE_STATES },
+        OR: [
+          { purpose: { contains: tag } },
+          ...(sessionIds.length > 0
+            ? [{ runsForSessionId: { in: sessionIds } }, { createdBySessionId: { in: sessionIds } }]
+            : []),
+        ],
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    });
+    const stopped: string[] = [];
+    for (const { id } of rows) {
+      try {
+        await this.stop(accountId, id, 'SESSION_ENDED');
+        stopped.push(id);
+      } catch (error) {
+        if (error instanceof NotFoundException) continue;
+        throw error;
+      }
+    }
+    return stopped;
   }
 
   /** A queued sandbox's position (§16.5): the queued requests of the deployment asked for earlier, plus one. */

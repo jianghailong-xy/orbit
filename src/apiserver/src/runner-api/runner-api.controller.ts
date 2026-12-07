@@ -1,4 +1,5 @@
 import { CoordinatorHandoffService } from '../projects/coordinator-handoff.service';
+import { LandingCandidateService } from '../projects/landing-candidate.service';
 import { appendRunQuestionContext, questionRecipient, RUN_QUESTION_PREFIX } from '../sessions/run-question';
 import { DRAIN_SKIPS_HELD, translationLanguages, turnTranslationOf } from '../sessions/turn-translation';
 import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
@@ -1853,6 +1854,8 @@ export class RunnerApiController {
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
     /** The sandbox switch, said on every reclaim as on a claim (sandboxClaimFields); absent in hand-built specs: off. */
     @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate?: ManagedRunnerSandboxGate,
+    /** Agent-First Landing Phase 1 (§7.2): candidate state machine & POLICY_GATE / LANDING_VERIFIER end hooks. */
+    @Optional() private readonly landingCandidates?: LandingCandidateService,
   ) {
     this.files = files ?? new FilesService(prisma);
   }
@@ -3385,6 +3388,7 @@ export class RunnerApiController {
       mergeReceipts: this.mergeReceipts,
       openItems: this.openItems,
       push: this.push,
+      landingCandidates: this.landingCandidates,
     }, after, openItemId);
     // docs/design/protected-branch-landing.md §4.1 step 5: a landing that now waits on its pull request is opened
     // on GitHub after the commit. The door logs its own failures; the re-read opens a row left OPENING (§4.7).
@@ -9283,6 +9287,13 @@ export class RunnerApiController {
         + `${error instanceof Error ? error.message : error}`,
       ));
     }
+    if (finalized.applied && !finalized.steer && this.landingCandidates) {
+      const reason = 'failSession' in finalized && finalized.failSession ? 'CRASH' : 'NO_TOOL_CALL';
+      void this.landingCandidates.handleSessionEnded(sessionId, reason).catch((error) => this.logger.warn(
+        `landing candidate afterTurn for ${sessionId} failed: `
+        + `${error instanceof Error ? error.message : error}`,
+      ));
+    }
     // The review this completion recorded, handed to its reviewer after the commit (§2 D2); and the
     // ones this completion found it had been handed and dropped, whose cards are the owner's now (T5).
     if ('reviewToDeliver' in finalized && finalized.reviewToDeliver) {
@@ -11435,6 +11446,12 @@ export class RunnerApiController {
       deferredToReplacement = delivered === 'DEFERRED';
     }
     if (releasedFailed) this.replaceRefusedRun(sessionId, deferredToReplacement ? outcome.taskId : null);
+    if (this.landingCandidates) {
+      void this.landingCandidates.handleSessionEnded(sessionId, 'CRASH').catch((error) => this.logger.warn(
+        `landing candidate finalize hook for ${sessionId} failed: `
+        + `${error instanceof Error ? error.message : error}`,
+      ));
+    }
     // The one-shot wakeups this finalize dropped with its FAILED session, no retry armed: their owner is
     // told, once, now that the drop has committed (contract §4).
     signalDrainedWakeups(this.push, this.logger, outcome.droppedWakeups ?? []);

@@ -1,9 +1,13 @@
 import { Module } from '@nestjs/common';
+import { ManagedRunnerBrowserModule } from '../managed-runners/browser-state';
 import { PushModule } from '../push/push.module';
 import { SessionsModule } from '../sessions/sessions.module';
 import { ProjectsController } from './projects.controller';
 import { CoordinatorHandoffController } from './coordinator-handoff.controller';
 import { CoordinatorHandoffService } from './coordinator-handoff.service';
+import { LandingCandidateService } from './landing-candidate.service';
+import { LandingVerifierService } from './landing-verifier.service';
+import { PolicyGateService } from './policy-gate.service';
 import { ProjectDoneNotYetController } from './project-done-not-yet.controller';
 import { ProjectPromotionController } from './project-promotion.controller';
 import { ProjectIntegrationRetryController } from './project-integration-retry.controller';
@@ -29,6 +33,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
 @Module({
   imports: [
     SessionsModule,
+    ManagedRunnerBrowserModule,
     // For the escalation clock below: an item it hands to the owner is one of the four their phone
     // is told about (§7.6 V12).
     PushModule,
@@ -70,6 +75,11 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     // result route does. The relay is stateless (a logger and Prisma), so the instance here and the
     // runner module's own are interchangeable; providing it here avoids a module cycle.
     IntegrationJobRelay,
+    // Agent-First Landing Phase 1 (§6, §7.2, §9.1–9.2): candidate state machine, independent
+    // two-turn POLICY_GATE orchestrator, and isolated LANDING_VERIFIER runtime.
+    LandingVerifierService,
+    PolicyGateService,
+    LandingCandidateService,
   ],
   exports: [
     ProjectHandoffModule,
@@ -89,6 +99,9 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
     ProjectAcceptanceModule,
     TaskCheckpointService,
     ProjectPromotionService,
+    LandingVerifierService,
+    PolicyGateService,
+    LandingCandidateService,
   ],
 })
 export class ProjectsModule {}
