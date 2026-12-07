@@ -196,6 +196,20 @@ export function enqueuedText(input: {
   }
   // §10.6: an observation lands nothing; it looks for finished work on the line.
   if (input.kind === 'OBSERVE_LANDING') return `Queued to look for finished work on ${target}`;
+  if (input.kind === 'STAGE_TASK') {
+    switch (input.cause) {
+      case 'RETRY':
+        return `Queued again to stage on ${target}`;
+      case 'BACKFILL':
+        return `Queued to stage on ${target} · the project started integrating`;
+      case 'MAIN_SYNC_HELD':
+        return `Queued to stage on ${target} · waiting for the project branch to absorb the upstream`;
+      case 'BEHIND_WORK':
+        return `Queued to stage on ${target} · the task's work ended on another branch`;
+      default:
+        return `Task marked done · queued to stage on ${target}`;
+    }
+  }
   switch (input.cause) {
     case 'RETRY':
       return `Queued again to land on ${target}`;

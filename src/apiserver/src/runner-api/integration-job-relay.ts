@@ -51,6 +51,8 @@ import {
   enqueueForDoneTask,
   integrationDedupeKey,
   integrationItemTitle,
+  isTaskHoldingRef,
+  isTaskStagingOrLandingKind,
   isTerminalJobState,
   jobLanded,
   landingFailureClass,
@@ -640,7 +642,7 @@ async function handOut(
     ...(row.upstreamShaChecked ? { upstreamShaChecked: row.upstreamShaChecked } : {}),
     ...(row.mergeTreeSha ? { mergeTreeSha: row.mergeTreeSha } : {}),
     ...(row.confirmedAutomatically ? { automatic: true } : {}),
-    checks: isCandidateJobKind(row.kind) ? [] : checksFor(row),
+    checks: isCandidateJobKind(row.kind) || row.kind === 'STAGE_TASK' ? [] : checksFor(row),
     // §12.15 P-C2: `checks` already leaves the landing check out; this is what the runner records.
     ...(exemptReason !== null ? { landingCheckExemptReason: exemptReason } : {}),
     cancelRequested: row.cancelRequestedAt != null,
@@ -936,7 +938,7 @@ async function claimOne(
          -- the same question about the same work, and the answer costs it one heartbeat. A
          -- LAND_PROMOTION is deliberately out: the owner confirmed a NAMED commit, and a named
          -- commit does not change while a session runs.
-         AND (c."kind" NOT IN ('LAND_TASK', 'CHECK_PROMOTION') OR NOT EXISTS (
+         AND (c."kind" NOT IN ('LAND_TASK', 'STAGE_TASK', 'CHECK_PROMOTION') OR NOT EXISTS (
               SELECT 1 FROM "session" w
                 JOIN "session" jw ON jw."id" = c."session_id"
                WHERE w."task_id" = COALESCE(c."task_id", jw."task_id")
@@ -2293,6 +2295,16 @@ export interface IntegrationResultAftermath {
    * or `LAND_CANDIDATE` job, handed to `LandingCandidateService.onIntegrationJobSettled` after commit.
    */
   candidateJobResult?: CandidateJobSettledEvent;
+  /**
+   * Agent-First Landing §5.1: project whose check-free `STAGE_TASK` just settled on a holding or
+   * staging ref, so `LANDING_WORK_READY` is evaluated after commit.
+   */
+  stagedProjectId?: string | null;
+  /**
+   * Agent-First Landing §5.1: task whose `STAGE_TASK` targeted `refs/heads/project/<slug>` and
+   * wrote a staging `SessionMergeReceipt`, unblocking J9 dependents immediately.
+   */
+  stagedBranchTaskId?: string | null;
   considerPromotionProjectId: string | null;
 }
 
@@ -2935,7 +2947,7 @@ export async function applyIntegrationJobResult(
     // An ABANDONED LAND_TASK is one of the stopped generations J-T8 names (revision 24): the
     // DONE that was deferred behind this generation is queued in the transaction that ends it,
     // even though abandoning never retries the abandoned generation itself.
-    const stoppedLanding = job.kind === 'LAND_TASK' && job.taskId != null
+    const stoppedLanding = isTaskStagingOrLandingKind(job.kind) && job.taskId != null
       && (cancelRequested || platformEnd !== undefined);
     // J12's repairs, found before anything is locked: the sessions and tasks their receipts name are
     // locked with this result's own. Reads only, of rows this transaction does not write.
@@ -2964,8 +2976,8 @@ export async function applyIntegrationJobResult(
     // docs/design/project-line-upstream-sync.md §4.2 / §4.6 item 7: so does a MAIN_SYNC conflict, whose held generation
     // is queued here, and a landing that releases the line for tasks still under a legacy MAIN_SYNC item, whose
     // landings it queues again (those tasks are locked with it, in the same id order).
-    const mainSyncConflict = job.kind === 'LAND_TASK' && state === 'CONFLICT' && body.phase === 'MAIN_SYNC';
-    const legacySyncTaskIds = job.kind === 'LAND_TASK' && state === 'LANDED'
+    const mainSyncConflict = isTaskStagingOrLandingKind(job.kind) && state === 'CONFLICT' && body.phase === 'MAIN_SYNC';
+    const legacySyncTaskIds = isTaskStagingOrLandingKind(job.kind) && state === 'LANDED' && !isTaskHoldingRef(job.targetRef)
       ? await legacyMainSyncTaskIds(tx, { projectId: job.projectId, serialKey: job.serialKey, exceptTaskId: job.taskId })
       : [];
     const queuesHeld = body.baselineRed === true || mainSyncConflict || legacySyncTaskIds.length > 0;
@@ -3053,7 +3065,7 @@ export async function applyIntegrationJobResult(
     // task is judged against that task's sessions — which is the whole of "can this branch still
     // move", and the reason a job's own `session_id` is not enough here: the incident this rule was
     // written for had its work in a session the enqueue had not frozen.
-    const work = job.kind === 'LAND_TASK' && job.taskId
+    const work = isTaskStagingOrLandingKind(job.kind) && job.taskId
       ? await readLandingWorkSessions(tx, job.taskId)
       : [];
 
@@ -3064,10 +3076,10 @@ export async function applyIntegrationJobResult(
     // So it is held to the same two rules: an answer taken before the work stopped moving is not
     // written down (J-T1e), and an answer about a branch the work did not end on lands nothing of it
     // (§2.6). When it speaks for the task's work, it is followed by what follows a landing.
-    const fullyApplied = job.kind === 'LAND_TASK' && state === 'NOTHING_TO_LAND'
+    const fullyApplied = isTaskStagingOrLandingKind(job.kind) && state === 'NOTHING_TO_LAND'
       && body.sourceFullyApplied === true;
 
-    if (job.kind === 'LAND_TASK' && job.taskId
+    if (isTaskStagingOrLandingKind(job.kind) && job.taskId
         && (state === 'ALREADY_LANDED' || fullyApplied) && landingJudgedTooEarly(job.claimedAt, work)) {
       // Not written down as final, and NOT without a trace: the row goes back to the queue it came
       // from, clearing the claim, and the line will be handed it again — which, by the claim guard
@@ -3150,7 +3162,7 @@ export async function applyIntegrationJobResult(
     // It is a LAND_TASK's answer and not a promotion's: a promotion merges a whole branch into an
     // upstream and its empty-source case has an owner-approved card of its own (§3.4), which this
     // does not decide.
-    const wroteNothingOfItsOwn = job.kind === 'LAND_TASK'
+    const wroteNothingOfItsOwn = isTaskStagingOrLandingKind(job.kind)
       && (state === 'NOTHING_TO_LAND'
         || (state === 'ALREADY_LANDED'
           && body.sourceSha != null
@@ -3162,7 +3174,7 @@ export async function applyIntegrationJobResult(
       : [];
     // A positive answer about a branch the task's work did not end on (§2.6): it says nothing about
     // that work, which is owed a landing of its own (queued below, once this job is written).
-    const leftWorkBehind = job.kind === 'LAND_TASK' && (state === 'ALREADY_LANDED' || fullyApplied)
+    const leftWorkBehind = isTaskStagingOrLandingKind(job.kind) && (state === 'ALREADY_LANDED' || fullyApplied)
       && landingLeftWorkBehind(job, work);
     // A fully applied branch holds its own session's reported work, and that work is the work the
     // line measured on the target: only work reported on ANOTHER branch keeps its receipt back.
@@ -3285,7 +3297,15 @@ export async function applyIntegrationJobResult(
     // docs/design/protected-branch-landing.md §5.2: a landing the runner pushed with the owner's own token, as this
     // claim was handed out to and as the credential door answered for it — never on the runner's word alone.
     const pushedAs = state === 'LANDED' && !pullRequestEnd ? pushedAsOwnerOf(job, body) : null;
-    const receiptIds = receiptState && session && !job.promotionId
+    // Phase 2 (§5.1): STAGE_TASK targeting a per-task holding ref (`refs/heads/orbit/task/<taskId>`)
+    // makes commits cross-runner reachable without merging onto project/<slug> or main, so it does
+    // NOT write a SessionMergeReceipt; STAGE_TASK targeting `refs/heads/project/<slug>` DOES write
+    // a staging SessionMergeReceipt so J9 unblocks dependent tasks immediately.
+    const writesStagingOrLandingReceipt = receiptState !== null
+      && session !== null
+      && !job.promotionId
+      && !(job.kind === 'STAGE_TASK' && isTaskHoldingRef(job.targetRef));
+    const receiptIds = writesStagingOrLandingReceipt
       ? await MergeReceiptService.fromIntegrationJob(tx, {
         ownerId: job.ownerId,
         sessionId: session.id,
@@ -3630,7 +3650,7 @@ export async function applyIntegrationJobResult(
     // (`pausedForGitIdentity`, project-promotion.service.ts): it joins the same request, and the answer resumes it
     // through the candidate's own doors.
     const pausable = state === 'ERROR' && !!job.runnerId && !cancelRequested
-      && (job.kind === 'LAND_TASK' ? !!liveTaskId : promotion?.pausedForGitIdentity === true);
+      && (isTaskStagingOrLandingKind(job.kind) ? !!liveTaskId : promotion?.pausedForGitIdentity === true);
     const identity = pausable
       ? gitIdentityRefusal(body.errorCode, (body.errorDetail as Record<string, unknown> | null | undefined)?.root)
       : null;
@@ -3648,7 +3668,7 @@ export async function applyIntegrationJobResult(
           root: identity.root,
           askingSessionId,
           projectId: job.projectId,
-          write: job.kind === 'LAND_TASK'
+          write: isTaskStagingOrLandingKind(job.kind)
             ? { kind: 'LANDING', sessionId: job.sessionId, taskId: liveTaskId, projectId: job.projectId, jobId: job.id }
             : { kind: 'PROMOTION', sessionId: null, taskId: null, projectId: job.projectId, jobId: job.id, promotionId: job.promotionId! },
         });
@@ -3656,7 +3676,7 @@ export async function applyIntegrationJobResult(
     }
     if (itemKind && !identity && !candidateMovedOn && !cancelRequested && promotion?.requeuedUnderConfirmation !== true && !caughtUp) {
       // A promotion's item is named after the merge it is about: into the project's main branch.
-      const mainBranch = job.kind === 'LAND_TASK'
+      const mainBranch = isTaskStagingOrLandingKind(job.kind)
         ? null
         : mainBranchOf(await readProjectCodebase(tx, job.projectId));
       // §10.5 O-L8: a TASK_BRANCH candidate's merge is its task's, and a promotion's job row names no
@@ -3700,7 +3720,7 @@ export async function applyIntegrationJobResult(
         phase: body.phase ?? null,
         jobKind: job.kind,
         sessionId: job.sessionId,
-        taskId: job.kind === 'LAND_TASK' ? liveTaskId : candidateRow?.taskId ?? null,
+        taskId: isTaskStagingOrLandingKind(job.kind) ? liveTaskId : candidateRow?.taskId ?? null,
         landingId: job.landingId,
         failureClass: landingFailureClass({ state, checks, baselineRed: body.baselineRed === true }),
         candidateSourceKind: candidateRow?.sourceKind ?? null,
@@ -3823,6 +3843,8 @@ export async function applyIntegrationJobResult(
       if (lineSync && liveTaskId && !lineSync.taskFixesIt && job.sessionId) await queueMainSyncHeld(tx, {
         ownerId: job.ownerId, projectId: job.projectId, taskId: liveTaskId,
         sessionId: job.sessionId, sourceRef: job.sourceRef, runnerId: job.runnerId,
+        kind: job.kind === 'STAGE_TASK' ? 'STAGE_TASK' : 'LAND_TASK',
+        targetRef: job.targetRef,
       });
     }
     // §2.2 J-T5: the task's landing answers what was open about landing it, in this same
@@ -3849,7 +3871,7 @@ export async function applyIntegrationJobResult(
     // the line-sync item closes. Before rearmItemFixedBy, so a sync task's landing closes the item instead of
     // delivering it again. §4.6 item 7: the tasks still under a legacy MAIN_SYNC item on this line get their landing
     // queued again, and that landing closes their item.
-    if (job.kind === 'LAND_TASK' && state === 'LANDED') {
+    if (isTaskStagingOrLandingKind(job.kind) && state === 'LANDED' && !isTaskHoldingRef(job.targetRef)) {
       await resolveLineSyncOnLanding(tx, { projectId: job.projectId, serialKey: job.serialKey, jobId: job.id });
       for (const legacyTaskId of legacySyncTaskIds) {
         await queueLandingRetry(tx, {
@@ -3857,7 +3879,9 @@ export async function applyIntegrationJobResult(
         });
       }
     }
-    const rearmedItemId = job.kind === 'LAND_TASK' && job.taskId && receiptState !== null && !leftWorkBehind
+    const rearmedItemId = isTaskStagingOrLandingKind(job.kind) && job.taskId
+      && (receiptState !== null || (job.kind === 'STAGE_TASK' && isTaskHoldingRef(job.targetRef) && jobLanded(effectiveState)))
+      && !leftWorkBehind
       ? await rearmItemFixedBy(tx, job.taskId, job.serialKey)
       : null;
 
@@ -3945,8 +3969,10 @@ export async function applyIntegrationJobResult(
         // J10: the release the tasks downstream were waiting for is the receipt, so this is non-null
         // exactly when one was written above — a `NOTHING_TO_LAND` with the task's work on another
         // branch released nothing, and dispatching the dependents of work that did not move would be
-        // the same false claim one layer out.
-        landedTaskId: (jobLanded(effectiveState) || receiptIds.length > 0) && !job.promotionId
+        // the same false claim one layer out. A `STAGE_TASK` targeting a per-task holding ref writes
+        // no staging receipt (`writesStagingOrLandingReceipt === false`).
+        landedTaskId: ((jobLanded(effectiveState) && !(job.kind === 'STAGE_TASK' && isTaskHoldingRef(job.targetRef)))
+          || receiptIds.length > 0) && !job.promotionId
           ? job.taskId
           : null,
         // §10.5 O-L6: a task branch's check that saw the work on the upstream wrote its receipt.
@@ -3956,6 +3982,14 @@ export async function applyIntegrationJobResult(
         // M-F1 for a landing, M-F4 for a promotion that ended: both are the queue getting shorter.
         considerPromotionProjectId:
           job.kind === 'LAND_TASK' || job.kind === 'LAND_PROMOTION' ? job.projectId : null,
+        // Agent-First Landing §5.1: wake Coordinator via LANDING_WORK_READY once staged code settles,
+        // and unblock J9 dependents immediately when STAGE_TASK targeted `refs/heads/project/<slug>`.
+        ...(job.kind === 'STAGE_TASK' && jobLanded(effectiveState) && !leftWorkBehind
+          ? {
+              stagedProjectId: job.projectId,
+              ...(!isTaskHoldingRef(job.targetRef) && job.taskId ? { stagedBranchTaskId: job.taskId } : {}),
+            }
+          : {}),
         receiptIds: [...receiptIds, ...promotionReceiptIds, ...recoveredReceiptIds],
         ...(promotion?.state === 'MERGED' ? { mergedPromotionId: promotion.promotionId } : {}),
       },
@@ -4482,7 +4516,7 @@ async function planUnknownPushRepairs(
       select: { id: true },
     });
     if (already) continue;
-    if (unknown.kind === 'LAND_TASK') {
+    if (isTaskStagingOrLandingKind(unknown.kind) && !isTaskHoldingRef(unknown.targetRef)) {
       const session = unknown.sessionId
         ? await tx.session.findFirst({ where: { id: unknown.sessionId }, select: { id: true } })
         : null;

@@ -130,14 +130,14 @@ function heldTaskReason(
   branches: LandingBranches,
   inFlight: ReadonlyArray<InFlightLandingJob>,
 ): CriterionLandingReason {
-  if (inFlight.some((job) => (job.kind === 'LAND_TASK' && job.taskId === task.id)
+  if (inFlight.some((job) => ((job.kind === 'LAND_TASK' || job.kind === 'STAGE_TASK') && job.taskId === task.id)
     || (job.sourceTaskIds?.includes(task.id) ?? false))) {
     return 'IN_FLIGHT';
   }
   const where = taskLanding(task.mergeReceipts, branches);
   // A merge of the project branch into the upstream carries everything on the line, a receipt the
   // line wrote for a branch with no commits included.
-  if (where === 'ON_INTEGRATION_LINE' && inFlight.some((job) => job.kind !== 'LAND_TASK')) {
+  if (where === 'ON_INTEGRATION_LINE' && inFlight.some((job) => job.kind !== 'LAND_TASK' && job.kind !== 'STAGE_TASK')) {
     return 'IN_FLIGHT';
   }
   if (madeNoCommits(task)) return 'NOTHING_TO_LAND';

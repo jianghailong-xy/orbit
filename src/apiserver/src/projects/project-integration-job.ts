@@ -15,7 +15,7 @@ import {
   WORK_OF_ITS_OWN_SELECT, deliveredNothingOfItsOwnSql, sessionHoldsWorkOfItsOwn, taskLandingSql,
   workOnProjectRepository,
 } from './project-criterion-landing';
-import { isCodeTask, startOnFirstIntegration } from './project-integration-line';
+import { isCodeTask, projectBranchRef, startOnFirstIntegration } from './project-integration-line';
 import {
   appendIntegrationJobEvent,
   enqueuedText,
@@ -68,6 +68,24 @@ export const INTEGRATION_JOB_KINDS = [
   'LAND_CANDIDATE',
 ] as const;
 export type IntegrationJobKind = (typeof INTEGRATION_JOB_KINDS)[number];
+
+/** Prefix for per-task staging holding refs (`refs/heads/orbit/task/<taskId>`, §5.1). */
+export const TASK_HOLDING_REF_PREFIX = 'refs/heads/orbit/task/';
+
+/** Holding ref where independent Agent-First tasks push `delivered_sha` for cross-runner reachability (§5.1). */
+export function taskHoldingRef(taskId: string): string {
+  return `${TASK_HOLDING_REF_PREFIX}${taskId}`;
+}
+
+/** Whether `ref` is a per-task staging holding ref (`refs/heads/orbit/task/<taskId>`). */
+export function isTaskHoldingRef(ref: string): boolean {
+  return ref.startsWith(TASK_HOLDING_REF_PREFIX) && ref.length > TASK_HOLDING_REF_PREFIX.length;
+}
+
+/** Whether a job kind moves a single task's work (`LAND_TASK` in v1 or check-free `STAGE_TASK` in Phase 2). */
+export function isTaskStagingOrLandingKind(kind: string): kind is 'LAND_TASK' | 'STAGE_TASK' {
+  return kind === 'LAND_TASK' || kind === 'STAGE_TASK';
+}
 
 /**
  * Where a job is. `READY` is a promotion check that passed and is waiting for the owner; the three
@@ -355,6 +373,8 @@ export interface IntegrationCheckSource {
  * the flag false and is handed its check like any other.
  */
 export function checksFor(row: IntegrationCheckSource): IntegrationCheckSpec[] {
+  // Phase 2 check-free staging (agent-first-landing.md §5.1): STAGE_TASK runs zero project checks.
+  if (row.kind === 'STAGE_TASK') return [];
   const checks: IntegrationCheckSpec[] = [];
   // Which checks a job runs is decided by WHAT IT IS PUTTING WHERE (§3.4 M-S3). A landing on the
   // project branch runs the task's own acceptance on the combined tree, and so does a `TASK_BRANCH`
@@ -704,7 +724,7 @@ export function integrationItemTitle(
   // asked to merge — so it is named after that rather than after whichever task landed last. An
   // observation's is about the line it could not look at (§10.6 O-J4). A TASK_BRANCH candidate's
   // branch IS one task's, and a MAIN line has no project branch to name (§10.5 O-L8).
-  const subject = kind === 'LAND_TASK' ? taskTitle
+  const subject = kind === 'LAND_TASK' || kind === 'STAGE_TASK' ? taskTitle
     : kind === 'OBSERVE_LANDING' ? `looking for finished work on ${mainBranch ?? 'main'}`
       : promotionSourceKind === 'TASK_BRANCH' ? `merging “${taskTitle}” into ${mainBranch ?? 'main'}`
         : `merging the project branch into ${mainBranch ?? 'main'}`;
@@ -923,6 +943,19 @@ export async function queueLandingBehindTheWork(
   });
   if (!codebase) return null;
   const session = input.sessions.find((row) => row.sessionId === ended.sessionId)!;
+  const sealedPolicy = await hasSealedLandingPolicy(tx, input.projectId);
+  if (sealedPolicy) {
+    const queued = await queueStageTask(tx, {
+      ownerId: input.ownerId,
+      projectId: input.projectId,
+      taskId: input.taskId,
+      codebase,
+      session: { id: session.sessionId, branch: ended.branch, runnerId: session.runnerId },
+      idempotencyKey: `ij:v1:STAGE_TASK:${input.taskId}:behind:${ended.sessionId}@${ended.finishedAt.toISOString()}`,
+      cause: 'BEHIND_WORK',
+    });
+    return queued === null ? null : { kind: 'STAGE_TASK', jobId: queued.jobId };
+  }
   return queueLandingForWork(tx, {
     ownerId: input.ownerId,
     projectId: input.projectId,
@@ -1142,15 +1175,35 @@ export async function queueBaselineHeld(
  */
 export async function queueMainSyncHeld(
   tx: Prisma.TransactionClient,
-  input: { ownerId: string; projectId: string; taskId: string; sessionId: string; sourceRef: string; runnerId: string | null },
+  input: {
+    ownerId: string;
+    projectId: string;
+    taskId: string;
+    sessionId: string;
+    sourceRef: string;
+    runnerId: string | null;
+    kind?: 'LAND_TASK' | 'STAGE_TASK';
+    targetRef?: string;
+  },
 ): Promise<void> {
   const codebase = await tx.projectCodebase.findFirstOrThrow({
     where: { projectId: input.projectId, slot: 'primary' },
     select: { id: true, canonicalRepoUrl: true, integrationRef: true, upstreamRef: true },
   });
+  const session = { id: input.sessionId, branch: shortBranchName(input.sourceRef), runnerId: input.runnerId };
+  if (input.kind === 'STAGE_TASK' || await hasSealedLandingPolicy(tx, input.projectId)) {
+    await queueStageTask(tx, {
+      ...input,
+      codebase,
+      session,
+      targetRef: input.targetRef ?? codebase.integrationRef,
+      cause: 'MAIN_SYNC_HELD',
+    });
+    return;
+  }
   await queueLandTask(tx, {
     ...input, codebase,
-    session: { id: input.sessionId, branch: shortBranchName(input.sourceRef), runnerId: input.runnerId },
+    session,
     cause: 'MAIN_SYNC_HELD',
   });
 }
@@ -1201,17 +1254,29 @@ export async function queueLandingRetry(
     where: { projectId: input.projectId, slot: 'primary' },
     select: { id: true, canonicalRepoUrl: true, integrationRef: true, upstreamRef: true },
   });
-  if (!codebase || codebase.integrationRef === codebase.upstreamRef) return null;
-  const queued = await queueLandTask(tx, {
-    ownerId: input.ownerId,
-    projectId: input.projectId,
-    taskId: input.taskId,
-    codebase,
-    session: { id: work.id, branch: work.branch, runnerId: work.assignedRunnerId },
-    retry: input.retry,
-    skipMergeCheck: input.skipMergeCheck,
-    cause: input.cause ?? (input.retry ? 'RETRY' : 'SKIP_CHECK'),
-  });
+  if (!codebase) return null;
+  const sealedPolicy = await hasSealedLandingPolicy(tx, input.projectId);
+  if (!sealedPolicy && codebase.integrationRef === codebase.upstreamRef) return null;
+  const queued = sealedPolicy
+    ? await queueStageTask(tx, {
+        ownerId: input.ownerId,
+        projectId: input.projectId,
+        taskId: input.taskId,
+        codebase,
+        session: { id: work.id, branch: work.branch, runnerId: work.assignedRunnerId },
+        retry: input.retry,
+        cause: input.cause ?? (input.retry ? 'RETRY' : 'DONE'),
+      })
+    : await queueLandTask(tx, {
+        ownerId: input.ownerId,
+        projectId: input.projectId,
+        taskId: input.taskId,
+        codebase,
+        session: { id: work.id, branch: work.branch, runnerId: work.assignedRunnerId },
+        retry: input.retry,
+        skipMergeCheck: input.skipMergeCheck,
+        cause: input.cause ?? (input.retry ? 'RETRY' : 'SKIP_CHECK'),
+      });
   if (queued === null) return null;
   const job = await tx.projectIntegrationJob.findUniqueOrThrow({
     where: { id: queued.jobId },
@@ -1279,9 +1344,9 @@ export async function landingFixWorkSession(
   if (!input.failureClass || !HANDED_OFF_FAILURE_CLASSES.has(input.failureClass)) return null;
   // docs/design/project-line-upstream-sync.md §4.2: a task landing's MAIN_SYNC conflict is the line's, not the work's.
   // It opens the line-sync item for the coordinator, and the finished task's session is not revived for it.
-  if (input.jobKind === 'LAND_TASK' && input.phase === 'MAIN_SYNC') return null;
+  if (isTaskStagingOrLandingKind(input.jobKind) && input.phase === 'MAIN_SYNC') return null;
   const promotion = input.jobKind === 'CHECK_PROMOTION' || input.jobKind === 'LAND_PROMOTION';
-  if (!(input.jobKind === 'LAND_TASK' || (promotion && input.candidateSourceKind === 'TASK_BRANCH'))) return null;
+  if (!(isTaskStagingOrLandingKind(input.jobKind) || (promotion && input.candidateSourceKind === 'TASK_BRANCH'))) return null;
   if (!input.sessionId || !input.taskId) return null;
 
   // 1 and 2.
@@ -1398,7 +1463,7 @@ async function landAgainAfterLandingFix(
     requestedBySessionId: input.sessionId,
   };
   const handling = { sessionId: input.sessionId, reason: LANDING_FIX_RETRY_REASON };
-  if (failed.kind === 'LAND_TASK') {
+  if (isTaskStagingOrLandingKind(failed.kind)) {
     const queued = await queueLandingRetry(tx, {
       ownerId: input.ownerId, projectId: input.projectId, taskId: input.taskId, retry,
     });
@@ -1908,7 +1973,7 @@ async function deliveredIdentityFrozen(
 export type EnqueueOutcome =
   | {
       enqueued: true;
-      kind: 'LAND_TASK';
+      kind: 'LAND_TASK' | 'STAGE_TASK';
       jobId: string;
       projectId: string;
       alsoQueuedTaskIds: string[];
@@ -2140,10 +2205,18 @@ async function queueForDoneTask(
   // back-filled the project's other DONE tasks, and re-queued a landing that had come back red —
   // a retry the platform never makes on its own (J5).
   const onTheStartingBeat = first.startedNow;
+  // Agent-First Landing §5.1 (Phase 2): projects with a sealed ProjectLandingPolicy dispatch ~2s
+  // check-free STAGE_TASK jobs on the task session's runner instead of v1 checked LAND_TASK / PROMOTION.
+  const sealedPolicy = await hasSealedLandingPolicy(tx, projectId);
 
-  const queued = await queueLandingForWork(tx, {
-    ownerId, projectId, taskId, codebase, session, line: first.line,
-  });
+  const queued: LandingQueued | null = sealedPolicy
+    ? await (async () => {
+        const staged = await queueStageTask(tx, { ownerId, projectId, taskId, codebase, session });
+        return staged === null ? null : { kind: 'STAGE_TASK' as const, jobId: staged.jobId };
+      })()
+    : await queueLandingForWork(tx, {
+        ownerId, projectId, taskId, codebase, session, line: first.line,
+      });
   if (queued === null) {
     // A generation this task already has in flight is the ordinary answer. But a generation somebody
     // ASKED TO STOP is not: J-T8 leaves it QUEUED/RUNNING while its runner catches up, so the DONE
@@ -2154,7 +2227,7 @@ async function queueForDoneTask(
     // marker has done its work.
     const stopped = await tx.projectIntegrationJob.findFirst({
       where: {
-        taskId, kind: 'LAND_TASK', state: { in: [...IN_FLIGHT_JOB_STATES] },
+        taskId, kind: { in: ['LAND_TASK', 'STAGE_TASK'] }, state: { in: [...IN_FLIGHT_JOB_STATES] },
         cancelRequestedAt: { not: null },
       },
       select: { id: true },
@@ -2170,7 +2243,7 @@ async function queueForDoneTask(
   // generation, and retain the actor that wrote this DONE in the same transaction as the queue.
   const reopenIntent = await tx.taskReopenIntent.findUnique({ where: { taskId } });
   if (reopenIntent) {
-    if (queued.kind === 'LAND_TASK' && doneSource) {
+    if ((queued.kind === 'LAND_TASK' || queued.kind === 'STAGE_TASK') && doneSource) {
       await markEarlierLandingItemsHandling(tx, {
         taskId,
         jobId: queued.jobId,
@@ -2184,7 +2257,7 @@ async function queueForDoneTask(
 
   const alsoQueuedTaskIds = onTheStartingBeat
     ? await backfillFinishedCodeTasks(tx, {
-      ownerId, projectId, codebase, exceptTaskId: taskId, line: first.line,
+      ownerId, projectId, codebase, exceptTaskId: taskId, line: first.line, sealedPolicy,
     })
     : [];
   return queued.kind === 'PROMOTION'
@@ -2196,7 +2269,7 @@ async function queueForDoneTask(
       projectId,
       alsoQueuedTaskIds,
     }
-    : { enqueued: true, kind: 'LAND_TASK', jobId: queued.jobId, projectId, alsoQueuedTaskIds };
+    : { enqueued: true, kind: queued.kind, jobId: queued.jobId, projectId, alsoQueuedTaskIds };
 }
 
 /**
@@ -2323,7 +2396,7 @@ async function markEarlierLandingItemsHandling(
        AND item."kind" IN (${Prisma.join(INTEGRATION_ITEM_KINDS.map((kind) => Prisma.sql`${kind}`))})
        AND item."assignee" = ${'userId' in input.source ? 'OWNER' : 'COORDINATOR'}
        AND NOT (item."work_session_offered_at" IS NOT NULL AND item."work_session_returned_at" IS NULL)
-       AND failed."kind" = 'LAND_TASK'
+       AND failed."kind" IN ('LAND_TASK', 'STAGE_TASK')
        AND failed."task_id" = ${input.taskId}::uuid
        AND failed."generation" < ${job.generation}
      ORDER BY item."created_at", item."id"`);
@@ -2345,9 +2418,9 @@ interface CodebaseForJob {
   upstreamRef: string;
 }
 
-/** What one work session's branch was given a route to: a landing on the line, or a candidate. */
+/** What one work session's branch was given a route to: a landing/staging job on the line, or a candidate. */
 export type LandingQueued =
-  | { kind: 'LAND_TASK'; jobId: string }
+  | { kind: 'LAND_TASK' | 'STAGE_TASK'; jobId: string }
   | { kind: 'PROMOTION'; promotionId: string; jobId: string };
 
 /**
@@ -2555,6 +2628,187 @@ async function queueLandTask(
   return { jobId: created[0].id, landingSessionId: landing.sessionId };
 }
 
+/** Whether `projectId` has an owner-sealed `ProjectLandingPolicy` (`confirmedAt !== null`, §5.1). */
+async function hasSealedLandingPolicy(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+): Promise<boolean> {
+  const policy = await tx.projectLandingPolicy.findFirst({
+    where: { projectId, confirmedAt: { not: null } },
+    select: { id: true },
+  });
+  return policy !== null;
+}
+
+/**
+ * Select the `STAGE_TASK` target ref for an Agent-First project (agent-first-landing.md §5.1, D4):
+ *   - `refs/heads/project/<slug>` when a staging branch is already active (`integrationRef !== upstreamRef`)
+ *     or when this task has any non-cancelled downstream dependent in the project (activating
+ *     `integrationRef` on `project_codebase`, unlocked by migration 2235, so J9 and SourceSelector
+ *     P4/P5 recognize it immediately);
+ *   - `refs/heads/orbit/task/<taskId>` otherwise, for fast cross-runner reachability without a
+ *     staging branch merge.
+ */
+async function resolveStageTaskTargetRef(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectId: string;
+    taskId: string;
+    codebase: CodebaseForJob;
+  },
+): Promise<string> {
+  if (input.codebase.integrationRef !== input.codebase.upstreamRef) {
+    return input.codebase.integrationRef;
+  }
+  const hasDependent = await tx.taskDependency.findFirst({
+    where: {
+      dependsOnTaskId: input.taskId,
+      task: { projectId: input.projectId, status: { not: TaskStatus.CANCELLED } },
+    },
+    select: { id: true },
+  });
+  if (hasDependent) {
+    const project = await tx.project.findUniqueOrThrow({
+      where: { id: input.projectId },
+      select: { title: true },
+    });
+    const branchRef = projectBranchRef(input.projectId, project.title);
+    await tx.projectCodebase.update({
+      where: { id: input.codebase.id },
+      data: { integrationRef: branchRef },
+    });
+    input.codebase.integrationRef = branchRef;
+    return branchRef;
+  }
+  return taskHoldingRef(input.taskId);
+}
+
+/**
+ * Insert one check-free `STAGE_TASK` job for an Agent-First project (agent-first-landing.md §5.1,
+ * D4), scheduled on the task session's runner so `delivered_sha` stages in ~2 seconds with zero
+ * project checks.
+ */
+async function queueStageTask(
+  tx: Prisma.TransactionClient,
+  input: {
+    ownerId: string;
+    projectId: string;
+    taskId: string;
+    codebase: CodebaseForJob;
+    session: { id: string; branch: string; runnerId: string | null };
+    targetRef?: string;
+    idempotencyKey?: string;
+    retry?: LandingRetryRequest;
+    cause?: EnqueueCause;
+  },
+): Promise<{ jobId: string; landingSessionId: string } | null> {
+  const inflight = await tx.projectIntegrationJob.count({
+    where: {
+      taskId: input.taskId,
+      kind: { in: ['LAND_TASK', 'STAGE_TASK'] },
+      state: { in: [...IN_FLIGHT_JOB_STATES] },
+    },
+  });
+  if (inflight > 0) return null;
+
+  const previous = await tx.projectIntegrationJob.aggregate({
+    where: { taskId: input.taskId, kind: 'STAGE_TASK' },
+    _max: { generation: true },
+  });
+  const generation = (previous._max.generation ?? 0) + 1;
+  const idempotencyKey = input.idempotencyKey ?? integrationIdempotencyKey({
+    kind: 'STAGE_TASK',
+    subjectId: input.taskId,
+    generation,
+  });
+  const alreadyOwed = await tx.projectIntegrationJob.findUnique({
+    where: { idempotencyKey },
+    select: { id: true },
+  });
+  if (alreadyOwed) return null;
+
+  const targetRef = input.targetRef ?? await resolveStageTaskTargetRef(tx, {
+    projectId: input.projectId,
+    taskId: input.taskId,
+    codebase: input.codebase,
+  });
+  const delivered = await tx.task.findFirst({
+    where: { id: input.taskId, ownerId: input.ownerId },
+    select: DELIVERED_WORK_COLUMNS,
+  });
+  const sourceSha = deliveredCommitOffered(delivered, input.session);
+
+  const landing = await openTaskLanding(tx, {
+    ownerId: input.ownerId,
+    projectId: input.projectId,
+    codebaseId: input.codebase.id,
+    taskId: input.taskId,
+  });
+  const jobId = randomUUID();
+  const created = await tx.projectIntegrationJob.createManyAndReturn({
+    data: [{
+      id: jobId,
+      projectId: input.projectId,
+      ownerId: input.ownerId,
+      codebaseId: input.codebase.id,
+      kind: 'STAGE_TASK' satisfies IntegrationJobKind,
+      generation,
+      taskId: input.taskId,
+      landingId: landing.id,
+      sessionId: input.session.id,
+      serialKey: integrationSerialKey({
+        kind: 'STAGE_TASK',
+        canonicalRepoUrl: input.codebase.canonicalRepoUrl,
+        targetRef,
+        projectId: input.projectId,
+      }),
+      targetRef,
+      upstreamRef: input.codebase.upstreamRef,
+      sourceRef: `refs/heads/${input.session.branch}`,
+      ...(sourceSha ? { sourceSha } : {}),
+      runnerId: input.session.runnerId,
+      idempotencyKey,
+      ...(input.retry
+        ? {
+            retryOfJobId: input.retry.ofJobId,
+            retryFailureClass: input.retry.failureClass,
+            retryReason: input.retry.reason,
+            retryRequestedBySessionId: input.retry.requestedBySessionId ?? null,
+            retryRequestedByUserId: input.retry.requestedByUserId ?? null,
+          }
+        : {}),
+    }],
+    skipDuplicates: true,
+    select: { id: true },
+  });
+  if (!created[0]?.id) {
+    await discardOpenedLanding(tx, landing);
+    return null;
+  }
+  const cause = input.cause ?? 'DONE';
+  await appendIntegrationJobEvent(tx, {
+    jobId: created[0].id,
+    key: 'enqueued',
+    kind: 'ENQUEUED',
+    claim: 0,
+    data: {
+      kind: 'STAGE_TASK',
+      generation,
+      targetRef,
+      sourceRef: `refs/heads/${input.session.branch}`,
+      cause,
+    },
+    text: enqueuedText({
+      kind: 'STAGE_TASK',
+      sourceRef: `refs/heads/${input.session.branch}`,
+      targetRef,
+      cause,
+    }),
+  });
+  await notifyRunnerWakeOnCommit(tx, await jobRunnerId(tx, input.session.id));
+  return { jobId: created[0].id, landingSessionId: landing.sessionId };
+}
+
 /**
  * The runner whose heartbeat carries a queued job: the one the job's session checkout lives on.
  * integration-job-relay.ts#claimOne joins exactly this path — `project_integration_job.session_id`
@@ -2595,6 +2849,7 @@ async function backfillFinishedCodeTasks(
   input: {
     ownerId: string; projectId: string; codebase: CodebaseForJob; exceptTaskId: string;
     line: 'MAIN' | 'PROJECT_BRANCH';
+    sealedPolicy?: boolean;
   },
 ): Promise<string[]> {
   const targetBranch = shortBranchName(input.codebase.integrationRef);
@@ -2649,6 +2904,18 @@ async function backfillFinishedCodeTasks(
       if (route !== 'QUEUE') continue;
     }
     const session = { id: work.id, branch: work.branch, runnerId: work.assignedRunnerId };
+    if (input.sealedPolicy) {
+      const staged = await queueStageTask(tx, {
+        ownerId: input.ownerId,
+        projectId: input.projectId,
+        taskId: candidate.id,
+        codebase: input.codebase,
+        session,
+        cause: 'BACKFILL',
+      });
+      if (staged) queued.push(candidate.id);
+      continue;
+    }
     if (input.line === 'MAIN') {
       const made = await queueTaskBranchCandidate(tx, {
         ownerId: input.ownerId,
