@@ -5004,7 +5004,7 @@ model ProjectLanding {
   projectId   String    @map("project_id") @db.Uuid
   ownerId     String    @map("owner_id") @db.Uuid
   codebaseId  String    @map("codebase_id") @db.Uuid
-  /// TASK | PROMOTION (`project_landing_subject_check`).
+  /// TASK | PROMOTION | CANDIDATE (`project_landing_subject_check`, widened in 2230).
   subject     String
   taskId      String?   @map("task_id") @db.Uuid
   promotionId String?   @map("promotion_id") @db.Uuid
@@ -5024,6 +5024,131 @@ model ProjectLanding {
   @@index([promotionId], map: "project_landing_promotion_idx")
   @@index([projectId, openedAt], map: "project_landing_project_idx")
   @@map("project_landing")
+}
+
+/// Owner-confirmed landing ruler for a project (one active row per project;
+/// docs/design/agent-first-landing.md §10.1, migration 2230).
+model ProjectLandingPolicy {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  projectId          String    @unique @map("project_id") @db.Uuid
+  ownerId            String    @map("owner_id") @db.Uuid
+  /// Only used before a ProjectCodebase row exists; once bound, ProjectCodebase.upstreamRef is authoritative (L6).
+  pendingUpstreamRef String?   @map("pending_upstream_ref")
+  /// AUTOMATIC | ASK_OWNER (defaults to ASK_OWNER until owner confirms at Start).
+  authority          String    @default("ASK_OWNER")
+  /// Plain-English verification & integration rules sealed at Start.
+  policyText         String    @map("policy_text")
+  /// Optional non-negotiable floor (D1): [{ kind: 'SHELL', command, name } | { kind: 'REQUIRE_GITHUB_PR' }]
+  hardGuardrails     Json      @default("[]") @map("hard_guardrails")
+  /// Bumped on every owner-confirmed edit; candidates bind to the revision they were judged against.
+  policyRevision     Int       @default(1) @map("policy_revision")
+  confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  confirmedByUserId  String?   @map("confirmed_by_user_id") @db.Uuid
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("project_landing_policy")
+}
+
+/// One candidate tree submitted to land into upstreamRef (1 task or a batch of N tasks;
+/// docs/design/agent-first-landing.md §10.1, migration 2230).
+///
+/// `landingId`, `catchUpFromId`, `policySessionId`, and `pullRequestId` are FK-free UUID history
+/// references (0423/0424) so Trash purge and task deletion never collide with the terminal-immutability
+/// trigger (`project_landing_candidate_terminal_guard`, J4).
+model ProjectLandingCandidate {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  projectId          String    @map("project_id") @db.Uuid
+  ownerId            String    @map("owner_id") @db.Uuid
+  codebaseId         String    @map("codebase_id") @db.Uuid
+  /// FK-free history reference to ProjectLanding (LANDING session container).
+  landingId          String    @map("landing_id") @db.Uuid
+  /// J1 serialization key: `<canonicalRepoUrl>#<upstreamRef>`. Partial unique index WHERE state = 'LANDING'.
+  serialKey          String    @map("serial_key")
+  policyRevision     Int       @map("policy_revision")
+  upstreamRef        String    @map("upstream_ref")
+  /// Native uuid[] (matching ProjectPromotion.includedTaskIds) for indexed ANY() queries.
+  sourceTaskIds      String[]  @default([]) @map("source_task_ids") @db.Uuid
+  sourceCommits      Json      @default("[]") @map("source_commits")
+  baseSha            String?   @map("base_sha") @db.Char(40)
+  candidateCommitSha String?   @map("candidate_commit_sha") @db.Char(40)
+  candidateTreeSha   String?   @map("candidate_tree_sha") @db.Char(40)
+  /// Holding ref on origin: refs/heads/orbit/candidate/<id> (cleaned on settlement).
+  candidateRef       String?   @map("candidate_ref")
+  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | LANDING | PULL_REQUEST | LANDED | CONFLICT | FAILED | DECLINED | CANCELLED | SUPERSEDED
+  state              String
+  failureCode        String?   @map("failure_code")
+  /// Parent candidate created before Smart Catch-Up (D3); FK-free history ref.
+  catchUpFromId      String?   @map("catch_up_from_id") @db.Uuid
+  catchUpAttempt     Int       @default(0) @map("catch_up_attempt")
+  /// Active POLICY_GATE session (FK-free history ref); retry count capped at 1.
+  policySessionId    String?   @map("policy_session_id") @db.Uuid
+  policyRetryCount   Int       @default(0) @map("policy_retry_count")
+  /// PASS | FAIL | NEEDS_OWNER (signed by Policy Agent in JUDGING, D2).
+  gateVerdict        String?   @map("gate_verdict")
+  gateSummary        String?   @map("gate_summary")
+  /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
+  pullRequestId      String?   @map("pull_request_id") @db.Uuid
+  landedSha          String?   @map("landed_sha") @db.Char(40)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  settledAt          DateTime? @map("settled_at") @db.Timestamptz(3)
+
+  @@index([projectId, createdAt], map: "project_landing_candidate_project_idx")
+  @@map("project_landing_candidate")
+}
+
+/// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
+/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+model ProjectLandingPlan {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  candidateId        String   @unique @map("candidate_id") @db.Uuid
+  ownerId            String   @map("owner_id") @db.Uuid
+  candidateCommitSha String   @map("candidate_commit_sha") @db.Char(40)
+  candidateTreeSha   String   @map("candidate_tree_sha") @db.Char(40)
+  /// LOW | MEDIUM | HIGH
+  riskLevel          String   @map("risk_level")
+  rationale          String
+  staticDiffFindings Json     @default("[]") @map("static_diff_findings")
+  wikiSourcesUsed    Json     @default("[]") @map("wiki_sources_used")
+  explicitlySkipped  Json     @default("[]") @map("explicitly_skipped")
+  requiresOwnerNote  String?  @map("requires_owner_note")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("project_landing_plan")
+}
+
+/// One executable step in a ProjectLandingPlan and its immutable Verification Receipt
+/// (docs/design/agent-first-landing.md §10.1, migration 2230).
+///
+/// `integrationJobId`, `verifierSessionId`, and `reusedStepId` are FK-free UUID history references.
+model ProjectLandingPlanStep {
+  id                     String    @id @default(uuid(7)) @db.Uuid
+  planId                 String    @map("plan_id") @db.Uuid
+  candidateId            String    @map("candidate_id") @db.Uuid
+  ownerId                String    @map("owner_id") @db.Uuid
+  stageIndex             Int       @default(0) @map("stage_index")
+  /// SHELL | AGENT_CHECK
+  kind                   String
+  name                   String
+  why                    String
+  spec                   Json
+  fromHardGuardrail      Boolean   @default(false) @map("from_hard_guardrail")
+  /// PENDING | RUNNING | PASSED | FAILED | INCONCLUSIVE | NEEDS_OWNER | REUSED | SKIPPED_UPSTREAM_FAIL | CANCELLED
+  status                 String    @default("PENDING")
+  /// Backing ProjectIntegrationJob (for SHELL) or VERIFIER Session (for AGENT_CHECK); FK-free.
+  integrationJobId       String?   @map("integration_job_id") @db.Uuid
+  verifierSessionId      String?   @map("verifier_session_id") @db.Uuid
+  verifierRetryCount     Int       @default(0) @map("verifier_retry_count")
+  reusedStepId           String?   @map("reused_step_id") @db.Uuid
+  originalReceiptBaseSha String?   @map("original_receipt_base_sha") @db.Char(40)
+  exitCode               Int?      @map("exit_code")
+  summary                String?
+  evidenceFileIds        Json      @default("[]") @map("evidence_file_ids")
+  outputMovedAt          DateTime? @map("output_moved_at") @db.Timestamptz(3)
+  startedAt              DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt             DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@index([planId, stageIndex], map: "project_landing_plan_step_plan_idx")
+  @@map("project_landing_plan_step")
 }
 
 /// One candidate for merging into a project's upstream, and what its owner did with it
