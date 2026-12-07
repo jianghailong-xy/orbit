@@ -25,7 +25,7 @@ test('the managed-runner parser isolates Android configuration errors and suppli
     [{ canary: { deadlineSeconds: 120 } }, 'deadlineSeconds'],
   ] as const) {
     const parsed = parseManagedRunnerProfile({ ...parent, sandbox: { ...parent.sandbox, android: { ...android, ...fields } } });
-    assert.ok(parsed.ok);
+    assert.ok(parsed.ok && parsed.profile.backend !== 'docker');
     const section = parsed.profile.sandbox!.android!;
     if (problem) {
       assert.ok(!section.enabled && section.error?.includes(problem));
