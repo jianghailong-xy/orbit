@@ -693,6 +693,9 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
 			fmt.Sprintf("the run reached its checkout with SOURCE %s and no pinned commit", src.State))
 	}
+	if src.Kind == sourceKindCandidateCommit {
+		return setupCandidateCommitWorktree(job, baseDir)
+	}
 	if job.Branch == "" {
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
 			"the session has no branch to isolate on, and a pinned run may not run in the workDir itself")
@@ -807,6 +810,242 @@ func refuseSourceWorktree(job *ClaimedSession, code, reason string) string {
 	job.SourceRefusal = &SourcePinRefusal{Code: code, Detail: map[string]interface{}{"reason": reason}}
 	logln(fmt.Sprintf("session %s — not starting: %s: %s", job.SessionID, code, reason))
 	return ""
+}
+
+// setupCandidateCommitWorktree checks out a CANDIDATE_COMMIT selector (agent-first-landing.md §10.2)
+// into an isolated detached worktree pinned to exact 40-hex candidateCommitSha. Used for read-only
+// POLICY_GATE and LANDING_VERIFIER sessions: no session branch is created, and post-turn
+// CHECK_MUTATED_TREE verifies HEAD and `git status --porcelain` remain untouched.
+func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
+	src := job.Source
+	pin := strings.ToLower(strings.TrimSpace(src.BaseSha))
+	if src.RevisionSha != "" {
+		rev := strings.ToLower(strings.TrimSpace(src.RevisionSha))
+		if !fullSha.MatchString(rev) || rev != pin {
+			return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
+				fmt.Sprintf("CANDIDATE_COMMIT pinned SHA %s does not match revisionSha %q", pin, src.RevisionSha))
+		}
+	}
+	if !strings.HasPrefix(src.Ref, candidateHoldingRefPrefix) || len(src.Ref) <= len(candidateHoldingRefPrefix) {
+		return refuseSourceWorktree(job, sourceRefusalRefNotFound,
+			fmt.Sprintf("CANDIDATE_COMMIT holding ref %q is invalid", src.Ref))
+	}
+	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
+	if err != nil || repoRoot == "" {
+		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			fmt.Sprintf("workDir %q is not a git checkout", baseDir))
+	}
+	// If the pinned commit is not yet in this runner's object store (e.g. already PINNED on another
+	// runner before Turn 2 or takeover), fetch the holding ref into a session-private ref first.
+	if _, err := git(repoRoot, "cat-file", "-e", pin+"^{commit}"); err != nil {
+		if src.RefAuthority == refAuthorityRemote {
+			remote := src.RemoteName
+			if remote == "" {
+				remote = "origin"
+			}
+			pinRef := sourcePinRefName(job.SessionID)
+			defer func() { _, _ = git(repoRoot, "update-ref", "-d", pinRef) }()
+			if fetchErr := fetchSourcePin(repoRoot, remote, src.Ref, pinRef); fetchErr != nil {
+				code := sourceRefusalAuthorityUnreachable
+				if mentionsMissingRef(fetchErr) && !isRefLockConflict(fetchErr) {
+					code = sourceRefusalRefNotFound
+				}
+				return refuseSourceWorktree(job, code,
+					fmt.Sprintf("could not fetch candidate holding ref %s from %s: %s", src.Ref, remote, gitStderr(fetchErr)))
+			}
+			fetched, revErr := git(repoRoot, "rev-parse", "--verify", pinRef+"^{commit}")
+			if revErr != nil || strings.ToLower(strings.TrimSpace(fetched)) != pin {
+				return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
+					fmt.Sprintf("candidate holding ref %s resolved to %q, want %s", src.Ref, strings.TrimSpace(fetched), pin))
+			}
+		}
+		if _, err := git(repoRoot, "cat-file", "-e", pin+"^{commit}"); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalShaUnavailable,
+				fmt.Sprintf("candidate commit %s is not in the repository at %s", pin, repoRoot))
+		}
+	}
+
+	wtPath := filepath.Join(worktreesDir(), job.SessionID)
+	rel, _ := filepath.Rel(repoRoot, baseDir)
+	if rel == "" || rel == "." || strings.HasPrefix(rel, "..") {
+		rel = "."
+	}
+	execDir := filepath.Join(wtPath, rel)
+
+	if isGitRepo(wtPath) {
+		_, symErr := git(wtPath, "symbolic-ref", "--quiet", "HEAD")
+		head, headErr := git(wtPath, "rev-parse", "HEAD")
+		if gitCommonDir(wtPath) == gitCommonDir(repoRoot) && symErr != nil && headErr == nil && strings.EqualFold(strings.TrimSpace(head), pin) {
+			job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
+			job.IsolationStatus = isoWorktree
+			logln(fmt.Sprintf("session %s — re-attached detached candidate worktree %s @ %s", job.SessionID, wtPath, shortSha(pin)))
+			return execDir
+		}
+		if err := retireCheckout(job.SessionID, wtPath); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+				fmt.Sprintf("the checkout at %s is not this candidate run's and could not be retired: %v", wtPath, err))
+		}
+	}
+
+	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), pin)
+	cloned, err := addSessionCheckout(job.SessionID, repoRoot, wtPath, pin, "--detach", wtPath, pin)
+	if err != nil {
+		_, _ = git(repoRoot, "update-ref", "-d", baseRefName(job.SessionID))
+		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
+	}
+	job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
+	job.IsolationStatus = isoWorktree
+	job.CheckoutCreation = checkoutCreation(cloned)
+	logln(fmt.Sprintf("session %s — isolated in detached candidate worktree %s @ %s (%s)",
+		job.SessionID, wtPath, shortSha(pin), src.Ref))
+	return execDir
+}
+
+const checkMutatedTreeCode = "CHECK_MUTATED_TREE"
+
+// mutatedTreeViolation describes why a read-only candidate worktree failed CHECK_MUTATED_TREE.
+type mutatedTreeViolation struct {
+	Head     string
+	Expected string
+	Dirty    string
+	Detail   string
+}
+
+func (v *mutatedTreeViolation) Error() string {
+	if v == nil {
+		return ""
+	}
+	if v.Detail != "" {
+		return v.Detail
+	}
+	var parts []string
+	if v.Head != "" && v.Expected != "" && !strings.EqualFold(v.Head, v.Expected) {
+		parts = append(parts, fmt.Sprintf("HEAD moved from %s to %s", shortSha(v.Expected), shortSha(v.Head)))
+	}
+	if v.Dirty != "" {
+		parts = append(parts, "working tree dirty: "+clip(v.Dirty, 500))
+	}
+	if len(parts) == 0 {
+		return "candidate working tree was mutated"
+	}
+	return strings.Join(parts, "; ")
+}
+
+// checkCandidateTreeClean enforces CHECK_MUTATED_TREE (agent-first-landing.md §6.4, §9.2):
+// verifies `git status --porcelain` is completely clean and `HEAD == expectedSha`.
+func checkCandidateTreeClean(dir, expectedSha string) *mutatedTreeViolation {
+	expected := strings.ToLower(strings.TrimSpace(expectedSha))
+	head, err := git(dir, "rev-parse", "HEAD")
+	if err != nil || strings.TrimSpace(head) == "" {
+		return &mutatedTreeViolation{
+			Expected: expected,
+			Detail:   "could not read candidate worktree HEAD: " + errText(err),
+		}
+	}
+	head = strings.ToLower(strings.TrimSpace(head))
+	dirty, err := git(dir, "status", "--porcelain")
+	if err != nil {
+		return &mutatedTreeViolation{
+			Head:     head,
+			Expected: expected,
+			Detail:   "could not read candidate worktree git status: " + errText(err),
+		}
+	}
+	dirty = strings.TrimSpace(dirty)
+	if head != expected || dirty != "" {
+		return &mutatedTreeViolation{
+			Head:     head,
+			Expected: expected,
+			Dirty:    clip(dirty, 2000),
+		}
+	}
+	return nil
+}
+
+// expectedCandidateSha returns the immutable commit SHA a CANDIDATE_COMMIT / read-only landing
+// session must remain pinned to.
+func expectedCandidateSha(job *ClaimedSession) string {
+	if job == nil {
+		return ""
+	}
+	if job.Source != nil {
+		if sha := strings.ToLower(strings.TrimSpace(job.Source.BaseSha)); fullSha.MatchString(sha) {
+			return sha
+		}
+		if sha := strings.ToLower(strings.TrimSpace(job.Source.RevisionSha)); fullSha.MatchString(sha) {
+			return sha
+		}
+	}
+	if job.Detached != nil && fullSha.MatchString(strings.ToLower(strings.TrimSpace(job.Detached.BaseSha))) {
+		return strings.ToLower(strings.TrimSpace(job.Detached.BaseSha))
+	}
+	if job.WT != nil && fullSha.MatchString(strings.ToLower(strings.TrimSpace(job.WT.BaseSha))) {
+		return strings.ToLower(strings.TrimSpace(job.WT.BaseSha))
+	}
+	return ""
+}
+
+func candidateWorktreeOf(job *ClaimedSession) *Worktree {
+	if job == nil {
+		return nil
+	}
+	if job.Detached != nil {
+		return job.Detached
+	}
+	return job.WT
+}
+
+// enforceCandidatePostTurnClean verifies post-turn CHECK_MUTATED_TREE after POLICY_GATE and
+// LANDING_VERIFIER turns (agent-first-landing.md §6.4, §9.2). If the checkout mutated files or
+// moved HEAD away from candidateCommitSha, req is turned into a FAILED turn carrying
+// CHECK_MUTATED_TREE.
+func enforceCandidatePostTurnClean(job *ClaimedSession, req *TurnCompleteRequest) *mutatedTreeViolation {
+	if job == nil || req == nil || (!isLandingReadOnlySession(job) && !isCandidateCommit(job)) {
+		return nil
+	}
+	wt := candidateWorktreeOf(job)
+	expected := expectedCandidateSha(job)
+	if wt == nil || expected == "" {
+		return nil
+	}
+	v := checkCandidateTreeClean(wt.Path, expected)
+	if v == nil {
+		req.WorktreeDirty = false
+		return nil
+	}
+	logln(fmt.Sprintf("session %s (%s) — %s: %s", job.SessionID, job.OpenedBy, checkMutatedTreeCode, v.Error()))
+	req.Status = stFailed
+	req.Subtype = checkMutatedTreeCode
+	req.Error = checkMutatedTreeCode + ": " + v.Error()
+	req.WorktreeDirty = true
+	return v
+}
+
+// finalizeCandidateCheckout settles a CANDIDATE_COMMIT / read-only landing session's detached
+// worktree at run end without ever creating a branch or committing mutations.
+func finalizeCandidateCheckout(job *ClaimedSession, req *RunFinalizeRequest) *mutatedTreeViolation {
+	wt := candidateWorktreeOf(job)
+	expected := expectedCandidateSha(job)
+	if wt == nil || expected == "" {
+		return nil
+	}
+	req.BaseSha = expected
+	req.WorktreeDetached = true
+	v := checkCandidateTreeClean(wt.Path, expected)
+	if v == nil {
+		req.WorktreeDirty = false
+		return nil
+	}
+	logln(fmt.Sprintf("session %s (%s) — finalize %s: %s", job.SessionID, job.OpenedBy, checkMutatedTreeCode, v.Error()))
+	req.Status = stFailed
+	req.Subtype = checkMutatedTreeCode
+	req.CaptureErrorCode = checkMutatedTreeCode
+	req.CaptureError = v.Error()
+	req.WorktreeDirty = true
+	if req.Error == "" {
+		req.Error = checkMutatedTreeCode + ": " + v.Error()
+	}
+	return v
 }
 
 // setupWorktree ensures a per-session git worktree exists for job and returns the dir
