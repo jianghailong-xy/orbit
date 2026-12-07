@@ -742,7 +742,7 @@ private fun isReleasedOrTerminal(detail: JsonObject): Boolean =
 
 /** User-facing explanation when capabilities prohibit sending (OrbitKit `ComposerLogic.blockedMessage`). */
 internal fun composerBlockedMessage(detail: JsonObject, capabilities: JsonObject?): String? {
-    if (capabilities == null || capabilities.flag("canSend") != false) return null
+    if (capabilities == null || capabilities.flag("canSend") != false || capabilities.flag("canResume") == true) return null
     val reason = capabilities.text("resumeBlockedReason")?.uppercase()
     return if (isReleasedOrTerminal(detail)) {
         resumeBlockedMessage(reason) ?: "This session cannot be resumed right now."
