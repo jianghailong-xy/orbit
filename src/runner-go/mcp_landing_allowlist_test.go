@@ -38,8 +38,8 @@ func callMCPJSONRPC(srv *mcpServer, method string, params interface{}) rpcRespon
 }
 
 // TestMCPPolicyGateAllowlistEnforced verifies that POLICY_GATE sessions ONLY list and execute
-// wiki_search, wiki_read, policy_gate_submit_plan, and policy_gate_record_verdict, and that
-// read-only git credentials refuse push attempts.
+// wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, and policy_gate_record_verdict, and
+// that read-only git credentials refuse push attempts.
 func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	var hits atomic.Int32
 	var lastMethod, lastPath, lastSession string
@@ -64,7 +64,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 
 	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 	listed := sortedMCPToolNames(srv.listedToolDescriptors())
-	want := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_read", "wiki_search"}
+	want := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
 	if strings.Join(listed, ",") != strings.Join(want, ",") {
 		t.Fatalf("POLICY_GATE tools/list = %v, want %v", listed, want)
 	}
@@ -93,6 +93,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	planResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
 		"name": policyGateSubmitPlanTool,
 		"arguments": map[string]interface{}{
+			"projectId":   "proj-1",
 			"candidateId": "cand-123",
 			"riskLevel":   "LOW",
 			"rationale":   "Docs only diff; fast check sufficient.",
@@ -105,7 +106,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	if planRes["isError"] == true {
 		t.Fatalf("policy_gate_submit_plan failed: %+v", planRes)
 	}
-	if lastMethod != http.MethodPost || lastPath != "/api/runner/landings/cand-123/plan" || lastSession != "sess-policy-gate-1" {
+	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-123/policy-gate/plan" || lastSession != "sess-policy-gate-1" {
 		t.Fatalf("submit plan hit %s %s (session=%q)", lastMethod, lastPath, lastSession)
 	}
 
@@ -113,6 +114,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	verdictResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
 		"name": policyGateRecordVerdictTool,
 		"arguments": map[string]interface{}{
+			"projectId":   "proj-1",
 			"candidateId": "cand-123",
 			"verdict":     "PASS",
 			"summary":     "All steps passed cleanly.",
@@ -122,7 +124,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	if verdictRes["isError"] == true {
 		t.Fatalf("policy_gate_record_verdict failed: %+v", verdictRes)
 	}
-	if lastMethod != http.MethodPost || lastPath != "/api/runner/landings/cand-123/verdict" || lastBody["verdict"] != "PASS" {
+	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-123/policy-gate/verdict" || lastBody["verdict"] != "PASS" {
 		t.Fatalf("record verdict hit %s %s body=%+v", lastMethod, lastPath, lastBody)
 	}
 }
@@ -220,8 +222,9 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
 	listed := sortedMCPToolNames(srv.listedToolDescriptors())
 	for _, name := range listed {
-		allowed := name == "file_upload" || name == verifierReportStepResultTool ||
-			strings.HasPrefix(name, "browser_") ||
+		allowed := name == "file_upload" || name == "file_list" || name == "file_fetch" ||
+			name == verifierReportStepResultTool ||
+			(strings.HasPrefix(name, "browser_") && name != "browser_request_sign_in") ||
 			strings.HasPrefix(name, "sandbox_") ||
 			strings.HasPrefix(name, "bg_")
 		if !allowed {
@@ -233,7 +236,8 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 		listedSet[name] = true
 	}
 	for _, required := range []string{
-		"file_upload", "browser_open", "browser_status", "browser_clear_logins",
+		"file_upload", "file_list", "file_fetch",
+		"browser_open", "browser_status", "browser_clear_logins",
 		"sandbox_create", "sandbox_stop", "bg_run", "bg_output", "bg_kill", "bg_list",
 		verifierReportStepResultTool,
 	} {
@@ -245,6 +249,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	// Disallowed tools must be refused locally with ZERO HTTP hits.
 	for _, disallowed := range []string{
 		"session_send", "task_create", "merge_receipt", "wiki_propose", "wiki_search",
+		"browser_request_sign_in",
 		"policy_gate_submit_plan", "policy_gate_record_verdict",
 		"delegate", "subagent_send", "landing_submit_candidate", "landing_policy_propose_change",
 	} {
@@ -265,9 +270,10 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	verResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
 		"name": verifierReportStepResultTool,
 		"arguments": map[string]interface{}{
+			"projectId":       "proj-1",
 			"candidateId":     "cand-9",
 			"stepId":          "step-4",
-			"verdict":         "PASS",
+			"result":          "PASS",
 			"summary":         "Settings and Start Card rendered cleanly.",
 			"evidenceFileIds": []interface{}{"file-1", "file-2"},
 		},
@@ -276,8 +282,8 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	if verRes["isError"] == true {
 		t.Fatalf("verifier_report_step_result failed: %+v", verRes)
 	}
-	if lastMethod != http.MethodPost || lastPath != "/api/runner/landings/cand-9/steps/step-4/result" || lastSession != "sess-verifier-1" {
-		t.Fatalf("verifier report hit %s %s (session=%q)", lastMethod, lastPath, lastSession)
+	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-9/steps/step-4/verifier-result" || lastSession != "sess-verifier-1" || lastBody["result"] != "PASS" {
+		t.Fatalf("verifier report hit %s %s (session=%q, body=%+v)", lastMethod, lastPath, lastSession, lastBody)
 	}
 
 	// Ordinary session: sees landing_policy_propose_change, landing_submit_candidate, project_landing_get;

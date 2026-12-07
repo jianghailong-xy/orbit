@@ -19,8 +19,9 @@ import (
 //   - verifier_report_step_result   (System LANDING_VERIFIER session only → runtime AGENT_CHECK result)
 //
 // Runner-side MCP allowlists (enforced on BOTH tools/list and tools/call):
-//   - POLICY_GATE:      wiki_search, wiki_read, policy_gate_submit_plan, policy_gate_record_verdict
-//   - LANDING_VERIFIER: file_upload, browser_*, sandbox_*, bg_*, verifier_report_step_result
+//   - POLICY_GATE:      wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, policy_gate_record_verdict
+//   - LANDING_VERIFIER: file_upload, file_list, file_fetch, browser_* (excluding browser_request_sign_in),
+//     sandbox_*, bg_*, verifier_report_step_result
 //   - Ordinary sessions: cannot list or invoke policy_gate_submit_plan, policy_gate_record_verdict,
 //     or verifier_report_step_result.
 
@@ -65,14 +66,17 @@ func landingRoleAllowsTool(role, name string) bool {
 	switch role {
 	case openedByPolicyGate:
 		switch name {
-		case "wiki_search", "wiki_read", policyGateSubmitPlanTool, policyGateRecordVerdictTool:
+		case "wiki_search", "wiki_read", "wiki_get", policyGateSubmitPlanTool, policyGateRecordVerdictTool:
 			return true
 		default:
 			return false
 		}
 	case openedByLandingVerifier:
-		if name == "file_upload" || name == verifierReportStepResultTool {
+		switch name {
+		case "file_upload", "file_list", "file_fetch", verifierReportStepResultTool:
 			return true
+		case "browser_request_sign_in":
+			return false
 		}
 		return strings.HasPrefix(name, "browser_") ||
 			strings.HasPrefix(name, "sandbox_") ||
@@ -103,9 +107,9 @@ func landingRoleToolRefusal(role, name string) string {
 	}
 	switch role {
 	case openedByPolicyGate:
-		return name + " is not allowed in a POLICY_GATE session (allowed MCP tools: wiki_search, wiki_read, policy_gate_submit_plan, policy_gate_record_verdict)"
+		return name + " is not allowed in a POLICY_GATE session (allowed MCP tools: wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, policy_gate_record_verdict)"
 	case openedByLandingVerifier:
-		return name + " is not allowed in a LANDING_VERIFIER session (allowed MCP tools: file_upload, browser_*, sandbox_*, bg_*, verifier_report_step_result)"
+		return name + " is not allowed in a LANDING_VERIFIER session (allowed MCP tools: file_upload, file_list, file_fetch, browser_status, browser_open, browser_clear_logins, sandbox_*, bg_*, verifier_report_step_result)"
 	default:
 		switch name {
 		case policyGateSubmitPlanTool, policyGateRecordVerdictTool:
@@ -199,6 +203,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"staticDiffFindings, wikiSourcesUsed, stages of SHELL and AGENT_CHECK steps, explicitlySkipped, " +
 				"and optional requiresOwnerReview) for the candidate being evaluated.",
 			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project ID owning the candidate."),
 				"candidateId": str("The landing candidate ID being planned."),
 				"riskLevel": map[string]interface{}{
 					"type":        "string",
@@ -259,7 +264,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 					},
 					"required": []string{"reason"},
 				},
-			}, "candidateId", "riskLevel", "rationale", "stages"),
+			}, "projectId", "candidateId", "riskLevel", "rationale", "stages"),
 		},
 		{
 			"name": policyGateRecordVerdictTool,
@@ -267,6 +272,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"exit code, CHECK_MUTATED_TREE status, and verifier evidence, sign the final GateVerdict " +
 				"(PASS, FAIL, or NEEDS_OWNER) for the candidate.",
 			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project ID owning the candidate."),
 				"candidateId": str("The landing candidate ID being judged."),
 				"verdict": map[string]interface{}{
 					"type":        "string",
@@ -275,19 +281,20 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				},
 				"summary": str("Concise summary of the evidence reviewed and why this verdict was signed."),
 				"notes":   str("Optional additional notes for the owner or coordinator."),
-			}, "candidateId", "verdict", "summary"),
+			}, "projectId", "candidateId", "verdict", "summary"),
 		},
 		{
 			"name": verifierReportStepResultTool,
-			"description": "System LANDING_VERIFIER tool: report the runtime AGENT_CHECK verification verdict " +
+			"description": "System LANDING_VERIFIER tool: report the runtime AGENT_CHECK verification result " +
 				"(PASS, FAIL, or NEEDS_OWNER), summary, and uploaded evidenceFileIds for the assigned plan step.",
 			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project ID owning the candidate."),
 				"candidateId": str("The landing candidate ID being verified."),
 				"stepId":      str("The plan step ID assigned to this verifier session."),
-				"verdict": map[string]interface{}{
+				"result": map[string]interface{}{
 					"type":        "string",
 					"enum":        []string{"PASS", "FAIL", "NEEDS_OWNER"},
-					"description": "Step verification verdict: PASS, FAIL, or NEEDS_OWNER.",
+					"description": "Step verification result: PASS, FAIL, or NEEDS_OWNER.",
 				},
 				"summary": str("Concrete runtime findings observed during verification."),
 				"evidenceFileIds": map[string]interface{}{
@@ -295,7 +302,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 					"description": "Uploaded file IDs (screenshots, HTTP/CLI transcripts) proving the result.",
 					"items":       map[string]interface{}{"type": "string"},
 				},
-			}, "candidateId", "stepId", "verdict", "summary"),
+			}, "projectId", "candidateId", "stepId", "result", "summary"),
 		},
 	}
 }
@@ -356,11 +363,12 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 		return toolResult(prettyJSON(raw), false), true
 
 	case policyGateSubmitPlanTool:
+		projectID := getString(args, "projectId")
 		candidateID := getString(args, "candidateId")
 		riskLevel := getString(args, "riskLevel")
 		rationale := getString(args, "rationale")
-		if candidateID == "" || riskLevel == "" || rationale == "" {
-			return toolResult("candidateId, riskLevel, and rationale are required", true), true
+		if projectID == "" || candidateID == "" || riskLevel == "" || rationale == "" {
+			return toolResult("projectId, candidateId, riskLevel, and rationale are required", true), true
 		}
 		if _, ok := args["stages"]; !ok {
 			return toolResult("stages is required", true), true
@@ -373,18 +381,19 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 			"rationale": rationale,
 		}
 		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped", "requiresOwnerReview")
-		raw, err := s.t.policyGateSubmitPlan(s.sessionID, candidateID, body)
+		raw, err := s.t.policyGateSubmitPlan(s.sessionID, projectID, candidateID, body)
 		if err != nil {
 			return toolResult("policy_gate_submit_plan failed: "+err.Error(), true), true
 		}
 		return toolResult(prettyJSON(raw), false), true
 
 	case policyGateRecordVerdictTool:
+		projectID := getString(args, "projectId")
 		candidateID := getString(args, "candidateId")
 		verdict := getString(args, "verdict")
 		summary := getString(args, "summary")
-		if candidateID == "" || verdict == "" || summary == "" {
-			return toolResult("candidateId, verdict, and summary are required", true), true
+		if projectID == "" || candidateID == "" || verdict == "" || summary == "" {
+			return toolResult("projectId, candidateId, verdict, and summary are required", true), true
 		}
 		if verdict != "PASS" && verdict != "FAIL" && verdict != "NEEDS_OWNER" {
 			return toolResult("verdict must be PASS, FAIL, or NEEDS_OWNER", true), true
@@ -397,32 +406,33 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 			"summary": summary,
 		}
 		copyIfPresent(body, args, "notes")
-		raw, err := s.t.policyGateRecordVerdict(s.sessionID, candidateID, body)
+		raw, err := s.t.policyGateRecordVerdict(s.sessionID, projectID, candidateID, body)
 		if err != nil {
 			return toolResult("policy_gate_record_verdict failed: "+err.Error(), true), true
 		}
 		return toolResult(prettyJSON(raw), false), true
 
 	case verifierReportStepResultTool:
+		projectID := getString(args, "projectId")
 		candidateID := getString(args, "candidateId")
 		stepID := getString(args, "stepId")
-		verdict := getString(args, "verdict")
+		result := firstNonEmpty(getString(args, "result"), getString(args, "verdict"))
 		summary := getString(args, "summary")
-		if candidateID == "" || stepID == "" || verdict == "" || summary == "" {
-			return toolResult("candidateId, stepId, verdict, and summary are required", true), true
+		if projectID == "" || candidateID == "" || stepID == "" || result == "" || summary == "" {
+			return toolResult("projectId, candidateId, stepId, result, and summary are required", true), true
 		}
-		if verdict != "PASS" && verdict != "FAIL" && verdict != "NEEDS_OWNER" {
-			return toolResult("verdict must be PASS, FAIL, or NEEDS_OWNER", true), true
+		if result != "PASS" && result != "FAIL" && result != "NEEDS_OWNER" {
+			return toolResult("result must be PASS, FAIL, or NEEDS_OWNER", true), true
 		}
 		if s.sessionID == "" {
 			return toolResult("verifier_report_step_result requires a LANDING_VERIFIER session context", true), true
 		}
 		body := map[string]interface{}{
-			"verdict": verdict,
+			"result":  result,
 			"summary": summary,
 		}
-		copyIfPresent(body, args, "evidenceFileIds")
-		raw, err := s.t.verifierReportStepResult(s.sessionID, candidateID, stepID, body)
+		copyIfPresent(body, args, "evidenceFileIds", "checkMutatedTree")
+		raw, err := s.t.verifierReportStepResult(s.sessionID, projectID, candidateID, stepID, body)
 		if err != nil {
 			return toolResult("verifier_report_step_result failed: "+err.Error(), true), true
 		}
@@ -470,27 +480,36 @@ func (t *Transport) getProjectLandings(sessionID, projectID, candidateID string)
 	return out, err
 }
 
-func (t *Transport) policyGateSubmitPlan(sessionID, candidateID string, body map[string]interface{}) (json.RawMessage, error) {
+func (t *Transport) policyGateSubmitPlan(sessionID, projectID, candidateID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
 	if err := validatePathSegmentID(candidateID); err != nil {
 		return nil, err
 	}
 	var out json.RawMessage
-	err := t.doHeaders(nil, "POST", "/runner/landings/"+url.PathEscape(candidateID)+"/plan",
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/policy-gate/plan",
 		body, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }
 
-func (t *Transport) policyGateRecordVerdict(sessionID, candidateID string, body map[string]interface{}) (json.RawMessage, error) {
+func (t *Transport) policyGateRecordVerdict(sessionID, projectID, candidateID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
 	if err := validatePathSegmentID(candidateID); err != nil {
 		return nil, err
 	}
 	var out json.RawMessage
-	err := t.doHeaders(nil, "POST", "/runner/landings/"+url.PathEscape(candidateID)+"/verdict",
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/policy-gate/verdict",
 		body, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }
 
-func (t *Transport) verifierReportStepResult(sessionID, candidateID, stepID string, body map[string]interface{}) (json.RawMessage, error) {
+func (t *Transport) verifierReportStepResult(sessionID, projectID, candidateID, stepID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
 	if err := validatePathSegmentID(candidateID); err != nil {
 		return nil, err
 	}
@@ -498,7 +517,7 @@ func (t *Transport) verifierReportStepResult(sessionID, candidateID, stepID stri
 		return nil, err
 	}
 	var out json.RawMessage
-	err := t.doHeaders(nil, "POST", "/runner/landings/"+url.PathEscape(candidateID)+"/steps/"+url.PathEscape(stepID)+"/result",
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/steps/"+url.PathEscape(stepID)+"/verifier-result",
 		body, &out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }
