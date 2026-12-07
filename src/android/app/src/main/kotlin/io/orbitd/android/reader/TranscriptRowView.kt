@@ -283,7 +283,6 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         "error", "auth_error" -> "Error"
         "notice", "diagnostic", "auth_settled" -> "Notice"
         "auto_retry" -> EngineErrors.autoRetryTitle(shown.fields.string("variant") == "quota", shown.body())
-        "background_task" -> "Background work"
         else -> event.type.replace('_', ' ').replaceFirstChar(Char::uppercase)
     }
     // The turn Orbit sent to continue a turn the owner's Update Now cut: Orbit's words, written for the agent, so one grey Orbit line
@@ -310,10 +309,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val dshRepair = if (event.type == "error") DshRuntime.repair(shown.body().trim())?.takeIf { console?.executesDsh == true } else null
     // A reply is the page's own text (iOS `AssistantBubbleView`): no heading, copied by selecting it, or by TalkBack's Copy message.
     val plainReply = event.type == "assistant" && !detailOnly && cards.isEmpty() && repair == null
-    // A person's bubble and a plain reply sit on the list's own 16dp margin, as iOS's 16pt; other rows keep their 10dp inset.
-    // Nor do they, or a stretch of reasoning, add any above or below: the list's 12dp between rows is iOS's 6 + 6 (`rowInsets`).
+    // A person's bubble, a plain reply and a stretch of reasoning sit on the list's own 16dp margin, as iOS's 16pt; other rows keep
+    // their 10dp inset (a highlighted thinking row keeps the inset so its tint frames it). None of the three adds vertical padding:
+    // the list's 12dp between rows is iOS's 6 + 6 (`rowInsets`).
     val bare = userBubble || plainReply || event.type == "thinking"
-    Column(Modifier.fillMaxWidth().background(bg).padding(horizontal = if (userBubble || plainReply) 0.dp else 10.dp,
+    Column(Modifier.fillMaxWidth().background(bg).padding(horizontal = if (userBubble || plainReply || event.type == "thinking" && !highlighted) 0.dp else 10.dp,
         vertical = if (bare) 0.dp else 10.dp).testTag(row.key)
         .then(if (plainReply) Modifier.semantics { customActions = listOf(CustomAccessibilityAction("Copy message") { loadFull(copy = true); true }) }
             else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -488,13 +488,19 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
         } else if (event.type == "thinking") {
             // A06-11 (iOS 471b2afbb, d55e9900b): settled, a stretch of reasoning folds to one line that says what it cost —
-            // adjacent blocks folded into it — and opens to the reasoning itself.
+            // adjacent blocks folded into it — and opens to the reasoning itself at aside prose size, selectable like iOS `ThinkingView`.
             val text = remember(row) { row.thinkingText() }
             val label = remember(row, text) { ThinkingSummary.settledLabel(text.length, row.blocks, row.thinkingMs()) }
             ThinkingFold(label, expanded) { expanded = !expanded }
             if (expanded) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { MarkdownText(text, open = open) }
-                TextButton(onClick = { if (text.length > COPY_TEXT_LIMIT) copyOverflow = text else clipboard.setText(AnnotatedString(text)) }) { Text("Copy message") }
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+                    MarkdownText(text, Modifier.semantics {
+                        customActions = listOf(CustomAccessibilityAction("Copy message") {
+                            if (text.length > COPY_TEXT_LIMIT) copyOverflow = text else clipboard.setText(AnnotatedString(text))
+                            true
+                        })
+                    }, open = open, bodyStyle = MaterialTheme.typography.bodyMedium)
+                }
             }
         } else if (event.type == "interrupt") {
             // The title is the whole row, as on web and iOS: the payload is the runner's bookkeeping (the request a Stop answered, the

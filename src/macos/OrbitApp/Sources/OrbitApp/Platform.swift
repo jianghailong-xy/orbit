@@ -177,12 +177,24 @@ extension Color {
     /// built-in light/dark `Color`, so this bridges through the platform colour's dynamic provider.
     init(light: Color, dark: Color) {
         #if os(macOS)
+        // Convert SwiftUI Colors once at init time and switch on `appearance.name` directly; calling
+        // `NSColor(dark)` / `bestMatch(from: [.aqua, .darkAqua])` inside the provider ran hundreds of
+        // times per render pass and dominated dynamic color resolution on macOS.
+        let lightColor = NSColor(light)
+        let darkColor = NSColor(dark)
         self.init(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(dark) : NSColor(light)
+            switch appearance.name {
+            case .darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark:
+                return darkColor
+            default:
+                return lightColor
+            }
         })
         #elseif os(iOS)
+        let lightColor = UIColor(light)
+        let darkColor = UIColor(dark)
         self.init(uiColor: UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
+            traits.userInterfaceStyle == .dark ? darkColor : lightColor
         })
         #endif
     }
@@ -217,19 +229,20 @@ extension Color {
     /// solid tone behind the content lets the frosted sidebar read by contrast. Light used to be a
     /// warm off-white (#F6F6F4); between the white window toolbar, the session's white status bar
     /// and the white composer it read as a grey band that had not been painted over.
-    static var orbitSurface: Color {
-        Color(light: .white,
-              dark:  Color(red: 0.12,  green: 0.12,  blue: 0.13))
-    }
+    static let orbitSurface = Color(
+        light: .white,
+        dark:  Color(red: 0.12, green: 0.12, blue: 0.13)
+    )
 
     /// The transcript's floating scroll-to-latest puck. Light: plain white, lifted off the white
     /// transcript by its shadow alone. Dark: deliberately *not* the transcript's own near-black — an
     /// opaque black disc on a black backdrop, edged by a black shadow, is invisible — but a raised grey
     /// that reads as a disc unaided. Lighter than both dark backdrops it sits on (iOS's black system
     /// background and macOS's `orbitSurface`).
-    static var floatingDiscSurface: Color {
-        Color(light: .white, dark: Color(red: 0.18, green: 0.18, blue: 0.19))
-    }
+    static let floatingDiscSurface = Color(
+        light: .white,
+        dark:  Color(red: 0.18, green: 0.18, blue: 0.19)
+    )
 }
 
 extension View {

@@ -1,16 +1,12 @@
 package io.orbitd.android.reader
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -18,7 +14,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
@@ -33,14 +28,18 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.taskprojects.SharePanelCopy
 import io.orbitd.android.tasks.resolvedRunState
 import io.orbitd.android.toast.OrbitToasts
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
+import io.orbitd.android.ui.OrbitMenuShape
 import kotlinx.serialization.json.JsonObject
 
 /** A run that is live — queued, running, waiting for input or interrupted — is what completing the session or moving it
  * to Trash stops (OrbitKit `SessionRunState.isLive`). */
 private val LIVE = setOf("QUEUED", "RUNNING", "AWAITING_INPUT", "INTERRUPTED")
 
-/** Corner radius of the session overflow menu, matching iOS's floating menu card (`ComposerAddMenu` / `RowContextMenu`). */
-internal val SessionMenuShape = RoundedCornerShape(26.dp)
+/** Corner radius of the session overflow menu, shared with [OrbitDropdownMenu]. */
+internal val SessionMenuShape = OrbitMenuShape
 
 /**
  * The session page's horizontal `⋯` in the floating header bar (iOS d2858a5e8, `ConsoleView.sessionMenu`), in iOS's order and
@@ -59,7 +58,6 @@ internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: 
     var expanded by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val enabled = session != null
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     Box(
         modifier = Modifier
             .size(SESSION_HEADER_PILL_HEIGHT)
@@ -73,22 +71,16 @@ internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: 
             modifier = Modifier.size(20.dp),
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
         )
-        if (session != null) DropdownMenu(
+        if (session != null) OrbitDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.widthIn(min = 250.dp, max = 280.dp).testTag("session-menu"),
             offset = DpOffset((-8).dp, 6.dp),
-            shape = SessionMenuShape,
-            containerColor = if (light) Color.White else Color(0xFF252527),
-            tonalElevation = 0.dp,
-            shadowElevation = if (light) 14.dp else 10.dp,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.08f else 0.14f)),
         ) {
             fun press(action: () -> Unit): () -> Unit = { expanded = false; action() }
             val view = SessionView.entries.firstOrNull { it.name == session.lifecycleState } ?: SessionView.OPEN
             val restorable = writable && session.capabilities?.allows(SessionAction.RESTORE) != false
             val restore = press { actions.restore(session.id, session.title) }
-            Spacer(Modifier.height(2.dp))
             if (view == SessionView.TRASH) {
                 SessionMenuItem("Settings", R.drawable.ic_settings, onClick = press(settings))
                 SessionMenuDivider()
@@ -129,12 +121,11 @@ internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: 
                 SessionMenuItem("Move to Trash", R.drawable.ic_trash, writable, stops, danger = true,
                     onClick = press { actions.trash(session.id, session.title, left) })
             }
-            Spacer(Modifier.height(2.dp))
         }
     }
 }
 
-/** One action row of [SessionMenu]: 19 dp leading icon, 14 dp gap, 17 sp regular label, optional muted subtitle, red when [danger]. */
+/** One action row of [SessionMenu]: delegates to [OrbitMenuItem]. */
 @Composable
 private fun SessionMenuItem(
     title: String,
@@ -144,44 +135,18 @@ private fun SessionMenuItem(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val alpha = if (enabled) 1f else 0.38f
-    val labelColor = (if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface).copy(alpha = alpha)
-    val iconColor = (when {
-        danger -> MaterialTheme.colorScheme.error
-        light -> Color(0xFF8A8A8E)
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }).copy(alpha = alpha)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 43.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(19.dp), tint = iconColor)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = labelColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (note != null) Text(
-                note,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 0.8f else 0.38f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    OrbitMenuItem(
+        label = title,
+        icon = icon,
+        enabled = enabled,
+        note = note,
+        danger = danger,
+        onClick = onClick,
+    )
 }
 
-/** Subtle inset hairline separating action groups in [SessionMenu], matching iOS's section dividers. */
+/** Subtle inset hairline separating action groups in [SessionMenu]. */
 @Composable
 private fun SessionMenuDivider() {
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-        thickness = 0.75.dp,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (light) 0.10f else 0.14f),
-    )
+    OrbitMenuDivider()
 }

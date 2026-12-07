@@ -30,6 +30,7 @@ import io.orbitd.android.core.protocol.PermissionModes
 import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.OrbitMenuDivider
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 
@@ -96,7 +97,7 @@ internal fun ModeMenuHead(capsule: ModeCapsule) {
         append(head.text)
     }, Modifier.widthIn(max = 280.dp).padding(horizontal = 16.dp, vertical = 10.dp).testTag("composer-mode-head"),
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    HorizontalDivider()
+    OrbitMenuDivider()
 }
 
 /** One mode change in the transcript (B1): a quiet line on the left, a shield before it, the mode in bold; amber while it is the line

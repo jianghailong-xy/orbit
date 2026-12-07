@@ -1,5 +1,6 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
 import io.orbitd.android.core.protocol.SessionCapabilities
@@ -207,11 +208,48 @@ data class SessionGroup(val id: String, val title: String, val sessions: List<Di
 internal fun listShowsFolders(isFolder: Boolean, view: SessionView, tag: String?, grouping: Grouping) =
     !isFolder && view != SessionView.TRASH && tag == null && grouping != Grouping.TAG
 
+/** Folders by name as iOS `SessionFolderGrouping.byName` (`localizedStandardCompare`) orders them: case-insensitive with digit
+ * runs compared by numeric value ("Sprint 2" before "Sprint 10"), and id settling a tie. */
+internal fun orderedFolders(folders: List<Folder>): List<Folder> =
+    folders.sortedWith(Comparator { a, b -> compareNatural(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id) })
+
+internal fun compareNatural(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            val ai = i; while (i < a.length && a[i].isDigit()) i++
+            val bj = j; while (j < b.length && b[j].isDigit()) j++
+            val an = a.substring(ai, i).trimStart('0')
+            val bn = b.substring(bj, j).trimStart('0')
+            val cmp = an.length.compareTo(bn.length).takeIf { it != 0 }
+                ?: an.compareTo(bn).takeIf { it != 0 }
+                ?: (i - ai).compareTo(j - bj)
+            if (cmp != 0) return cmp
+        } else {
+            val cmp = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+            if (cmp != 0) return cmp
+            i++; j++
+        }
+    }
+    return a.length.compareTo(b.length)
+}
+
 internal fun List<DirectorySession>.withoutScheduledRuns() = filterNot { it.isScheduledRun || it.isScheduleChange }
 
 internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean)
 
-internal fun List<DirectorySession>.folderNeedsYouCount() = count { it.pendingApprovals > 0 && it.waitingKind != "START_REQUEST" }
+/** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
+ *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting
+ *  conversation regardless of how many approvals wait on it, leaving out a project whose only wait is `START_REQUEST`,
+ *  and counting any row that carries an owner item. */
+internal fun DirectorySession.countsAsNeedsYou(): Boolean =
+    (pendingApprovals > 0 && waitingKind != "START_REQUEST") ||
+        NeedsYouLogic.ownerItems(ownerItems?.filterIsInstance<JsonObject>().orEmpty()).isNotEmpty()
+
+internal fun List<DirectorySession>.needsYouCount() = count(DirectorySession::countsAsNeedsYou)
+
+internal fun List<DirectorySession>.folderNeedsYouCount() = needsYouCount()
 
 internal object ScheduledRunsFolder {
     const val ID = "scheduled"

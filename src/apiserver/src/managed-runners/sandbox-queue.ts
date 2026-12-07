@@ -83,7 +83,7 @@ export function roomQueuedFor(from: ManagedSandboxState | null): SandboxRoom {
 }
 
 /** What a request asks for, in the columns its Pods and its volume are sized from. */
-export type SandboxAsk = Pick<ManagedSandbox, 'reservedCpu' | 'reservedMemoryMiB' | 'diskGiB'>;
+export type SandboxAsk = Pick<ManagedSandbox, 'reservedCpu' | 'reservedMemoryMiB' | 'diskGiB'> & Partial<Pick<ManagedSandbox, 'kind'>>;
 
 /** Whether `ask` is no smaller than `than` in `room`: as much CPU and memory or more; for a volume, as many GiB or more. */
 export function noSmaller(room: SandboxRoom, ask: SandboxAsk, than: SandboxAsk): boolean {
@@ -105,6 +105,7 @@ export async function queuedAheadNoLarger(
     where: {
       deploymentId,
       state: 'QUEUED',
+      ...(ask.kind !== 'ANDROID' && { NOT: { kind: 'ANDROID', queueCause: { in: ['BEHIND', 'SCHEDULER'] } } }),
       ...(room === 'volume'
         ? { queuedFrom: 'PROVISIONING', diskGiB: { lte: ask.diskGiB } }
         : { queuedFrom: { in: COMPUTE_FROM }, reservedCpu: { lte: ask.reservedCpu }, reservedMemoryMiB: { lte: ask.reservedMemoryMiB } }),

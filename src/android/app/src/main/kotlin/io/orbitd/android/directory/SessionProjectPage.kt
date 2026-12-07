@@ -103,9 +103,9 @@ internal fun SessionProjectRowView(row: SessionProjectRow, onOpen: () -> Unit, o
                 val down = row.coordinatorDown?.let { if (it == SessionProjectRow.CoordinatorDown.FAILED) SessionRowIcon.FAILED else SessionRowIcon.RETRYING }
                 SessionRowIcons(listOfNotNull(down) + remember(coordinator) { SessionDisplay.rowIcons(coordinator.displayFacts) }
                     .filter { it != SessionRowIcon.FAILED && it != SessionRowIcon.RETRYING })
-                coordinator.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             }
             ProjectIndicator(row.indicator)
+            row.coordinator?.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             // An instant this clock cannot read draws no time at all.
             (row.listedAt ?: row.createdAt)?.let { WikiDate.relative(it, Instant.now()) }?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false)

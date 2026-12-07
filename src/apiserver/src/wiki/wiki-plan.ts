@@ -1342,6 +1342,59 @@ export class WikiPlans {
 
   // ── Writes ────────────────────────────────────────────────────────────────────────────────────
 
+  /** Replace the plan under the cleanup's space lock. Replacing the confirmed version also fences
+   * document writes prepared before the cleanup. Carry any current draft forward separately. */
+  async cleanIsolationIn(
+    tx: Prisma.TransactionClient,
+    ownerId: string,
+    spaceId: string,
+    allowedProjects: ReadonlySet<string>,
+    affectedSections: ReadonlySet<string>,
+    fenceDocuments: boolean,
+  ): Promise<number | null> {
+    const current = await tx.wikiPlan.findMany({
+      where: { ownerId, spaceId, status: { in: ['confirmed', 'draft'] } },
+      orderBy: { version: 'desc' },
+      select: VERSION_SELECT,
+    });
+    const confirmed = current.find((row) => row.status === 'confirmed');
+    const draft = current.find((row) => row.status === 'draft');
+    const affected = (row: VersionRow) =>
+      row.docs.some((doc) => doc.sections.some((section) => affectedSections.has(section.id)));
+    let latest = current[0]?.version ?? null;
+    const replace = async (base: VersionRow): Promise<number> => {
+      const plan = contentOf(base);
+      for (const doc of plan.docs) {
+        for (const section of doc.sections) {
+          const sessions = section.sources.sessions;
+          if (sessions) sessions.projects = sessions.projects.filter((id) => allowedProjects.has(id));
+        }
+      }
+      const target = { min: base.docsMin, max: base.docsMax };
+      const { version } = await this.storeIn(tx, ownerId, spaceId, latest, {
+        origin: 'owner',
+        baseVersion: base.version,
+        proposalId: null,
+        plan,
+        target,
+        gate: report(plan, target, false, notesOf(base.gate)),
+        repoCheck: base.repoCheck as unknown as WikiPlanRepoCheck | null,
+        model: null,
+        authorSessionId: null,
+        authorUserId: ownerId,
+      });
+      latest = version;
+      return version;
+    };
+    let replacement: number | null = null;
+    if (confirmed && (fenceDocuments || affected(confirmed))) {
+      replacement = await replace(confirmed);
+      await this.confirmIn(tx, ownerId, spaceId, replacement);
+    }
+    if (draft && (replacement !== null || affected(draft))) await replace(draft);
+    return replacement;
+  }
+
   /**
    * Store a version under the space row's lock (contract `plan.versions`): it is numbered after every
    * version the space has had, it supersedes the draft there was, and its documents and sections are

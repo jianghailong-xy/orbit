@@ -525,10 +525,7 @@ public enum WikiChatLogic {
 
     /// "Just now", "5m ago", "2h ago", "Yesterday", "3d ago", "2w ago" (the web's `wikiChatAgo`).
     public static func ago(_ iso: String, now: Date) -> String {
-        let parse = ISO8601DateFormatter()
-        parse.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
-        guard let at = parse.date(from: iso) ?? plain.date(from: iso) else { return "Just now" }
+        guard let at = RelativeTime.parse(iso) else { return "Just now" }
         let minutes = Int(now.timeIntervalSince(at) / 60)
         if minutes < 1 { return "Just now" }
         if minutes < 60 { return "\(minutes)m ago" }

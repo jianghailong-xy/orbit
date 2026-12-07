@@ -150,12 +150,12 @@ struct CoordinatorDeliveryTold: Identifiable {
 }
 
 private struct OpenCoordinatorDeliveryKey: EnvironmentKey {
-    static let defaultValue: (CoordinatorDeliveryTold) -> Void = { _ in }
+    static let defaultValue = EquatableAction<CoordinatorDeliveryTold>(id: "default") { _ in }
 }
 
 extension EnvironmentValues {
     /// Opens the words a delivery's line stands for, in a sheet the console hosts.
-    var openCoordinatorDelivery: (CoordinatorDeliveryTold) -> Void {
+    var openCoordinatorDelivery: EquatableAction<CoordinatorDeliveryTold> {
         get { self[OpenCoordinatorDeliveryKey.self] }
         set { self[OpenCoordinatorDeliveryKey.self] = newValue }
     }

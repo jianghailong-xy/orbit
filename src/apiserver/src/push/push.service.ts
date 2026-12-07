@@ -94,6 +94,7 @@ const ENGINE_LABELS: Record<LoginEngine, string> = {
   codex: 'Codex',
   kimi: 'Kimi Code',
   antigravity: 'Antigravity',
+  grok: ENGINE_CLI_NAMES[AgentProvider.GROK],
   cursor: ENGINE_CLI_NAMES[AgentProvider.CURSOR],
 };
 

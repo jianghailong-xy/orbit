@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * The drawer's Workspaces +, iOS `NewWorkspaceButton` (docs/mocks/new-workspace-form/02-apple-entry, owner A 2026-11-20): New workspace
@@ -48,7 +48,7 @@ internal fun NewWorkspaceButton(machines: List<NewWorkspaceMachine>, open: (NewW
         ) {
             Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
-        DropdownMenu(menu, onDismissRequest = { menu = false }) {
+        OrbitDropdownMenu(menu, onDismissRequest = { menu = false }) {
             Text(
                 NewWorkspaceCopy.NEW_WORKSPACE_ON,
                 Modifier.padding(horizontal = 16.dp, vertical = 6.dp),

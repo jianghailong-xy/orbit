@@ -1328,9 +1328,42 @@
 .sandbox-hero {
   padding: 20px 0 18px;
 }
+.sandbox-hero-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .sandbox-hero-label {
   font-size: 13px;
   color: var(--text-2);
+}
+.sandbox-hero-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.sandbox-hero-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-2);
+  font-size: 11px;
+  cursor: pointer;
+}
+.sandbox-hero-nav-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+.sandbox-hero-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .sandbox-hero-figure {
   margin-top: 2px;
@@ -1470,8 +1503,7 @@
   color: var(--text-1);
 }
 .sandbox-fold + .settings-row,
-.settings-row + .sandbox-fold,
-.sandbox-month + .sandbox-month {
+.settings-row + .sandbox-fold {
   border-top: 1px solid var(--border-subtle);
 }
 .sandbox-fold-chevron {
@@ -1485,35 +1517,6 @@
   margin-left: auto;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
-}
-.sandbox-month-row {
-  padding-right: 64px;
-  font-size: 14px;
-  color: var(--text-1);
-}
-.sandbox-month-name {
-  flex: 1;
-}
-.sandbox-month-shares {
-  padding: 0 64px 12px 18px;
-}
-.sandbox-month-share {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 3px 0;
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.sandbox-month-share .sandbox-bill-hours {
-  font-size: 12.5px;
-  color: var(--text-2);
-}
-.sandbox-month-share-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .sandbox-history-more {
   justify-content: space-between;
@@ -1596,9 +1599,6 @@ button.sandbox-chart-slot {
   border-radius: 4px 4px 0 0;
   background: var(--brand);
 }
-.sandbox-month-chart .sandbox-chart-col {
-  width: min(24px, 60%);
-}
 .sandbox-chart-col[data-now] {
   background: color-mix(in srgb, var(--brand) 40%, var(--bg-raised));
 }
@@ -1643,14 +1643,6 @@ button.sandbox-chart-slot {
 }
 .sandbox-chart-tip b {
   font-variant-numeric: tabular-nums;
-}
-.sandbox-month-chart {
-  margin: 0;
-  padding: 26px 0 10px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.sandbox-month-chart .sandbox-chart-plot {
-  height: 72px;
 }
 .sandbox-share {
   flex: none;
@@ -1763,9 +1755,5 @@ button.sandbox-chart-slot {
     grid-template-columns: 1fr;
     gap: 10px;
     margin-top: 12px;
-  }
-  .sandbox-month-row,
-  .sandbox-month-shares {
-    padding-right: 0;
   }
 }

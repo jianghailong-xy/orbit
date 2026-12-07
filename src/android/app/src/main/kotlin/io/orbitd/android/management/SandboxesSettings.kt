@@ -3,6 +3,8 @@ package io.orbitd.android.management
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,19 +30,20 @@ import io.orbitd.android.cards.SettingChangedLine
 import io.orbitd.android.cards.settingRow
 import io.orbitd.android.core.cards.AccountSandbox
 import io.orbitd.android.core.cards.AccountSandboxes
+import io.orbitd.android.core.cards.SandboxDayUsage
 import io.orbitd.android.core.cards.SandboxEvent
-import io.orbitd.android.core.cards.SandboxMonthUsage
-import io.orbitd.android.core.cards.SandboxShare
 import io.orbitd.android.core.cards.SandboxUsage
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.ui.OrbitDropdownMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
-import kotlin.math.max
+
+private const val MAX_PAST_MONTHS = 1200
 
 /**
  * State & network actions for Settings → Sandboxes (docs/sandbox-design.md §9; web `SandboxesPage.tsx`,
@@ -135,10 +138,9 @@ internal class SandboxesSettingsModel(private val api: ManagementApi) {
 /**
  * Settings → Sandboxes (docs/sandbox-design.md §9; web `SandboxesPage.tsx`, iOS `SandboxesSettingsView.swift`):
  *   1. Enable sandboxes switch (with confirmation when turning off)
- *   2. This month's core-hours hero + interactive By day bar chart
+ *   2. Swipeable monthly core-hours hero + interactive By day bar chart
  *   3. Running and pending (resource strip while running/seeding, share bar, session link, Stop)
- *   4. By month (6-month bar chart + expandable earlier-month per-sandbox shares)
- *   5. History (collapsible All sandboxes with inline event timeline and overflow actions)
+ *   4. History (collapsible All sandboxes with inline event timeline and overflow actions)
  */
 @Composable
 internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit) {
@@ -157,9 +159,13 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
     var pendingStop by remember { mutableStateOf<AccountSandbox?>(null) }
     var pendingDelete by remember { mutableStateOf<AccountSandbox?>(null) }
     var selectedDay by rememberSaveable { mutableStateOf<Int?>(null) }
-    var openMonth by rememberSaveable { mutableStateOf<String?>(null) }
     var historyOpen by rememberSaveable { mutableStateOf(false) }
     var expandedHistory by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val pagerState = rememberPagerState(initialPage = MAX_PAST_MONTHS) { MAX_PAST_MONTHS + 1 }
+
+    LaunchedEffect(pagerState.currentPage) {
+        selectedDay = null
+    }
 
     LaunchedEffect(api, revision) {
         while (true) {
@@ -176,9 +182,8 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
     }
 
     val rows = model.rows
-    val byId = remember(rows) { rows.associateBy { it.id } }
-    val current = model.usage?.months?.firstOrNull()
-    val earlier = model.usage?.months?.drop(1).orEmpty()
+    val usage = model.usage
+    val current = usage?.months?.firstOrNull()
     val running = remember(rows) { rows.filter { it.state in AccountSandboxes.meteredStates } }
     val cores = remember(running) { running.sumOf { it.cpuMillis / 1000.0 } }
     val queued = remember(rows) { rows.count { it.state == "QUEUED" } }
@@ -226,48 +231,69 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 SettingChangedLine("sandboxesEnabled", user, preference)
             }
 
-            // 2. This month's core-hours hero + By day chart
+            // 2. Monthly core-hours hero + By day chart (swipe left/right to switch months)
             SettingsGroup(null, footer = AccountSandboxes.HERO_NOTE) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        current?.let { AccountSandboxes.monthLabel(it.month) } ?: AccountSandboxes.THIS_MONTH_FALLBACK,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            AccountSandboxes.coreHoursNumber(current?.coreHours ?: 0.0),
-                            modifier = Modifier.testTag("sandboxes-hero-hours"),
-                            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                        Text(
-                            AccountSandboxes.CORE_HOURS_UNIT,
-                            Modifier.padding(bottom = 4.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (running.isNotEmpty()) {
-                            SandboxDot(AccountSandboxes.DotKind.LIVE)
-                        }
-                        Text(
-                            AccountSandboxes.runningNowLine(running.size, cores, queued),
-                            modifier = Modifier.testTag("sandboxes-running-now"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    val monthKey = current?.month
-                    val days = model.usage?.days
-                    if (monthKey != null && days != null) {
-                        HorizontalDivider(Modifier.padding(top = 4.dp))
-                        ByDayChart(
-                            month = monthKey,
+                if (usage != null && current != null) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxWidth().testTag("sandboxes-month-pager"),
+                    ) { page ->
+                        val monthsBack = MAX_PAST_MONTHS - page
+                        val isCurrentMonth = monthsBack == 0
+                        val monthKey = AccountSandboxes.shiftMonth(current.month, -monthsBack)
+                        val monthData = usage.months.firstOrNull { it.month == monthKey }
+                        val days = AccountSandboxes.monthDays(usage, monthKey)
+                        val today = if (isCurrentMonth) AccountSandboxes.utcDayOfMonth(usage.asOf) else null
+                        MonthUsageCardPage(
+                            monthKey = monthKey,
+                            coreHours = monthData?.coreHours ?: 0.0,
                             days = days,
-                            selectedDay = selectedDay,
-                            onSelect = { day -> selectedDay = if (selectedDay == day) null else day },
+                            today = today,
+                            isCurrentMonth = isCurrentMonth,
+                            runningCount = running.size,
+                            cores = cores,
+                            queued = queued,
+                            selectedDay = if (page == pagerState.currentPage) selectedDay else null,
+                            onSelectDay = { day -> selectedDay = if (selectedDay == day) null else day },
+                            onPrevMonth = {
+                                if (page > 0) scope.launch { pagerState.animateScrollToPage(page - 1) }
+                            },
+                            onNextMonth = {
+                                if (page < MAX_PAST_MONTHS) scope.launch { pagerState.animateScrollToPage(page + 1) }
+                            },
                         )
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            AccountSandboxes.THIS_MONTH_FALLBACK,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "…",
+                                modifier = Modifier.testTag("sandboxes-hero-hours"),
+                                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Text(
+                                AccountSandboxes.CORE_HOURS_UNIT,
+                                Modifier.padding(bottom = 4.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (running.isNotEmpty()) {
+                                SandboxDot(AccountSandboxes.DotKind.LIVE)
+                            }
+                            Text(
+                                AccountSandboxes.runningNowLine(running.size, cores, queued),
+                                modifier = Modifier.testTag("sandboxes-running-now"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -297,39 +323,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                 }
             }
 
-            // 4. By month
-            val months = model.usage?.months.orEmpty()
-            if (months.isNotEmpty()) {
-                SettingsGroup(AccountSandboxes.BY_MONTH_HEADER) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ByMonthChart(
-                            months = months,
-                            selectedMonth = openMonth,
-                            onSelect = { month ->
-                                if (earlier.any { it.month == month }) {
-                                    openMonth = if (openMonth == month) null else month
-                                }
-                            },
-                        )
-                    }
-                    if (earlier.isNotEmpty()) {
-                        val maxEarlier = max(earlier.maxOfOrNull { it.coreHours } ?: 0.0, current?.coreHours ?: 0.0)
-                        earlier.forEach { month ->
-                            HorizontalDivider()
-                            val expanded = openMonth == month.month
-                            EarlierMonthRow(
-                                month = month,
-                                largest = maxEarlier,
-                                expanded = expanded,
-                                byId = byId,
-                                onToggle = { openMonth = if (expanded) null else month.month },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 5. History → All sandboxes
+            // 4. History → All sandboxes
             SettingsGroup(AccountSandboxes.HISTORY_HEADER) {
                 Row(
                     Modifier
@@ -608,17 +602,110 @@ private fun SessionAttributionLine(row: AccountSandbox, onOpenSession: (String) 
 }
 
 @Composable
+private fun MonthUsageCardPage(
+    monthKey: String,
+    coreHours: Double,
+    days: List<SandboxDayUsage>,
+    today: Int?,
+    isCurrentMonth: Boolean,
+    runningCount: Int,
+    cores: Double,
+    queued: Int,
+    selectedDay: Int?,
+    onSelectDay: (Int) -> Unit,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+) {
+    val label = AccountSandboxes.monthLabel(monthKey)
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (isCurrentMonth) "$label so far" else label,
+                modifier = Modifier.testTag("sandboxes-hero-month"),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                IconButton(
+                    onClick = onPrevMonth,
+                    modifier = Modifier.size(28.dp).testTag("sandboxes-month-prev"),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_back),
+                        contentDescription = AccountSandboxes.PREVIOUS_MONTH,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = onNextMonth,
+                    enabled = !isCurrentMonth,
+                    modifier = Modifier.size(28.dp).testTag("sandboxes-month-next"),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_chevron_forward),
+                        contentDescription = AccountSandboxes.NEXT_MONTH,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isCurrentMonth) 0.35f else 1f),
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                AccountSandboxes.coreHoursNumber(coreHours),
+                modifier = Modifier.testTag("sandboxes-hero-hours"),
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+                AccountSandboxes.CORE_HOURS_UNIT,
+                Modifier.padding(bottom = 4.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (isCurrentMonth) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (runningCount > 0) {
+                    SandboxDot(AccountSandboxes.DotKind.LIVE)
+                }
+                Text(
+                    AccountSandboxes.runningNowLine(runningCount, cores, queued),
+                    modifier = Modifier.testTag("sandboxes-running-now"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = 4.dp))
+        ByDayChart(
+            month = monthKey,
+            days = days,
+            today = today,
+            selectedDay = selectedDay,
+            onSelect = onSelectDay,
+        )
+    }
+}
+
+@Composable
 private fun ByDayChart(
     month: String,
-    days: List<io.orbitd.android.core.cards.SandboxDayUsage>,
+    days: List<SandboxDayUsage>,
+    today: Int?,
     selectedDay: Int?,
     onSelect: (Int) -> Unit,
 ) {
     val totalDays = AccountSandboxes.daysInMonth(month)
-    val byDay = remember(days) {
-        days.associateBy { it.day.substringAfterLast('-').toIntOrNull() ?: 0 }
+    val byDay = remember(month, days) {
+        days.filter { it.day.startsWith(month) }
+            .associateBy { it.day.substringAfterLast('-').toIntOrNull() ?: 0 }
     }
-    val peak = remember(days) { days.maxOfOrNull { it.coreHours } ?: 0.0 }
+    val peak = remember(byDay) { byDay.values.maxOfOrNull { it.coreHours } ?: 0.0 }
     val top = remember(peak) { AccountSandboxes.chartTop(peak) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -643,23 +730,30 @@ private fun ByDayChart(
             verticalAlignment = Alignment.Bottom,
         ) {
             for (day in 1..totalDays) {
-                val entry = byDay[day]
+                val future = today != null && day > today
+                val isToday = today != null && day == today
+                val entry = if (future) null else byDay[day]
                 val hours = entry?.coreHours ?: 0.0
                 val fraction = if (top > 0.0 && hours > 0.0) (hours / top).toFloat().coerceIn(0.06f, 1f) else 0.04f
                 val selected = selectedDay == day
                 val barColor = when {
-                    hours <= 0.0 -> emptyColor
-                    selectedDay == null || selected -> activeColor
-                    else -> mutedColor
+                    future || hours <= 0.0 -> emptyColor
+                    selectedDay != null -> if (selected) activeColor else mutedColor
+                    isToday -> mutedColor
+                    else -> activeColor
                 }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .semantics { contentDescription = "${AccountSandboxes.dayLabel(month, day)}: ${AccountSandboxes.coreHoursLine(hours)}" }
-                        .clickable { onSelect(day) },
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
+                val cellModifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .then(
+                        if (future) Modifier
+                        else Modifier
+                            .semantics {
+                                contentDescription = "${AccountSandboxes.dayLabel(month, day)}: ${AccountSandboxes.coreHoursLine(hours)}"
+                            }
+                            .clickable { onSelect(day) },
+                    )
+                Box(cellModifier, contentAlignment = Alignment.BottomCenter) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -679,12 +773,13 @@ private fun ByDayChart(
                 )
             }
         }
-        selectedDay?.let { day ->
+        selectedDay?.takeIf { today == null || it <= today }?.let { day ->
             val entry = byDay[day]
             val hours = entry?.coreHours ?: 0.0
             val count = entry?.sandboxes ?: 0
             val detail = buildString {
                 append(AccountSandboxes.dayLabel(month, day))
+                if (today != null && day == today) append(", so far")
                 append(" · ")
                 append(AccountSandboxes.coreHoursLine(hours))
                 if (count > 0) append(" · $count ${if (count == 1) "sandbox" else "sandboxes"}")
@@ -695,168 +790,6 @@ private fun ByDayChart(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-    }
-}
-
-@Composable
-private fun ByMonthChart(
-    months: List<SandboxMonthUsage>,
-    selectedMonth: String?,
-    onSelect: (String) -> Unit,
-) {
-    val current = months.firstOrNull()?.month ?: return
-    val slots = remember(months, current) { AccountSandboxes.monthSlots(months, current) }
-    val byMonth = remember(months) { months.associateBy { it.month } }
-    val peak = remember(months) { months.maxOfOrNull { it.coreHours } ?: 0.0 }
-    val top = remember(peak) { AccountSandboxes.chartTop(peak) }
-    val activeColor = MaterialTheme.colorScheme.primary
-    val mutedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-    val emptyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Text(
-                "${AccountSandboxes.chartNumber(top)} ch",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().height(84.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            slots.forEach { slot ->
-                val hours = byMonth[slot]?.coreHours ?: 0.0
-                val fraction = if (top > 0.0 && hours > 0.0) (hours / top).toFloat().coerceIn(0.06f, 1f) else 0.04f
-                val selected = selectedMonth == slot
-                val barColor = when {
-                    hours <= 0.0 -> emptyColor
-                    selectedMonth == null || selected -> activeColor
-                    else -> mutedColor
-                }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(enabled = hours > 0.0) { onSelect(slot) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
-                    if (hours > 0.0) {
-                        Text(
-                            AccountSandboxes.chartNumber(hours),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(0.7f)
-                                .fillMaxHeight(fraction)
-                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                .background(barColor),
-                        )
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            slots.forEach { slot ->
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(
-                        AccountSandboxes.monthShortLabel(slot),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (slot == current || slot == selectedMonth) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EarlierMonthRow(
-    month: SandboxMonthUsage,
-    largest: Double,
-    expanded: Boolean,
-    byId: Map<String, AccountSandbox>,
-    onToggle: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button, onClick = onToggle)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                AccountSandboxes.monthLabel(month.month),
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-            )
-            Gauge(
-                fraction = if (largest > 0.0) (month.coreHours / largest).toFloat() else 0f,
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                modifier = Modifier.width(56.dp),
-                height = 4.dp,
-            )
-            Text(
-                AccountSandboxes.coreHoursLine(month.coreHours),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Icon(
-                painterResource(if (expanded) R.drawable.ic_chevron_down else R.drawable.ic_chevron_forward),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (expanded && month.sandboxes.isNotEmpty()) {
-            val peak = month.sandboxes.maxOfOrNull { it.coreHours } ?: 0.0
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.45f))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                month.sandboxes.forEach { share ->
-                    MonthShareRow(share, byId[share.sandboxId], peak)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MonthShareRow(share: SandboxShare, live: AccountSandbox?, peak: Double) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            AccountSandboxes.shareName(share, live),
-            Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Gauge(
-            fraction = if (peak > 0.0) (share.coreHours / peak).toFloat() else 0f,
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-            modifier = Modifier.width(48.dp),
-            height = 4.dp,
-        )
-        Text(
-            AccountSandboxes.coreHoursLine(share.coreHours),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -925,7 +858,7 @@ private fun HistorySandboxRow(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    OrbitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (row.state == "RUNNING") {
                             DropdownMenuItem(
                                 text = { Text(AccountSandboxes.STOP_BUTTON) },

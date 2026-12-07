@@ -106,13 +106,14 @@ fun rememberOrbitDrawerState(): OrbitDrawerState = remember { OrbitDrawerState()
  * a horizontal drag anywhere opens it, past halfway or with a fling. Closed, the drawer is moved one width off screen, where
  * Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
 @Composable
-fun OrbitDrawerShell(state: OrbitDrawerState, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
+fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val surface = LocalOrbitColors.current.drawer
     val page = MaterialTheme.colorScheme.background
     val fling = with(density) { 400.dp.toPx() }
     BoxWithConstraints(Modifier.fillMaxSize().background(surface).draggable(state.drag, Orientation.Horizontal,
+        enabled = gesturesEnabled,
         onDragStopped = { velocity ->
             state.settle(when {
                 velocity > fling -> true

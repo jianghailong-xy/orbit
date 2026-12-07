@@ -9,7 +9,7 @@ test('the guard rows are the OpenCode, Antigravity, Cursor CLI and Orbit compati
   // Migrations 0080, 0367, 0426 and 0436 each park one on a reserved slug: three built-in runtimes
   // and the LANDING session's provider.
   assert.deepEqual(COMPATIBILITY_GUARD_SLUGS, [
-    AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, LANDING_PROVIDER_SLUG,
+    AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, LANDING_PROVIDER_SLUG,
   ]);
 });
 
@@ -37,7 +37,7 @@ test('provider catalogs hide the OpenCode, Antigravity, Cursor CLI and Orbit rol
   assert.equal(whereClauses.length, 3);
   for (const where of whereClauses) {
     assert.deepEqual((where as { slug?: unknown }).slug, {
-      notIn: [AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, LANDING_PROVIDER_SLUG],
+      notIn: [AgentProvider.OPENCODE, AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, LANDING_PROVIDER_SLUG],
     });
   }
 });

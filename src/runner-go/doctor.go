@@ -224,6 +224,25 @@ func engineSpecsFor(goos string) []engineSpec {
 			// ~/.config/cursor (docs/cursor-runtime-contract.md §16.2).
 			loginHeadless: cursorLoginHint(),
 		},
+		{
+			name: "Grok Build",
+			bin:  providerGrok,
+			exe:  grokExecutable,
+			installCmd: pick(
+				"curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+				"irm https://x.ai/cli/unified/install.ps1 | iex",
+			),
+			updateCmd: pick(
+				"curl -fsSL https://x.ai/cli/unified/install.sh | bash",
+				"irm https://x.ai/cli/unified/install.ps1 | iex",
+			),
+			installAlt:    "npm install -g @xai-official/grok",
+			npmPackage:    "@xai-official/grok",
+			latestURL:     "https://registry.npmjs.org/@xai-official%2fgrok/latest",
+			latestField:   "version",
+			loginArgs:     []string{"login", "--device-auth"},
+			loginHeadless: "grok login --device-auth",
+		},
 	}
 }
 
@@ -510,6 +529,8 @@ func probeAuthIn(ctx context.Context, bin, binPath string, env []string) authSta
 	case providerAntigravity:
 		auth, _, _ := probeAntigravityAuth(ctx, binPath, env)
 		return auth
+	case providerGrok:
+		return probeGrokAuth(ctx, binPath, env)
 	}
 	return authUnknown
 }

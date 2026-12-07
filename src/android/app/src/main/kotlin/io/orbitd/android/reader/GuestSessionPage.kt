@@ -59,9 +59,12 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
 import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.wiki.PageBar
 import kotlinx.coroutines.flow.distinctUntilChanged
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * The guest view (docs/session-guests-design.md §4; boards docs/mocks/share-links/10-session-guests-3 and 11-guest-one-link-2; web
@@ -150,10 +153,11 @@ private fun GuestConversationView(model: GuestConversation) {
     val tail = rows.size + view.thinkingDrafts.size + view.textDrafts.size
     LaunchedEffect(rows.lastOrNull()?.key, tail, view.textDrafts, view.thinkingDrafts) { if (pinned && tail > 0) list.scrollToItem(tail) }
     val full = remember(model) { FullEvents { model.full(it) } }
+    val dismissKeyboard = rememberDismissKeyboard()
     Column(Modifier.fillMaxSize()) {
         GuestHead(view.state)
         CompositionLocalProvider(LocalOwnerHeading provides owner) {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("guest-transcript"), state = list,
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard).testTag("guest-transcript"), state = list,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 item(key = "older") {
                     if (view.hasOlder) TextButton(enabled = !view.loadingOlder, onClick = { pinned = false; model.older() }) {
@@ -172,7 +176,7 @@ private fun GuestConversationView(model: GuestConversation) {
                     }
                 }
                 // The reply as the stream types it out, drawn as the owner's reader draws its live drafts.
-                items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value) {} }
+                items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value, view.thinkingStartedTs[it.key]) {} }
                 items(view.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { LiveMessage("Assistant", it.key, it.value) {} }
             }
         }
@@ -293,7 +297,7 @@ private fun GuestComposer(model: GuestConversation, owner: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box {
                 TextButton(enabled = !view.sending, onClick = { menu = true }, modifier = Modifier.testTag("guest-attach")) { Text("+") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                OrbitDropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Image") }, onClick = {
                         menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     })

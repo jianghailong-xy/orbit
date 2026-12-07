@@ -70,6 +70,7 @@ test('Auto and Bypass are honored by supported runtimes; DeepSeek Harness honors
     [AgentProvider.OPENCODE]: { u: 'allow', h: true },
     [AgentProvider.ANTIGRAVITY]: { u: 'allow', h: true },
     [AgentProvider.DSH]: { u: 'allow', h: true },
+    [AgentProvider.GROK]: { u: 'allow', h: true },
     // Cursor CLI's Bypass is `--force`; its Auto is the runner's own review of each request.
     [AgentProvider.CURSOR]: { u: 'allow', h: true },
   };

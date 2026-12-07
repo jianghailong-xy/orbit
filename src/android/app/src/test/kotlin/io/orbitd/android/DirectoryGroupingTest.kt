@@ -1,5 +1,6 @@
 package io.orbitd.android
 
+import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.*
 import io.orbitd.android.navigation.Destination
@@ -7,6 +8,8 @@ import io.orbitd.android.navigation.OrbitNavigation
 import io.orbitd.android.navigation.OrbitRoute
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -36,6 +39,17 @@ class DirectoryGroupingTest {
         assertEquals(listOf("a"), visibleSessions(sessions, folders, "w", "f", SessionView.OPEN, null).map { it.id })
         assertEquals(3, visibleSessions(sessions, folders, "w", null, SessionView.TRASH, null).size)
         assertEquals(3, visibleSessions(sessions, folders, "w", null, SessionView.OPEN, null, byTag = true).size)
+    }
+
+    @Test fun orderedFoldersSortsNaturallyCaseInsensitivelyWithIdTieBreak() {
+        val folders = listOf(
+            Folder("f3", "w", "Sprint 10"),
+            Folder("f2", "w", "sprint 2"),
+            Folder("f5", "w", "alpha"),
+            Folder("f1", "w", "Alpha"),
+            Folder("f4", "w", "Sprint 1"),
+        )
+        assertEquals(listOf("f1", "f5", "f4", "f2", "f3"), orderedFolders(folders).map { it.id })
     }
 
     @Test fun scheduledRunsAreKeptOnlyOnTheirWorkspaceFolderPage() {
@@ -127,5 +141,20 @@ class DirectoryGroupingTest {
     @Test fun factsAbsentGroupsAsBefore() {
         assertTrue(needsYou(failed("a", "endReason" to "user_ended")))
         assertFalse(needsYou(failed("a", "retryAt" to "2026-10-04T01:00:00Z")))
+    }
+
+    @Test fun needsYouCountCountsSessionsLikeMenuBadgeAndExcludesStartRequests() {
+        val raw = listOf(
+            """{"id":"multi","pendingApprovals":3}""",
+            """{"id":"start1","pendingApprovals":1,"waitingKind":"START_REQUEST"}""",
+            """{"id":"start2","pendingApprovals":2,"waitingKind":"START_REQUEST"}""",
+            """{"id":"owner","pendingApprovals":0,"ownerItems":[{"itemId":"i1","kind":"COORDINATOR_QUESTION","title":"Q","since":"2026-10-03T17:00:00Z"}]}""",
+            """{"id":"idle","pendingApprovals":0}""",
+        )
+        val decoded = raw.map { Wire.decode(it.encodeToByteArray(), DirectorySession.serializer()) }
+        val jsonRows = raw.map { Json.parseToJsonElement(it).jsonObject }
+        assertEquals(2, decoded.needsYouCount())
+        assertEquals(2, decoded.folderNeedsYouCount())
+        assertEquals(jsonRows.count(NeedsYouLogic::needsYou), decoded.needsYouCount())
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import io.orbitd.android.OrbitApplication
@@ -44,6 +45,10 @@ import io.orbitd.android.navigation.NeedsYouCount
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.tasks.TaskTime
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
+import io.orbitd.android.ui.orbitMenuIconTint
 import io.orbitd.android.watch.WatchSessionSummary
 import io.orbitd.android.watch.watchKey
 import io.orbitd.android.wiki.WikiDate
@@ -109,11 +114,21 @@ internal object ScheduledRunsFolderCopy {
     const val EMPTY = "No scheduled runs here."
 }
 
-/** The time on a row's first line (OrbitKit `SessionListTime`): how long the turn has run while its spinner shows, nothing if the
- * server sent no start, and otherwise when it was listed. */
+/** The time on a row's first line (OrbitKit `SessionListTime`): how long the turn has run while its working spinner shows, nothing if
+ * the server sent no start, and otherwise when it was listed. A parked background job or approval-waiting row keeps its listed time,
+ * matching iOS (`SessionStatusGlyph.make` `.spinner` check). */
 internal object SessionListTime {
+    private fun DirectorySession.hasWorkingSpinner(): Boolean {
+        if (pendingApprovals > 0 || confirmationUnderReview != null) return false
+        return when (displayRunState) {
+            RunState.RUNNING -> true
+            RunState.AWAITING_INPUT -> engineTurnActive == true || (runningSubagentCount ?: 0) > 0
+            else -> false
+        }
+    }
+
     fun format(session: DirectorySession, now: Instant = Instant.now()): String? =
-        if (session.isRunning()) session.currentTurnStartedAt?.let { TaskTime.elapsed(it, now) }
+        if (session.hasWorkingSpinner()) session.currentTurnStartedAt?.let { TaskTime.elapsed(it, now) }
         // listedAt, not lastTurnAt: the time a row shows agrees with where it sits (owner 2026-11-26).
         else (session.listedAt ?: session.createdAt)?.let { WikiDate.relative(it, now) }
 }
@@ -151,8 +166,8 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(session.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             SessionRowIcons(rowIcons)
-            session.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             SessionLiveMark(session, watching)
+            session.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             SessionListTime.format(session)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false) }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -232,17 +247,15 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
     Row(Modifier.fillMaxWidth()
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
         .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(22.dp)) {
-            Icon(painterResource(if (scheduled) R.drawable.ic_clock else R.drawable.ic_folder), null,
-                Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.primary)
-            if (scheduled && running) Box(Modifier.align(Alignment.BottomEnd).size(7.dp)
-                .background(LocalOrbitColors.current.running, CircleShape))
-        }
+        Icon(painterResource(if (scheduled) R.drawable.ic_clock else R.drawable.ic_folder), null,
+            Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         when {
             waiting > 0 -> NeedsYouCount(waiting)
             running && !scheduled -> RowSpinner()
         }
+        if (scheduled && running) Box(Modifier.size(6.dp)
+            .background(MaterialTheme.colorScheme.primary, CircleShape).testTag("scheduled-folder-running"))
         // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the total's place, which `words` still reads.
         if (waiting == 0) Text("$count", style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.clearAndSetSemantics {})
         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = muted.copy(alpha = 0.6f))
@@ -356,47 +369,52 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
         IconButton(onClick = { open = true; choosingTag = false }) {
             Icon(painterResource(if (tag == null && view == SessionView.OPEN) R.drawable.ic_filter else R.drawable.ic_filter_on), label)
         }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            @Composable fun Choice(label: String, on: Boolean, press: () -> Unit) = DropdownMenuItem(text = { Text(label) }, modifier = Modifier.semantics { selected = on },
-                leadingIcon = { if (on) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp)) },
-                onClick = { press(); open = false })
+        OrbitDropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.widthIn(min = 250.dp, max = 280.dp).testTag("session-options-menu"),
+            offset = DpOffset((-8).dp, 6.dp),
+        ) {
+            @Composable fun Choice(label: String, on: Boolean, note: String? = null, press: () -> Unit) = OrbitMenuItem(
+                label = label,
+                icon = if (on) R.drawable.ic_check else null,
+                leadingSlot = true,
+                note = note,
+                selected = on,
+                iconTint = MaterialTheme.colorScheme.onSurface,
+                onClick = { press(); open = false },
+            )
             if (choosingTag) {
                 Choice(SessionListCopy.ALL_TAGS, tag == null) { onTag(null) }
                 // Choosing the active tag again clears it, as All does.
                 tags.forEach { t -> Choice(t.name, ObjectId.same(tag, t.id)) { onTag(t.id.takeUnless { ObjectId.same(tag, it) }) } }
             } else {
                 SessionView.entries.forEach { option ->
-                    if (folder != null && option == SessionView.TRASH) DropdownMenuItem(text = { Column {
-                        Text(option.label)
-                        Text(SessionListCopy.FOLDER_TRASH_LEAVES, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } }, modifier = Modifier.semantics { selected = view == option },
-                        leadingIcon = { if (view == option) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp)) else Spacer(Modifier.size(20.dp)) },
-                        onClick = { onView(option); open = false })
-                    else Choice(option.label, view == option) { onView(option) }
+                    val note = if (folder != null && option == SessionView.TRASH) SessionListCopy.FOLDER_TRASH_LEAVES else null
+                    Choice(option.label, view == option, note = note) { onView(option) }
                 }
                 if (folder?.scheduled != true) {
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     if (tags.isNotEmpty()) {
                         val active = tags.firstOrNull { ObjectId.same(tag, it.id) }
-                        DropdownMenuItem(text = { Column {
-                            Text(SessionListCopy.FILTER_BY_TAG)
-                            active?.let { Text(it.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        } }, leadingIcon = { Icon(painterResource(R.drawable.ic_tag), null, Modifier.size(20.dp)) },
-                            trailingIcon = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp)) }, onClick = { choosingTag = true })
+                        OrbitMenuItem(
+                            label = SessionListCopy.FILTER_BY_TAG,
+                            icon = R.drawable.ic_tag,
+                            note = active?.name,
+                            trailing = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = orbitMenuIconTint()) },
+                            onClick = { choosingTag = true },
+                        )
                         Choice(SessionListCopy.GROUP_BY_TAG, byTag) { onByTag(!byTag) }
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                     }
                     if (folder != null) {
-                        DropdownMenuItem(text = { Text(SessionListCopy.FOLDER_RENAME) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(20.dp)) }, onClick = { folder.onRename(); open = false })
-                        DropdownMenuItem(text = { Text(SessionListCopy.FOLDER_DELETE, color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_trash), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) },
-                            onClick = { folder.onDelete(); open = false })
+                        OrbitMenuItem(SessionListCopy.FOLDER_RENAME, icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
+                        OrbitMenuItem(SessionListCopy.FOLDER_DELETE, icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
                     } else {
-                        if (view != SessionView.TRASH) DropdownMenuItem(text = { Text(SessionListCopy.NEW_FOLDER) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_folder_plus), null, Modifier.size(20.dp)) }, onClick = { onNewFolder(); open = false })
-                        DropdownMenuItem(text = { Text(SessionListCopy.SETTINGS) }, leadingIcon = { Icon(painterResource(R.drawable.ic_settings), null, Modifier.size(20.dp)) },
-                            onClick = { onSettings(); open = false })
+                        if (view != SessionView.TRASH) {
+                            OrbitMenuItem(SessionListCopy.NEW_FOLDER, icon = R.drawable.ic_folder_plus, onClick = { onNewFolder(); open = false })
+                        }
+                        OrbitMenuItem(SessionListCopy.SETTINGS, icon = R.drawable.ic_settings, onClick = { onSettings(); open = false })
                     }
                 }
             }

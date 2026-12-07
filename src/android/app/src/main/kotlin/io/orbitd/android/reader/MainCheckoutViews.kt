@@ -39,6 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.time.Duration
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** Whether the session reading the line works in its own worktree (default yes: a card is only written into one). */
 private fun JsonObject?.isolated() = this?.string("isolationStatus")?.let { it == "worktree" } ?: true
@@ -126,7 +128,7 @@ internal fun MainCheckoutCard(notice: MainCheckout.ChangedNotice, key: String, s
                 }
                 Box {
                     TextButton(enabled = handled == null, onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "More actions" }) { Text("⋯", fontWeight = FontWeight.Bold) }
-                    DropdownMenu(menu, { menu = false }) {
+                    OrbitDropdownMenu(menu, { menu = false }) {
                         HintedItem(MainCheckout.COPY_SAVE_AND_CLEAN, MainCheckout.COPY_SAVE_AND_CLEAN_HINT, enabled = !busy) {
                             menu = false
                             model?.request({ MainCheckout.rescue(notice.root, notice.fingerprint, it, model.sessionId) })
@@ -405,13 +407,13 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
                     modifier = Modifier.width(48.dp).testTag("main-checkout-more").semantics { contentDescription = MainCheckout.COPY_MORE_ACTIONS }) {
                     Text("⋯", fontWeight = FontWeight.Bold, color = secondary)
                 }
-                DropdownMenu(more, { more = false }) {
+                OrbitDropdownMenu(more, { more = false }) {
                     if (targets.isNotEmpty()) {
                         val moveLabel = MainCheckout.moveFiles(chosen.size)
                         if (chosen.isEmpty()) HintedItem(moveLabel, MainCheckout.COPY_CHOOSE_FILES_FIRST, enabled = false) {}
                         else DropdownMenuItem(text = { Text(moveLabel) }, trailingIcon = { Text("▸", color = secondary) },
                             onClick = { more = false; moveMenu = true })
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                     }
                     HintedItem(MainCheckout.saveAllAndClean(snapshot.fileCount, snapshot.truncated), MainCheckout.COPY_SAVE_AND_CLEAN_HINT) {
                         more = false
@@ -423,7 +425,7 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
                         close()
                     }
                 }
-                DropdownMenu(moveMenu, { moveMenu = false }) {
+                OrbitDropdownMenu(moveMenu, { moveMenu = false }) {
                     targets.forEach { t ->
                         DropdownMenuItem(enabled = !t.busy, onClick = {
                             moveMenu = false

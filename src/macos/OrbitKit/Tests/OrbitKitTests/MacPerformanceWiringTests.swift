@@ -51,4 +51,29 @@ final class MacPerformanceWiringTests: XCTestCase {
         let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
         XCTAssertTrue(main.contains(".environment(\\.liveRowCues, model.windowVisible)"))
     }
+
+    func testMacAnimationsUseCoreAnimationAndDynamicColorsPreconvertNSColor() throws {
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(platform.contains("let lightColor = NSColor(light)")
+                      && platform.contains("let darkColor = NSColor(dark)"),
+                      "Color(light:dark:) must convert NSColor once at init instead of inside the dynamic provider")
+        XCTAssertFalse(platform.contains("appearance.bestMatch(from: [.aqua, .darkAqua])"),
+                       "Color(light:dark:) must switch on appearance.name instead of allocating a bestMatch array per resolve")
+        XCTAssertTrue(platform.contains("static let orbitSurface = Color(")
+                      && platform.contains("static let floatingDiscSurface = Color("),
+                      "orbitSurface and floatingDiscSurface must be static let constants")
+
+        let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
+        XCTAssertTrue(agents.contains("MacSpinnerLayerView(color: color, period: period)")
+                      && agents.contains("MacBreathingSymbolView(systemImage: systemImage, period: period, trough: trough)"),
+                      "macOS SpinnerGlyph and BreathingGlyph must use GPU-composited CoreAnimation instead of 30Hz TimelineView")
+
+        let badge = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionCreatedTasksBadge.swift")
+        XCTAssertTrue(badge.contains("MacRingFlowLayerView("),
+                      "macOS SessionCreatedTasksRing must animate its flow arc with CoreAnimation instead of TimelineView")
+
+        let driveSync = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/DriveSyncCardView.swift")
+        XCTAssertTrue(driveSync.contains("MacIndeterminateBarView("),
+                      "macOS DriveSyncCardView indeterminate bar must animate with CoreAnimation instead of TimelineView")
+    }
 }

@@ -50,6 +50,7 @@ export const ENGINE_SLUGS = [
   AgentProvider.CODEX,
   AgentProvider.ANTIGRAVITY,
   AgentProvider.KIMI,
+  AgentProvider.GROK,
 ] as const;
 
 /** Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
@@ -160,6 +161,7 @@ export const ENGINE_PRESET: Record<string, string> = {
   // The Antigravity CLI spends the same Gemini quota a Gemini key buys, so it wears Google Gemini's mark
   // on every client (the owner's choice D2, docs/mocks/gemini-antigravity board 2, 2026-12-03).
   [AgentProvider.ANTIGRAVITY]: 'gemini',
+  [AgentProvider.GROK]: 'xai',
 };
 
 const NEUTRAL_BRAND = (label: string): ProviderBrand => ({
@@ -506,6 +508,7 @@ const KEY_VENDORS: Readonly<Record<string, string>> = {
   deepseek: 'DeepSeek',
   [DSH_PRESET_SLUG]: 'DeepSeek',
   moonshot: 'Moonshot',
+  xai: 'xAI',
   [CURSOR_KEY_PRESET]: 'Cursor',
   glm: 'Z.AI',
   minimax: 'MiniMax',

@@ -30,6 +30,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * Board 02's and board 03's words (docs/mocks/coordinator-context-actions), verbatim. The handoff's are `COORDINATOR_HANDOFF_COPY` in
@@ -287,7 +288,7 @@ private fun HandoffSuccessorPicker(model: ComposerModel, state: ComposerState, d
             OutlinedButton(enabled = !busy, onClick = { expanded = true }, modifier = Modifier.testTag("handoff-successor")) {
                 Text(selectedLabel ?: CoordinatorHandoffCopy.SUCCESSOR_KEEP)
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            OrbitDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 DropdownMenuItem(text = { Text(CoordinatorHandoffCopy.SUCCESSOR_KEEP) }, onClick = {
                     onPick(null)
                     expanded = false

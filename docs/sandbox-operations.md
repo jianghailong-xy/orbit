@@ -283,8 +283,10 @@ Orbit holds one limit per account, which one namespace's quota cannot say
 ([design §5](sandbox-design.md#5-resources-and-admission)). It is not configured: it is the same on every
 deployment.
 
-- **No running cap.** Since 2026-12-06 there is no per-account cap on concurrent running or queued sandboxes: creates
-  and wakes are accepted leniently and queued for room when the namespace's ResourceQuota is full.
+- **Running cap.** Since 2026-12-06 Linux sandboxes have no per-account cap on concurrent running or queued sandboxes: creates
+  and wakes are accepted leniently and queued for room when the namespace's ResourceQuota is full. Android devices hold a
+  per-account cap of **2** concurrent compute reservations (`409 SANDBOX_RUNNING_LIMIT`) and are ephemeral (discarded on
+  stop, no PVC, never counted against the 1000 kept stopped-volume limit).
 - **1000 kept,** running and stopped together (owner, 2026-12-04; it was 5, and a sixth create was refused). A create
   at the limit is not refused while any stopped sandbox can be recycled. It **recycles**: the account's oldest stopped
   sandbox, by its last stop, is purged in the create's own transaction with the purge reason `RECYCLED`, its PVC and
@@ -396,6 +398,173 @@ SELECT s.account_id,
 delete), which the page shows per sandbox and which is the place to read why a sandbox stopped more than once. Both
 tables came with migration 2200. A sandbox made before it has only what its row still said: its creation, its last
 stop, and its last run. A run started by the previous apiserver while 2200 was being deployed is not metered.
+
+## Android sandboxes
+
+Android sandboxes run headless Android Virtual Devices (profiles `api36-phone` and `api36-tablet`) inside the same
+`orbit-cloud-sandboxes` namespace, under the same `sandbox-egress` NetworkPolicy, `sandbox-budget` ResourceQuota, and
+validating admission webhooks, using KVM (`/dev/kvm`) instead of gVisor and an ephemeral `emptyDir` instead of a Ceph
+PVC. They are enabled independently of Linux gVisor sandboxes through the profile's `sandbox.android` section.
+
+### Prerequisites on the KVM node
+
+1. **KVM and disk headroom.** The approved Linux amd64 node must expose `/dev/kvm` (mode `0660`, e.g. group `kvm` GID
+   `105` on `.3`). Because each pre-baked Android emulator image is ~10–14 GiB uncompressed, keep root filesystem usage
+   safely below kubelet's `imageGCHighThresholdPercent` (85% on `.3`) before pre-pulling images so kubelet GC does not
+   evict them between boots.
+2. **KVM device plugin.** Deploy a non-privileged DaemonSet (`kube-system/orbit-kvm-device-plugin`) running
+   `generic-device-plugin` pinned by digest (mirrored into the private registry) on the approved node:
+   - Arguments: `--domain=devices.kubevirt.io` and
+     `--device={"name":"kvm","groups":[{"count":2,"paths":[{"path":"/dev/kvm"}]}]}` (match `count` to the node's
+     concurrent Android device budget; `.3` uses `2`).
+   - Hardening: `priorityClassName: system-node-critical`, `privileged: false`, `allowPrivilegeEscalation: false`,
+     `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `hostPath` mounts limited to `/var/lib/kubelet/device-plugins`
+     and `/dev/kvm` (`CharDevice`).
+   - Check: `$K get node <node> -o jsonpath='{.status.allocatable}'` reports `"devices.kubevirt.io/kvm":"2"`.
+3. **Node-read RBAC for readiness.** Grant `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`
+   least-privilege read-only `get` on the approved Node object alone (ClusterRole + ClusterRoleBinding
+   `orbit-sandbox-manager-android-node`, `resources: ["nodes"]`, `resourceNames: ["<node>"]`, `verbs: ["get"]`). The
+   readiness checker reads `.status.allocatable[kvmResourceName]` there without cluster-wide node listing.
+   Check: `$K auth can-i get nodes/<node> --as=system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager` prints
+   `yes`, while `list nodes` and `get secrets` print `no`.
+4. **ResourceQuota headroom.** Each Android Pod has a fixed size of `2000m` CPU request (`4000m` limit), `8192 MiB`
+   memory (request = limit), `2048 MiB` ephemeral storage (request = limit), `1` KVM device, and `0` PVCs. Verify
+   `$S describe resourcequota sandbox-budget` fits the target concurrency (on `.3`, `4` CPU / `32Gi` memory / `8Gi`
+   ephemeral / `8` Pods fits two concurrent Android devices).
+
+### Publishing images, provisioning ADB Secrets, and pre-pulling
+
+1. **Build and push digest-pinned images** from a Linux amd64 Docker host with `/dev/kvm`:
+
+   ```bash
+   ORBIT_REGISTRY=10.66.0.3:30500 \
+   ORBIT_ANDROID_KEY_DIR=/var/lib/orbit/android-image-keys \
+     deploy/two-stage/publish-android-sandbox-images.sh <tag-or-commit>
+   ```
+
+   `ORBIT_ANDROID_KEY_DIR` must be outside the repository checkout and mode `0700`. The script generates one fresh ADB
+   keypair per profile (`<key-dir>/<commit>/<profile>/adbkey` and `adbkey.pub`), bakes clean Quick Boot snapshots
+   offline (`--network none`), stamps `dev.orbit.android.adb-key-sha256` on each image, pushes uncompressed OCI images
+   by digest, and prints the JSON `profiles` block (`image` and `adbKeySecret`).
+2. **Create immutable ADB Secrets** in `orbit-cloud-sandboxes` — one per published profile, named exactly as printed
+   (`orbit-<profile>-<digest-prefix-20>`), with `immutable: true`, label `app.kubernetes.io/name: orbit-sandbox`, and a
+   single data key `adbkey` holding the matching private key. Verify that the DER public-key SHA-256 of each `adbkey`
+   matches the image's `dev.orbit.android.adb-key-sha256` label, and never store or log the private key bytes in the
+   repository or shell history.
+3. **Pre-pull both images onto the KVM node** before enabling so neither the first readiness canary nor user creates
+   wait on a multi-GB pull:
+
+   ```bash
+   k3s crictl pull <registry>/orbit-android-api36-phone@sha256:<digest>
+   k3s crictl pull <registry>/orbit-android-api36-tablet@sha256:<digest>
+   ```
+
+### Profile configuration (`sandbox.android`)
+
+Add `sandbox.android` inside `data/managed-runners/profile.json` (while `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`):
+
+```json
+"android": {
+  "enabled": true,
+  "kvmGid": 105,
+  "kvmResourceName": "devices.kubevirt.io/kvm",
+  "nodeSelector": {
+    "kubernetes.io/hostname": "workstation",
+    "kubernetes.io/os": "linux",
+    "kubernetes.io/arch": "amd64"
+  },
+  "profiles": {
+    "api36-phone": {
+      "image": "10.66.0.3:30500/orbit-android-api36-phone@sha256:<digest>",
+      "adbKeySecret": "orbit-api36-phone-<digest-prefix-20>",
+      "cpuMillis": 2000,
+      "cpuLimitMillis": 4000,
+      "memoryMiB": 8192,
+      "ephemeralMiB": 2048
+    },
+    "api36-tablet": {
+      "image": "10.66.0.3:30500/orbit-android-api36-tablet@sha256:<digest>",
+      "adbKeySecret": "orbit-api36-tablet-<digest-prefix-20>",
+      "cpuMillis": 2000,
+      "cpuLimitMillis": 4000,
+      "memoryMiB": 8192,
+      "ephemeralMiB": 2048
+    }
+  },
+  "canary": {
+    "intervalSeconds": 600,
+    "deadlineSeconds": 180,
+    "bootTimeoutSeconds": 120
+  }
+}
+```
+
+Validate with the `parseManagedRunnerProfile` command under [Before switching on](#before-switching-on), then recreate
+`apiserver` (`docker compose up -d apiserver`). An invalid `sandbox.android` section disables Android alone
+(`ANDROID_PROFILE_INVALID`) and does not stop Linux gVisor sandboxes from starting.
+
+### Android readiness checks and live verification
+
+- **Independent canaries.** On startup and every `canary.intervalSeconds` (default `600`), the apiserver checks KVM
+  allocatable on the approved node and runs one canary Pod (`sandbox-android-canary-<uuid>`) per profile (`api36-phone`
+  and `api36-tablet`). Each canary boots from Quick Boot, authenticates over ADB against the mounted profile Secret,
+  verifies `user` build and `ro.adb.secure=1`, probes private/Ceph/node/cluster-DNS egress refusal, and verifies guest
+  `10.0.2.2` loopback isolation (console auth required, gRPC unauthenticated rejected, ADB server port 5037 closed,
+  `adbd` rejects unauthenticated/wrong-key handshakes).
+- **Check readiness logs:**
+
+  ```bash
+  docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'
+  ```
+
+  Expect `api36-phone Android canary is ready` and `api36-tablet Android canary is ready` alongside the three Linux
+  checks. When the namespace quota is temporarily full, the apiserver logs `is waiting for room in the namespace` and
+  retries on the next sweep without disrupting running devices.
+- **One Android device end to end** (from any Linux, macOS, or Windows runner with `adb` on `PATH`):
+
+  ```bash
+  orbit sandbox create --kind android --profile api36-phone --purpose "Verify Android sandbox"
+  orbit sandbox adb <id>                     # prints local serial 127.0.0.1:<port> and registers with adb
+  adb -s 127.0.0.1:<port> shell getprop ro.build.type
+  orbit sandbox screenshot <id> -o screen.png
+  orbit sandbox reset <id>                   # restores clean Quick Boot state in place
+  orbit sandbox stop <id>                    # stops and transitions directly to PURGED (zero Pod/PVC left)
+  ```
+
+### Android failure codes and watchdog reasons
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `ANDROID_SANDBOX_DISABLED` (403) | `sandbox.android` is absent or `enabled: false` | Set `sandbox.android.enabled: true` in the profile and recreate `apiserver` |
+| `ANDROID_PROFILE_INVALID` (503) | `sandbox.android` failed profile parsing | Run `parseManagedRunnerProfile` on `profile.json`, fix the reported field, and recreate `apiserver` |
+| `ANDROID_PROFILE_UNKNOWN` (400) | Caller asked for a profile other than `api36-phone` or `api36-tablet` | Nothing for the operator |
+| `ANDROID_PROFILE_FIXED` (400) | Caller passed a custom image or size (`cpu`) for an Android device | Nothing for the operator; Android size and image are fixed by profile |
+| `ANDROID_KVM_UNAVAILABLE` (503) | Approved node could not be read or reports `0` allocatable KVM devices | Check `orbit-kvm-device-plugin` DaemonSet, `/dev/kvm`, and `orbit-sandbox-manager-android-node` RBAC |
+| `ANDROID_READINESS_UNPROVEN` (503) | The profile's Android canary has not passed since startup or its last run failed | Read the canary reason in `docker logs orbit-apiserver`; check pre-pulled image, ADB Secret, NetworkPolicy, webhook, and quota headroom |
+| `SANDBOX_RUNNING_LIMIT` (409) | Account already holds two concurrent compute reservations for Android | Stop a running device before creating another |
+| `SANDBOX_ANDROID_ACTION_UNSUPPORTED` (400) | Caller tried a Linux-only operation (`wake`, `seed`, `mount`, `cp`, `exec`/`bg_run`) on an Android sandbox | Nothing for the operator; Android devices are ephemeral and accessed via `orbit sandbox adb` / `screenshot` / `reset` |
+| `SANDBOX_ANDROID_REQUIRED` (400) | Caller tried an Android-only operation (`adb`, `screenshot`, `reset`) on a Linux sandbox | Nothing for the operator |
+| `ANDROID_RESET_IN_PROGRESS` (409) | A reset is already running for this Android device | Wait for the active reset to complete |
+| `ANDROID_ADB_TRANSPORT_LOST` (404 / relay error) | Local ADB bridge or in-Pod relay lost transport to `adbd` | `orbit sandbox adb` reconnects across apiserver handovers; if the device stopped (`LOST`), create a new Android sandbox |
+| `ANDROID_DEVICE_RESET` (relay error) | In-flight ADB stream ended because the device was reset | Re-run ADB commands once the reset finishes |
+| `ANDROID_EXEC_REFUSED` (admission webhook) | Admission rejected an unauthorized `pods/exec` command against an Android run Pod | Only the sandbox manager's fixed `emu-init` relay/screenshot commands are admitted |
+
+Inside an Android Pod, `emu-init` reports structured watchdog/boot failure reasons on the sandbox row (`failure`):
+- `BOOT_TIMEOUT`: Quick Boot did not reach `sys.boot_completed=1` and authenticated ADB before `bootTimeoutSeconds` (120 s).
+- `ADB_AUTH_FAILED`: mounted `adbkey` Secret does not match the image's baked `adbkey.pub`, `adbd` skipped auth, or build is not secure `user`.
+- `SNAPSHOT_LOAD_FAILED`: thin AVD scratch preparation or Quick Boot snapshot restore failed.
+- `ADB_OFFLINE`: three consecutive authenticated ADB health checks failed while running (sandbox transitions to `LOST` -> `PURGED`).
+
+### Turning off Android sandboxes
+
+1. Set `sandbox.android.enabled` to `false` in `data/managed-runners/profile.json`, check the file with
+   `parseManagedRunnerProfile`, and recreate `apiserver` (`docker compose up -d apiserver`). Linux gVisor sandboxes
+   continue running uninterrupted.
+2. Every new Android create immediately answers `403 ANDROID_SANDBOX_DISABLED`, and Android canaries stop running.
+3. Because Android devices keep no PVCs, stopping any remaining device transitions it straight to `PURGED`. To end all
+   running Android Pods immediately without waiting for TTLs or user stops:
+   `$S delete pod -l orbit.dev/sandbox-kind=android` (keep `sandbox-egress` and the admission webhooks in place).
+   To remove the KVM device plugin afterwards, delete DaemonSet `kube-system/orbit-kvm-device-plugin`.
 
 ## Not verified here
 

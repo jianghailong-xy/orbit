@@ -17,7 +17,7 @@ import { IsPublicId } from '../common/public-id';
 // This is the runtime a row *borrows*; `kimi`, `antigravity` and `cursor` remain reserved as provider
 // SLUGS (provider-slug.ts), so a configured row can run on their CLIs without claiming the built-in
 // engine's identity.
-const RUNTIMES = ['claude', 'codex', 'kimi', 'antigravity', 'dsh', 'cursor'];
+const RUNTIMES = ['claude', 'codex', 'kimi', 'antigravity', 'dsh', 'cursor', 'grok'];
 
 export class CreateModelProviderDto {
   /** Preferred dispatch identifier. Normally omitted: the server derives one from the preset or

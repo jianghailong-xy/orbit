@@ -157,7 +157,7 @@ interface MachineWorkspace {
 }
 
 /** The engines a deep link (`?engine=`, from `/infrastructure?runner=…&engine=…`) may name. */
-const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor'];
+const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 
 const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by sessions on this machine.';
 const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';

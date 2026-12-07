@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,18 +34,26 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -53,11 +62,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
+import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.ui.LocalOrbitColors
+import java.net.URI
 import java.util.Date
 
 /** Settings → About: the installed version, a manual check, and the state of any update in progress. */
@@ -126,10 +140,10 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier) {
                         }
                         if (state is UpdateState.Available) {
                             (state as UpdateState.Available).release.manifest.notes.trim().takeIf { it.isNotEmpty() }?.let { notes ->
-                                Text(
-                                    notes.take(1000),
-                                    style = MaterialTheme.typography.bodySmall,
+                                FoldableReleaseNotes(
+                                    notes = notes,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    onCardSurface = true,
                                 )
                             }
                         }
@@ -241,8 +255,8 @@ fun UpdatePromptHost(updates: AppUpdater, content: @Composable () -> Unit) {
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.update_available, release.manifest.versionName, release.manifest.versionCode))
-                if (state is UpdateState.Available) release.manifest.notes.trim().takeIf { it.isNotEmpty() }?.let {
-                    Text(it.take(2000), style = MaterialTheme.typography.bodySmall)
+                if (state is UpdateState.Available) release.manifest.notes.trim().takeIf { it.isNotEmpty() }?.let { notes ->
+                    UpdateReleaseNotes(notes)
                 } else UpdateProgress(state)
             }
         },
@@ -261,6 +275,77 @@ fun UpdatePromptHost(updates: AppUpdater, content: @Composable () -> Unit) {
             }
         },
     )
+}
+
+@Composable
+private fun FoldableReleaseNotes(
+    notes: String,
+    color: Color,
+    onCardSurface: Boolean,
+    collapsedMaxHeight: Dp = 280.dp,
+) {
+    val foldable = notes.length > 600 || notes.count { it == '\n' } >= 10
+    var expanded by rememberSaveable(notes) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            if (foldable && !expanded) Modifier.fillMaxWidth().heightIn(max = collapsedMaxHeight).clipToBounds()
+            else Modifier.fillMaxWidth(),
+        ) {
+            UpdateReleaseNotes(notes, color = color, onCardSurface = onCardSurface)
+        }
+        if (foldable) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+            ) {
+                Text(stringResource(if (expanded) R.string.update_notes_show_less else R.string.update_notes_show_more))
+            }
+        }
+    }
+}
+
+/** Renders Markdown release notes at the compact scale of the update card and dialog. */
+@Composable
+private fun UpdateReleaseNotes(
+    notes: String,
+    color: Color = LocalContentColor.current,
+    onCardSurface: Boolean = false,
+) {
+    val context = LocalContext.current
+    val base = MaterialTheme.typography
+    val colors = MaterialTheme.colorScheme
+    val compactTypography = remember(base) {
+        base.copy(
+            headlineLarge = base.bodyMedium.copy(fontWeight = FontWeight.Bold),
+            headlineMedium = base.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+            titleMedium = base.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            bodyLarge = base.bodySmall,
+            bodyMedium = base.bodySmall,
+        )
+    }
+    val compactColors = remember(colors, onCardSurface) {
+        // Inline code and quotes inside MarkdownText paint surfaceVariant; contrast them against a surfaceVariant card.
+        if (onCardSurface) colors.copy(surfaceVariant = colors.onSurface.copy(alpha = 0.08f))
+        else colors
+    }
+    MaterialTheme(colorScheme = compactColors, typography = compactTypography) {
+        CompositionLocalProvider(
+            LocalContentColor provides color,
+            LocalTextStyle provides compactTypography.bodyLarge,
+        ) {
+            MarkdownText(
+                source = notes,
+                modifier = Modifier.fillMaxWidth(),
+                open = { raw -> openUpdateLink(context, raw) },
+            )
+        }
+    }
+}
+
+private fun openUpdateLink(context: Context, raw: String) {
+    val allowed = runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http", "mailto") }.getOrDefault(false)
+    if (!allowed) return
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw))) }
 }
 
 @Composable

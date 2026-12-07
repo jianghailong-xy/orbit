@@ -9406,11 +9406,11 @@ model WikiTopic {
   description   String?
   pathPrefixes  String[]  @default([]) @map("path_prefixes")
   /// The key of the category the topic is filed under, the space's own (`articles.categories`), or
-  /// NULL for a topic nothing has filed yet (0317; no closed set since 2227).
+  /// NULL for a topic nothing has filed yet (0317; no closed set since 2232).
   category      String?
-  /// The category's display name: NULL exactly when `category` is (2227).
+  /// The category's display name: NULL exactly when `category` is (2232).
   categoryTitle String?   @map("category_title")
-  /// Written by the articles job's derivation from the slugs the space's entries name (2227).
+  /// Written by the articles job's derivation from the slugs the space's entries name (2232).
   /// Derivation adds only to a space whose every topic it wrote (`articles.derivation`).
   derived       Boolean   @default(false)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -11657,6 +11657,13 @@ model DriveSync {
   @@map("drive_sync")
 }
 
+enum ManagedSandboxKind {
+  LINUX
+  ANDROID
+
+  @@map("managed_sandbox_kind")
+}
+
 /// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
 enum ManagedSandboxState {
   RESOLVING
@@ -11797,7 +11804,9 @@ model ManagedSandbox {
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
-  pvcName               String                     @map("pvc_name")
+  kind                  ManagedSandboxKind         @default(LINUX)
+  androidProfile        String?                    @map("android_profile")
+  pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
   memoryMiB             Int                        @map("memory_mib")

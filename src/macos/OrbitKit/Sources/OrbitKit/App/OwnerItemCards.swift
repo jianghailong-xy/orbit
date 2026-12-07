@@ -202,7 +202,7 @@ public enum CoordinatorQuestions {
     public static func answeredHere(row: ProjectOpenItemRow, question: CoordinatorQuestion,
                                     request: OwnerAnswerRequest, receipt: OwnerAnswerReceipt,
                                     at: Date = Date()) -> ProjectClosedQuestion {
-        let moment = ISO8601DateFormatter().string(from: at)
+        let moment = RelativeTime.isoString(from: at)
         return ProjectClosedQuestion(
             itemId: row.itemId, question: question, askedAt: row.waitingSince,
             resolution: "ANSWERED", resolvedBy: "USER", resolvedAt: moment,

@@ -2413,7 +2413,7 @@ export interface CodexRateLimitResetResultRefusal {
  * `agent login` (docs/cursor-runtime-contract.md §9); the relay that starts one on a runner is not
  * offered for it yet, so a runner is never sent one.
  */
-export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor';
+export type LoginEngine = 'claude' | 'codex' | 'kimi' | 'antigravity' | 'cursor' | 'grok';
 
 /**
  * Kimi Code's two sign-in sites, as `kimi login --region` names them: `mainland-cn` is kimi.com,
@@ -5624,6 +5624,9 @@ export type SandboxPurgeReason =
  * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
  */
 export interface SandboxView {
+  /** Absent on apiservers that only knew Linux sandboxes. */
+  kind?: 'LINUX' | 'ANDROID';
+  profile?: string | null;
   id: string;
   state: SandboxState;
   purpose?: string | null;
@@ -5707,12 +5710,12 @@ export interface SandboxCoreHours {
  * The account's sandbox usage (`GET /sandboxes/usage`, §9): core-hours are CPU cores requested × hours running,
  * summed from each run's recorded interval, a run still going counted up to `asOf`. `months` are calendar months in
  * UTC (`YYYY-MM`), the current one first and always present, then each earlier month with any usage; each has the
- * account's total and each sandbox's share. `sandboxes` is each sandbox's total over all its runs; `days` splits the
- * current month by UTC day.
+ * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
+ * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
  */
 export interface SandboxUsageView {
   asOf: string;
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[] }>;
+  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
   sandboxes: SandboxCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];

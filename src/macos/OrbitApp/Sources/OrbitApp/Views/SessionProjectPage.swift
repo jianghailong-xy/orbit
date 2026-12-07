@@ -295,6 +295,9 @@ struct SessionProjectListRow: View {
     /// Whether the list offers somewhere to drop a row (folder rows, or a folder's page head).
     let dropTargets: Bool
     let onMove: (Session) -> Void
+    /// When true, renders only the project row's context menu items (used inside macOS's
+    /// `LazyContextMenu` so `SessionListEntryRow` stays statically unary).
+    var menuOnly = false
 
     private var address: SessionProjectAddress {
         SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
@@ -304,7 +307,9 @@ struct SessionProjectListRow: View {
     private var held: [Session] { app.sessions + (app.agents?.allSessions ?? []) }
 
     var body: some View {
-        if let coordinator = row.coordinator {
+        if menuOnly {
+            menu(pin: row.coordinator.map { SessionRowAction.pin($0, in: app) })
+        } else if let coordinator = row.coordinator {
             SessionListRow(
                 subject: coordinator, navigation: navigation, onOpen: onTap,
                 leading: row.leadingActions(in: view).map { swipeAction($0, coordinator) },

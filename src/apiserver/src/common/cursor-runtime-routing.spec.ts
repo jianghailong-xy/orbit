@@ -47,7 +47,7 @@ test('P1 cursor is a built-in engine slug, unambiguous since migration 0426, and
   // Its health is accepted from a runner that reports it, its sign-in relayed to a runner that
   // declares cursor-account-login/v1 (runner-login-account.spec.ts), and its install to a runner that
   // knows Cursor CLI (runners/cursor-install-relay.spec.ts).
-  assert.equal(REPORTED_ENGINES.at(-1), 'cursor');
+  assert.equal(REPORTED_ENGINES.includes('cursor'), true);
   assert.equal(isReportedEngine('cursor'), true);
   assert.equal(isLoginEngine('cursor'), true);
   assert.equal(isInstallEngine('cursor'), true);

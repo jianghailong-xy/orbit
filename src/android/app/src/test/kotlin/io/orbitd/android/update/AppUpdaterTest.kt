@@ -62,11 +62,12 @@ internal class GitHubFixture(val server: MockWebServer) {
      * the [tag] release (v + versionName unless a test says otherwise), beside the DMG the macOS job put there.
      */
     fun publish(name: String, code: Long, apk: ByteArray, cert: String, applicationId: String = "io.orbitd.android",
-                draft: Boolean = false, sha: String = sha256(apk), tag: String = "v$name", prerelease: Boolean = '-' in tag): UpdateManifest {
+                draft: Boolean = false, sha: String = sha256(apk), tag: String = "v$name", prerelease: Boolean = '-' in tag,
+                notes: String = "Notes for $name"): UpdateManifest {
         val apkName = "orbit-android-$name.apk"
         val apkUrl = server.url("/download/$tag/$apkName").toString()
         val manifest = UpdateManifest(1, tag, applicationId, name, code, 29, apkName, apkUrl, apk.size.toLong(), sha, cert,
-            sourceSha = "0".repeat(40), publishedAt = "2026-10-07T00:00:00Z", notes = "Notes for $name")
+            sourceSha = "0".repeat(40), publishedAt = "2026-10-07T00:00:00Z", notes = notes)
         val manifestBytes = Json.encodeToString(manifest).encodeToByteArray()
         files["/download/$tag/$apkName"] = apk
         files["/download/$tag/android-update.json"] = manifestBytes

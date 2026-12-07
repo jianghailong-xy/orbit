@@ -226,7 +226,7 @@ export async function classifyProvider(
   // fence for older replicas — never a provider a door may resolve.
   if (slug === LANDING_PROVIDER_SLUG) throw new BadRequestException(notAvailable(door, slug));
   if (slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX || slug === AgentProvider.ANTIGRAVITY
-    || slug === AgentProvider.CURSOR) {
+    || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) {
     return { kind: 'login', engine: slug };
   }
   if (slug === AgentProvider.KIMI && builtin !== false) return { kind: 'login', engine: AgentProvider.KIMI };
@@ -617,7 +617,7 @@ export async function storedCredential(
   const builtin = session.providerBuiltin ?? true;
   if (slug === LANDING_PROVIDER_SLUG) return null;
   if (slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX || slug === AgentProvider.ANTIGRAVITY
-    || slug === AgentProvider.CURSOR) {
+    || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) {
     return { kind: 'login', engine: slug };
   }
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
@@ -678,7 +678,7 @@ export async function taskPinCredential(
 ): Promise<ResolvedCredential | null> {
   if (slug === LANDING_PROVIDER_SLUG) return null;
   if (slug === AgentProvider.CLAUDE || slug === AgentProvider.CODEX || slug === AgentProvider.ANTIGRAVITY
-    || slug === AgentProvider.KIMI || slug === AgentProvider.CURSOR) {
+    || slug === AgentProvider.KIMI || slug === AgentProvider.CURSOR || slug === AgentProvider.GROK) {
     return { kind: 'login', engine: slug };
   }
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
