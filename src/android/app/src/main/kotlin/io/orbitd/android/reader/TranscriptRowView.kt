@@ -527,7 +527,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 else if (pendingReply) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
                     MarkdownText(words.ifBlank { shown.payload.toString() }, open = open)
                 } else MarkdownText(words.ifBlank { shown.payload.toString() }, open = open, tail = replyTail.takeIf { english == null })
-                english?.let { BilingualEnglish(it, collapsible = event.type == "assistant", tail = replyTail) }
+                english?.let { BilingualEnglish(it, collapsible = event.type == "assistant", tail = replyTail, open = open) }
             } }
             val doors = console?.composer
             val toggle = { shownOriginals?.toggle(translationKey) ?: Unit }
