@@ -1,5 +1,9 @@
 import SwiftUI
 import OrbitKit
+#if os(macOS)
+import AppKit
+import QuartzCore
+#endif
 
 /// A list row's badge for the tasks its session created, while any is running, queued or still open:
 /// a progress ring and `done/total` (`SessionCreatedTasksActive.progress`;
@@ -76,7 +80,9 @@ struct SessionCreatedTasksRing: View {
     private let flowLength: Double = 3.4
     /// Seconds per flow cycle — the house period the breathing terminal uses.
     private let period: Double = 2.4
+    #if !os(macOS)
     private let frameInterval: Double = 1.0 / 30.0
+    #endif
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -157,6 +163,12 @@ struct SessionCreatedTasksRing: View {
     /// wall-clock time (like `SpinnerGlyph`), so re-rendering a neighbour can never change its speed
     /// or restart it; the eased sweep runs from just before the blue arc's start to its end.
     private func flow(_ flight: Segment) -> some View {
+        #if os(macOS)
+        MacRingFlowLayerView(flightStart: flight.start, flightDrawn: flight.drawn,
+                             flowFraction: flowFraction, strokeWidth: stroke,
+                             ringDiameter: ringDiameter, color: flowColor, period: period)
+            .frame(width: 12, height: 12)
+        #else
         TimelineView(.animation(minimumInterval: frameInterval)) { context in
             let linear = context.date.timeIntervalSinceReferenceDate
                 .truncatingRemainder(dividingBy: period) / period
@@ -175,8 +187,165 @@ struct SessionCreatedTasksRing: View {
                     .frame(width: 12, height: 12)
             }
         }
+        #endif
     }
 }
+
+#if os(macOS)
+/// GPU-composited CoreAnimation sweep masked to the in-flight arc on macOS (avoids 30Hz `TimelineView`
+/// AttributeGraph invalidations across the session list).
+private struct MacRingFlowLayerView: NSViewRepresentable {
+    let flightStart: Double
+    let flightDrawn: Double
+    let flowFraction: Double
+    let strokeWidth: CGFloat
+    let ringDiameter: CGFloat
+    let color: Color
+    let period: Double
+
+    func makeNSView(context: Context) -> RingFlowNSView {
+        RingFlowNSView(flightStart: flightStart, flightDrawn: flightDrawn, flowFraction: flowFraction,
+                       strokeWidth: strokeWidth, ringDiameter: ringDiameter, color: color, period: period)
+    }
+
+    func updateNSView(_ view: RingFlowNSView, context: Context) {
+        view.update(flightStart: flightStart, flightDrawn: flightDrawn, flowFraction: flowFraction,
+                    strokeWidth: strokeWidth, ringDiameter: ringDiameter, color: color, period: period)
+    }
+
+    final class RingFlowNSView: NSView {
+        private let maskArc = CAShapeLayer()
+        private let flowArc = CAShapeLayer()
+        private var flightStart: Double
+        private var flightDrawn: Double
+        private var flowFraction: Double
+        private var strokeWidth: CGFloat
+        private var ringDiameter: CGFloat
+        private var currentColor: Color
+        private var currentNSColor: NSColor
+        private var period: Double
+
+        override var intrinsicContentSize: NSSize { NSSize(width: 12, height: 12) }
+
+        init(flightStart: Double, flightDrawn: Double, flowFraction: Double,
+             strokeWidth: CGFloat, ringDiameter: CGFloat, color: Color, period: Double) {
+            self.flightStart = flightStart
+            self.flightDrawn = flightDrawn
+            self.flowFraction = flowFraction
+            self.strokeWidth = strokeWidth
+            self.ringDiameter = ringDiameter
+            self.currentColor = color
+            self.currentNSColor = NSColor(color)
+            self.period = period
+            super.init(frame: CGRect(x: 0, y: 0, width: 12, height: 12))
+            wantsLayer = true
+            layer?.masksToBounds = false
+
+            maskArc.fillColor = nil
+            maskArc.strokeColor = NSColor.black.cgColor
+            maskArc.lineCap = .butt
+            maskArc.frame = CGRect(x: 0, y: 0, width: 12, height: 12)
+            layer?.mask = maskArc
+
+            flowArc.fillColor = nil
+            flowArc.lineCap = .butt
+            flowArc.bounds = CGRect(x: 0, y: 0, width: 12, height: 12)
+            flowArc.position = CGPoint(x: 6, y: 6)
+            flowArc.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            layer?.addSublayer(flowArc)
+
+            rebuildGeometry()
+            applyStrokeColor()
+            ensureAnimation()
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            applyStrokeColor()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                applyStrokeColor()
+                ensureAnimation()
+            }
+        }
+
+        func update(flightStart: Double, flightDrawn: Double, flowFraction: Double,
+                    strokeWidth: CGFloat, ringDiameter: CGFloat, color: Color, period: Double) {
+            let geomChanged = flightStart != self.flightStart || flightDrawn != self.flightDrawn
+                || flowFraction != self.flowFraction || strokeWidth != self.strokeWidth
+                || ringDiameter != self.ringDiameter || period != self.period
+            if geomChanged {
+                self.flightStart = flightStart
+                self.flightDrawn = flightDrawn
+                self.flowFraction = flowFraction
+                self.strokeWidth = strokeWidth
+                self.ringDiameter = ringDiameter
+                self.period = period
+                rebuildGeometry()
+                flowArc.removeAnimation(forKey: "flow")
+            }
+            if color != currentColor {
+                currentColor = color
+                currentNSColor = NSColor(color)
+                applyStrokeColor()
+            }
+            ensureAnimation()
+        }
+
+        private func rebuildGeometry() {
+            let center = CGPoint(x: 6, y: 6)
+            let radius = ringDiameter / 2
+            let twoPi = Double.pi * 2.0
+            let top = Double.pi / 2.0
+
+            let maskPath = CGMutablePath()
+            maskPath.addArc(center: center, radius: radius,
+                            startAngle: top - flightStart * twoPi,
+                            endAngle: top - (flightStart + flightDrawn) * twoPi,
+                            clockwise: true)
+            maskArc.path = maskPath
+            maskArc.lineWidth = strokeWidth + 1
+
+            let flowPath = CGMutablePath()
+            flowPath.addArc(center: center, radius: radius,
+                            startAngle: top,
+                            endAngle: top - flowFraction * twoPi,
+                            clockwise: true)
+            flowArc.path = flowPath
+            flowArc.lineWidth = strokeWidth
+        }
+
+        private func applyStrokeColor() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.flowArc.strokeColor = self.currentNSColor.cgColor
+                CATransaction.commit()
+            }
+        }
+
+        private func ensureAnimation() {
+            guard flowArc.animation(forKey: "flow") == nil else { return }
+            let twoPi = Double.pi * 2.0
+            let anim = CABasicAnimation(keyPath: "transform.rotation.z")
+            anim.fromValue = -(flightStart - flowFraction) * twoPi
+            anim.toValue = -(flightStart + flightDrawn) * twoPi
+            anim.duration = period
+            anim.repeatCount = .infinity
+            anim.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0.0, 0.55, 1.0)
+            anim.isRemovedOnCompletion = false
+            anim.timeOffset = Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period)
+            flowArc.add(anim, forKey: "flow")
+        }
+    }
+}
+#endif
 
 /// CSS `cubic-bezier(0.45, 0, 0.55, 1)` — the web's ease-in-out — solved for y at the given x in [0, 1].
 private func flowEase(_ x: Double) -> Double {

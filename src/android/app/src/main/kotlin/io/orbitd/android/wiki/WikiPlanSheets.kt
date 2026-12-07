@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import io.orbitd.android.R
 import kotlinx.coroutines.launch
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 // Redraft… and Edit (iOS `WikiPlanView.swift` § Redraft…, § Edit): sheets over the plan's pages. A sheet keeps what the
 // owner wrote when the server refuses it, and says why; it closes only once the server took it.
@@ -263,7 +264,7 @@ private fun PlanKindMenu(kind: String, tag: String, pick: (String) -> Unit) {
             Text(label)
             Icon(painterResource(R.drawable.ic_chevron_updown), null, Modifier.padding(start = 4.dp).size(14.dp))
         }
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             wikiPlanSectionKinds.forEach { option ->
                 DropdownMenuItem(text = { Text(WikiDocCopy.sectionKind(option)) }, modifier = Modifier.testTag("$tag:$option"),
                     leadingIcon = { if (option == kind) Icon(painterResource(R.drawable.ic_check), null) else Spacer(Modifier.size(24.dp)) },

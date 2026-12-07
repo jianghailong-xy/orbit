@@ -26,8 +26,27 @@ private struct RunnerUpdatingFootKey: EnvironmentKey {
     static let defaultValue: RunnerUpdatingFoot? = nil
 }
 
+/// Wraps a callback injected through SwiftUI's `Environment` with an explicit identity key so
+/// rebuilding the host view does not fail `EnvironmentValues` equality and invalidate every
+/// descendant reading the key.
+struct EquatableAction<Input>: Equatable {
+    private let id: AnyHashable
+    private let perform: (Input) -> Void
+
+    init(id: some Hashable, _ perform: @escaping (Input) -> Void) {
+        self.id = AnyHashable(id)
+        self.perform = perform
+    }
+
+    func callAsFunction(_ input: Input) { perform(input) }
+
+    static func == (lhs: EquatableAction<Input>, rhs: EquatableAction<Input>) -> Bool {
+        lhs.id == rhs.id
+    }
+}
+
 private struct HeldCancelKey: EnvironmentKey {
-    static let defaultValue: ((UserBubble) -> Void)? = nil
+    static let defaultValue: EquatableAction<UserBubble>? = nil
 }
 
 private struct RunnerUpdatingQueuedKey: EnvironmentKey {
@@ -47,7 +66,7 @@ private struct RunningOverLimitFootKey: EnvironmentKey {
 extension EnvironmentValues {
     /// Set by `TranscriptView`: the held tag's Cancel under a message no runner has taken yet
     /// (`HeldCancel.offers`). Nil where there is no console to act through.
-    var heldCancel: ((UserBubble) -> Void)? {
+    var heldCancel: EquatableAction<UserBubble>? {
         get { self[HeldCancelKey.self] }
         set { self[HeldCancelKey.self] = newValue }
     }

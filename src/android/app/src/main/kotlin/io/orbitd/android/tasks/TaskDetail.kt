@@ -73,6 +73,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import java.util.UUID
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** Everything the page read for one task. A re-read replaces it in place; a failed one keeps it. */
 /** Comment drafts are the app's, not the route's saved state: a comment the server took clears its draft even when the
@@ -291,7 +293,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
     val taskMenu: @Composable () -> Unit = {
         Box {
             TextButton(onClick = { menu = true }, modifier = Modifier.testTag("task-menu").semantics { contentDescription = "Task actions" }) { Text("⋯", style = MaterialTheme.typography.titleLarge) }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 // The presses a stopped task's header no longer draws, and the two that used to be blocks of their own (board 05).
                 if (TaskReopen.isOffered(task)) DropdownMenuItem(text = { Text(TaskReopenCopy.actionLabel) }, enabled = enabled,
                     modifier = Modifier.testTag("task-reopen"), onClick = { menu = false; confirm = DetailConfirm.Reopen })
@@ -301,7 +303,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                     onClick = { menu = false; sheet = "follow" })
                 if (!TaskDetailLogic.hasDependencies(task)) DropdownMenuItem(text = { Text(TaskDetailCopy.addPrerequisite) }, enabled = enabled,
                     modifier = Modifier.testTag("task-add-prerequisite"), onClick = { menu = false; sheet = "dependency" })
-                HorizontalDivider()
+                OrbitMenuDivider()
                 DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); data.notice = SharePanelCopy.linkCopied })
                 DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(data.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
                     enabled = enabled, onClick = { menu = false; sheet = "share" })
@@ -313,11 +315,11 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 // Setting the status by hand starts nothing and confirms nothing, so it is held here rather than beside the
                 // presses under the title.
                 if (status != "DONE") {
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     DropdownMenuItem(text = { Text(TaskDetailCopy.markDone) }, enabled = enabled, modifier = Modifier.testTag("task-mark-done"),
                         onClick = { menu = false; patch(buildJsonObject { put("status", "DONE") }) })
                 }
-                HorizontalDivider()
+                OrbitMenuDivider()
                 DropdownMenuItem(text = { Text(TaskDetailCopy.deleteTask, color = MaterialTheme.colorScheme.error) }, enabled = enabled,
                     onClick = { menu = false; confirm = DetailConfirm.Delete })
             }
@@ -561,7 +563,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 Text("${if (toRun) TaskDetailCopy.toTheRun else TaskDetailCopy.comment} ⌄", Modifier.background(tint.copy(alpha = 0.12f), RoundedCornerShape(50))
                     .clickable(role = Role.Button) { targetMenu = true }.padding(horizontal = 10.dp, vertical = 7.dp).testTag("task-compose-target"),
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tint)
-                DropdownMenu(targetMenu, { targetMenu = false }) {
+                OrbitDropdownMenu(targetMenu, { targetMenu = false }) {
                     DropdownMenuItem(text = { Text(TaskDetailCopy.toTheRun) }, onClick = { targetMenu = false; composeToRun = true })
                     DropdownMenuItem(text = { Text(TaskDetailCopy.comment) }, onClick = { targetMenu = false; composeToRun = false })
                 }
@@ -834,8 +836,8 @@ private fun RunsWithSheet(app: OrbitApplication, handle: SessionHandle, task: Js
                 enabled, picks.map { it.value to it.label }, details = picks.associate { it.value to it.detail }, tag = "task-suggested") { patch(TaskDetailLogic.modelHintRequest(it)) }
             PickerRow(EngineCopy.ENGINE, pins.engineValue, enabled,
                 listOf<Pair<String?, String>>(null to EngineCopy.ASSIGNEES) +
-                    // Cursor CLI once a runner of the account knows it, as every list of engines offers it.
-                    ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, data.runners + listOfNotNull(data.runner)) }
+                    // Cursor CLI and Grok Build once a runner of the account knows them, plus any engine already pinned on this task.
+                    ProviderEngines.ALL_ENGINES.filter { ProviderEngines.androidShowsEngine(it, data.runners + listOfNotNull(data.runner)) || it == pins.pinnedEngine }
                         .map { it to ProviderEngines.cliName(it) },
                 details = mapOf(null to ProviderEngines.cliName(pins.assigneeEngine)), tag = "task-engine") { engine ->
                 TaskPins.engine(engine, pins.pinnedEngine, pins.pinnedProvider, ProviderEngines.providerEngines(pins.pinnedProvider, data.providers))?.let(pin)
@@ -1033,7 +1035,7 @@ private fun PickerRow(label: String, value: String, enabled: Boolean, options: L
     var open by remember { mutableStateOf(false) }
     Box {
         DetailRow(label, value, "⇕", enabled, tag) { open = true }
-        DropdownMenu(open, { open = false }) {
+        OrbitDropdownMenu(open, { open = false }) {
             options.distinctBy { it.first }.forEach { (option, title) ->
                 // A group's name over its first row (board 6 ②: Account pools, Your keys), never a choice itself.
                 headers[option]?.let { Text(it, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium,

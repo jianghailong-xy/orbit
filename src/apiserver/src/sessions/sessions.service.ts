@@ -439,6 +439,7 @@ import { antigravityState, hasGeminiEnvKey } from '../common/antigravity-readine
 import {
   DSH_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
+  GROK_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -1797,6 +1798,7 @@ export class SessionsService {
     if (
       runtime !== AgentProvider.DSH &&
       runtime !== AgentProvider.CURSOR &&
+      runtime !== AgentProvider.GROK &&
       requestedMode &&
       ROOT_REFUSED_PERMISSION_MODES.has(requestedMode)
     ) {
@@ -1942,6 +1944,10 @@ export class SessionsService {
     // Cursor CLI likewise only on a runner whose heartbeat declares it (migration 0426), refused here
     // rather than left waiting for one. A mode the caller named has to be one it keeps; a session nobody
     // named one for starts in one it does (cursorDefaultPermissionMode, below).
+    if (runtime === AgentProvider.GROK && (!targetRunner?.capabilitiesReportedAt ||
+        !targetRunner.capabilities?.includes('provider:grok'))) {
+      throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+    }
     if (runtime === AgentProvider.CURSOR) {
       if (!targetRunner?.capabilitiesReportedAt || !targetRunner.capabilities?.includes('provider:cursor')) {
         throw new ConflictException(cursorRunnerRefusal(targetRunner));
@@ -12612,6 +12618,10 @@ export class SessionsService {
       });
       // The engine it revives on is its own, whichever credential it now takes.
       const resumeRuntime = next.engine;
+      if (resumeRuntime === AgentProvider.GROK && (!current.assignedRunner?.capabilitiesReportedAt ||
+          !current.assignedRunner.capabilities?.includes('provider:grok'))) {
+        throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
       if (resumeRuntime === AgentProvider.CURSOR) {
         if (!current.assignedRunner?.capabilitiesReportedAt || !current.assignedRunner.capabilities?.includes('provider:cursor')) {
           throw new ConflictException(cursorRunnerRefusal(current.assignedRunner));
@@ -13324,6 +13334,10 @@ export class SessionsService {
         !session.assignedRunner.capabilities?.includes('provider:dsh'))) {
         throw new ConflictException(DSH_RUNNER_UPGRADE_ERROR);
       }
+      if (exec.provider === AgentProvider.GROK && (!session.assignedRunner?.capabilitiesReportedAt ||
+          !session.assignedRunner.capabilities?.includes('provider:grok'))) {
+        throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
       if (exec.provider === AgentProvider.CURSOR && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:cursor'))) {
         throw new ConflictException(cursorRunnerRefusal(session.assignedRunner));
@@ -13581,6 +13595,7 @@ export class SessionsService {
           engine: true,
           provider: true,
           providerBuiltin: true,
+          model: true,
           retryAt: true,
           // Whether a Cursor CLI session has a conversation to carry (cursorMoveRefusal).
           numTurns: true,
@@ -13598,7 +13613,7 @@ export class SessionsService {
           cursorAccountPinned: true,
           workspace: {
             select: {
-              env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
+              env: true, model: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true,
             },
           },
           assignedRunnerId: true,
@@ -13647,7 +13662,8 @@ export class SessionsService {
         const offDefault = current === DEFAULT_ACCOUNT ? remainingAccount(engine, healthy, now) : null;
         const paused = runnerAccountPausedUntil(runner.accountPauses, engine, current, now) !== null;
         const block = paused ? null : accountBlockOn(engine, healthy, current, now);
-        const spent = paused || block !== null || planUsageBlockedUntil(usage, engine, now, current) != null;
+        const spent = paused || block !== null
+          || planUsageBlockedUntil(usage, engine, now, current, session.model ?? session.workspace?.model) != null;
         // Each with its pause, and an account health takes out read as paused (accountsOn).
         const roomier = !offDefault && spent ? accountToMoveTo(engine, accountsOn(engine, healthy, now), usage, now, current) : null;
         if (offDefault) {

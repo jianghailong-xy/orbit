@@ -75,7 +75,7 @@ describe('P1 Cursor CLI in the shared engine tables', () => {
   it('P1 cursor is the seventh engine under its CLI name, with an opaque model space defaulting to Auto', () => {
     expect(AgentProvider.CURSOR).toBe('cursor');
     // Appended: the six keep their order, which every picker lists them in.
-    expect(ALL_ENGINES).toEqual([...SIX, AgentProvider.CURSOR]);
+    expect(ALL_ENGINES).toEqual([...SIX, AgentProvider.CURSOR, AgentProvider.GROK]);
     expect(ENGINE_CLI_NAMES[AgentProvider.CURSOR]).toBe('Cursor CLI');
     expect(isEngine('cursor')).toBe(true);
     for (const near of ['Cursor', 'cursor-cli', 'cursor-agent', 'agent', ' cursor']) expect(isEngine(near)).toBe(false);

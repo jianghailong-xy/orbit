@@ -23,6 +23,7 @@ struct ProjectDoneFollowUpActions {
 /// — each unmet criterion naming its open tasks with Open, and Move to a follow-up…; then the other
 /// refusals — and apart from it what Orbit cannot prove about where work landed.
 struct DoneFindingsView: View {
+    private static let followUpRowSurface = Color(light: .white, dark: Color.black.opacity(0.25))
     let subject: ProjectDoneSubject
     let findings: [ProjectDoneFinding]
     var openTask: ((String) -> Void)? = nil
@@ -93,7 +94,7 @@ struct DoneFindingsView: View {
                     }
                 }
                 .padding(8)
-                .background(Color(light: .white, dark: Color.black.opacity(0.25)), in: RoundedRectangle(cornerRadius: 8))
+                .background(Self.followUpRowSurface, in: RoundedRectangle(cornerRadius: 8))
             }
             if let onMove, let ordinal = finding.criterion?.ordinal {
                 HStack(alignment: .center, spacing: 8) {

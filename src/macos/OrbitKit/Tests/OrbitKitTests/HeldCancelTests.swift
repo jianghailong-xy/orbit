@@ -210,7 +210,7 @@ final class HeldCancelTests: XCTestCase {
         XCTAssertTrue(bubbles.contains("RunnerUpdatingTagView(foot: heldFoot, onCancel: heldCancelPress)"))
         XCTAssertTrue(bubbles.contains("guard let heldCancel, HeldCancel.offers(bubble) else { return nil }"))
         let console = try source(app + "Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains(".environment(\\.heldCancel, { [console] bubble in Task { await console.cancelHeld(bubble) } })"))
+        XCTAssertTrue(console.contains(".environment(\\.heldCancel, EquatableAction(id: ObjectIdentifier(console)) { [console] bubble in Task { await console.cancelHeld(bubble) } })"))
         let model = try source(app + "ConsoleModel.swift")
         XCTAssertTrue(model.contains("switch await HeldCancel.press(bubble, withdraw: { try await api.withdrawTurn(sessionID: sessionID, turnId: $0) }) {"))
         XCTAssertTrue(model.contains("reducer.removeAcceptedTurn(turnId: turnId)"))

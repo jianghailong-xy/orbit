@@ -81,7 +81,7 @@ export interface ProviderPreset {
    * only the retired `deepseek-harness` preset's, kept until every deployment has folded those rows
    * into DeepSeek keys.
    */
-  runtime?: 'claude' | 'codex' | 'kimi' | 'antigravity' | 'dsh' | 'cursor';
+  runtime?: 'claude' | 'codex' | 'kimi' | 'antigravity' | 'dsh' | 'cursor' | 'grok';
   /**
    * True when this vendor's endpoint IS the runtime CLI's own — Anthropic for `claude`, OpenAI
    * for `codex`, Gemini for `antigravity`. The runner probes those CLIs for their live model list
@@ -269,6 +269,19 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
       { id: 'global', label: 'International', site: 'moonshot.ai', baseUrl: 'https://api.moonshot.ai/v1', keyUrl: 'https://platform.moonshot.ai' },
       { id: 'cn', label: 'China', site: 'moonshot.cn', baseUrl: 'https://api.moonshot.cn/v1', keyUrl: 'https://platform.moonshot.cn' },
     ],
+  },
+  {
+    slug: 'xai',
+    label: 'xAI',
+    runtime: 'grok',
+    baseUrl: 'https://api.x.ai/v1',
+    models: [
+      { value: 'grok-4.6', label: 'Grok 4.6' },
+      { value: 'grok-4.5', label: 'Grok 4.5' },
+    ],
+    modelsFromRuntime: true,
+    defaultModel: 'grok-4.6',
+    brand: { mono: 'x', from: '#272727', to: '#000000' },
   },
   {
     // A Cursor User API Key, which Cursor CLI alone runs on (docs/cursor-runtime-contract.md §9): the

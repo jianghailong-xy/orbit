@@ -39,7 +39,7 @@ object ProviderWriteCards {
 
     /** What the endpoint speaks, by the `runtime` a provider is written with. */
     private val protocols = mapOf("claude" to "Anthropic Messages", "codex" to "OpenAI Responses", "kimi" to "Moonshot",
-        "antigravity" to "Gemini", "cursor" to "Cursor User API Key")
+        "antigravity" to "Gemini", "cursor" to "Cursor User API Key", "grok" to "OpenAI Responses")
 
     fun title(tool: String) = when (tool) {
         createTool -> "Add this provider?"

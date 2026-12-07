@@ -1,5 +1,7 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   AgentProvider,
+  GROK_PERMISSION_MODES,
   PermissionMode,
   ROOT_FALLBACK_PERMISSION_MODE,
   autoAvailable,
@@ -53,6 +55,7 @@ export function normalizeRuntimeProvider(
   // Like `opencode`, needs no providerBuiltin discriminator: migration 0367 moved any configured
   // provider or pool that held the slug aside before the keyword became a runtime, as 0426 did `cursor`.
   if (value === AgentProvider.ANTIGRAVITY) return AgentProvider.ANTIGRAVITY;
+  if (value === AgentProvider.GROK) return AgentProvider.GROK;
   if (value === AgentProvider.CURSOR) return AgentProvider.CURSOR;
   if (value === AgentProvider.KIMI && providerBuiltin) return AgentProvider.KIMI;
   if (value === AgentProvider.DSH && providerBuiltin) return AgentProvider.DSH;
@@ -69,7 +72,7 @@ export function initializesRuntimeDynamically(provider?: string | null): boolean
     provider === AgentProvider.DSH ||
     provider === AgentProvider.OPENCODE ||
     provider === AgentProvider.ANTIGRAVITY ||
-    provider === AgentProvider.CURSOR
+    provider === AgentProvider.CURSOR || provider === AgentProvider.GROK
   );
 }
 
@@ -110,6 +113,12 @@ export function normalizeBuiltinPermissionMode(
   // dsh enforces its own file sandbox, measured per mode; root and per-model Auto are Claude's.
   if (provider === AgentProvider.DSH) return assertDshPermissionMode(permissionMode);
   // Cursor CLI keeps the modes measured on it (docs/cursor-runtime-contract.md §5.4); `--force` runs as root.
+  if (provider === AgentProvider.GROK) {
+    if (!GROK_PERMISSION_MODES.includes(permissionMode)) {
+      throw new BadRequestException(`Grok Build does not support permission mode "${permissionMode}"`);
+    }
+    return permissionMode;
+  }
   if (provider === AgentProvider.CURSOR) return assertCursorPermissionMode(permissionMode);
   const runnable = permissionModeAvailableOnRunner(permissionMode, runsAsRoot)
     ? permissionMode
@@ -135,7 +144,7 @@ export function normalizeEffortForProvider(
 ): string | undefined {
   if (effort == null) return undefined;
   // ACP configuration values are opaque; the live catalog below validates dsh's and Cursor CLI's selection.
-  if (provider === AgentProvider.OPENCODE || provider === AgentProvider.DSH || provider === AgentProvider.CURSOR) {
+  if (provider === AgentProvider.OPENCODE || provider === AgentProvider.DSH || provider === AgentProvider.CURSOR || provider === AgentProvider.GROK) {
     return effort;
   }
   if (provider === AgentProvider.KIMI) {
@@ -166,6 +175,7 @@ const MODEL_DEFINED_EFFORT_RUNTIMES: AgentProvider[] = [
   AgentProvider.ANTIGRAVITY,
   AgentProvider.DSH,
   AgentProvider.CURSOR,
+  AgentProvider.GROK,
 ];
 
 /** Claude Code's effort levels, lowest first: the scale a declared list is read against, and the

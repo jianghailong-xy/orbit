@@ -43,6 +43,7 @@ import io.orbitd.android.core.cards.PullRequestTone
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 private fun JsonObject.strings(key: String) = (get(key) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
@@ -178,7 +179,7 @@ private fun Pill(model: WorktreeModel, state: WorktreeState, d: JsonObject, bran
                         Text(summary, fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    DropdownMenu(menu, { menu = false }) {
+                    OrbitDropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem(text = { Text("Copy branch name") }, onClick = {
                             clipboard.setText(AnnotatedString(displayBranch)); copied = true; menu = false })
                     }
@@ -378,7 +379,7 @@ private fun MergeSplit(title: String, tint: Color, busy: Boolean, targets: List<
                 Text("⌄", Modifier.clickable(onClickLabel = "Choose a branch to merge into") { if (targets.size > 8) search = true else menu = true }
                     .semantics { contentDescription = "Choose a branch to merge into" }.padding(horizontal = 8.dp, vertical = 4.dp),
                     color = c, fontWeight = FontWeight.SemiBold)
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     targets.forEach { b -> DropdownMenuItem(text = { Text(b) }, leadingIcon = { Text(if (b == current) "✓" else " ") },
                         onClick = { menu = false; pick(b) }) }
                 }
@@ -434,7 +435,7 @@ private fun CommitFailureView(model: WorktreeModel, state: WorktreeState, failur
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    DropdownMenu(menu, { menu = false }) {
+    OrbitDropdownMenu(menu, { menu = false }) {
         DropdownMenuItem(text = { Text("Copy failure reason") }, onClick = { clipboard.setText(AnnotatedString(failure.why)); menu = false })
         failure.gitOutput?.let { output -> DropdownMenuItem(text = { Text("Copy git output") }, onClick = { clipboard.setText(AnnotatedString(output)); menu = false }) }
     } }
@@ -452,7 +453,7 @@ private fun FailureLine(message: String) {
         Text("⚠", color = error, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         Text(message, color = error, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
     }
-    DropdownMenu(menu, { menu = false }) {
+    OrbitDropdownMenu(menu, { menu = false }) {
         DropdownMenuItem(text = { Text("Copy failure reason") }, onClick = { clipboard.setText(AnnotatedString(message)); menu = false })
     } }
 }

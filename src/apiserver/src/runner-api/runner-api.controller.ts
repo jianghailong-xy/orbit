@@ -591,6 +591,7 @@ import {
 import {
   ADMIN_ONLY_PROVIDER_ERROR,
   ADVERTISED_RUNTIMES,
+  GROK_RUNNER_UPGRADE_ERROR,
   CURSOR_RUNNER_UPGRADE_ERROR,
   DSH_RUNNER_UPGRADE_ERROR,
   PROVIDER_UNAVAILABLE_ERROR,
@@ -598,7 +599,7 @@ import {
   cursorRunnerRefusal,
   dshRuntimeUnavailable,
   runnerAdvertisesProvider,
-  runnerKnowsCursor,
+  runnerKnowsEngine,
   withProviderDeclarations,
 } from './runner-provider-support';
 import { coordinatorCreateAllowedBy } from './unstarted-project-create';
@@ -1389,6 +1390,7 @@ async function assertDeclaredLeaseSupport(
   const engine = await sessionEngine(tx, session);
   const upgradeError = engine === AgentProvider.DSH
     ? DSH_RUNNER_UPGRADE_ERROR
+    : engine === AgentProvider.GROK ? GROK_RUNNER_UPGRADE_ERROR
     : engine === AgentProvider.CURSOR ? CURSOR_RUNNER_UPGRADE_ERROR : null;
   if (!engine || !upgradeError) return null;
   if (!runnerAdvertisesProvider(providerHeader, engine) || !await persistedProviderSupport(tx, runnerId, engine)) {
@@ -1396,6 +1398,8 @@ async function assertDeclaredLeaseSupport(
   }
   if (engine === AgentProvider.DSH) {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_dsh', '1', true)`;
+  } else if (engine === AgentProvider.GROK) {
+    await tx.$executeRaw`SELECT set_config('orbit.runner_supports_grok', '1', true)`;
   } else {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_cursor', '1', true)`;
   }
@@ -3018,7 +3022,7 @@ export class RunnerApiController {
         }
       }
       artifactRequests = await this.realtime.drainArtifactRequests(runner.id);
-      loginRequest = await this.drainLoginRequest(runner.id, capabilities, osHeader, !!link);
+      loginRequest = await this.drainLoginRequest(runner.id, capabilities, osHeader, !!link, providerHeader);
       const removeRequest = await this.drainAccountRemoveRequest(runner.id);
       // Codex rides the field a control plane older than accounts-per-engine reads; every other
       // engine names itself. An old runner handed the generic field would remove a path under its
@@ -3889,7 +3893,7 @@ export class RunnerApiController {
    * still in flight past that window has no process behind it and would block the next attempt.
    *
    * Cursor CLI's install is judged again on the runner as this heartbeat has just described it
-   * (runnerKnowsCursor), which the start (RunnersService.startInstall) could only check against the
+   * (runnerKnowsEngine), which the start (RunnersService.startInstall) could only check against the
    * last one: a process that does not know Cursor CLI is never handed it, and the install is settled
    * as failed with the words that say to update it rather than left to time out.
    */
@@ -3927,11 +3931,11 @@ export class RunnerApiController {
     // An update names no engine — it does every CLI already on the machine, like the engine-update loop.
     if (update) return { attempt: r.installAt?.toISOString() ?? '', mode: 'update' };
     if (!isInstallEngine(r.installEngine)) return undefined;
-    if (r.installEngine === 'cursor' && !runnerKnowsCursor(r)) {
+    if ((r.installEngine === 'grok' || r.installEngine === 'cursor') && !runnerKnowsEngine(r, r.installEngine)) {
       // On the install this read, so one started since is never the one settled.
       await this.prisma.runner.updateMany({
-        where: { id: runnerId, installStatus: 'pending', installEngine: 'cursor', installAt: r.installAt },
-        data: { installStatus: 'failed', installMessage: CURSOR_RUNNER_UPGRADE_ERROR },
+        where: { id: runnerId, installStatus: 'pending', installEngine: r.installEngine, installAt: r.installAt },
+        data: { installStatus: 'failed', installMessage: r.installEngine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR },
       });
       return undefined;
     }
@@ -3984,6 +3988,7 @@ export class RunnerApiController {
     osHeader?: string,
     /** Whether the link gateway forwarded the beat, which may reach any apiserver process. */
     overLink = false,
+    providerHeader?: string,
   ): Promise<LoginCommand | undefined> {
     const r = await this.prisma.runner.findUnique({
       where: { id: runnerId },
@@ -4029,6 +4034,7 @@ export class RunnerApiController {
     }
     // NULL predates the relay driving anything but claude.
     const engine = (r.loginEngine as LoginCommand['engine']) ?? 'claude';
+    if (engine === 'grok' && !runnerAdvertisesProvider(providerHeader, AgentProvider.GROK)) return undefined;
     if (r.loginStatus === 'pending') {
       const account = r.loginAccount ?? undefined;
       const accountName = r.loginAccountName ?? undefined;
@@ -4628,6 +4634,12 @@ export class RunnerApiController {
     ) {
       supportedProviders.splice(supportedProviders.indexOf(AgentProvider.CURSOR), 1);
     }
+    if (
+      supportedProviders.includes(AgentProvider.GROK) &&
+      !(await persistedProviderSupport(this.prisma, runner.id, AgentProvider.GROK))
+    ) {
+      supportedProviders.splice(supportedProviders.indexOf(AgentProvider.GROK), 1);
+    }
     // Declared but not startable on this machine (not installed, or a platform or version the
     // runner rejects). The declaration stays as sent; the queue holds the dsh rows instead, and
     // they wait with that notice until a heartbeat reports the CLI ready, rather than failing.
@@ -4793,6 +4805,8 @@ export class RunnerApiController {
     const hasMore = neededPage ? neededPage !== needed : sessions !== read;
     const supportsDsh = runnerAdvertisesProvider(providerHeader, AgentProvider.DSH)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.DSH);
+    const supportsGrok = runnerAdvertisesProvider(providerHeader, AgentProvider.GROK)
+      && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.GROK);
     const supportsCursor = runnerAdvertisesProvider(providerHeader, AgentProvider.CURSOR)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.CURSOR);
     // The engine each session runs on: its own, else — for a row an older replica wrote — the old
@@ -4803,6 +4817,7 @@ export class RunnerApiController {
     for (const { provider, upgradeError } of ADVERTISED_RUNTIMES) {
       if (
         provider === AgentProvider.DSH ? supportsDsh
+          : provider === AgentProvider.GROK ? supportsGrok
           : provider === AgentProvider.CURSOR ? supportsCursor
             : runnerAdvertisesProvider(providerHeader, provider)
       ) continue;
@@ -5695,6 +5710,7 @@ export class RunnerApiController {
       preflight &&
       preflightEngine !== AgentProvider.DSH &&
       preflightEngine !== AgentProvider.CURSOR &&
+      preflightEngine !== AgentProvider.GROK &&
       isHeld(preflight) &&
       preflight.inboxLeaseOwner === leaseOwner &&
       preflight.inboxLeaseGeneration === generation
@@ -12913,6 +12929,7 @@ export class RunnerApiController {
       ownerId: string;
       provider: string;
       providerBuiltin?: boolean;
+      model?: string | null;
       codexAccount: string | null;
       claudeAccount?: string | null;
       antigravityAccount?: string | null;
@@ -12958,6 +12975,7 @@ export class RunnerApiController {
           runner,
           now,
         ),
+        session.model,
       ));
     const at = elsewhere && (!own || elsewhere < own) ? elsewhere : own;
     return at ? new Date(at.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS)) : null;

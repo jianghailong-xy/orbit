@@ -325,7 +325,7 @@ function ProviderForm({
   // runtime back as it is, so every one of them has to survive the round trip.
   const [runtime, setRuntime] = useState<Runtime>(
     editing
-      ? editing.runtime === 'codex' || editing.runtime === 'kimi' || editing.runtime === 'antigravity' || editing.runtime === 'dsh' || editing.runtime === 'cursor'
+      ? editing.runtime === 'codex' || editing.runtime === 'kimi' || editing.runtime === 'antigravity' || editing.runtime === 'dsh' || editing.runtime === 'cursor' || editing.runtime === 'grok'
         ? editing.runtime
         : 'claude'
       : (preset?.runtime ?? 'claude'),
@@ -915,7 +915,9 @@ function ProviderForm({
                               ? `${vendor}'s own API, which the Antigravity CLI speaks natively.`
                               : preset.runtime === 'cursor'
                                 ? `${vendor}'s own API, which ${ENGINE_CLI_NAMES[AgentProvider.CURSOR]} trades the key with itself.`
-                                : harness
+                                : preset.runtime === 'grok'
+                                  ? `${vendor}'s own API, which ${ENGINE_CLI_NAMES[AgentProvider.GROK]} speaks natively.`
+                                  : harness
                                   ? `${vendor}'s Anthropic-compatible API — ${engineList(engines)} all call it.`
                                   : `The endpoint ${vendor} documents for Claude Code.`)}
                     </div>
@@ -931,7 +933,7 @@ function ProviderForm({
                   preset!.modelsFromRuntime ? (
                     <div style={{ color: 'var(--text-3)', fontSize: 12 }}>
                       Provided by the{' '}
-                      {runtime === 'codex' ? 'Codex' : runtime === 'antigravity' ? 'Antigravity' : runtime === 'cursor' ? 'Cursor' : 'Claude Code'}{' '}
+                      {runtime === 'codex' ? 'Codex' : runtime === 'antigravity' ? 'Antigravity' : runtime === 'cursor' ? 'Cursor' : runtime === 'grok' ? 'Grok Build' : 'Claude Code'}{' '}
                       CLI on each runner, refreshed automatically — new models appear without any
                       change here.
                     </div>

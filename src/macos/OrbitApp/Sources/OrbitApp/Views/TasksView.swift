@@ -59,6 +59,25 @@ struct TasksListView: View {
             #endif
             .task { await navigationRefreshLoop(tasks) }
             .task(id: tasks.queryKey) { await listRefreshLoop(tasks) }
+            // Hosted once on the list instead of per row so SwiftUI does not register N modal
+            // preference emitters in `List` / `MacTasksTable`.
+            .orbitConfirmation("Delete this task?", isPresented: deletePresented) {
+                if let task = taskToDelete {
+                    Button("Delete \(task.title)", role: .destructive) {
+                        let id = task.id
+                        taskToDelete = nil
+                        Task {
+                            if await tasks.deleteTask(id), model.selectedTaskID == id {
+                                model.selectedTaskID = nil
+                            }
+                        }
+                    }
+                    .disabled(tasks.isMutating(task.id))
+                }
+                Button("Cancel", role: .cancel) { taskToDelete = nil }
+            } message: {
+                Text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped.")
+            }
             #if os(iOS)
             .toolbar { compactToolbar(tasks) }
             .environment(\.editMode, .constant(selecting ? .active : .inactive))
@@ -372,10 +391,7 @@ struct TasksListView: View {
         #else
         List(selection: selection) {
             ForEach(TaskListLogic.listRows(tasks.visible, hasMore: tasks.hasMore)) { row in
-                switch row {
-                case .task(let task): taskRow(tasks, task)
-                case .loadMore:       loadMoreRow(tasks)
-                }
+                macTaskListRow(tasks, row)
             }
         }
         .orbitRevealSurface()
@@ -383,6 +399,46 @@ struct TasksListView: View {
         .overlay { emptyOverlay(tasks) }
         #endif
     }
+
+    #if os(macOS)
+    /// Statically unary macOS task list row: wrapping the `TaskListRow` switch in `ZStack` keeps
+    /// `ForEach` out of SwiftUI's `DynamicViewList` O(N^2) diffing path while preserving outer
+    /// `.tag`, `.selectionDisabled`, `.orbitListRow`, `.swipeActions`, and `.contextMenu`.
+    private func macTaskListRow(_ tasks: TasksModel, _ row: TaskListRow) -> some View {
+        let task: TaskItem?
+        switch row {
+        case .task(let item): task = item
+        case .loadMore:       task = nil
+        }
+        return ZStack {
+            switch row {
+            case .task(let item): TaskRowView(task: item)
+            case .loadMore:       loadMoreRow(tasks)
+            }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if let task, TaskListLogic.canStart(task) {
+                runButton(tasks, task)
+                    .tint(task.status == .failed ? .orange : .blue)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if let task {
+                Button(role: .destructive) { taskToDelete = task } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+                .disabled(tasks.isMutating(task.id))
+            }
+        }
+        .contextMenu {
+            if let task { rowMenu(tasks, task) }
+        }
+        .tag(task?.id ?? "")
+        .selectionDisabled(task == nil)
+        .orbitListRow(selected: task.map { model.selectedTaskID == $0.id } ?? false,
+                      minHeight: OrbitTokens.ListRow.taskHeight)
+    }
+    #endif
 
     private func loadMoreRow(_ tasks: TasksModel) -> some View {
         Button {
@@ -576,25 +632,6 @@ struct TasksListView: View {
                 .disabled(tasks.isMutating(task.id))
             }
             .contextMenu { rowMenu(tasks, task) }
-            // On the row that asks — the swipe and the long-press menu both raise it — so the panel
-            // opens against the row rather than at the top of the page.
-            .orbitConfirmation("Delete this task?", isPresented: deletePresented) {
-                if let task = taskToDelete {
-                    Button("Delete \(task.title)", role: .destructive) {
-                        let id = task.id
-                        taskToDelete = nil
-                        Task {
-                            if await tasks.deleteTask(id), model.selectedTaskID == id {
-                                model.selectedTaskID = nil
-                            }
-                        }
-                    }
-                    .disabled(tasks.isMutating(task.id))
-                }
-                Button("Cancel", role: .cancel) { taskToDelete = nil }
-            } message: {
-                Text("This can't be undone. Finished run sessions are kept; a run still in flight is stopped.")
-            }
     }
 
     @ViewBuilder

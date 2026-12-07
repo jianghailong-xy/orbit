@@ -365,6 +365,7 @@ describe('the machine’s own controls over its engines', () => {
       'codex',
       'antigravity',
       'kimi',
+      'grok',
       'opencode',
       'dsh',
     ]);

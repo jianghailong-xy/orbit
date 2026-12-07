@@ -365,8 +365,30 @@ public enum OrbitEvent {
         return collapsed.hasSuffix(".") ? String(collapsed.dropLast()).trimmingCharacters(in: .whitespaces) : collapsed
     }
 
+    private static let backtickedRegex = try? NSRegularExpression(pattern: #"`([^`]+)`"#)
+    private static let regexCache = RegexCache()
+
+    private final class RegexCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cache: [String: NSRegularExpression] = [:]
+
+        func regex(for pattern: String) -> NSRegularExpression? {
+            lock.lock()
+            if let hit = cache[pattern] {
+                lock.unlock()
+                return hit
+            }
+            lock.unlock()
+            guard let compiled = try? NSRegularExpression(pattern: pattern) else { return nil }
+            lock.lock()
+            cache[pattern] = compiled
+            lock.unlock()
+            return compiled
+        }
+    }
+
     private static func backtickedPaths(_ segment: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: #"`([^`]+)`"#) else { return [segment.trimmingCharacters(in: .whitespaces)] }
+        guard let regex = backtickedRegex else { return [segment.trimmingCharacters(in: .whitespaces)] }
         let ns = segment as NSString
         let matches = regex.matches(in: segment, range: NSRange(location: 0, length: ns.length))
         let paths = matches.compactMap { m -> String? in
@@ -380,7 +402,7 @@ public enum OrbitEvent {
     }
 
     private static func firstMatch(_ pattern: String, in text: String) -> [String]? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        guard let regex = regexCache.regex(for: pattern) else { return nil }
         let ns = text as NSString
         guard let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
         return (0..<m.numberOfRanges).map { idx in

@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 // How it runs on the project page, the merge check's own sheet and the owner's own Start… —
 // ProjectsView.swift's `runSettingsSection`, `MergeCheckEditor` and `OwnerStartProjectSheet` (whose card is
@@ -266,7 +267,7 @@ private fun EscalationSetting(view: JsonObject, seconds: Int, enabled: Boolean, 
             Text(RunSettings.escalateAfter, Modifier.weight(1f))
             Box {
                 TextButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("project-escalation")) { Text("${RunSettings.escalationLabel(seconds)} ▾") }
-                DropdownMenu(open, { open = false }) {
+                OrbitDropdownMenu(open, { open = false }) {
                     RunSettings.escalationOptions(seconds).forEach { (value, label) ->
                         DropdownMenuItem(text = { Text(if (value == seconds) "✓ $label" else label) }, onClick = { open = false; write(RunSettings.escalationWrite(view, value)) })
                     }

@@ -191,7 +191,7 @@ export const newWorkspaceOf = (folder: PickedFolder): NewWorkspaceRequest =>
       ? { github: { repoId: folder.repoId, folder: folder.name, ...(folder.ref ? { ref: folder.ref } : {}) } }
       : { workDir: folder.path };
 
-const LOGIN_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor'];
+const LOGIN_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 
 /** The login CLIs installed here, in the app's order. */
 export const installedLogins = (engines: readonly RunnerEngineHealth[] | null | undefined): LoginEngine[] =>

@@ -101,7 +101,7 @@ struct OwnerAnswerTold: Identifiable {
 }
 
 private struct OpenOwnerAnswerKey: EnvironmentKey {
-    static let defaultValue: (OwnerAnswerTold) -> Void = { _ in }
+    static let defaultValue = EquatableAction<OwnerAnswerTold>(id: "default") { _ in }
 }
 
 private struct RevealedItemIDKey: EnvironmentKey {
@@ -114,7 +114,7 @@ private struct AnsweredQuestionsKey: EnvironmentKey {
 
 extension EnvironmentValues {
     /// Opens the words an answer's line stands for, in a sheet the console hosts.
-    var openOwnerAnswer: (OwnerAnswerTold) -> Void {
+    var openOwnerAnswer: EquatableAction<OwnerAnswerTold> {
         get { self[OpenOwnerAnswerKey.self] }
         set { self[OpenOwnerAnswerKey.self] = newValue }
     }

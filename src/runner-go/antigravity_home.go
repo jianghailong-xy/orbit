@@ -35,7 +35,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // antigravityGeminiDir is where a session's agy keeps its configuration and its conversations.
@@ -275,11 +277,18 @@ func antigravityMCPRule(rest string) []string {
 	return []string{"mcp(" + server + "/" + strings.TrimSpace(tool) + ")"}
 }
 
+// antigravityOrbitMCPToolTimeout is how long agy lets a call of Orbit's own MCP server run
+// (timeoutSeconds in mcp_config.json). agy defaults to 3 minutes, which cuts foreground delegate
+// calls short; raising it to 10 minutes and passing envMCPCallTimeout lets `orbit mcp` detach
+// inline waits and hand off owner waits before agy aborts the call. A var only so the real-CLI
+// contract test can verify timeoutSeconds in seconds.
+var antigravityOrbitMCPToolTimeout = 10 * time.Minute
+
 // antigravityMCPServers is the mcpServers body of the session's mcp_config.json, whose entries are
 // shaped like Kimi's mcp.json (command, args, env — contract §10.3). Orbit's own server is always
-// among them, under the name the permission rules allow. Its env is empty on purpose: `orbit mcp`
-// reads which session it belongs to from ORBIT_SESSION_ID and friends, which it inherits through
-// agy from the environment the session's process is started with.
+// among them, under the name the permission rules allow. Session identity (ORBIT_SESSION_ID and
+// friends) is inherited through agy from the environment the session's process is started with;
+// env here carries only server-specific settings such as envMCPCallTimeout and subagent flags.
 //
 // Only stdio servers: what agy expects for a remote one is unmeasured, and an entry it cannot parse
 // could cost the session every server in the file, Orbit's included.
@@ -298,7 +307,11 @@ func antigravityMCPServers(agent AgentExecConfig, orbitExe string) map[string]in
 		}
 	}
 	if orbitExe != "" {
-		env := map[string]string{}
+		timeoutSeconds := int(antigravityOrbitMCPToolTimeout / time.Second)
+		env := map[string]string{
+			// agy's own deadline for a call of `orbit mcp` (timeoutSeconds below): waits end inside it.
+			envMCPCallTimeout: strconv.Itoa(timeoutSeconds),
+		}
 		if runID := strings.TrimSpace(agent.Env[envSubagentRunID]); runID != "" {
 			// A SubAgent's `orbit mcp` offers no delegate. agy hands its own environment on too; named here so
 			// the server gets it whatever agy passes.
@@ -308,9 +321,10 @@ func antigravityMCPServers(agent AgentExecConfig, orbitExe string) map[string]in
 			env[envSubagentRemoteMode] = mode
 		}
 		servers["orbit"] = map[string]interface{}{
-			"command": orbitExe,
-			"args":    []string{"mcp"},
-			"env":     env,
+			"command":        orbitExe,
+			"args":           []string{"mcp"},
+			"env":            env,
+			"timeoutSeconds": timeoutSeconds,
 		}
 	}
 	return servers

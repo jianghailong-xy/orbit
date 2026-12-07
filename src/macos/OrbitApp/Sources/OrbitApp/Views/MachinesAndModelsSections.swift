@@ -264,12 +264,16 @@ struct PoolRowLabel: View {
 /// inks on light (system green/orange/red on their own washes read too faint) and the system colours on
 /// dark.
 enum PoolTone {
+    private static let successColor = Color(light: Color(red: 0.141, green: 0.541, blue: 0.239), dark: .green)   // #248A3D
+    private static let warningColor = Color(light: Color(red: 0.702, green: 0.353, blue: 0), dark: .orange)      // #B35A00
+    private static let dangerColor  = Color(light: Color(red: 0.788, green: 0.149, blue: 0.106), dark: .red)     // #C9261B
+
     static func color(_ tone: PoolStatus.Tone) -> Color {
         switch tone {
-        case .success: return Color(light: Color(red: 0.141, green: 0.541, blue: 0.239), dark: .green)   // #248A3D
+        case .success: return successColor
         case .brand: return .accentColor
-        case .warning: return Color(light: Color(red: 0.702, green: 0.353, blue: 0), dark: .orange)      // #B35A00
-        case .danger: return Color(light: Color(red: 0.788, green: 0.149, blue: 0.106), dark: .red)      // #C9261B
+        case .warning: return warningColor
+        case .danger: return dangerColor
         case .neutral: return .secondary
         }
     }

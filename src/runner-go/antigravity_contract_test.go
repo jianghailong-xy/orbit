@@ -864,13 +864,56 @@ func TestAntigravityContractInjectsOrbitMCP(t *testing.T) {
 	}
 	var config struct {
 		MCPServers map[string]struct {
-			Command string   `json:"command"`
-			Args    []string `json:"args"`
+			Command        string            `json:"command"`
+			Args           []string          `json:"args"`
+			Env            map[string]string `json:"env"`
+			TimeoutSeconds int               `json:"timeoutSeconds"`
 		} `json:"mcpServers"`
 	}
 	if err := json.Unmarshal(raw, &config); err != nil || config.MCPServers["orbit"].Command != orbitCLIExecutable() ||
-		strings.Join(config.MCPServers["orbit"].Args, " ") != "mcp" {
+		strings.Join(config.MCPServers["orbit"].Args, " ") != "mcp" ||
+		config.MCPServers["orbit"].TimeoutSeconds != 600 ||
+		config.MCPServers["orbit"].Env[envMCPCallTimeout] != "600" {
 		t.Fatalf("mcp_config.json = %s (%v)", raw, err)
+	}
+	c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
+	session.wait(t)
+	c.homeIsUntouched()
+}
+
+// agy honours timeoutSeconds on Orbit's entry in mcp_config.json rather than keeping its 3-minute
+// default (§10.3): overridden to 2 seconds here, a slow `orbit mcp` call times out at 2s.
+func TestAntigravityContractOrbitMCPTimeoutSeconds(t *testing.T) {
+	saved := antigravityOrbitMCPToolTimeout
+	antigravityOrbitMCPToolTimeout = 2 * time.Second
+	t.Cleanup(func() { antigravityOrbitMCPToolTimeout = saved })
+
+	c := newAgyContract(t)
+	c.front = func(w http.ResponseWriter, r *http.Request, _ map[string]interface{}) bool {
+		if !strings.HasPrefix(r.URL.Path, "/api/runner/tasks/") {
+			return false
+		}
+		select {
+		case <-time.After(6 * time.Second):
+		case <-r.Context().Done():
+			return true
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": "slow", "title": "too late", "status": "OPEN"})
+		return true
+	}
+	job := c.job("contract-mcp-timeout", "default")
+	job.TaskID = "task-mcp-timeout"
+	session := c.start(job)
+	c.send(RunInboxResponse{TurnID: "t1", Kind: "message", Content: "look the task up\n" +
+		agyToolCall("call_mcp_tool", map[string]interface{}{"ServerName": "orbit", "ToolName": "task_get", "Arguments": map[string]interface{}{}})})
+	turn := c.completion("t1")
+	if turn.Status != stSucceeded {
+		t.Fatalf("MCP timeout turn = %s/%s (%s); events:\n%s", turn.Status, turn.Subtype, turn.Error, c.describeEvents())
+	}
+	results := c.eventsOf("t1", evToolResult)
+	if len(results) != 1 || results[0]["isError"] != true ||
+		!strings.Contains(asString(results[0]["content"]), `timed out after 2s`) {
+		t.Fatalf("tool_result = %v, want timed out after 2s", results)
 	}
 	c.send(RunInboxResponse{TurnID: "end", Kind: "end"})
 	session.wait(t)

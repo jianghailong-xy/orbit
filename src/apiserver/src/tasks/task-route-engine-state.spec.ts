@@ -6,7 +6,15 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { AgentProvider } from '@orbit/shared';
+import {
+  routeSubagent,
+  subagentCandidateRefusal,
+  subagentPairVerdicts,
+  type SubagentRoutingInput,
+} from './model-routing';
 import { engineState, type RouteAgent, type RouteRunner } from './task-route-decision';
+import { modelTierRow } from '../test-support/starting-model-tiers';
 
 const NOW = new Date('2026-11-20T08:00:00Z');
 
@@ -31,18 +39,169 @@ function runner(buckets: Array<{ id: string; window: string; remainingFraction: 
 
 const later = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000).toISOString();
 
-test("Antigravity's buckets on its engine health are read: its shared groups cap it, a model's own does not", () => {
-  const state = engineState('antigravity', agent, runner([
-    { id: 'gemini-weekly', window: 'weekly', remainingFraction: 1, resetTime: later(160) },
-    { id: 'gemini-5h', window: '5h', remainingFraction: 1, resetTime: later(5) },
-    { id: '3p-weekly', window: 'weekly', remainingFraction: 0.75, resetTime: later(150) },
+function antigravityRouteInput(
+  buckets: Array<{ id: string; window: string; remainingFraction: number; resetTime?: string }>,
+  over: Partial<SubagentRoutingInput> = {},
+): SubagentRoutingInput {
+  const state = engineState('antigravity', agent, runner(buckets), NOW);
+  return {
+    type: 'general',
+    definitionName: 'general',
+    caller: { model: null, size: null, sizeReason: null },
+    definition: { model: null, size: null },
+    optimizeFor: 'balance',
+    parent: { engine: 'claude', provider: 'claude', model: 'claude-sonnet-5-5', effort: null },
+    providers: [{
+      slug: 'antigravity',
+      billing: 'subscription',
+      inScope: true,
+      credential: { kind: 'login', engine: AgentProvider.ANTIGRAVITY },
+      engines: [{ engine: AgentProvider.ANTIGRAVITY }],
+      account: {
+        quota: state.quota ?? null,
+        paused: state.paused === true,
+        unreadable: state.quotaUnread === true,
+        expiresAt: state.expiresAt ?? null,
+        expiryWindowMins: state.expiryWindowMins ?? null,
+        nearLimit: state.nearLimit === true,
+        opusUtilization: null,
+        fableUtilization: null,
+        ...(state.buckets?.length ? { buckets: state.buckets } : {}),
+      },
+    }],
+    blockedProviders: [],
+    smartSelection: true,
+    engines: { antigravity: { installed: true, signedOut: false } },
+    modelCatalog: {
+      antigravity: [
+        { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+        { value: 'gemini-4-neon', label: 'Gemini 4 Neon' },
+        { value: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+        { value: 'claude-sonnet-5-5-high', label: 'Claude Sonnet 5.5 High' },
+      ],
+    },
+    runtimeDefaultModels: { antigravity: 'gemini-4-neon' },
+    modelTiers: [
+      modelTierRow(0, 'Gemini 4 Carbon', { L: 'high' }, ['gemini-4-carbon']),
+      modelTierRow(1, 'Gemini 4 Neon', { M: 'medium' }, ['gemini-4-neon']),
+      modelTierRow(2, 'Gemini 4 Argon', { M: 'medium' }, ['gemini-4-argon']),
+      modelTierRow(3, 'Claude Sonnet 5.5', { L: 'high' }, ['claude-sonnet-5-5']),
+    ],
+    now: NOW.getTime(),
+    ...over,
+  };
+}
+
+test("Antigravity's buckets are read per model group: none caps the whole engine or marks the whole account near-limit", () => {
+  const buckets = [
+    { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.9366, resetTime: later(160) },
+    { id: 'gemini-5h', window: '5h', remainingFraction: 0.9079, resetTime: later(5) },
+    { id: '3p-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(150) },
     { id: '3p-5h', window: '5h', remainingFraction: 1, resetTime: later(5) },
     // Argon's own weekly bucket, spent: it rules out Argon only, not the engine.
     { id: 'gemini-argon-wtu-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(160) },
-  ]), NOW);
+  ];
+  const state = engineState('antigravity', agent, runner(buckets), NOW);
   assert.equal(state.quotaUnread, undefined, 'a reported reading is not "unread"');
-  assert.deepEqual(state.quota, { utilization: 25, window: 'weekly' });
+  assert.equal(state.quota, null, 'no single Antigravity bucket caps the whole engine');
+  assert.equal(state.nearLimit, false, 'spent 3p/argon buckets do not mark the whole account nearLimit');
+  assert.equal(state.buckets?.length, 5, 'buckets are preserved for per-model evaluation');
   assert.equal(state.signedOut, false);
+});
+
+test('spent 3p-weekly blocks third-party models on Antigravity but lets gemini-4-carbon run', () => {
+  const buckets = [
+    { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.9366, resetTime: later(160) },
+    { id: 'gemini-5h', window: '5h', remainingFraction: 0.9079, resetTime: later(5) },
+    { id: '3p-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(150) },
+    { id: '3p-5h', window: '5h', remainingFraction: 1, resetTime: later(5) },
+  ];
+
+  const carbon = routeSubagent(antigravityRouteInput(buckets, {
+    caller: { model: 'gemini-4-carbon', size: null, sizeReason: null },
+  }));
+  assert.equal(carbon.provider, 'antigravity');
+  assert.equal(carbon.model, 'gemini-4-carbon');
+  assert.deepEqual(carbon.candidates, []);
+
+  const thirdParty = routeSubagent(antigravityRouteInput(buckets, {
+    caller: { model: 'claude-sonnet-5-5-high', size: null, sizeReason: null },
+  }));
+  assert.equal(thirdParty.provider, null);
+  assert.deepEqual(
+    thirdParty.candidates.map((c) => [c.provider, c.model, c.reason]),
+    [['antigravity', 'claude-sonnet-5-5-high', "Third-party models' weekly quota is at 100% on this account"]],
+  );
+
+  // Tiered L routing picks gemini-4-carbon and drops claude-sonnet-5-5-high, with Gemini's own headroom.
+  const tiered = routeSubagent(antigravityRouteInput(buckets, {
+    caller: { model: null, size: 'L', sizeReason: null },
+  }));
+  assert.equal(tiered.provider, 'antigravity');
+  assert.equal(tiered.model, 'gemini-4-carbon');
+  assert.ok(tiered.note?.includes('90.79% quota left'), tiered.note);
+  assert.ok(
+    tiered.candidates.some((c) => c.model === 'claude-sonnet-5-5-high' && c.reason === "Third-party models' weekly quota is at 100% on this account"),
+    JSON.stringify(tiered.candidates),
+  );
+
+  // provider_list / subagentPairVerdicts keeps Gemini models usable and omits 3p models; default check sees gemini-4-neon usable.
+  const input = antigravityRouteInput(buckets);
+  const [pair] = subagentPairVerdicts(input);
+  assert.equal(pair.reason, undefined);
+  assert.deepEqual(pair.models, ['gemini-4-carbon', 'gemini-4-neon', 'gemini-4-argon']);
+  assert.equal(subagentCandidateRefusal(input, 'antigravity', 'antigravity', 'gemini-4-neon'), null);
+  assert.equal(
+    subagentCandidateRefusal(input, 'antigravity', 'antigravity', 'claude-sonnet-5-5-high'),
+    "Third-party models' weekly quota is at 100% on this account",
+  );
+});
+
+test('spent gemini-argon-wtu-weekly blocks only Argon; spent gemini-weekly blocks Gemini but leaves 3p usable', () => {
+  const argonSpent = [
+    { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.97, resetTime: later(160) },
+    { id: 'gemini-5h', window: '5h', remainingFraction: 0.93, resetTime: later(5) },
+    { id: '3p-weekly', window: 'weekly', remainingFraction: 1, resetTime: later(150) },
+    { id: 'gemini-argon-wtu-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(160) },
+  ];
+  const argon = routeSubagent(antigravityRouteInput(argonSpent, {
+    caller: { model: 'gemini-4-argon', size: null, sizeReason: null },
+  }));
+  assert.equal(argon.provider, null);
+  assert.equal(argon.candidates[0]?.reason, "gemini-argon-wtu's weekly quota is at 100% on this account");
+
+  const carbon = routeSubagent(antigravityRouteInput(argonSpent, {
+    caller: { model: 'gemini-4-carbon', size: null, sizeReason: null },
+  }));
+  assert.equal(carbon.provider, 'antigravity');
+  assert.equal(carbon.model, 'gemini-4-carbon');
+
+  const geminiSpent = [
+    { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(160) },
+    { id: '3p-weekly', window: 'weekly', remainingFraction: 0.8, resetTime: later(150) },
+  ];
+  const carbonOut = routeSubagent(antigravityRouteInput(geminiSpent, {
+    caller: { model: 'gemini-4-carbon', size: null, sizeReason: null },
+  }));
+  assert.equal(carbonOut.provider, null);
+  assert.equal(carbonOut.candidates[0]?.reason, "Gemini's weekly quota is at 100% on this account");
+
+  const sonnetIn = routeSubagent(antigravityRouteInput(geminiSpent, {
+    caller: { model: 'claude-sonnet-5-5-high', size: null, sizeReason: null },
+  }));
+  assert.equal(sonnetIn.provider, 'antigravity');
+  assert.equal(sonnetIn.model, 'claude-sonnet-5-5-high');
+
+  // When every model group is spent, subagentPairVerdicts refuses the pair with both reasons.
+  const bothSpent = [
+    { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(160) },
+    { id: '3p-weekly', window: 'weekly', remainingFraction: 0, resetTime: later(150) },
+  ];
+  const [pair] = subagentPairVerdicts(antigravityRouteInput(bothSpent));
+  assert.equal(
+    pair.reason,
+    "Gemini's weekly quota is at 100% on this account; Third-party models' weekly quota is at 100% on this account",
+  );
 });
 
 test('an Antigravity that reports no buckets stays unread', () => {

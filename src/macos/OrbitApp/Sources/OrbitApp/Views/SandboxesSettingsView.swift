@@ -6,10 +6,9 @@ import OrbitKit
 // 1:1 structural parity with Web mobile (`SandboxesPage.tsx`, `SandboxUsageCharts.tsx`, `sandboxRows.ts`),
 // drawn as an inset-grouped Form inside Settings' sheet:
 //   1. Enable sandboxes (switch + footer; turning off asks via `.orbitConfirmation`)
-//   2. This month's core-hours hero + interactive By day bar chart
+//   2. Swipeable monthly core-hours hero + interactive By day bar chart
 //   3. Running and pending (each active sandbox with share bar, core-hours, session link, Stop)
-//   4. By month (interactive monthly bar chart + expandable earlier-month per-sandbox shares)
-//   5. History (collapsible All sandboxes with inline History timeline, ⋯ menu, and swipe-to-delete)
+//   4. History (collapsible All sandboxes with inline History timeline, ⋯ menu, and swipe-to-delete)
 
 struct SandboxesSettingsPage: View {
     @Environment(AppModel.self) private var model
@@ -18,7 +17,7 @@ struct SandboxesSettingsPage: View {
     @State private var askingTurnOff = false
     @State private var pendingStop: AccountSandbox?
     @State private var pendingDelete: AccountSandbox?
-    @State private var openMonth: String?
+    @State private var monthsBack = 0
     @State private var historyOpen = false
     @State private var expandedHistory: Set<String> = []
     @State private var selectedDay: Int?
@@ -28,11 +27,9 @@ struct SandboxesSettingsPage: View {
     var body: some View {
         let store = model.sandboxes
         let rows = store?.sandboxes ?? []
-        let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
         let usage = store?.usage
         let months = usage?.months ?? []
         let current = months.first
-        let earlier = Array(months.dropFirst())
         let running = rows.filter { AccountSandboxes.meteredStates.contains($0.state) }
         let cores = running.reduce(0.0) { $0 + Double($1.cpuMillis) / 1000.0 }
         let queued = rows.filter { $0.state == "QUEUED" }.count
@@ -80,9 +77,9 @@ struct SandboxesSettingsPage: View {
                 }
             }
 
-            // This month hero + By day chart
+            // Monthly hero + By day chart (swipe left/right to switch months)
             Section {
-                heroCard(current: current, earlierFirst: earlier.first, usage: usage,
+                heroCard(current: current, usage: usage,
                          runningCount: running.count, cores: cores, queued: queued)
             }
 
@@ -98,24 +95,6 @@ struct SandboxesSettingsPage: View {
                 }
             } header: {
                 SettingsHeader(AccountSandboxes.runningAndPendingHeader)
-            }
-
-            // By month (only when earlier months exist, matching web)
-            if !earlier.isEmpty, let current {
-                Section {
-                    SandboxMonthChart(months: months, current: current.month, open: openMonth) { month in
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            openMonth = (openMonth == month) ? nil : month
-                        }
-                    }
-                    .padding(.vertical, 4)
-
-                    ForEach(earlier) { month in
-                        monthFoldRow(month, byID: byID)
-                    }
-                } header: {
-                    SettingsHeader(AccountSandboxes.byMonthHeader)
-                }
             }
 
             // History (All sandboxes)
@@ -218,16 +197,61 @@ struct SandboxesSettingsPage: View {
 
     // MARK: - Hero card & Daily chart
 
-    private func heroCard(current: SandboxMonthUsage?, earlierFirst: SandboxMonthUsage?,
-                          usage: SandboxUsage?, runningCount: Int, cores: Double, queued: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func heroCard(current: SandboxMonthUsage?, usage: SandboxUsage?,
+                          runningCount: Int, cores: Double, queued: Int) -> some View {
+        let isCurrentMonth = monthsBack == 0
+        let viewedMonth = current.map { AccountSandboxes.shiftMonth($0.month, by: -monthsBack) }
+        let viewedData = viewedMonth.flatMap { month in usage?.months.first(where: { $0.month == month }) }
+        let viewedDays: [SandboxDayUsage] = {
+            guard let viewedMonth, let usage else { return [] }
+            return AccountSandboxes.monthDays(usage: usage, month: viewedMonth)
+        }()
+        let today: Int? = {
+            guard isCurrentMonth, let usage else { return nil }
+            return AccountSandboxes.utcDayOfMonth(usage.asOf)
+        }()
+
+        return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(current.map { "\(AccountSandboxes.monthLabel($0.month)) so far" }
-                     ?? AccountSandboxes.thisMonthFallback)
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
+                HStack(alignment: .center, spacing: 8) {
+                    Text(viewedMonth.map {
+                        isCurrentMonth ? "\(AccountSandboxes.monthLabel($0)) so far" : AccountSandboxes.monthLabel($0)
+                    } ?? AccountSandboxes.thisMonthFallback)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    if viewedMonth != nil {
+                        HStack(spacing: 4) {
+                            Button {
+                                switchMonth(delta: 1)
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.orbitMeta.weight(.semibold))
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(AccountSandboxes.previousMonth)
+
+                            Button {
+                                switchMonth(delta: -1)
+                            } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.orbitMeta.weight(.semibold))
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .disabled(isCurrentMonth)
+                            .opacity(isCurrentMonth ? 0.35 : 1)
+                            .accessibilityLabel(AccountSandboxes.nextMonth)
+                        }
+                    }
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(current.map { AccountSandboxes.coreHoursNumber($0.coreHours) } ?? "…")
+                    Text(viewedMonth != nil ? AccountSandboxes.coreHoursNumber(viewedData?.coreHours ?? 0) : "…")
                         .font(.orbitFigure)
                         .monospacedDigit()
                     Text(AccountSandboxes.coreHoursUnit)
@@ -236,7 +260,7 @@ struct SandboxesSettingsPage: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            if isCurrentMonth {
                 HStack(alignment: .center, spacing: 7) {
                     if runningCount > 0 {
                         SandboxStateDot(kind: .live)
@@ -245,18 +269,10 @@ struct SandboxesSettingsPage: View {
                         .font(.orbitLabel)
                         .foregroundStyle(runningCount > 0 ? Color.primary : Color.secondary)
                 }
-                if let earlierFirst {
-                    Text("\(AccountSandboxes.monthLabel(earlierFirst.month)): \(AccountSandboxes.coreHoursLine(earlierFirst.coreHours))")
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
             }
 
-            if let current, let usage {
-                let monthDays = (usage.days ?? []).filter { $0.day.hasPrefix(current.month) }
-                let today = AccountSandboxes.utcDayOfMonth(usage.asOf)
-                SandboxDailyChart(month: current.month, days: monthDays, today: today, selectedDay: $selectedDay)
+            if let viewedMonth, usage != nil {
+                SandboxDailyChart(month: viewedMonth, days: viewedDays, today: today, selectedDay: $selectedDay)
                     .padding(.top, 4)
             }
 
@@ -267,6 +283,32 @@ struct SandboxesSettingsPage: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    guard current != nil else { return }
+                    // Preserve iOS's left-edge back-swipe gesture.
+                    guard value.startLocation.x >= 28 else { return }
+                    let dx = value.translation.width
+                    let dy = value.translation.height
+                    guard abs(dx) >= 40, abs(dx) > abs(dy) * 1.2 else { return }
+                    if dx > 0 {
+                        switchMonth(delta: 1)
+                    } else {
+                        switchMonth(delta: -1)
+                    }
+                }
+        )
+    }
+
+    private func switchMonth(delta: Int) {
+        let next = max(0, monthsBack + delta)
+        guard next != monthsBack else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            monthsBack = next
+            selectedDay = nil
+        }
     }
 
     // MARK: - Running and pending row
@@ -341,58 +383,6 @@ struct SandboxesSettingsPage: View {
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
         }
-    }
-
-    // MARK: - Earlier month fold row
-
-    @ViewBuilder
-    private func monthFoldRow(_ month: SandboxMonthUsage, byID: [String: AccountSandbox]) -> some View {
-        let isOpen = openMonth == month.month
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    openMonth = isOpen ? nil : month.month
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 12)
-                    Text(AccountSandboxes.monthLabel(month.month))
-                        .foregroundStyle(Color.primary)
-                    Spacer(minLength: 8)
-                    Text(AccountSandboxes.coreHoursLine(month.coreHours))
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if isOpen {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(month.sandboxes) { share in
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(byID[share.sandboxId].map { AccountSandboxes.billName($0) }
-                                 ?? AccountSandboxes.aSandbox)
-                                .font(.orbitLabel)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(AccountSandboxes.coreHoursLine(share.coreHours))
-                                .font(.orbitLabel)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                    }
-                }
-                .padding(.top, 8)
-                .padding(.leading, 20)
-            }
-        }
-        .padding(.vertical, 2)
     }
 
     // MARK: - History row
@@ -645,24 +635,24 @@ private struct SandboxShareBar: View {
     }
 }
 
-// MARK: - Charts (By day & By month)
+// MARK: - Daily chart
 
-/// This month's core-hours by UTC day: 3 round gridlines, peak & Today values printed, Today in lighter tint,
+/// A month's core-hours by UTC day: 3 round gridlines, peak & Today values printed, Today in lighter tint,
 /// and tap-to-inspect callout pill (since iOS has no hover).
 private struct SandboxDailyChart: View {
     let month: String
     let days: [SandboxDayUsage]
-    let today: Int
+    let today: Int?
     @Binding var selectedDay: Int?
 
     var body: some View {
         let count = AccountSandboxes.daysInMonth(month)
         let byDay: [Int: SandboxDayUsage] = Dictionary(uniqueKeysWithValues: days.compactMap { entry in
-            guard let d = Int(entry.day.suffix(2)) else { return nil }
+            guard entry.day.hasPrefix(month), let d = Int(entry.day.suffix(2)) else { return nil }
             return (d, entry)
         })
-        let top = AccountSandboxes.chartTop(days.map(\.coreHours).max() ?? 0)
-        let busiestDay: Int? = days.max(by: { $0.coreHours < $1.coreHours }).flatMap { Int($0.day.suffix(2)) }
+        let top = AccountSandboxes.chartTop(byDay.values.map(\.coreHours).max() ?? 0)
+        let busiestDay: Int? = byDay.max(by: { $0.value.coreHours < $1.value.coreHours })?.key
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
@@ -670,7 +660,7 @@ private struct SandboxDailyChart: View {
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                if let picked = selectedDay, picked <= today {
+                if let picked = selectedDay, today.map({ picked <= $0 }) ?? true {
                     Text(AccountSandboxes.dayDetailLabel(month: month, day: picked, today: today, usage: byDay[picked]))
                         .font(.orbitMeta)
                         .foregroundStyle(Color.accentColor)
@@ -704,9 +694,10 @@ private struct SandboxDailyChart: View {
                         }
                         HStack(alignment: .bottom, spacing: 2) {
                             ForEach(1...count, id: \.self) { day in
-                                let usage = day <= today ? byDay[day] : nil
+                                let isFuture = today.map { day > $0 } ?? false
+                                let usage = isFuture ? nil : byDay[day]
                                 let value = usage?.coreHours ?? 0
-                                let isToday = day == today
+                                let isToday = today == day
                                 let isSelected = selectedDay == day
                                 let showLabel = (day == busiestDay && value > 0) || (isToday && value > 0)
                                 GeometryReader { geo in
@@ -736,7 +727,7 @@ private struct SandboxDailyChart: View {
                                 }
                                 .contentShape(Rectangle())
                                 .onTapGesture {
-                                    guard day <= today else { return }
+                                    guard !isFuture else { return }
                                     selectedDay = (selectedDay == day) ? nil : day
                                 }
                             }
@@ -747,103 +738,16 @@ private struct SandboxDailyChart: View {
                     // X-axis labels: 1st, weekly ticks (yielding if too close to Today), and Today
                     HStack(spacing: 0) {
                         ForEach(1...count, id: \.self) { day in
-                            let shown = day == today || (day % 7 == 1 && abs(day - today) > 2)
-                            Text(shown ? (day == today ? "Today" : AccountSandboxes.dayLabel(month, day: day)) : "")
-                                .font(.orbitMeta.weight(day == today ? .semibold : .regular))
-                                .foregroundStyle(day == today ? Color.primary : Color.secondary)
+                            let isToday = today == day
+                            let shown = isToday || (day % 7 == 1 && (today.map { abs(day - $0) > 2 } ?? true))
+                            Text(shown ? (isToday ? "Today" : AccountSandboxes.dayLabel(month, day: day)) : "")
+                                .font(.orbitMeta.weight(isToday ? .semibold : .regular))
+                                .foregroundStyle(isToday ? Color.primary : Color.secondary)
                                 .fixedSize()
                                 .frame(maxWidth: .infinity)
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/// Monthly core-hours bar chart (6–12 months), tapping an earlier month bar expands its breakdown row below.
-private struct SandboxMonthChart: View {
-    let months: [SandboxMonthUsage]
-    let current: String
-    let open: String?
-    let onToggle: (String) -> Void
-
-    var body: some View {
-        let slots = AccountSandboxes.monthSlots(months, current: current)
-        let byMonth = Dictionary(uniqueKeysWithValues: months.map { ($0.month, $0.coreHours) })
-        let top = AccountSandboxes.chartTop(slots.compactMap { byMonth[$0] }.max() ?? 0)
-
-        HStack(alignment: .top, spacing: 6) {
-            VStack(alignment: .trailing) {
-                Text(AccountSandboxes.chartNumber(top))
-                Spacer()
-                Text(AccountSandboxes.chartNumber(top / 2))
-                Spacer()
-                Text("0")
-            }
-            .font(.orbitMeta)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
-            .frame(width: 24, height: 92, alignment: .trailing)
-
-            VStack(spacing: 5) {
-                ZStack(alignment: .bottom) {
-                    VStack {
-                        Divider()
-                        Spacer()
-                        Divider()
-                        Spacer()
-                        Divider()
-                    }
-                    HStack(alignment: .bottom, spacing: 10) {
-                        ForEach(slots, id: \.self) { slot in
-                            let value = byMonth[slot] ?? 0
-                            let isNow = slot == current
-                            let isOpen = open == slot
-                            let tappable = !isNow && value > 0
-                            GeometryReader { geo in
-                                let h = value > 0 ? max(4, geo.size.height * min(1, value / top)) : 0
-                                VStack(spacing: 2) {
-                                    Spacer(minLength: 0)
-                                    if value > 0 {
-                                        Text(AccountSandboxes.chartNumber(value))
-                                            .font(.orbitMeta)
-                                            .foregroundStyle(.secondary)
-                                            .monospacedDigit()
-                                            .fixedSize()
-                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                            .fill(isNow ? Color.accentColor.opacity(0.45) : Color.accentColor)
-                                            .frame(maxWidth: 24)
-                                            .frame(height: h)
-                                            .overlay {
-                                                if isOpen {
-                                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                                        .strokeBorder(Color.primary, lineWidth: 1.5)
-                                                }
-                                            }
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                            }
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if tappable { onToggle(slot) }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                }
-                .frame(height: 92)
-
-                HStack(spacing: 10) {
-                    ForEach(slots, id: \.self) { slot in
-                        Text(AccountSandboxes.monthShortLabel(slot))
-                            .font(.orbitMeta.weight(slot == current ? .semibold : .regular))
-                            .foregroundStyle(slot == current ? Color.primary : Color.secondary)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(.horizontal, 6)
             }
         }
     }
