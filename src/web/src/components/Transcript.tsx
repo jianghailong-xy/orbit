@@ -2650,6 +2650,7 @@ function isGroupableTool(node: Node, chat = false): node is ToolNode {
     !isBackgroundTaskCall(node.name) &&
     node.name !== BG_RUN_TOOL &&
     !isDriveSyncTool(node.name) &&
+    !isLandingSubmitCandidateTool(node.name) &&
     !ownerChatReplyOf(node)
   );
 }
