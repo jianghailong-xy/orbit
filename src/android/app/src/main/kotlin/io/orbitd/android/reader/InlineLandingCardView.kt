@@ -587,11 +587,13 @@ internal fun CandidateStepRow(
             duration?.let {
                 Text(it, style = MaterialTheme.typography.labelSmall, color = if (step.isRunning) accent else muted)
             }
+            val verifierId = step.verifierSessionId?.takeIf { it.isNotBlank() }
+            val landId = landingSessionId?.takeIf { it.isNotBlank() }
             val actionTarget: Pair<String, String>? = when {
-                step.isAgentCheck && !step.verifierSessionId.isNullOrBlank() ->
-                    (if (step.isRunning) LandingCandidateCopy.watch else LandingCandidateCopy.report) to step.verifierSessionId
-                step.isShell && !landingSessionId.isNullOrBlank() ->
-                    LandingCandidateCopy.log to landingSessionId
+                step.isAgentCheck && verifierId != null ->
+                    (if (step.isRunning) LandingCandidateCopy.watch else LandingCandidateCopy.report) to verifierId
+                step.isShell && landId != null ->
+                    LandingCandidateCopy.log to landId
                 else -> null
             }
             actionTarget?.let { (label, sessionId) ->
