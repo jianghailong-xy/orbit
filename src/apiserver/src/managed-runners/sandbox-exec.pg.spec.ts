@@ -49,6 +49,8 @@ import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver
 import { generateToken, hashPassword, sha256 } from '../common/crypto.util';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+// The child apiserver preload requires this file from the specs-only build.
+import '../test-support/managed-runner-profile.fixture';
 import { settleExec, type SupervisorCommand } from './sandbox-exec-records';
 import { SANDBOX_EXEC_RELEASE } from './sandbox-exec-protocol';
 
@@ -242,6 +244,10 @@ class FakeSupervisor {
       say(3, Buffer.from(JSON.stringify({ code })));
       ws.close(1000);
     };
+    if (command[0] === '/.orbit/orbit-emu-init' && command[2] === 'adb') {
+      say(1, control({ type: 'started', id: command[4], offset: Number(command[5]), inputOffset: 0 }));
+      return;
+    }
     assert.equal(command[0], '/.orbit/init');
     assert.equal(command[1], 'ctl');
     const op = command[2];
@@ -600,6 +606,31 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
       assert.deepEqual([result.status, result.body.code, result.body.operation], [400, 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', op]);
     }
     assert.deepEqual(await execRows(device.id), []);
+  });
+
+  await t.test('ADB attachment belongs to the opening caller across servers', async () => {
+    const device = await runningSandbox();
+    await sql.query(`UPDATE managed_sandbox SET kind = 'ANDROID', android_profile = 'api36-phone', pvc_name = null,
+      disk_gib = 0, reserved_attachments = 0 WHERE id = $1`, [device.id]);
+    const id = 'a'.repeat(32);
+    const open: Array<[string, string]> = [['v', '1'], ['op', 'adb'], ['id', id]];
+    const resume: Array<[string, string]> = [...open, ['resume', '1'], ['offset', '0']];
+    const first = opened(await openExec(A, device.spelled, open, asRunner(r1, s1)));
+    await first.waitFor(() => first.controls.length === 1, 'open Android transport');
+    for (const identity of [asRunner(r1), asRunner(r2, sOther), asRunner(rb)]) {
+      const denied = await openExec(B, device.spelled, resume, identity);
+      assert.ok(!denied.ok);
+      assert.equal(denied.status, 404);
+    }
+    const next = opened(await openExec(B, device.spelled, resume, asRunner(r1, s1)));
+    await next.waitFor(() => next.controls.length === 1, 'resume Android transport');
+    first.ws.terminate();
+    await first.closed;
+    const row = await rowOf(device.id, 'adb-' + id, r => r.mount_holder === 2);
+    assert.equal(row.attached_count, 1);
+    next.ws.terminate();
+    await next.closed;
+    await rowOf(device.id, 'adb-' + id, r => r.attached_count === 0);
   });
 
   await t.test('3. false exits 1, recorded with its session and id and without its command line', async () => {
