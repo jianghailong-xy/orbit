@@ -1,0 +1,623 @@
+package io.orbitd.android.reader
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.landing.*
+import io.orbitd.android.ui.LocalOrbitColors
+import java.time.Instant
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * Inline Live Landing Card rendered directly under a Coordinator's `landing_submit_candidate` tool
+ * call in the session transcript (docs/design/agent-first-landing.md §11.3, mockup
+ * `05-coordinator-chat-inline-landing.png`).
+ */
+@Composable
+internal fun InlineLandingToolRowView(
+    row: TranscriptRow,
+    highlighted: Boolean,
+    open: (String) -> Unit,
+) {
+    val host = LocalLandingCandidates.current
+    val input = row.event.fields["input"] as? JsonObject
+    val resultText = row.result?.let { contentText(it.fields["content"]) ?: it.fields.string("result") }
+    val receipt = remember(resultText, input) { InlineLandingCalls.parseReceipt(resultText, input) }
+    val candidate = receipt?.let { host.find(it.candidateId) ?: it.toFallbackCandidate(host.projectId.orEmpty()) }
+        ?: ProjectLandingCandidate(
+            id = row.event.toolId() ?: row.key,
+            projectId = host.projectId.orEmpty(),
+            sourceTaskIds = List(InlineLandingCalls.inputTaskCount(input)) { "task-$it" },
+            state = LandingCandidateStates.PREPARING,
+        )
+    val openSession: (String) -> Unit = { sessionId ->
+        host.onOpenSession(sessionId)
+        open("orbit-session:$sessionId")
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(if (highlighted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag(row.key),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        InlineLandingCandidateCard(
+            candidate = candidate,
+            onOpenSession = openSession,
+            onApprove = host.onApprove,
+            onDecline = host.onDecline,
+            onCancel = host.onCancel,
+        )
+    }
+}
+
+/**
+ * The three visual states of the inline Coordinator chat Landing Card:
+ *  1. In-flight (`PREPARING`, `PLANNING`, `VERIFYING`, `JUDGING`, `LANDING`, `PULL_REQUEST`)
+ *  2. Approval (`AWAITING_OWNER`)
+ *  3. Settled (`LANDED` — automatically collapsed to a compact receipt with `Expand ⌄`, or terminal non-landed states)
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun InlineLandingCandidateCard(
+    candidate: ProjectLandingCandidate,
+    onOpenSession: (String) -> Unit = {},
+    onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    onDecline: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
+    now: Instant = Instant.now(),
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val tag = "inline-landing:${candidate.id}"
+    val accent = MaterialTheme.colorScheme.primary
+    val success = LocalOrbitColors.current.success
+    val warning = LocalOrbitColors.current.needsYou
+    val danger = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    var expanded by rememberSaveable(candidate.id) { mutableStateOf(false) }
+    var acting by remember(candidate.id) { mutableStateOf(false) }
+    var actionError by remember(candidate.id) { mutableStateOf<String?>(null) }
+
+    fun runAction(block: (suspend (ProjectLandingCandidate) -> String?)?) {
+        if (block == null || acting) return
+        acting = true
+        actionError = null
+        scope.launch {
+            try {
+                actionError = block(candidate)
+            } finally {
+                acting = false
+            }
+        }
+    }
+
+    val openLandings: (() -> Unit)? = candidate.landingSessionId?.takeIf { it.isNotBlank() }?.let { id ->
+        { onOpenSession(id) }
+    }
+
+    Column(modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Call header strip above the card (matching mockup 05)
+        if (!candidate.isLanded) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    buildString {
+                        append("landing_submit_candidate")
+                        if (candidate.taskCount > 0) append(" · ${candidate.taskCount} ${if (candidate.taskCount == 1) "task" else "tasks"}")
+                    },
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                openLandings?.let { press ->
+                    Text(
+                        "${LandingCandidateCopy.openLandings} ›",
+                        Modifier.clickable(role = Role.Button, onClick = press).testTag("$tag:open-landings"),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                    )
+                }
+            }
+        }
+
+        // Settled LANDED compact receipt (auto-collapsed in chat, expandable in place)
+        if (candidate.isLanded) {
+            val shape = RoundedCornerShape(12.dp)
+            val totalDuration = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(success.copy(alpha = 0.08f), shape)
+                    .border(1.dp, success.copy(alpha = 0.35f), shape)
+                    .padding(12.dp)
+                    .testTag("$tag:settled"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "✓ ${LandingCandidateCopy.landedInto(candidate.targetBranch, candidate.shortLandedSha, candidate.taskCount)}",
+                        Modifier.weight(1f).testTag("$tag:title"),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val pillText = listOfNotNull(LandingCandidateCopy.gatePassed, totalDuration).joinToString(" · ")
+                    StatusPill(pillText, success, "$tag:status")
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    candidate.shortTreeSha?.let { tree ->
+                        Text(
+                            "✓ ${LandingCandidateCopy.verifiedEqualsLanded(tree)}",
+                            Modifier.weight(1f).testTag("$tag:tree-seal"),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = success,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } ?: Spacer(Modifier.weight(1f))
+                    Text(
+                        if (expanded) "${LandingCandidateCopy.collapse} ⌃" else "${LandingCandidateCopy.expand} ⌄",
+                        Modifier.clickable(role = Role.Button) { expanded = !expanded }.testTag("$tag:expand"),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = accent,
+                    )
+                    openLandings?.let { press ->
+                        Text(
+                            "${LandingCandidateCopy.landings} ›",
+                            Modifier.clickable(role = Role.Button, onClick = press).testTag("$tag:landings"),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = accent,
+                        )
+                    }
+                }
+                val summary = InlineLandingCalls.compactReceiptSummary(candidate)
+                if (summary.isNotEmpty()) {
+                    Text(summary, Modifier.testTag("$tag:summary"), style = MaterialTheme.typography.labelSmall, color = muted)
+                }
+                if (expanded) {
+                    HorizontalDivider(color = success.copy(alpha = 0.2f))
+                    CandidatePolicyAgentBox(candidate, isTurn2 = true, onOpenSession = onOpenSession, tag = "$tag:turn2")
+                    CandidateStepsList(candidate, onOpenSession, now, "$tag:steps")
+                }
+            }
+            return
+        }
+
+        // In-flight, Awaiting Owner, or Failed/Terminal card
+        val isApproval = candidate.isAwaitingOwner
+        val isFailed = candidate.isFailed
+        val cardTint = when {
+            isApproval -> AgentTone
+            isFailed -> danger
+            else -> accent
+        }
+        val shape = RoundedCornerShape(12.dp)
+        val elapsed = InlineLandingCalls.durationLabel(candidate.createdAt, candidate.settledAt, now)
+        val statusText = buildString {
+            append(LandingCandidateCopy.statePill(candidate.state))
+            if (!candidate.isTerminal && !isApproval && elapsed != null) append(" · $elapsed")
+        }
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(cardTint.copy(alpha = 0.06f), shape)
+                .border(1.dp, cardTint.copy(alpha = 0.30f), shape)
+                .padding(12.dp)
+                .testTag(if (isApproval) "$tag:approval" else "$tag:live"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Card header
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val heading = when {
+                    isApproval -> "◆ ${LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount)}"
+                    isFailed -> "✕ ${LandingCandidateCopy.landingBlocked(candidate.failureCode ?: LandingCandidateCopy.statePill(candidate.state))}"
+                    else -> "↻ ${LandingCandidateCopy.landingInto(candidate.targetBranch, candidate.taskCount)}"
+                }
+                Text(
+                    heading,
+                    Modifier.weight(1f).testTag("$tag:title"),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                StatusPill(statusText, cardTint, "$tag:status")
+            }
+
+            // 5-stage progress strip
+            FiveStageProgressStrip(
+                stages = InlineLandingCalls.stages(candidate),
+                tag = "$tag:stages",
+            )
+
+            // Policy Agent Turn 1 (in-flight) or Turn 2 (approval / judging sign-off) box
+            CandidatePolicyAgentBox(
+                candidate = candidate,
+                isTurn2 = isApproval || candidate.gateVerdict != null,
+                onOpenSession = onOpenSession,
+                tag = "$tag:policy-agent",
+            )
+
+            // Step rows (in-flight / failed) or compact summary (approval)
+            if (isApproval) {
+                val summary = InlineLandingCalls.compactReceiptSummary(candidate)
+                if (summary.isNotEmpty()) {
+                    Text(summary, Modifier.testTag("$tag:summary"), style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+            } else {
+                CandidateStepsList(candidate, onOpenSession, now, "$tag:steps")
+            }
+
+            // Smart Catch-Up badge if child candidate
+            if (candidate.isCatchUp) {
+                Text(
+                    "⚡ ${LandingCandidateCopy.catchUpBanner(candidate.catchUpAttempt.coerceAtLeast(1), candidate.targetBranch)}",
+                    Modifier
+                        .fillMaxWidth()
+                        .background(accent.copy(alpha = 0.09f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("$tag:catchup"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                )
+            }
+
+            // Footer + inline actions
+            if (isApproval) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    candidate.shortTreeSha?.let { tree ->
+                        Text(
+                            "✓ ${LandingCandidateCopy.verifiedTree(tree)}",
+                            Modifier.testTag("$tag:verified-tree"),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = success,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { runAction(onDecline) },
+                        enabled = !acting && onDecline != null,
+                        modifier = Modifier.testTag("$tag:decline"),
+                    ) { Text(LandingCandidateCopy.notNow) }
+                    Button(
+                        onClick = { runAction(onApprove) },
+                        enabled = !acting && onApprove != null && !candidate.candidateTreeSha.isNullOrBlank(),
+                        modifier = Modifier.testTag("$tag:approve"),
+                    ) { Text(LandingCandidateCopy.mergeInto(candidate.targetBranch)) }
+                }
+            } else if (!candidate.isTerminal) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val liveness = if (candidate.isQuiet) {
+                        LandingCandidateCopy.quietFor(((candidate.quietSeconds ?: 900) / 60).coerceAtLeast(1))
+                    } else {
+                        LandingCandidateCopy.livenessHealthyCompact
+                    }
+                    val foot = listOfNotNull(
+                        candidate.shortTreeSha?.let { LandingCandidateCopy.candidateTree(it) },
+                        liveness,
+                    ).joinToString(" · ")
+                    Text(
+                        foot,
+                        Modifier.weight(1f).testTag("$tag:liveness"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = if (candidate.isQuiet) warning else muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (onCancel != null) {
+                        TextButton(
+                            onClick = { runAction(onCancel) },
+                            enabled = !acting,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("$tag:cancel"),
+                        ) { Text(LandingCandidateCopy.cancel) }
+                    }
+                }
+            }
+
+            actionError?.let { err ->
+                Text(err, Modifier.testTag("$tag:error"), style = MaterialTheme.typography.labelSmall, color = danger)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FiveStageProgressStrip(stages: List<LandingStageChip>, tag: String) {
+    val success = LocalOrbitColors.current.success
+    val accent = MaterialTheme.colorScheme.primary
+    val danger = MaterialTheme.colorScheme.error
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        stages.forEachIndexed { idx, stage ->
+            if (idx > 0) {
+                Text("→", style = MaterialTheme.typography.labelSmall, color = muted.copy(alpha = 0.6f))
+            }
+            val (ink, prefix) = when (stage.state) {
+                LandingStageState.DONE -> success to "✓ "
+                LandingStageState.ACTIVE -> (if (stage.label == LandingCandidateCopy.stageApprove) AgentTone else accent) to "↻ "
+                LandingStageState.FAILED -> danger to "✕ "
+                LandingStageState.PENDING -> muted to "○ "
+            }
+            val bg = when (stage.state) {
+                LandingStageState.PENDING -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                else -> ink.copy(alpha = 0.12f)
+            }
+            Text(
+                "$prefix${stage.label}",
+                Modifier
+                    .background(bg, RoundedCornerShape(6.dp))
+                    .border(1.dp, ink.copy(alpha = if (stage.state == LandingStageState.PENDING) 0.2f else 0.4f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                    .testTag("$tag:${stage.id}"),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (stage.state == LandingStageState.ACTIVE || stage.state == LandingStageState.DONE) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = ink,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CandidatePolicyAgentBox(
+    candidate: ProjectLandingCandidate,
+    isTurn2: Boolean,
+    onOpenSession: (String) -> Unit,
+    tag: String,
+) {
+    val plan = candidate.plan
+    val note = if (isTurn2) {
+        candidate.gateSummary?.takeIf { it.isNotBlank() } ?: plan?.requiresOwnerNote ?: plan?.rationale
+    } else {
+        plan?.rationale
+    }
+    if (note.isNullOrBlank() && plan?.staticDiffFindings.isNullOrEmpty()) return
+    val shape = RoundedCornerShape(10.dp)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(AgentTone.copy(alpha = 0.08f), shape)
+            .border(1.dp, AgentTone.copy(alpha = 0.28f), shape)
+            .padding(10.dp)
+            .testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "✦ ${if (isTurn2) LandingCandidateCopy.policyAgentTurn2 else LandingCandidateCopy.policyAgentTurn1}",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = AgentTone,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            candidate.policySessionId?.takeIf { it.isNotBlank() }?.let { sessionId ->
+                Text(
+                    "${LandingCandidateCopy.transcript} ›",
+                    Modifier.clickable(role = Role.Button) { onOpenSession(sessionId) }.testTag("$tag:transcript"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        note?.takeIf { it.isNotBlank() }?.let {
+            Text(it, Modifier.testTag("$tag:note"), style = MaterialTheme.typography.bodySmall)
+        }
+        if (isTurn2 && !candidate.gateVerdict.isNullOrBlank()) {
+            Text(
+                "Verdict: ${candidate.gateVerdict}",
+                Modifier.testTag("$tag:verdict"),
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = AgentTone,
+            )
+        }
+        if (!isTurn2 && !plan?.staticDiffFindings.isNullOrEmpty()) {
+            plan!!.staticDiffFindings.take(3).forEach { finding ->
+                Text("• $finding", style = MaterialTheme.typography.labelSmall, color = muted)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CandidateStepsList(
+    candidate: ProjectLandingCandidate,
+    onOpenSession: (String) -> Unit,
+    now: Instant,
+    tag: String,
+) {
+    val steps = candidate.plan?.steps.orEmpty()
+    if (steps.isEmpty()) return
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f), shape)
+            .testTag(tag),
+    ) {
+        steps.forEachIndexed { idx, step ->
+            if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+            CandidateStepRow(
+                step = step,
+                landingSessionId = candidate.landingSessionId,
+                onOpenSession = onOpenSession,
+                now = now,
+                tag = "$tag:${step.id.ifEmpty { idx.toString() }}",
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CandidateStepRow(
+    step: ProjectLandingPlanStep,
+    landingSessionId: String?,
+    onOpenSession: (String) -> Unit,
+    now: Instant,
+    tag: String,
+) {
+    val success = LocalOrbitColors.current.success
+    val warning = LocalOrbitColors.current.needsYou
+    val danger = MaterialTheme.colorScheme.error
+    val accent = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    val (mark, markColor) = when {
+        step.isPassed -> "✓" to success
+        step.isFailed -> "✕" to danger
+        step.isRunning -> "↻" to accent
+        else -> "○" to muted
+    }
+    val badgeBg = if (step.isAgentCheck) AgentTone.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
+    val badgeInk = if (step.isAgentCheck) AgentTone else muted
+    val duration = InlineLandingCalls.durationLabel(step.startedAt, step.finishedAt, now)
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(mark, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = markColor)
+        Text(
+            if (step.isAgentCheck) LandingCandidateCopy.badgeAgent else LandingCandidateCopy.badgeShell,
+            Modifier
+                .background(badgeBg, RoundedCornerShape(4.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("$tag:kind"),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = badgeInk,
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                step.name,
+                Modifier.testTag("$tag:name"),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = when {
+                step.isQuiet -> LandingCandidateCopy.quietFor(((step.quietSeconds ?: 900) / 60).coerceAtLeast(1))
+                !step.summary.isNullOrBlank() -> step.summary
+                step.isShell && !step.spec?.command.isNullOrBlank() -> step.spec!!.command
+                step.isAgentCheck && step.isRunning -> LandingCandidateCopy.readOnlyVerifierLive
+                else -> step.why.takeIf { it.isNotBlank() }
+            }
+            sub?.let {
+                Text(
+                    it,
+                    Modifier.testTag("$tag:sub"),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = if (step.isShell && step.summary.isNullOrBlank()) FontFamily.Monospace else FontFamily.Default,
+                    ),
+                    color = when {
+                        step.isFailed -> danger
+                        step.isQuiet -> warning
+                        else -> muted
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            duration?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = if (step.isRunning) accent else muted)
+            }
+            val actionTarget: Pair<String, String>? = when {
+                step.isAgentCheck && !step.verifierSessionId.isNullOrBlank() ->
+                    (if (step.isRunning) LandingCandidateCopy.watch else LandingCandidateCopy.report) to step.verifierSessionId
+                step.isShell && !landingSessionId.isNullOrBlank() ->
+                    LandingCandidateCopy.log to landingSessionId
+                else -> null
+            }
+            actionTarget?.let { (label, sessionId) ->
+                Text(
+                    "$label ›",
+                    Modifier.clickable(role = Role.Button) { onOpenSession(sessionId) }.testTag("$tag:action"),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = accent,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun StatusPill(text: String, tint: Color, tag: String) {
+    Text(
+        text,
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(tint.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .testTag(tag),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = tint,
+        maxLines = 1,
+        softWrap = false,
+    )
+}

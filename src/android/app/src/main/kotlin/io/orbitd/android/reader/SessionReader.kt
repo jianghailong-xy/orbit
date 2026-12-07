@@ -787,8 +787,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // (`WorkflowRuns.signature`); a workflow's calls' runs are among the SubAgent runs, under `<workflow call>#<callIndex>`.
     val delegateSignature = remember(state.window.events, background) { SubagentRuns.signature(state.window.events, background.orEmpty()) }
     val workflowSignature = remember(state.window.events, background) { WorkflowRuns.signature(state.window.events, background.orEmpty()) }
+    val landingCandidateSignature = remember(state.window.events) { InlineLandingCalls.signature(state.window.events) }
     var subagentRuns by remember(handle, route.id) { mutableStateOf<Map<String, SubagentRun>>(emptyMap()) }
     var workflowRuns by remember(handle, route.id) { mutableStateOf<Map<String, WorkflowRun>>(emptyMap()) }
+    var landingCandidates by remember(handle, route.id) { mutableStateOf<Map<String, io.orbitd.android.core.landing.ProjectLandingCandidate>>(emptyMap()) }
     LaunchedEffect(handle, route.id, delegateSignature, workflowSignature) {
         if (delegateSignature.isEmpty() && workflowSignature.isEmpty()) { subagentRuns = emptyMap(); workflowRuns = emptyMap(); return@LaunchedEffect }
         suspend fun rows(path: String) = (Wire.decode(app.session.request(handle, io.orbitd.android.core.net.ApiRequest(listOf("sessions", route.id!!, path))).body,
@@ -797,6 +799,66 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             subagentRuns = SubagentRun.byCall(rows("subagents"))
             if (workflowSignature.isNotEmpty()) workflowRuns = WorkflowRun.byCall(rows("workflows"))
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
+    }
+    val landingProjectId = sessionDetail?.string("projectId")
+        ?: (sessionDetail?.get("project") as? JsonObject)?.string("id")
+        ?: (sessionDetail?.get("projectMembership") as? JsonObject)?.string("projectId")
+    val landingProjectApi = remember(handle) { io.orbitd.android.projects.ProjectApi(app.session, handle) { app.canWrite(handle) } }
+    LaunchedEffect(handle, landingProjectId, landingCandidateSignature) {
+        if (landingCandidateSignature.isEmpty() || landingProjectId.isNullOrBlank()) {
+            landingCandidates = emptyMap()
+            return@LaunchedEffect
+        }
+        while (true) {
+            try {
+                val res = landingProjectApi.landings(landingProjectId)
+                landingCandidates = res.candidates.associateBy { it.id }
+                if (res.candidates.isNotEmpty() && res.candidates.all { it.isTerminal }) break
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { break }
+            delay(4_000)
+        }
+    }
+    val landingCandidateHost = remember(landingCandidates, landingProjectId, landingProjectApi) {
+        LandingCandidateHost(
+            candidates = landingCandidates,
+            projectId = landingProjectId,
+            onApprove = landingProjectId?.let { pid ->
+                { candidate ->
+                    try {
+                        val updated = landingProjectApi.approveLandingCandidate(
+                            pid,
+                            candidate.id,
+                            candidate.candidateTreeSha.orEmpty(),
+                            candidate.policyRevision,
+                        )
+                        if (updated != null) landingCandidates = landingCandidates + (updated.id to updated)
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { io.orbitd.android.projects.failureReason(err) }
+                }
+            },
+            onDecline = landingProjectId?.let { pid ->
+                { candidate ->
+                    try {
+                        val updated = landingProjectApi.declineLandingCandidate(pid, candidate.id)
+                        if (updated != null) landingCandidates = landingCandidates + (updated.id to updated)
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { io.orbitd.android.projects.failureReason(err) }
+                }
+            },
+            onCancel = landingProjectId?.let { pid ->
+                { candidate ->
+                    try {
+                        val updated = landingProjectApi.cancelLandingCandidate(pid, candidate.id)
+                        if (updated != null) landingCandidates = landingCandidates + (updated.id to updated)
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { io.orbitd.android.projects.failureReason(err) }
+                }
+            },
+        )
     }
     LaunchedEffect(cards, console.engine) { cards.engine = console.engine }
     val reviewStates = rememberSaveableStateHolder()
@@ -877,7 +939,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
-        LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards) {
+        LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards,
+        LocalLandingCandidates provides landingCandidateHost) {
         SessionCardsReads(cards)
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val view = LocalView.current
