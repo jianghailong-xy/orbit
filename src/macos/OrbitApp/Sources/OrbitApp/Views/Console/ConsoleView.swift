@@ -608,13 +608,13 @@ struct ConsoleView: View {
                 .environment(\.openURL, OpenURLAction { url in
                     appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
                 })
-                .environment(\.openPromotionReview, { promotionID in
+                .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
                     promotionReview = PromotionReviewTarget(id: promotionID)
                 })
                 .sheet(item: $promotionReview) { target in
                     PromotionReviewSheet(source: console, promotionID: target.id)
                 }
-                .environment(\.openPromotionReceipt, { promotion in
+                .environment(\.openPromotionReceipt, EquatableAction(id: ObjectIdentifier(console)) { promotion in
                     promotionReceipt = PromotionReceiptTarget(promotion: promotion)
                 })
                 .sheet(item: $promotionReceipt) { target in
@@ -622,21 +622,21 @@ struct ConsoleView: View {
                 }
                 // The words an answer's line stands for (`OwnerAnswerLineView`), hosted here for the
                 // reason the receipt is: a recycled row cannot dismiss it.
-                .environment(\.openOwnerAnswer, { told in
+                .environment(\.openOwnerAnswer, EquatableAction(id: ObjectIdentifier(console)) { told in
                     ownerAnswerTold = told
                 })
                 .sheet(item: $ownerAnswerTold) { told in
                     OwnerAnswerSheet(told: told)
                 }
                 // And the words a fact told to this session stands for (`CoordinatorDeliveryLineView`).
-                .environment(\.openCoordinatorDelivery, { told in
+                .environment(\.openCoordinatorDelivery, EquatableAction(id: ObjectIdentifier(console)) { told in
                     coordinatorDeliveryTold = told
                 })
                 .sheet(item: $coordinatorDeliveryTold) { told in
                     CoordinatorDeliverySheet(told: told)
                 }
                 .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, { target in
+                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in
                     approvalReview = target
                 })
                 .sheet(item: $approvalReview) { target in
@@ -647,7 +647,7 @@ struct ConsoleView: View {
                         .environment(registry.attachments)
                 }
                 // What a card's file area opens, here for the reason the receipt's sheet is.
-                .environment(\.openEvidenceFiles, { target in
+                .environment(\.openEvidenceFiles, EquatableAction(id: ObjectIdentifier(console)) { target in
                     evidenceFiles = target
                 })
                 .sheet(item: $evidenceFiles) { target in
@@ -1099,6 +1099,39 @@ extension EnvironmentValues {
     }
 }
 
+/// Plain non-observable cache for `TranscriptView.foldedRows`: keeps the last assembled rows and
+/// settled-exception folds until one of the transcript's real row inputs changes, so scrolling,
+/// hovering, or unrelated `AppModel.sessions` updates don't re-run `TranscriptRows.build`.
+private final class TranscriptRowsMemo {
+    struct Key: Equatable {
+        let consoleID: ObjectIdentifier
+        let stateRevision: Int
+        let canPageOlder: Bool
+        let showWorkingIndicator: Bool
+        let running: Bool
+        let statusCards: [LocalStatusCard]
+        let decisionCards: [DeliveredDecisionCard]
+        let permissionModeCards: [DeliveredDecisionCard]
+        let conversationCreatedAt: String?
+        let recap: RecapCard?
+        let handoffReceived: SessionCoordinatorHandoffReceived?
+        let createdWorkspace: CreatedWorkspaceLine?
+        let chatCards: [TranscriptChatCard]
+        let watches: [String: WatchSessionSummary]
+        let settledFoldsOpen: Set<String>
+    }
+
+    typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run])
+    private var last: (key: Key, value: Value)?
+
+    func value(for key: Key, build: () -> Value) -> Value {
+        if let last, last.key == key { return last.value }
+        let built = build()
+        last = (key, built)
+        return built
+    }
+}
+
 struct TranscriptView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1127,6 +1160,9 @@ struct TranscriptView: View {
     @State private var reviewSessionID: String?
     /// The settled-items folds the reader opened, by their first card's row id (D1 = A).
     @State private var settledFoldsOpen: Set<String> = []
+    /// Plain non-observable cache for `foldedRows` so scroll/hover/unrelated-session updates
+    /// don't re-run `TranscriptRows.build` across the whole transcript.
+    @State private var rowsMemo = TranscriptRowsMemo()
     /// Which session's Recap card has stepped aside for this visit. It is set once that conversation
     /// starts a new turn, because the reader is in it now and a card arriving under each answer
     /// would push the answer up. It is cleared when this view opens another session: the Mac and
@@ -1321,10 +1357,10 @@ struct TranscriptView: View {
         .environment(\.runningOverLimitFoot, runningOverLimitFoot)
         #if os(macOS)
         // Copy and the time under each finished turn's last reply (web `TurnFoot`).
-        .environment(\.turnFeet, TurnFoot.feet(console.state.items, ends: console.state.turnEnds))
+        .environment(\.turnFeet, console.turnFeet)
         #endif
         // …and where that message is one no runner has taken, Cancel beside the tag (`HeldCancel`).
-        .environment(\.heldCancel, { [console] bubble in Task { await console.cancelHeld(bubble) } })
+        .environment(\.heldCancel, EquatableAction(id: ObjectIdentifier(console)) { [console] bubble in Task { await console.cancelHeld(bubble) } })
         // A `Not sent` message's Retry and Put back; Retry waits while another send is on its way.
         .environment(\.notSentActions, NotSentActions(
             retry: { [console] bubble in Task { await console.retryUnsent(bubble) } },
@@ -1814,15 +1850,33 @@ struct TranscriptView: View {
     /// Settled exception cards directly above an open one fold into one row on a phone (board
     /// owner-card-ios-text, D1 = A): `settledFoldRow` draws it in the first one's place.
     private var foldedRows: (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run]) {
-        let built = builtRows
-        #if os(iOS)
-        let runs = SettledExceptionFold.runs(built) { console.settledFoldStanding($0) }
-        guard !runs.isEmpty else { return (built, [:]) }
-        return (SettledExceptionFold.fold(built, runs: runs, expanded: settledFoldsOpen),
-                Dictionary(uniqueKeysWithValues: runs.map { ($0.headID, $0) }))
-        #else
-        return (built, [:])
-        #endif
+        let key = TranscriptRowsMemo.Key(
+            consoleID: ObjectIdentifier(console),
+            stateRevision: console.stateRevision,
+            canPageOlder: canPageOlder,
+            showWorkingIndicator: console.showWorkingIndicator,
+            running: console.state.status == .running,
+            statusCards: console.localStatusCards,
+            decisionCards: console.decisionCards,
+            permissionModeCards: console.permissionModeCards,
+            conversationCreatedAt: conversationCreatedAt,
+            recap: recapCard,
+            handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
+            createdWorkspace: console.createdWorkspaceLine,
+            chatCards: chatCards?.cards ?? [],
+            watches: app.watches?.summaries ?? [:],
+            settledFoldsOpen: settledFoldsOpen)
+        return rowsMemo.value(for: key) {
+            let built = builtRows
+            #if os(iOS)
+            let runs = SettledExceptionFold.runs(built) { console.settledFoldStanding($0) }
+            guard !runs.isEmpty else { return (built, [:]) }
+            return (SettledExceptionFold.fold(built, runs: runs, expanded: settledFoldsOpen),
+                    Dictionary(uniqueKeysWithValues: runs.map { ($0.headID, $0) }))
+            #else
+            return (built, [:])
+            #endif
+        }
     }
 
     private var builtRows: [TranscriptRow] {
