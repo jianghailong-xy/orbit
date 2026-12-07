@@ -13,10 +13,12 @@ package main
 //     `agy --print --input-format stream-json`.
 //   - Mid-turn steering: sending a second `session/prompt` while one is active transfers ownership
 //     of the running turn to the new request — `agy acp` immediately resolves the previous prompt
-//     with `{"stopReason":"end_turn"}` (no `usage`) and keeps streaming under the same active turn
-//     until the latest owner prompt settles with the combined `usage`. If the running turn is
-//     blocked on a permission or question prompt, `agy acp` rejects the second prompt with JSON-RPC
-//     `-32603` ("waiting for a permission or question answer") and leaves the active turn intact.
+//     with `{"stopReason":"end_turn"}` (carrying any `usage` already accrued by model calls that
+//     completed before the handoff, or omitting `usage` if none completed yet) and keeps streaming
+//     under the same active turn until the latest owner prompt settles with the remaining `usage`.
+//     If the running turn is blocked on a permission or question prompt, `agy acp` rejects the
+//     second prompt with JSON-RPC `-32603` ("waiting for a permission or question answer") and
+//     leaves the active turn intact.
 //   - Interruption: `session/cancel` cancels the active turn (`stopReason: "cancelled"`) and keeps
 //     the resident `agy acp` process alive for subsequent turns.
 //   - Permissions: `session/request_permission` bridges directly to Orbit's approval cards (no
@@ -105,14 +107,16 @@ type agyACPClient struct {
 	mu          sync.Mutex
 	nextID      int
 	pending     map[string]chan agyACPReply
+	promptReqs  map[string]bool
 	terminalErr error
 
-	writes    chan agyACPWrite
-	updates   chan map[string]interface{}
-	permReqs  chan agyACPPermReq
-	done      chan struct{}
-	exited    chan struct{}
-	closeOnce sync.Once
+	writes     chan agyACPWrite
+	updates    chan map[string]interface{}
+	permReqs   chan agyACPPermReq
+	promptDone chan agyACPPromptSettled
+	done       chan struct{}
+	exited     chan struct{}
+	closeOnce  sync.Once
 
 	stderrMu   sync.Mutex
 	lastStderr string
@@ -149,15 +153,17 @@ func startAgyACPClient(ctx context.Context, job *ClaimedSession, execDir, gemini
 	cmd.Env = env
 
 	c := &agyACPClient{
-		cmd:      cmd,
-		cancel:   cancel,
-		google:   google,
-		pending:  map[string]chan agyACPReply{},
-		writes:   make(chan agyACPWrite, 64),
-		updates:  make(chan map[string]interface{}, 256),
-		permReqs: make(chan agyACPPermReq, 32),
-		done:     make(chan struct{}),
-		exited:   make(chan struct{}),
+		cmd:        cmd,
+		cancel:     cancel,
+		google:     google,
+		pending:    map[string]chan agyACPReply{},
+		promptReqs: map[string]bool{},
+		writes:     make(chan agyACPWrite, 64),
+		updates:    make(chan map[string]interface{}, 256),
+		permReqs:   make(chan agyACPPermReq, 32),
+		promptDone: make(chan agyACPPromptSettled, 64),
+		done:       make(chan struct{}),
+		exited:     make(chan struct{}),
 	}
 	if google {
 		c.tokenCopy = antigravityTokenFile(geminiDir)
@@ -244,6 +250,7 @@ func startAgyACPClient(ctx context.Context, job *ClaimedSession, execDir, gemini
 		c.closeOnce.Do(func() { close(c.done) })
 		close(c.updates)
 		close(c.permReqs)
+		close(c.promptDone)
 	}()
 
 	return c, nil
@@ -288,7 +295,24 @@ func (c *agyACPClient) dispatchMessage(msg agyACPRPCMessage) {
 	c.mu.Lock()
 	ch := c.pending[key]
 	delete(c.pending, key)
+	isPrompt := c.promptReqs[key]
+	if isPrompt {
+		delete(c.promptReqs, key)
+	}
 	c.mu.Unlock()
+	if isPrompt {
+		settled := agyACPPromptSettled{reqID: key}
+		if msg.Error != nil {
+			settled.err = &agyACPCallError{Code: msg.Error.Code, Message: msg.Error.Message}
+		} else {
+			settled.result = msg.Result
+		}
+		select {
+		case c.promptDone <- settled:
+		case <-c.done:
+		}
+		return
+	}
 	if ch == nil {
 		return
 	}
@@ -325,6 +349,7 @@ func (c *agyACPClient) failAllPending(err error) {
 	}
 	pending := c.pending
 	c.pending = map[string]chan agyACPReply{}
+	c.promptReqs = map[string]bool{}
 	c.mu.Unlock()
 	for _, ch := range pending {
 		ch <- agyACPReply{Err: err}
@@ -387,6 +412,36 @@ func (c *agyACPClient) startRequest(method string, params interface{}) (string, 
 		return "", nil, err
 	}
 	return key, ch, nil
+}
+
+// startPrompt sends a `session/prompt` request whose reply is delivered on c.promptDone in strict
+// wire order so concurrent steer handoffs can never overtake each other across goroutines.
+func (c *agyACPClient) startPrompt(params interface{}) (string, error) {
+	c.mu.Lock()
+	if c.terminalErr != nil {
+		err := c.terminalErr
+		c.mu.Unlock()
+		return "", err
+	}
+	c.nextID++
+	idNum := c.nextID
+	key := strconv.Itoa(idNum)
+	c.promptReqs[key] = true
+	c.mu.Unlock()
+
+	req := map[string]interface{}{
+		"jsonrpc": "2.0",
+		"id":      idNum,
+		"method":  "session/prompt",
+		"params":  params,
+	}
+	if err := c.writeWire(req, true); err != nil {
+		c.mu.Lock()
+		delete(c.promptReqs, key)
+		c.mu.Unlock()
+		return "", err
+	}
+	return key, nil
 }
 
 func (c *agyACPClient) request(ctx context.Context, method string, params interface{}) (json.RawMessage, error) {
@@ -533,10 +588,6 @@ type agyACPToolInfo struct {
 
 type agyACPActiveTurn struct {
 	orbitTurnID string
-	// steerStandalone is true only in the narrow race where the base turn finished naturally
-	// right before an in-flight steer reached `agy acp`, so `agy acp` executed the steer as its
-	// own turn. When it ends we settle it via settleSteerTurn rather than a regular completion.
-	steerStandalone bool
 
 	ownerReqID   string
 	pendingSteer *agyACPSteer
@@ -584,6 +635,19 @@ func newAgyACPActiveTurn(parentCtx context.Context, orbitTurnID, ownerReqID stri
 	}
 }
 
+func (turn *agyACPActiveTurn) addUsage(u *agyACPPromptUsage) {
+	if u == nil {
+		return
+	}
+	turn.usage.InputTokens += u.InputTokens
+	turn.usage.OutputTokens += u.OutputTokens
+	turn.usage.CacheReadInputTokens += u.CachedReadTokens
+	turn.usage.CacheCreationInputTokens += u.CachedWriteTokens
+	if turn.contextTokens == 0 && u.TotalTokens > 0 {
+		turn.contextTokens = u.TotalTokens
+	}
+}
+
 func (turn *agyACPActiveTurn) admission() *bool {
 	return turnAdmission(strings.TrimSpace(turn.allText.String()) != "" || len(turn.toolsOpen) > 0 || len(turn.toolsDone) > 0, &turn.usage, 0)
 }
@@ -611,16 +675,18 @@ type agyACPSteerSubmit struct {
 	done        chan struct{}
 }
 
+type agyACPPromptUsage struct {
+	InputTokens       int `json:"inputTokens"`
+	OutputTokens      int `json:"outputTokens"`
+	CachedReadTokens  int `json:"cachedReadTokens"`
+	CachedWriteTokens int `json:"cachedWriteTokens"`
+	ThoughtTokens     int `json:"thoughtTokens"`
+	TotalTokens       int `json:"totalTokens"`
+}
+
 type agyACPPromptResult struct {
-	StopReason string `json:"stopReason"`
-	Usage      *struct {
-		InputTokens       int `json:"inputTokens"`
-		OutputTokens      int `json:"outputTokens"`
-		CachedReadTokens  int `json:"cachedReadTokens"`
-		CachedWriteTokens int `json:"cachedWriteTokens"`
-		ThoughtTokens     int `json:"thoughtTokens"`
-		TotalTokens       int `json:"totalTokens"`
-	} `json:"usage,omitempty"`
+	StopReason string             `json:"stopReason"`
+	Usage      *agyACPPromptUsage `json:"usage,omitempty"`
 }
 
 func parseAgyACPPromptResult(raw json.RawMessage) agyACPPromptResult {
@@ -673,14 +739,14 @@ type agyACPDriver struct {
 	completeTurn turnCompleter
 
 	client    *agyACPClient
+	inbox     *inboxPoller
 	sessionID string
 	google    bool
 	signedOut bool
 	turn      *agyACPActiveTurn
 
-	promptDone chan agyACPPromptSettled
-	stopTimer  *time.Timer
-	ctxPing    contextPinger
+	stopTimer *time.Timer
+	ctxPing   contextPinger
 
 	// Tracks the last process-level settings so reloads know whether a live config update suffices
 	// or a process restart is required (e.g. permission mode/env/account changes that rewrite settings.json).
@@ -990,6 +1056,13 @@ func (d *agyACPDriver) permReqsCh() <-chan agyACPPermReq {
 	return d.client.permReqs
 }
 
+func (d *agyACPDriver) promptDoneCh() <-chan agyACPPromptSettled {
+	if d.client == nil {
+		return nil
+	}
+	return d.client.promptDone
+}
+
 func (d *agyACPDriver) exitedCh() <-chan struct{} {
 	if d.client == nil {
 		return nil
@@ -1030,7 +1103,7 @@ func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []strin
 		}
 	}
 
-	reqID, replyCh, err := d.client.startRequest("session/prompt", map[string]interface{}{
+	reqID, err := d.client.startPrompt(map[string]interface{}{
 		"sessionId": d.sessionID,
 		"prompt":    []map[string]interface{}{{"type": "text", "text": text}},
 	})
@@ -1044,11 +1117,6 @@ func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []strin
 		"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
 	})
 	d.turn.acknowledged = true
-
-	go func() {
-		reply := <-replyCh
-		d.promptDone <- agyACPPromptSettled{reqID: reqID, result: reply.Result, err: reply.Err}
-	}()
 }
 
 // handleSteerSubmit runs on the main event loop and injects a mid-turn steer via `session/prompt`.
@@ -1072,7 +1140,7 @@ func (d *agyACPDriver) handleSteerSubmit(sub agyACPSteerSubmit) {
 	d.turn.steersSeen[resp.TurnID] = true
 
 	prevReqID := d.turn.ownerReqID
-	reqID, replyCh, err := d.client.startRequest("session/prompt", map[string]interface{}{
+	reqID, err := d.client.startPrompt(map[string]interface{}{
 		"sessionId": d.sessionID,
 		"prompt":    []map[string]interface{}{{"type": "text", "text": sub.promptText}},
 	})
@@ -1094,11 +1162,6 @@ func (d *agyACPDriver) handleSteerSubmit(sub agyACPSteerSubmit) {
 		done:        sub.done,
 	}
 	d.turn.pendingSteer = steer
-
-	go func() {
-		reply := <-replyCh
-		d.promptDone <- agyACPPromptSettled{reqID: reqID, result: reply.Result, err: reply.Err}
-	}()
 }
 
 func (d *agyACPDriver) refuseSteer(resp *RunInboxResponse, cause error) {
@@ -1173,13 +1236,32 @@ func (d *agyACPDriver) drainUpdates() {
 	if d.client == nil {
 		return
 	}
+	ch := d.client.updates
 	for {
 		select {
-		case upd, ok := <-d.client.updates:
+		case upd, ok := <-ch:
 			if !ok {
 				return
 			}
 			d.handleUpdate(upd)
+		default:
+			return
+		}
+	}
+}
+
+func (d *agyACPDriver) drainPromptDone() {
+	if d.client == nil {
+		return
+	}
+	ch := d.client.promptDone
+	for d.client != nil {
+		select {
+		case settled, ok := <-ch:
+			if !ok {
+				return
+			}
+			d.handlePromptSettled(settled)
 		default:
 			return
 		}
@@ -1215,28 +1297,26 @@ func (d *agyACPDriver) handlePromptSettled(settled agyACPPromptSettled) {
 	if turn.pendingSteer != nil && settled.reqID == turn.pendingSteer.prevReqID {
 		steer := turn.pendingSteer
 		parsed := parseAgyACPPromptResult(settled.result)
-		// `agy acp` signals steer handoff by resolving the previous prompt immediately with
-		// `stopReason: "end_turn"` and NO `usage` field while the new steer prompt stays open.
-		if settled.err == nil && parsed.StopReason == "end_turn" && parsed.Usage == nil && !turn.interrupted {
+		// `agy acp` signals steer handoff by resolving the previous prompt with `stopReason:
+		// "end_turn"` — carrying any `usage` accrued by earlier model calls in this turn — while
+		// the steer prompt stays open and streams the remainder. Even in the narrow race where the
+		// previous prompt finished naturally right before `agy acp` received the steer, the steer
+		// prompt is already executing on `agy acp`; transferring ownership keeps the base Orbit
+		// turn open until the steer finishes so the steer is acknowledged before turn completion,
+		// usage sums cleanly, and a single `evTurnEnd` closes the turn.
+		if settled.err == nil && parsed.StopReason != "cancelled" && !turn.interrupted {
+			d.flushThinking(turn)
+			d.flushAssistantText(turn)
+			turn.addUsage(parsed.Usage)
 			turn.ownerReqID = steer.reqID
 			turn.pendingSteer = nil
 			d.acknowledgeSteer(steer)
 			return
 		}
-		// Rare race: the previous turn finished naturally (with usage, cancelled, or error)
-		// right before `agy acp` received the steer prompt, so `steer.reqID` is now executing
-		// as its own turn in `agy acp`. Settle the base turn first, then track `steer.reqID`.
-		turn.pendingSteer = nil
+		// Base prompt failed or was cancelled while the steer was in flight: settle both and
+		// retire the process so any steer already written to stdin cannot keep running orphaned.
 		d.finishTurn(&settled, "")
-		if d.client != nil && !d.signedOut {
-			follow := newAgyACPActiveTurn(d.ctx, steer.orbitTurnID, steer.reqID)
-			follow.steerStandalone = true
-			d.turn = follow
-			d.setTurn(steer.orbitTurnID)
-			d.acknowledgeSteer(steer)
-		} else {
-			d.failPendingSteer(steer, errAgySteerDropped)
-		}
+		d.retire()
 		return
 	}
 
@@ -1600,15 +1680,7 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	var parsed agyACPPromptResult
 	if settled != nil && settled.err == nil {
 		parsed = parseAgyACPPromptResult(settled.result)
-		if parsed.Usage != nil {
-			turn.usage.InputTokens = parsed.Usage.InputTokens
-			turn.usage.OutputTokens = parsed.Usage.OutputTokens
-			turn.usage.CacheReadInputTokens = parsed.Usage.CachedReadTokens
-			turn.usage.CacheCreationInputTokens = parsed.Usage.CachedWriteTokens
-			if turn.contextTokens == 0 && parsed.Usage.TotalTokens > 0 {
-				turn.contextTokens = parsed.Usage.TotalTokens
-			}
-		}
+		turn.addUsage(parsed.Usage)
 	}
 
 	status, subtype, errText := stSucceeded, "success", ""
@@ -1640,13 +1712,6 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 
 	if errText != "" {
 		d.emit(evError, map[string]interface{}{"message": errText})
-	}
-
-	// If this turn was a standalone steer fallback, settle via settleSteerTurn only.
-	if turn.steerStandalone {
-		d.turn = nil
-		d.setTurn("")
-		return
 	}
 
 	endPayload := map[string]interface{}{
@@ -1683,12 +1748,16 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	}.withFailure(turn.failure, turn.admission())); err != nil {
 		logln("antigravity acp: turn-complete failed for", d.job.SessionID+":", err)
 	}
+	if d.inbox != nil {
+		d.inbox.clearInflight(turn.orbitTurnID)
+	}
 	d.turn = nil
 	d.setTurn("")
 }
 
 func (d *agyACPDriver) processExited() {
 	d.drainUpdates()
+	d.drainPromptDone()
 	c := d.client
 	if c == nil {
 		return
@@ -1733,7 +1802,6 @@ func runAntigravityACPSessionProcess(
 	d := &agyACPDriver{
 		ctx: ctx, t: t, job: job, execDir: execDir, scratchDir: scratchDir,
 		emit: emit, emitFor: emitFor, setTurn: setTurn, completeTurn: completeTurn,
-		promptDone: make(chan agyACPPromptSettled, 16),
 	}
 	defer func() {
 		if d.stopTimer != nil {
@@ -1761,6 +1829,7 @@ func runAntigravityACPSessionProcess(
 	defer stopInbox()
 	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
 	inbox.holdTurns(waitTurnPermit, job, completeTurn)
+	d.inbox = inbox
 	defer inbox.close()
 
 	inboxCh := make(chan agyInboxResult, 16)
@@ -1907,6 +1976,7 @@ func runAntigravityACPSessionProcess(
 					logln("shell turn-complete failed for", job.SessionID+":", err)
 				}
 			}
+			inbox.clearInflight(resp.TurnID)
 			setTurn("")
 		case "steer":
 			// No turn is running: provably not delivered, so requeue if the control plane supports it.
@@ -1983,7 +2053,14 @@ func runAntigravityACPSessionProcess(
 				continue
 			}
 			d.handlePermissionRequest(req)
-		case settled := <-d.promptDone:
+		case settled, ok := <-d.promptDoneCh():
+			if !ok {
+				d.processExited()
+				if d.turn == nil {
+					applyReloads()
+				}
+				continue
+			}
 			d.handlePromptSettled(settled)
 			if d.turn == nil {
 				applyReloads()
