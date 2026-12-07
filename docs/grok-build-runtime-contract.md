@@ -1,6 +1,6 @@
 # Grok Build runtime contract for the unified Linux CLI
 
-Measured on 2026-12-07. The Linux measurements below apply to unified build **2.0.13**, revision **c886b8920efa**. Account sign-in completion remains open. Each `bgj_` reference identifies an Orbit job on the [P0 probe task](orbit-task:35AN8Y6iyPHNWSfV53EjZ) with the command and its output. Wire excerpts preserve individual lines from those jobs. `>` means client to Grok and `<` means Grok to client. The probe used a disposable Linux sandbox, a scratch cwd and synthetic API keys. Model-driven success, permissions and HTTP failures used a loopback Responses API server.
+Measured on 2026-12-07. The Linux measurements below apply to unified build **2.0.13**, revision **c886b8920efa**. Each `bgj_` reference in the unauthenticated and loopback sections identifies an Orbit job on the [P0 probe task](orbit-task:35AN8Y6iyPHNWSfV53EjZ); live-credential measurements in [Live authentication and provider verification](#live-authentication-and-provider-verification) cite Orbit jobs on the [P4 live verification task](orbit-task:35ANAbDbS1W53vwbm5Xu7). Wire excerpts preserve individual lines from those jobs. `>` means client to Grok and `<` means Grok to client. The P0 probe used a disposable Linux sandbox, a scratch cwd, synthetic API keys and a loopback Responses API server; P4 verified live OAuth sign-in, live xAI API key execution and authenticated logout against real endpoints.
 
 ## Installation and command surface
 
@@ -170,6 +170,39 @@ The loopback server reported 253000 input and 3 output tokens on an ordinary tur
 < {"jsonrpc":"2.0","method":"_x.ai/session_notification","params":{"sessionId":"5bb8c19f-5857-47b0-9776-6de310a02971","update":{"sessionUpdate":"auto_compact_completed","tokens_before":253019,"tokens_after":253003,"summary_preview":null}}}
 ```
 
+## Live authentication and provider verification
+
+Verified on the same Linux unified binary (`grok 2.0.13`, sha256 `1f7bb5405f8f23ccaa306f0333b5f2320edbd36177f6954befb5236f6d59879d`, job `bgj_288fec6dd7d6`) on [P4](orbit-task:35ANAbDbS1W53vwbm5Xu7):
+
+### OAuth sign-in, persisted credentials and logout
+
+1. **Completed `grok login --device-auth`** (job `bgj_57602d54331a`): after completing the browser sign-in flow on `cursor.com/api/auth/login`, the CLI printed `✓ Signed in` and exited 0.
+2. **Persisted `~/.grok/auth.json` and authenticated CLI inspection** (job `bgj_490a03f39708`):
+   - `~/.grok/auth.json` was written with mode `0600` under top-level key `"cursor::session"` containing fields `key` (JWT), `auth_mode` (`"oidc"`), `create_time`, `user_id`, `email`, `coding_data_retention_opt_out`, `refresh_token` (JWT), `expires_at` and `oidc_issuer`.
+   - `grok whoami` exited 0 and printed `✓ Logged in as <email>`.
+   - `grok models` exited 0, printed `You are logged in with cursor.com.` and `Default model: grok-4.7`, and listed 56 models (`default`, `grok-4.7`, `grok-4.6`, `grok-4.5`, plus third-party models).
+3. **Live OAuth ACP turn** (job `bgj_322f2d8b465f`):
+   - `initialize` returned `authMethods: [{"id":"cached_token","name":"cached_token","description":"Cached token from ~/.grok/auth.json"},{"id":"grok.com","name":"Cursor","description":"Sign in with Cursor"}]`, `_meta.defaultAuthMethodId: "cached_token"`, and 56 models (`currentModelId: "grok-4.7"`).
+   - `session/new` succeeded without calling `authenticate`, returning modes `default`/`plan`/`ask`, `grok-4.7` and `grok-4.6` with `totalContextTokens: 256000` and `reasoningEfforts: ["low","medium","high","xhigh"]`, and `configOptions` `model`, `reasoning_effort` and `fast`.
+   - `session/prompt` completed live (`stopReason: "end_turn"`) with `agent_thought_chunk`, `agent_message_chunk`, `_x.ai/session_notification` (`turn_completed`), `_x.ai/session/prompt_complete` and real token usage (`inputTokens: 16279`, `outputTokens: 50`, `cachedReadTokens: 2560`, `reasoningTokens: 44`).
+4. **Authenticated `grok logout`** (job `bgj_a9ababfdf364`):
+   - `grok logout` printed `Logged out` and exited 0.
+   - `~/.grok/auth.json` remained on disk with mode `0600` (2 bytes), rewritten to `{}` rather than unlinked.
+   - Subsequent `grok whoami` exited 0 with `Not logged in`, and `orbit doctor` reported `⚠ not signed in`.
+
+### Live `XAI_API_KEY` execution and `GROK_HOME` auth precedence
+
+1. **Live `XAI_API_KEY` CLI and ACP turn** (job `bgj_d77beb65c4a4`, clean `HOME`/`GROK_HOME`, `https://api.x.ai/v1`):
+   - `grok whoami` still returned `Not logged in` (exit 0) because it checks OAuth session files only.
+   - `grok models` printed `You are using XAI_API_KEY.` and `Default model: grok-4.6`, listing 12 live xAI models (`grok-4.20-*`, `grok-4.3`, `grok-4.5`, `grok-4.6`, `grok-4.7`, `grok-imagine-*`).
+   - ACP `initialize` returned `authMethods: [{"id":"xai.api_key",...},{"id":"grok.com",...}]` and `_meta.defaultAuthMethodId: "xai.api_key"`.
+   - `session/new` succeeded without `authenticate`, emitted `_x.ai/models/update`, reported 500k context for `grok-4.5`/`grok-4.6`/`grok-4.7` (1M for `grok-4.3`/`grok-4.20-*`) and `configOptions` `model` and `reasoning_effort`.
+   - `session/prompt` completed live against `https://api.x.ai/v1` (`stopReason: "end_turn"`, `inputTokens: 21220`, `outputTokens: 53`, `cachedReadTokens: 2560`, `apiDurationMs: 2029`).
+2. **Auth precedence and `GROK_HOME` isolation** (jobs `bgj_6fc10c757dd7`, `bgj_51ce095d7112`):
+   - When an active OAuth `$GROK_HOME/auth.json` (default `~/.grok/auth.json`) exists alongside `XAI_API_KEY` and `--xai-api-base-url`, `grok` prefers `cached_token` over `XAI_API_KEY` — even when `XAI_API_KEY` is invalid, ACP `initialize` selects `defaultAuthMethodId: "cached_token"` and serves the turn through the OAuth account.
+   - Setting `GROK_HOME` to a clean directory without `auth.json` cleanly enforces `XAI_API_KEY` auth without modifying `HOME`: an invalid key returns `defaultAuthMethodId: null` and `session/new` fails with `-32000 Authentication required` (`no auth method id provided`), while a valid key selects `defaultAuthMethodId: "xai.api_key"` and succeeds live.
+3. **Full-stack Orbit live E2E** (job `bgj_da741b73637c`): verified new Grok Build session creation and live prompt turn, `Write` tool permission approval in `default` mode, `session/resume` across a runner process restart, mid-turn `session/cancel` plus follow-up recovery turn, `/compact` normalized compaction events (`system/status` + `system/compact_boundary` + assistant settlement), invalid-key structured error reporting with zero secret leakage under `GROK_HOME` isolation, and a live `XAI_API_KEY`-backed Orbit provider turn.
+
 ## Open verification
 
-A browser-authorized account and a valid provider key are still needed to verify persisted OAuth credentials, authenticated logout and successful service-backed prompts. The loopback transcripts establish how this binary handles upstream responses. Real quota exhaustion, other operating systems and execution of the npm distribution were outside the successful measurements.
+Persisted OAuth credentials (`~/.grok/auth.json`), authenticated `grok whoami`/`grok logout`, and live service-backed turns (both OAuth account and `XAI_API_KEY`) are now verified on Linux (`grok 2.0.13`, [P4](orbit-task:35ANAbDbS1W53vwbm5Xu7)). Real quota exhaustion, non-Linux operating systems (macOS/Windows) and execution of the npm wrapper distribution remain outside the executed measurements.
