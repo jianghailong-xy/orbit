@@ -173,7 +173,7 @@ private fun GuestConversationView(model: GuestConversation) {
                     }
                 }
                 // The reply as the stream types it out, drawn as the owner's reader draws its live drafts.
-                items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value) {} }
+                items(view.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { LiveMessage("Thinking", it.key, it.value, view.thinkingStartedTs[it.key]) {} }
                 items(view.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { LiveMessage("Assistant", it.key, it.value) {} }
             }
         }
