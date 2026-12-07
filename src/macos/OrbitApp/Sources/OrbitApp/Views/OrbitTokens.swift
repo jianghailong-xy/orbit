@@ -22,6 +22,8 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
+        /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.
+        static let bgHoverStrong = Color(light: OrbitTokens.hex(0xE3E6EB), dark: OrbitTokens.hex(0x424246))
         /// `--fill-muted`: a quiet pill's fill.
         static let fillMuted = Color(light: OrbitTokens.hex(0xF1F1F4), dark: OrbitTokens.hex(0x38383C))
         /// `--bg-sunken`: inline code's chip.
@@ -119,6 +121,8 @@ enum OrbitTokens {
         static let inlineCode: CGFloat = 4
         /// `.tp-item` `border-radius`: a sidebar row's selection.
         static let row: CGFloat = 6
+        /// `.tp-rail-item` `border-radius`: a collapsed rail icon button.
+        static let railItem: CGFloat = 8
     }
 
     // MARK: ListRow (points) — the web's px
@@ -141,6 +145,12 @@ enum OrbitTokens {
         static let brandHeight: CGFloat = 52
         /// `.tp-user-trigger` `height`.
         static let accountHeight: CGFloat = 44
+        /// `.tp-rail-item` `width`: a collapsed rail icon button.
+        static let railItemSize: CGFloat = 40
+        /// `.tp-rail-avatar` `width`: a collapsed rail workspace monogram circle.
+        static let railAvatarSize: CGFloat = 28
+        /// `.tp-rail-divider` `width`: the line between nav icons and workspaces.
+        static let railDividerWidth: CGFloat = 24
     }
 
     // END GENERATED
@@ -194,6 +204,9 @@ extension OrbitTokens.Sidebar {
     /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
     static let minWidth: CGFloat = 220
     static let maxWidth: CGFloat = 360
+    /// The collapsed icon rail's width on Mac. The web's `.app-nav.collapsed` is 56; the Mac draws 78 so
+    /// the three traffic lights (to x≈72) sit cleanly on the rail's canvas without straddling the white panel.
+    static let collapsedWidth: CGFloat = 78
     /// The avatar in `.tp-user-trigger`: no web rule sets the avatar's size.
     static let avatar: CGFloat = 32
 }

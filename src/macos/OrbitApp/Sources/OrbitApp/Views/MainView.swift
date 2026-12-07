@@ -82,7 +82,12 @@ struct MainView: View {
                     .navigationSplitViewColumnWidth(min: OrbitTokens.Sidebar.minWidth, ideal: OrbitTokens.Sidebar.width,
                                                     max: OrbitTokens.Sidebar.maxWidth)
             } detail: {
-                MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil)
+                HStack(spacing: 0) {
+                    if columnVisibility != .all && !inSettings {
+                        CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
+                    }
+                    MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil)
+                }
             }
             .onChange(of: model.selectedSection) { old, now in
                 // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
@@ -785,6 +790,7 @@ extension SectionSidebar {
 struct AccountFooter: View {
     @Environment(AppModel.self) private var model
     let isAdmin: Bool
+    var collapsed: Bool = false
     @State private var hovering = false
 
     var body: some View {
@@ -799,17 +805,21 @@ struct AccountFooter: View {
                     accountActions
                 }
             } label: {
-                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium.
+                // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
                 HStack(spacing: 10) {
+                    if collapsed { Spacer(minLength: 0) }
                     AccountAvatar(name: display)
-                    Text(display ?? "Account")
-                        .font(.orbitSidebarLabel.weight(.medium))
-                        .lineLimit(1)
-                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    if !collapsed {
+                        Text(display ?? "Account")
+                            .font(.orbitSidebarLabel.weight(.medium))
+                            .lineLimit(1)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                    }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-                .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight, alignment: .leading)
+                .padding(.horizontal, collapsed ? 0 : OrbitTokens.Space.sidebarRowPadding)
+                .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight,
+                       alignment: collapsed ? .center : .leading)
                 .background(
                     RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                         .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
@@ -822,6 +832,7 @@ struct AccountFooter: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .onHover { hovering = $0 }
+            .help(collapsed ? (display ?? "Account") : "")
         }
         .padding(OrbitTokens.Space.sidebarInset)
     }

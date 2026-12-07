@@ -70,6 +70,7 @@ const canvas = (theme) => {
 const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgHover', '--bg-hover', 'a row under the pointer'],
+  ['bgHoverStrong', '--bg-hover-strong', 'the collapsed rail\'s workspace monogram circle'],
   ['fillMuted', '--fill-muted', 'a quiet pill\'s fill'],
   ['bgSunken', '--bg-sunken', 'inline code\'s chip'],
   ['border', '--border', ''],
@@ -112,12 +113,16 @@ const SCALARS = [
   ['Radius', 'composer', '.composer-box', 'border-radius', 0, 'The composer\'s box.'],
   ['Radius', 'inlineCode', '.md code', 'border-radius', 0, 'An inline code chip.'],
   ['Radius', 'row', '.tp-item', 'border-radius', 0, '`.tp-item`: a sidebar row\'s selection.'],
+  ['Radius', 'railItem', '.tp-rail-item', 'border-radius', 0, '`.tp-rail-item`: a collapsed rail icon button.'],
   ['ListRow', 'sessionHeight', '.session-row', 'min-height', 0, 'A session row: title and preview.'],
   ['ListRow', 'taskHeight', '.task-row', 'height', 0, 'A task row (one line in the web\'s table).'],
   ['Sidebar', 'rowHeight', '.tp-item', 'height', 0, '`.tp-item`.'],
   ['Sidebar', 'groupHeadHeight', '.tp-group-head', 'height', 0, '`.tp-group-head`.'],
   ['Sidebar', 'brandHeight', '.tp-brand', 'height', 0, '`.tp-brand`.'],
   ['Sidebar', 'accountHeight', '.tp-user-trigger', 'height', 0, '`.tp-user-trigger`.'],
+  ['Sidebar', 'railItemSize', '.tp-rail-item', 'width', 0, '`.tp-rail-item`: a collapsed rail icon button.'],
+  ['Sidebar', 'railAvatarSize', '.tp-rail-avatar', 'width', 0, '`.tp-rail-avatar`: a collapsed rail workspace monogram circle.'],
+  ['Sidebar', 'railDividerWidth', '.tp-rail-divider', 'width', 0, '`.tp-rail-divider`: the line between nav icons and workspaces.'],
 ];
 const scalar = ([, name, sel, prop, idx]) => {
   let raw;
