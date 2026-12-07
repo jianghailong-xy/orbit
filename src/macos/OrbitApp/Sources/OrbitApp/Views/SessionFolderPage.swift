@@ -382,6 +382,25 @@ struct SessionFolderPage: View {
         .task(id: query) { await runSearch() }
     }
 
+    private func folderSelection(projectRows: [String: SessionProjectRow]) -> Binding<String?>? {
+        guard rowNavigation == .selection else { return nil }
+        #if os(macOS)
+        return Binding(
+            get: { app.selectedAgentSessionID },
+            set: { next in
+                if let id = next,
+                   let project = projectRows.values.first(where: { $0.coordinator?.id == id }) {
+                    app.openMacProjectRowBySelection(project, agentID: address.agentID, view: view)
+                } else {
+                    app.selectedAgentSessionID = next
+                }
+            })
+        #else
+        @Bindable var app = app
+        return $app.selectedAgentSessionID
+        #endif
+    }
+
     /// The page's list: an ordinary session list — the recency sections with their Pinned fold, the
     /// rows as every other list draws them (see `SessionListRow`), and the same pull-to-refresh.
     private func list(agent: Agent) -> some View {
@@ -393,7 +412,7 @@ struct SessionFolderPage: View {
         let timeSections = grouping?.timeSections ?? SessionTimeGrouping.sections(sessions, pinnedFirst: view == .open)
         let projectRows = grouping?.projectRows ?? [:]
         let projectMarks = grouping?.projectListing.marks ?? [:]
-        return List(selection: rowNavigation == .selection ? $app.selectedAgentSessionID : nil) {
+        return List(selection: folderSelection(projectRows: projectRows)) {
             if isSearching {
                 searchResults
             } else if groupByTag {

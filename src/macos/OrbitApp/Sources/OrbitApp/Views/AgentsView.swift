@@ -249,15 +249,12 @@ struct AgentContentColumn: View {
                 }
             }
             #else
-            // A project's sessions page takes the column, as on the iPad: the sidebar's project row
-            // opens it (docs/mocks/macos-sidebar, owner 2026-11-12), the detail beside it following
-            // the member picked. Folders stay inside `AgentPanes` (`workspaceList`) so they reuse
-            // the exact same macOS list header, New session, search, multi-select and sections.
-            if let address = app.projectSessionsColumn, rowNavigation == .selection {
-                SessionProjectPage(address: address, rowNavigation: rowNavigation)
-            } else {
-                workspaceList
-            }
+            // On the Mac, a project's sessions page stands in a right-hand column beside the
+            // conversation (`AgentConsoleDetail`), never replacing the workspace's session list —
+            // matching web desktop (owner 2026-11-11). Folders stay inside `AgentPanes`
+            // (`workspaceList`) so they reuse the exact same macOS list header, New session,
+            // search, multi-select and sections.
+            workspaceList
             #endif
         }
         #if os(iOS)
@@ -689,9 +686,16 @@ struct AgentPanes: View {
         .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
-        // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them.
+        // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them, or folds
+        // the right-hand project sessions column when nothing is multi-selected.
         .onDeleteCommand { if !pickedSessionIDs.isEmpty { runPicked(view == .trash ? .purge : .trash) } }
-        .onExitCommand { picked = [] }
+        .onExitCommand {
+            if !picked.isEmpty {
+                picked = []
+            } else if app.macProjectColumnAddress != nil {
+                app.setMacProjectColumnFolded(true)
+            }
+        }
         .onChange(of: view) { _, _ in picked = [] }
         .onChange(of: folder, initial: true) { _, next in
             picked = []
@@ -699,6 +703,7 @@ struct AgentPanes: View {
                 app.setSessionListView(next.view, for: agent.id)
             }
         }
+        .onChange(of: selectedSessionID) { _, _ in if !picked.isEmpty { picked = [] } }
         .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
             Button("Delete Permanently", role: .destructive) {
                 let ids = pickedSessionIDs
@@ -1139,6 +1144,8 @@ struct AgentPanes: View {
     #if os(macOS)
     /// The Mac's list selects several rows with Shift/⌘-click, as a Mac list does. A selection of one
     /// is the open session, as before; a selection of more is `picked`, and leaves the open one be.
+    /// Arrow-keying onto a project row opens its coordinator beside the project's right-hand column,
+    /// matching web desktop.
     private var listSelection: Binding<Set<String>>? {
         guard rowNavigation == .selection else { return nil }
         return Binding(
@@ -1148,7 +1155,13 @@ struct AgentPanes: View {
                     picked = next
                 } else {
                     picked = []
-                    selectedSessionID = next.first
+                    if let id = next.first,
+                       let project = listingMemo.value(for: listInputs, compute: Self.grouping)
+                           .projectRows.values.first(where: { $0.coordinator?.id == id }) {
+                        app.openMacProjectRowBySelection(project, agentID: agent.id, view: view)
+                    } else {
+                        selectedSessionID = next.first
+                    }
                 }
             })
     }
@@ -1773,6 +1786,36 @@ struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #else
+    /// Width of the right-hand Project Sessions column, persisted across launches (web `orbit.projectColWidth`).
+    @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
+    /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
+    /// unfolds and opens the project column beside the conversation without firing on ordinary opens.
+    @State private var lastSeenSessionID: String?
+    @State private var lastSeenCoordinatedProjectID: String?
+    @State private var hasSeenSessionState = false
+
+    private var projectColWidthBinding: Binding<CGFloat> {
+        Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
+                set: { projectColWidth = Double($0) })
+    }
+
+    private struct CoordinatorPromotionKey: Equatable {
+        let sessionID: String?
+        let hasRecord: Bool
+        let projectID: String?
+    }
+
+    private var coordinatorPromotionKey: CoordinatorPromotionKey {
+        guard let sid = app.selectedAgentSessionID else {
+            return CoordinatorPromotionKey(sessionID: nil, hasRecord: false, projectID: nil)
+        }
+        guard let session = app.session(id: sid) else {
+            return CoordinatorPromotionKey(sessionID: sid, hasRecord: false, projectID: nil)
+        }
+        let projectID = session.projectMembership?.role == .coordinator ? session.projectMembership?.projectId : nil
+        return CoordinatorPromotionKey(sessionID: sid, hasRecord: true, projectID: projectID)
+    }
     #endif
 
     /// Whether the pane shows the new-session draft: the one ✎ or ⌘N put on the stack, and on iOS the
@@ -1841,7 +1884,41 @@ struct AgentConsoleDetail: View {
             // No `.id(sid)`: reuse the warm cached console and swap streams via `.task(id:)`.
             // A just-created session isn't in the Open list yet, so fall back to the agent
             // we're viewing for `/` autocomplete scoping.
-            ConsoleView(sessionID: sid, agentID: app.agentID(for: sid) ?? app.selectedAgentID, registry: registry)
+            HStack(spacing: 0) {
+                ConsoleView(sessionID: sid, agentID: app.agentID(for: sid) ?? app.selectedAgentID, registry: registry)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #if os(macOS)
+                if let address = app.macProjectColumnAddress {
+                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { app.setMacProjectColumnFolded(true) })
+                        .frame(width: projectColWidthBinding.wrappedValue)
+                        .frame(maxHeight: .infinity)
+                }
+                #endif
+            }
+            #if os(macOS)
+            .onExitCommand {
+                if app.macProjectColumnAddress != nil { app.setMacProjectColumnFolded(true) }
+            }
+            .onChange(of: coordinatorPromotionKey, initial: true) { _, now in
+                let sameSession = hasSeenSessionState && now.sessionID != nil && lastSeenSessionID == now.sessionID
+                let promoted = sameSession && lastSeenCoordinatedProjectID == nil && now.projectID != nil
+                if now.hasRecord {
+                    lastSeenSessionID = now.sessionID
+                    lastSeenCoordinatedProjectID = now.projectID
+                    hasSeenSessionState = true
+                } else if lastSeenSessionID != now.sessionID {
+                    lastSeenSessionID = now.sessionID
+                    lastSeenCoordinatedProjectID = nil
+                    hasSeenSessionState = false
+                }
+                if promoted, let projectID = now.projectID, let sid = now.sessionID,
+                   let session = app.session(id: sid) {
+                    app.promoteOpenSessionToCoordinator(projectID: projectID, session: session)
+                }
+            }
+            #endif
         } else {
             #if os(iOS)
             if SessionListPresentation.resolve(
@@ -1866,8 +1943,22 @@ struct AgentConsoleDetail: View {
                                        description: Text("The session transcript appears here."))
             }
             #else
-            ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                   description: Text("The session transcript appears here."))
+            if let address = app.macProjectColumnAddress {
+                HStack(spacing: 0) {
+                    ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
+                                           description: Text("The session transcript appears here."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { app.setMacProjectColumnFolded(true) })
+                        .frame(width: projectColWidthBinding.wrappedValue)
+                        .frame(maxHeight: .infinity)
+                }
+                .onExitCommand { app.setMacProjectColumnFolded(true) }
+            } else {
+                ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
+                                       description: Text("The session transcript appears here."))
+            }
             #endif
         }
     }

@@ -371,11 +371,14 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(column.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)"))
         XCTAssertEqual(try branches(of: "if let address = app.folderColumn, rowNavigation == .selection {", in: agents), ["os(iOS)"])
         // The Mac keeps folders inside `AgentPanes` (`workspaceList`) so the workspace list and its
-        // folders share one list, header chrome, New session button, search button and multi-select.
-        let macColumn = try slice(agents, from: "            #else\n            if let address = app.projectSessionsColumn, rowNavigation == .selection {",
+        // folders share one list, header chrome, New session button, search button and multi-select,
+        // while a project's sessions page stands in the right-hand column beside the conversation.
+        let macColumn = try slice(agents, from: "            #else\n            workspaceList",
                                   to: "            #endif")
         XCTAssertFalse(macColumn.contains("SessionFolderPage("),
                        "macOS folders stay inside AgentPanes rather than swapping in SessionFolderPage")
+        XCTAssertFalse(macColumn.contains("SessionProjectPage("),
+                       "macOS project sessions stand in the right-hand column, not the middle list")
         XCTAssertTrue(macColumn.contains("workspaceList"))
         let workspaceList = try slice(agents, from: "@ViewBuilder private var workspaceList: some View {", to: "\n    }")
         XCTAssertTrue(workspaceList.contains("AgentPanes(agents: agents"), "the column's own list is still what is under it")
@@ -400,8 +403,8 @@ final class SessionFolderPageWiringTests: XCTestCase {
 
         let main = code(try appSource("Views/MainView.swift"))
         let pageHeader = try slice(main, from: "private var title: String? {", to: "\n    }")
-        XCTAssertTrue(pageHeader.contains("if model.projectSessionsColumn == nil { return nil }"),
-                      "MacPageHeader stays out of the way for folders too, since AgentPanes heads itself")
+        XCTAssertTrue(pageHeader.contains("case .agents:\n            return nil"),
+                      "MacPageHeader stays out of the way for workspace lists, folders and right-hand project columns")
 
         let app = code(try appSource("AppModel.swift"))
         let composeFolder = try slice(app, from: "private func activeComposeFolder(for agentID: String) -> SessionFolderAddress? {",

@@ -407,6 +407,13 @@ struct SectionSidebar: View {
                 model.openMachineDraft(runnerID)
             case .project(let id):
                 model.openProjectSessions(id, inColumn: true)
+                // Wide-screen sidebar lights the coordinator's workspace, not the project row
+                // (web TasksSidePanel, owner 2026-11-14). Sync immediately when the workspace did not change.
+                let resolved = modelSelection
+                if selection != resolved {
+                    applied = resolved
+                    selection = resolved
+                }
             case .guestSession(let id):
                 model.openGuestSession(id)
             case .none:
@@ -567,9 +574,8 @@ struct SectionSidebar: View {
         }
     }
 
-    /// The workspace's own session list, off any project's sessions page or folder page that covered it.
+    /// The workspace's own session list, off any folder page that covered it.
     private func openWorkspace(_ id: String) {
-        if model.selectedAgentID == id, model.projectSessionsColumn != nil { model.leaveProjectSessions() }
         if model.selectedAgentID == id, model.folderColumn != nil { model.leaveFolder() }
         model.openAgent(id)
     }
@@ -1099,6 +1105,7 @@ struct MacPagePanel: View {
         case .agents:
             return model.guestSessionID != nil || model.machineDraftRunnerID != nil
                 || model.composingAgentSession || model.selectedAgentSessionID != nil
+                || model.macProjectColumnAddress != nil
         case .projects:
             return model.selectedProjectID != nil
                 || (model.nav.taskDetailOnTop != nil && model.nav.projectBeneathTask != nil)
@@ -1160,10 +1167,9 @@ private struct MacPageHeader: View {
     private var title: String? {
         switch section {
         case .agents:
-            // A workspace's list and its folders' pages head themselves (`AgentPanes.macListHeader`);
-            // a project's page in the column keeps this one.
-            if model.projectSessionsColumn == nil { return nil }
-            return model.selectedAgentID.flatMap { model.agents?.agent($0)?.name }
+            // A workspace's list and its folders' pages head themselves (`AgentPanes.macListHeader`),
+            // and a project's sessions page stands in the right-hand column with its own header.
+            return nil
         // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
         case .projects: return nil
         case .tasks: return model.selectedTaskID == nil && model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
@@ -1187,10 +1193,12 @@ private struct MacPageHeader: View {
     }
 }
 
-/// The line between a page's list and its detail: 1pt `--border-subtle`, dragged to resize the list.
-private struct ListColumnDivider: View {
+/// The line between a page's list and its detail (or a conversation and a trailing column): 1pt
+/// `--border-subtle`, dragged to resize the adjacent column.
+struct ListColumnDivider: View {
     @Binding var width: CGFloat
     let range: ClosedRange<CGFloat>
+    var invertDrag: Bool = false
     @State private var dragStart: CGFloat?
 
     var body: some View {
@@ -1209,7 +1217,8 @@ private struct ListColumnDivider: View {
                             .onChanged { value in
                                 let start = dragStart ?? width
                                 if dragStart == nil { dragStart = width }
-                                width = min(max(start + value.translation.width, range.lowerBound), range.upperBound)
+                                let delta = invertDrag ? -value.translation.width : value.translation.width
+                                width = min(max(start + delta, range.lowerBound), range.upperBound)
                             }
                             .onEnded { _ in dragStart = nil }
                     )

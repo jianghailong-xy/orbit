@@ -15,6 +15,9 @@ struct SessionListRow<Content: View, Menu: View>: View {
     /// The session behind the row: the session itself, or a project's coordinator. Its id is the
     /// row's selection tag and what a drag carries.
     let subject: Session
+    /// Set for a project row in the workspace's session list so the Mac keeps that row highlighted
+    /// while any member of its project is open in the conversation pane (web `ProjectEntryRow`).
+    let projectID: String?
     let navigation: SessionRowNavigation
     /// What a tap opens. Nil opens the subject itself: through the `List`'s selection in the
     /// three-column shell, through `AppModel.openSessionRow` in the compact one. A project row passes
@@ -32,13 +35,14 @@ struct SessionListRow<Content: View, Menu: View>: View {
     let content: Content
     let menu: () -> Menu
 
-    init(subject: Session, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
+    init(subject: Session, projectID: String? = nil, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
          leading: @autoclosure @escaping () -> [RowSwipeAction] = [],
          trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
          leadingFullSwipe: Bool = false,
          draggable: Bool = false, drag: SessionDragState? = nil, dragTitle: String,
          @ViewBuilder content: () -> Content, @ViewBuilder menu: @escaping () -> Menu) {
         self.subject = subject
+        self.projectID = projectID
         self.navigation = navigation
         self.onOpen = onOpen
         self.leading = leading
@@ -71,7 +75,7 @@ struct SessionListRow<Content: View, Menu: View>: View {
         // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover.
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
-        .modifier(MacSessionRowHighlight(sessionID: subject.id, menu: menu))
+        .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID, menu: menu))
         #else
         swipeable(wrapped)
             // Both are read off the view the `List` hosts as its row, so they attach here — outside
@@ -179,11 +183,20 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
     let sessionID: String
+    let projectID: String?
     let menu: () -> MenuContent
     @State private var hovering = false
 
+    private var isSelected: Bool {
+        if let pick { return pick.ids.contains(sessionID) }
+        if app.selectedAgentSessionID == sessionID { return true }
+        guard let projectID, let selectedID = app.selectedAgentSessionID else { return false }
+        guard let selectedProjectID = app.session(id: selectedID)?.projectMembership?.projectId else { return false }
+        return PublicID.storageKey(selectedProjectID) == PublicID.storageKey(projectID)
+    }
+
     func body(content: Content) -> some View {
-        let selected = pick.map { $0.ids.contains(sessionID) } ?? (app.selectedAgentSessionID == sessionID)
+        let selected = isSelected
         content
             .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.sessionHeight, alignment: .leading)
             .contentShape(Rectangle())
@@ -278,6 +291,7 @@ struct SessionListEntryRow: View {
         }
         SessionListRow(
             subject: rowSubject,
+            projectID: project?.projectId,
             navigation: navigation,
             onOpen: project.map { row in { openProjectRow(row) } },
             draggable: rowDraggable,
@@ -301,8 +315,9 @@ struct SessionListEntryRow: View {
                         onTag: { onTag(session) },
                         onMove: { onMove(session) },
                         onSessions: mark.map { mark in
-                            { app.openProjectSessions(SessionProjectAddress(projectID: mark.projectId,
-                                                                            agentID: agentID, view: view)) }
+                            { app.openMacProjectSessions(SessionProjectAddress(projectID: mark.projectId,
+                                                                               agentID: agentID, view: view),
+                                                         opening: session) }
                         })
                 }
             })
@@ -329,12 +344,7 @@ struct SessionListEntryRow: View {
     #if os(macOS)
     private func openProjectRow(_ row: SessionProjectRow) {
         let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
-        let held = app.sessions + (app.agents?.allSessions ?? [])
-        switch SessionProjectSheet.rowTap(row, held: held, push: navigation == .push) {
-        case .waitingMember(let member): app.openWaitingMember(member, project: address, push: navigation == .push)
-        case .coordinator(let coordinator): app.openProjectMember(coordinator, push: true)
-        case .sessions: app.openProjectSessions(address)
-        }
+        app.openMacProjectRow(row, address: address)
     }
     #endif
 }

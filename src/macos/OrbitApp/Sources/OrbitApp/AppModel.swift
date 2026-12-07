@@ -287,6 +287,9 @@ final class AppModel {
             if let id = newValue {
                 focusConsoleOnOwnerItem(id)
                 nav.selectConsole(.console(sessionID: id, origin: .list))
+                #if os(macOS)
+                syncMacProjectColumn(for: id)
+                #endif
             } else if case .console = nav.path.last {
                 nav.pop()
             }
@@ -2336,6 +2339,9 @@ final class AppModel {
         }
         guard let newest = SessionFilter.forAgent(sessions, agentID: agentID, view: .open).first else { return }
         landsOnNewestSession = false
+        if newest.projectMembership?.role == .coordinator, let projectID = newest.projectMembership?.projectId {
+            nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open))
+        }
         selectedAgentSessionID = newest.id
     }
     #endif
@@ -4033,6 +4039,17 @@ final class AppModel {
             nav.popToRoot()
         }
         let address = SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open)
+        #if os(macOS)
+        if inColumn {
+            nav.enterProjectSessions(address)
+            if let coordinator {
+                openProjectMember(coordinator, push: false)
+            } else {
+                openMacProjectDefaultSession(address)
+            }
+            return
+        }
+        #endif
         if inColumn {
             nav.enterProjectSessions(address, asDestination: true)
         } else {
@@ -4318,6 +4335,154 @@ final class AppModel {
             return glyph.shape == .spinner || glyph.pulse
         }
     }
+
+    #if os(macOS)
+    private static let projectColumnFoldedKey = "orbit.projectColumnFolded"
+
+    /// Whether the Mac's right-hand Project Sessions column was folded by hand (web
+    /// `orbit.projectColumnFolded`). Stays folded across session and project switches until the
+    /// conversation header's Project sessions button unfolds it, or the open conversation is promoted
+    /// to a project's coordinator.
+    private(set) var macProjectColumnFolded: Bool = UserDefaults.standard.bool(forKey: "orbit.projectColumnFolded")
+
+    func setMacProjectColumnFolded(_ folded: Bool) {
+        macProjectColumnFolded = folded
+        UserDefaults.standard.set(folded, forKey: Self.projectColumnFoldedKey)
+    }
+
+    /// The project sessions column currently visible on the right of the Mac's conversation pane, or
+    /// nil while folded, composing a new session, viewing a guest session, or setting up a machine.
+    var macProjectColumnAddress: SessionProjectAddress? {
+        guard !macProjectColumnFolded, !composingAgentSession,
+              guestSessionID == nil, machineDraftRunnerID == nil else { return nil }
+        return nav.projectSessionsColumn
+    }
+
+    func isMacProjectColumnShowing(_ projectID: String) -> Bool {
+        guard let shown = macProjectColumnAddress else { return false }
+        return PublicID.storageKey(shown.projectID) == PublicID.storageKey(projectID)
+    }
+
+    /// The address the Mac's conversation header button reads and toggles for `projectID`.
+    func macProjectButtonAddress(for projectID: String, session: Session?) -> SessionProjectAddress {
+        SessionProjectSheet.address(projectID: projectID, shown: projectSessionsAddress,
+                                    agentID: session?.agent?.id ?? session?.agentId ?? selectedAgentID ?? "")
+    }
+
+    /// The Mac conversation header's Project sessions button: folds/unfolds the column of the open
+    /// conversation's project, or opens it if another (or no) project column is attached.
+    func toggleMacProjectColumn(projectID: String, session: Session?) {
+        if let current = nav.projectSessionsColumn,
+           PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {
+            setMacProjectColumnFolded(!macProjectColumnFolded)
+        } else {
+            setMacProjectColumnFolded(false)
+            nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
+        }
+    }
+
+    /// Clicking a project row in the Mac's session list: keeps the workspace list in place, opens
+    /// the waiting session (at its waiting card) or the coordinator, and attaches the project's
+    /// right-hand column. A hand fold stays folded, matching web desktop.
+    func openMacProjectRow(_ row: SessionProjectRow, address: SessionProjectAddress) {
+        let held = sessions + (agents?.allSessions ?? [])
+        switch SessionProjectSheet.desktopRowTap(row, held: held) {
+        case .waiting(let session):
+            openWaitingMember(session, project: address, push: false)
+        case .coordinator(let coordinator):
+            nav.enterProjectSessions(address)
+            openProjectMember(coordinator, push: false)
+        case .columnOnly:
+            nav.enterProjectSessions(address)
+            openMacProjectDefaultSession(address)
+        }
+    }
+
+    /// Stepping onto a project row via ↑/↓ in the Mac's session list: opens its coordinator beside
+    /// the project's right-hand column.
+    func openMacProjectRowBySelection(_ row: SessionProjectRow, agentID: String, view: SessionView) {
+        let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
+        nav.enterProjectSessions(address)
+        if let coordinator = row.coordinator {
+            openProjectMember(coordinator, push: false)
+        } else {
+            openMacProjectDefaultSession(address)
+        }
+    }
+
+    /// Opening a project's sessions from a row's context menu on the Mac: attaches and unfolds the
+    /// right-hand column, opening `opening` (or the coordinator / first member) if needed.
+    func openMacProjectSessions(_ address: SessionProjectAddress, opening target: Session? = nil) {
+        setMacProjectColumnFolded(false)
+        nav.enterProjectSessions(address)
+        if let target {
+            openProjectMember(target, push: false)
+            return
+        }
+        let key = PublicID.storageKey(address.projectID)
+        if let selectedID = selectedAgentSessionID,
+           let currentProject = session(id: selectedID)?.projectMembership?.projectId,
+           PublicID.storageKey(currentProject) == key {
+            return
+        }
+        if let coordinator = heldCoordinator(for: address.projectID) {
+            openProjectMember(coordinator, push: false)
+        } else {
+            openMacProjectDefaultSession(address)
+        }
+    }
+
+    /// The open conversation was promoted to a project's coordinator while open (`project_create`):
+    /// unfold and attach that project's right-hand column, matching web desktop.
+    func promoteOpenSessionToCoordinator(projectID: String, session: Session) {
+        setMacProjectColumnFolded(false)
+        nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
+    }
+
+    /// Keep the Mac's right-hand project column aligned with the newly selected conversation: a
+    /// session in no project closes it; a member of another project switches it; a member of the
+    /// same project keeps it.
+    private func syncMacProjectColumn(for sessionID: String) {
+        guard let current = nav.projectSessionsColumn else { return }
+        let view = selectedAgentID.map { sessionListView(for: $0) } ?? .open
+        let next = SessionProjectSheet.columnFollowingSelection(
+            current: current,
+            session: session(id: sessionID),
+            fallbackAgentID: selectedAgentID ?? "",
+            view: view)
+        if let next {
+            if next != current { nav.enterProjectSessions(next) }
+        } else {
+            nav.leaveProjectSessions()
+        }
+    }
+
+    private func heldCoordinator(for projectID: String) -> Session? {
+        let key = PublicID.storageKey(projectID)
+        return (sessions + (agents?.allSessions ?? [])).first {
+            $0.projectMembership?.role == .coordinator
+                && $0.projectMembership.map { PublicID.storageKey($0.projectId) } == key
+        }
+    }
+
+    private func openMacProjectDefaultSession(_ address: SessionProjectAddress) {
+        Task {
+            await loadProjectSessions(address)
+            guard nav.projectSessionsColumn == address else { return }
+            let key = PublicID.storageKey(address.projectID)
+            if let selectedID = selectedAgentSessionID,
+               let currentProject = session(id: selectedID)?.projectMembership?.projectId,
+               PublicID.storageKey(currentProject) == key {
+                return
+            }
+            let members = projectSessions.filter { !$0.isLanding }
+            guard let target = members.first(where: { $0.projectMembership?.role == .coordinator }) ?? members.first else {
+                return
+            }
+            openProjectMember(target, push: false)
+        }
+    }
+    #endif
 
     #if os(iOS)
     /// A member picked in the project sessions sheet over a phone's conversation (board 5): its

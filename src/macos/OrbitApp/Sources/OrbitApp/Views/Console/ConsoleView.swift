@@ -239,6 +239,10 @@ struct ConsoleView: View {
             Spacer(minLength: 8)
             if let session {
                 HStack(spacing: 6) {
+                    if session.effectiveLifecycleState != .trash,
+                       let projectID = SessionProjectSheet.projectID(of: session) {
+                        macProjectSessionsButton(projectID, session: session)
+                    }
                     sessionMenu(session)
                         .macPlainMenu()
                         .help("More actions")
@@ -786,6 +790,33 @@ struct ConsoleView: View {
         // phone's nav-bar menu does, and Share is the button beside it. The window toolbar keeps none of
         // the session's actions (board docs/mocks/macos-web-alignment, session row "Header").
         .sessionRenameAlert(isPresented: $renaming, draft: $renameDraft, sessionID: sessionID)
+        // Keep the conversation header's Project sessions count and spinner current while the
+        // right-hand project column is closed (open, SessionProjectPage polls these itself).
+        .task(id: macProjectButtonReadAddress) {
+            if let address = macProjectButtonReadAddress { await appModel.loadProjectSessions(address) }
+            guard let address = macProjectButtonReadAddress else { return }
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { @MainActor in
+                    await ViewPoll.run(appModel, every: 4, inFlight: { 4 }) {
+                        await appModel.pollProjectSessions(address)
+                    }
+                }
+                group.addTask { @MainActor in
+                    await appModel.loadProjectIntegration(address)
+                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                       inFlight: { appModel.projectSessionsLandingRunning ? 4 : nil }) {
+                        await appModel.loadProjectIntegration(address)
+                    }
+                }
+                group.addTask { @MainActor in
+                    await appModel.loadProjectMerge(address)
+                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                       inFlight: { appModel.projectSessionsMergeRunning ? 4 : nil }) {
+                        await appModel.loadProjectMerge(address)
+                    }
+                }
+            }
+        }
         .sheet(item: $taggingSession) { session in
             SessionTagSheet(session: session)
                 .environment(appModel)
@@ -888,6 +919,56 @@ struct ConsoleView: View {
         }
         .accessibilityLabel(SessionProjectSheet.buttonLabel)
         .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("project-sessions-button")
+    }
+    #else
+    /// What the Mac conversation reads for its Project sessions header button while the right-hand
+    /// column is folded or showing another project.
+    private var macProjectButtonReadAddress: SessionProjectAddress? {
+        guard let session = appModel.session(id: sessionID),
+              session.effectiveLifecycleState != .trash,
+              let projectID = SessionProjectSheet.projectID(of: session),
+              !appModel.isMacProjectColumnShowing(projectID) else { return nil }
+        return appModel.macProjectButtonAddress(for: projectID, session: session)
+    }
+
+    /// The Mac conversation header's Project sessions button (web `.workspace-header-project`, left
+    /// of ⋯ and Share): shows the project glyph (or brand spinner while active) and the session
+    /// count, highlighted when the right-hand column is open.
+    private func macProjectSessionsButton(_ projectID: String, session: Session) -> some View {
+        let count = appModel.projectSessionCount(projectID)
+        let active = appModel.projectActive(projectID)
+        let shown = appModel.isMacProjectColumnShowing(projectID)
+        return Button {
+            appModel.toggleMacProjectColumn(projectID: projectID, session: session)
+        } label: {
+            HStack(spacing: 4) {
+                if active {
+                    SpinnerGlyph(color: OrbitTokens.Palette.brand).frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: SessionProjectSheet.glyph)
+                        .font(.orbitGlyph)
+                }
+                if let count {
+                    Text("\(count)")
+                        .font(.orbitMeta.weight(.medium))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(shown ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(shown ? OrbitTokens.Palette.brandTint : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(SessionProjectSheet.buttonLabel)
+        .accessibilityLabel(SessionProjectSheet.buttonLabel)
+        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("project-sessions-button")
     }

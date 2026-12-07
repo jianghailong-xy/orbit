@@ -371,15 +371,33 @@ struct SessionProjectListRow: View {
         case .session(let id):
             return {
                 if let session = held.first(where: { $0.id == id }) {
+                    #if os(macOS)
+                    app.openMacProjectSessions(address, opening: session)
+                    #else
                     app.openProjectMember(session, push: navigation == .push)
+                    #endif
                 }
             }
         case .project:
-            return { app.openProjectSessions(address) }
+            return {
+                #if os(macOS)
+                app.openMacProjectSessions(address)
+                #else
+                app.openProjectSessions(address)
+                #endif
+            }
         }
     }
 
-    private var onSessions: () -> Void { { app.openProjectSessions(address) } }
+    private var onSessions: () -> Void {
+        {
+            #if os(macOS)
+            app.openMacProjectSessions(address)
+            #else
+            app.openProjectSessions(address)
+            #endif
+        }
+    }
     private var onProject: () -> Void { { app.openProject(row.projectId) } }
 
     private var canOpenSession: Bool {
@@ -428,6 +446,9 @@ struct SessionProjectPage: View {
     /// Set while the page is that sheet: closes it, then runs what a press of the page opens, so
     /// the page it opens lands on the conversation's stack rather than under the sheet.
     var leaveSheet: ((@escaping () -> Void) -> Void)? = nil
+    /// Set on macOS while the page stands as the right-hand column beside a conversation: folds the
+    /// column (`✕`, web `Hide project sessions`).
+    var onClose: (() -> Void)? = nil
 
     #if os(iOS)
     @State private var rowSwipe = RowSwipeState()
@@ -583,6 +604,14 @@ struct SessionProjectPage: View {
         // section header floats on it with no line (the owner, 2026-11-12,
         // docs/mocks/ios-header-soft-edge/04-board.html).
         .softTopEdgeEffect()
+        #if os(macOS)
+        .orbitRevealSurface()
+        .orbitListSelectionByRows()
+        .background(OrbitTokens.Palette.bgBase)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let onClose { macColumnHeader(onClose: onClose) }
+        }
+        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .rowSwipeList(rowSwipe)
@@ -610,15 +639,14 @@ struct SessionProjectPage: View {
                 ContentUnavailableView("No sessions", systemImage: "bubble.left.and.bubble.right")
             }
         }
+        #if os(iOS)
         .toolbar {
-            #if os(iOS)
             if leaveSheet != nil {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { leaveSheet?({}) } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
             }
-            #endif
             if rowNavigation == .selection {
                 ToolbarItem(placement: backPlacement) {
                     Button { app.leaveProjectSessions(address.projectID) } label: {
@@ -630,6 +658,7 @@ struct SessionProjectPage: View {
             ToolbarItem(placement: .principal) { title }
             ToolbarItem(placement: openPlacement) { openProjectButton }
         }
+        #endif
         .sheet(item: $taggingSession) { SessionTagSheet(session: $0).environment(app) }
         .sheet(item: $sharingSession) { session in
             if let baseURL = app.baseURL {
@@ -1002,6 +1031,58 @@ struct SessionProjectPage: View {
         }
         .accessibilityLabel(SessionProjectCopy.openProject)
     }
+
+    #if os(macOS)
+    /// The right-hand column's own header (web `.session-project-page-header`, owner 2026-11-27):
+    /// project title and session count on the left, Open project and ✕ (Hide project sessions) at
+    /// the top-right. Drawn inline so nothing leaks into the Mac window's toolbar.
+    private func macColumnHeader(onClose: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(titleText)
+                        .font(.orbitListTitle.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
+                         ?? SessionProjectCopy.pageSubtitleLoading)
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button { openProject() } label: {
+                    Image(systemName: "square.grid.2x2")
+                        .font(.orbitGlyph)
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(SessionProjectCopy.openProject)
+                .accessibilityLabel(SessionProjectCopy.openProject)
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Hide project sessions")
+                .accessibilityLabel("Hide project sessions")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            Rectangle()
+                .fill(OrbitTokens.Palette.borderSubtle)
+                .frame(height: 1)
+        }
+        .background(OrbitTokens.Palette.bgBase)
+    }
+    #endif
 
     /// The Landings row: the merged line's head — one circle with the most urgent landing's mark, the
     /// title, how long it has waited (or since the last one settled), and the day's counts under them,
