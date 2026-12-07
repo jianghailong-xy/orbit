@@ -23,6 +23,9 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Reopen on a PROJECT_REOPEN card (docs/project-reopen-request-design.md §4.2): the project page's Reopen
   // press made from a card; it also refuses an acting session, REOPEN_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/reopen-project',
+  // The owner's Confirm on a LANDING_POLICY_CHANGE card (docs/design/agent-first-landing.md §9.3, §10.3):
+  // writes project_landing_policy; also refuses any acting session, LANDING_POLICY_OWNER_CHANNEL_ONLY.
+  'POST /owner-requests/:id/apply-landing-policy',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',
@@ -83,6 +86,9 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // is not a session, so there is nothing for a card to be bound to — and one change would then be
   // two rules, which is the door this list exists to close rather than a gap in it.
   'PATCH /projects/:id/integration',
+  // Agent-First Landing §9.3, §10.3: owner-interactive landing policy edits bump policyRevision and strictly
+  // refuse any request carrying X-Orbit-Session-Id (LANDING_POLICY_OWNER_CHANNEL_ONLY).
+  'PATCH /projects/:id/landing-policy',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
   // and a coordinator that wants work stopped reopens the task instead.

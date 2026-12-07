@@ -37,6 +37,7 @@ import {
   StartProjectDto,
   UpdateProjectDto,
   UpdateProjectIntegrationDto,
+  UpdateProjectLandingPolicyDto,
 } from './dto';
 import { SessionAttemptService } from './session-attempt.service';
 import { TaskCheckpointService } from './task-checkpoint.service';
@@ -761,6 +762,32 @@ export class ProjectsController {
     @Headers('x-orbit-session-id') actingSessionId: string | undefined,
   ) {
     return this.projects.configureIntegration(user.userId, id, dto, actingSessionId);
+  }
+
+  /**
+   * Read the project's landing policy (sealed ProjectLandingPolicy or legacy v1 compat view;
+   * docs/design/agent-first-landing.md §10.3, §12 D6).
+   */
+  @PatScope('projects:read', { workspaceConfinable: false })
+  @Get(':id/landing-policy')
+  landingPolicy(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
+    return this.projects.landingPolicy(user.userId, id);
+  }
+
+  /**
+   * Owner-interactive update to a project's landing policy (docs/design/agent-first-landing.md §9.3, §10.3).
+   * Strictly refuses any request carrying `X-Orbit-Session-Id` (`LANDING_POLICY_OWNER_CHANNEL_ONLY`),
+   * personal access tokens (`@PatForbidden('OWNER_INTERACTIVE')`), and terminal credentials.
+   */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Patch(':id/landing-policy')
+  updateLandingPolicy(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: UpdateProjectLandingPolicyDto,
+    @Headers('x-orbit-session-id') actingSessionId: string | undefined,
+  ) {
+    return this.projects.updateLandingPolicy(user.userId, id, dto, actingSessionId);
   }
 
   /**

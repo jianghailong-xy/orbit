@@ -4388,7 +4388,7 @@ export class SessionsService {
       // means only that its subject is open. It counts in no workspace tally.
       sessionKind: SESSION_KIND_CONVERSATION,
       // Agent-First Landing §10.2: internal POLICY_GATE and LANDING_VERIFIER sessions count in no flat tally.
-      openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] },
+      openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] as string[] },
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;

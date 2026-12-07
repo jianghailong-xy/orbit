@@ -526,6 +526,10 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'PATCH /projects/:id/integration': {
     request: (of) => ({ params: { id: of.projectId }, body: { exceptionEscalationSeconds: 900 } }),
   },
+  'GET /projects/:id/landing-policy': { request: (of) => ({ params: { id: of.projectId } }) },
+  'PATCH /projects/:id/landing-policy': {
+    request: (of) => ({ params: { id: of.projectId }, body: { policyText: 'the census' } }),
+  },
   'POST /projects/:id/coordinator': { request: (of, mine) => ({ params: { id: of.projectId }, body: { workspaceId: mine.workspaceId } }) },
   'POST /projects/:id/coordinator/replace': { request: (of) => ({ params: { id: of.projectId } }) },
   'GET /projects/:id/coordinator/status': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -1208,6 +1212,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/git-identity-requests.service.ts:91); the runner it writes to is read by (the id that row\'s payload names, the caller), 404 when that finds nothing, and the set_identity action is queued under the caller with that row\'s workspace, runner and repository, never ones the body names — the body carries only the name and email — and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/git-identity-requests.service.ts:119)',
   'POST /owner-requests/:id/reopen-project':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:745); the project locked and reopened is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:761), never one the body names, and every card it settles is by (the caller, that project, PENDING) (owner-requests/project-reopen.ts:102)',
+  'POST /owner-requests/:id/apply-landing-policy':
+    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:956); the project locked and policy written is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:972), never one the body names, and the card settles by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:1015)',
   'POST /owner-requests/:id/decline':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270)',
   'POST /admin/managed-runners/:id/volume-switch':

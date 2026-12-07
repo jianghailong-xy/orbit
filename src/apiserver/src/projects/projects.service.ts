@@ -22,7 +22,9 @@ import {
   type CoordinatorFuseUsage,
   type CoordinatorWakeups,
   deriveSessionLifecycleState,
+  LANDING_POLICY_CHANGE_NOTES,
   type ProjectIntegrationRead,
+  type ProjectLandingPolicyDto,
   type ProjectListCoordinatorActivity,
   type ProjectSidebarFuse,
   type ProjectPauseState,
@@ -46,6 +48,11 @@ import { modelRoutingEnabled } from '../common/model-routing-switch';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { type CoordinatorPendingWait, pendingWaitLabel } from './coordinator-pending-waits';
+import { settlePendingLandingPolicyChanges } from '../owner-requests/landing-policy-change';
+import {
+  readProjectLandingPolicy,
+  updateProjectLandingPolicy,
+} from './project-landing-policy';
 
 /** A handoff a replacement completes (`ProjectsService.coordinator`'s `handoff`). */
 export interface CoordinatorHandoffBinding {
@@ -3391,6 +3398,36 @@ export class ProjectsService {
     );
   }
 
+  /** Read this project's landing policy (sealed row or unmigrated v1 compat view, §10.3, §12 D6). */
+  async landingPolicy(ownerId: string, id: string): Promise<ProjectLandingPolicyDto> {
+    return readProjectLandingPolicy(this.prisma, ownerId, id);
+  }
+
+  /**
+   * Owner-interactive landing policy edit (`PATCH /projects/:id/landing-policy`, §9.3, §10.3).
+   * Strictly refuses any request carrying `X-Orbit-Session-Id` before reading anything.
+   */
+  async updateLandingPolicy(
+    ownerId: string,
+    id: string,
+    dto: unknown,
+    actingSessionId?: string,
+  ): Promise<ProjectLandingPolicyDto> {
+    const { policy, withdrawnRequestAskers } = await updateProjectLandingPolicy(
+      this.prisma,
+      ownerId,
+      id,
+      dto,
+      actingSessionId,
+      this.logger,
+    );
+    if (withdrawnRequestAskers.length > 0) {
+      this.realtime?.publishOwnerSignalChanged(ownerId, withdrawnRequestAskers);
+    }
+    this.realtime?.publishForUser(ownerId, RunEventType.PROJECT_CHANGED, id);
+    return policy;
+  }
+
   /**
    * Ending one of this project's blockers with a written reason — the account owner at their own
    * door, or an agent at the runner door once the owner has said yes to its card (`BlockerResolver`
@@ -4888,9 +4925,13 @@ export class ProjectsService {
         const tasks = await tx.task.count({ where: { projectId: id } });
         if (tasks > 0) throw new ConflictException(this.notEmptyRefusal(id, tasks));
         // An agent's waiting request to reopen it has nothing left to reopen (PROJECT_REOPEN, design §4.3).
+        const now = new Date();
         withdrawnReopenRequests = await settlePendingProjectReopens(tx, ownerId, id, 'WITHDRAWN', {
           resolutionNote: PROJECT_REOPEN_NOTES.projectDeleted,
-        }, new Date());
+        }, now);
+        await settlePendingLandingPolicyChanges(tx, ownerId, id, {
+          resolutionNote: LANDING_POLICY_CHANGE_NOTES.projectDeleted,
+        }, now);
         await tx.project.delete({ where: { id } });
       }, loggedRetry(this.logger, 'projects.remove'));
     } catch (e) {

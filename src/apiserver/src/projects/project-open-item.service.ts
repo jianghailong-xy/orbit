@@ -43,6 +43,7 @@ import {
 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { validateLandingPolicyInput } from './project-landing-policy';
 import { recordProjectRuling, writeAutoRuling } from './project-ruling';
 import { refuseProjectStatusWrite } from './coordinator-authority';
 import { settleTaskSegmentAfterHandledItem } from './landing-session';
@@ -1536,6 +1537,9 @@ export class ProjectOpenItemService {
         'why is required: the sentence the owner reads on the card about why the plan is ready',
       );
     }
+    const landingPolicy = body.landingPolicy !== undefined
+      ? validateLandingPolicyInput(body.landingPolicy)
+      : undefined;
     const settings: ProjectStartSettings = {
       ...(body.line !== undefined ? { line: body.line } : {}),
       ...(body.projectBranchName != null ? { projectBranchName: body.projectBranchName } : {}),
@@ -1552,6 +1556,7 @@ export class ProjectOpenItemService {
       ...(body.mergeCheckTimeoutSeconds !== undefined
         ? { mergeCheckTimeoutSeconds: body.mergeCheckTimeoutSeconds }
         : {}),
+      ...(landingPolicy !== undefined ? { landingPolicy } : {}),
     };
     const asking = actingSessionId?.trim();
     const filed = await withTransactionRetry(this.prisma, async (tx): Promise<ProjectStartRequestFiled> => {

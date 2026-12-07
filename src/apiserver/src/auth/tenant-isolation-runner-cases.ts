@@ -664,6 +664,16 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       body: { why: 'the census', plannedWork: 'the census' },
     }),
   },
+  // Agent-First Landing §10.3: coordinator proposes a landing policy edit for its project; another account's
+  // project answers 404 before anything is filed.
+  'POST /runner/projects/:id/landing-policy/propose-change': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: of.projectId },
+      headers: calling(mine.runner.coordinatorSessionId),
+      body: { policyText: 'the census', reason: 'the census' },
+    }),
+  },
   'POST /runner/projects/:id/done-requests': {
     as: RUNNER,
     request: (of, mine) => ({ params: { id: of.projectId }, headers: calling(mine.runner.coordinatorSessionId), body: { judgment: 'Done.', gaps: [] } }),
@@ -1811,6 +1821,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-owner-requests.controller.ts:100); owner-requests.pg.spec.ts (f) sends another account\'s',
   'POST /runner/projects/:id/reopen-requests header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:719); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:586), and the card is filed under that owner',
+  'POST /runner/projects/:id/landing-policy/propose-change header x-orbit-session-id':
+    'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:722); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:849), and verified against coordinator_session_id before any card is filed',
   'POST /runner/settings-proposals header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read or written (runner-api/runner-owner-requests.controller.ts:100); the proposal acts on that owner\'s own preferences only, and settings-proposals.pg.spec.ts (t) sends another account\'s session',
   'GET /runner/settings header x-orbit-session-id':
