@@ -22,6 +22,17 @@ function directProjectMembershipSql(sessionAlias: string): Prisma.Sql {
         FROM project_landing l
         WHERE l.session_id = ${s}.id AND ${s}.kind = 'LANDING'
       UNION ALL
+      -- Agent-First Landing §10.2: POLICY_GATE and LANDING_VERIFIER conversations attach to the
+      -- project's landing record (kind = 'CONVERSATION', opened_by = 'POLICY_GATE' | 'LANDING_VERIFIER').
+      SELECT c.project_id, 'LANDING', 2
+        FROM project_landing_candidate c
+        WHERE c.policy_session_id = ${s}.id AND ${s}.opened_by = 'POLICY_GATE'
+      UNION ALL
+      SELECT c.project_id, 'LANDING', 2
+        FROM project_landing_plan_step st
+        JOIN project_landing_candidate c ON c.id = st.candidate_id
+        WHERE st.verifier_session_id = ${s}.id AND ${s}.opened_by = 'LANDING_VERIFIER'
+      UNION ALL
       SELECT t.project_id, 'TASK', 3
         FROM task t WHERE t.id = ${s}.task_id
       UNION ALL
@@ -74,6 +85,13 @@ function projectMembershipCandidatesSql(projectId: string): Prisma.Sql {
       SELECT l.session_id FROM project_landing l
         WHERE l.project_id = ${projectId}::uuid
       UNION ALL
+      SELECT c.policy_session_id FROM project_landing_candidate c
+        WHERE c.project_id = ${projectId}::uuid AND c.policy_session_id IS NOT NULL
+      UNION ALL
+      SELECT st.verifier_session_id FROM project_landing_plan_step st
+        JOIN project_landing_candidate c ON c.id = st.candidate_id
+        WHERE c.project_id = ${projectId}::uuid AND st.verifier_session_id IS NOT NULL
+      UNION ALL
       SELECT ts.id FROM session ts JOIN task t ON t.id = ts.task_id
         WHERE ts.task_id IS NOT NULL AND t.project_id = ${projectId}::uuid
       UNION ALL
@@ -101,6 +119,13 @@ export function projectsMembershipCandidatesSql(projectIds: readonly string[]): 
       UNION ALL
       SELECT l.session_id FROM project_landing l
         WHERE l.project_id = ANY(${ids})
+      UNION ALL
+      SELECT c.policy_session_id FROM project_landing_candidate c
+        WHERE c.project_id = ANY(${ids}) AND c.policy_session_id IS NOT NULL
+      UNION ALL
+      SELECT st.verifier_session_id FROM project_landing_plan_step st
+        JOIN project_landing_candidate c ON c.id = st.candidate_id
+        WHERE c.project_id = ANY(${ids}) AND st.verifier_session_id IS NOT NULL
       UNION ALL
       SELECT ts.id FROM session ts JOIN task t ON t.id = ts.task_id
         WHERE ts.task_id IS NOT NULL AND t.project_id = ANY(${ids})

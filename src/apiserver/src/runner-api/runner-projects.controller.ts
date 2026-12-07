@@ -28,6 +28,7 @@ import {
   CreateProjectDto,
   HandOverOpenItemDto,
   ObserveIntegrationDto,
+  ProposeLandingPolicyChangeDto,
   RecordProjectRulingDto,
   RecordMergeEvidenceDto,
   RequestProjectDoneDto,
@@ -644,6 +645,26 @@ export class RunnerProjectsController {
   ) {
     if (!this.ownerRequests) throw new HttpException('owner requests are not available on this server', 503);
     return this.ownerRequests.fileProjectReopen(runner.ownerId, { runnerId: runner.id, sessionHeader }, id, dto);
+  }
+
+  /**
+   * A project coordinator proposing an edit to its project's sealed landing policy
+   * (`landing_policy_propose_change`, docs/design/agent-first-landing.md §9.3, §10.3).
+   *
+   * Files a dedicated `LANDING_POLICY_CHANGE` OwnerRequest (never a generic Approval card).
+   * Only the project's current coordinator session may file it; nothing is written to
+   * `project_landing_policy` until the account owner confirms interactively via
+   * `POST /owner-requests/:id/apply-landing-policy`.
+   */
+  @Post('projects/:id/landing-policy/propose-change')
+  proposeLandingPolicyChange(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionHeader: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ProposeLandingPolicyChangeDto,
+  ) {
+    if (!this.ownerRequests) throw new HttpException('owner requests are not available on this server', 503);
+    return this.ownerRequests.fileLandingPolicyChange(runner.ownerId, { runnerId: runner.id, sessionHeader }, id, dto);
   }
 
   /**

@@ -191,6 +191,7 @@ import {
   type TaskRunsWith,
 } from '../workspaces/start-anchor';
 import {
+  LANDING_INTERNAL_OPENED_BY,
   lastProviderByWorkspace,
   SESSION_OPENED_BY_PERSON,
   type AgentProviderSeed,
@@ -3636,6 +3637,9 @@ export class SessionsService {
         // conversations. Landing containers are reached by their link, or through the project
         // grouping's `includeLanding` (a later task), never here.
         sessionKind: SESSION_KIND_CONVERSATION,
+        // Agent-First Landing §10.2: internal POLICY_GATE and LANDING_VERIFIER sessions belong to
+        // their landing candidate record, never flat conversation lists.
+        openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] },
         // A scheduled task's run is reached by id (session_get), not listed (scheduled-tasks-design.md §7.4).
         runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
         // The rows the projector gives that word (plan §6), a held row not yet backfilled by its stored word.
@@ -4389,6 +4393,8 @@ export class SessionsService {
       // LS6: a landing in flight is not a conversation waiting on anybody, and its AWAITING_INPUT
       // means only that its subject is open. It counts in no workspace tally.
       sessionKind: SESSION_KIND_CONVERSATION,
+      // Agent-First Landing §10.2: internal POLICY_GATE and LANDING_VERIFIER sessions count in no flat tally.
+      openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] as string[] },
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
@@ -4715,15 +4721,15 @@ export class SessionsService {
     const includeLanding = filters.includeLanding === true && filters.projectId !== undefined;
     const kindAllowed = includeLanding && view !== 'trash' && view !== 'system'
       ? Prisma.sql`(s.kind = 'CONVERSATION' OR s.kind = 'LANDING')`
-      : Prisma.sql`s.kind = 'CONVERSATION'`;
+      : Prisma.sql`s.kind = 'CONVERSATION' AND s.opened_by NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`;
     const visibility: Prisma.Sql =
       view === 'trash'
-        ? Prisma.sql`s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION'`
+        ? Prisma.sql`s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.opened_by NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`
         : view === 'system'
           ? Prisma.sql`FALSE`
           : view === 'completed'
-            ? Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NOT NULL AND s.deleted_at IS NULL AND ${kindAllowed}`
-            : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND ${kindAllowed}`;
+            ? Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NOT NULL AND s.deleted_at IS NULL AND (${kindAllowed})`
+            : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND (${kindAllowed})`;
     const runnerFilter = filters.runnerId
       ? Prisma.sql`AND s.assigned_runner_id = ${filters.runnerId}::uuid`
       : Prisma.empty;

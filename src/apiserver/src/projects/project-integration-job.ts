@@ -57,7 +57,15 @@ import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
 /** What a job is putting where (§2.1). Only LAND_TASK has a producer today; promotions are §3.
  *  OBSERVE_LANDING puts nothing anywhere: it reads whether delivered commits are on the line
  *  (§10.6, 0453). */
-export const INTEGRATION_JOB_KINDS = ['LAND_TASK', 'CHECK_PROMOTION', 'LAND_PROMOTION', 'OBSERVE_LANDING'] as const;
+export const INTEGRATION_JOB_KINDS = [
+  'LAND_TASK',
+  'CHECK_PROMOTION',
+  'LAND_PROMOTION',
+  'OBSERVE_LANDING',
+  'PREPARE_CANDIDATE',
+  'LANDING_STEP_SHELL',
+  'LAND_CANDIDATE',
+] as const;
 export type IntegrationJobKind = (typeof INTEGRATION_JOB_KINDS)[number];
 
 /**

@@ -1,3 +1,4 @@
+import type { ProjectLandingPolicyInput } from './dto';
 import type { DeliveryMode, IntegrationLine } from './project-progress';
 
 /**
@@ -50,6 +51,8 @@ export interface ProjectStartSettings {
   mergeCheckTimeoutSeconds?: number | null;
   landingCheckCommand?: string | null;
   landingCheckTimeoutSeconds?: number | null;
+  /** Optional project-specific landing policy proposed at Start (docs/design/agent-first-landing.md §10.3). */
+  landingPolicy?: ProjectLandingPolicyInput;
 }
 
 /**

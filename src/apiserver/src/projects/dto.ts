@@ -23,17 +23,25 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  LANDING_AUTHORITIES,
+  MAX_LANDING_POLICY_REASON,
+  MAX_LANDING_POLICY_TEXT,
   PROJECT_RULING_LIMITS,
   ProjectStatus,
   type AcceptedGap,
   type DeliveryMode,
   type DoneRequestGap,
+  type HardGuardrailSpec,
+  type LandingAuthority,
+  type LandingPolicyChangeFiling,
   type MoveCriterionRequestBody,
   type ProjectDoneRequestDeclineBody,
   type ProjectDoneRequestBody,
+  type ProjectLandingPolicyInput,
   type ProjectStartRequestBody,
   type RequestProjectDoneBody,
   type StartProjectRequestBody,
+  type UpdateProjectLandingPolicyBody,
 } from '@orbit/shared';
 import { IsPublicId } from '../common/public-id';
 import { MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS } from '../tasks/task-criterion-shape-advice';
@@ -579,6 +587,8 @@ export class StartProjectDto implements StartProjectRequestBody {
   /** How finished work reaches the upstream (§10.5 O-L1), the owner's choice; left out, the
    *  project keeps the one it has. Written on a started line too, and `AGENT_PUSH` needs MAIN. */
   @IsOptional() @IsIn(DELIVERY_MODES) deliveryMode?: DeliveryMode;
+  /** Optional landing policy sealed at Start (docs/design/agent-first-landing.md §10.3). */
+  @IsOptional() @IsObject() landingPolicy?: ProjectLandingPolicyInput;
 }
 
 /**
@@ -616,6 +626,34 @@ export class RequestProjectStartDto implements ProjectStartRequestBody {
   @IsOptional() @IsInt() @Min(1) landingCheckTimeoutSeconds?: number | null;
   /** Shown to the owner on the card, as written. */
   @IsString() @MinLength(1) @MaxLength(MAX_START_REQUEST_WHY) why!: string;
+  /** Optional landing policy proposed by the coordinator at Start (docs/design/agent-first-landing.md §10.3). */
+  @IsOptional() @IsObject() landingPolicy?: ProjectLandingPolicyInput;
+}
+
+/**
+ * `PATCH /projects/:id/landing-policy` (`@orbit/shared` `UpdateProjectLandingPolicyBody`,
+ * docs/design/agent-first-landing.md §9.3, §10.3): owner-interactive edits to a project's landing policy.
+ */
+export class UpdateProjectLandingPolicyDto implements UpdateProjectLandingPolicyBody {
+  @IsOptional()
+  @Matches(BRANCH_REF, {
+    message: 'CODEBASE_AUTHORITY_INVALID: upstreamRef must be a full branch ref such as refs/heads/main',
+  })
+  upstreamRef?: string;
+  @IsOptional() @IsIn(LANDING_AUTHORITIES) authority?: LandingAuthority;
+  @IsOptional() @IsString() @MaxLength(MAX_LANDING_POLICY_TEXT) policyText?: string;
+  @IsOptional() @IsArray() hardGuardrails?: HardGuardrailSpec[];
+}
+
+/**
+ * `POST /runner/projects/:id/landing-policy/propose-change` (`@orbit/shared` `LandingPolicyChangeFiling`,
+ * docs/design/agent-first-landing.md §9.3, §10.3): coordinator proposal for a dedicated LANDING_POLICY_CHANGE card.
+ */
+export class ProposeLandingPolicyChangeDto implements LandingPolicyChangeFiling {
+  @IsString() @MinLength(1) @MaxLength(MAX_LANDING_POLICY_TEXT) policyText!: string;
+  @IsString() @MinLength(1) @MaxLength(MAX_LANDING_POLICY_REASON) reason!: string;
+  @IsOptional() @IsIn(LANDING_AUTHORITIES) authority?: LandingAuthority;
+  @IsOptional() @IsArray() hardGuardrails?: HardGuardrailSpec[];
 }
 
 /**

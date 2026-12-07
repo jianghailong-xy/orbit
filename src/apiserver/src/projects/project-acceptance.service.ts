@@ -48,6 +48,10 @@ import {
 import { VERIFICATION_METHOD_RUNGS } from './criteria-edit-classification';
 import { NO_REOPEN_RECORD } from './project-done-derived';
 import {
+  sealProjectLandingPolicyOnStart,
+  validateLandingPolicyInput,
+} from './project-landing-policy';
+import {
   defaultStartLine,
   startLandingCheckWriter,
   startProjectLine,
@@ -577,6 +581,9 @@ export class ProjectAcceptanceService {
     }
     await this.assertProject(ownerId, projectId);
 
+    const askedLandingPolicy = input.landingPolicy !== undefined
+      ? validateLandingPolicyInput(input.landingPolicy)
+      : undefined;
     const asked: ProjectStartSettings & Pick<StartLineSettings, 'deliveryMode'> = {
       ...(input.line !== undefined ? { line: input.line } : {}),
       ...(input.projectBranchName !== undefined ? { projectBranchName: input.projectBranchName } : {}),
@@ -594,6 +601,7 @@ export class ProjectAcceptanceService {
       // Written by `startProjectLine` beside the line (§10.5 O-L1); not one of the settings a
       // start records, so the receipt and `differsFromRequest` are as they were.
       ...(input.deliveryMode !== undefined ? { deliveryMode: input.deliveryMode } : {}),
+      ...(askedLandingPolicy !== undefined ? { landingPolicy: askedLandingPolicy } : {}),
     };
     const started = await this.start(
       ownerId,
@@ -700,6 +708,9 @@ export class ProjectAcceptanceService {
         // As the check stands once the start is done: the budget the start named, the one the
         // binding already had when it named none, or null for a check that runs on its default.
         mergeCheckTimeoutSeconds: line.mergeCheckTimeoutSeconds ?? null,
+        ...((asked.landingPolicy ?? suggested?.landingPolicy) !== undefined
+          ? { landingPolicy: asked.landingPolicy ?? suggested?.landingPolicy }
+          : {}),
       };
 
       const at = new Date();
@@ -737,6 +748,14 @@ export class ProjectAcceptanceService {
         select: { id: true },
       });
       await answerStartRequests(tx, { ownerId, projectId, at });
+      await sealProjectLandingPolicyOnStart(tx, {
+        ownerId,
+        projectId,
+        at,
+        asked: asked.landingPolicy,
+        suggested: suggested?.landingPolicy,
+        hasCodebase: line.upstreamRef !== undefined,
+      });
       return { confirmationId: confirmation.id, at, version, record, lineLocked: line.locked };
     }, loggedRetry(this.logger, 'projectAcceptance.start'));
   }

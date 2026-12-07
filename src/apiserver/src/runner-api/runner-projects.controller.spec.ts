@@ -974,6 +974,10 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // the authority the service checks against the project's current coordinator — and it spends no
     // orchestration credential: the observation only reads, and starts no session.
     'observeIntegration',
+    // A coordinator proposing an edit to its project's sealed landing policy (`landing_policy_propose_change`,
+    // LANDING_POLICY_CHANGE). Asking files a dedicated owner-request card and writes nothing to the policy:
+    // only the owner's interactive Confirm press does.
+    'proposeLandingPolicyChange',
     'recordMergeEvidence',
     // A coordinator recording an owner ruling given in its conversation (coordinator handoff v2 §2):
     // the acting session is the authority, checked against the project's coordinator pointer, and the
@@ -1049,6 +1053,7 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // answering a crossing on a person's behalf.
     listProjectHandoffs: RequestMethod.GET,
     observeIntegration: RequestMethod.POST,
+    proposeLandingPolicyChange: RequestMethod.POST,
     recordMergeEvidence: RequestMethod.POST,
     recordRuling: RequestMethod.POST,
     removeProject: RequestMethod.DELETE,

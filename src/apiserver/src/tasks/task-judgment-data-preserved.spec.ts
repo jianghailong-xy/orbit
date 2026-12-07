@@ -3872,7 +3872,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // relation, ledger table, trigger, function or DONE fence is named.
       '2226_project_non_code_drop',
       // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
-      '2227_grok_engine'],
+      '2227_grok_engine',
+      // 2230 adds Agent-First Landing Phase 1 tables (project_landing_policy, project_landing_candidate,
+      // project_landing_plan, project_landing_plan_step) with FK-free UUID history references, J1 partial unique index,
+      // J4 project_landing_candidate_terminal_guard trigger, and widens CHECK constraints on session (NOT VALID for
+      // POLICY_GATE, LANDING_VERIFIER, CANDIDATE_COMMIT), project_landing (CANDIDATE), project_integration_job
+      // (PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE), and owner_request (LANDING_POLICY_CHANGE + partial
+      // unique pending index). No task, preserved relation, trigger, function or DONE fence is named.
+      '2230_agent_first_landing_phase1',
+      // 2231 validates the four NOT VALID CHECK constraints added on session by 2230 outside ACCESS EXCLUSIVE.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2231_agent_first_landing_phase1_validate'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

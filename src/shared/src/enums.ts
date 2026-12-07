@@ -533,3 +533,69 @@ export enum AgentProvider {
   CURSOR = 'cursor',
   GROK = 'grok',
 }
+
+// ── Agent-First Landing (docs/design/agent-first-landing.md §6, §7, §10.1) ────────────────────
+
+/** Who decides whether a verified candidate enters upstream (`ProjectLandingPolicy.authority`). */
+export const LANDING_AUTHORITIES = ['AUTOMATIC', 'ASK_OWNER'] as const;
+export type LandingAuthority = (typeof LANDING_AUTHORITIES)[number];
+
+/** Closed state machine for one `ProjectLandingCandidate` (§7.2). */
+export const PROJECT_LANDING_CANDIDATE_STATES = [
+  'PREPARING',
+  'PLANNING',
+  'VERIFYING',
+  'JUDGING',
+  'AWAITING_OWNER',
+  'LANDING',
+  'PULL_REQUEST',
+  'LANDED',
+  'CONFLICT',
+  'FAILED',
+  'DECLINED',
+  'CANCELLED',
+  'SUPERSEDED',
+] as const;
+export type ProjectLandingCandidateState = (typeof PROJECT_LANDING_CANDIDATE_STATES)[number];
+
+/** Terminal candidate states guarded by `project_landing_candidate_terminal_guard` (J4). */
+export const PROJECT_LANDING_CANDIDATE_TERMINAL_STATES = [
+  'LANDED',
+  'CONFLICT',
+  'FAILED',
+  'DECLINED',
+  'CANCELLED',
+  'SUPERSEDED',
+] as const;
+export type ProjectLandingCandidateTerminalState =
+  (typeof PROJECT_LANDING_CANDIDATE_TERMINAL_STATES)[number];
+
+/** Policy Agent Turn 2 (`JUDGING`) sign-off verdict (§6.1, D2). */
+export const GATE_VERDICTS = ['PASS', 'FAIL', 'NEEDS_OWNER'] as const;
+export type GateVerdict = (typeof GATE_VERDICTS)[number];
+
+/** Risk level assigned by Policy Agent Turn 1 (`PLANNING`) in `InspectionPlan`. */
+export const LANDING_PLAN_RISK_LEVELS = ['LOW', 'MEDIUM', 'HIGH'] as const;
+export type LandingPlanRiskLevel = (typeof LANDING_PLAN_RISK_LEVELS)[number];
+
+/** First-class step kinds inside `InspectionPlan` (§6.4). */
+export const LANDING_PLAN_STEP_KINDS = ['SHELL', 'AGENT_CHECK'] as const;
+export type LandingPlanStepKind = (typeof LANDING_PLAN_STEP_KINDS)[number];
+
+/** Runtime verification modes for `AGENT_CHECK` steps (§6.4). */
+export const AGENT_INSPECTION_STEP_MODES = ['BROWSER_VISUAL', 'SANDBOX_SMOKE', 'CUSTOM'] as const;
+export type AgentInspectionStepMode = (typeof AGENT_INSPECTION_STEP_MODES)[number];
+
+/** Execution receipt states for one `ProjectLandingPlanStep` (§10.1). */
+export const LANDING_PLAN_STEP_STATUSES = [
+  'PENDING',
+  'RUNNING',
+  'PASSED',
+  'FAILED',
+  'INCONCLUSIVE',
+  'NEEDS_OWNER',
+  'REUSED',
+  'SKIPPED_UPSTREAM_FAIL',
+  'CANCELLED',
+] as const;
+export type LandingPlanStepStatus = (typeof LANDING_PLAN_STEP_STATUSES)[number];

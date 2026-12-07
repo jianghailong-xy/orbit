@@ -179,6 +179,15 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // the attempt to the session and its record. Not a fence — a job's own claim is fenced by
   // `claimGeneration` and `claimLeaseOwner`.
   'landingId',
+  // Agent-First Landing Phase 1 (migration 2230): addresses across project_landing_candidate,
+  // project_landing_plan, and project_landing_plan_step, all encoded as public ids on the wire.
+  'candidateId',
+  'sourceTaskIds',
+  'catchUpFromId',
+  'policySessionId',
+  'verifierSessionId',
+  'reusedStepId',
+  'evidenceFileIds',
   // The pull request a landing or a session's Merge waits on or landed through (migration 1527).
   'pullRequestId',
   'mergePullRequestId',
