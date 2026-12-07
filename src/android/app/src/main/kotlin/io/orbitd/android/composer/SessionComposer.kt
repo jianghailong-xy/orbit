@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -336,33 +337,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     Button(enabled = !state.busy, onClick = model::retrySend) { Text("Retry saving confirmation") }
                 }
                 selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                // iOS `ComposerView`: Completed sessions explain that sending returns them to Open, unless an explicit
-                // server capability denies resume — in which case only the blocked reason stays visible.
-                if (showsCompletedNotice) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).padding(horizontal = 8.dp, vertical = 4.dp)
-                        .testTag("composer-completed-resume-notice"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(COMPLETED_RESUME_NOTICE, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                if (blockedMessage != null) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).padding(horizontal = 8.dp, vertical = 4.dp)
-                        .testTag("composer-blocked-notice"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(painterResource(R.drawable.ic_exclamation_circle), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(blockedMessage, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (canRefreshBlockedSend(sendCaps)) {
-                            Text("Check Again", Modifier.testTag("composer-check-again")
-                                .clickable(role = Role.Button) { app.realtime.refreshSession() }
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
                 // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
                 // only a chat's create, which has no bubble,, still says it above the box.
                 draft.pending?.takeIf { !bubbled(it.endpoint) }?.let { pending ->
@@ -373,10 +347,27 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
             }
             refMenu?.let { ComposerRefMenuAbove(it, pickRef) }
-            // The card: staged attachments, the text across its whole width, and the toolbar pinned to its foot. The text grows
-            // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however long the message gets.
+            // The card: optional docked notice strip, staged attachments, the text across its whole width, and the toolbar pinned
+            // to its foot. The text grows upward and the toolbar never moves, so `+` and Send stay where the thumb left them.
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
                 .border(1.dp, composerCardBorder(focused), ComposerCardShape).testTag("composer-card")) {
+                // Docked header strip inside the composer card (shared with iOS `ComposerView`): Completed reopen and blocked-send
+                // notices sit inside the card's top border instead of floating between the worktree bar and composer.
+                if (blockedMessage != null) {
+                    ComposerDockedNotice(
+                        icon = R.drawable.ic_exclamation_circle,
+                        text = blockedMessage,
+                        tag = "composer-blocked-notice",
+                        action = if (canRefreshBlockedSend(sendCaps)) "Check Again" else null,
+                        onAction = { app.realtime.refreshSession() },
+                    )
+                } else if (showsCompletedNotice) {
+                    ComposerDockedNotice(
+                        icon = R.drawable.ic_check_circle,
+                        text = COMPLETED_RESUME_NOTICE,
+                        tag = "composer-completed-resume-notice",
+                    )
+                }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     // Decided 2026-11-19: inside the card, above the text, as iOS draws them.
                     AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
@@ -444,7 +435,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 val measure = rememberToolbarMeasure()
                 val toolbarStyle = toolbarTextStyle()
                 val optimizeStyle = MaterialTheme.typography.labelMedium
-                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)
+                    .graphicsLayer { alpha = if (blockedMessage != null && !stop) 0.55f else 1f }) {
                     val fixed = TOOLBAR_PLUS + TOOLBAR_SEND + (if (planRow != null) TOOLBAR_CAPSULE else TOOLBAR_RING) +
                         measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_TEXT_PAD
                     val chipWithEffort = measure(chipName, toolbarStyle.copy(fontWeight = FontWeight.SemiBold)) + TOOLBAR_TEXT_PAD +
@@ -583,6 +575,27 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     }
     if (models && session?.accessDenied != true) ModelChoices(model, state, effective, usable, smart, detail.text("taskId"), openTask,
         openRunner, startsNext) { models = false }
+}
+
+/** Docked header strip inside the top of the composer card for completed-session reopen and blocked-send notices (iOS parity). */
+@Composable
+private fun ComposerDockedNotice(icon: Int, text: String, tag: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)).testTag(tag)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (action != null && onAction != null) {
+                Text(action, Modifier.testTag("composer-check-again")
+                    .clickable(role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+    }
 }
 
 /**

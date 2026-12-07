@@ -29,7 +29,7 @@ class ComposerResumeNoticeShellTest : ComposerShellTest() {
                 "capabilities":{"canSend":true,"canResume":true,"resumeBlockedReason":null,"canComplete":false,"canRestore":true}}"""
         )
         signIn(); openSession()
-        await { has(hasTestTag("composer-completed-resume-notice")) }
+        await { has(hasTestTag("composer-completed-resume-notice") and hasAnyAncestor(hasTestTag("composer-card"))) }
         assertTrue(shows(COMPLETED_RESUME_NOTICE))
         assertFalse(shows("Sending a message will resume this session in Open."))
         assertFalse(has(hasTestTag("composer-blocked-notice")))
@@ -43,7 +43,7 @@ class ComposerResumeNoticeShellTest : ComposerShellTest() {
                 "capabilities":{"canSend":false,"canResume":false,"resumeBlockedReason":"MISSING_CONTEXT","canComplete":false,"canRestore":true}}"""
         )
         signIn(); openSession()
-        await { has(hasTestTag("composer-blocked-notice")) }
+        await { has(hasTestTag("composer-blocked-notice") and hasAnyAncestor(hasTestTag("composer-card"))) }
         assertFalse(has(hasTestTag("composer-completed-resume-notice")))
         assertFalse(shows(COMPLETED_RESUME_NOTICE))
         assertTrue(shows("The previous session context is no longer available."))
@@ -58,9 +58,9 @@ class ComposerResumeNoticeShellTest : ComposerShellTest() {
                 "capabilities":{"canSend":false,"canResume":false,"resumeBlockedReason":"RUNNER_OFFLINE","canComplete":true,"canRestore":false}}"""
         )
         signIn(); openSession()
-        await { has(hasTestTag("composer-blocked-notice")) }
+        await { has(hasTestTag("composer-blocked-notice") and hasAnyAncestor(hasTestTag("composer-card"))) }
         assertTrue(shows("The assigned runner is offline."))
-        assertTrue(has(hasTestTag("composer-check-again")))
+        assertTrue(has(hasTestTag("composer-check-again") and hasAnyAncestor(hasTestTag("composer-card"))))
         val readsBefore = ComposerShell.calls.count { it == "GET sessions/${ComposerShell.SESSION}" }
         compose.onNodeWithTag("composer-check-again").performClick()
         await { ComposerShell.calls.count { it == "GET sessions/${ComposerShell.SESSION}" } > readsBefore }
