@@ -71,7 +71,9 @@ Flags:
   --purpose TEXT       Required. What you will do in the sandbox, in one short sentence (at most 200 characters),
                        for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
                        sandbox's title.
-  --image REF          The image to start from (default orbit-sandbox).
+  --kind linux|android  Create a Linux sandbox (default) or an ephemeral Android emulator.
+  --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet.
+  --image REF          Linux image to start from (default orbit-sandbox).
   --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
                        compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
@@ -179,7 +181,7 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
 		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
-		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
+		Arguments: []string{"--purpose <text> (required)", "--kind linux|android", "--profile <profile>", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
 	},

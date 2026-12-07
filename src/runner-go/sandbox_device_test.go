@@ -1,10 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -77,5 +83,68 @@ func TestSandboxDeviceCreateProfile(t *testing.T) {
 	args["mount"] = "read-only"
 	if _, _, _, err := sandboxRequest("sandbox_create", args); err == nil {
 		t.Fatal("Android accepted Linux mount")
+	}
+}
+
+func TestSandboxDeviceScreenshotRetriesTruncation(t *testing.T) {
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "capture.png")
+	if err := os.WriteFile(path, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	relay := newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		ws := relayAccept(t, w, r)
+		defer ws.CloseNow()
+		relayControl(ws, map[string]any{"type": "started"})
+		if n == 0 {
+			relaySend(ws, 1, pngBytes.String()[:10])
+			ws.Close(websocket.StatusInternalError, "handover")
+			return
+		}
+		before, err := os.ReadFile(path)
+		if err != nil || string(before) != "existing" {
+			t.Error("partial capture replaced the destination")
+		}
+		relaySend(ws, 1, pngBytes.String())
+		relayControl(ws, map[string]any{"type": "exit", "code": 0})
+	})
+	c, _, _, _ := newTestExecClient(t, relay, nil)
+	c.backoff = func(int) time.Duration { return 0 }
+	err := retryAndroid(context.Background(), c, func(_ func()) (bool, error) {
+		return captureOrReset(context.Background(), c, url.Values{"v": {"1"}, "op": {"emu-screenshot"}}, path)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, pngBytes.Bytes()) {
+		t.Fatal("capture did not contain the complete PNG")
+	}
+}
+
+func TestSandboxResetKeepsIDAcrossHandover(t *testing.T) {
+	relay := newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		ws := relayAccept(t, w, r)
+		defer ws.CloseNow()
+		id := r.URL.Query().Get("id")
+		if len(id) != 32 || r.URL.Query().Get("op") != "emu-reset" {
+			t.Error("invalid reset query")
+		}
+		relayControl(ws, map[string]any{"type": "started", "id": id})
+		if n == 0 {
+			ws.Close(websocket.StatusServiceRestart, "handover")
+			return
+		}
+		relayControl(ws, map[string]any{"type": "exit", "code": 0})
+	})
+	configureCLITestRunner(t, relay.srv.URL)
+	if err := cmdSandboxAndroid("reset", []string{"sbx-1"}, io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if relay.call(0).query.Get("id") != relay.call(1).query.Get("id") {
+		t.Fatal("reset repeated with a fresh ID")
 	}
 }
