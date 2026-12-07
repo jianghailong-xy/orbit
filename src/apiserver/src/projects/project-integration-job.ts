@@ -59,6 +59,7 @@ import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
  *  (§10.6, 0453). */
 export const INTEGRATION_JOB_KINDS = [
   'LAND_TASK',
+  'STAGE_TASK',
   'CHECK_PROMOTION',
   'LAND_PROMOTION',
   'OBSERVE_LANDING',

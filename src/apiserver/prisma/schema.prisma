@@ -4604,8 +4604,10 @@ model ProjectCodebase {
   /// Who decided `integrationRef`: `EXPLICIT` when the account owner chose the line, `DEFAULT_RULE`
   /// when the platform decided it at the project's first integration (`project-integration-line.ts`).
   integrationRefSource     String    @default("DEFAULT_RULE") @map("integration_ref_source")
-  /// When the platform started landing work on the line. Non-null locks it: from then on a trigger
-  /// refuses moving either ref or the repository's identity (0270).
+  /// When the platform started landing work on the line. Non-null locks repository identity
+  /// (`canonicalRepoUrl`, non-null `rootCommitSha`), authority (`refAuthority`, `remoteName`,
+  /// `authorityRunnerId`), and clearing this timestamp (0270; relaxed in 2235 so `integrationRef`
+  /// is mutable while active-candidate `upstreamRef` protection remains enforced).
   integrationStartedAt     DateTime? @map("integration_started_at") @db.Timestamptz(3)
   /// The project landing check; null falls back to mergeCheckCommand (0508). Not locked by 0270.
   landingCheckCommand        String? @map("landing_check_command")
@@ -8451,6 +8453,10 @@ model TaskDependency {
   task            Task     @relation("DependencyFromTask", fields: [taskId], references: [id], onDelete: Cascade)
   dependsOnTaskId String   @map("depends_on_task_id") @db.Uuid
   dependsOnTask   Task     @relation("DependencyToTask", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+  /// When false (default), J9 satisfies this edge once the prerequisite has a receipt on
+  /// `integration_ref` (`refs/heads/project/<slug>`) or `upstream_ref`. When true, J9 requires a
+  /// merge receipt on `upstream_ref` (`main`) before dispatching the dependent (2235).
+  waitForUpstream Boolean  @default(false) @map("wait_for_upstream")
   createdAt       DateTime @default(now()) @map("created_at")
 
   @@unique([taskId, dependsOnTaskId])

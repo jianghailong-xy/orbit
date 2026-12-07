@@ -5199,12 +5199,30 @@ export interface EventSearchResponse {
 
 // ── integration jobs (docs/project-integration-line-contract.md §2) ────────────────────────────
 
+/** One task dependency edge between a dependent task and its prerequisite. */
+export interface TaskDependencyDto {
+  id: string;
+  taskId: string;
+  dependsOnTaskId: string;
+  /** When false (default), J9 releases on `integration_ref` or `upstream_ref`. When true, J9 waits for `upstream_ref` (`main`). */
+  waitForUpstream: boolean;
+  createdAt: string;
+}
+
+/** Payload for adding a dependency edge (`POST /tasks/:id/dependencies`). */
+export interface AddTaskDependencyDto {
+  dependsOnTaskId: string;
+  waitForUpstream?: boolean;
+}
+
 /** What a job is putting where. Only LAND_TASK has a producer today; promotions are §3.
  *  `OBSERVE_LANDING` puts nothing anywhere: it reads whether delivered commits are already on the
  *  line (§10.6, 0453). `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, and `LAND_CANDIDATE` are
- *  Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1, 2230). */
+ *  Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1, 2230);
+ *  `STAGE_TASK` is Phase 2's check-free ~2s staging job (§5.1, 2235). */
 export type IntegrationJobKind =
   | 'LAND_TASK'
+  | 'STAGE_TASK'
   | 'CHECK_PROMOTION'
   | 'LAND_PROMOTION'
   | 'OBSERVE_LANDING'

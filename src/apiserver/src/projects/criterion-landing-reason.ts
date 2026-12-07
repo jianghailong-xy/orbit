@@ -66,6 +66,7 @@ export const CRITERION_LANDING_REASONS = [
 /** The integration jobs that move work towards the upstream, and the states they move in. */
 export const LANDING_JOB_KINDS = [
   'LAND_TASK',
+  'STAGE_TASK',
   'CHECK_PROMOTION',
   'LAND_PROMOTION',
   'PREPARE_CANDIDATE',

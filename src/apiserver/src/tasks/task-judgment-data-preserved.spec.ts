@@ -3892,7 +3892,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2232_wiki_topic_own_categories',
       // 2233 adds only the default branch to wiki_repo_snapshot.
       '2233_wiki_snapshot_default_branch',
-      '2234_wiki_isolation_withdrawal'],
+      '2234_wiki_isolation_withdrawal',
+      // 2235 relaxes 0270's project_codebase_integration_lock() for integration_ref while preserving
+      // repository identity, authority, integration_started_at non-clearing, and active-candidate
+      // upstream_ref protection; adds task_dependency.wait_for_upstream (BOOLEAN NOT NULL DEFAULT false);
+      // widens project_integration_job_kind_chk for STAGE_TASK and project_coordinator_wake_event_chk
+      // for LANDING_WORK_READY. No task row, preserved trigger/function, or DONE fence is named.
+      '2235_agent_first_landing_phase2'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

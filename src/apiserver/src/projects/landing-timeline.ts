@@ -109,6 +109,7 @@ type TimelineJob = Prisma.ProjectIntegrationJobGetPayload<{ select: typeof TIMEL
  *  order among the subject's attempts of that kind (so a superseded candidate's check and its
  *  replacement's check are `Merge check · 1` and `Merge check · 2`, never two of one number). */
 export function sectionTitle(kind: string, ordinal: number): string {
+  if (kind === 'STAGE_TASK') return `Stage task · ${ordinal}`;
   if (kind === 'CHECK_PROMOTION') return `Merge check · ${ordinal}`;
   if (kind === 'LAND_PROMOTION') return `Merge to main · ${ordinal}`;
   if (kind === 'PREPARE_CANDIDATE') return `Prepare candidate · ${ordinal}`;
