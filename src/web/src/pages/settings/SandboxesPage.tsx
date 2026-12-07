@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { RightOutlined } from '@ant-design/icons';
+import { useEffect, useRef, useState, type TouchEvent } from 'react';
+import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AccountSandboxView } from '@orbit/shared';
 import { listAccountSandboxesPage, sandboxUsage, stopSandbox } from '../../api';
@@ -25,6 +25,7 @@ import {
   runningNowLine,
   sandboxResourceStrip,
   sandboxSizeLine,
+  shiftMonth,
   stateLine,
   stoppedByTurningOff,
   timeLine,
@@ -34,7 +35,7 @@ import { useToast } from '../../lib/toast';
 import { linkId } from '../../lib/watches';
 import { usePreferences } from './preferences';
 import { PERSONAL_SETTINGS as S } from './settingsIndex';
-import { DailyChart, MonthChart, ShareBar } from './SandboxUsageCharts';
+import { DailyChart, ShareBar } from './SandboxUsageCharts';
 
 /** The session panel's Sandboxes row reads under the same first key, so a Stop or Delete on either refreshes both. */
 const QUERY_KEY = 'sandboxes';
@@ -68,9 +69,10 @@ export function SandboxesSettingsPage() {
   const now = useNow(30_000);
   const switchRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [asking, setAsking] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
-  const [openMonth, setOpenMonth] = useState<string | null>(null);
+  const [monthsBack, setMonthsBack] = useState(0);
   const enabled = prefs.sandboxesEnabled ?? true;
 
   const activeList = useQuery({
@@ -133,20 +135,32 @@ export function SandboxesSettingsPage() {
     return out;
   })();
   const totalCount = historyPages.data?.pages[0]?.total ?? activeList.data?.total ?? 0;
-  const knownById = new Map<string, AccountSandboxView>();
-  for (const row of activeRows) knownById.set(row.id, row);
-  for (const row of historyRows) knownById.set(row.id, row);
 
-  const [current, ...earlier] = usage.data?.months ?? [];
-  const openedMonth = openMonth ? earlier.find((m) => m.month === openMonth) : undefined;
-  const needMonthNames = Boolean(openMonth && openedMonth?.sandboxes.some((share) => !knownById.has(share.sandboxId)));
-  const monthList = useQuery({
-    queryKey: [QUERY_KEY, 'account', 'month', openMonth],
-    queryFn: () => listAccountSandboxesPage({ month: openMonth! }),
-    enabled: needMonthNames,
-  });
-  const byId = new Map(knownById);
-  for (const row of monthList.data?.items ?? []) byId.set(row.id, row);
+  const current = usage.data?.months[0];
+  const isCurrentMonth = monthsBack === 0;
+  const viewedMonth = current ? shiftMonth(current.month, -monthsBack) : null;
+  const viewedData = viewedMonth ? usage.data?.months.find((m) => m.month === viewedMonth) : undefined;
+  const viewedDays = viewedMonth
+    ? (viewedData?.days ?? (usage.data?.days ?? []).filter((d) => d.day.startsWith(viewedMonth)))
+    : [];
+
+  const handleHeroTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+  const handleHeroTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const touch = event.changedTouches[0];
+    if (!start || !touch || !viewedMonth) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx > 0) setMonthsBack((n) => n + 1);
+      else setMonthsBack((n) => Math.max(0, n - 1));
+    }
+  };
 
   const running = activeRows.filter((row) => METERED.has(row.state));
   const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
@@ -195,24 +209,55 @@ export function SandboxesSettingsPage() {
       </SettingsCard>
 
       <SettingsCard>
-        <div className="sandbox-hero" data-usage-month={current?.month}>
-          <div className="sandbox-hero-label">{current ? `${monthLabel(current.month)} so far` : 'This month'}</div>
+        <div
+          className="sandbox-hero"
+          data-usage-month={viewedMonth ?? undefined}
+          onTouchStart={handleHeroTouchStart}
+          onTouchEnd={handleHeroTouchEnd}
+        >
+          <div className="sandbox-hero-header">
+            <div className="sandbox-hero-label">
+              {viewedMonth ? (isCurrentMonth ? `${monthLabel(viewedMonth)} so far` : monthLabel(viewedMonth)) : 'This month'}
+            </div>
+            {viewedMonth && (
+              <div className="sandbox-hero-nav">
+                <button
+                  type="button"
+                  className="sandbox-hero-nav-btn"
+                  aria-label="Previous month"
+                  onClick={() => setMonthsBack((n) => n + 1)}
+                >
+                  <LeftOutlined />
+                </button>
+                <button
+                  type="button"
+                  className="sandbox-hero-nav-btn"
+                  aria-label="Next month"
+                  disabled={isCurrentMonth}
+                  onClick={() => setMonthsBack((n) => Math.max(0, n - 1))}
+                >
+                  <RightOutlined />
+                </button>
+              </div>
+            )}
+          </div>
           <div className="sandbox-hero-figure">
-            {current ? coreHoursNumber(current.coreHours) : '…'}
+            {viewedMonth ? coreHoursNumber(viewedData?.coreHours ?? 0) : '…'}
             <span className="sandbox-hero-unit">core-hours</span>
           </div>
-          <div className="sandbox-hero-now">
-            <span>
-              {running.length > 0 && <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />}
-              {runningNowLine(running.length, cores, queued)}
-            </span>
-            {earlier[0] && <span className="sandbox-hero-last">{`${monthLabel(earlier[0].month)}: ${coreHoursLine(earlier[0].coreHours)}`}</span>}
-          </div>
-          {current && usage.data && (
+          {isCurrentMonth && (
+            <div className="sandbox-hero-now">
+              <span>
+                {running.length > 0 && <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />}
+                {runningNowLine(running.length, cores, queued)}
+              </span>
+            </div>
+          )}
+          {viewedMonth && usage.data && (
             <DailyChart
-              month={current.month}
-              days={(usage.data.days ?? []).filter((d) => d.day.startsWith(current.month))}
-              today={new Date(usage.data.asOf).getUTCDate()}
+              month={viewedMonth}
+              days={viewedDays}
+              today={isCurrentMonth ? new Date(usage.data.asOf).getUTCDate() : null}
             />
           )}
           <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.</div>
@@ -237,42 +282,6 @@ export function SandboxesSettingsPage() {
           )}
         </SettingsCard>
       </SettingsSection>
-
-      {earlier.length > 0 && current && (
-        <SettingsSection title="By month">
-          <SettingsCard>
-            <MonthChart months={usage.data?.months ?? []} current={current.month} open={openMonth} onOpen={(m) => setOpenMonth((o) => (o === m ? null : m))} />
-            {earlier.map((month) => (
-              <div key={month.month} className="sandbox-month">
-                <button
-                  type="button"
-                  data-row-focus
-                  className="settings-row sandbox-fold sandbox-month-row"
-                  aria-expanded={openMonth === month.month}
-                  onClick={() => setOpenMonth((m) => (m === month.month ? null : month.month))}
-                >
-                  <RightOutlined className="sandbox-fold-chevron" data-open={openMonth === month.month || undefined} />
-                  <span className="sandbox-month-name">{monthLabel(month.month)}</span>
-                  <span className="sandbox-bill-hours">{coreHoursLine(month.coreHours)}</span>
-                </button>
-                {openMonth === month.month && (
-                  <div className="sandbox-month-shares">
-                    {month.sandboxes.map((share) => {
-                      const row = byId.get(share.sandboxId);
-                      return (
-                        <div key={share.sandboxId} className="sandbox-month-share">
-                          <span className="sandbox-month-share-name">{row ? billName(row) : 'A sandbox'}</span>
-                          <span className="sandbox-bill-hours">{coreHoursLine(share.coreHours)}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            ))}
-          </SettingsCard>
-        </SettingsSection>
-      )}
 
       <Popconfirm
         anchor={switchRef}

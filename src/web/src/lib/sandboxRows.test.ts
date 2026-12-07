@@ -6,7 +6,7 @@ import {
   chartTop,
   dayLabel,
   daysInMonth,
-  monthSlots,
+  shiftMonth,
   accountDiskLine,
   billName,
   coreHoursLine,
@@ -185,14 +185,12 @@ describe('the usage charts\' scale and labels', () => {
     expect([daysInMonth('2026-12'), daysInMonth('2026-11'), daysInMonth('2028-02')]).toEqual([31, 30, 29]);
   });
 
-  it('draws the months from the first with any usage: six at least, twelve at most, across a year\'s end', () => {
-    expect(monthSlots([{ month: '2026-12', coreHours: 0 }], '2026-12')).toEqual(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
-    expect(monthSlots([{ month: '2027-02', coreHours: 1 }, { month: '2026-10', coreHours: 2 }], '2027-02')).toEqual([
-      '2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02',
-    ]);
-    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')).toHaveLength(12);
-    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')[0]).toBe('2026-04');
-    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-07', coreHours: 2 }], '2027-03')).toHaveLength(9);
+  it('shifts calendar months across year boundaries', () => {
+    expect(shiftMonth('2026-12', 0)).toBe('2026-12');
+    expect(shiftMonth('2026-12', -1)).toBe('2026-11');
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
+    expect(shiftMonth('2026-02', -14)).toBe('2024-12');
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
   });
 });
 

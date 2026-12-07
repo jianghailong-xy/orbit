@@ -150,7 +150,7 @@ const dec = captured.usage.months[0];
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
 describe('Settings → Sandboxes: this month\'s usage', () => {
-  it('leads with this month\'s core-hours, what is adding to it now, and last month beside it', async () => {
+  it('leads with this month\'s core-hours and what is adding to it now', async () => {
     await mount();
     const hero = container.querySelector<HTMLElement>('.sandbox-hero')!;
     expect(hero.dataset.usageMonth).toBe(dec.month);
@@ -158,10 +158,10 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(text(hero.querySelector('.sandbox-hero-figure'))).toBe('2core-hours');
     // Two run for two sessions, one core and two: three cores, three core-hours an hour.
     expect(text(hero.querySelector('.sandbox-hero-now'))).toContain('2 running now · 3 cores · adds 3 core-hours an hour');
-    expect(text(hero.querySelector('.sandbox-hero-last'))).toBe(`${monthLabel(captured.usage.months[1].month)}: 1.5 core-hours`);
     expect(text(hero.querySelector('.sandbox-hero-note'))).toBe(
       'A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.',
     );
+    expect([...container.querySelectorAll('.settings-section-title')].map(text)).not.toContain('By month');
   });
 
   it('lists only the sandboxes running or starting, each with its share of this month, the largest first', async () => {
@@ -258,43 +258,57 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     }
   });
 
-  it('draws the months from the first with any usage, six at least, this month last; a column opens its month', async () => {
+  it('switches to earlier months (including empty past months) via prev/next buttons without a By month section', async () => {
+    vi.mocked(sandboxUsage).mockResolvedValue({
+      ...captured.usage,
+      months: captured.usage.months.map((m) =>
+        m.month === '2026-11'
+          ? { ...m, days: [{ day: '2026-11-30', coreHours: 1.5, sandboxes: 1 }] }
+          : m.month === '2026-10'
+            ? { ...m, days: [{ day: '2026-10-15', coreHours: 2.5, sandboxes: 1 }] }
+            : m,
+      ),
+    });
     await mount();
-    const chart = container.querySelector<HTMLElement>('.sandbox-month-chart')!;
-    expect(text(chart.closest('.settings-section')?.querySelector('.settings-section-title') ?? null)).toBe('By month');
-    const slots = [...chart.querySelectorAll<HTMLElement>('.sandbox-chart-plot > .sandbox-chart-slot')];
-    // The capture's months are this one and the two before it: six slots, ending with this month.
-    expect(slots).toHaveLength(6);
-    const labels = slots.map((slot) => slot.getAttribute('aria-label'));
-    expect(labels[5]).toBe(`${monthLabel(dec.month)}, so far: ${coreHoursLine(dec.coreHours)}`);
-    for (const month of captured.usage.months.slice(1)) expect(labels).toContain(`${monthLabel(month.month)}: ${coreHoursLine(month.coreHours)}`);
-    expect(slots[5].tagName).toBe('SPAN');
-    const last = captured.usage.months[1];
-    const column = slots.find((slot) => slot.getAttribute('aria-label') === `${monthLabel(last.month)}: ${coreHoursLine(last.coreHours)}`)!;
-    expect(column.tagName).toBe('BUTTON');
-    await click(column);
-    expect(column.getAttribute('aria-expanded')).toBe('true');
-    const row = [...container.querySelectorAll<HTMLButtonElement>('.sandbox-month-row')].find((r) => text(r).startsWith(monthLabel(last.month)))!;
-    expect(row.getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelectorAll('.sandbox-month-share')).toHaveLength(last.sandboxes.length);
-  });
+    const prevBtn = () => container.querySelector<HTMLButtonElement>('button[aria-label="Previous month"]')!;
+    const nextBtn = () => container.querySelector<HTMLButtonElement>('button[aria-label="Next month"]')!;
+    const hero = () => container.querySelector<HTMLElement>('.sandbox-hero')!;
 
-  it('lists earlier months, each opening to its sandboxes\' shares', async () => {
-    await mount();
-    const months = [...container.querySelectorAll<HTMLButtonElement>('.sandbox-month-row')];
-    expect(months.map((month) => [text(month.querySelector('.sandbox-month-name')), text(month.querySelector('.sandbox-bill-hours'))])).toEqual(
-      captured.usage.months.slice(1).map((month) => [monthLabel(month.month), coreHoursLine(month.coreHours)]),
-    );
-    expect(container.querySelector('.sandbox-month-shares')).toBeNull();
-    // The month two months back holds the deleted sandbox's one core for two and a half hours, and nothing else.
-    await click(months[months.length - 1]);
-    expect([...container.querySelectorAll('.sandbox-month-share')].map((share) => [...share.querySelectorAll('span')].map(text))).toEqual([
-      [purged.purpose, '2.5 core-hours'],
-    ]);
-    await click(months[0]);
-    expect([...container.querySelectorAll('.sandbox-month-share')].map((share) => [...share.querySelectorAll('span')].map(text))).toEqual([
-      [kept.purpose, '1.5 core-hours'],
-    ]);
+    expect(nextBtn().disabled).toBe(true);
+    expect(container.querySelector('.sandbox-month-chart')).toBeNull();
+
+    // Go back one month to November 2026
+    await click(prevBtn());
+    expect(hero().dataset.usageMonth).toBe('2026-11');
+    expect(text(hero().querySelector('.sandbox-hero-label'))).toBe('November 2026');
+    expect(text(hero().querySelector('.sandbox-hero-figure'))).toBe('1.5core-hours');
+    expect(hero().querySelector('.sandbox-hero-now')).toBeNull();
+    expect(nextBtn().disabled).toBe(false);
+    // Past month renders all 30 days with no Today/future markers and shows Nov 30 bar
+    const novSlots = [...hero().querySelectorAll<HTMLElement>('.sandbox-chart-plot > .sandbox-chart-slot')];
+    expect(novSlots).toHaveLength(30);
+    expect(novSlots.every((s) => !s.hasAttribute('data-future'))).toBe(true);
+    expect(hero().querySelector('.sandbox-chart-axis span[data-now]')).toBeNull();
+    expect(novSlots[29].querySelector('.sandbox-chart-col')).toBeTruthy();
+
+    // Go back two more months (Oct 2026 -> Sep 2026, which has 0 usage)
+    await click(prevBtn());
+    expect(hero().dataset.usageMonth).toBe('2026-10');
+    expect(text(hero().querySelector('.sandbox-hero-figure'))).toBe('2.5core-hours');
+
+    await click(prevBtn());
+    expect(hero().dataset.usageMonth).toBe('2026-09');
+    expect(text(hero().querySelector('.sandbox-hero-label'))).toBe('September 2026');
+    expect(text(hero().querySelector('.sandbox-hero-figure'))).toBe('0core-hours');
+    expect(hero().querySelectorAll('.sandbox-chart-col')).toHaveLength(0);
+
+    // Return forward to current month
+    await click(nextBtn());
+    await click(nextBtn());
+    await click(nextBtn());
+    expect(hero().dataset.usageMonth).toBe(dec.month);
+    expect(text(hero().querySelector('.sandbox-hero-label'))).toBe(`${monthLabel(dec.month)} so far`);
+    expect(nextBtn().disabled).toBe(true);
   });
 
   it('shows the month at zero, nothing running and no sandbox, for an account that has used none', async () => {
@@ -303,7 +317,6 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     await mount();
     expect(text(container.querySelector('.sandbox-hero-figure'))).toBe('0core-hours');
     expect(text(container.querySelector('.sandbox-hero-now'))).toBe('Nothing running now');
-    expect(container.querySelector('.sandbox-hero-last')).toBeNull();
     expect(container.querySelector('.sandbox-month-row')).toBeNull();
     expect([...container.querySelectorAll('.settings-empty')].map(text)).toEqual([
       'No sandbox is running or starting.',
