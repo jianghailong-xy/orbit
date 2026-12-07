@@ -96,10 +96,11 @@ struct TaskDependencyGraphView: View {
 
 /// An input's picture when it is one, its kind otherwise.
 struct TaskInputThumbnail: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AppModel.self) private var model: AppModel?
+    @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
     let input: TaskInput
 
-    private var store: AttachmentImageStore? { model.consoleRegistry?.attachments }
+    private var store: AttachmentImageStore? { envStore ?? model?.consoleRegistry?.attachments }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
