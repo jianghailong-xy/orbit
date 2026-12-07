@@ -356,3 +356,22 @@ test("5b. a sandbox that never takes its stdin: what it took and the wait still 
   release();
   assert.equal((await r.closed).code, 1011);
 });
+
+test('ADB resume frames preserve binary payloads and stop on a lost pods/exec', async t => {
+  const r = await rig(t, { op: 'adb', id: MOUNT, resume: true, offset: 15 });
+  const exec = await r.exec;
+  assert.deepEqual(exec.command, ['/.orbit/orbit-emu-init', 'ctl', 'adb', 'resume', MOUNT, '15']);
+  const started = control({ type: 'started', id: MOUNT, offset: 15, inputOffset: 9 });
+  exec.out(started.subarray(0, 2));
+  exec.out(started.subarray(2));
+  await r.until(() => r.controls().length === 1, 'resume cursor');
+  const bytes = Buffer.from([0, 255, 1]);
+  await r.send(Buffer.concat([Buffer.from([0]), bytes]));
+  await r.until(() => exec.stdin.length === 1, 'device input');
+  assert.deepEqual(exec.stdin[0], encodeFrame(0, bytes));
+  exec.out(encodeFrame(KIND_STDOUT, bytes));
+  await r.until(() => r.got.length === 2, 'device output');
+  assert.deepEqual(r.got[1].payload, bytes);
+  exec.lose('handover');
+  assert.equal((await r.closed).code, 1011);
+});

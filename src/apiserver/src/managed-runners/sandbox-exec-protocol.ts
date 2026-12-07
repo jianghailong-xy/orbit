@@ -93,6 +93,9 @@ export const MAX_FRAME = 1 << 20;
 
 export type ExecRequest =
   | { op: 'run'; argv: string[] | null; tty: boolean; rows?: number; cols?: number; cwd?: string; term?: string }
+  | { op: 'adb'; id: string; resume: boolean; offset: number }
+  | { op: 'emu-reset'; id: string }
+  | { op: 'emu-screenshot' }
   | { op: 'attach'; commandId: string; offset: number }
   | { op: 'kill'; commandId: string }
   | { op: 'tar-in' | 'tar-out'; path: string }
@@ -148,6 +151,25 @@ export function parseExecQuery(q: URLSearchParams): ExecRequest {
   if (v !== SANDBOX_EXEC_PROTOCOL) throw versionRefusal(v);
   const op = q.get('op') ?? 'run';
   switch (op) {
+    case 'adb':
+    case 'emu-reset':
+    case 'emu-screenshot': {
+      const allowed = new Set(['v', 'op', 'access_token']);
+      if (op !== 'emu-screenshot') allowed.add('id');
+      if (op === 'adb') { allowed.add('resume'); allowed.add('offset'); }
+      for (const key of q.keys()) {
+        if (!allowed.delete(key)) throw bad('Unexpected or repeated Android operation parameter.');
+      }
+      if (op === 'emu-screenshot') return { op };
+      const id = q.get('id') ?? '';
+      if (!MOUNT_ID.test(id)) throw bad('The operation ID must be 32 lowercase hexadecimal digits.');
+      if (op === 'emu-reset') return { op, id };
+      const resume = q.has('resume');
+      const raw = q.get('offset') ?? '0';
+      if (resume !== q.has('offset') || (resume && q.get('resume') !== '1') ||
+          !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw bad('Invalid Android resume offset.');
+      return { op, id, resume, offset: Number(raw) };
+    }
     case 'run': {
       const argv = q.getAll('argv');
       if (argv.some((word) => word.includes('\0'))) throw bad('A command word cannot hold a NUL byte.');
@@ -210,6 +232,12 @@ export const LOGIN_SHELL: readonly string[] = Object.freeze([
  */
 export function ctlCommand(request: ExecRequest, image: { env: string[]; workingDir: string | null }): string[] {
   switch (request.op) {
+    case 'adb':
+      return ['/.orbit/orbit-emu-init', 'ctl', 'adb', request.resume ? 'resume' : 'open', request.id, String(request.offset)];
+    case 'emu-screenshot':
+      return ['/.orbit/orbit-emu-init', 'ctl', 'screenshot'];
+    case 'emu-reset':
+      throw new Error('Android reset runs through the sandbox lifecycle.');
     case 'run': {
       const env = [...image.env];
       if (request.tty && !env.some((kv) => kv.startsWith('TERM='))) env.push(`TERM=${request.term ?? 'xterm-256color'}`);
