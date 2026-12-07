@@ -22,6 +22,7 @@ import {
   type PersistentVolumeClaim,
   type Pod,
   type SandboxKubeClient,
+  type SandboxNode,
   type Secret,
   type VolumeAttachment,
 } from './kube-client';
@@ -167,6 +168,11 @@ export class KubeHttpClient implements ManagedKubeClient {
     // Read only: the manager can be shown a fencing receipt, and cannot write one.
     const configMaps = this.resource<ConfigMap>('configmaps');
     this.configMaps = { get: configMaps.get };
+  }
+
+  async getNode(name: string): Promise<SandboxNode | null> {
+    const response = await this.send('GET', `/api/v1/nodes/${objectName(name)}`);
+    return response.status === 404 ? null : this.parse<SandboxNode>(response, `GET node ${name}`);
   }
 
   async getPersistentVolume(name: string): Promise<PersistentVolume | null> {
@@ -466,6 +472,7 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
     pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
     exec: (pod, execOptions) => openExec(options, pod, execOptions),
     listVolumeAttachments: () => base.listVolumeAttachments(),
+    getNode: (name) => base.getNode(name),
     runtimeClassExists: (name) => base.clusterObjectExists(`/apis/node.k8s.io/v1/runtimeclasses/${objectName(name)}`, `GET runtimeclass ${name}`),
     storageClassExists: (name) => base.clusterObjectExists(`/apis/storage.k8s.io/v1/storageclasses/${objectName(name)}`, `GET storageclass ${name}`),
     listEvents: (fieldSelector) => base.listEvents(fieldSelector),

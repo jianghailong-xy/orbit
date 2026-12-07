@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Logger, NotImplementedException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type {
   ManagedSandbox,
   ManagedSandboxExecState,
@@ -41,7 +41,7 @@ import {
   type ResolvedSandboxImage,
   type SandboxImageResolver,
 } from './sandbox-registry';
-import type { SandboxRefusal } from './sandbox-readiness';
+import type { AndroidRefusal, SandboxRefusal } from './sandbox-readiness';
 import {
   noSmaller,
   queuedAheadNoLarger,
@@ -155,6 +155,8 @@ const PULL_NEVER: readonly string[] = ['InvalidImageName', 'ErrImageNeverPull'];
 
 /** What sandbox_create asks for (§7.1), once the route has settled who asks and for which session. */
 export interface SandboxCreateRequest {
+  kind?: 'LINUX' | 'ANDROID';
+  profile?: string;
   accountId: string;
   createdBySessionId: string | null;
   /** Null: the owner's own terminal (S17). */
@@ -231,6 +233,7 @@ export interface SupervisorStatus {
  * canary's part in the queue (§16.6), which a readiness without a canary leaves out.
  */
 export interface SandboxLifecycleReadiness {
+  androidRefusal?(profile?: string): Promise<AndroidRefusal | null>;
   refusal(): Promise<SandboxRefusal | null>;
   waitingForRoom?(): boolean;
   canaryIsDueForQueue?(): boolean;
@@ -295,6 +298,16 @@ export class SandboxLifecycle {
    * same transaction (§5), and its volume is deleted here, as a delete's is.
    */
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
+    if (request.kind === 'ANDROID') {
+      if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
+      const refusal = this.readiness?.androidRefusal ? await this.readiness.androidRefusal(request.profile)
+        : { code: 'ANDROID_SANDBOX_DISABLED', message: 'Android sandboxes are disabled.' };
+      if (refusal?.code === 'ANDROID_SANDBOX_DISABLED') throw new ForbiddenException(refusal);
+      if (refusal?.code === 'ANDROID_PROFILE_UNKNOWN') throw new BadRequestException(refusal);
+      if (refusal) throw new ServiceUnavailableException(refusal);
+      throw new NotImplementedException('Android provisioning is unavailable on this server.');
+    }
+    if (request.profile !== undefined) throw new BadRequestException('Only Android creates accept a profile.');
     const { noRoom } = await this.mayStart();
     const imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     try {
@@ -580,6 +593,7 @@ export class SandboxLifecycle {
 
   /** PROVISIONING: the sandbox's volume, made once and waited for until it is Bound (§4.2). */
   private async provision(row: ManagedSandbox): Promise<boolean> {
+    if (!row.pvcName) return false;
     let claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
     if (!claim) {
       if (await this.gated(row, 'volume')) {
@@ -1144,6 +1158,7 @@ export class SandboxLifecycle {
     const from = row.queuedFrom;
     if (from === 'RESOLVING' || from === null) return (await this.dequeue(row)) ? 'place' : 'none';
     if (from === 'PROVISIONING') {
+      if (!row.pvcName) return 'none';
       if (!(await this.kube.persistentVolumeClaims.get(row.pvcName))) {
         try {
           await this.kube.persistentVolumeClaims.create(this.claimOf(row));
@@ -1330,6 +1345,7 @@ export class SandboxLifecycle {
 
   /** The sandbox's volume (§4.2): `diskGiB` of the sandbox StorageClass, labelled with the sandbox and the deployment. */
   private claimOf(row: ManagedSandbox): PersistentVolumeClaim {
+    if (!row.pvcName) throw new Error('An ephemeral sandbox cannot request a volume.');
     return {
       apiVersion: 'v1',
       kind: 'PersistentVolumeClaim',
@@ -1397,6 +1413,7 @@ export class SandboxLifecycle {
    * that is not this sandbox's is left alone and reported: it may be someone's data (§6).
    */
   private async dropVolume(row: ManagedSandbox): Promise<void> {
+    if (!row.pvcName) return;
     const claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
     if (claim && this.ours(claim.metadata, row)) {
       await this.kube.persistentVolumeClaims.delete(row.pvcName, { uid: claim.metadata.uid });
@@ -1408,6 +1425,7 @@ export class SandboxLifecycle {
 
   /** The VolumeAttachments of the sandbox's volume; null when it has no volume of its own any more. */
   private async attachmentsOf(row: ManagedSandbox): Promise<string[] | null> {
+    if (!row.pvcName) return null;
     const claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
     if (!claim || !this.ours(claim.metadata, row)) return null;
     const volume = claim.spec.volumeName;

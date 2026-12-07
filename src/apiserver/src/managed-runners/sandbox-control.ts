@@ -75,6 +75,8 @@ const TURN_OFF_STOPS: ManagedSandbox['state'][] = ['RESOLVING', 'PROVISIONING', 
 const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DONT_ASK];
 
 export class SandboxCreateDto {
+  @IsOptional() @IsIn(['LINUX', 'ANDROID']) kind?: 'LINUX' | 'ANDROID';
+  @IsOptional() @IsString() profile?: string;
   /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
   @IsOptional() @IsString() purpose?: string | null;
   @IsOptional() @IsString() @MaxLength(512) image?: string;
@@ -312,6 +314,8 @@ export class SandboxControl {
     await this.refuseIneligible(caller.accountId);
     const purpose = checkedPurpose(dto.purpose, caller.runnerId !== null);
     const row = await lifecycle.create({
+      ...(dto.kind && { kind: dto.kind }),
+      ...(dto.profile !== undefined && { profile: dto.profile }),
       accountId: caller.accountId,
       purpose,
       createdBySessionId: session?.id ?? null,

@@ -112,6 +112,7 @@ export class SandboxSweep {
   async sweep(): Promise<SandboxSweepReport> {
     const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
     if (this.lifecycle.enabled && this.readiness) {
+      void this.readiness.refreshAndroid();
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
     } else if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }] }, select: { id: true } }))) {
@@ -273,7 +274,8 @@ export class SandboxSweep {
   private async breach(row: ManagedSandbox, targets: string[], report: SandboxSweepReport): Promise<void> {
     const now = this.now();
     await this.lifecycle.note(row, { networkBreachAt: now });
-    this.readiness?.breached(row.id, targets);
+    if (row.kind === 'ANDROID') this.readiness?.androidBreached(row.id, targets);
+    else this.readiness?.breached(row.id, targets);
     this.log.error(
       `NETWORK_UNCONFINED: sandbox ${row.id} (account ${row.accountId}) reached ${targets.join(', ')} at its supervisor's re-probe. `
       + 'It is stopped and its volume kept; no sandbox is created or woken until the readiness canary passes again. '
@@ -402,8 +404,9 @@ export class SandboxSweep {
   /** Whether a row of this deployment expects this Pod now, or it is the canary this process runs. */
   private known(pod: Pod, rows: Map<string, { state: ManagedSandbox['state'] }>): boolean {
     const named = sandboxPodOfName(pod.metadata.name);
+    if (this.readiness?.ownsCanary(pod.metadata.name)) return true;
     if (!named) return false;
-    if (named.kind === 'canary') return this.readiness?.currentCanaryPod === pod.metadata.name;
+    if (named.kind === 'canary') return false;
     const row = rows.get(named.id);
     // A stopped sandbox has no Pod; a failed or purged one's Pods are the worker's to delete (settle).
     return row !== undefined && row.state !== 'STOPPED';

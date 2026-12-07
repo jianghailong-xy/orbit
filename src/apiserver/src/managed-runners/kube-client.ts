@@ -268,7 +268,13 @@ export interface KubeExec {
  * namespace's events, listed by a field selector (`events: list` and nothing else, §4.1, §16.12): a stuck Pod's
  * failure quotes its latest one.
  */
+export interface SandboxNode {
+  metadata: KubeObjectMeta;
+  status?: { conditions?: { type: string; status: string }[]; allocatable?: Record<string, string> };
+}
+
 export interface SandboxKubeClient {
+  getNode(name: string): Promise<SandboxNode | null>;
   readonly namespace: string;
   readonly persistentVolumeClaims: Pick<KubeResource<PersistentVolumeClaim>, 'create' | 'get' | 'list' | 'delete'>;
   readonly pods: Pick<KubeResource<Pod>, 'create' | 'get' | 'list' | 'watch' | 'delete'>;

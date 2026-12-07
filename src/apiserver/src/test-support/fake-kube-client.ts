@@ -240,6 +240,7 @@ export class FakeKubeCluster {
       pods: base.pods,
       exec: async (pod, execOptions) => this.exec(pod, execOptions),
       listVolumeAttachments: base.listVolumeAttachments,
+      getNode: async () => null,
       runtimeClassExists: async (name) => {
         this.calls.push({ op: 'getClusterClass', name });
         this.fault('getClusterClass');

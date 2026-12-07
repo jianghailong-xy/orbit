@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 
+import { buildAndroidCanaryPod } from './android-sandbox-canary';
+import { androidProfiles, type AndroidConfig, type AndroidProfileName } from './android-sandbox-profile';
 import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
@@ -56,9 +58,13 @@ export interface SandboxRefusal {
 
 type Check = { ok: true } | { ok: false; why: string };
 
-export class SandboxReadiness {
-  private runtime: Check = { ok: false, why: 'it has not been checked since this server started' };
-  private storage: Check = { ok: false, why: 'it has not been checked since this server started' };
+export type AndroidRefusal = { code: 'ANDROID_SANDBOX_DISABLED' | 'ANDROID_PROFILE_INVALID' | 'ANDROID_PROFILE_UNKNOWN'
+  | 'ANDROID_KVM_UNAVAILABLE' | 'ANDROID_READINESS_UNPROVEN'; message: string };
+
+type ReadinessOptions = { now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'>; sleep?: (ms: number) => Promise<void> };
+
+/** The proof, retry and capacity state of a single canary image. */
+class SandboxCanary {
   private network: Check = { ok: false, why: 'the canary has not run since this server started' };
   private canaryPassedAt: Date | null = null;
   private canaryStartedAt: Date | null = null;
@@ -77,39 +83,33 @@ export class SandboxReadiness {
 
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly kube: SandboxKubeClient,
-    private readonly sandbox: ManagedRunnerSandboxProfile,
+    protected readonly kube: SandboxKubeClient,
+    protected readonly sandbox: ManagedRunnerSandboxProfile,
     private readonly deploymentId: string,
-    options: { now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'>; sleep?: (ms: number) => Promise<void> } = {},
+    options: ReadinessOptions = {},
+    private readonly androidProbe?: { config: AndroidConfig; name: AndroidProfileName },
   ) {
     this.now = options.now ?? (() => new Date());
     this.log = options.log ?? new Logger('Sandboxes');
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()));
   }
 
-  /**
-   * Why a create or a wake is refused now, or null. The first failing check in the order of §3: the RuntimeClass,
-   * the StorageClass, the network.
-   */
-  async refusal(): Promise<SandboxRefusal | null> {
-    if (!this.runtime.ok) {
-      return { code: SANDBOX_RUNTIME_MISSING, message: `Sandboxes cannot start now: the RuntimeClass ${this.sandbox.runtimeClass} is not ready (${this.runtime.why}).` };
-    }
-    if (!this.storage.ok) {
-      return { code: SANDBOX_STORAGE_MISSING, message: `Sandboxes cannot start now: the StorageClass ${this.sandbox.storageClass} is not ready (${this.storage.why}).` };
-    }
+  async networkRefusal(): Promise<SandboxRefusal | null> {
     if (!this.network.ok) {
       // A first canary the quota refused has tested nothing: with no room, no sandbox starts either, so requests are
       // queued, not refused (§16.6).
-      if (this.untested && this.waiting) return null;
-      return { code: SANDBOX_NETWORK_UNPROVEN, message: `Sandboxes cannot start now: their network is not proven confined (${this.network.why}).` };
+      if (!this.untested || !this.waiting) {
+        return { code: SANDBOX_NETWORK_UNPROVEN, message: `Sandboxes cannot start now: their network is not proven confined (${this.network.why}).` };
+      }
+      if (!this.androidProbe) return null;
     }
     const breach = await this.prisma.managedSandbox.findFirst({
-      where: { deploymentId: this.deploymentId, networkBreachAt: { gt: this.canaryPassedAt! } },
+      where: { deploymentId: this.deploymentId, kind: this.androidProbe ? 'ANDROID' : 'LINUX', networkBreachAt: this.canaryPassedAt ? { gt: this.canaryPassedAt } : { not: null } },
       orderBy: { networkBreachAt: 'desc' },
       select: { id: true, networkBreachAt: true },
     });
     if (breach) {
+      this.canaryDue = true;
       return {
         code: SANDBOX_NETWORK_UNPROVEN,
         message: `Sandboxes cannot start now: sandbox ${breach.id} reached a blocked address at ${breach.networkBreachAt!.toISOString()}, and the network check has not passed since.`,
@@ -121,23 +121,6 @@ export class SandboxReadiness {
   /** Whether the canary is waiting for room: the quota refused its Pod, so there is room for no sandbox either (§16.6). */
   waitingForRoom(): boolean {
     return this.waiting;
-  }
-
-  /** The RuntimeClass and StorageClass checks (§3, every minute). An API that does not answer proves neither. */
-  async checkClasses(): Promise<void> {
-    const read = async (exists: () => Promise<boolean>, what: string): Promise<Check> => {
-      try {
-        return (await exists()) ? { ok: true } : { ok: false, why: `${what} is not in the cluster` };
-      } catch (error) {
-        return { ok: false, why: `${what} could not be read: ${(error as Error).message}` };
-      }
-    };
-    const runtime = await read(() => this.kube.runtimeClassExists(this.sandbox.runtimeClass), `RuntimeClass ${this.sandbox.runtimeClass}`);
-    const storage = await read(() => this.kube.storageClassExists(this.sandbox.storageClass), `StorageClass ${this.sandbox.storageClass}`);
-    this.say(this.runtime, runtime, `RuntimeClass ${this.sandbox.runtimeClass}`, SANDBOX_RUNTIME_MISSING);
-    this.say(this.storage, storage, `StorageClass ${this.sandbox.storageClass}`, SANDBOX_STORAGE_MISSING);
-    this.runtime = runtime;
-    this.storage = storage;
   }
 
   /**
@@ -155,7 +138,7 @@ export class SandboxReadiness {
   canaryIsDue(): boolean {
     if (this.running) return false;
     if (this.canaryDue || !this.canaryStartedAt) return true;
-    return this.now().getTime() - this.canaryStartedAt.getTime() >= SANDBOX_CANARY_EVERY_MS;
+    return this.now().getTime() - this.canaryStartedAt.getTime() >= (this.androidProbe ? this.androidProbe.config.canary.intervalSeconds * 1000 : SANDBOX_CANARY_EVERY_MS);
   }
 
   /**
@@ -185,7 +168,9 @@ export class SandboxReadiness {
     const startedAt = this.now();
     this.canaryStartedAt = startedAt;
     this.canaryDue = false;
-    const pod = buildSandboxCanaryPod(randomUUID(), this.deploymentId, this.sandbox);
+    const pod = this.androidProbe
+      ? buildAndroidCanaryPod(randomUUID(), this.deploymentId, this.sandbox, this.androidProbe.config, this.androidProbe.name)
+      : buildSandboxCanaryPod(randomUUID(), this.deploymentId, this.sandbox);
     const name = pod.metadata.name;
     let outcome: Check;
     let noRoom = false;
@@ -223,7 +208,8 @@ export class SandboxReadiness {
       this.canaryDue = true;
       return;
     }
-    this.say(this.network, outcome, 'the sandbox network', SANDBOX_NETWORK_UNPROVEN);
+    const profile = this.androidProbe?.name;
+    this.say(this.network, outcome, profile ? profile + ' Android canary' : 'the sandbox network', profile ? 'ANDROID_READINESS_UNPROVEN' : SANDBOX_NETWORK_UNPROVEN);
     this.network = outcome;
     if (outcome.ok) this.canaryPassedAt = startedAt;
     else this.canaryDue = true;
@@ -235,7 +221,8 @@ export class SandboxReadiness {
    * quota refuses is (§16.6): `no-room`, and the scheduler's message goes to the operator's log.
    */
   private async awaitCanary(name: string): Promise<Check | 'no-room'> {
-    const until = Date.now() + CANARY_WAIT_MS;
+    const waitMs = this.androidProbe ? (this.androidProbe.config.canary.deadlineSeconds + 60) * 1000 : CANARY_WAIT_MS;
+    const until = Date.now() + waitMs;
     for (;;) {
       const pod = await this.kube.pods.get(name);
       if (!pod) return { ok: false, why: 'the canary Pod disappeared before it ended' };
@@ -245,15 +232,118 @@ export class SandboxReadiness {
         this.log.warn(`sandbox readiness: the scheduler could not place the canary Pod ${name} for 30 s: ${schedulerMessage(pod)}`);
         return 'no-room';
       }
-      if (Date.now() >= until) return { ok: false, why: `the canary Pod did not end within ${CANARY_WAIT_MS / 1000} s (${pod.status?.phase ?? 'no phase'})` };
+      if (Date.now() >= until) return { ok: false, why: `the canary Pod did not end within ${waitMs / 1000} s (${pod.status?.phase ?? 'no phase'})` };
       await this.sleep(CANARY_POLL_MS);
     }
   }
 
   /** One log line when a check changes: an operator reads why sandboxes stopped or started being accepted. */
-  private say(before: Check, after: Check, what: string, code: string): void {
+  protected say(before: Check, after: Check, what: string, code: string): void {
     if (after.ok && !before.ok) this.log.log(`sandbox readiness: ${what} is ready`);
-    if (!after.ok && (before.ok || before.why !== after.why)) this.log.warn(`sandbox readiness: ${code}: ${after.why}`);
+    if (!after.ok && (before.ok || before.why !== after.why)) this.log.warn(`sandbox readiness: ${code}: ${what}: ${after.why}`);
+  }
+}
+
+export class SandboxReadiness extends SandboxCanary {
+  private readonly androidChecks = new Map<AndroidProfileName, SandboxCanary>();
+  private kvm: Check = { ok: false, why: 'the selected Node has not been checked' };
+  private androidSweep?: Promise<void>;
+  private runtime: Check = { ok: false, why: 'it has not been checked since this server started' };
+  private storage: Check = { ok: false, why: 'it has not been checked since this server started' };
+
+  constructor(prisma: PrismaClient, kube: SandboxKubeClient, sandbox: ManagedRunnerSandboxProfile, deploymentId: string, options: ReadinessOptions = {}) {
+    super(prisma, kube, sandbox, deploymentId, options);
+    if (sandbox.android?.enabled === false && sandbox.android.error) {
+      (options.log ?? new Logger('Sandboxes')).warn(sandbox.android.error);
+    }
+    if (sandbox.android?.enabled) {
+      for (const name of androidProfiles) {
+        this.androidChecks.set(name, new SandboxCanary(prisma, kube, sandbox, deploymentId, options, { config: sandbox.android, name }));
+      }
+    }
+  }
+
+  async androidRefusal(name = 'api36-phone'): Promise<AndroidRefusal | null> {
+    const config = this.sandbox.android;
+    if (!config?.enabled) {
+      if (config?.error) return { code: 'ANDROID_PROFILE_INVALID', message: config.error };
+      return { code: 'ANDROID_SANDBOX_DISABLED', message: 'Android sandboxes are disabled.' };
+    }
+    const check = this.androidChecks.get(name as AndroidProfileName);
+    if (!check) return { code: 'ANDROID_PROFILE_UNKNOWN', message: 'Unknown Android profile: ' + name };
+    if (!this.kvm.ok) return { code: 'ANDROID_KVM_UNAVAILABLE', message: this.kvm.why };
+    const reason = await check.networkRefusal();
+    return reason && { code: 'ANDROID_READINESS_UNPROVEN', message: name + ': ' + reason.message };
+  }
+
+  androidWaitingForRoom(name: AndroidProfileName): boolean {
+    return this.androidChecks.get(name)?.waitingForRoom() ?? false;
+  }
+
+  androidBreached(id: string, targets: string[]): void {
+    for (const check of this.androidChecks.values()) check.breached(id, targets);
+  }
+
+  ownsCanary(name: string): boolean {
+    return this.currentCanaryPod === name || [...this.androidChecks.values()].some(check => check.currentCanaryPod === name);
+  }
+
+  async refreshAndroid(): Promise<void> {
+    const config = this.sandbox.android;
+    if (!config?.enabled) return;
+    const hostname = config.nodeSelector['kubernetes.io/hostname'];
+    try {
+      const node = await this.kube.getNode(hostname);
+      const ready = node?.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True');
+      const labelsMatch = Object.entries(config.nodeSelector).every(([k, v]) => node?.metadata.labels?.[k] === v);
+      const count = node?.status?.allocatable?.[config.kvmResourceName];
+      if (!ready || !labelsMatch || !count || !/^[0-9]+$/.test(count) || Number(count) <= 0) {
+        this.kvm = { ok: false, why: `Node ${hostname} must be Ready with the configured labels and allocatable ${config.kvmResourceName}.` };
+        return;
+      }
+      this.kvm = { ok: true };
+      this.androidSweep ??= this.runAndroidCanaries().finally(() => { this.androidSweep = undefined; });
+      await this.androidSweep;
+    } catch (error) {
+      this.kvm = { ok: false, why: `Android readiness could not be checked: ${(error as Error).message}` };
+    }
+  }
+
+  /**
+   * Why a create or a wake is refused now, or null. The first failing check in the order of §3: the RuntimeClass,
+   * the StorageClass, the network.
+   */
+  async refusal(): Promise<SandboxRefusal | null> {
+    if (!this.runtime.ok) {
+      return { code: SANDBOX_RUNTIME_MISSING, message: `Sandboxes cannot start now: the RuntimeClass ${this.sandbox.runtimeClass} is not ready (${this.runtime.why}).` };
+    }
+    if (!this.storage.ok) {
+      return { code: SANDBOX_STORAGE_MISSING, message: `Sandboxes cannot start now: the StorageClass ${this.sandbox.storageClass} is not ready (${this.storage.why}).` };
+    }
+    return this.networkRefusal();
+  }
+
+  private async runAndroidCanaries(): Promise<void> {
+    for (const check of this.androidChecks.values()) {
+      if (this.kvm.ok && check.canaryIsDue()) await check.startCanary();
+    }
+  }
+
+  /** The RuntimeClass and StorageClass checks (§3, every minute). An API that does not answer proves neither. */
+  async checkClasses(): Promise<void> {
+    const read = async (exists: () => Promise<boolean>, what: string): Promise<Check> => {
+      try {
+        return (await exists()) ? { ok: true } : { ok: false, why: `${what} is not in the cluster` };
+      } catch (error) {
+        return { ok: false, why: `${what} could not be read: ${(error as Error).message}` };
+      }
+    };
+    const runtime = await read(() => this.kube.runtimeClassExists(this.sandbox.runtimeClass), `RuntimeClass ${this.sandbox.runtimeClass}`);
+    const storage = await read(() => this.kube.storageClassExists(this.sandbox.storageClass), `StorageClass ${this.sandbox.storageClass}`);
+    this.say(this.runtime, runtime, `RuntimeClass ${this.sandbox.runtimeClass}`, SANDBOX_RUNTIME_MISSING);
+    this.say(this.storage, storage, `StorageClass ${this.sandbox.storageClass}`, SANDBOX_STORAGE_MISSING);
+    this.runtime = runtime;
+    this.storage = storage;
   }
 }
 
