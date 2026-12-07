@@ -31,7 +31,10 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--kind linux|android] [--profile PROFILE] [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox adb <id> [--port N]
+  orbit sandbox screenshot <id> --out PATH
+  orbit sandbox reset <id>
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
@@ -43,7 +46,7 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>
   orbit sandbox cp <id>:<path> <dir>
 
-A sandbox is a Linux machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
+An Android sandbox is an ephemeral emulator. A Linux sandbox is a machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
 ` + "`orbit sandbox wake`" + ` brings it back as it was. Run in a session, these commands act for that session;
 run in your own shell, they act as you.
 
@@ -53,10 +56,13 @@ Run ` + "`orbit sandbox <command> --help`" + ` for one command's help.
 const mountControlHelp = "  --mount MODE             Mount this session's worktree read-only or read-write once the sandbox runs.\n  --mount-exclude PATTERN  Hide matching worktree paths (repeatable).\n  --mount-local DIR        Back this worktree-relative directory with sandbox storage (repeatable).\n\n"
 
 var sandboxActionHelp = map[string]string{
+	"adb":        "orbit sandbox adb <id> [--port N] — connect local adb to the device until interrupted.\n",
+	"reset":      "orbit sandbox reset <id> — discard apps and data and restore the clean snapshot.\n",
+	"screenshot": "orbit sandbox screenshot <id> --out PATH — save the device display as a PNG.\n",
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--kind linux|android] [--profile PROFILE] [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
 Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
 Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
@@ -172,7 +178,7 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--kind linux|android] [--profile PROFILE] [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
 		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
@@ -246,6 +252,8 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		return err
 	}
 	switch action {
+	case "adb", "reset", "screenshot":
+		return cmdSandboxAndroid(action, args[1:], out, errW)
 	case "exec":
 		// exec's own failures exit 255, as a lost connection does: any other status is the command's.
 		opts, err := parseSandboxExecArgs(args[1:])
