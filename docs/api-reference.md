@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 614 |
+| `user` | 617 |
 | `admin` | 45 |
-| `runner` | 275 |
+| `runner` | 276 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **980** |
+| **Total** | **984** |
 
 ## Public routes
 
@@ -322,6 +322,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/owner-requests` | query `state` | `OwnerRequestsController.list` |
 | `GET` | `/api/owner-requests/:id` | path `id` | `OwnerRequestsController.get` |
 | `POST` | `/api/owner-requests/:id/apply` | body `ApplyOwnerRequestChangeDto`; path `id` | `OwnerRequestsController.applyChange` |
+| `POST` | `/api/owner-requests/:id/apply-landing-policy` | path `id` | `OwnerRequestsController.applyLandingPolicy` |
 | `POST` | `/api/owner-requests/:id/apply-settings` | path `id` | `OwnerRequestsController.applySettings` |
 | `POST` | `/api/owner-requests/:id/create-wiki` | path `id` | `OwnerRequestsController.createWiki` |
 | `POST` | `/api/owner-requests/:id/decline` | body `DeclineOwnerRequestDto`; path `id` | `OwnerRequestsController.decline` |
@@ -369,6 +370,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/projects/:id/integration/jobs/:jobId/abandon` | path `id`, `jobId` | `ProjectIntegrationRetryController.abandonIntegrationJob` |
 | `POST` | `/api/projects/:id/integration/jobs/:jobId/retry` | path `id`, `jobId` | `ProjectIntegrationRetryController.retryTimedOutJob` |
 | `POST` | `/api/projects/:id/integration/observe` | body `ObserveIntegrationDto`; path `id` | `ProjectIntegrationRetryController.observeIntegration` |
+| `GET` | `/api/projects/:id/landing-policy` | path `id` | `ProjectsController.landingPolicy` |
+| `PATCH` | `/api/projects/:id/landing-policy` | body `UpdateProjectLandingPolicyDto`; path `id` | `ProjectsController.updateLandingPolicy` |
 | `GET` | `/api/projects/:id/open-items` | path `id` | `ProjectsController.openItemsOf` |
 | `POST` | `/api/projects/:id/open-items/:itemId/accept` | path `id`, `itemId` | `ProjectsController.acceptOpenItem` |
 | `POST` | `/api/projects/:id/open-items/:itemId/answer` | body `AnswerOpenItemDto`; path `id`, `itemId` | `ProjectsController.answerOpenItem` |
@@ -916,6 +919,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/projects/:id/integration` | path `id`; query `check`, `claim`, `cursor`, `jobId`, `round`, `timelineCursor` | `RunnerProjectsController.getProjectIntegration` |
 | `POST` | `/api/runner/projects/:id/integration/jobs/:jobId/abandon` | body `AbandonIntegrationJobDto`; path `id`, `jobId` | `RunnerProjectsController.abandonIntegrationJob` |
 | `POST` | `/api/runner/projects/:id/integration/observe` | body `ObserveIntegrationDto`; path `id` | `RunnerProjectsController.observeIntegration` |
+| `POST` | `/api/runner/projects/:id/landing-policy/propose-change` | body `ProposeLandingPolicyChangeDto`; path `id` | `RunnerProjectsController.proposeLandingPolicyChange` |
 | `POST` | `/api/runner/projects/:id/open-items/:itemId/hand-over` | body `HandOverOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.handOverOpenItem` |
 | `POST` | `/api/runner/projects/:id/open-items/:itemId/resolve` | body `ResolveOpenItemDto`; path `id`, `itemId` | `RunnerProjectsController.resolveOpenItem` |
 | `POST` | `/api/runner/projects/:id/owner-questions` | body `AskOwnerDto`; path `id` | `RunnerProjectsController.askOwner` |

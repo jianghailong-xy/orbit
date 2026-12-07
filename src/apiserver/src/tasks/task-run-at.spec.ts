@@ -205,8 +205,8 @@ test('a prerequisite finishing does not start a task scheduled for later', async
   assert.equal(chainReads.length, 1, 'one chain read finds every released dependent');
   assert.equal(
     raw.statements.length,
-    3,
-    'the pass reads the budget once (two statements) and walks the dependency chain once',
+    4,
+    'the pass reclaims failed runs once, reads the budget once (two statements), and walks the dependency chain once',
   );
   const chain = chainReads[0];
   // The relation is resolved the other way round now — which names resolve to this completion,
