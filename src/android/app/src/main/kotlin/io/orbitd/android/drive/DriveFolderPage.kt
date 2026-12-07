@@ -59,6 +59,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /**
  * A folder of Drive (board 04-android frames 2, 3, 5, 7 and 13; docs/mocks/drive-mac-android-files-native ⑤-⑦): full-width Material
@@ -139,10 +141,10 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
         IconButton(onClick = { naming = true }, Modifier.testTag("drive-new-folder")) { Icon(painterResource(R.drawable.ic_folder_plus), DriveLogic.NEW_FOLDER) }
         Box {
             IconButton(onClick = { menu = true }, Modifier.testTag("drive-menu")) { Icon(painterResource(R.drawable.ic_more), "More") }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(DriveLogic.SELECT) }, modifier = Modifier.testTag("drive-select"),
                     onClick = { menu = false; selected = emptySet(); store.selecting = true })
-                HorizontalDivider()
+                OrbitMenuDivider()
                 Text(DriveLogic.SORT_BY, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp), fontSize = 12.5.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 DriveLogic.SortKey.entries.forEach { key ->
@@ -150,7 +152,7 @@ internal fun DriveFolderPage(store: DriveStore, route: OrbitRoute, open: (OrbitR
                         trailingIcon = if (store.sort.key == key) { { Text(if (store.sort.ascending) "↑" else "↓") } } else null,
                         onClick = { menu = false; store.sortBy(key) })
                 }
-                HorizontalDivider()
+                OrbitMenuDivider()
                 // Uploads only while something goes up, waits or failed, or a sync runs or left files behind.
                 if (uploads.any { it.state != DriveUploadState.DONE } || store.syncs.any { it.running || it.needsHandling })
                     DropdownMenuItem(text = { Text(DriveLogic.UPLOADS) }, onClick = { menu = false; uploadsSheet = true })

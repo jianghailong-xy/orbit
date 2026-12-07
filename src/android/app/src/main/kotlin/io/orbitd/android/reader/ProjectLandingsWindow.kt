@@ -82,6 +82,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 // A project's Landings window (owner 2026-10-27, docs/mocks/landings-one-window; contract §2.9 LS6 and §3.6, revision 28; web
 // `ProjectLandingsWindow.tsx`): every landing the project has had, read like a conversation — the settled ones by day, oldest at the
@@ -382,7 +383,7 @@ internal fun ProjectLandingsWindow(app: OrbitApplication, handle: SessionHandle,
             IconButton(onClick = { barMenu = true }, modifier = Modifier.testTag("landings-more")) {
                 Icon(painterResource(R.drawable.ic_more), "More actions")
             }
-            DropdownMenu(barMenu, { barMenu = false }, Modifier.testTag("landings-menu")) {
+            OrbitDropdownMenu(barMenu, { barMenu = false }, Modifier.testTag("landings-menu")) {
                 state.coordinatorId?.let { id ->
                     DropdownMenuItem(text = { Text(LandingSessionCopy.OPEN_COORDINATOR) }, modifier = Modifier.testTag("landings-menu:coordinator"),
                         onClick = { barMenu = false; open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK)) })

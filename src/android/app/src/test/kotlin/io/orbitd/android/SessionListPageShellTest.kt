@@ -334,6 +334,7 @@ class SessionListPageShellTest {
         compose.onNode(hasText("Research") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
         compose.onNode(hasText("Alpha") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("Back").assertExists()
+        compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
         compose.onNodeWithContentDescription("Start a new session in Research").assertExists()
         compose.onAllNodesWithTag("session-search").assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("Session scope", substring = true)).assertCountEquals(0)
@@ -429,11 +430,14 @@ class SessionListPageShellTest {
         // The folder under the session is put there once its detail is read (its workspace and lifecycle); a Back before that goes to
         // the schedule, so the detail is what Back waits for, however long a loaded host takes to answer it.
         await { app().realtime.state.value.session?.takeIf { ObjectId.same(it.id, NavShell.RUN) }?.snapshot?.detail != null }
-        // A session page's bar carries back and its own menu, not the drawer (1da59c34c2, as iOS): Back lands in the
-        // workspace's Scheduled runs folder, whose bar opens the drawer on that workspace.
+        // Pushed pages carry back and their own actions, not a trailing drawer button (as on iOS): Back lands in the
+        // workspace's Scheduled runs folder, and Back again on that workspace's list, where the leading drawer opens on it.
         compose.onNodeWithContentDescription("Back").performClick()
         await { exists(hasRowMenu("Options for Completed run")) }
         compose.onNode(hasText("Scheduled runs") and hasAnyAncestor(hasTestTag("app-bar")), useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Back").performClick()
+        await { exists(hasContentDescription("Open navigation")) }
         openDrawer()
         await { exists(drawerRow("Alpha") and isSelected()) }
         compose.onNodeWithTag("drawer:scheduled").assertIsNotSelected()

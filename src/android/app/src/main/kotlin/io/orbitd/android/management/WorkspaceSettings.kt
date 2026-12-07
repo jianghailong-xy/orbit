@@ -18,6 +18,7 @@ import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** AgentDefaults.efforts(for:model:catalog:) and Effort.label, for the workspace form's picker. Asked of the engine the workspace's
  * next session runs on, never of the provider's slug: a key on Codex's protocol offers Codex's levels (contract §2.3). */
@@ -132,7 +133,7 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                 Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { expanded = true }.padding(vertical = 12.dp)) {
                     Text("Effort", Modifier.weight(1f)); Text(WorkspaceEffort.label(effort), color = Ink.muted)
                 }
-                DropdownMenu(expanded, { expanded = false }) {
+                OrbitDropdownMenu(expanded, { expanded = false }) {
                     options.forEach { value ->
                         DropdownMenuItem(text = { Text(WorkspaceEffort.label(value)) }, trailingIcon = if (value == effort) { { Text("✓") } } else null,
                             onClick = { expanded = false; effort = value })

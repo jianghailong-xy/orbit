@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * Trash (board frame 11; D6, D11, D17, rule 3): grouped by the folder an item was deleted from and when — one delete is one group,
@@ -127,7 +128,7 @@ private fun TrashRow(store: DriveStore, entry: DriveEntry, line: AnnotatedString
                 IconButton(onClick = { menu = true }, Modifier.size(36.dp)) {
                     Icon(painterResource(R.drawable.ic_more), "Actions for ${entry.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(DriveLogic.RESTORE) }, onClick = { menu = false; restore() }, modifier = Modifier.testTag("drive-trash-restore"))
                     restoreCopy?.let { DropdownMenuItem(text = { Text(DriveLogic.RESTORE_AS_COPY) }, onClick = { menu = false; it() }) }
                     DropdownMenuItem(text = { Text(DriveLogic.DELETE_FOR_GOOD, color = MaterialTheme.colorScheme.error) },

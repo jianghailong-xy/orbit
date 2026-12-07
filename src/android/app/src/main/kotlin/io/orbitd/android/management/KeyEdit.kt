@@ -13,6 +13,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * An edit of one of the account's own keys from its page (PATCH providers/mine/:id), iOS's `ProviderKeyEdit` word for word: only what
@@ -85,7 +86,7 @@ internal fun KeyEditDialog(key: JsonObject, turnOffNote: String?, save: suspend 
                         Text("${models.firstOrNull { it.first == defaultModel }?.second ?: defaultModel.orEmpty()} ▾")
                     }
                 }
-                DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                OrbitDropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
                     models.forEach { (value, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { defaultModel = value; picking = false }) }
                 }
             }
