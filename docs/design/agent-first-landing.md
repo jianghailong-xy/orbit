@@ -1,6 +1,6 @@
 # Agent-First Landing: Policy-Governed Verification Over Thin Platform Primitives
 
-> Status: design proposal (draft for owner review; nothing here is built).
+> Status: approved design (the owner ruled on R1–R6 and D1–D6 on 2026-12-07; ready for phased implementation; nothing here is built yet).
 > Date: 2026-12-07.
 > Builds on:
 > - `docs/project-integration-line-contract.md` (v1 integration contract, revisions 1–47; "the v1 contract" below)
@@ -45,16 +45,16 @@ Instead of encoding landing strategy in apiserver state machines and static shel
 | R5 | Knowledge division | **Repo Wiki** = *"how to test this repository and where the traps are"* (shared). **Project Landing Policy** = *"what bar this specific project must meet"* (flexible per project). |
 | R6 | Escalation timer | Retire per-project `Escalate after: 2 hours` from Landing settings. Semantic blockages are escalated **immediately** by the agent; dead/wedged coordinators are caught by a platform liveness dead-man's switch. |
 
-**Open decisions for the owner (details in §14):**
+**Owner rulings on D1–D6 (2026-12-07, details in §14):**
 
-| # | Question | Recommended | Alternative |
-|---|---|---|---|
-| D1 | Optional `Hard guardrails` in Project Settings | Keep as a collapsed optional disclosure (`None ›` by default) for projects that want a non-negotiable floor (e.g., GitHub PR checks or a pinned command). | Remove entirely from Settings; express everything in Landing Policy + GitHub branch protection. |
-| D2 | Policy Agent final sign-off turn | Fast-path: if all planned `SHELL` and `AGENT_CHECK` steps return clean `PASS` with no warnings, the plan + green receipts *are* the Gate Pass (zero extra LLM turn). Invoke Policy Agent for final judgment only on warnings, partial failures, or `NEEDS_OWNER`. | Always run a second Policy Agent sign-off turn after execution completes. |
-| D3 | Smart Catch-Up threshold when `main` moves | Rebase onto new `main` tip and ask Policy Agent to inspect `old_base..new_base`; allow a fast delta check on the new `candidate_tree_sha'` when upstream changes are disjoint, preserving strict `verified_tree == landed_tree`. | Always re-run the full Inspection Plan whenever `main` advances. |
-| D4 | Staging branch cleanup & naming | Coordinator may create/use ephemeral staging refs under `refs/heads/orbit/stage/<project>-<slug>` (auto-cleaned on land/settle), or land task branches directly. | Keep `refs/heads/project/<slug>` as the sole convention for staging branches. |
-| D5 | Policy Agent model tier | Pin Policy Agent to a strong reasoning model (configurable at account/tier level, independent of task worker model), since it runs once per `main` candidate (~10s) and guards production integrity. | Inherit the project coordinator's model. |
-| D6 | Rollout strategy | Three-phase migration (§12): (1) Policy + Gate + `execute_plan` alongside v1, (2) Fluid topology & Smart Catch-Up, (3) UI simplification & v1 column retirement. | Single cutover for new projects only; keep v1 frozen for existing projects. |
+| # | Question | Ruled Decision |
+|---|---|---|
+| D1 | Optional `Hard guardrails` in Project Settings | **Keep collapsed (`None ›` by default)** for projects that want a non-negotiable floor (e.g. GitHub PR checks or a pinned command). |
+| D2 | Policy Agent post-execution sign-off | **Always go through the Policy Agent:** after `execute_plan` completes, the Policy Agent always runs a sign-off turn (`JUDGING`) reviewing every step's output/evidence and explicitly issuing `GateVerdict` (`PASS \| FAIL \| NEEDS_OWNER`). No fast-path bypass. |
+| D3 | Smart Catch-Up when `main` moves | **Allow incremental planning:** rebase onto the new `main` tip and have the Policy Agent produce a delta Inspection Plan for `old_base..new_base` (bounded to 3 cycles), still strictly preserving `verified_tree == landed_tree`. |
+| D4 | Staging branch naming | **Keep `refs/heads/project/<slug>`** (existing `project/<title-slug>-<publicId8>` convention) whenever a coordinator uses a staging branch. |
+| D5 | Policy Agent model | **Inherit** the project coordinator's model. |
+| D6 | Rollout strategy | **Three-phase migration (§12)** from v1 with legacy `merge_check_command` compatibility mapped as a hard guardrail until edited/retired. |
 
 ---
 
@@ -183,7 +183,7 @@ In Agent-First Landing, **topology is fluid**:
 - **Coordinator controls integration cadence:**
   - **Direct-to-`main` (1 task):** Hotfix or isolated single task → Coordinator submits that task's branch directly as a Landing Candidate for `main`.
   - **Batched landing (N tasks):** 4 independent UI tasks complete in parallel → Coordinator submits all 4 commits in a single `prepare_candidate` call, verifying the combined tree **once** instead of 4+1=5 times.
-  - **Incremental staging branch:** For a 15-task project with deep dependencies, the Coordinator creates/uses a staging branch (`refs/heads/orbit/stage/<project>-<slug>`, or merges task branches onto it via a lightweight staging primitive) so downstream tasks fork from the combined staging tip without paying a `main` gate on every hop.
+  - **Incremental staging branch:** For a 15-task project with deep dependencies, the Coordinator creates/uses the project's staging branch (`refs/heads/project/<slug>`, preserving the existing `project/<title-slug>-<publicId8>` convention per D4) via a lightweight staging primitive so downstream tasks fork from the combined staging tip without paying a `main` gate on every hop.
   - **Milestone promotions:** In a long-running project, the Coordinator can submit Landing Candidates to `main` after each coherent milestone rather than waiting for 100% project completion (retiring hardcoded K7).
   - **Zero-commit projects/tasks:** Never create a staging branch and never submit a Landing Candidate (preserving P-M1 cleanly with zero special-case flags).
 
@@ -208,9 +208,10 @@ How do dependent tasks (`T2` depends on `T1`) get `T1`'s code without a mandator
 The Policy Agent is **never** the Project Coordinator and **never** a task's work session.
 
 - **Fresh context per candidate:** Spawned as a short-lived, read-only `POLICY_GATE` session (does not inherit the Coordinator's conversation history or sunk-cost bias to "just ship it").
-- **Read-only toolset:** May read files in the candidate checkout, inspect git diffs/history, query `wiki_search` / `wiki_read`, and emit the structured `InspectionPlan` or final `GateVerdict`.
+- **Model (D5):** Inherits the project coordinator's model.
+- **Read-only toolset:** May read files in the candidate checkout, inspect git diffs/history, query `wiki_search` / `wiki_read`, and emit the structured `InspectionPlan` and post-execution `GateVerdict`.
 - **Forbidden actions:** Cannot modify repository files, cannot commit, cannot push, cannot edit `ProjectLandingPolicy`, cannot invoke `land_tree`.
-- **Cost profile:** Invoked once per `main` Landing Candidate (not per internal staging hop), taking ~5–15 seconds to replace 1–3 hours of blind CI.
+- **Two-step gate lifecycle (D2):** Runs twice per `main` Landing Candidate (not on internal staging hops): (1) `PLANNING` — inspects the diff, Policy, and Repo Wiki to emit `InspectionPlan`; (2) `JUDGING` — after `execute_plan` completes, always reviews every step's actual output, exit code, and verifier evidence before explicitly issuing `GateVerdict` (`PASS | FAIL | NEEDS_OWNER`). Even if every shell command exits `0`, the Policy Agent verifies that no checks were silently skipped or reported caveats before signing `PASS`.
 
 ### 6.2 Policy Agent Inputs
 
@@ -342,13 +343,18 @@ interface ExternalGateStep {
   PREPARING ──(conflict)──────────────► CONFLICT ──► [route to author / coordinator]
       │
       ▼ (clean candidate_tree_sha)
-  PLANNING  ──(Policy Agent session)──► [InspectionPlan persisted]
+  PLANNING  ──(Policy Agent turn 1)───► [InspectionPlan persisted]
       │
       ▼
   VERIFYING ──(any step fails)────────► FAILED   ──► [route to author / coordinator]
       │     ──(step stalled)──────────► STALLED  ──► [stall triage / escalate]
       │
-      ▼ (all steps green + Gate PASS)
+      ▼ (all planned steps finished)
+  JUDGING   ──(Policy Agent turn 2: always reviews receipts & evidence, D2)
+      │     ──(GateVerdict = FAIL)────► FAILED   ──► [route to author / coordinator]
+      │     ──(GateVerdict = NEEDS_OWNER)──────────► AWAITING_OWNER
+      │
+      ▼ (GateVerdict = PASS)
   ┌───┴─────────────────────────────────────────┐
   │ authority = ASK_OWNER                       │ authority = AUTOMATIC
   │ or Policy Agent flagged requiresOwnerReview │ & no owner review required
@@ -359,8 +365,8 @@ interface ExternalGateStep {
                                              LANDED                        │
                                                                            ▼
                                                         re-prepare on new base_sha
-                                                        → Policy Agent delta plan
-                                                        → VERIFYING (fast delta)
+                                                        → Policy Agent delta plan (D3)
+                                                        → VERIFYING → JUDGING
 ```
 
 Every transition is driven by a **committed fact** (runner result, verifier verdict, Policy Agent plan, owner action, GitHub webhook/read). No transition is invented by a business-logic clock.
@@ -486,7 +492,7 @@ model LandingCandidate {
   baseSha             String?   @map("base_sha") @db.Char(40)
   candidateCommitSha  String?   @map("candidate_commit_sha") @db.Char(40)
   candidateTreeSha    String?   @map("candidate_tree_sha") @db.Char(40)
-  /// PREPARING | PLANNING | VERIFYING | AWAITING_OWNER | LANDING | CATCHING_UP | LANDED | CONFLICT | FAILED | STALLED | DECLINED | CANCELLED
+  /// PREPARING | PLANNING | VERIFYING | JUDGING | AWAITING_OWNER | LANDING | CATCHING_UP | LANDED | CONFLICT | FAILED | STALLED | DECLINED | CANCELLED
   state               String
   /// Parent candidate if created by Smart Catch-Up on target move.
   catchUpFromId       String?   @map("catch_up_from_id") @db.Uuid
@@ -557,9 +563,9 @@ model LandingPlanStep {
 |---|---|---|---|
 | **Start Request** | `project_request_start` (gains `landingPolicy: { targetRef?, authority?, policyText, hardGuardrails? }`) | Coordinator | Proposes project-specific landing policy grounded in Repo Wiki for owner confirmation on Start Card. |
 | **Policy Edit** | `PATCH /projects/:id/landing-policy` (owner interactive) / `project_update` (files confirmation card when called by agent) | Owner / Coordinator (via card) | Updates the sealed Landing Policy and bumps `policyRevision`. |
-| **Fluid Staging** | `landing_stage_commits { projectId, taskIds[], stagingRef? }` | Coordinator | Fast, check-free (or lightweight) staging merge onto an ephemeral staging branch so dependent tasks can build on combined work. |
-| **Submit Candidate** | `landing_submit_candidate { projectId, taskIds[] | commits[], targetRef?, note? }` | Coordinator | Runs `prepare_candidate` → invokes Independent Policy Agent → `execute_plan` → `land_tree` (or `AWAITING_OWNER`). |
-| **Policy Agent Internal** | `policy_gate_submit_plan` / `policy_gate_record_verdict` | System `POLICY_GATE` session only | Submits the structured `InspectionPlan` (validated against `hardGuardrails`) or records final verdict on ambiguous outcomes. |
+| **Fluid Staging** | `landing_stage_commits { projectId, taskIds[], stagingRef? }` | Coordinator | Fast, check-free (or lightweight) staging merge onto `refs/heads/project/<slug>` (D4) so dependent tasks can build on combined work. |
+| **Submit Candidate** | `landing_submit_candidate { projectId, taskIds[] \| commits[], targetRef?, note? }` | Coordinator | Runs `prepare_candidate` → Policy Agent `PLANNING` → `execute_plan` → Policy Agent `JUDGING` → `land_tree` (or `AWAITING_OWNER`). |
+| **Policy Agent Internal** | `policy_gate_submit_plan` / `policy_gate_record_verdict` | System `POLICY_GATE` session only | Submits the structured `InspectionPlan` (validated against `hardGuardrails`) and, after execution completes, always records the signed `GateVerdict` (`PASS \| FAIL \| NEEDS_OWNER`) after reviewing all step receipts (D2). |
 | **Verifier Internal** | `verifier_report_step_result` | System `VERIFIER` session only | Records `PASS | FAIL | NEEDS_OWNER`, summary, and `file_upload` evidence IDs for its assigned `LandingPlanStep`. |
 | **Owner Merge Decision** | `POST /projects/:id/landings/:candidateId/approve` & `/decline` | Owner interactive | Approves or declines a verified candidate in `AWAITING_OWNER`. |
 | **Observe** | `GET /projects/:id/landings` / `project_landing_get` | Owner / Coordinator / Author | Reads live Inspection Plans, step liveness, `explicitlySkipped[]`, evidence links, and `verified_tree == landed_tree` receipts. |
@@ -662,13 +668,13 @@ Because verification quality depends on the Policy Agent's judgment, maintain an
 
 ---
 
-## 14. Open Questions & Decisions for the Owner
+## 14. Recorded Owner Decisions (D1–D6, 2026-12-07)
 
-Before starting Phase 1 implementation, please confirm or override D1–D6:
+All six design decisions were settled by the owner on 2026-12-07:
 
-1. **D1 — Optional `Hard guardrails` in Settings:** Keep as a collapsed optional disclosure (`None ›` by default), or drop it completely and rely purely on Landing Policy + GitHub branch protection?
-2. **D2 — Policy Agent final sign-off turn:** Use the fast path (all planned steps cleanly `PASS` → immediate Gate Pass with no second LLM turn), or always run a post-execution Policy Agent sign-off turn?
-3. **D3 — Smart Catch-Up on `main` moves:** Allow Policy Agent delta plans on rebased `candidateTreeSha'` (bounded to 3 cycles), or always re-run the full Inspection Plan when `main` advances?
-4. **D4 — Staging branch namespace:** Use `refs/heads/orbit/stage/<project>-<slug>` (ephemeral, auto-cleaned on land), or keep `refs/heads/project/<slug>`?
-5. **D5 — Policy Agent model tier:** Pin Policy Agent to a strong reasoning tier independently of worker models, or inherit the project coordinator's model?
-6. **D6 — Rollout strategy:** Three-phase migration with legacy `merge_check_command` compatibility, or new projects only?
+1. **D1 — Optional `Hard guardrails` in Settings:** Keep as a collapsed optional disclosure (`None ›` by default).
+2. **D2 — Policy Agent post-execution sign-off:** Always go through the Policy Agent (`JUDGING` turn after `execute_plan` completes) to inspect every step's output/evidence and explicitly issue `GateVerdict`.
+3. **D3 — Smart Catch-Up on `main` moves:** Allow incremental / delta planning on the rebased `candidateTreeSha'` (bounded to 3 cycles, still enforcing `verified_tree == landed_tree` and Policy Agent `JUDGING`).
+4. **D4 — Staging branch namespace:** Keep `refs/heads/project/<slug>` (existing `project/<title-slug>-<publicId8>` convention).
+5. **D5 — Policy Agent model:** Inherit the project coordinator's model.
+6. **D6 — Rollout strategy:** Three-phase migration from v1 with legacy `merge_check_command` compatibility mapped as a hard guardrail until edited/retired.
