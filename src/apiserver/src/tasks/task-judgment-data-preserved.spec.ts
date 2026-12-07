@@ -3873,6 +3873,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2226_project_non_code_drop',
       // Rewrites dispatch identity and widens the engine check on task. Judgment evidence stays intact.
       '2227_grok_engine',
+      // 2227 adds the kind, profile and PVC shape constraint only to managed_sandbox.
+      '2227_managed_sandbox_kind',
       // 2232 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
       // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
       // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
@@ -3940,6 +3942,10 @@ test('after 0246, no migration number is used twice: a duplicate reorders the le
   // not matter. Exactly this pair: any other number shared after 0246 still fails below.
   const APPLIED_SHARED: Readonly<Record<string, readonly string[]>> = {
     '0990': ['0990_runner_keep_free_default', '0990_schedule_land'],
+    // 2227_managed_sandbox_kind (the Android sandbox rollout line) was applied on production at 2026-12-07 09:32Z
+    // while main took 2227_grok_engine in v0.1.261-beta.191; renaming the first would run it again there. One
+    // touches managed_sandbox and the other the task engine check and dispatch slugs, so their order does not matter.
+    '2227': ['2227_grok_engine', '2227_managed_sandbox_kind'],
   };
   const byNumber = new Map<string, string[]>();
   for (const dir of dirs) {

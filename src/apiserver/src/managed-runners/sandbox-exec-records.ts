@@ -47,6 +47,7 @@ export const SANDBOX_EXEC_UNKNOWN_COMMAND = 'SANDBOX_EXEC_UNKNOWN_COMMAND';
 type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxExec'>;
 
 export interface ExecAttachment {
+  generation?: number;
   /** The row's id. */
   execId: string;
   sandboxId: string;
@@ -63,6 +64,31 @@ export async function attachExec(
   now: Date,
 ): Promise<ExecAttachment> {
   return inSandboxAccount(prisma as PrismaClient, input.accountId, (tx) => takeAttachment(tx, input, now));
+}
+
+/** The supervisor keeps one device connection per ID. A new relay replaces the old holder. */
+export async function attachAdb(prisma: Db, sandboxId: string, accountId: string, sessionId: string | null,
+  id: string, resume: boolean, now: Date): Promise<ExecAttachment> {
+  return inSandboxAccount(prisma as PrismaClient, accountId, async tx => {
+    await requireExecSandbox(tx, { sandboxId, accountId });
+    const commandId = 'adb-' + id;
+    const where = { sandboxId_commandId: { sandboxId, commandId } };
+    const prior = await tx.managedSandboxExec.findUnique({ where });
+    if ((prior && (prior.sessionId !== sessionId || prior.state !== 'RUNNING')) || (!prior && resume)) {
+      throw new ExecAttachRefused(404, 'ANDROID_ADB_TRANSPORT_LOST', 'This Android device connection is unavailable.');
+    }
+    await requireAttachRoom(tx, sandboxId, now, prior?.id);
+    if (!prior) {
+      const retained = await tx.managedSandboxExec.count({ where: { sandboxId, commandId: { startsWith: 'adb-' },
+        state: 'RUNNING', heartbeatAt: { gt: new Date(now.getTime() - 600_000) } } });
+      if (retained >= SANDBOX_EXEC_MAX_ATTACHED) throw new ExecAttachRefused(429, SANDBOX_EXEC_TOO_MANY, 'Eight Android device connections are already retained.');
+    }
+    const hold = { attachedCount: 1, heartbeatAt: now };
+    const row = prior ? await tx.managedSandboxExec.update({ where, data: { ...hold, mountHolder: { increment: 1 } } })
+      : await tx.managedSandboxExec.create({ data: { ...hold, sandboxId, sessionId, commandId, startedAt: now, mountHolder: 1 } });
+    await tx.managedSandbox.update({ where: { id: sandboxId }, data: { lastExecAt: now } });
+    return { execId: row.id, sandboxId, generation: row.mountHolder };
+  });
 }
 
 /** attachExec's unit, in the account's transaction: the state and the cap read, then the row and the sandbox written. */
@@ -132,13 +158,13 @@ export async function nameExec(prisma: Db, execId: string, commandId: string): P
 
 /** An attached relay's beat: its row and the sandbox's last exec. */
 export async function beatExec(prisma: Db, at: ExecAttachment, now: Date): Promise<void> {
-  await prisma.managedSandboxExec.updateMany({ where: { id: at.execId, attachedCount: { gt: 0 } }, data: { heartbeatAt: now } });
+  await prisma.managedSandboxExec.updateMany({ where: { id: at.execId, mountHolder: at.generation, attachedCount: { gt: 0 } }, data: { heartbeatAt: now } });
   await prisma.managedSandbox.updateMany({ where: { id: at.sandboxId }, data: { lastExecAt: now } });
 }
 
 /** The client left, or the relay ended: one attachment fewer. */
 export async function detachExec(prisma: Db, at: ExecAttachment, now: Date): Promise<void> {
-  await prisma.managedSandboxExec.updateMany({ where: { id: at.execId, attachedCount: { gt: 0 } }, data: { attachedCount: { decrement: 1 } } });
+  await prisma.managedSandboxExec.updateMany({ where: { id: at.execId, mountHolder: at.generation, attachedCount: { gt: 0 } }, data: { attachedCount: { decrement: 1 } } });
   await prisma.managedSandbox.updateMany({ where: { id: at.sandboxId }, data: { lastExecAt: now } });
 }
 
@@ -181,7 +207,7 @@ export async function unheldExecs(prisma: Db, deploymentId: string, now: Date, l
   return prisma.managedSandboxExec.findMany({
     where: {
       state: 'RUNNING',
-      sandbox: { deploymentId, state: { in: [...EXEC_SANDBOX_STATES] }, podName: { not: null } },
+      sandbox: { deploymentId, kind: 'LINUX', state: { in: [...EXEC_SANDBOX_STATES] }, podName: { not: null } },
       NOT: { attachedCount: { gt: 0 }, heartbeatAt: { gt: fresh } },
     },
     select: { id: true, sandboxId: true, commandId: true, attachedCount: true, heartbeatAt: true, mountMode: true, sandbox: { select: { podName: true } } },

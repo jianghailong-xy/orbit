@@ -20,7 +20,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { ManagedSandbox, PrismaClient } from '@prisma/client';
+import type { PrismaClient } from '@prisma/client';
 
 import { POSTGRES } from '../test-support/sandbox-world';
 import { QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
@@ -65,7 +65,7 @@ test('the sandbox lifecycle: a stuck Pod\'s failure quotes Kubernetes', { skip: 
     });
   };
   /** The row at its state's deadline, stepped once: its failure. */
-  const atDeadline = async (w: QueueWorld, id: string, by: QueueWorld = w): Promise<ManagedSandbox> => {
+  const atDeadline = async (w: QueueWorld, id: string, by: QueueWorld = w) => {
     const row = await w.row(id);
     w.later(row.stateDeadlineAt!.getTime() - w.clock.now.getTime());
     await by.lifecycle.advance(id);
