@@ -3898,7 +3898,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // upstream_ref protection; adds task_dependency.wait_for_upstream (BOOLEAN NOT NULL DEFAULT false);
       // widens project_integration_job_kind_chk for STAGE_TASK and project_coordinator_wake_event_chk
       // for LANDING_WORK_READY. No task row, preserved trigger/function, or DONE fence is named.
-      '2235_agent_first_landing_phase2'],
+      '2235_agent_first_landing_phase2',
+      // 2236 widens three LAND_TASK constraints/indexes for STAGE_TASK parity:
+      // project_integration_job_event_main_sync_held_chk (1582), project_integration_job_retry_kind_chk
+      // (0368), and project_integration_job_task_inflight_key (1527). No task row, preserved
+      // trigger/function, or DONE fence is named.
+      '2236_stage_task_constraints'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
