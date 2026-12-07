@@ -18,6 +18,7 @@ import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
  */
 
 type Db = PrismaService | Prisma.TransactionClient;
+type WorkspacesReader = Pick<Prisma.TransactionClient, 'wikiSpaceWorkspace' | 'workspace'>;
 
 /** A live workspace of the owner's, with the repository it is on when that says anything. */
 interface OwnerWorkspace {
@@ -34,7 +35,7 @@ const repositoryOf = (repoUrl: string | null): string | null => (repoUrl ? norma
  * is there (contract `space.trash`): its workspace is where its repository puts it, or in no wiki, and the row speaks again
  * if the wiki is restored before the workspace joins another.
  */
-async function rowsOf(db: Db, ownerId: string) {
+async function rowsOf(db: Pick<Prisma.TransactionClient, 'wikiSpaceWorkspace'>, ownerId: string) {
   return db.wikiSpaceWorkspace.findMany({
     where: { ownerId, space: { deletedAt: null } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -48,7 +49,7 @@ async function rowsOf(db: Db, ownerId: string) {
  * stays part of its space; `live` narrows the rows to workspaces that still exist.
  */
 export async function wikiWorkspacesOfSpaces(
-  db: Db,
+  db: WorkspacesReader,
   ownerId: string,
   spaces: ReadonlyArray<{ id: string; repoUrlNorm: string | null }>,
   { live = false }: { live?: boolean } = {},

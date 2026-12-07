@@ -8,7 +8,8 @@
     "`orders`: the home page's bands top to bottom on a phone, an article page's sections, the directory's",
     "first rows, Browse's and the index's sections. `directory`: the server's directory read → the groups the",
     "directory lists (a category with no topic left out, uncategorized topics last under `Other`, a topic's",
-    "count the entries its article was written from, null before it has one). `browse`: the same read → the",
+    "count the entries its article was written from, null before it has one; a category is the space's own, so the last one,",
+    "`release-garden`, is none of Orbit's old six and is drawn under its own title). `browse`: the same read → the",
     "lines Browse says. `index`: the index read's items → the letters and rows, Chinese titles by pinyin",
     "(`initials` pins the characters the old boundary string got wrong: 六 is L, 入 is R). `updated`: an",
     "article's head line, in `timeZone`. `entriesHints`: what the list under an article says it is — the entries the",
@@ -283,6 +284,26 @@
           "key": "collaboration",
           "title": "Collaboration",
           "topics": []
+        },
+        {
+          "key": "release-garden",
+          "title": "Release garden",
+          "topics": [
+            {
+              "slug": "release-notes",
+              "title": "Release notes",
+              "description": "How the release notes are cut from each tag.",
+              "category": "release-garden",
+              "article": {
+                "part": 0,
+                "kind": "article",
+                "title": "Release notes",
+                "entryCount": 3,
+                "generatedAt": "2026-09-27T11:00:00.000Z"
+              },
+              "parts": []
+            }
+          ]
         }
       ],
       "uncategorized": [
@@ -354,6 +375,17 @@
         ]
       },
       {
+        "title": "Release garden",
+        "topics": [
+          {
+            "slug": "release-notes",
+            "title": "Release notes",
+            "count": 3,
+            "parts": []
+          }
+        ]
+      },
+      {
         "title": "Other",
         "topics": [
           {
@@ -367,7 +399,7 @@
     ]
   },
   "browse": {
-    "summary": "18 articles · 5 topics · 911 entries",
+    "summary": "19 articles · 6 topics · 914 entries",
     "shown": 8,
     "shownPhone": 5,
     "categories": [
@@ -404,6 +436,18 @@
             "title": "UI 设计",
             "line": "147 entries · 5 articles",
             "parts": 4
+          }
+        ]
+      },
+      {
+        "title": "Release garden",
+        "summary": "1 topic · 1 article · 3 entries",
+        "topics": [
+          {
+            "slug": "release-notes",
+            "title": "Release notes",
+            "line": "3 entries · 1 article",
+            "parts": 0
           }
         ]
       },

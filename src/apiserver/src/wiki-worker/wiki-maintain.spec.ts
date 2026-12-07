@@ -236,6 +236,18 @@ test('the prompt names the repository, what it is, the topics and the dossier, a
     + 'entries. You output only a JSON array.');
 });
 
+test('a space with no topics is asked to name its own, and no topic is listed', () => {
+  const prompt = wikiMaintainPrompt(
+    { title: 'app', repo: { urlNorm: 'github.com/acme/app' }, topics: wikiMaintainTopicsOf([]) },
+    '',
+    'L1 owner: hello',
+  );
+  const table = prompt.slice(prompt.indexOf('TOPIC TABLE:'), prompt.indexOf('\nEXAMPLE'));
+  assert.ok(!/^- /mu.test(table), `no topic is listed: ${table}`);
+  assert.match(table, /This space has no topics yet: name each entry's own topic/u);
+  assert.match(table, /lowercase words joined by hyphens/u);
+});
+
 test('the off-topic answer is read bare and fenced, and nothing else is', () => {
   assert.equal(wikiMaintainOffTopic('{"offTopic": true}'), true);
   assert.equal(wikiMaintainOffTopic('```json\n{"offTopic": true}\n```'), true);
@@ -405,6 +417,14 @@ test('a topic the space does not have leaves the entry with none', () => {
   assert.equal((built.ops[0].body.entry as Record<string, unknown>).topics, undefined);
 });
 
+test('a space with no topics keeps the slug the model names, normalized', () => {
+  const built = buildWikiMaintainOps([pitfall('PORT 在导入时读取', { topic: 'Release Notes!' })],
+    portDossier(), wikiMaintainLines(portDossier()), gate(['src/app.go']), wikiMaintainTopicsOf([]));
+  assert.equal(built.ops.length, 1);
+  assert.equal(built.ops[0].topic, 'release-notes');
+  assert.deepEqual((built.ops[0].body.entry as Record<string, unknown>).topics, ['release-notes']);
+});
+
 test('the required fields are filled from the entry or its nested `fields`, and the dossier\'s date is the default', () => {
   const built = buildWikiMaintainOps([pitfall('A decision', {
     kind: 'decision',
@@ -420,7 +440,7 @@ test('the required fields are filled from the entry or its nested `fields`, and 
 });
 
 test('the retry suffix names the problems and the rejected entries, and asks for the array alone', () => {
-  const built: WikiMaintainBuilt = { ops: [], rejected: [{ kind: 'fact' }], problems: ['entry "x": kind "fact" is not one'], extracted: 1, dropped: 1, foreign: 0, principles: 0, titles: new Set() };
+  const built: WikiMaintainBuilt = { ops: [], rejected: [{ kind: 'fact' }], problems: ['entry "x": kind "fact" is not one'], extracted: 1, dropped: 1, foreign: 0, platform: 0, principles: 0, titles: new Set() };
   const suffix = wikiMaintainRetrySuffix('the answer', true, built);
   assert.match(suffix, /SOME ENTRIES IN YOUR ANSWER WERE REJECTED/);
   assert.match(suffix, /\[\{"kind":"fact"\}\]/u);
@@ -488,4 +508,43 @@ test('an answer\'s outcomes are read by position, with the first refusal\'s code
   assert.equal(wikiMaintainOutcomeAt(ops, 2).status, 'applied');
   assert.equal(wikiMaintainOutcomeAt(ops, 9).status, '', 'no answer at all is no status');
   assert.equal(wikiMaintainOutcomeAt([], 0).status, '');
+});
+
+// ── Platform knowledge in a space that is not Orbit's ───────────────────────────────────────────
+
+const PLATFORM_ITEM = () => pitfall('Bash run_in_background is blocked by Orbit hook', {
+  summary: 'The Orbit hook refuses Bash with run_in_background; use bg_run.',
+  symptom: 'The Orbit hook blocks the call',
+  cause: 'The hook allows only bg_run',
+  fix: 'Call bg_run',
+});
+
+test('the extraction prompt carries the platform rule only for a space marked off_topic', () => {
+  const ask = (platformKnowledge?: 'off_topic' | 'keep') => wikiMaintainPrompt(
+    { title: 'app', repo: { urlNorm: 'github.com/acme/app' }, topics: TOPICS, platformKnowledge }, '', 'L1 owner: hello');
+  assert.match(ask('off_topic'), /do NOT extract rules of the Orbit platform itself/u);
+  assert.equal(ask('keep'), ask(undefined), 'an unmarked space is asked exactly as before');
+  assert.doesNotMatch(ask(undefined), /Orbit platform/u);
+});
+
+test('in a marked space a platform-rule item is dropped and counted, and an ordinary one is kept; unmarked keeps both', () => {
+  const entries = [PLATFORM_ITEM(), pitfall('PORT 在导入时读取')];
+  const run = (mark: 'off_topic' | 'keep') => buildWikiMaintainOps(entries, portDossier(), wikiMaintainLines(portDossier()), gate(['src/app.go']), TOPICS,
+    new Date('2026-09-20T00:00:00Z'), mark);
+  const marked = run('off_topic');
+  assert.deepEqual(marked.ops.map((op) => op.title), ['PORT 在导入时读取']);
+  assert.equal(marked.platform, 1);
+  assert.equal(marked.dropped, 0);
+  assert.equal(marked.foreign, 0);
+  const unmarked = run('keep');
+  assert.equal(unmarked.ops.length, 2);
+  assert.equal(unmarked.platform, 0);
+});
+
+test('a retry\'s platform count is added to the first pass\'s', () => {
+  const entries = [PLATFORM_ITEM()];
+  const mk = () => buildWikiMaintainOps(entries, portDossier(), wikiMaintainLines(portDossier()), gate(['src/app.go']), TOPICS, new Date(), 'off_topic');
+  const first = mk();
+  mergeWikiMaintainBuilt(first, mk());
+  assert.equal(first.platform, 2);
 });

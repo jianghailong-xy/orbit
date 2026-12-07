@@ -3884,7 +3884,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2230_agent_first_landing_phase1',
       // 2231 validates the four NOT VALID CHECK constraints added on session by 2230 outside ACCESS EXCLUSIVE.
       // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
-      '2231_agent_first_landing_phase1_validate'],
+      '2231_agent_first_landing_phase1_validate',
+      // 2232 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
+      // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
+      // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
+      // function or DONE fence is named.
+      '2232_wiki_topic_own_categories',
+      // 2233 adds only the default branch to wiki_repo_snapshot.
+      '2233_wiki_snapshot_default_branch',
+      '2234_wiki_isolation_withdrawal'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
