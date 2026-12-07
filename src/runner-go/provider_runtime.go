@@ -74,8 +74,12 @@ type providerRuntime struct {
 // not a provider (runtimeProvider falls back to the default for anything else).
 var providerRuntimes = map[string]providerRuntime{
 	providerDsh: {
-		transport: transportJSONRPC,
-		run:       runDshSessionProcess,
+		// One resident `dsh --profile acp` per session (dsh_acp.go), with the Orbit `orbit-steer`
+		// Cordis plugin exposing `agent.steer()` + claim receipts (dsh_steer.go).
+		transport:       transportJSONRPC,
+		steersMidTurn:   true,
+		steerCapability: sessionDshSteerV1,
+		run:             runDshSessionProcess,
 	},
 	providerClaude: {
 		transport:     transportStreamJSON,
