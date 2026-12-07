@@ -31,7 +31,10 @@ import (
 const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox adb <id> [--port N]
+  orbit sandbox screenshot <id> --out PATH
+  orbit sandbox reset <id>
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
   orbit sandbox mount <id> [--read-only] [--exclude PATTERN]... [--local DIR]...
   orbit sandbox unmount <id>
@@ -43,7 +46,7 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>
   orbit sandbox cp <id>:<path> <dir>
 
-A sandbox is a Linux machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
+An Android sandbox is an ephemeral emulator. A Linux sandbox is a machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
 ` + "`orbit sandbox wake`" + ` brings it back as it was. Run in a session, these commands act for that session;
 run in your own shell, they act as you.
 
@@ -53,10 +56,13 @@ Run ` + "`orbit sandbox <command> --help`" + ` for one command's help.
 const mountControlHelp = "  --mount MODE             Mount this session's worktree read-only or read-write once the sandbox runs.\n  --mount-exclude PATTERN  Hide matching worktree paths (repeatable).\n  --mount-local DIR        Back this worktree-relative directory with sandbox storage (repeatable).\n\n"
 
 var sandboxActionHelp = map[string]string{
+	"adb":        "orbit sandbox adb <id> [--port N] — connect local adb to the device until interrupted.\n",
+	"reset":      "orbit sandbox reset <id> — discard apps and data and restore the clean snapshot.\n",
+	"screenshot": "orbit sandbox screenshot <id> --out PATH — save the device display as a PNG.\n",
 	"create": `orbit sandbox create — create a sandbox
 
 Usage:
-  orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
+  orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
 
 Answers at once with the sandbox's id and state: RESOLVING (WAKING for a wake), or QUEUED with its position when
 Orbit Cloud has no room. ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
@@ -65,7 +71,9 @@ Flags:
   --purpose TEXT       Required. What you will do in the sandbox, in one short sentence (at most 200 characters),
                        for example "Run the apiserver pg specs for the canary fix". The owner sees it as the
                        sandbox's title.
-  --image REF          The image to start from (default orbit-sandbox).
+  --kind linux|android  Create a Linux sandbox (default) or an ephemeral Android emulator.
+  --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet.
+  --image REF          Linux image to start from (default orbit-sandbox).
   --cpu N              Cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
                        compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
@@ -77,7 +85,7 @@ Flags:
 
 Refused in Plan and Don't Ask modes.
 ` + mountControlHelp + mountDescription + "\n",
-	"wake": `orbit sandbox wake — wake a stopped sandbox as it was
+	"wake": `orbit sandbox wake — wake a stopped Linux sandbox as it was
 
 Usage:
   orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]
@@ -115,7 +123,7 @@ Flags:
   --minutes N   Minutes to add; refused past 8 hours for this run.
   --json        Compact JSON.
 `,
-	"stop": `orbit sandbox stop — stop a sandbox, keeping its files until the purge date
+	"stop": `orbit sandbox stop — stop a sandbox. Linux files stay until the purge date. Android apps and data are discarded.
 
 Usage:
   orbit sandbox stop <id> [--json]
@@ -172,8 +180,8 @@ var sandboxCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "sandbox_create",
 		Argv:  []string{"orbit", "sandbox", "create"},
-		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
-		Arguments: []string{"--purpose <text> (required)", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
+		Usage: "orbit sandbox create --purpose TEXT [--image REF] [--kind linux|android] [--profile PROFILE] [--cpu N] [--ttl-minutes N] [--seed checkout|none] [--mount MODE] [--mount-exclude PATTERN] [--mount-local DIR] [--json]",
+		Arguments: []string{"--purpose <text> (required)", "--kind linux|android", "--profile <profile>", "--image <ref>", "--cpu <cores>", "--ttl-minutes <n>",
 			"--seed checkout|none", "--mount <mode>", "--mount-exclude <pattern>", "--mount-local <dir>", "--json"},
 		Mutates: true,
 	},
@@ -246,6 +254,8 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		return err
 	}
 	switch action {
+	case "adb", "reset", "screenshot":
+		return cmdSandboxAndroid(action, args[1:], out, errW)
 	case "exec":
 		// exec's own failures exit 255, as a lost connection does: any other status is the command's.
 		opts, err := parseSandboxExecArgs(args[1:])
@@ -288,6 +298,8 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	fs := newCLIFlagSet("orbit sandbox " + action)
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	purpose := fs.String("purpose", "", "")
+	kind := fs.String("kind", "", "")
+	profile := fs.String("profile", "", "")
 	image := fs.String("image", "", "")
 	seed := fs.String("seed", "", "")
 	cpu := fs.Float64("cpu", 0, "")
@@ -302,7 +314,7 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 	fs.Var(&locals, "mount-local", "")
 	allowed := map[string][]string{
 		"mount": {"json", "read-only", "exclude", "local"}, "unmount": {"json"},
-		"create": {"json", "purpose", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
+		"create": {"json", "purpose", "kind", "profile", "image", "seed", "cpu", "ttl-minutes", "mount", "mount-exclude", "mount-local"},
 		"wake":   {"json", "ttl-minutes", "cpu", "mount", "mount-exclude", "mount-local"},
 		"list":   {"json"},
 		"extend": {"json", "minutes"},
@@ -370,6 +382,12 @@ func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
 			return errors.New("orbit sandbox create needs --purpose: " + sandboxPurposeAdvice)
 		}
 		toolArgs["purpose"] = *purpose
+		if flagWasSet(fs, "kind") {
+			toolArgs["kind"] = *kind
+		}
+		if flagWasSet(fs, "profile") {
+			toolArgs["profile"] = *profile
+		}
 	}
 	if flagWasSet(fs, "image") {
 		toolArgs["image"] = *image

@@ -94,4 +94,19 @@ class PagePollTest {
         assertEquals(listOf(4_000L, 8_000L, 16_000L, 30_000L, 30_000L), (0..4).map { PagePolls.backoffMs(it, 1.0) })
         assertEquals(listOf(3_200L, 6_400L, 12_800L, 24_000L), (0..3).map { PagePolls.backoffMs(it, 0.0) })
     }
+
+    @Test fun withoutInitialReadItWaitsForAnEventOrTheFallback() = runTest {
+        val rig = Rig(this)
+        backgroundScope.launch {
+            PagePolls.follow(rig.signal, { rig.inFlightMs }, jitter = { 1.0 }, initialRead = false) { rig.reads += currentTime }
+        }
+        runCurrent()
+        assertEquals(emptyList<Long>(), rig.reads)
+        advanceTimeBy(10_000); runCurrent()
+        rig.event(); runCurrent()
+        advanceTimeBy(PagePolls.NUDGE_MS); runCurrent()
+        assertEquals(listOf(10_000L + PagePolls.NUDGE_MS), rig.reads)
+        advanceTimeBy(PagePolls.FALLBACK_MS); runCurrent()
+        assertEquals(listOf(12_000L, 72_000L), rig.reads)
+    }
 }

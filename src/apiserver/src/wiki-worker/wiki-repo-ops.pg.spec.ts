@@ -323,6 +323,7 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   const snapshot = await readWikiRepoSnapshot(h.prisma as unknown as PrismaService, { ownerId: h.owner.ownerId, spaceId: h.owner.spaceId });
   assert.ok(snapshot, 'the space has a snapshot');
   assert.equal(snapshot.sha, 'b'.repeat(40));
+  assert.equal(snapshot.defaultBranch, 'main', 'older runners omit the branch');
   assert.equal(snapshot.bytes, bytes);
   assert.equal(snapshot.digest, digest);
   assert.equal(snapshot.index, payload, 'the fragments reassemble to exactly the bytes that were sent');
@@ -332,7 +333,7 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   const { jobId: secondJob, opId: secondOp } = await queued(h, 'snapshot', {});
   const secondLease = randomUUID();
   const secondGeneration = await claim(h, secondOp, secondLease);
-  const secondPayload = JSON.stringify({ sha: 'e'.repeat(40) });
+  const secondPayload = JSON.stringify({ sha: 'e'.repeat(40), defaultBranch: 'trunk' });
   await h.ops.applyWikiRepoOpResult({
     id: secondOp,
     runnerId: h.owner.runnerId,
@@ -345,6 +346,7 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   });
   assert.equal(await h.prisma.wikiRepoSnapshot.count({ where: { spaceId: h.owner.spaceId } }), 1);
   const replaced = await readWikiRepoSnapshot(h.prisma as unknown as PrismaService, { ownerId: h.owner.ownerId, spaceId: h.owner.spaceId });
+  assert.equal(replaced?.defaultBranch, 'trunk');
   assert.equal(replaced?.index, secondPayload);
   assert.equal(await h.prisma.wikiRepoSnapshotFragment.count({ where: { spaceId: h.owner.spaceId } }), 1);
 
@@ -370,9 +372,10 @@ test('a snapshot uploaded in fragments is reassembled to the byte, and replaces 
   const skipped = await h.ops.applyWikiRepoOpResult({
     id: fourthOp,
     runnerId: h.owner.runnerId,
-    body: { claimGeneration: fourthGeneration, leaseOwner: fourthLease, state: 'succeeded', result: { sha: 'e'.repeat(40), skipped: true } },
+    body: { claimGeneration: fourthGeneration, leaseOwner: fourthLease, state: 'succeeded', result: { sha: 'e'.repeat(40), skipped: true, defaultBranch: 'stable' } },
   });
   assert.deepEqual(skipped, { accepted: true, state: 'succeeded' });
+  assert.equal((await h.prisma.wikiRepoSnapshot.findUniqueOrThrow({ where: { spaceId: h.owner.spaceId } })).defaultBranch, 'stable');
 
   await h.prisma.wikiJob.deleteMany({ where: { id: { in: [jobId, secondJob, thirdJob, fourthJob] } } });
 });

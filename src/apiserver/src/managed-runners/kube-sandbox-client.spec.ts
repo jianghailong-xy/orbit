@@ -75,6 +75,7 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
   await kube.pods.watch({ resourceVersion: '7' }, () => undefined).done;
   await kube.pods.delete('sandbox-a', { gracePeriodSeconds: 0 });
   await kube.listVolumeAttachments();
+  await kube.getNode('workstation');
   await kube.runtimeClassExists('gvisor');
   await kube.storageClassExists('sandbox-data-xfs');
   await kube.listEvents('involvedObject.uid=u1');
@@ -93,6 +94,7 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
       `GET ${pods}?watch=true&allowWatchBookmarks=true&resourceVersion=7`,
       `DELETE ${pods}/sandbox-a`,
       'GET /apis/storage.k8s.io/v1/volumeattachments',
+      'GET /api/v1/nodes/workstation',
       'GET /apis/node.k8s.io/v1/runtimeclasses/gvisor',
       'GET /apis/storage.k8s.io/v1/storageclasses/sandbox-data-xfs',
       // §16.12: the namespace's events of one Pod, by field selector, in the sandbox namespace only.
@@ -100,7 +102,7 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
     ],
   );
   assert.ok(sent.every((r) => r.headers.authorization === 'Bearer sandbox-token' && r.url.origin === SANDBOX.apiServer));
-  assert.deepEqual(Object.keys(kube).sort(), ['exec', 'listEvents', 'listVolumeAttachments', 'namespace', 'persistentVolumeClaims', 'pods', 'runtimeClassExists', 'storageClassExists']);
+  assert.deepEqual(Object.keys(kube).sort(), ['exec', 'getNode', 'listEvents', 'listVolumeAttachments', 'namespace', 'persistentVolumeClaims', 'pods', 'runtimeClassExists', 'storageClassExists']);
   await assert.rejects(
     kube.pods.create({ ...pod, metadata: { name: 'p', namespace: PROFILE.kubernetes.namespace } }),
     /outside namespace orbit-cloud-sandboxes/,

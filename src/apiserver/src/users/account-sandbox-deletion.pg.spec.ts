@@ -104,6 +104,7 @@ test('deleting or purging an account deletes its sandboxes', { skip: !URL_, conc
   };
   const objectsGone = async (sandboxes: ManagedSandbox[]) => {
     for (const s of sandboxes) {
+      assert.ok(s.pvcName);
       assert.equal(await world.kube.pods.get(sandboxRunPodName(s.id)), null, `${s.id}: its run Pod is gone`);
       assert.equal(await world.kube.pods.get(sandboxUnpackPodName(s.id)), null, `${s.id}: its unpack Pod is gone`);
       assert.equal(await world.kube.persistentVolumeClaims.get(s.pvcName), null, `${s.id}: its volume is gone`);

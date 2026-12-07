@@ -2,6 +2,7 @@ package io.orbitd.android.reader
 
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.projects.ProjectTime
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -77,4 +78,12 @@ class ThinkingRowsTest {
 
     @Test fun aRowWithoutAStoredDurationSaysItsSize() =
         assertEquals("Thought · 84 chars", label(transcriptRows(listOf(settle(1, "x".repeat(84)))).single()))
+
+    @Test fun liveLabelMatchesOrbitKitWithAndWithoutStartStamp() {
+        val now = ProjectTime.parse("2026-09-15T17:52:04.000Z")!!.toEpochMilli()
+        assertEquals("Thinking… 12s · 1.4k chars", ThinkingSummary.liveLabel(1400, "2026-09-15T17:51:52.000Z", now))
+        val earlier = ProjectTime.parse("2026-09-15T17:51:50.000Z")!!.toEpochMilli()
+        assertEquals("Thinking… 629 chars", ThinkingSummary.liveLabel(629, null, earlier))
+        assertEquals("Thinking… 629 chars", ThinkingSummary.liveLabel(629, "2026-09-15T17:51:52.000Z", earlier))
+    }
 }

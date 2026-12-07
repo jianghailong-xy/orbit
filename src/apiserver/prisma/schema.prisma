@@ -9403,20 +9403,25 @@ model WikiSpaceWorkspace {
 /// 0317, contract `articles.membership`) an entry is in exactly one topic: its anchors' paths decide
 /// first, the slug it names second, and the words of its title and summary last.
 model WikiTopic {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  spaceId      String    @map("space_id") @db.Uuid
-  ownerId      String    @map("owner_id") @db.Uuid
-  space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
+  id            String    @id @default(uuid(7)) @db.Uuid
+  spaceId       String    @map("space_id") @db.Uuid
+  ownerId       String    @map("owner_id") @db.Uuid
+  space         WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
   /// Same shape as a space's slug; unique within the space.
-  slug         String
+  slug          String
   /// The topic's display name.
-  title        String
-  description  String?
-  pathPrefixes String[]  @default([]) @map("path_prefixes")
-  /// One of the contract's six categories (`articles.categories`), or NULL for a topic nothing has
-  /// filed yet (0317).
-  category     String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  title         String
+  description   String?
+  pathPrefixes  String[]  @default([]) @map("path_prefixes")
+  /// The key of the category the topic is filed under, the space's own (`articles.categories`), or
+  /// NULL for a topic nothing has filed yet (0317; no closed set since 2232).
+  category      String?
+  /// The category's display name: NULL exactly when `category` is (2232).
+  categoryTitle String?   @map("category_title")
+  /// Written by the articles job's derivation from the slugs the space's entries name (2232).
+  /// Derivation adds only to a space whose every topic it wrote (`articles.derivation`).
+  derived       Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   summaries WikiTopicSummary[]
 
@@ -10518,6 +10523,7 @@ model WikiRepoOpFragment {
 /// hold it. ONE ROW PER SPACE: a newer snapshot replaces the last one whole, which is what "only the
 /// most recent one is kept" means (design §7, §9), and the rows are deleted with the space.
 model WikiRepoSnapshot {
+  defaultBranch String @default("main") @map("default_branch")
   spaceId String    @id @map("space_id") @db.Uuid
   ownerId String    @map("owner_id") @db.Uuid
   space   WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_repo_snapshot_space_fkey")
@@ -11659,6 +11665,13 @@ model DriveSync {
   @@map("drive_sync")
 }
 
+enum ManagedSandboxKind {
+  LINUX
+  ANDROID
+
+  @@map("managed_sandbox_kind")
+}
+
 /// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
 enum ManagedSandboxState {
   RESOLVING
@@ -11799,7 +11812,9 @@ model ManagedSandbox {
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
-  pvcName               String                     @map("pvc_name")
+  kind                  ManagedSandboxKind         @default(LINUX)
+  androidProfile        String?                    @map("android_profile")
+  pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
   memoryMiB             Int                        @map("memory_mib")
