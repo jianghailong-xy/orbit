@@ -614,7 +614,7 @@ export async function planRemoteSubagent(
   const route = routeSubagent(input);
   const defaultName = `${ws.name}'s default ${describeTarget({ provider: seed.provider, engine: seed.engine })}`;
   // The workspace's own default, while its engine passes the filters on its runner and can start there.
-  let skipped = seed.engine ? subagentCandidateRefusal(input, seed.provider, seed.engine) : null;
+  let skipped = seed.engine ? subagentCandidateRefusal(input, seed.provider, seed.engine, seed.model) : null;
   if (!skipped) {
     // A default billed per token runs only after the subscriptions of this runner (owner, 2026-12-03). Route by tier
     // off routes nothing, here as on the parent's own machine.

@@ -372,6 +372,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         engine: true,
         provider: true,
         providerBuiltin: true,
+        model: true,
         retryAt: true,
         retryAttempts: true,
         ...RELEASE_FAILURE_SELECT,
@@ -413,7 +414,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
       const column = ACCOUNT_CHOICE[engine];
       const account = runAccount(engine, engineBaseEnv(session.workspace?.env as Record<string, string> | null, session.env), { [column]: session[column] ?? session.workspace?.[column] }, runner, now);
       const usage = withEnginePlanUsage(runner.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner.engines));
-      if (!planUsageBlockedUntil(usage, engine, now, account)) continue;
+      if (!planUsageBlockedUntil(usage, engine, now, account, session.model)) continue;
       // An account that account health takes out has no room for it, as a paused one has none (§7.6): the dispatch
       // would not move the session there (accountBeforeDispatch).
       const elsewhere = accountAfterUsageLimitAt(
@@ -464,6 +465,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         ownerId: true,
         engine: true,
         provider: true,
+        model: true,
         prompt: true,
         numTurns: true,
         retryAttempts: true,
@@ -721,6 +723,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                 session.assignedRunner,
                 now,
               ),
+              session.model,
             );
         // A session on Automatic is not held by its own account alone, on a runner that carries its
         // conversation to another: room on another of the runner's accounts re-sends it now — its
