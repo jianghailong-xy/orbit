@@ -368,7 +368,8 @@ describe('the directory', () => {
     await vi.waitFor(() => expect(container.querySelector('.wk-dir-col .wk-toc-cat')).toBeTruthy());
     const toc = container.querySelector('.wk-dir-col .wk-toc')!;
     expect(text('.wk-toc-item .lb', toc).slice(0, 3)).toEqual(['Home', 'Browse by category', 'A–Z index']);
-    expect(text('.wk-toc-cat', toc)).toEqual(['Platform core', 'Clients & UI', 'Other']);
+    // A category the space keys itself (`release-garden`, none of Orbit's old six) is drawn under its own title.
+    expect(text('.wk-toc-cat', toc)).toEqual(['Platform core', 'Clients & UI', 'Release garden', 'Other']);
     const sessions = [...toc.querySelectorAll('.wk-toc-item')].find((node) => node.querySelector('.lb')?.textContent === '会话')!;
     expect(sessions.querySelector('.n')?.textContent).toBe('725');
     // The open topic lists its subtopic articles, and the one on the page is lit.
@@ -390,7 +391,7 @@ describe('the directory', () => {
     await settle();
     const drawer = document.querySelector('.wk-contents')!;
     expect(text('.wk-contents-h b', drawer)).toEqual(['Contents']);
-    expect(text('.wk-toc-cat', drawer)).toEqual(['Platform core', 'Clients & UI', 'Other']);
+    expect(text('.wk-toc-cat', drawer)).toEqual(['Platform core', 'Clients & UI', 'Release garden', 'Other']);
     await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
     expect(document.querySelector('.wk-contents')).toBeNull();
   });
@@ -401,10 +402,11 @@ describe('Browse by category', () => {
     await open('/wiki/orbit/browse');
     await vi.waitFor(() => expect(container.querySelector('.wk-browse-cat')).toBeTruthy());
     const browse = container.querySelector('.wk-browse-page')!;
-    expect(text('.t-meta', browse)).toEqual(['18 articles · 5 topics · 911 entries']);
+    expect(text('.t-meta', browse)).toEqual(['19 articles · 6 topics · 914 entries']);
     expect(text('.wk-browse-cat > h2', browse)).toEqual([
       'Platform core 3 topics · 12 articles · 763 entries',
       'Clients & UI 1 topic · 5 articles · 147 entries',
+      'Release garden 1 topic · 1 article · 3 entries',
       'Other 1 topic · 1 article · 1 entry',
     ]);
     const sessions = browse.querySelector('.wk-browse-topic')!;

@@ -13,6 +13,7 @@ import { soleToolUseSessionSql } from '../common/run-event-tool-calls';
 import { redactSecrets } from '../common/secret-redaction';
 import type { PrismaService } from '../prisma/prisma.service';
 import { findQuote } from './wiki-docs';
+import { spaceProjectIds } from './wiki-maintenance';
 import { wikiPlanProjectIds } from './wiki-plan';
 import { isOwnerTurn, type WikiPrincipal, type WikiService } from './wiki.service';
 
@@ -36,7 +37,11 @@ import { isOwnerTurn, type WikiPrincipal, type WikiService } from './wiki.servic
  * is the range a footnote on it names, and a quote copied from the text is found by the check.
  */
 
-type Reader = Pick<PrismaService, '$queryRaw' | 'wikiSource' | 'wikiNote' | 'project' | 'session' | 'task' | 'taskComment'>;
+type Reader = Pick<
+  PrismaService,
+  '$queryRaw' | 'wikiSource' | 'wikiNote' | 'project' | 'session' | 'task' | 'taskComment'
+  | 'wikiSpace' | 'wikiSpaceWorkspace' | 'workspace' | 'projectCodebase'
+>;
 
 /**
  * A section's session condition as the material reads it: its projects as ids. It comes in two shapes: a
@@ -316,13 +321,19 @@ async function pickEntries(db: Reader, ownerId: string, spaceId: string, conditi
 }
 
 /**
- * The owner's own words and their tasks' comments in the condition's projects and window that carry a
- * keyword (contract `docs.material.search`): the most keywords first, the newest among equal.
+ * The owner's own words and their tasks' comments in the condition's projects (narrowed to the space's
+ * projects, `spaceProjectIds`) and window that carry a keyword (contract `docs.material.search`): the
+ * most keywords first, the newest among equal. Projects that do not belong to the space are dropped
+ * before reading `conversation_turn` or `task_comment`, so a plan confirmed before space scoping cannot
+ * pull foreign records; a section whose projects all fall away gets no records and still builds.
  */
-async function searchRecords(db: Reader, ownerId: string, condition: StoredSessionCondition): Promise<Found[]> {
+async function searchRecords(db: Reader, ownerId: string, spaceId: string, condition: StoredSessionCondition): Promise<Found[]> {
   const keywords = conditionKeywords(condition);
-  const projects = [...new Set(condition.projects ?? [])];
-  if (keywords.length === 0 || projects.length === 0) return [];
+  const wanted = [...new Set(condition.projects ?? [])];
+  if (keywords.length === 0 || wanted.length === 0) return [];
+  const allowed = new Set((await spaceProjectIds(db, ownerId, spaceId)).map((id) => id.toLowerCase()));
+  const projects = wanted.filter((id) => allowed.has(id.toLowerCase()));
+  if (projects.length === 0) return [];
   const likes = keywords.map(containsPattern);
   const { from, to } = windowOf(condition);
   const turns = await db.$queryRaw<Array<{ id: string; kind: string; sendIntent: string | null; clientTurnId: string; content: string; createdAt: Date }>>(Prisma.sql`
@@ -408,7 +419,7 @@ export async function gatherDocMaterial(
 
   const picked = await pickEntries(db, ownerId, spaceId, condition);
   const found = await entrySources(db, ownerId, picked);
-  found.push(...(await searchRecords(db, ownerId, condition)));
+  found.push(...(await searchRecords(db, ownerId, spaceId, condition)));
   const { records, unresolved } = await placeRecords(db, wiki, { ownerId, keywords, literals, found });
   const entries: WikiDocMaterialEntry[] = picked.map((entry) => ({
     id: entry.id,

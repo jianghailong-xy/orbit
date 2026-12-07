@@ -445,6 +445,11 @@ test('a plan card of two documents: a split gated as one edit, one press, its re
     // Card B: the same split, but the new document's two sections name projects in their session conditions.
     for (const [i, id] of projects.entries()) {
       await sql.query(`INSERT INTO "project" ("id", "title", "owner_id", "updated_at") VALUES ($1, $2, $3, now())`, [id, `Runner hosting ${i}`, ownerId]);
+      await sql.query(
+        `INSERT INTO "project_codebase"("id","project_id","owner_id","canonical_repo_url","upstream_ref","integration_ref","ref_authority","updated_at")
+         VALUES ($1,$2,$3,$4,'refs/heads/main','refs/heads/main','REMOTE',now())`,
+        [randomUUID(), id, ownerId, REPO_URL],
+      );
     }
     const named = (i: number) => ({ ...sectionOf('recovery'), ...(i === 1 ? { key: 'resume', title: 'Resuming' } : {}),
       sources: { docs: [{ path: 'docs/design.md', section: '3. Recovery' }], sessions: { projects: [pub(projects[i]!)], keywords: ['respawn'] } } });
