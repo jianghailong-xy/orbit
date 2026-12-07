@@ -151,7 +151,7 @@ struct InterleavedReplyView: View {
                         .task(id: refs.map(\.target.key)) { app?.linkCards?.note(refs) }
                 case .item(let pair):
                     pairView(pair, last: i == runs.count - 1)
-                        .padding(.leading, CGFloat(pair.depth) * 16)
+                        .padding(.leading, CGFloat(pair.depth) * Self.indentStep)
                         .padding(.top, pair.kind == .heading ? 4 : 0)
                 }
             }
@@ -169,6 +169,12 @@ struct InterleavedReplyView: View {
         return false
     }
 
+    #if os(macOS)
+    private static let indentStep: CGFloat = 20
+    #else
+    private static let indentStep: CGFloat = 16
+    #endif
+
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         switch pair.kind {
         case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text) != nil:
@@ -177,7 +183,7 @@ struct InterleavedReplyView: View {
         case .item:
             // The marker drawn here, as MarkdownView draws a list's, so the original can sit under
             // the item's words rather than under its bullet.
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(.secondary)
                 words(pair, last: last)
             }
@@ -195,6 +201,19 @@ struct InterleavedReplyView: View {
         VStack(alignment: .leading, spacing: 2) {
             MarkdownView(source: pair.text)
             if let original = pair.original {
+                #if os(macOS)
+                let rendered = inlineMarkdownRendered(original, style: .bilingual)
+                (rendered.text + (last ? tail?.text ?? Text("") : Text("")))
+                    .proseChipped(active: rendered.hasChips)
+                    .font(.orbitNote)
+                    .lineSpacing(ProseLayout.bilingualLineSpacing)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .tailTint(last ? tail : nil)
+                    .accessibilityIdentifier("translation.original")
+                #else
                 (Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text("") : Text("")))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
@@ -203,6 +222,7 @@ struct InterleavedReplyView: View {
                     .textSelection(.enabled)
                     .tailTint(last ? tail : nil)
                     .accessibilityIdentifier("translation.original")
+                #endif
             }
         }
     }
@@ -230,6 +250,27 @@ struct BilingualEnglishView: View {
         let collapsed = collapsible && !open && lines > BilingualEnglish.collapseLines
         VStack(alignment: alignment, spacing: 6) {
             DashedDivider()
+            #if os(macOS)
+            let rendered = inlineMarkdownRendered(english, style: .bilingual)
+            (rendered.text + (collapsed ? Text("") : tail?.text ?? Text("")))
+                .proseChipped(active: rendered.hasChips)
+                .font(.orbitNote)
+                .lineSpacing(ProseLayout.bilingualLineSpacing)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .lineLimit(collapsed ? 2 : nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .mask {
+                    if collapsed {
+                        LinearGradient(colors: [.black, .black.opacity(0.15)], startPoint: .center, endPoint: .bottom)
+                    } else {
+                        Rectangle()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .tailTint(collapsed ? nil : tail)
+                .accessibilityIdentifier("translation.english")
+            #else
             (Text(Self.inline(english)) + (collapsed ? Text("") : tail?.text ?? Text("")))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
@@ -246,6 +287,7 @@ struct BilingualEnglishView: View {
                 .textSelection(.enabled)
                 .tailTint(collapsed ? nil : tail)
                 .accessibilityIdentifier("translation.english")
+            #endif
             if collapsed {
                 HStack(spacing: 0) {
                     Button { open = true } label: {
@@ -264,11 +306,19 @@ struct BilingualEnglishView: View {
 
 extension BilingualEnglishView {
     /// The English's inline Markdown (code spans, emphasis, links) drawn as such, its line breaks kept;
-    /// words that do not parse are drawn as written.
+    /// words that do not parse are drawn as written. Dead/file references stay muted prose rather than links.
     static func inline(_ english: String) -> AttributedString {
-        (try? AttributedString(markdown: english,
-                               options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(english)
+        guard var attributed = try? AttributedString(markdown: english,
+                                                     options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else {
+            return AttributedString(english)
+        }
+        let deadRanges = attributed.runs
+            .filter { run in
+                run.link.map { AttachmentLink.isFileReference($0) || ReferenceLink.isInert($0) || ExternalLink.isDead($0) } == true
+            }
+            .map(\.range)
+        for range in deadRanges { attributed[range].link = nil }
+        return attributed
     }
 }
 
