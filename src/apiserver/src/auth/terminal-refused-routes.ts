@@ -385,6 +385,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'POST /projects/:id/integration/jobs/:jobId/abandon',
   'POST /projects/:id/integration/jobs/:jobId/retry',
   'POST /projects/:id/integration/observe',
+  'POST /projects/:id/landings/candidates',
   'POST /projects/:id/landings/:candidateId/approve',
   'POST /projects/:id/landings/:candidateId/cancel',
   'POST /projects/:id/landings/:candidateId/decline',

@@ -6062,3 +6062,32 @@ export interface ProjectLandingsResponse {
   projectId: string;
   candidates: ProjectLandingCandidateDto[];
 }
+
+/** Explicit source commit input for `landing_submit_candidate` (§5.1, §10.3). */
+export interface SubmitLandingCandidateCommitInput {
+  taskId?: string;
+  sha: string;
+  ref?: string;
+}
+
+/** Body of `POST /runner/projects/:id/landings/candidates` and `POST /projects/:id/landings/candidates` (§10.3). */
+export interface SubmitLandingCandidateBody {
+  taskIds?: string[];
+  commits?: Array<string | SubmitLandingCandidateCommitInput>;
+  note?: string;
+}
+
+/** Response of `landing_submit_candidate` (§10.3). */
+export interface SubmitLandingCandidateResponse {
+  candidateId: string;
+  landingId: string;
+  landingSessionId: string;
+  prepareJobId: string;
+  candidateRef: string;
+  upstreamRef: string;
+  policyRevision: number;
+  state: 'PREPARING';
+  sourceTaskIds: string[];
+  sourceCommits: Array<{ taskId?: string; sha: string; ref: string }>;
+  note?: string;
+}

@@ -9,7 +9,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TaskStatus } from '@prisma/client';
 import {
   toUuid,
   type GateVerdict,
@@ -21,6 +21,8 @@ import {
   type ProjectLandingPlanDto,
   type ProjectLandingPlanStepDto,
   type ProjectLandingsResponse,
+  type SubmitLandingCandidateCommitInput,
+  type SubmitLandingCandidateResponse,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -49,6 +51,10 @@ import {
 import type { PolicyGateDiffMetadata } from './policy-gate';
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
+import { IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
+import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
+import { ProjectFuseService } from './project-fuse.service';
+import { isTaskHoldingRef, shortBranchName } from './project-integration-job';
 import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
@@ -79,6 +85,29 @@ export interface CreateLandingCandidateInput {
   catchUpFromId?: string | null;
   catchUpAttempt?: number;
   hostSessionId?: string | null;
+}
+
+export interface SubmitLandingCandidateInput {
+  ownerId: string;
+  projectId: string;
+  caller:
+    | { kind: 'OWNER'; actingSessionId?: string }
+    | { kind: 'COORDINATOR'; sessionId: string | undefined };
+  taskIds?: unknown;
+  commits?: unknown;
+  note?: unknown;
+}
+
+const SHA40_RE = /^[0-9a-f]{40}$/i;
+const MAX_SUBMIT_NOTE_CHARS = 2_000;
+const PROJECT_BRANCH_REF_PREFIX = 'refs/heads/project/';
+const CANDIDATE_REF_PREFIX = 'refs/heads/orbit/candidate/';
+
+function isHoldingOrStagingRef(ref: string, codebase: { integrationRef: string; upstreamRef: string }): boolean {
+  if (isTaskHoldingRef(ref)) return true;
+  if (ref.startsWith(CANDIDATE_REF_PREFIX) && ref.length > CANDIDATE_REF_PREFIX.length) return true;
+  if (ref.startsWith(PROJECT_BRANCH_REF_PREFIX) && ref.length > PROJECT_BRANCH_REF_PREFIX.length) return true;
+  return codebase.integrationRef !== codebase.upstreamRef && ref === codebase.integrationRef;
 }
 
 export interface CancelCandidateOutcome {
@@ -136,7 +165,547 @@ export class LandingCandidateService {
     @Optional() @Inject(CANDIDATE_HOLDING_REF_CLEANER) private readonly refCleaner?: CandidateHoldingRefCleaner,
     @Optional() private readonly push?: PushService,
     @Optional() private readonly mergedProducer?: ProjectMergedProducer,
+    @Optional() private readonly fuse?: ProjectFuseService,
   ) {}
+
+  /**
+   * `landing_submit_candidate` (`POST /runner/projects/:id/landings/candidates` and
+   * `POST /projects/:id/landings/candidates`, agent-first-landing.md §5.1, §9.4, §10.3):
+   *
+   * Allows the project's active Coordinator session (or interactive Account Owner) to submit 1 task
+   * or a batch of N staged tasks (`taskIds[]` / `commits[]`) as a `ProjectLandingCandidate`
+   * targeting `ProjectCodebase.upstreamRef`.
+   *
+   * Validates:
+   *   1. Tenant ownership and active Coordinator (or Owner) authority.
+   *   2. Project F1 spend fuse is not paused (for Coordinator callers).
+   *   3. Every referenced task belongs to `(projectId, ownerId)`, is `DONE`, has no in-flight
+   *      `STAGE_TASK`, and every source commit is durably reachable on a holding
+   *      (`refs/heads/orbit/task/<taskId>`, `refs/heads/orbit/candidate/<id>`) or staging
+   *      (`refs/heads/project/<slug>`) ref of this project.
+   *   4. Creates the `PREPARING` candidate + `PREPARE_CANDIDATE` job targeting `upstreamRef`, and
+   *      triggers F1 spend metering (`ProjectFuseService.afterCandidateSubmitted`).
+   */
+  async submitCandidate(input: SubmitLandingCandidateInput): Promise<SubmitLandingCandidateResponse> {
+    const project = await this.prisma.project.findFirst({
+      where: { id: input.projectId, ownerId: input.ownerId },
+      select: {
+        id: true,
+        coordinatorSessionId: true,
+      },
+    });
+    if (!project) throw new NotFoundException('project not found');
+
+    // Authorize caller: active Coordinator session (runner route, or acting session on owner route)
+    // or interactive Owner (owner route with no acting session).
+    let actingCoordinatorSessionId: string | null = null;
+    if (input.caller.kind === 'COORDINATOR') {
+      actingCoordinatorSessionId = await this.assertActiveCoordinatorSession(
+        input.ownerId,
+        project.coordinatorSessionId,
+        input.caller.sessionId,
+      );
+    } else if (input.caller.actingSessionId !== undefined && input.caller.actingSessionId.trim() !== '') {
+      actingCoordinatorSessionId = await this.assertActiveCoordinatorSession(
+        input.ownerId,
+        project.coordinatorSessionId,
+        input.caller.actingSessionId,
+      );
+    }
+
+    // F1 spend fuse gate: a Coordinator paused by the spend fuse cannot submit new candidates until
+    // the account owner resumes the project (Owner submissions remain allowed).
+    if (actingCoordinatorSessionId) {
+      const openEpisode = await openFuseEpisodeId(this.prisma, input.projectId);
+      if (openEpisode) {
+        throw new ConflictException({
+          code: PROJECT_FUSE_PAUSED,
+          message:
+            'Cannot submit landing candidate while the coordinator is paused by the project spend fuse. '
+            + 'Ask the account owner to resume the project.',
+          episodeId: openEpisode,
+        });
+      }
+    }
+
+    // Parse & validate input payload.
+    const rawTaskIds = input.taskIds !== undefined ? input.taskIds : [];
+    const rawCommits = input.commits !== undefined ? input.commits : [];
+    if (!Array.isArray(rawTaskIds)) {
+      throw new BadRequestException({
+        code: 'CANDIDATE_INVALID_INPUT',
+        message: 'taskIds must be an array of task IDs.',
+      });
+    }
+    if (!Array.isArray(rawCommits)) {
+      throw new BadRequestException({
+        code: 'CANDIDATE_INVALID_INPUT',
+        message: 'commits must be an array of commit SHAs or { taskId?, sha, ref? } objects.',
+      });
+    }
+
+    let note: string | undefined;
+    if (input.note !== undefined && input.note !== null) {
+      if (typeof input.note !== 'string') {
+        throw new BadRequestException({
+          code: 'CANDIDATE_INVALID_INPUT',
+          message: 'note must be a string.',
+        });
+      }
+      const trimmed = input.note.trim();
+      if (trimmed.length > MAX_SUBMIT_NOTE_CHARS) {
+        throw new BadRequestException({
+          code: 'CANDIDATE_INVALID_INPUT',
+          message: `note must be at most ${MAX_SUBMIT_NOTE_CHARS} characters.`,
+        });
+      }
+      if (trimmed.length > 0) note = trimmed;
+    }
+
+    const requestedTaskIds: string[] = [];
+    const seenRequestedTaskIds = new Set<string>();
+    for (const rawId of rawTaskIds) {
+      if (typeof rawId !== 'string' || !rawId.trim()) {
+        throw new BadRequestException({
+          code: 'CANDIDATE_INVALID_INPUT',
+          message: 'Every entry in taskIds must be a non-empty task ID string.',
+        });
+      }
+      let uuid: string;
+      try {
+        uuid = toUuid(rawId.trim());
+      } catch {
+        throw new BadRequestException({
+          code: 'CANDIDATE_INVALID_INPUT',
+          message: `Invalid taskId: ${rawId}`,
+        });
+      }
+      if (!seenRequestedTaskIds.has(uuid)) {
+        seenRequestedTaskIds.add(uuid);
+        requestedTaskIds.push(uuid);
+      }
+    }
+
+    const requestedCommits: Array<{ taskId?: string; sha: string; ref?: string }> = [];
+    const explicitCommitTaskIds = new Set<string>();
+    for (const rawEntry of rawCommits) {
+      let shaRaw: unknown;
+      let refRaw: unknown;
+      let taskIdRaw: unknown;
+      if (typeof rawEntry === 'string') {
+        shaRaw = rawEntry;
+      } else if (rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)) {
+        const obj = rawEntry as SubmitLandingCandidateCommitInput;
+        shaRaw = obj.sha;
+        refRaw = obj.ref;
+        taskIdRaw = obj.taskId;
+      } else {
+        throw new BadRequestException({
+          code: 'CANDIDATE_INVALID_INPUT',
+          message: 'Each entry in commits must be a 40-char hex SHA string or { taskId?, sha, ref? } object.',
+        });
+      }
+      if (typeof shaRaw !== 'string' || !SHA40_RE.test(shaRaw.trim())) {
+        throw new BadRequestException({
+          code: 'CANDIDATE_INVALID_INPUT',
+          message: `Invalid commit SHA: ${String(shaRaw)}`,
+        });
+      }
+      let ref: string | undefined;
+      if (refRaw !== undefined && refRaw !== null && refRaw !== '') {
+        if (typeof refRaw !== 'string' || !refRaw.trim().startsWith('refs/heads/')) {
+          throw new BadRequestException({
+            code: 'CANDIDATE_INVALID_INPUT',
+            message: `Invalid commit ref: ${String(refRaw)} (must start with refs/heads/)`,
+          });
+        }
+        ref = refRaw.trim();
+      }
+      let taskId: string | undefined;
+      if (taskIdRaw !== undefined && taskIdRaw !== null && taskIdRaw !== '') {
+        if (typeof taskIdRaw !== 'string') {
+          throw new BadRequestException({
+            code: 'CANDIDATE_INVALID_INPUT',
+            message: 'commits[].taskId must be a task ID string.',
+          });
+        }
+        try {
+          taskId = toUuid(taskIdRaw.trim());
+        } catch {
+          throw new BadRequestException({
+            code: 'CANDIDATE_INVALID_INPUT',
+            message: `Invalid commits[].taskId: ${taskIdRaw}`,
+          });
+        }
+        explicitCommitTaskIds.add(taskId);
+      }
+      requestedCommits.push({
+        ...(taskId ? { taskId } : {}),
+        sha: shaRaw.trim().toLowerCase(),
+        ...(ref ? { ref } : {}),
+      });
+    }
+
+    if (requestedTaskIds.length === 0 && requestedCommits.length === 0) {
+      throw new BadRequestException({
+        code: 'CANDIDATE_EMPTY_SUBMISSION',
+        message: 'Provide at least one taskId or commit to submit as a landing candidate.',
+      });
+    }
+
+    const codebase = await this.prisma.projectCodebase.findFirst({
+      where: { projectId: input.projectId, slot: 'primary' },
+      select: { id: true, canonicalRepoUrl: true, integrationRef: true, upstreamRef: true },
+    });
+    if (!codebase) {
+      throw new ConflictException({
+        code: 'PROJECT_CODEBASE_NOT_BOUND',
+        message: 'Cannot submit landing candidate: project has no primary repository binding.',
+      });
+    }
+
+    // Validate ownership & project scope of every referenced taskId (strict tenant isolation: 404).
+    const allReferencedTaskIds = [...new Set([...requestedTaskIds, ...explicitCommitTaskIds])];
+    const tasks = allReferencedTaskIds.length > 0
+      ? await this.prisma.task.findMany({
+          where: {
+            id: { in: allReferencedTaskIds },
+            ownerId: input.ownerId,
+            projectId: input.projectId,
+          },
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            deliveredSha: true,
+            deliveredBaseSha: true,
+            deliveredSessionId: true,
+          },
+        })
+      : [];
+    const taskById = new Map(tasks.map((t) => [t.id, t]));
+    for (const id of allReferencedTaskIds) {
+      if (!taskById.has(id)) {
+        throw new NotFoundException(`task ${id} not found in project`);
+      }
+    }
+    for (const id of requestedTaskIds) {
+      const task = taskById.get(id)!;
+      if (task.status !== TaskStatus.DONE) {
+        throw new ConflictException({
+          code: 'CANDIDATE_TASK_NOT_DONE',
+          message: `Cannot submit task "${task.title}" (${task.id}): task status is ${task.status}, not DONE.`,
+          taskId: task.id,
+          status: task.status,
+        });
+      }
+    }
+
+    // Load durable staging records for this project: completed STAGE_TASK / LAND_TASK jobs,
+    // in-flight staging jobs, staging SessionMergeReceipts on project/<slug>, and prior candidate
+    // holding refs.
+    const stagingBranchShort = codebase.integrationRef !== codebase.upstreamRef
+      ? shortBranchName(codebase.integrationRef)
+      : null;
+
+    const [stageJobs, stagingReceipts, priorCandidates] = await Promise.all([
+      this.prisma.projectIntegrationJob.findMany({
+        where: {
+          projectId: input.projectId,
+          ownerId: input.ownerId,
+          kind: { in: ['STAGE_TASK', 'LAND_TASK'] },
+          state: { in: ['LANDED', 'ALREADY_LANDED', ...IN_FLIGHT_JOB_STATES] },
+        },
+        select: {
+          id: true,
+          taskId: true,
+          kind: true,
+          state: true,
+          targetRef: true,
+          sourceSha: true,
+          landedSha: true,
+          createdAt: true,
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+      stagingBranchShort
+        ? this.prisma.sessionMergeReceipt.findMany({
+            where: {
+              projectId: input.projectId,
+              ownerId: input.ownerId,
+              targetBranch: stagingBranchShort,
+              result: { in: ['MERGED', 'ALREADY_MERGED'] },
+            },
+            select: {
+              id: true,
+              taskId: true,
+              sourceSha: true,
+              targetShaAfter: true,
+              createdAt: true,
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          })
+        : Promise.resolve([]),
+      requestedCommits.length > 0
+        ? this.prisma.projectLandingCandidate.findMany({
+            where: {
+              projectId: input.projectId,
+              ownerId: input.ownerId,
+              candidateCommitSha: { not: null },
+              candidateRef: { not: null },
+            },
+            select: {
+              candidateCommitSha: true,
+              candidateRef: true,
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 100,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const inFlightStates = new Set<string>(IN_FLIGHT_JOB_STATES);
+    const completedStageJobsByTask = new Map<string, typeof stageJobs>();
+    const inFlightStageTaskIds = new Set<string>();
+    const reachableBySha = new Map<string, Array<{ ref: string; taskId?: string }>>();
+
+    const addReachable = (sha: string | null | undefined, ref: string, taskId?: string | null) => {
+      if (!sha) return;
+      const key = sha.toLowerCase();
+      const list = reachableBySha.get(key) ?? [];
+      list.push({ ref, ...(taskId ? { taskId } : {}) });
+      reachableBySha.set(key, list);
+    };
+
+    for (const job of stageJobs) {
+      if (inFlightStates.has(job.state)) {
+        if (job.taskId) inFlightStageTaskIds.add(job.taskId);
+        continue;
+      }
+      if (!isHoldingOrStagingRef(job.targetRef, codebase)) continue;
+      if (job.taskId) {
+        const list = completedStageJobsByTask.get(job.taskId) ?? [];
+        list.push(job);
+        completedStageJobsByTask.set(job.taskId, list);
+      }
+      addReachable(job.landedSha, job.targetRef, job.taskId);
+      addReachable(job.sourceSha, job.targetRef, job.taskId);
+    }
+
+    const stagingReceiptsByTask = new Map<string, typeof stagingReceipts>();
+    for (const receipt of stagingReceipts) {
+      if (receipt.taskId) {
+        const list = stagingReceiptsByTask.get(receipt.taskId) ?? [];
+        list.push(receipt);
+        stagingReceiptsByTask.set(receipt.taskId, list);
+      }
+      addReachable(receipt.targetShaAfter, codebase.integrationRef, receipt.taskId);
+      addReachable(receipt.sourceSha, codebase.integrationRef, receipt.taskId);
+    }
+
+    for (const prev of priorCandidates) {
+      if (prev.candidateCommitSha && prev.candidateRef) {
+        addReachable(prev.candidateCommitSha, prev.candidateRef, null);
+      }
+    }
+
+    // Resolve and validate every requested taskId -> reachable (sha, ref).
+    const resolvedSourceCommits: Array<{ taskId?: string; sha: string; ref: string }> = [];
+    const seenCommitKeys = new Set<string>();
+    const resolvedTaskIdSet = new Set<string>();
+
+    const pushSourceCommit = (entry: { taskId?: string; sha: string; ref: string }) => {
+      if (entry.taskId) resolvedTaskIdSet.add(entry.taskId);
+      const key = `${entry.sha.toLowerCase()}@${entry.ref}`;
+      if (seenCommitKeys.has(key)) return;
+      seenCommitKeys.add(key);
+      resolvedSourceCommits.push(entry);
+    };
+
+    for (const taskId of requestedTaskIds) {
+      const task = taskById.get(taskId)!;
+      if (inFlightStageTaskIds.has(taskId)) {
+        throw new ConflictException({
+          code: 'CANDIDATE_TASK_STAGING_IN_FLIGHT',
+          message: `Cannot submit task "${task.title}" (${taskId}): its STAGE_TASK job is still in flight.`,
+          taskId,
+        });
+      }
+      const deliveredSha = task.deliveredSha?.toLowerCase() ?? null;
+      const taskStageJobs = completedStageJobsByTask.get(taskId) ?? [];
+      const matchingJob = taskStageJobs.find((job) => {
+        if (!deliveredSha) return Boolean(job.landedSha ?? job.sourceSha);
+        return job.sourceSha?.toLowerCase() === deliveredSha
+          || job.landedSha?.toLowerCase() === deliveredSha
+          || job.sourceSha === null;
+      });
+      if (matchingJob) {
+        const sha = (matchingJob.landedSha ?? matchingJob.sourceSha ?? deliveredSha)?.toLowerCase();
+        if (sha) {
+          pushSourceCommit({ taskId, sha, ref: matchingJob.targetRef });
+          continue;
+        }
+      }
+
+      const taskReceipts = stagingReceiptsByTask.get(taskId) ?? [];
+      const matchingReceipt = taskReceipts.find((receipt) => {
+        if (!deliveredSha) return Boolean(receipt.targetShaAfter ?? receipt.sourceSha);
+        return receipt.sourceSha.toLowerCase() === deliveredSha
+          || receipt.targetShaAfter?.toLowerCase() === deliveredSha;
+      });
+      if (matchingReceipt) {
+        const sha = (matchingReceipt.targetShaAfter ?? matchingReceipt.sourceSha).toLowerCase();
+        pushSourceCommit({ taskId, sha, ref: codebase.integrationRef });
+        continue;
+      }
+
+      throw new ConflictException({
+        code: 'CANDIDATE_SOURCE_COMMIT_UNREACHABLE',
+        message:
+          `Cannot submit task "${task.title}" (${taskId}): its delivered commit is not yet reachable on `
+          + 'a holding ref (refs/heads/orbit/task/<taskId>) or staging branch (refs/heads/project/<slug>).',
+        taskId,
+      });
+    }
+
+    // Validate every explicit commit entry against verified holding/staging refs of this project.
+    for (const commit of requestedCommits) {
+      const candidates = reachableBySha.get(commit.sha) ?? [];
+      const match = commit.ref
+        ? candidates.find((entry) => entry.ref === commit.ref)
+        : candidates[0];
+      if (!match) {
+        throw new ConflictException({
+          code: 'CANDIDATE_SOURCE_COMMIT_UNREACHABLE',
+          message:
+            `Source commit ${commit.sha}`
+            + `${commit.ref ? ` on ${commit.ref}` : ''} is not reachable on any holding or staging ref of this project.`,
+          sha: commit.sha,
+          ...(commit.ref ? { ref: commit.ref } : {}),
+        });
+      }
+      const effectiveTaskId = commit.taskId ?? match.taskId;
+      pushSourceCommit({
+        ...(effectiveTaskId ? { taskId: effectiveTaskId } : {}),
+        sha: commit.sha,
+        ref: match.ref,
+      });
+    }
+
+    const sourceTaskIds = [...resolvedTaskIdSet];
+    const hostSessionId = await this.resolveCandidateHostSessionId(
+      input.ownerId,
+      project.coordinatorSessionId,
+      sourceTaskIds,
+      tasks,
+    );
+
+    const created = await this.createCandidate({
+      ownerId: input.ownerId,
+      projectId: input.projectId,
+      codebaseId: codebase.id,
+      sourceTaskIds,
+      sourceCommits: resolvedSourceCommits,
+      hostSessionId,
+    });
+
+    // F1 spend fuse metering (§9.4): evaluate spend immediately on Coordinator submissions.
+    if (actingCoordinatorSessionId) {
+      await this.fuse?.afterCandidateSubmitted(input.projectId, created.candidateId);
+    }
+
+    return {
+      candidateId: created.candidateId,
+      landingId: created.landingId,
+      landingSessionId: created.landingSessionId,
+      prepareJobId: created.prepareJobId,
+      candidateRef: created.candidateRef,
+      upstreamRef: codebase.upstreamRef,
+      policyRevision: created.policyRevision,
+      state: 'PREPARING',
+      sourceTaskIds,
+      sourceCommits: resolvedSourceCommits,
+      ...(note ? { note } : {}),
+    };
+  }
+
+  private async assertActiveCoordinatorSession(
+    ownerId: string,
+    coordinatorSessionId: string | null,
+    rawSessionId: string | undefined,
+  ): Promise<string> {
+    const trimmed = rawSessionId?.trim();
+    if (!trimmed) {
+      throw new ForbiddenException({
+        code: 'LANDING_SUBMIT_COORDINATOR_ONLY',
+        message: 'landing_submit_candidate requires X-Orbit-Session-Id naming this project’s active coordinator session.',
+      });
+    }
+    let resolvedSessionId: string;
+    try {
+      resolvedSessionId = toUuid(trimmed);
+    } catch {
+      throw new ForbiddenException({
+        code: 'LANDING_SUBMIT_COORDINATOR_ONLY',
+        message: 'Only this project’s active coordinator session may submit a landing candidate.',
+      });
+    }
+    if (!coordinatorSessionId || coordinatorSessionId !== resolvedSessionId) {
+      throw new ForbiddenException({
+        code: 'LANDING_SUBMIT_COORDINATOR_ONLY',
+        message: 'Only this project’s active coordinator session may submit a landing candidate.',
+      });
+    }
+    const session = await this.prisma.session.findFirst({
+      where: {
+        id: resolvedSessionId,
+        ownerId,
+        deletedAt: null,
+        finishedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!session) {
+      throw new ForbiddenException({
+        code: 'LANDING_SUBMIT_COORDINATOR_ONLY',
+        message: 'Only an active coordinator session may submit a landing candidate.',
+      });
+    }
+    return resolvedSessionId;
+  }
+
+  private async resolveCandidateHostSessionId(
+    ownerId: string,
+    coordinatorSessionId: string | null,
+    sourceTaskIds: string[],
+    tasks: ReadonlyArray<{ id: string; deliveredSessionId: string | null }>,
+  ): Promise<string | null> {
+    if (coordinatorSessionId) {
+      const coord = await this.prisma.session.findFirst({
+        where: { id: coordinatorSessionId, ownerId, workspaceId: { not: null } },
+        select: { id: true },
+      });
+      if (coord) return coord.id;
+    }
+    for (const task of tasks) {
+      if (task.deliveredSessionId) return task.deliveredSessionId;
+    }
+    if (sourceTaskIds.length > 0) {
+      const work = await this.prisma.session.findFirst({
+        where: {
+          taskId: { in: sourceTaskIds },
+          ownerId,
+          startsTaskWork: true,
+          deletedAt: null,
+          workspaceId: { not: null },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      });
+      if (work) return work.id;
+    }
+    return coordinatorSessionId;
+  }
 
   /**
    * Create a new `ProjectLandingCandidate` in `PREPARING`, open its `CANDIDATE` `ProjectLanding`

@@ -859,6 +859,8 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // runner's owner and locks the candidate/step strictly under (id, project_id, owner_id), so another
   // account's ids answer 403/404 before anything is written; covered by policy-gate-orchestration.pg.spec.ts
   // and landing-verifier-isolation.pg.spec.ts.
+  'POST /runner/projects/:id/landings/candidates':
+    "verifies project ownership by (projectId, runner.ownerId) (projects/landing-candidate.service.ts:183), requires X-Orbit-Session-Id to match project.coordinatorSessionId and be active under runner.ownerId (projects/landing-candidate.service.ts:518), validates all referenced taskIds strictly under (id, runner.ownerId, projectId) answering 404 for another account's ids, and verifies every source commit is reachable on this project's holding/staging refs; stage-task-fluid-topology.pg.spec.ts exercises coordinator submission and boundaries",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan':
     "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:345) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:415); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict':
@@ -1764,6 +1766,12 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── Push as me's credential door (docs/design/protected-branch-landing.md §5.2) ───────────────────────────
   'POST /runner/git-credential header x-orbit-session-id':
     "scoped strictly to (id, runner.ownerId, assignedRunnerId = runner.id, deletedAt = null) solely to refuse write/push credentials for POLICY_GATE and LANDING_VERIFIER sessions (runner-api/runner-git-credential.controller.ts:95); another account's session id matches nothing and leaks no role; landing-verifier-isolation.pg.spec.ts tests POLICY_GATE and LANDING_VERIFIER refusals",
+  'POST /runner/projects/:id/landings/candidates header x-orbit-session-id':
+    "looked up strictly under (id, runner.ownerId, deletedAt = null, finishedAt = null) and required to match project.coordinatorSessionId (projects/landing-candidate.service.ts:518); another account's session answers 403 LANDING_SUBMIT_COORDINATOR_ONLY with nothing written",
+  'POST /runner/projects/:id/landings/candidates taskIds[]':
+    "queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310); another account's taskId answers 404 with nothing written",
+  'POST /runner/projects/:id/landings/candidates commits[].taskId':
+    "queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310); another account's taskId answers 404 with nothing written",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan header x-orbit-session-id':
     "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the candidate's active POLICY_GATE session (projects/policy-gate.service.ts:345, :429); another account's session answers 403 POLICY_GATE_SESSION_ONLY with nothing written",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict header x-orbit-session-id':
@@ -2141,6 +2149,10 @@ export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly str
         + 'parsed for anything',
     },
   }),
+  'POST /runner/projects/:id/landings/candidates body *': {
+    reads: ['taskIds[]', 'commits[].taskId'],
+    reading: 'validated SubmitLandingCandidateBody { taskIds?, commits?, note? } (projects/landing-candidate.service.ts:210): taskIds[] and commits[].taskId are queried strictly under (id, runner.ownerId, projectId) (projects/landing-candidate.service.ts:310) answering 404 for another account\'s ids, and commits[].sha/ref are validated against this project\'s own holding/staging refs',
+  },
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan body *': {
     reads: ['wikiSourcesUsed[].wikiId', 'stages[].steps[].reusedStepId'],
     reading: 'validated InspectionPlan JSON (projects/policy-gate.ts:validateSubmittedInspectionPlan): wikiSourcesUsed[].wikiId is queried strictly under ownerId = runner.ownerId (projects/policy-gate.service.ts:361), and reusedStepId is queried strictly under ownerId = runner.ownerId and candidate.projectId (projects/policy-gate.service.ts:452); another account\'s ids match nothing and are rejected as unverified or REUSED_STEP_INVALID',

@@ -1215,6 +1215,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:745); the project locked and reopened is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:761), never one the body names, and every card it settles is by (the caller, that project, PENDING) (owner-requests/project-reopen.ts:102)',
   'POST /owner-requests/:id/apply-landing-policy':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:956); the project locked and policy written is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:972), never one the body names, and the card settles by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:1015)',
+  'POST /projects/:id/landings/candidates':
+    'reads project strictly by (projectId, caller) first (projects/landing-candidate.service.ts:183), validates any acting X-Orbit-Session-Id is that project\'s active coordinator session, validates all referenced taskIds strictly by (id, ownerId, projectId) answering 404 for another account\'s task or project, and validates every source commit against holding/staging refs of this project before creating the candidate; stage-task-fluid-topology.pg.spec.ts exercises coordinator/owner submission and cross-tenant boundaries',
   'POST /projects/:id/landings/:candidateId/approve':
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:543); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /projects/:id/landings/:candidateId/decline':
@@ -1817,4 +1819,7 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'GET /projects/:id/landings query candidateId':
     'filtered strictly under (projectId, ownerId, id = candidateId) after verifying project ownership '
     + '(projects/landing-candidate.service.ts:785); another account\'s candidateId answers 404 exactly as an unknown id',
+  'POST /projects/:id/landings/candidates body taskIds':
+    'queried strictly under (id, ownerId, projectId) after verifying project ownership '
+    + '(projects/landing-candidate.service.ts:310); another account\'s taskId answers 404 with nothing written',
 };

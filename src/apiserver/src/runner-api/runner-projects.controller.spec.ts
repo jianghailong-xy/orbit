@@ -1037,6 +1037,9 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // the project's coordinator AND requires the account owner's answered card — and it spends no
     // orchestration credential: it queues the line's own work and starts no session.
     'skipIntegrationMergeCheck',
+    // Coordinator `landing_submit_candidate` (§5.1, §10.3): submit 1 task or a batch of N staged
+    // tasks/commits as a `ProjectLandingCandidate` targeting `ProjectCodebase.upstreamRef`.
+    'submitLandingCandidate',
     // Policy Agent Turn 1 (`PLANNING` -> `policy_gate_submit_plan`, §6.3).
     'submitPolicyGatePlan',
     'updateProject',
@@ -1080,6 +1083,7 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     retryIntegration: RequestMethod.POST,
     retryPromotionCheck: RequestMethod.POST,
     skipIntegrationMergeCheck: RequestMethod.POST,
+    submitLandingCandidate: RequestMethod.POST,
     submitPolicyGatePlan: RequestMethod.POST,
     // POST: it writes a turn, and a rotation is a side effect it may have. Both are the send the
     // project's coordinator would have received anyway — this door moves WHERE it is addressed from

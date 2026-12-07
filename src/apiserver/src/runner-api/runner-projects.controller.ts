@@ -885,6 +885,32 @@ export class RunnerProjectsController {
   }
 
   /**
+   * MCP `landing_submit_candidate` (agent-first-landing.md §5.1, §9.4, §10.3): submit 1 task or a
+   * batch of N staged tasks (`taskIds[]` / `commits[]`) as a `ProjectLandingCandidate` targeting
+   * `ProjectCodebase.upstreamRef`. Scoped strictly to the project's active coordinator session.
+   */
+  @Post('projects/:id/landings/candidates')
+  @HttpCode(201)
+  submitLandingCandidate(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.landingCandidates) {
+      throw new HttpException('landing candidates are not available on this server', 503);
+    }
+    return this.landingCandidates.submitCandidate({
+      ownerId: runner.ownerId,
+      projectId: id,
+      caller: { kind: 'COORDINATOR', sessionId: sessionId?.trim() },
+      taskIds: body?.taskIds,
+      commits: body?.commits,
+      note: body?.note,
+    });
+  }
+
+  /**
    * MCP `project_landing_get` (agent-first-landing.md §7.3, §10.3): observe landing candidates,
    * Inspection Plans, step liveness (`quiet`/`quietSeconds`), and Policy Agent sign-offs for a
    * project. Scoped strictly to a session belonging to this project and owner.

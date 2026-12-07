@@ -12,6 +12,7 @@ import {
 import type {
   ApproveLandingCandidateBody,
   DeclineOrCancelLandingCandidateBody,
+  SubmitLandingCandidateBody,
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
@@ -50,6 +51,26 @@ export class LandingCandidateController {
       projectId: id,
       candidateId,
       state: state?.trim() || undefined,
+    });
+  }
+
+  /** Submit 1 task or a batch of N staged tasks as a Landing Candidate targeting `upstreamRef` (§5.1, §10.3). */
+  @PatScope('projects:write', { workspaceConfinable: false })
+  @Post('candidates')
+  @HttpCode(201)
+  submit(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Headers('x-orbit-session-id') actingSessionId: string | undefined,
+    @Body(PublicIdPipe.forFields('taskIds')) body: SubmitLandingCandidateBody,
+  ) {
+    return this.candidates.submitCandidate({
+      ownerId: user.userId,
+      projectId: id,
+      caller: { kind: 'OWNER', actingSessionId: actingSessionId?.trim() },
+      taskIds: body?.taskIds,
+      commits: body?.commits,
+      note: body?.note,
     });
   }
 
