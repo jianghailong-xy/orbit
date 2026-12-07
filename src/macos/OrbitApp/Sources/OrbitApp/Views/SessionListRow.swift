@@ -69,10 +69,13 @@ struct SessionListRow<Content: View, Menu: View>: View {
                 label
             }
         }
+        .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.sessionHeight, alignment: .leading)
+        .contentShape(Rectangle())
         .tag(subject.id)
         .contextMenu { LazyContextMenu(build: menu) }
         .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
-        // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover.
+        // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
+        // and a faint full-row-width hairline inside the 20pt pane gutter.
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
         .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID, menu: menu))
@@ -112,7 +115,11 @@ struct SessionListRow<Content: View, Menu: View>: View {
     }
 
     private var label: some View {
+        #if os(macOS)
+        content.foregroundStyle(OrbitTokens.Palette.text1)
+        #else
         content.foregroundStyle(.primary)
+        #endif
     }
 
     /// The compact list's rows draw their own circles on iOS 26. The regular-width list keeps the
@@ -176,9 +183,10 @@ private enum MacSessionRowHoverPalette {
     )
 }
 
-/// Applies the macOS web-parity row highlight and hover-revealed `⋯` actions button in its own
-/// modifier so changing the selected or hovered session only re-evaluates this row's chrome
-/// instead of the row's content or eagerly building menus for unhovered rows.
+/// Applies the macOS web-parity row chrome (20pt pane gutter, faint full-width bottom hairline,
+/// selection/hover fills, and hover-revealed `⋯` actions button) in its own modifier so changing the
+/// selected or hovered session only re-evaluates this row's chrome instead of the row's content or
+/// eagerly building menus for unhovered rows.
 private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
@@ -199,14 +207,24 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
         let selected = isSelected
         content
             .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.sessionHeight, alignment: .leading)
-            .contentShape(Rectangle())
             .overlay(alignment: .trailing) {
                 if hovering {
                     hoverMenu(selected: selected)
                 }
             }
+            .overlay(alignment: .bottom) {
+                if !selected && !hovering {
+                    Rectangle()
+                        .fill(OrbitTokens.Palette.bgHover)
+                        .frame(height: 1)
+                }
+            }
+            .contentShape(Rectangle())
             .onHover { hovering = $0 }
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
             .orbitListRow(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
     }
 
     private func hoverMenu(selected: Bool) -> some View {
@@ -225,14 +243,13 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
             .frame(width: 68)
             .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             .padding(.vertical, 1)
-            .padding(.trailing, OrbitTokens.Space.listInset)
             .allowsHitTesting(false)
 
             Menu {
                 LazyContextMenu(build: menu)
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 16))
+                    .font(.orbitSidebarIcon)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(width: 32, height: 32)
                     .background(
@@ -243,7 +260,7 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
             }
             .macPlainMenu()
             .accessibilityLabel("More actions")
-            .padding(.trailing, OrbitTokens.Space.listInset + 8)
+            .padding(.trailing, 8)
         }
     }
 }

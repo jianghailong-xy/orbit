@@ -545,9 +545,24 @@ private struct OrbitListRowHoverModifier: ViewModifier {
     }
 }
 
+/// Horizontal inset of the macOS `orbitListRow` background pill from the list's edges.
+/// Defaults to `OrbitTokens.Space.listInset` (8pt); the session list sets `OrbitTokens.Space.paneGutter` (20pt)
+/// so its row pills align flush with its header controls.
+private struct OrbitListRowInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = OrbitTokens.Space.listInset
+}
+
+extension EnvironmentValues {
+    var orbitListRowHorizontalInset: CGFloat {
+        get { self[OrbitListRowInsetKey.self] }
+        set { self[OrbitListRowInsetKey.self] = newValue }
+    }
+}
+
 /// Draws the web list row's selection and hover background pill (`--brand-tint`, `--brand-tint-hover`,
 /// `--bg-hover`) on macOS.
 private struct OrbitListRowBackgroundModifier: ViewModifier {
+    @Environment(\.orbitListRowHorizontalInset) private var horizontalInset
     let selected: Bool
     let hovered: Bool
     let minHeight: CGFloat
@@ -560,7 +575,7 @@ private struct OrbitListRowBackgroundModifier: ViewModifier {
             .listRowBackground(
                 RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                     .fill(Self.fill(selected: selected, hovered: hovered))
-                    .padding(.horizontal, OrbitTokens.Space.listInset)
+                    .padding(.horizontal, horizontalInset)
                     .padding(.vertical, 1)
             )
     }

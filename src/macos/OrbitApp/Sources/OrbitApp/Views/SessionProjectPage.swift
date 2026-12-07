@@ -11,7 +11,7 @@ struct SessionProjectRowView: View {
     let row: SessionProjectRow
     #if os(macOS)
     /// The leading glyph's box, the session rows' (`StatusGlyphView`), so the two titles line up.
-    @ScaledMetric(relativeTo: .subheadline) private var glyphBox: CGFloat = 20
+    private let glyphBox: CGFloat = 16
     #endif
 
     private var regular: Bool {
@@ -31,11 +31,7 @@ struct SessionProjectRowView: View {
 
     @ViewBuilder private var layout: some View {
         #if os(macOS)
-        // The session row's own cell metrics (`AgentSessionRow`): zeroed insets and the
-        // separator under the title.
         macRow
-            .listRowInsets(EdgeInsets())
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
         #else
         Group {
             if regular { regularIOSRow } else { compactRow }
@@ -50,24 +46,30 @@ struct SessionProjectRowView: View {
     /// and time over the progress and the line.
     private var macRow: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 projectGlyph
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(row.title).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
+                        Text(row.title)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                            .layoutPriority(1)
                         Spacer(minLength: 8)
                         coordinatorMarks
                         if let timestamp = row.listedAt ?? row.createdAt,
                            let relative = RelativeTime.format(timestamp) {
-                            Text(relative).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                            Text(relative)
+                                .font(.orbitMeta)
+                                .foregroundStyle(OrbitTokens.Palette.text4)
+                                .lineLimit(1)
+                                .fixedSize()
                         }
                     }
                     secondLine
                 }
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
+            .padding(.vertical, OrbitTokens.Space.listRowV)
         }
     }
 
@@ -182,12 +184,22 @@ struct SessionProjectRowView: View {
     }
 
     private var lineColor: Color {
+        #if os(macOS)
+        switch row.line.tone {
+        case .approval, .warning: return OrbitTokens.Palette.warningSolid
+        case .failed:             return OrbitTokens.Palette.errorSolid
+        case .running:            return OrbitTokens.Palette.brand
+        case .preview:            return OrbitTokens.Palette.text2
+        case .queued, .background, .watching, .review: return OrbitTokens.Palette.text3
+        }
+        #else
         switch row.line.tone {
         case .approval, .warning: return .orange
         case .failed: return .red
         case .running: return .blue
         case .preview, .queued, .background, .watching, .review: return .secondary
         }
+        #endif
     }
 
     private var statusWords: String {

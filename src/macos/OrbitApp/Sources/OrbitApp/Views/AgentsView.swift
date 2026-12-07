@@ -532,7 +532,11 @@ struct AgentPanes: View {
                 if let terminal = app.terminalNeedsYou(now: terminalNow) {
                     TitledListSection {
                         TerminalNeedsYouRow(line: terminal) { app.openTerminalNeedsYou(terminal) }
+                            .padding(.horizontal, OrbitTokens.Space.paneGutter + OrbitTokens.Space.listRowH)
+                            .padding(.vertical, OrbitTokens.Space.listRowV)
                             .orbitListRow(selected: false)
+                            .listRowInsets(EdgeInsets())
+                            .listRowSeparator(.hidden)
                     } title: {
                         Text(MachinesAndModels.needsYou).textCase(nil)
                     }
@@ -566,11 +570,11 @@ struct AgentPanes: View {
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
         .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
         .sessionDragScrollHost(drag)
-        #if os(iOS)
-        // Plain style so the sections read as light headers over full-width rows (matching the
-        // current list), not boxed inset-grouped cards.
+        // Plain style on both platforms so sections read as light headers over full-width rows
+        // (no macOS inset section dividers, no iOS inset-grouped cards).
         .listStyle(.plain)
         .softTopEdgeEffect()
+        #if os(iOS)
         .rowSwipeList(rowSwipe)
         // The phone's search field, in the bottom toolbar, gets out of the way while the list is read
         // downward (see the column's `sessionListSearch`).
@@ -582,6 +586,7 @@ struct AgentPanes: View {
         // draw the folder's row; the model asks (`AppModel.folderForOpening`).
         .onChange(of: listShowsFolders, initial: true) { _, shows in app.sessionListShowsFolders = shows }
         #if os(macOS)
+        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
         .modifier(TerminalRequestsCurrent(now: $terminalNow))
         #endif
         .overlay {
@@ -848,14 +853,7 @@ struct AgentPanes: View {
                                               scheduledAddress: SessionFolderAddress?,
                                               scheduledRuns: ScheduledRunsFolder.Summary?) -> some View {
         if let scheduledAddress, let scheduledRuns {
-            Button {
-                app.openFolder(scheduledAddress)
-            } label: {
-                SessionFolderRowView(scheduledRuns: scheduledRuns)
-            }
-            .buttonStyle(.plain)
-            .orbitListRow(selected: false)
-            .listRowSeparator(.hidden, edges: .top)
+            scheduledRunsRow(address: scheduledAddress, scheduledRuns: scheduledRuns)
         }
         // The workspace's folders, at the very top of the list (docs/session-folders-move-design.md
         // §3.3): the sessions filed in one are drawn behind its row and not in the time
@@ -878,9 +876,42 @@ struct AgentPanes: View {
         }
     }
 
+    private func scheduledRunsRow(address: SessionFolderAddress, scheduledRuns: ScheduledRunsFolder.Summary) -> some View {
+        let row = Button {
+            app.openFolder(address)
+        } label: {
+            SessionFolderRowView(scheduledRuns: scheduledRuns)
+        }
+        .buttonStyle(.plain)
+        .orbitListRow(selected: false)
+        #if os(macOS)
+        return row
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(OrbitTokens.Palette.bgHover).frame(height: 1)
+            }
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+        #else
+        return row.listRowSeparator(.hidden, edges: .top)
+        #endif
+    }
+
     /// One folder row at the top of the list; the first drops the hairline the list draws there.
     private func folderListRow(_ row: SessionFolderRow, first: Bool) -> some View {
+        #if os(macOS)
+        folderRow(row)
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(OrbitTokens.Palette.bgHover).frame(height: 1)
+            }
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+        #else
         folderRow(row).listRowSeparator(first ? .hidden : .automatic, edges: .top)
+        #endif
     }
 
     /// One recency section: the leading "Today" without its title, the Pinned fold, or an
@@ -1025,6 +1056,7 @@ struct AgentPanes: View {
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         .padding(.top, 2)
+        .background(OrbitTokens.Palette.bgBase)
     }
 
     /// A folder's head inside the unified macOS list (web `.session-folder-head`): `<` back to the workspace list,
@@ -1675,15 +1707,22 @@ struct TitledListSection<Rows: View, Title: View>: View {
             rows
         }
         #else
-        // The web's day headers ("Today", 12 in `--text-4`), on the list's own row inset.
+        // The web's day headers (`.session-section-head`: 12 semibold in `--text-4`,
+        // `padding: 12px 2px 4px` inside the 20pt pane gutter, opaque sticky fill, no divider).
         Section {
             rows
         } header: {
             title
-                .font(.orbitMeta)
+                .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text4)
-                .padding(.leading, OrbitTokens.Space.listInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+                .padding(.horizontal, OrbitTokens.Space.paneGutter + 2)
+                .background(OrbitTokens.Palette.bgBase)
+                .listRowInsets(EdgeInsets())
         }
+        .listSectionSeparator(.hidden)
         #endif
     }
 }
@@ -2516,11 +2555,13 @@ struct AgentSessionRow: View {
         }
         #else
         HStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 StatusGlyphView(glyph: displayState?.glyph ?? .make(for: session, watching: watching, machine: machine))
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(session.title ?? "Untitled session").lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(session.title ?? "Untitled session")
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
                         Spacer(minLength: 4)
                         SessionRowIconsView(icons: rowIcons)
                         createdTasksBadge
@@ -2547,16 +2588,9 @@ struct AgentSessionRow: View {
                         .background(.orange, in: Capsule()).foregroundStyle(.white)
                 }
             }
-            // Re-add the standard cell insets the zeroed `listRowInsets` removed: the usual 16pt
-            // leading so the glyph stays put; 16 trailing; 10 vertical for a comfortable row.
-            .padding(.leading, 16)
-            .padding(.trailing, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
+            .padding(.vertical, OrbitTokens.Space.listRowV)
         }
-        .listRowInsets(EdgeInsets())
-        // Keep the separator aligned under the title now that the cell insets are zeroed, rather than
-        // letting it run full-bleed: leading pad(16) + glyph(20) + spacing(8) = 44.
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
         #endif
     }
 
@@ -2644,9 +2678,17 @@ struct AgentSessionRow: View {
         if let time = SessionListTime.format(for: session) {
             Text(time)
                 .font(.orbitMeta)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Self.timeColor)
                 .fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    private static var timeColor: Color {
+        #if os(macOS)
+        OrbitTokens.Palette.text4
+        #else
+        .secondary
+        #endif
     }
 
     @ViewBuilder private var createdTasksBadge: some View {
@@ -2656,12 +2698,22 @@ struct AgentSessionRow: View {
     }
 
     private func lineColor(_ tone: SessionLine.Tone) -> Color {
+        #if os(macOS)
+        switch tone {
+        case .preview:                                 return OrbitTokens.Palette.text2
+        case .queued, .background, .watching, .review: return OrbitTokens.Palette.text3
+        case .running:                                 return OrbitTokens.Palette.brand
+        case .approval, .warning:                      return OrbitTokens.Palette.warningSolid
+        case .failed:                                  return OrbitTokens.Palette.errorSolid
+        }
+        #else
         switch tone {
         case .preview, .queued, .background, .watching, .review: return .secondary
         case .running:                       return .blue
         case .approval, .warning:            return .orange
         case .failed:                        return .red
         }
+        #endif
     }
 }
 
@@ -2671,8 +2723,13 @@ struct AgentSessionRow: View {
 /// line up whether the glyph is a spinner or a symbol.
 struct StatusGlyphView: View {
     let glyph: SessionStatusGlyph
+    #if os(macOS)
+    // Matches web's `.session-icon { width: 16px }` so the leading glyph aligns with web rows.
+    private let box: CGFloat = 16
+    #else
     // Box scales with the glyph's own token so a Dynamic-Type-grown symbol isn't clipped.
     @ScaledMetric(relativeTo: .subheadline) private var box: CGFloat = 20
+    #endif
     var body: some View {
         Group {
             switch glyph.shape {
@@ -2691,6 +2748,15 @@ struct StatusGlyphView: View {
         .accessibilityLabel(glyph.label)
     }
     private var color: Color {
+        #if os(macOS)
+        switch glyph.tone {
+        case .brand:   return OrbitTokens.Palette.brand
+        case .success: return OrbitTokens.Palette.successSolid
+        case .warning: return OrbitTokens.Palette.warningSolid
+        case .error:   return OrbitTokens.Palette.errorSolid
+        case .neutral: return OrbitTokens.Palette.text3
+        }
+        #else
         switch glyph.tone {
         case .brand:   return .blue
         case .success: return .green
@@ -2698,6 +2764,7 @@ struct StatusGlyphView: View {
         case .error:   return .red
         case .neutral: return .secondary
         }
+        #endif
     }
 }
 
