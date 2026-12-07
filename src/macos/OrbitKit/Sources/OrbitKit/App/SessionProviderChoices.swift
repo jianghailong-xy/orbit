@@ -298,6 +298,7 @@ public enum SessionProviderChoices {
         "dsh": "deepseek",
         // Cursor CLI wears the mark of a Cursor key, Cursor's cube (the owner's choice D3).
         CursorRuntime.engine: CursorRuntime.keyPreset,
+        "grok": "xai",
     ]
 
     /// Whether the runner reports another of the engine's accounts signed in. The engine's own `auth`
@@ -451,7 +452,8 @@ public enum SessionProviderChoices {
 
         var own: [ProviderChoice] = []
         if ProviderEngines.isLoginProvider(engine)
-            && (engine != "antigravity" || keyAvailable || antigravity?.authSource == "google") {
+            && (engine != "antigravity" || keyAvailable || antigravity?.authSource == "google")
+            && (engine != "grok" || health != nil) {
             let googleAccount = antigravity?.authSource == "google"
                 && !(keyAvailable && antigravity?.envKeyAvailable == false)
             let region = regionBlocked(engine, sources: sources, credential: .login(engine: engine))
@@ -545,7 +547,7 @@ public enum SessionProviderChoices {
     /// `runtimeSummary`).
     public static func runtimeSummary(_ runtime: String?) -> String {
         switch runtime {
-        case "codex": return "OpenAI-compatible"
+        case "codex", "grok": return "OpenAI-compatible"
         case "kimi": return "Moonshot API"
         case "antigravity": return "Gemini API"
         case CursorRuntime.engine: return "Cursor API"
@@ -558,7 +560,7 @@ public enum SessionProviderChoices {
     private static let keyVendors: [String: String] = [
         "anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Google Gemini", "deepseek": "DeepSeek",
         DshRuntime.presetSlug: "DeepSeek", "moonshot": "Moonshot", CursorRuntime.keyPreset: "Cursor", "glm": "Z.AI",
-        "minimax": "MiniMax", "qwen": "Qwen", "qwen-coding-plan": "Qwen",
+        "minimax": "MiniMax", "qwen": "Qwen", "qwen-coding-plan": "Qwen", "xai": "xAI",
     ]
 
     /// A key as a sentence names it, lowercase for the middle of one: `the DeepSeek key “DeepSeek 2”` —

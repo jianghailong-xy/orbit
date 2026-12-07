@@ -18,7 +18,7 @@ public enum OpenCodeKeys {
     public static func dialect(_ runtime: String?) -> Dialect? {
         switch runtime ?? "claude" {
         case "claude", "dsh": return .anthropic
-        case "codex": return .openai
+        case "codex", "grok": return .openai
         case "kimi": return .openaiCompatible
         case "antigravity": return .gemini
         case "cursor": return .cursor

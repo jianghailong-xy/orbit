@@ -220,7 +220,7 @@ public enum RunnerPageFormat {
     /// after DeepSeek Harness (board iOS 2 ②), once a runner of the account knows it
     /// (`ProviderEngines.appleShowsEngine`, `fleet` — this runner alone without one). A runner predating
     /// Antigravity, or Cursor CLI, keeps its row too, so the page can explain that it needs an update.
-    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh"]
+    public static let engineOrder = ["claude", "codex", "kimi", "opencode", "antigravity", "dsh", "grok"]
 
     public static func engines(_ runner: Runner, fleet: [Runner]? = nil) -> [RunnerEngineHealth] {
         var reported = runner.engines ?? []
