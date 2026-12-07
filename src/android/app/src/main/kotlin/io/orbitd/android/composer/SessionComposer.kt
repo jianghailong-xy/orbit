@@ -321,31 +321,38 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag("session-composer")) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                state.error?.let {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                            maxLines = 6, overflow = TextOverflow.Ellipsis)
-                        IconButton(onClick = model::clearError, modifier = Modifier.size(32.dp).semantics { contentDescription = "Dismiss error" }) {
-                            Text("✕", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val unbubbledPending = draft.pending?.takeIf { !bubbled(it.endpoint) }
+            val hasBanner = state.error != null || (!state.loaded && !state.busy) || state.notice != null ||
+                state.acknowledgementPending || selectionNotice != null || unbubbledPending != null || optimizer.failed
+            // Only compose banners when present and bound them without `weight`, so an empty or short banner never splits
+            // the composer card's vertical budget in half.
+            if (hasBanner) {
+                Column(Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState())) {
+                    state.error?.let {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(it, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                                maxLines = 6, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = model::clearError, modifier = Modifier.size(32.dp).semantics { contentDescription = "Dismiss error" }) {
+                                Text("✕", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
+                    if (!state.loaded && !state.busy) TextButton(onClick = model::restore) { Text("Retry draft restore") }
+                    state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    if (state.acknowledgementPending) {
+                        Text("Session created. Save its confirmation to continue.")
+                        Button(enabled = !state.busy, onClick = model::retrySend) { Text("Retry saving confirmation") }
+                    }
+                    selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
+                    // only a chat's create, which has no bubble,, still says it above the box.
+                    unbubbledPending?.let { pending ->
+                        Text("Delivery unconfirmed: ${pending.text.take(120)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Creation is unconfirmed. Check this workspace's sessions before creating another session.")
+                    }
+                    // Frame 6: the press failed; the draft below is untouched.
+                    if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
                 }
-                if (!state.loaded && !state.busy) TextButton(onClick = model::restore) { Text("Retry draft restore") }
-                state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (state.acknowledgementPending) {
-                    Text("Session created. Save its confirmation to continue.")
-                    Button(enabled = !state.busy, onClick = model::retrySend) { Text("Retry saving confirmation") }
-                }
-                selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
-                // only a chat's create, which has no bubble,, still says it above the box.
-                draft.pending?.takeIf { !bubbled(it.endpoint) }?.let { pending ->
-                    Text("Delivery unconfirmed: ${pending.text.take(120)}", style = MaterialTheme.typography.bodySmall)
-                    Text("Creation is unconfirmed. Check this workspace's sessions before creating another session.")
-                }
-                // Frame 6: the press failed; the draft below is untouched.
-                if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
             }
             refMenu?.let { ComposerRefMenuAbove(it, pickRef) }
             // The card: optional docked notice strip, staged attachments, the text across its whole width, and the toolbar pinned
@@ -369,66 +376,66 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         tag = "composer-completed-resume-notice",
                     )
                 }
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    // Decided 2026-11-19: inside the card, above the text, as iOS draws them.
-                    AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
-                        open = { preview = it }, remove = { model.removeAttachment(it.id) })
-                    // Settings › Translation (6A): while it is on, the box says which way its words go — "Chinese → English" —
-                    // and the tag opens Settings › Sessions, where the switch and the language are. Like the placeholder, it
-                    // shows only while the box is empty, so typed text gets the whole width. A suggestion on offer takes the line
-                    // instead (docs/mocks/prompt-suggestion-room), unless the tag is warning that translation is unavailable.
-                    val tag = translation.takeIf { it.on && field.text.isEmpty() && (suggestion == null || translationUnavailable) }
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (tag != null) 10.dp else 16.dp, top = 14.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.Top) {
-                        Box(Modifier.weight(1f)) {
-                            SuggestionTaps(suggestion != null, inputFocused, focusField, useSuggestion) { taps ->
-                                val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
-                                BasicTextField(field, onValueChange = changeText,
-                                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused; inputFocusChanged(it.isFocused) }
-                                        .testTag("composer-input")
-                                        .then(taps)
-                                        // TalkBack's own double-tap is "activate": it takes the guess with this action.
-                                        .semantics { if (suggestion != null) customActions = listOf(CustomAccessibilityAction("Use suggestion") { useSuggestion(); true }) }
-                                        .onPreviewKeyEvent {
-                                            if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
-                                                refDismissed = refMenu.query; true
-                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable && blockedMessage == null) {
-                                                send(false); true
-                                            } else false
-                                        }, enabled = state.loaded && !handingOver,
-                                    textStyle = textStyle, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    visualTransformation = ChipTransformation(refs, MaterialTheme.colorScheme.primary),
-                                    minLines = 1, maxLines = 6,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                                    decorationBox = { inner ->
-                                        Box {
-                                            if (field.text.isEmpty()) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
-                                                LocalTextStyle provides textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-                                                if (suggestion != null) SuggestionPlaceholder(suggestion)
-                                                // Cursor CLI takes no message mid-turn: one written now waits for the turn to end (iOS 5 ⑥).
-                                                else Text(when {
-                                                    placeholder != null -> placeholder
-                                                    handingOver -> CoordinatorHandoffCopy.HANDING_OVER
-                                                    target?.isMachineDraft == true || (target != null && MachineSetup.standsInForMachine(detail)) ->
-                                                        detail.text("name")?.takeIf { it.isNotEmpty() }?.let(MachineSetupCopy::composerPlaceholderFor) ?: "Message…"
-                                                    target == null && running && engine == CursorRuntime.ENGINE -> CursorRuntime.RUNNING_PLACEHOLDER
-                                                    else -> "Message…"
-                                                }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                            inner()
+                // Decided 2026-11-19: inside the card, above the text, as iOS draws them.
+                AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
+                    open = { preview = it }, remove = { model.removeAttachment(it.id) })
+                // Settings › Translation (6A): while it is on, the box says which way its words go — "Chinese → English" —
+                // and the tag opens Settings › Sessions, where the switch and the language are. Like the placeholder, it
+                // shows only while the box is empty, so typed text gets the whole width. A suggestion on offer takes the line
+                // instead (docs/mocks/prompt-suggestion-room), unless the tag is warning that translation is unavailable.
+                val tag = translation.takeIf { it.on && field.text.isEmpty() && (suggestion == null || translationUnavailable) }
+                // Give the input row finite height directly (no outer verticalScroll) so BasicTextField expands freely up to
+                // maxLines and uses its own cursor-tracking vertical scroll whenever space is tight.
+                Row(Modifier.weight(1f, fill = false).fillMaxWidth().padding(start = 16.dp, end = if (tag != null) 10.dp else 16.dp, top = 14.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.Top) {
+                    Box(Modifier.weight(1f)) {
+                        SuggestionTaps(suggestion != null, inputFocused, focusField, useSuggestion) { taps ->
+                            val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
+                            BasicTextField(field, onValueChange = changeText,
+                                modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused; inputFocusChanged(it.isFocused) }
+                                    .testTag("composer-input")
+                                    .then(taps)
+                                    // TalkBack's own double-tap is "activate": it takes the guess with this action.
+                                    .semantics { if (suggestion != null) customActions = listOf(CustomAccessibilityAction("Use suggestion") { useSuggestion(); true }) }
+                                    .onPreviewKeyEvent {
+                                        if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
+                                            refDismissed = refMenu.query; true
+                                        } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable && blockedMessage == null) {
+                                            send(false); true
+                                        } else false
+                                    }, enabled = state.loaded && !handingOver,
+                                textStyle = textStyle, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                visualTransformation = ChipTransformation(refs, MaterialTheme.colorScheme.primary),
+                                minLines = 1, maxLines = 6,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                                decorationBox = { inner ->
+                                    Box {
+                                        if (field.text.isEmpty()) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+                                            LocalTextStyle provides textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                            if (suggestion != null) SuggestionPlaceholder(suggestion)
+                                            // Cursor CLI takes no message mid-turn: one written now waits for the turn to end (iOS 5 ⑥).
+                                            else Text(when {
+                                                placeholder != null -> placeholder
+                                                handingOver -> CoordinatorHandoffCopy.HANDING_OVER
+                                                target?.isMachineDraft == true || (target != null && MachineSetup.standsInForMachine(detail)) ->
+                                                    detail.text("name")?.takeIf { it.isNotEmpty() }?.let(MachineSetupCopy::composerPlaceholderFor) ?: "Message…"
+                                                target == null && running && engine == CursorRuntime.ENGINE -> CursorRuntime.RUNNING_PLACEHOLDER
+                                                else -> "Message…"
+                                            }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
-                                    })
-                            }
+                                        inner()
+                                    }
+                                })
                         }
-                        tag?.let { on ->
-                            Text(io.orbitd.android.translation.TranslationFailureCopy.composerTag(on.language, on.agentLanguage, translationUnavailable),
-                                Modifier.padding(start = 8.dp, top = 1.dp).testTag("composer-translation-tag")
-                                .clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
-                                .then(if (openTranslationSettings != null) Modifier.clickable(role = Role.Button, onClick = openTranslationSettings) else Modifier)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (translationUnavailable) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    }
+                    tag?.let { on ->
+                        Text(io.orbitd.android.translation.TranslationFailureCopy.composerTag(on.language, on.agentLanguage, translationUnavailable),
+                            Modifier.padding(start = 8.dp, top = 1.dp).testTag("composer-translation-tag")
+                            .clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant)
+                            .then(if (openTranslationSettings != null) Modifier.clickable(role = Role.Button, onClick = openTranslationSettings) else Modifier)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (translationUnavailable) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 // The toolbar: `+` and the mode on the left; the model, the gauge, Optimize and Send on the right. Only the model's name

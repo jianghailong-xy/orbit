@@ -186,6 +186,4 @@ fun transcriptCards(event: RunEvent): List<InteractionCard> = buildList {
                 "Session reply · ${row.text("outcome")}", row, "", objectId = row.text("requestId")!!, binding = "", status = "Recorded"))
         }
     }
-    if (event.type == "background_task") add(InteractionCard("record:${event.seq}:background", CardFamily.BACKGROUND,
-        "Background work", payload, "", objectId = payload.text("taskId") ?: "${event.seq}", binding = "", status = payload.text("status")))
 }

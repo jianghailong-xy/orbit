@@ -55,6 +55,8 @@ data class GuestView(
     val textDrafts: Map<String, String> = emptyMap(),
     /** Its reasoning as it is typed out, the same way (`Transcript.thinkingDrafts`). */
     val thinkingDrafts: Map<String, String> = emptyMap(),
+    /** The runner's clock on each live reasoning stretch's first `thinking_delta` (`Transcript.thinkingStartedTs`). */
+    val thinkingStartedTs: Map<String, String> = emptyMap(),
     /** The queue's line under each message this view sent that the runner has not taken yet, by the seq its bubble is drawn at (web
      *  `QueuedTurnMeta`): queued behind the running turn, which may take minutes and can be cancelled, or on its way into it. */
     val queued: Map<Long, GuestQueuedTurn> = emptyMap(),
@@ -217,7 +219,7 @@ class GuestConversation(
             try {
                 stream.open(id, after, onOpen = {
                     // The server sends the turn's whole prefix again on each connect: a draft from the last one would double it.
-                    withContext(here) { opened = true; mutable.update { it.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap()) } }
+                    withContext(here) { opened = true; mutable.update { it.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap(), thinkingStartedTs = emptyMap()) } }
                     // The list is read once the stream is open, and again on each `guest_turns_changed` it sends.
                     scope.launch { readOwnTurns() }
                 }, onFrame = { frame -> withContext(here) { frame(frame) } })
@@ -230,7 +232,7 @@ class GuestConversation(
             } catch (_: Exception) {
                 if (!opened) return mutable.value.gone
                 failed = true
-            } finally { mutable.update { it.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap()) } }
+            } finally { mutable.update { it.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap(), thinkingStartedTs = emptyMap()) } }
             if (mutable.value.gone) break
             delay(reconnect.delayMs(failed))
         }
@@ -258,7 +260,8 @@ class GuestConversation(
                 mutable.update { view ->
                     view.copy(state = state, title = title ?: view.title,
                         textDrafts = if (state.live) view.textDrafts else emptyMap(),
-                        thinkingDrafts = if (state.live) view.thinkingDrafts else emptyMap())
+                        thinkingDrafts = if (state.live) view.thinkingDrafts else emptyMap(),
+                        thinkingStartedTs = if (state.live) view.thinkingStartedTs else emptyMap())
                 }
             }
             "text_delta", "thinking_delta" -> {
@@ -266,7 +269,11 @@ class GuestConversation(
                 val text = event.fields.string("delta") ?: event.fields.string("text") ?: ""
                 mutable.update { view ->
                     if (event.type == "text_delta") view.copy(textDrafts = view.textDrafts + (parent to view.textDrafts[parent].orEmpty() + text))
-                    else view.copy(thinkingDrafts = view.thinkingDrafts + (parent to view.thinkingDrafts[parent].orEmpty() + text))
+                    else {
+                        val started = if (parent !in view.thinkingDrafts && !event.ts.isNullOrBlank()) view.thinkingStartedTs + (parent to event.ts) else view.thinkingStartedTs
+                        view.copy(thinkingDrafts = view.thinkingDrafts + (parent to view.thinkingDrafts[parent].orEmpty() + text),
+                            thinkingStartedTs = started)
+                    }
                 }
             }
             else -> {
@@ -279,9 +286,11 @@ class GuestConversation(
                     // A block read in full replaces the draft it was typed out as, as the owner's reader's Transcript.apply does.
                     when (event.type) {
                         "assistant" -> view.copy(textDrafts = view.textDrafts - parent)
-                        "thinking" -> view.copy(thinkingDrafts = view.thinkingDrafts - parent)
-                        "tool_use" -> view.copy(textDrafts = view.textDrafts - parent, thinkingDrafts = view.thinkingDrafts - parent)
-                        "user", "turn_end", "interrupt", "result" -> view.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap())
+                        "thinking" -> view.copy(thinkingDrafts = view.thinkingDrafts - parent, thinkingStartedTs = view.thinkingStartedTs - parent)
+                        "tool_use" -> view.copy(textDrafts = view.textDrafts - parent, thinkingDrafts = view.thinkingDrafts - parent,
+                            thinkingStartedTs = view.thinkingStartedTs - parent)
+                        "user", "turn_end", "interrupt", "result" -> view.copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap(),
+                            thinkingStartedTs = emptyMap())
                         else -> view
                     }.copy(events = shown(), queued = queuedLines(), held = heldLines())
                 }

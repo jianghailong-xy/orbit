@@ -181,7 +181,8 @@ internal fun SessionMarkChips(marks: List<SessionMark>?, modifier: Modifier = Mo
     val more = if (max != null && marks.size > max) marks.size - max else 0
     Row(modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         shown.forEach { mark -> MarkChip(mark.word, mark.color(), mark.tone != SessionMark.Tone.GREY, mark.icon, Modifier.testTag("session-mark:${mark.name}")) }
-        if (more > 0) MarkChip("+$more", MaterialTheme.colorScheme.onSurfaceVariant, false, null, Modifier.testTag("session-mark-more"))
+        if (more > 0) Text("+$more", Modifier.testTag("session-mark-more"), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
 }
 

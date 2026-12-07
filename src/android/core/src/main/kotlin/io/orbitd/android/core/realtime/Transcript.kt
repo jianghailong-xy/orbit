@@ -15,6 +15,7 @@ data class Transcript(
     val seeded: Boolean = false,
     val textDrafts: Map<String, String> = emptyMap(),
     val thinkingDrafts: Map<String, String> = emptyMap(),
+    val thinkingStartedTs: Map<String, String> = emptyMap(),
     val toolOutputs: Map<String, JsonObject> = emptyMap(),
     val backgroundOutputs: Map<String, JsonObject> = emptyMap(),
     val taskProgress: Map<String, JsonObject> = emptyMap(),
@@ -38,7 +39,7 @@ data class Transcript(
 
     /** The server sends the whole current prefix again on each connect. Never persist animation
      * or append that prefix to a draft from a spent connection. */
-    fun withoutLive() = copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap(),
+    fun withoutLive() = copy(textDrafts = emptyMap(), thinkingDrafts = emptyMap(), thinkingStartedTs = emptyMap(),
         toolOutputs = emptyMap(), backgroundOutputs = emptyMap(), taskProgress = emptyMap(), settledToolIds = emptySet())
 
     fun tail(page: EventPage): Transcript = Transcript().page(page).copy(hasMore = page.hasMore)
@@ -85,9 +86,15 @@ data class Transcript(
         } else next
         when (event.type) {
             "text_delta" -> next = next.copy(textDrafts = textDrafts + (parent to (textDrafts[parent].orEmpty() + text).takeLast(LIVE_TEXT_LIMIT)))
-            "thinking_delta" -> next = next.copy(thinkingDrafts = thinkingDrafts + (parent to (thinkingDrafts[parent].orEmpty() + text).takeLast(LIVE_TEXT_LIMIT)))
+            "thinking_delta" -> {
+                val started = if (parent !in thinkingDrafts && !event.ts.isNullOrBlank()) thinkingStartedTs + (parent to event.ts) else thinkingStartedTs
+                next = next.copy(
+                    thinkingDrafts = thinkingDrafts + (parent to (thinkingDrafts[parent].orEmpty() + text).takeLast(LIVE_TEXT_LIMIT)),
+                    thinkingStartedTs = started,
+                )
+            }
             "assistant" -> next = next.copy(textDrafts = textDrafts - parent)
-            "thinking" -> next = next.copy(thinkingDrafts = thinkingDrafts - parent)
+            "thinking" -> next = next.copy(thinkingDrafts = thinkingDrafts - parent, thinkingStartedTs = thinkingStartedTs - parent)
             "tool_output" -> {
                 val id = fields.toolId() ?: return next
                 val lastBoundary = events.lastOrNull { it.type in setOf("user", "turn_end", "interrupt", "result") }?.seq ?: 0
@@ -103,7 +110,8 @@ data class Transcript(
                 }
             }
             "tool_result" -> fields.toolId()?.let { next = next.copy(toolOutputs = toolOutputs - it) }
-            "tool_use" -> next = next.copy(textDrafts = textDrafts - parent, thinkingDrafts = thinkingDrafts - parent)
+            "tool_use" -> next = next.copy(textDrafts = textDrafts - parent, thinkingDrafts = thinkingDrafts - parent,
+                thinkingStartedTs = thinkingStartedTs - parent)
             "background_output" -> (fields.text("toolUseId") ?: fields.text("shellId") ?: fields.text("id") ?: fields.text("taskId"))
                 ?.let { next = next.copy(backgroundOutputs = backgroundOutputs + (it to fields)) }
             "task_progress" -> fields.toolId()?.let { next = next.copy(taskProgress = taskProgress + (it to fields)) }

@@ -41,6 +41,17 @@ class DirectoryGroupingTest {
         assertEquals(3, visibleSessions(sessions, folders, "w", null, SessionView.OPEN, null, byTag = true).size)
     }
 
+    @Test fun orderedFoldersSortsNaturallyCaseInsensitivelyWithIdTieBreak() {
+        val folders = listOf(
+            Folder("f3", "w", "Sprint 10"),
+            Folder("f2", "w", "sprint 2"),
+            Folder("f5", "w", "alpha"),
+            Folder("f1", "w", "Alpha"),
+            Folder("f4", "w", "Sprint 1"),
+        )
+        assertEquals(listOf("f1", "f5", "f4", "f2", "f3"), orderedFolders(folders).map { it.id })
+    }
+
     @Test fun scheduledRunsAreKeptOnlyOnTheirWorkspaceFolderPage() {
         val run = Wire.decode(
             """{"id":"run","agent":{"id":"w"},"folderId":"f","runSource":"SCHEDULE"}""".encodeToByteArray(),

@@ -3,24 +3,32 @@ package io.orbitd.android.drive
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -36,16 +44,53 @@ private enum class VideoFailure { UNPLAYABLE, FAILED }
  * (a player app streams it from the same link) and Download. Leaving the page stops it.
  */
 @Composable
-internal fun DriveVideo(store: DriveStore, entry: DriveEntry, download: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DriveVideo(
+    store: DriveStore,
+    entry: DriveEntry,
+    download: () -> Unit,
+    modifier: Modifier = Modifier,
+    fullscreen: Boolean = false,
+    onFullscreenChange: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
+    val view = LocalView.current
     var url by remember(entry.id, entry.currentVersionId) { mutableStateOf<String?>(null) }
     var failure by remember(entry.id, entry.currentVersionId) { mutableStateOf<VideoFailure?>(null) }
     var attempt by remember(entry.id) { mutableIntStateOf(0) }
+    var portraitVideo by remember(entry.id, entry.currentVersionId) { mutableStateOf(false) }
+    var savedPosition by rememberSaveable(entry.id, entry.currentVersionId) { mutableLongStateOf(0L) }
+    var savedPlayWhenReady by rememberSaveable(entry.id, entry.currentVersionId) { mutableStateOf(true) }
     LaunchedEffect(entry.id, entry.currentVersionId, attempt) {
         failure = null
         runCatching { store.api.playLink(entry.id) }
             .onSuccess { link -> url = store.handle.account.server.trimEnd('/') + (if (link.path.startsWith("/")) link.path else "/${link.path}") }
             .onFailure { failure = VideoFailure.FAILED }
+    }
+    LaunchedEffect(failure, fullscreen) {
+        if (failure != null && fullscreen) onFullscreenChange(false)
+    }
+    // Fullscreen hides the system bars and holds landscape (or portrait for vertical clips), restoring both on exit or dispose.
+    DisposableEffect(activity, view, fullscreen) {
+        if (!fullscreen) return@DisposableEffect onDispose {}
+        val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (activity != null && !activity.isChangingConfigurations) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+    LaunchedEffect(activity, fullscreen, portraitVideo) {
+        if (fullscreen && activity != null) {
+            activity.requestedOrientation = if (portraitVideo) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
     }
     Box(modifier.background(Color.Black).testTag("drive-video"), contentAlignment = Alignment.Center) {
         val shown = url
@@ -54,44 +99,88 @@ internal fun DriveVideo(store: DriveStore, entry: DriveEntry, download: () -> Un
                 failure!!, entry,
                 openWith = { shown?.let { openVideoWith(context, it, entry.name) } },
                 download = download,
-                retry = { attempt++ },
+                retry = { savedPosition = 0L; savedPlayWhenReady = true; attempt++ },
             )
             shown == null -> CircularProgressIndicator(color = Color.White)
-            else -> VideoPlayer(shown, attempt) { failure = it }
+            else -> VideoPlayer(
+                url = shown,
+                attempt = attempt,
+                fullscreen = fullscreen,
+                initialPosition = savedPosition,
+                initialPlayWhenReady = savedPlayWhenReady,
+                onFullscreenChange = onFullscreenChange,
+                onVideoSize = { portraitVideo = isPortraitVideo(it) },
+                onSavePlayback = { pos, play -> savedPosition = pos; savedPlayWhenReady = play },
+                failed = { failure = it },
+            )
         }
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoPlayer(url: String, attempt: Int, failed: (VideoFailure) -> Unit) {
+private fun VideoPlayer(
+    url: String,
+    attempt: Int,
+    fullscreen: Boolean,
+    initialPosition: Long,
+    initialPlayWhenReady: Boolean,
+    onFullscreenChange: (Boolean) -> Unit,
+    onVideoSize: (VideoSize) -> Unit,
+    onSavePlayback: (Long, Boolean) -> Unit,
+    failed: (VideoFailure) -> Unit,
+) {
     val context = LocalContext.current
+    val currentOnFullscreenChange by rememberUpdatedState(onFullscreenChange)
+    val currentOnVideoSize by rememberUpdatedState(onVideoSize)
+    val currentOnSavePlayback by rememberUpdatedState(onSavePlayback)
+    val currentFailed by rememberUpdatedState(failed)
     val player = remember(url, attempt) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
+            if (initialPosition > 0L) seekTo(initialPosition)
             // Opened to watch: it plays at once, as on the iPhone.
-            playWhenReady = true
+            playWhenReady = initialPlayWhenReady
             prepare()
         }
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                failed(if (cannotDecode(error.errorCode)) VideoFailure.UNPLAYABLE else VideoFailure.FAILED)
+                currentFailed(if (cannotDecode(error.errorCode)) VideoFailure.UNPLAYABLE else VideoFailure.FAILED)
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                currentOnVideoSize(videoSize)
             }
         }
         player.addListener(listener)
         onDispose {
+            currentOnSavePlayback(player.currentPosition.coerceAtLeast(0L), player.playWhenReady)
             player.removeListener(listener)
             player.release()
         }
     }
     AndroidView(
-        factory = { PlayerView(it).apply { this.player = player; setShowNextButton(false); setShowPreviousButton(false) } },
-        update = { it.player = player },
-        modifier = Modifier.fillMaxSize().testTag("drive-video-player"),
+        factory = {
+            PlayerView(it).apply {
+                this.player = player
+                setShowNextButton(false)
+                setShowPreviousButton(false)
+                setFullscreenButtonClickListener { isFullScreen -> currentOnFullscreenChange(isFullScreen) }
+                setFullscreenButtonState(fullscreen)
+            }
+        },
+        update = {
+            if (it.player !== player) it.player = player
+            it.setFullscreenButtonState(fullscreen)
+        },
+        modifier = Modifier.fillMaxSize().then(if (fullscreen) Modifier.displayCutoutPadding() else Modifier).testTag("drive-video-player"),
     )
 }
+
+/** Whether a video's display frame is taller than wide, so fullscreen keeps portrait instead of rotating sideways. */
+internal fun isPortraitVideo(size: VideoSize): Boolean =
+    size.width > 0 && size.height > 0 && size.height > size.width * size.pixelWidthHeightRatio
 
 /** The errors that mean this phone can't play the file, as against a network or server failure. */
 internal fun cannotDecode(code: Int): Boolean = code in setOf(

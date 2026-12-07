@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,13 +14,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.R
+import io.orbitd.android.projects.ProjectTime
 import io.orbitd.android.text.StreamingText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
@@ -33,9 +37,8 @@ import kotlin.math.roundToLong
  *
  * The duration is the runner's: it times the stretch while its deltas pass through and stores `thinkingMs` on the durable
  * `thinking` that closes it (runner-go `thinking_clock.go`, iOS d55e9900b), which is what a reload still has. A block an older
- * runner stored has no such figure and states its size alone — this client measures no span of its own: the server sends
- * `thinking_delta` without a stamp, and the device's clock would restart on a reconnect's replayed prefix, so it could only
- * guess, and a stretch is reported with no duration rather than with a wrong one.
+ * runner stored has no such figure and states its size alone; while streaming, the first `thinking_delta`'s own runner timestamp
+ * drives the live clock when present, and a replayed prefix without one omits the clock rather than guessing.
  */
 internal object ThinkingSummary {
     /** Whole seconds under a minute. Never "0s": rounding a 400 ms block to zero reads as "it did not happen". */
@@ -51,9 +54,14 @@ internal object ThinkingSummary {
     fun size(chars: Int): String =
         if (chars < 1000) "$chars chars" else String.format(Locale.ROOT, "%.1f", chars / 1000.0).removeSuffix(".0") + "k chars"
 
-    /** The row of a stretch still being written, folded by default (docs/mocks/thinking-fold-live): its size, growing as it
-     * streams, says it is still working. No clock, for the reason above — iOS and web, which do have a start, add one. */
-    fun liveLabel(chars: Int): String = "Thinking… ${size(chars)}"
+    /** The row of a stretch still being written, folded by default (docs/mocks/thinking-fold-live): `Thinking… 12s · 1.4k chars`
+     * when the first `thinking_delta` carried the runner's clock, or `Thinking… 1.4k chars` without it (e.g. a replayed prefix
+     * on reconnect, or when this device's clock sits behind the runner's). Matches OrbitKit `ThinkingSummary.liveLabel`. */
+    fun liveLabel(chars: Int, startedTs: String? = null, nowMs: Long = System.currentTimeMillis()): String {
+        val start = ProjectTime.parse(startedTs)?.toEpochMilli()
+        val elapsed = if (start != null && nowMs > start) "${duration((nowMs - start) / 1000.0)} · " else ""
+        return "Thinking… $elapsed${size(chars)}"
+    }
 
     /** The whole row: the block count only when blocks were folded together, the duration only when the runner stored one. */
     fun settledLabel(chars: Int, blocks: Int, thinkingMs: Long?): String = buildList {
@@ -76,7 +84,8 @@ internal val TranscriptRow.blocks: Int get() = 1 + folded.size
 
 /**
  * A thinking row's one tap line (iOS `ThinkingView.row`): a chevron turned rather than swapped, so the line never jumps, the
- * reasoning glyph, and what the stretch says. The whole line folds and opens it.
+ * monochrome brain glyph (`ic_brain`, iOS `systemImage: "brain"`), and what the stretch says at label size (`bodySmall`, 13sp
+ * regular with tabular numerals, matching iOS `.orbitLabel.monospacedDigit()`). The whole line folds and opens it.
  */
 @Composable
 internal fun ThinkingFold(label: String, expanded: Boolean, toggle: () -> Unit) {
@@ -85,26 +94,37 @@ internal fun ThinkingFold(label: String, expanded: Boolean, toggle: () -> Unit) 
         .clickable(onClickLabel = if (expanded) "Hide thinking" else "Show thinking", role = Role.Button, onClick = toggle)
         .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.testTag("thinking-fold"),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("▸", Modifier.rotate(if (expanded) 90f else 0f).clearAndSetSemantics { }, color = MaterialTheme.colorScheme.outline,
-            style = MaterialTheme.typography.labelLarge)
-        Text("💭", Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge)
-        Text(label, Modifier.weight(1f), color = secondary, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron_forward), null,
+            Modifier.size(12.dp).rotate(if (expanded) 90f else 0f),
+            tint = MaterialTheme.colorScheme.outline)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_brain), null, Modifier.size(15.dp), tint = secondary)
+            Text(label, color = secondary, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 /**
- * A stretch of reasoning still being written (iOS `ThinkingView` before it settles): folded by default, one row whose size grows
- * as it streams (owner, 2026-11-11, docs/mocks/thinking-fold-live — a box of reasoning scrolling at the tail of every turn was the
- * biggest moving thing on screen and the least read). A tap opens it, held to about 160 dp that keep themselves at the newest
+ * A stretch of reasoning still being written (iOS `ThinkingView` before it settles): folded by default, one row whose clock and
+ * size grow as it streams (owner, 2026-11-11, docs/mocks/thinking-fold-live — a box of reasoning scrolling at the tail of every turn
+ * was the biggest moving thing on screen and the least read). A tap opens it, held to about 160 dp that keep themselves at the newest
  * line — unbounded, it pushed the answer and the calls on the way to it out of a transcript pinned to its tail (a DeepSeek turn
  * writes 23k characters of reasoning at the median). Sticky but not forced, as the web holds it: a reader who scrolls up inside
  * it stays there.
  */
 @Composable
-internal fun LiveThinking(parent: String, text: String, open: (String) -> Unit) {
+internal fun LiveThinking(parent: String, text: String, startedTs: String? = null, open: (String) -> Unit) {
     var pinned by rememberSaveable(parent) { mutableStateOf<Boolean?>(null) }
     val expanded = pinned ?: false
-    val label = ThinkingSummary.liveLabel(text.length)
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    if (startedTs != null) LaunchedEffect(startedTs) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val label = ThinkingSummary.liveLabel(text.length, startedTs, now)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ThinkingFold(if (parent.isEmpty()) label else "Subagent · $label", expanded) { pinned = !expanded }
         if (expanded) {
@@ -118,7 +138,9 @@ internal fun LiveThinking(parent: String, text: String, open: (String) -> Unit) 
                 }
             }
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
-                Box(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(scroll).testTag("thinking-live")) { StreamingText(text, open) }
+                Box(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(scroll).testTag("thinking-live")) {
+                    StreamingText(text, open, bodyStyle = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
     }

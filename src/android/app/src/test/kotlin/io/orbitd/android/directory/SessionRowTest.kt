@@ -170,6 +170,34 @@ class SessionRowTest {
         assertEquals("the listing, not the last message", "12m ago",
             SessionListTime.format(parked().copy(listedAt = "2026-10-09T00:48:00Z", lastTurnAt = "2026-10-09T00:59:00Z"), now))
         assertEquals("from when it was made", "1h ago", SessionListTime.format(parked().copy(createdAt = "2026-10-09T00:00:00Z"), now))
+        // A parked background job or approval-waiting row whose phase is RUNNING still shows its listed time (iOS SessionListTime).
+        assertEquals("12m ago", SessionListTime.format(
+            parked().copy(phase = "RUNNING", runningBgCount = 1, runningBgJobCount = 1, listedAt = "2026-10-09T00:48:00Z"), now))
+        assertEquals("12m ago", SessionListTime.format(
+            running.copy(phase = "RUNNING", pendingApprovals = 1, listedAt = "2026-10-09T00:48:00Z"), now))
+        assertEquals("12m", SessionListTime.format(
+            parked().copy(engineTurnActive = true, currentTurnStartedAt = "2026-10-09T00:48:00Z"), now))
+        assertEquals("12m", SessionListTime.format(
+            parked().copy(runningSubagentCount = 1, currentTurnStartedAt = "2026-10-09T00:48:00Z"), now))
+    }
+
+    @Test fun liveMarkSitsBeforeCreatedTasksOnTheTitleLine() {
+        draw(parked().copy(pendingApprovals = 1, createdTasksActive = SessionCreatedTasksActive(2, 0)))
+        val live = compose.onNodeWithTag("session-mark-needs-you", useUnmergedTree = true).fetchSemanticsNode()
+        val tasks = compose.onNodeWithTag("session-created-tasks", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("live indicator sits left of created tasks", live.boundsInRoot.right <= tasks.boundsInRoot.left)
+    }
+
+    @Test fun scheduledFolderRunningDotSitsInTheTrailingSlot() {
+        compose.setContent {
+            OrbitTheme {
+                FolderRow(ScheduledRunsFolder.ID, ScheduledRunsFolderCopy.TITLE, FolderRowSummary(count = 3, needsYou = 0, running = true), {})
+            }
+        }
+        compose.waitForIdle()
+        val label = compose.onNodeWithText(ScheduledRunsFolderCopy.TITLE, useUnmergedTree = true).fetchSemanticsNode()
+        val dot = compose.onNodeWithTag("scheduled-folder-running", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("running dot sits to the right of the folder title", dot.boundsInRoot.left >= label.boundsInRoot.right)
     }
 
     @Test fun aTagsColourIsItsSixDigitsOrGrey() {
