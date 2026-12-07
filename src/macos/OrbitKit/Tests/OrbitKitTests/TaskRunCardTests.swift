@@ -79,6 +79,48 @@ final class TaskRunCardTests: XCTestCase {
                                  .taskDetail(taskID: "U")]
         XCTAssertEqual(TaskRunCardLogic.hereRun(t, path: deeper)?.id, "S1",
                        "the task's own frame is found even when another page is over it")
+        XCTAssertEqual(TaskRunCardLogic.hereRun(t, path: [], hereSessionID: "S2")?.id, "S2",
+                       "docked beside one of its runs on iPad/macOS, the run is found by hereSessionID")
+        XCTAssertNil(TaskRunCardLogic.hereRun(t, path: [], hereSessionID: "OTHER"),
+                     "docked beside an unrelated conversation falls back to the full page")
+    }
+
+    func testTaskRunSidebarMemoryRemembersCloseAndReopenAndCapsEntries() {
+        let suite = "TaskRunSidebarMemoryTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let uuid = "0195c0de-0000-7000-8000-0000000000a2"
+        let pub = PublicID.toPublic(uuid)
+        XCTAssertFalse(TaskRunSidebarMemory.isClosed(sessionID: uuid, defaults: defaults))
+        TaskRunSidebarMemory.remember(sessionID: uuid, closed: true, defaults: defaults)
+        XCTAssertTrue(TaskRunSidebarMemory.isClosed(sessionID: pub, defaults: defaults),
+                      "either UUID or publicId spelling names the same conversation")
+        TaskRunSidebarMemory.remember(sessionID: pub, closed: false, defaults: defaults)
+        XCTAssertFalse(TaskRunSidebarMemory.isClosed(sessionID: uuid, defaults: defaults))
+
+        for i in 0..<(TaskRunSidebarMemory.cap + 5) {
+            TaskRunSidebarMemory.remember(sessionID: "session-\(i)", closed: true, defaults: defaults)
+        }
+        XCTAssertFalse(TaskRunSidebarMemory.isClosed(sessionID: "session-0", defaults: defaults))
+        XCTAssertTrue(TaskRunSidebarMemory.isClosed(sessionID: "session-\(TaskRunSidebarMemory.cap + 4)", defaults: defaults))
+    }
+
+    func testTaskRunSidebarLayoutAndAutoOpenRules() {
+        XCTAssertNil(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 719))
+        XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 720), 360)
+        XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 920), 380)
+        XCTAssertEqual(TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: 1100), 420)
+
+        XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1024, isPortrait: true))
+        XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 820, isPortrait: false))
+        XCTAssertTrue(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1180, isPortrait: false))
+
+        XCTAssertEqual(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: true, closed: false), "T1")
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: true, closed: true))
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: false, closed: false))
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: true, roomy: true, closed: false))
+        XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: nil, trashed: false, roomy: true, closed: false))
     }
 
     func testThePillCarriesItsReason() {
@@ -223,7 +265,7 @@ final class TaskRunCardWiringTests: XCTestCase {
 
     func testTheTaskPageIsTheCardOverItsOwnRun() throws {
         let source = try view()
-        XCTAssertTrue(source.contains("if !cardFullPage, let here = TaskRunCardLogic.hereRun(task, path: model.nav.path) {"))
+        XCTAssertTrue(source.contains("if !cardFullPage, let here = TaskRunCardLogic.hereRun(task, path: model.nav.path, hereSessionID: hereSessionID) {"))
         XCTAssertTrue(source.contains("ForEach(TaskRunCardLogic.blocks(state: state, hasBranch: cardSession?.branch != nil,"))
         XCTAssertTrue(source.contains("if let run = TaskDetailLogic.liveRun(task) { nowSection(task, run) }"),
                       "Running is the page's own Now")

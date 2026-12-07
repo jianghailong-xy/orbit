@@ -176,10 +176,15 @@ public enum TaskRunCardLogic {
         return blocks
     }
 
-    /// The run whose conversation the task page was opened over: the frame right under the task's own
-    /// page is a conversation, and that conversation is one of the task's runs. Nil anywhere else —
-    /// the Tasks list, a project, a link in another conversation — where the full page is drawn.
-    public static func hereRun(_ task: TaskItem, path: [NavNode]) -> SessionRef? {
+    /// The run whose conversation the task page was opened over: either the conversation beside which
+    /// the task is docked (`hereSessionID`), or the frame right under the task's own page on a compact
+    /// stack (`path`). Nil anywhere else — the Tasks list, a project, a link in another conversation —
+    /// where the full page is drawn.
+    public static func hereRun(_ task: TaskItem, path: [NavNode], hereSessionID: String? = nil) -> SessionRef? {
+        if let hereSessionID {
+            let sessionKey = PublicID.storageKey(hereSessionID)
+            return (task.sessions ?? []).first { PublicID.storageKey($0.id) == sessionKey }
+        }
         let taskKey = PublicID.storageKey(task.id)
         guard let index = path.lastIndex(where: {
             if case .taskDetail(let id) = $0 { return PublicID.storageKey(id) == taskKey }
@@ -271,5 +276,71 @@ public enum TaskRunCardLogic {
         TaskRunCardCopy.activity(count)
             + (filedFrom.map { TaskRunCardCopy.filedFrom(($0.title?.isEmpty == false ? $0.title : nil)
                 ?? TaskRunCardCopy.untitledSession) } ?? "")
+    }
+}
+
+/// The task run sidebar's open/closed choice, remembered per conversation (mirroring web's
+/// `src/web/src/lib/taskRunSidebar.ts`, D2 = B): in a task's own run conversation the right sidebar
+/// opens by default; closing it there is remembered for that conversation, and opening it again
+/// forgets the close. Capped so long-lived clients do not grow unbounded.
+public enum TaskRunSidebarMemory {
+    public static let defaultsKey = "orbit.taskRunSidebarClosed"
+    public static let cap = 300
+
+    public static func isClosed(sessionID: String, defaults: UserDefaults = .standard) -> Bool {
+        let key = PublicID.storageKey(sessionID)
+        return read(from: defaults).contains(key)
+    }
+
+    public static func remember(sessionID: String, closed: Bool, defaults: UserDefaults = .standard) {
+        let key = PublicID.storageKey(sessionID)
+        var list = read(from: defaults).filter { $0 != key }
+        if closed {
+            list.append(key)
+            if list.count > cap { list.removeFirst(list.count - cap) }
+        }
+        defaults.set(list, forKey: defaultsKey)
+    }
+
+    private static func read(from defaults: UserDefaults) -> [String] {
+        defaults.stringArray(forKey: defaultsKey) ?? []
+    }
+}
+
+/// Width and docking rules for the docked task right sidebar on macOS and iPad.
+public enum TaskRunSidebarLayout {
+    public static let minWidth: Double = 360
+    public static let maxWidth: Double = 420
+    public static let iPadInspectorMinWidth: Double = 320
+    public static let iPadInspectorIdealWidth: Double = 380
+    public static let iPadInspectorMaxWidth: Double = 420
+    /// Minimum conversation width to keep beside the docked right sidebar on macOS.
+    public static let macMinConversationWidth: Double = 360
+    /// Minimum landscape window width on iPad to auto-open the docked inspector beside the conversation.
+    public static let iPadMinAutoOpenWidth: Double = 900
+
+    /// Docked right-sidebar width on macOS given the space remaining for conversation + sidebar
+    /// (panel width minus the session list column). Returns `nil` when docking would squeeze the
+    /// conversation below `macMinConversationWidth`, so the panel falls back to an overlay.
+    public static func macSidebarWidth(availableDetailWidth: Double) -> Double? {
+        guard availableDetailWidth >= minWidth + macMinConversationWidth else { return nil }
+        return min(maxWidth, max(minWidth, availableDetailWidth - 540))
+    }
+
+    /// Whether an iPad window has room to auto-open the task right sidebar beside the conversation.
+    /// Portrait and narrow Split View windows stay closed until explicitly toggled.
+    public static func iPadRoomy(windowWidth: Double, isPortrait: Bool) -> Bool {
+        !isPortrait && windowWidth >= iPadMinAutoOpenWidth
+    }
+}
+
+/// Auto-open rule for the task right sidebar on a task's own run conversation (D2 = B).
+public enum TaskRunSidebarLogic {
+    /// Returns the task ID to auto-open beside the conversation, or `nil` when the sidebar should
+    /// stay closed (not a task run, trashed, window too narrow, or closed by the reader for this session).
+    public static func autoOpenTaskID(sessionID: String?, taskID: String?, trashed: Bool,
+                                      roomy: Bool, closed: Bool) -> String? {
+        guard sessionID != nil, let taskID, !taskID.isEmpty, !trashed, roomy, !closed else { return nil }
+        return taskID
     }
 }
