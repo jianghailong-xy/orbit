@@ -381,6 +381,28 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion with nothing written.',
   },
   {
+    at: 'projects/landing-candidate.service.ts#approveCandidate',
+    shape: 'TX_RETRIED',
+    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60), reads project_landing_policy, project_landing_plan, project_landing_plan_step, project_codebase and project, then updates project_landing_candidate to LANDING (guarded by J1 partial unique index project_landing_candidate_landing_serial_key) and inserts a LAND_CANDIDATE project_integration_job (rank 60). No session row is locked.',
+    identity: 'Owner-interactive CAS matching { candidateTreeSha, policyRevision } with acting-session header refused before any DB read; J1 partial unique index prevents concurrent LANDING on the same serialKey.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Re-locks candidate and re-asserts policy confirmation, policyRevision, all steps PASSED/REUSED, gateVerdict PASS, and CAS match inside the closure; rollback discards both the LANDING transition and queued LAND_CANDIDATE job.',
+    effects: 'After commit only: runner wake for the queued LAND_CANDIDATE job.',
+    answer: 'Typed 503 after retry exhaustion (or 409 LANDING_J1_SERIAL_CONFLICT on J1 collision) with nothing written.',
+  },
+  {
+    at: 'projects/landing-candidate.service.ts#declineCandidate',
+    shape: 'TX_RETRIED',
+    locks: 'project_landing_candidate FOR UPDATE by (id, project_id, owner_id) (rank 60), then one guarded UPDATE to FAILED (OWNER_DECLINED) when state is AWAITING_OWNER. No session row is locked.',
+    identity: 'Owner-interactive decline refusing any acting-session header before any DB read; only AWAITING_OWNER candidates transition.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Re-locks candidate and re-checks state inside the closure; rollback discards the state write.',
+    effects: 'After commit only: cleans holding ref and settles ProjectLanding via settleCandidateLanding.',
+    answer: 'Typed 503 after retry exhaustion with nothing written.',
+  },
+  {
     at: 'projects/landing-candidate.service.ts#cancelOrSupersedeCandidate',
     shape: 'TX_RETRIED',
     locks: 'project_landing_candidate FOR UPDATE by (id, owner_id) (rank 60), read of any RUNNING LAND_CANDIDATE job for synchronous PUSH boundary check, then rank-60 UPDATEs on project_landing_candidate (CANCELLED/SUPERSEDED), project_landing_plan_step (CANCELLED), QUEUED project_integration_job (CANCELLED), and RUNNING project_integration_job (cancel_requested_at). No session row is locked.',
@@ -4632,6 +4654,7 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
+  { at: 'runner-api/integration-job-relay.ts#handOut', class: 'ONE_ROW_CAS', statements: 1, note: 'Defense-in-depth land_tree authority refusal before handing a claimed LAND_CANDIDATE job to a runner: one conditional UPDATE of project_integration_job by (id, state = RUNNING, claim_generation) to ERROR (LAND_TREE_AUTHORITY_REFUSED); a claim already finished or taken over matches nothing.' },
   { at: 'projects/landing-candidate.service.ts#teardownLandingSessionPostCommit', class: 'ONE_ROW_CAS', statements: 1, note: 'Post-commit cancellation/supersession teardown of a POLICY_GATE or LANDING_VERIFIER session: one UPDATE of that session by (id, owner_id) predicated on finished_at IS NULL, setting cancel_requested_at, end_reason = cancelled, turn_state = NULL, finished_at and completed_at. Never runs inside a rank-60 transaction.' },
   { at: 'managed-runners/sandbox-exec-records.ts#nameExec', class: 'ONE_ROW_CAS', statements: 1, note: "The supervisor's `started` for a new command (docs/sandbox-design.md §8): one UPDATE of its managed_sandbox_exec row by id while command_id is NULL." },
   { at: 'managed-runners/sandbox-exec-records.ts#beatExec', class: 'ONE_ROW_CAS', statements: 2, note: "An attached relay's beat every 30 s: one UPDATE of its exec row's heartbeat_at by id while it holds an attachment, then one UPDATE of the sandbox's last_exec_at by id. Not atomic with each other, and need not be: each is a time that only moves forward." },

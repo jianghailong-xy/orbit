@@ -5,6 +5,7 @@ import { SessionsModule } from '../sessions/sessions.module';
 import { ProjectsController } from './projects.controller';
 import { CoordinatorHandoffController } from './coordinator-handoff.controller';
 import { CoordinatorHandoffService } from './coordinator-handoff.service';
+import { LandingCandidateController } from './landing-candidate.controller';
 import { LandingCandidateService } from './landing-candidate.service';
 import { LandingVerifierService } from './landing-verifier.service';
 import { PolicyGateService } from './policy-gate.service';
@@ -45,6 +46,7 @@ import { IntegrationJobRelay } from '../runner-api/integration-job-relay';
   controllers: [
     ProjectsController,
     ProjectPromotionController,
+    LandingCandidateController,
     ProjectDoneNotYetController,
     ProjectIntegrationRetryController,
     SessionTaskMovesController,

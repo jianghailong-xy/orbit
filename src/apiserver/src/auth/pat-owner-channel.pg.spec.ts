@@ -471,6 +471,23 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 200,
       observe: async () => db.projectLandingPolicy.findUnique({ where: { projectId: anyProject } }),
     },
+    // Agent-First Landing §7.1, §9.3: owner-interactive landing candidate approve/decline/cancel doors.
+    {
+      route: 'POST /projects/:id/landings/:candidateId/approve',
+      path: `/projects/${anyProject}/landings/${nobody()}/approve`,
+      body: { candidateTreeSha: 'a'.repeat(40), policyRevision: 1 },
+      login: 404,
+    },
+    {
+      route: 'POST /projects/:id/landings/:candidateId/decline',
+      path: `/projects/${anyProject}/landings/${nobody()}/decline`,
+      login: 404,
+    },
+    {
+      route: 'POST /projects/:id/landings/:candidateId/cancel',
+      path: `/projects/${anyProject}/landings/${nobody()}/cancel`,
+      login: 404,
+    },
     // The two doors that take work off the line without retrying it (§2.2 J-T8, J-T10). The ids
     // name nothing, so a login is answered not-found — the point held here is that the token is
     // refused before either door is reached.

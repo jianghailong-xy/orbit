@@ -620,6 +620,13 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
       headers: calling(mine.runner.coordinatorSessionId),
     }),
   },
+  'GET /runner/projects/:id/landings': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: of.projectId },
+      headers: calling(mine.runner.coordinatorSessionId),
+    }),
+  },
   'POST /runner/projects/:id/acceptance/merge-evidence': {
     as: RUNNER,
     request: (of) => ({ params: { id: of.projectId }, body: { requirementId: 'census', targetBranch: 'refs/heads/main', contentHash: 'd'.repeat(64) } }),
@@ -1543,6 +1550,11 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     (mine) => ({ params: { id: mine.projectId } }),
     (of) => of.runner.coordinatorSessionId,
   ),
+  'GET /runner/projects/:id/landings header x-orbit-session-id': fromTheirSession(
+    RUNNER,
+    (mine) => ({ params: { id: mine.projectId } }),
+    (of) => of.runner.coordinatorSessionId,
+  ),
   'POST /runner/projects/:id/owner-questions body blocksTaskIds[]': {
     as: RUNNER,
     request: (of, mine) => ({
@@ -1848,6 +1860,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:719); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:586), and the card is filed under that owner',
   'POST /runner/projects/:id/landing-policy/propose-change header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 before the project is read or anything is written (owner-requests/owner-requests.service.ts:722); the project is then read under that owner only, 404 for another account\'s (owner-requests/owner-requests.service.ts:849), and verified against coordinator_session_id before any card is filed',
+  'GET /runner/projects/:id/landings query candidateId':
+    'filtered strictly under (projectId, runner.ownerId, id = candidateId) after verifying project ownership and X-Orbit-Session-Id project membership (projects/landing-candidate.service.ts:958); another account\'s candidateId answers 404 exactly as an unknown id',
   'POST /runner/settings-proposals header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 before anything is read or written (runner-api/runner-owner-requests.controller.ts:100); the proposal acts on that owner\'s own preferences only, and settings-proposals.pg.spec.ts (t) sends another account\'s session',
   'GET /runner/settings header x-orbit-session-id':

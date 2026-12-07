@@ -42,6 +42,7 @@ const POLICY_GATE_MCP_TOOLS: ReadonlySet<string> = new Set([
   'wiki_search',
   'wiki_read',
   'wiki_get',
+  'project_landing_get',
   'policy_gate_submit_plan',
   'policy_gate_record_verdict',
 ]);
@@ -90,9 +91,10 @@ const SEG = '[^/]+';
 const POLICY_GATE_ALLOWED_ROUTES: ReadonlyArray<{ method: string; pattern: RegExp }> = [
   // Read-only Repo Wiki (`wiki_search`, `wiki_read`, `wiki_get`).
   { method: 'GET', pattern: new RegExp(`^/runner/wiki(?:/.*)?$`) },
-  // Read-only project & integration inspection.
+  // Read-only project, integration & landing inspection.
   { method: 'GET', pattern: new RegExp(`^/runner/projects/${SEG}$`) },
   { method: 'GET', pattern: new RegExp(`^/runner/projects/${SEG}/integration$`) },
+  { method: 'GET', pattern: new RegExp(`^/runner/projects/${SEG}/landings$`) },
   // Turn 1 (`PLANNING`): policy_gate_submit_plan.
   { method: 'POST', pattern: new RegExp(`^/runner/projects/${SEG}/landings/${SEG}/policy-gate/plan$`) },
   // Turn 2 (`JUDGING`): policy_gate_record_verdict.

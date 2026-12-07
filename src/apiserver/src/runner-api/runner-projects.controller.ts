@@ -885,6 +885,31 @@ export class RunnerProjectsController {
   }
 
   /**
+   * MCP `project_landing_get` (agent-first-landing.md §7.3, §10.3): observe landing candidates,
+   * Inspection Plans, step liveness (`quiet`/`quietSeconds`), and Policy Agent sign-offs for a
+   * project. Scoped strictly to a session belonging to this project and owner.
+   */
+  @Get('projects/:id/landings')
+  getProjectLandings(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Query('candidateId', PublicIdPipe) candidateId?: string,
+    @Query('state') state?: string,
+  ) {
+    if (!this.landingCandidates) {
+      throw new HttpException('landing candidates are not available on this server', 503);
+    }
+    return this.landingCandidates.listLandingsForAgent({
+      ownerId: runner.ownerId,
+      projectId: id,
+      sessionId: sessionId?.trim(),
+      candidateId,
+      state: state?.trim() || undefined,
+    });
+  }
+
+  /**
    * Policy Agent Turn 1 (`PLANNING` -> `policy_gate_submit_plan`, §6.3, §10.3).
    * Only the candidate's active `POLICY_GATE` session may submit a guardrail-validated `InspectionPlan`.
    */

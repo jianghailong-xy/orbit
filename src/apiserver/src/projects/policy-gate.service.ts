@@ -17,13 +17,16 @@ import {
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import {
+  assertLandTreePreconditions,
   candidateHoldingRef,
   candidateStepSerialKey,
   deterministicLandingSessionId,
+  isLandingJ1Conflict,
 } from './landing-candidate';
 import { settleCandidateLanding } from './landing-session';
 import {
@@ -95,6 +98,7 @@ export interface PolicyGateRecordVerdictResult {
   summary: string;
   candidateState: 'AWAITING_OWNER' | 'LANDING' | 'FAILED';
   openItemId: string | null;
+  landJobId?: string | null;
 }
 
 export interface PolicyGateSessionEndedResult {
@@ -124,6 +128,7 @@ export class PolicyGateService {
     @Optional() private readonly sessions?: SessionsService,
     @Optional() private readonly openItems?: ProjectOpenItemService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly push?: PushService,
   ) {}
 
   /**
@@ -1110,15 +1115,25 @@ export class PolicyGateService {
         id: string;
         projectId: string;
         ownerId: string;
+        codebaseId: string;
         landingId: string;
         serialKey: string;
         policyRevision: number;
+        upstreamRef: string;
+        baseSha: string | null;
+        candidateCommitSha: string | null;
+        candidateTreeSha: string | null;
+        candidateRef: string | null;
         state: string;
         policySessionId: string | null;
+        gateVerdict: string | null;
       }>>`
-        SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "landing_id" AS "landingId",
-               "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
-               "state", "policy_session_id" AS "policySessionId"
+        SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
+               "landing_id" AS "landingId", "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
+               "upstream_ref" AS "upstreamRef", "base_sha" AS "baseSha",
+               "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
+               "candidate_ref" AS "candidateRef", "state", "policy_session_id" AS "policySessionId",
+               "gate_verdict" AS "gateVerdict"
           FROM "project_landing_candidate"
          WHERE "id" = ${input.candidateId}::uuid
            AND "project_id" = ${input.projectId}::uuid
@@ -1141,7 +1156,7 @@ export class PolicyGateService {
       const [plan, steps, policyRow] = await Promise.all([
         tx.projectLandingPlan.findUnique({
           where: { candidateId: candidate.id },
-          select: { id: true, requiresOwnerNote: true },
+          select: { id: true, candidateTreeSha: true, requiresOwnerNote: true },
         }),
         tx.projectLandingPlanStep.findMany({
           where: { candidateId: candidate.id },
@@ -1184,6 +1199,8 @@ export class PolicyGateService {
           summary,
           candidateState: 'FAILED' as const,
           openItemId,
+          landJobId: null as string | null,
+          wakeRunnerId: null as string | null,
         };
       }
 
@@ -1204,6 +1221,8 @@ export class PolicyGateService {
           summary,
           candidateState: 'AWAITING_OWNER' as const,
           openItemId: null,
+          landJobId: null as string | null,
+          wakeRunnerId: null as string | null,
         };
       }
 
@@ -1215,15 +1234,94 @@ export class PolicyGateService {
         && policyRow.confirmedAt !== null
         && policyRow.policyRevision === candidate.policyRevision
         && policyRow.authority === 'AUTOMATIC'
-        && (plan?.requiresOwnerNote == null);
+        && (plan?.requiresOwnerNote == null)
+        && plan !== null
+        && candidate.candidateTreeSha !== null
+        && plan.candidateTreeSha === candidate.candidateTreeSha;
 
-      const nextState = canAutoLand ? 'LANDING' as const : 'AWAITING_OWNER' as const;
-      await tx.projectLandingCandidate.update({
-        where: { id: candidate.id },
+      if (!canAutoLand) {
+        await tx.projectLandingCandidate.update({
+          where: { id: candidate.id },
+          data: {
+            state: 'AWAITING_OWNER',
+            gateVerdict: 'PASS',
+            gateSummary: summary,
+          },
+          select: { id: true },
+        });
+        return {
+          candidateId: candidate.id,
+          landingId: candidate.landingId,
+          verdict,
+          summary,
+          candidateState: 'AWAITING_OWNER' as const,
+          openItemId: null,
+          landJobId: null as string | null,
+          wakeRunnerId: null as string | null,
+        };
+      }
+
+      // Enforce all land_tree authority & J2 preconditions atomically under J1 partial unique index (§7.1).
+      assertLandTreePreconditions({
+        candidate,
+        policy: policyRow,
+        plan,
+        steps,
+        mode: { kind: 'AUTOMATIC' },
+        effectiveGateVerdict: 'PASS',
+      });
+
+      try {
+        await tx.projectLandingCandidate.update({
+          where: { id: candidate.id },
+          data: {
+            state: 'LANDING',
+            gateVerdict: 'PASS',
+            gateSummary: summary,
+          },
+          select: { id: true },
+        });
+      } catch (error) {
+        if (isLandingJ1Conflict(error)) {
+          throw new ConflictException({
+            code: 'LANDING_J1_SERIAL_CONFLICT',
+            message: `Another landing candidate is already LANDING on ${candidate.serialKey} (J1).`,
+          });
+        }
+        throw error;
+      }
+
+      const project = await tx.project.findFirst({
+        where: { id: candidate.projectId, ownerId: candidate.ownerId },
+        select: {
+          coordinatorSessionId: true,
+          coordinatorWorkspace: { select: { runnerId: true } },
+        },
+      });
+      const landJobId = randomUUID();
+      await tx.projectIntegrationJob.create({
         data: {
-          state: nextState,
-          gateVerdict: 'PASS',
-          gateSummary: summary,
+          id: landJobId,
+          projectId: candidate.projectId,
+          ownerId: candidate.ownerId,
+          codebaseId: candidate.codebaseId,
+          kind: 'LAND_CANDIDATE',
+          generation: 1,
+          sessionId: project?.coordinatorSessionId ?? null,
+          landingId: candidate.landingId,
+          serialKey: candidate.serialKey,
+          targetRef: candidate.upstreamRef,
+          upstreamRef: candidate.upstreamRef,
+          sourceRef: candidate.candidateRef ?? candidateHoldingRef(candidate.id),
+          sourceSha: candidate.candidateCommitSha,
+          upstreamSha: candidate.baseSha,
+          testedSha: candidate.candidateCommitSha,
+          testedTreeSha: candidate.candidateTreeSha,
+          // Note: project_integration_job_automatic_chk (migration 0301) restricts
+          // confirmed_automatically = true to LAND_PROMOTION; LAND_CANDIDATE authority
+          // is governed by project_landing_policy.authority + policy_revision.
+          state: 'QUEUED',
+          idempotencyKey: `ij:v1:LAND_CANDIDATE:${candidate.id}:1`,
         },
         select: { id: true },
       });
@@ -1233,8 +1331,10 @@ export class PolicyGateService {
         landingId: candidate.landingId,
         verdict,
         summary,
-        candidateState: nextState,
+        candidateState: 'LANDING' as const,
         openItemId: null,
+        landJobId,
+        wakeRunnerId: project?.coordinatorWorkspace?.runnerId ?? null,
       };
     }, loggedRetry(this.logger, 'policyGate.recordVerdict'));
 
@@ -1243,6 +1343,12 @@ export class PolicyGateService {
       if (committed.openItemId) {
         await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
       }
+    } else if (committed.candidateState === 'LANDING') {
+      if (committed.wakeRunnerId) {
+        this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
+      }
+    } else if (committed.candidateState === 'AWAITING_OWNER') {
+      void this.push?.notifyLandingCandidateAwaitingOwner(committed.candidateId);
     }
 
     return {
@@ -1251,6 +1357,7 @@ export class PolicyGateService {
       summary: committed.summary,
       candidateState: committed.candidateState,
       openItemId: committed.openItemId,
+      landJobId: committed.landJobId,
     };
   }
 

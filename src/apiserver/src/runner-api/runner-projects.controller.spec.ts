@@ -962,6 +962,9 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // it is the door that replaces a coordinator querying the production database — and the acting
     // session has to be one of the project's, which the service checks.
     'getProjectIntegration',
+    // Agent-First Landing read of candidate/plan/step status (`project_landing_get`, §10.3).
+    // Read-only GET scoped to an acting session belonging to the project.
+    'getProjectLandings',
     'handOverOpenItem',
     // Unit L7's one, and it is a GET on purpose. §7 RB2 puts the ANSWER to a cross-project
     // crossing with the user, so this door carries the question and not the write: an agent that
@@ -1055,6 +1058,8 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // GET: the whole verb is the assertion. An agent reads the line it coordinates; it never writes
     // the queue through this door — every write is one of the doors below.
     getProjectIntegration: RequestMethod.GET,
+    // GET: read-only Agent-First Landing candidate/plan/step view (`project_landing_get`).
+    getProjectLandings: RequestMethod.GET,
     // Unit L7: GET. The verb is the assertion — a POST appearing here would be a coordinator
     // answering a crossing on a person's behalf.
     listProjectHandoffs: RequestMethod.GET,

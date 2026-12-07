@@ -89,6 +89,11 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // Agent-First Landing §9.3, §10.3: owner-interactive landing policy edits bump policyRevision and strictly
   // refuse any request carrying X-Orbit-Session-Id (LANDING_POLICY_OWNER_CHANNEL_ONLY).
   'PATCH /projects/:id/landing-policy',
+  // Agent-First Landing §7.1, §9.3, §10.3: owner-interactive landing candidate approve (with CAS), decline,
+  // and cancel doors. Each refuses any request carrying X-Orbit-Session-Id (LANDING_CANDIDATE_OWNER_CHANNEL_ONLY).
+  'POST /projects/:id/landings/:candidateId/approve',
+  'POST /projects/:id/landings/:candidateId/decline',
+  'POST /projects/:id/landings/:candidateId/cancel',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,
   // and a coordinator that wants work stopped reopens the task instead.

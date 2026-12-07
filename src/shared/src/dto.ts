@@ -5968,6 +5968,10 @@ export interface ProjectLandingPlanStepDto {
   summary: string | null;
   evidenceFileIds: string[];
   outputMovedAt: string | null;
+  /** Read-derived liveness (§7.3): true when step is RUNNING and outputMovedAt is > 15 minutes old. */
+  quiet?: boolean;
+  /** Read-derived seconds since outputMovedAt when quiet is true, else null. */
+  quietSeconds?: number | null;
   startedAt: string | null;
   finishedAt: string | null;
 }
@@ -5994,6 +5998,7 @@ export interface ProjectLandingCandidateDto {
   projectId: string;
   codebaseId: string;
   landingId: string;
+  landingSessionId?: string | null;
   serialKey: string;
   policyRevision: number;
   upstreamRef: string;
@@ -6012,8 +6017,30 @@ export interface ProjectLandingCandidateDto {
   gateVerdict: import('./enums').GateVerdict | null;
   gateSummary: string | null;
   pullRequestId: string | null;
+  pullRequest?: import('./pull-request-landing').LandingPullRequestView | null;
   landedSha: string | null;
+  /** Read-derived liveness (§7.3): true when any running step has outputMovedAt > 15 minutes old. */
+  quiet?: boolean;
+  /** Maximum quietSeconds among quiet running steps, else null. */
+  quietSeconds?: number | null;
   createdAt: string;
   settledAt: string | null;
   plan?: ProjectLandingPlanDto | null;
+}
+
+/** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */
+export interface ApproveLandingCandidateBody {
+  candidateTreeSha: string;
+  policyRevision: number;
+}
+
+/** Body of `POST /projects/:id/landings/:candidateId/decline` and `/cancel` (§10.3). */
+export interface DeclineOrCancelLandingCandidateBody {
+  reason?: string;
+}
+
+/** Response of `GET /projects/:id/landings` and MCP `project_landing_get` (§10.3). */
+export interface ProjectLandingsResponse {
+  projectId: string;
+  candidates: ProjectLandingCandidateDto[];
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import {
   PROJECT_LANDING_CANDIDATE_STATES,
   PROJECT_LANDING_CANDIDATE_TERMINAL_STATES,
@@ -150,4 +150,177 @@ export type CandidateJobKind = (typeof CANDIDATE_JOB_KINDS)[number];
 
 export function isCandidateJobKind(kind: string): kind is CandidateJobKind {
   return (CANDIDATE_JOB_KINDS as readonly string[]).includes(kind);
+}
+
+/** Refusal code when an acting session (`X-Orbit-Session-Id`) calls an owner-interactive candidate door (§9.3). */
+export const LANDING_CANDIDATE_OWNER_CHANNEL_ONLY = 'LANDING_CANDIDATE_OWNER_CHANNEL_ONLY';
+
+/** Unconditionally refuses any request carrying an acting agent session (`X-Orbit-Session-Id`) (§9.3). */
+export function refuseLandingCandidateActingSession(actingSessionId: string | undefined): void {
+  if (actingSessionId !== undefined && actingSessionId.trim() !== '') {
+    throw new ForbiddenException({
+      code: LANDING_CANDIDATE_OWNER_CHANNEL_ONLY,
+      message:
+        'Landing candidate approve, decline, and cancel doors are strictly owner-interactive and refuse any request carrying X-Orbit-Session-Id.',
+    });
+  }
+}
+
+/** Read-derived QUIET threshold (§7.3): 15 minutes with no `outputMovedAt` progress. */
+export const STEP_QUIET_THRESHOLD_SECONDS = 15 * 60;
+
+/**
+ * Read-derived step liveness (§7.3): when a step is `RUNNING` and `outputMovedAt` is strictly
+ * more than 15 minutes old, returns `{ quiet: true, quietSeconds }`; zero DB writes, zero LLM wakes.
+ */
+export function computeStepQuiet(
+  status: string,
+  outputMovedAt: Date | null | undefined,
+  now: Date = new Date(),
+): { quiet: boolean; quietSeconds: number | null } {
+  if (status !== 'RUNNING' || !outputMovedAt) {
+    return { quiet: false, quietSeconds: null };
+  }
+  const idleMs = now.getTime() - outputMovedAt.getTime();
+  const idleSeconds = Math.max(0, Math.floor(idleMs / 1000));
+  if (idleMs > STEP_QUIET_THRESHOLD_SECONDS * 1000) {
+    return { quiet: true, quietSeconds: idleSeconds };
+  }
+  return { quiet: false, quietSeconds: null };
+}
+
+const SHA40_RE = /^[0-9a-f]{40}$/i;
+
+export interface LandTreeGatePreconditions {
+  candidate: {
+    id: string;
+    policyRevision: number;
+    candidateCommitSha: string | null;
+    candidateTreeSha: string | null;
+    gateVerdict: string | null;
+  };
+  policy: {
+    confirmedAt: Date | null;
+    policyRevision: number;
+    authority: string;
+  } | null;
+  plan: {
+    candidateTreeSha: string;
+    requiresOwnerNote: string | null;
+  } | null;
+  steps: ReadonlyArray<{
+    id: string;
+    name: string;
+    status: string;
+  }>;
+  mode:
+    | { kind: 'AUTOMATIC' }
+    | { kind: 'OWNER_APPROVE'; candidateTreeSha: string; policyRevision: number };
+  /** Overrides `candidate.gateVerdict` when called inside `recordVerdict` as `'PASS'` is being written. */
+  effectiveGateVerdict?: string | null;
+}
+
+/**
+ * Atomically enforces every `land_tree` authority & physics invariant (J2, M7, §7.1, §9.3) before
+ * a candidate enters `LANDING` or is handed out to a runner:
+ *   1. `policy.confirmedAt !== null`
+ *   2. `candidate.policyRevision === policy.policyRevision`
+ *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every plan step is `PASSED` or `REUSED`
+ *   4. `gateVerdict === 'PASS'`
+ *   5. (`authority === 'AUTOMATIC'` with no `requiresOwnerNote`) OR owner `/approve` with matching
+ *      `{ candidateTreeSha, policyRevision }` CAS.
+ */
+export function assertLandTreePreconditions(input: LandTreeGatePreconditions): void {
+  const { candidate, policy, plan, steps, mode } = input;
+  const verdict = input.effectiveGateVerdict !== undefined ? input.effectiveGateVerdict : candidate.gateVerdict;
+
+  if (!policy || policy.confirmedAt === null) {
+    throw new ConflictException({
+      code: 'LANDING_POLICY_UNCONFIRMED',
+      message: 'Cannot land candidate: project landing policy has not been confirmed by the owner.',
+    });
+  }
+  if (candidate.policyRevision !== policy.policyRevision) {
+    throw new ConflictException({
+      code: 'LANDING_POLICY_REVISION_MISMATCH',
+      message: `Cannot land candidate: candidate policyRevision ${candidate.policyRevision} does not match current policyRevision ${policy.policyRevision}.`,
+      candidatePolicyRevision: candidate.policyRevision,
+      currentPolicyRevision: policy.policyRevision,
+    });
+  }
+  if (!candidate.candidateCommitSha || !candidate.candidateTreeSha || !SHA40_RE.test(candidate.candidateTreeSha)) {
+    throw new ConflictException({
+      code: 'CANDIDATE_NOT_PREPARED',
+      message: 'Cannot land candidate without a prepared candidateCommitSha and candidateTreeSha.',
+    });
+  }
+  if (!plan || plan.candidateTreeSha !== candidate.candidateTreeSha) {
+    throw new ConflictException({
+      code: 'CANDIDATE_TREE_MISMATCH',
+      message: 'Cannot land candidate: verified InspectionPlan candidateTreeSha does not match candidate.candidateTreeSha (J2).',
+      candidateTreeSha: candidate.candidateTreeSha,
+      planTreeSha: plan?.candidateTreeSha ?? null,
+    });
+  }
+  const unpassed = steps.filter((step) => step.status !== 'PASSED' && step.status !== 'REUSED');
+  if (unpassed.length > 0) {
+    throw new ConflictException({
+      code: 'CANDIDATE_STEPS_NOT_PASSED',
+      message: `Cannot land candidate: ${unpassed.length} verification step(s) are not PASSED or REUSED (${unpassed.map((s) => `${s.name}:${s.status}`).join(', ')}).`,
+    });
+  }
+  if (verdict !== 'PASS') {
+    throw new ConflictException({
+      code: 'CANDIDATE_GATE_VERDICT_REQUIRED',
+      message: `Cannot land candidate: Policy Agent gateVerdict must be PASS (got ${verdict ?? 'null'}).`,
+      gateVerdict: verdict,
+    });
+  }
+
+  if (mode.kind === 'AUTOMATIC') {
+    if (policy.authority !== 'AUTOMATIC' || plan.requiresOwnerNote !== null) {
+      throw new ConflictException({
+        code: 'LANDING_OWNER_APPROVAL_REQUIRED',
+        message: 'Cannot land automatically: policy requires owner approval or the plan flagged requiresOwnerReview.',
+      });
+    }
+    return;
+  }
+
+  const normalizedTreeSha = mode.candidateTreeSha.trim().toLowerCase();
+  if (!SHA40_RE.test(normalizedTreeSha) || !Number.isInteger(mode.policyRevision) || mode.policyRevision < 1) {
+    throw new BadRequestException({
+      code: 'CANDIDATE_APPROVAL_CAS_INVALID',
+      message: 'approve requires a 40-char hex candidateTreeSha and positive integer policyRevision.',
+    });
+  }
+  if (
+    normalizedTreeSha !== candidate.candidateTreeSha.toLowerCase()
+    || mode.policyRevision !== candidate.policyRevision
+    || mode.policyRevision !== policy.policyRevision
+  ) {
+    throw new ConflictException({
+      code: 'CANDIDATE_APPROVAL_CAS_MISMATCH',
+      message: 'Approval CAS mismatch: candidateTreeSha or policyRevision does not match the standing candidate/policy.',
+      expectedCandidateTreeSha: candidate.candidateTreeSha,
+      expectedPolicyRevision: policy.policyRevision,
+    });
+  }
+}
+
+/** Detects a J1 unique violation on `project_landing_candidate_landing_serial_key`. */
+export function isLandingJ1Conflict(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { code?: unknown; message?: unknown; meta?: { target?: unknown; constraint?: unknown } };
+  const msg = typeof err.message === 'string' ? err.message : '';
+  const target = Array.isArray(err.meta?.target) ? err.meta!.target.join(',') : String(err.meta?.target ?? '');
+  const constraint = String(err.meta?.constraint ?? '');
+  if (
+    msg.includes('project_landing_candidate_landing_serial_key')
+    || target.includes('project_landing_candidate_landing_serial_key')
+    || constraint.includes('project_landing_candidate_landing_serial_key')
+  ) {
+    return true;
+  }
+  return err.code === 'P2002' && msg.includes('serial_key');
 }

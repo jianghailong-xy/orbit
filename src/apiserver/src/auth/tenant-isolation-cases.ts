@@ -530,6 +530,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'PATCH /projects/:id/landing-policy': {
     request: (of) => ({ params: { id: of.projectId }, body: { policyText: 'the census' } }),
   },
+  'GET /projects/:id/landings': { request: (of) => ({ params: { id: of.projectId } }) },
   'POST /projects/:id/coordinator': { request: (of, mine) => ({ params: { id: of.projectId }, body: { workspaceId: mine.workspaceId } }) },
   'POST /projects/:id/coordinator/replace': { request: (of) => ({ params: { id: of.projectId } }) },
   'GET /projects/:id/coordinator/status': { request: (of) => ({ params: { id: of.projectId } }) },
@@ -1214,6 +1215,12 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:745); the project locked and reopened is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:761), never one the body names, and every card it settles is by (the caller, that project, PENDING) (owner-requests/project-reopen.ts:102)',
   'POST /owner-requests/:id/apply-landing-policy':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:956); the project locked and policy written is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:972), never one the body names, and the card settles by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:1015)',
+  'POST /projects/:id/landings/:candidateId/approve':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:543); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/decline':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:708); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/cancel':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:1134); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /owner-requests/:id/decline':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:193), and the write is a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:270)',
   'POST /admin/managed-runners/:id/volume-switch':
@@ -1807,4 +1814,7 @@ export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /tasks/:taskId/owner-confirmation body reviewRecordId':
     'never looked up on its own: compared with the current review of the caller\'s own task\'s request — '
     + 'owner-confirmation-review.ts:788 and :820; another account\'s record is stale like any other id',
+  'GET /projects/:id/landings query candidateId':
+    'filtered strictly under (projectId, ownerId, id = candidateId) after verifying project ownership '
+    + '(projects/landing-candidate.service.ts:785); another account\'s candidateId answers 404 exactly as an unknown id',
 };

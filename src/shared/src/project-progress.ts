@@ -622,7 +622,7 @@ export interface SessionLandingView<Instant = string> {
   /** The LANDING session's id: `project_landing.session_id`, pre-generated. */
   sessionId: string;
   projectId: string;
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   taskId: string | null;
   promotionId: string | null;
   episode: number;
@@ -652,6 +652,8 @@ export interface SessionLandingView<Instant = string> {
   /** The subject's newest pull request, open or settled (docs/design/protected-branch-landing.md §8); null when it
    *  never needed one. Absent from a server that predates it. */
   pullRequest?: LandingPullRequestView | null;
+  /** Candidate details when `subject === 'CANDIDATE'` (Agent-First Landing §10.2). */
+  candidate?: import('./dto').ProjectLandingCandidateDto | null;
 }
 
 /**
