@@ -113,6 +113,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** RunnersModel: the account's runners and workspaces as GET /runners and /workspaces answer them. */
 @Stable
@@ -432,7 +434,7 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
         }
         if (remove != null) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
             }
         }
@@ -871,7 +873,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
             Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { expanded = true }.padding(vertical = 10.dp)) {
                 Text(RunnerCopy.KEEP_FREE, Modifier.weight(1f)); Text(RunnerPage.keepFreeLabel(current), color = Ink.muted)
             }
-            DropdownMenu(expanded, { expanded = false }) {
+            OrbitDropdownMenu(expanded, { expanded = false }) {
                 RunnerPage.keepFreeChoices(current).forEach { (mb, label) ->
                     DropdownMenuItem(text = { Text(label) }, trailingIcon = if (mb == current) { { Text("✓") } } else null, onClick = {
                         expanded = false
@@ -1344,7 +1346,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
             else RunnerPage.authStatus(line.auth)?.let { (text, tone) -> Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.tone(tone)) }
             Box {
                 TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${line.name}" }) }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(AccountCopy.RENAME) }, onClick = { menu = false; rename() })
                     if (line.auth == "yes" && !line.envKey && canSignIn) DropdownMenuItem(text = { Text(AccountCopy.SIGN_IN_AGAIN) },
                         enabled = !signInBlocked, onClick = { menu = false; signIn() })
@@ -1362,7 +1364,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                         }
                     }, enabled = setDefaultBlocked == null, modifier = Modifier.testTag("account-set-default"), onClick = { menu = false; setDefault() })
                     if (signOut != null) {
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                         DropdownMenuItem(text = { Text(RunnerAccountCopy.DEFAULT_SIGN_OUT, color = if (RunnerPage.canSignOut(offline, removal?.first == true)) Ink.red else Ink.muted) },
                             enabled = RunnerPage.canSignOut(offline, removal?.first == true), modifier = Modifier.testTag("account-sign-out"),
                             onClick = { menu = false; signOut() })
@@ -1370,7 +1372,7 @@ private fun AccountRow(api: ManagementApi, runner: JsonObject, engine: String, l
                     if (removable) {
                         // Default comes off Orbit's list, not the machine: nothing goes to the runner, so it is offered offline too.
                         val enabled = line.isDefault || !offline
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                         DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = if (enabled) Ink.red else Ink.muted) }, enabled = enabled,
                             onClick = { menu = false; remove() })
                     }

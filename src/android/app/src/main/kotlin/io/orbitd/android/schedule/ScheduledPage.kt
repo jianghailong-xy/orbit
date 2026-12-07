@@ -68,6 +68,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
 
 // The Scheduled page on a phone (docs/mocks/scheduled-tasks/01-board.png ② ③ ⑧, 02-agent-first.png ③; iOS `ScheduledPage`): a
 // timeline in the manner of Reminders' Scheduled list — grouped by the day each schedule next runs, the circle its state — a detail
@@ -255,9 +258,7 @@ private class ScheduleMenu(val runNow: (ScheduleView) -> Unit, val toggle: (Sche
 
 @Composable
 private fun MenuItem(title: String, icon: Int, tag: String, danger: Boolean = false, press: () -> Unit) {
-    val color = if (danger) scheduleRed() else MaterialTheme.colorScheme.onSurface
-    DropdownMenuItem(text = { Text(title, color = color) }, onClick = press, modifier = Modifier.testTag(tag),
-        leadingIcon = { Icon(painterResource(icon), null, Modifier.size(20.dp), tint = color) })
+    OrbitMenuItem(label = title, icon = icon, danger = danger, modifier = Modifier.testTag(tag), onClick = press)
 }
 
 /** A schedule row's long-press menu, as the iPhone's (`ScheduleRowActions`): Run now (not while held), Pause or Resume,
@@ -275,7 +276,7 @@ private fun ColumnScope.ScheduleRowMenu(s: ScheduleView, lastSession: String?, m
     lastSession?.let { session ->
         MenuItem(SC.Actions.openLastRun, R.drawable.ic_arrow_forward, "schedule-menu-open-last-run") { pick { menu.openLastRun(session) } }
     }
-    HorizontalDivider()
+    OrbitMenuDivider()
     MenuItem(SC.Actions.delete, R.drawable.ic_trash, "schedule-menu-delete", danger = true) { pick { menu.delete(s) } }
 }
 
@@ -339,7 +340,7 @@ private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State) 
                 Text(name, style = MaterialTheme.typography.bodySmall)
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp))
             }
-            DropdownMenu(filterOpen, { filterOpen = false }) {
+            OrbitDropdownMenu(filterOpen, { filterOpen = false }) {
                 DropdownMenuItem(text = { Text(SC.Page.allWorkspaces) }, onClick = { store.filter(null); filterOpen = false })
                 state.workspaces.forEach { (id, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { store.filter(id); filterOpen = false }) }
             }
@@ -477,7 +478,7 @@ private fun ScheduleRow(row: ScheduleRowModel, menu: ScheduleMenu) {
                 row.last?.let { LastRunLine(it) }
             }
         }
-        row.schedule?.let { s -> DropdownMenu(menuOpen, { menuOpen = false }) { ScheduleRowMenu(s, row.lastSession, menu) { menuOpen = false } } }
+        row.schedule?.let { s -> OrbitDropdownMenu(menuOpen, { menuOpen = false }) { ScheduleRowMenu(s, row.lastSession, menu) { menuOpen = false } } }
     }
 }
 
@@ -524,7 +525,7 @@ private fun QuickAddLine(store: ScheduledStore, typed: String, type: (String) ->
             Text(workspace.second, Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(50))
                 .clickable { menu = true }.padding(horizontal = 8.dp, vertical = 3.dp).testTag("schedule-quick-add-workspace"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DropdownMenu(menu, { menu = false }) {
+            OrbitDropdownMenu(menu, { menu = false }) {
                 workspaces.forEach { (id, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { chosen = id; menu = false }) }
             }
         }
@@ -556,12 +557,12 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
                 Spacer(Modifier.weight(1f))
                 Box {
                     IconButton(onClick = { more = true }, Modifier.testTag("schedule-detail-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
-                    DropdownMenu(more, { more = false }) {
+                    OrbitDropdownMenu(more, { more = false }) {
                         MenuItem(SC.Actions.rename, R.drawable.ic_edit, "schedule-detail-rename") {
                             more = false
                             s?.let { renaming = Renaming(it.id, it.title) }
                         }
-                        HorizontalDivider()
+                        OrbitMenuDivider()
                         MenuItem(SC.Actions.delete, R.drawable.ic_trash, "schedule-detail-delete", danger = true) {
                             more = false; confirmingDelete = true
                         }

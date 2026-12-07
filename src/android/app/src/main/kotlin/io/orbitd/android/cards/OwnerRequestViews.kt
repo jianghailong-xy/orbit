@@ -60,6 +60,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * What a session asked the owner to do (web `OwnerRequestCard`), drawn in the conversation that asked. Pending it is the whole
@@ -302,7 +303,7 @@ fun OwnerRequestCard(asked: OwnerRequest, store: OwnerRequestStore, runner: (Str
             val choices = OwnerRequests.snoozeChoices(request, now)
             Box {
                 TextButton(onClick = { later = true }, Modifier.testTag("$tag:later"), enabled = choices.isNotEmpty()) { Text(OwnerRequests.remindLater) }
-                DropdownMenu(later, { later = false }) {
+                OrbitDropdownMenu(later, { later = false }) {
                     choices.forEach { choice ->
                         DropdownMenuItem(text = { Text(choice.label) }, onClick = {
                             later = false

@@ -49,6 +49,7 @@ import io.orbitd.android.translation.TranslationCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** Settings' own pages; "workspace" is the workspace list's gear, "profile" the header's edit card and "account" the Profile row's page;
  * "providers" is the Providers half of the Machines & models page, whose pool and key pages ("machines-and-models" with a
@@ -503,7 +504,7 @@ internal fun SettingsPicker(title: String, icon: Int?, current: String, options:
         ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), leadingContent = icon?.let { { SettingsIcon(it) } },
             trailingContent = { Text(options.firstOrNull { it.first == current }?.second ?: current, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.clickable(enabled = enabled, role = Role.DropdownList) { expanded = true })
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             options.forEach { (value, label) ->
                 DropdownMenuItem(text = { Text(label) }, trailingIcon = if (value == current) { { Text("✓") } } else null,
                     onClick = { expanded = false; if (value != current) select(value) })

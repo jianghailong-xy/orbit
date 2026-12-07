@@ -35,6 +35,7 @@ import io.orbitd.android.core.cards.SandboxEvent
 import io.orbitd.android.core.cards.SandboxUsage
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.ui.OrbitDropdownMenu
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -857,7 +858,7 @@ private fun HistorySandboxRow(
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    OrbitDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (row.state == "RUNNING") {
                             DropdownMenuItem(
                                 text = { Text(AccountSandboxes.STOP_BUTTON) },

@@ -42,6 +42,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.UUID
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 private const val FILTER_PREFERENCE = "orbit.tasks.filter"
 
@@ -378,7 +380,7 @@ private fun ListedTask(task: JsonObject, selecting: Boolean, checked: Boolean, t
             if (selecting) Checkbox(checked, { toggle(id) })
             TaskRowView(task, Modifier.weight(1f), open)
         }
-        DropdownMenu(menu, { menu = false }) {
+        OrbitDropdownMenu(menu, { menu = false }) {
             // A task already going offers its run instead of a press that can only be refused.
             val entry = TaskRunHandoff.entry(task)
             if (entry.kind == TaskRunHandoff.EntryKind.OPEN_RUN) DropdownMenuItem(text = { Text(entry.label) }, onClick = {
@@ -400,21 +402,21 @@ private fun TaskOptionsMenu(batches: Boolean, sort: TaskSort, descending: Boolea
         TextButton(onClick = { open = true }, modifier = Modifier.testTag("tasks-options").semantics { contentDescription = "Task options" }) {
             Text(if (labelled) "⋯ •" else "⋯", style = MaterialTheme.typography.titleLarge)
         }
-        DropdownMenu(open, { open = false }) {
+        OrbitDropdownMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text(TaskListCopy.selectTasks) }, enabled = !batches, onClick = { open = false; select() })
-            HorizontalDivider()
+            OrbitMenuDivider()
             Text(TaskListCopy.viewAs, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
             DropdownMenuItem(text = { Text(TaskListCopy.tasksView) }, leadingIcon = { Text(if (!batches) "✓" else " ") }, onClick = { open = false; view(false) })
             DropdownMenuItem(text = { Column { Text(TaskListCopy.batchesView); Text(TaskListCopy.groupedByLabel, style = MaterialTheme.typography.bodySmall) } },
                 leadingIcon = { Text(if (batches) "✓" else " ") }, onClick = { open = false; view(true) })
-            HorizontalDivider()
+            OrbitMenuDivider()
             Text("${TaskListCopy.sortBy} · ${TaskListCopy.restHeader(sort, descending)}", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelMedium)
             TaskSort.entries.forEach { option -> DropdownMenuItem(text = { Text(option.title) }, leadingIcon = { Text(if (option == sort) "✓" else " ") },
                 onClick = { open = false; pickSort(option) }) }
             DropdownMenuItem(text = { Text("Descending") }, leadingIcon = { Text(if (descending) "✓" else " ") }, onClick = { open = false; order(true) })
             DropdownMenuItem(text = { Text("Ascending") }, leadingIcon = { Text(if (!descending) "✓" else " ") }, onClick = { open = false; order(false) })
-            HorizontalDivider()
+            OrbitMenuDivider()
             DropdownMenuItem(text = { Text(TaskListCopy.filterByLabel) }, onClick = { open = false; labels() })
             DropdownMenuItem(text = { Text("Refresh") }, onClick = { open = false; refresh() })
         }
