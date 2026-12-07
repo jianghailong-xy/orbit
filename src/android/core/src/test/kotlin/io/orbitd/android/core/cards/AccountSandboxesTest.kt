@@ -150,24 +150,32 @@ class AccountSandboxesTest {
         assertEquals(6.0, AccountSandboxes.chartTop(5.7), 1e-9)
         assertEquals(40.0, AccountSandboxes.chartTop(35.4), 1e-9)
         assertEquals("35", AccountSandboxes.chartNumber(35.4))
+        assertEquals("40", AccountSandboxes.chartNumber(40.0))
+        assertEquals("100", AccountSandboxes.chartNumber(100.0))
         assertEquals("5.7", AccountSandboxes.chartNumber(5.7))
         assertEquals("0.69", AccountSandboxes.chartNumber(0.69))
         assertEquals("3", AccountSandboxes.chartNumber(3.0))
         assertEquals("December 2026", AccountSandboxes.monthLabel("2026-12"))
-        assertEquals("Dec", AccountSandboxes.monthShortLabel("2026-12"))
         assertEquals("Dec 15", AccountSandboxes.dayLabel("2026-12", 15))
         assertEquals(31, AccountSandboxes.daysInMonth("2026-12"))
         assertEquals(28, AccountSandboxes.daysInMonth("2026-02"))
+        assertEquals("2026-12", AccountSandboxes.shiftMonth("2026-12", 0))
+        assertEquals("2026-11", AccountSandboxes.shiftMonth("2026-12", -1))
+        assertEquals("2025-12", AccountSandboxes.shiftMonth("2026-01", -1))
+        assertEquals("2027-01", AccountSandboxes.shiftMonth("2026-12", 1))
+        assertEquals(5, AccountSandboxes.utcDayOfMonth("2026-12-05T12:05:54.609Z"))
 
-        val slots = AccountSandboxes.monthSlots(
-            listOf(
-                SandboxMonthUsage("2026-12", 32.51),
-                SandboxMonthUsage("2026-11", 35.4),
-                SandboxMonthUsage("2026-10", 12.4),
+        val usageWithMonthDays = SandboxUsage(
+            asOf = "2026-12-05T12:05:54.609Z",
+            months = listOf(
+                SandboxMonthUsage("2026-12", 2.0),
+                SandboxMonthUsage("2026-11", 1.5, days = listOf(SandboxDayUsage("2026-11-30", 1.5, 1))),
             ),
-            current = "2026-12",
+            days = listOf(SandboxDayUsage("2026-12-05", 2.0, 2)),
         )
-        assertEquals(listOf("2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"), slots)
+        assertEquals(listOf(SandboxDayUsage("2026-12-05", 2.0, 2)), AccountSandboxes.monthDays(usageWithMonthDays, "2026-12"))
+        assertEquals(listOf(SandboxDayUsage("2026-11-30", 1.5, 1)), AccountSandboxes.monthDays(usageWithMonthDays, "2026-11"))
+        assertEquals(emptyList<SandboxDayUsage>(), AccountSandboxes.monthDays(usageWithMonthDays, "2026-09"))
 
         assertEquals(AccountSandboxes.HomeRowValue("Off", false), AccountSandboxes.homeRowValue(false, emptyList()))
         assertNull(AccountSandboxes.homeRowValue(true, null))
