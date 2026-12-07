@@ -78,6 +78,8 @@
     <string name="about_version">Orbit %1$s (%2$d)</string>
     <string name="about_updates">Updates</string>
     <string name="check_for_updates">Check for updates</string>
+    <string name="receive_beta_updates">Receive beta updates</string>
+    <string name="receive_beta_updates_hint">Beta releases ship earlier and may be less stable.</string>
     <string name="update_title">Update available</string>
     <string name="update_disabled">Debug builds don’t receive release updates.</string>
     <string name="update_checking">Checking for updates…</string>

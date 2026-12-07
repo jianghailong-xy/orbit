@@ -5,6 +5,8 @@ import android.content.pm.PackageInstaller
 import android.provider.Settings
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -63,6 +65,8 @@ class UpdateUiTest {
     val fixture = object : TestWatcher() {
         override fun starting(description: Description) {
             Dispatchers.setMain(UnconfinedTestDispatcher())
+            UpdateUiFixture.github.releases.clear()
+            UpdateUiFixture.github.files.clear()
             UpdateUiFixture.github.publish("9.0.0", code, ByteArray(70_000) { it.toByte() }, UpdateUiFixture.SIGNER,
                 applicationId = BuildConfig.APPLICATION_ID)
             UpdateUiFixture.inspector.archive = { ArchiveIdentity(BuildConfig.APPLICATION_ID, code, setOf(UpdateUiFixture.SIGNER)) }
@@ -143,5 +147,42 @@ class UpdateUiTest {
         compose.onNodeWithText("Device").performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("Back").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("Refresh directory").assertCountEquals(0)
+    }
+
+    @Test
+    fun receiveBetaUpdatesSwitchControlsBetaReleaseEligibility() {
+        waitForText("Update available")
+        compose.onNodeWithText("Later").performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Update available").fetchSemanticsNodes().isEmpty() }
+
+        compose.signIn("https://example.test", "fixture@example.test", "fixture-password")
+        val app = compose.activity.application as OrbitApplication
+        compose.waitUntil(60_000) { app.session.state.value is AuthState.SignedIn }
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        compose.onNodeWithTag("drawer:settings").performClick()
+        compose.onNodeWithText("About").performScrollTo().performClick()
+
+        val betaCode = code + 1L
+        UpdateUiFixture.github.releases.clear()
+        UpdateUiFixture.github.publish("9.1.0-beta.1", betaCode, ByteArray(70_000) { it.toByte() }, UpdateUiFixture.SIGNER,
+            applicationId = BuildConfig.APPLICATION_ID)
+
+        // Default off: beta release is ignored.
+        compose.onNodeWithText("Receive beta updates").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Beta releases ship earlier and may be less stable.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Check for updates").performScrollTo().performClick()
+        waitForText("Orbit is up to date.")
+
+        // Turning beta on clears the stale status and makes the beta release eligible.
+        compose.onNodeWithText("Receive beta updates").performScrollTo().performClick()
+        compose.onNodeWithText("Receive beta updates").assertIsOn()
+        compose.onNodeWithText("Check for updates").performScrollTo().performClick()
+        waitForText("Orbit 9.1.0-beta.1 ($betaCode) is available.")
+        compose.onNodeWithText("Download and install").performScrollTo().assertIsDisplayed()
+
+        // Turning beta back off clears the offered beta update.
+        compose.onNodeWithText("Receive beta updates").performScrollTo().performClick()
+        compose.onNodeWithText("Receive beta updates").assertIsOff()
+        compose.onAllNodesWithText("Download and install").assertCountEquals(0)
     }
 }
