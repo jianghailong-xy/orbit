@@ -100,6 +100,7 @@ import {
   type WikiRepoOpWait,
   type WikiRepoOpWake,
   wikiRepoFileText,
+  wikiRepoSnapshotSkipSha,
 } from './wiki-repo-ops';
 import {
   carryWikiDocsSection,
@@ -868,11 +869,9 @@ class WikiMaintainRun {
   /** The snapshot operation: the space's held sha skipped, and a folder allowed when the runner can read one. */
   private async askSnapshot(skip = true): Promise<WikiRepoOpWait> {
     const { job } = this.jobContext;
-    const held = skip
-      ? await this.deps.prisma.wikiRepoSnapshot.findFirst({ where: { spaceId: job.spaceId, ownerId: job.ownerId }, select: { sha: true } })
-      : null;
+    const skipSha = skip ? await wikiRepoSnapshotSkipSha(this.deps.prisma, { ownerId: job.ownerId, spaceId: job.spaceId }) : null;
     // A runner that reads folders is allowed to by the enqueue (`allowFolder`), for this and every other operation.
-    return this.operation('snapshot', { skipSha: held?.sha ?? null, ...(this.acceptFolder ? { acceptFolder: true } : {}) },
+    return this.operation('snapshot', { skipSha, ...(this.acceptFolder ? { acceptFolder: true } : {}) },
       'the snapshot of the default branch');
   }
 

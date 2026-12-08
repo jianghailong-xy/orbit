@@ -51,6 +51,13 @@ const wikiRepoOpCapabilityV1 = "wiki-repo-op/v1"
 // WIKI_REPO_OP_READ_CAPABILITY in src/shared/src/wikiRepoOps.ts.
 const wikiRepoOpReadCapabilityV1 = "wiki-repo-op-read/v1"
 
+// What a snapshot's index is built by (contract `repoOps.indexVersion`): reported with every snapshot this runner builds,
+// beside its sha and digest, and kept on the space's snapshot row. The server names a held commit as `skipSha` only
+// when the snapshot it holds is at this version or later, so raising it makes every space's next job rebuild its
+// index once, unchanged commit or not. Raise it whenever what the index holds changes (1: the eight languages'
+// symbols, T13/T14). Its apiserver twin is WIKI_REPO_INDEX_VERSION in src/shared/src/wikiRepoOps.ts.
+const wikiRepoIndexVersion = 1
+
 // The contract's numbers (`repoOps.fragments`, `.read`), mirrored here as the runner applies them.
 const (
 	wikiRepoOpInlineBytes      = 4 << 20
@@ -74,7 +81,9 @@ const (
 // wikiRepoOpInput is one kind's material, all four kinds in one shape: a snapshot's skip sha, a read's
 // commit and items, a diff's two commits, an anchors op's anchors.
 type wikiRepoOpInput struct {
-	// snapshot: the commit the server already holds for this space, skipped when the fetch resolves to it.
+	// snapshot: the commit the server already holds for this space, skipped when the fetch resolves to it. The server
+	// names it only when the snapshot it holds was built at wikiRepoIndexVersion or later, so a matching sha is skipped
+	// here without asking which version built it.
 	SkipSha string `json:"skipSha,omitempty"`
 	// read: the commit to read at, and what to read of it.
 	Sha   string               `json:"sha,omitempty"`
@@ -111,7 +120,9 @@ type wikiRepoOpOutcome struct {
 	payload    string
 	payloadKey string
 	sha        string
-	err        string
+	// The index version a built snapshot reports (wikiRepoIndexVersion); 0 for every other answer.
+	indexVersion int
+	err          string
 	// Why a failure failed, in the contract's words (`repoOps.reasons`): what the server classifies it by.
 	// Empty for a failure that is none of them, which the server reads as one to try again.
 	reason string
@@ -509,18 +520,19 @@ func wikiRepoOpIndexOutcome(index wikiRepoOpIndex) wikiRepoOpOutcome {
 		return wikiRepoOpFailed(fmt.Sprintf("the snapshot could not be written: %v", err))
 	}
 	digest := sha256.Sum256(payload)
-	outcome := wikiRepoOpOutcome{state: "succeeded", sha: ref}
+	outcome := wikiRepoOpOutcome{state: "succeeded", sha: ref, indexVersion: wikiRepoIndexVersion}
 	if len(payload) > wikiRepoOpInlineBytes {
 		// Too large for one request body: the caller uploads it in fragments and the result names how many.
 		outcome.payload = string(payload)
 		return outcome
 	}
 	outcome.result = map[string]interface{}{
-		"sha":       ref,
-		"bytes":     len(payload),
-		"digest":    hex.EncodeToString(digest[:]),
-		"fragments": 1,
-		"index":     string(payload),
+		"sha":          ref,
+		"bytes":        len(payload),
+		"digest":       hex.EncodeToString(digest[:]),
+		"fragments":    1,
+		"index":        string(payload),
+		"indexVersion": wikiRepoIndexVersion,
 	}
 	return outcome
 }
@@ -951,13 +963,7 @@ func runWikiRepoOpAndReport(ctx context.Context, t *Transport, cmd WikiRepoOpCom
 			body.Error = fmt.Sprintf("the %s payload (%d bytes, %d fragments) could not be uploaded: %v",
 				cmd.Kind, len(outcome.payload), len(fragments), uploadErr)
 		} else {
-			digest := sha256.Sum256([]byte(outcome.payload))
-			shape := map[string]interface{}{
-				"sha":       outcome.sha,
-				"bytes":     len(outcome.payload),
-				"digest":    hex.EncodeToString(digest[:]),
-				"fragments": len(fragments),
-			}
+			shape := wikiRepoOpUploadedShape(outcome, len(fragments))
 			if outcome.payloadKey != "" {
 				// The kind nests its answer (a read's under `read`); a snapshot's index is the result itself.
 				body.Result = map[string]interface{}{outcome.payloadKey: shape}
@@ -969,6 +975,22 @@ func runWikiRepoOpAndReport(ctx context.Context, t *Transport, cmd WikiRepoOpCom
 		}
 	}
 	reportWikiRepoOpResult(ctx, t, cmd, body, deadline)
+}
+
+// wikiRepoOpUploadedShape is what the result says of a payload uploaded in fragments: what they reassemble to and, for a
+// snapshot, the index version that built it (wikiRepoIndexVersion), as an inline snapshot's result says it.
+func wikiRepoOpUploadedShape(outcome wikiRepoOpOutcome, fragments int) map[string]interface{} {
+	digest := sha256.Sum256([]byte(outcome.payload))
+	shape := map[string]interface{}{
+		"sha":       outcome.sha,
+		"bytes":     len(outcome.payload),
+		"digest":    hex.EncodeToString(digest[:]),
+		"fragments": fragments,
+	}
+	if outcome.indexVersion > 0 {
+		shape["indexVersion"] = outcome.indexVersion
+	}
+	return shape
 }
 
 // uploadWikiRepoOpFragments sends every piece of a payload, each within the contract's fragment size and

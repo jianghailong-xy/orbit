@@ -43,7 +43,7 @@ import { WikiJobContentError, WikiJobInfraError, type WikiJobContext, type WikiJ
 import { readWikiJobCarry, wikiJobCarryWriter, writeWikiJobProgress } from './wiki-jobs';
 import { baseTreeOf, diffAnswerOf, gitChangesOf, pathNamed, samePieces, sectionPaths } from './wiki-maintain-job';
 import { wikiJobModelCalls } from './wiki-model-queue';
-import { readWikiRepoReadiness, readWikiRepoSnapshot, wikiRepoStepsCanRun } from './wiki-repo-ops';
+import { readWikiRepoReadiness, readWikiRepoSnapshot, wikiRepoSnapshotSkipSha, wikiRepoStepsCanRun } from './wiki-repo-ops';
 
 /**
  * The follow job, `docs_follow` (contracts/wiki.contract.json `docs.follow`, `jobs.kindRuns.docs_follow`;
@@ -447,8 +447,8 @@ interface FollowSnapshot {
 /** the default branch as the space's runner reads it now: the snapshot's commit, its files and the commits it reaches. */
 async function followSnapshot(context: WikiJobContext, deps: WikiDocsFollowJobDeps, wholeFile: boolean): Promise<FollowSnapshot> {
   const { job } = context;
-  const held = await deps.prisma.wikiRepoSnapshot.findFirst({ where: { spaceId: job.spaceId, ownerId: job.ownerId }, select: { sha: true } });
-  const settled = await operation(context, deps, 'snapshot', { skipSha: held?.sha ?? null }, 'the snapshot of the default branch');
+  const skipSha = await wikiRepoSnapshotSkipSha(deps.prisma, { ownerId: job.ownerId, spaceId: job.spaceId });
+  const settled = await operation(context, deps, 'snapshot', { skipSha }, 'the snapshot of the default branch');
   if (settled.state !== 'succeeded') {
     throw new WikiJobInfraError(`REPO_OP_FAILED: the snapshot of the default branch ${settled.state}: ${settled.error ?? ''}`);
   }

@@ -946,6 +946,7 @@ private struct MarkdownFileLinkView: View {
     @State private var localImage: PlatformImage?
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
+    @State private var previewData: Data?
     /// The bundle this link opens, once the folder route has said so; nil while unread, for a single
     /// file, and wherever the route cannot be read — the chip below in every one of those, as on web.
     @State private var folder: AttachmentFolder?
@@ -1010,12 +1011,17 @@ private struct MarkdownFileLinkView: View {
         .monospaceOutputViewer(
             isPresented: Binding(
                 get: { textPreview != nil },
-                set: { if !$0 { textPreview = nil } }
+                set: { if !$0 { textPreview = nil; previewData = nil } }
             ),
             text: textPreview?.text ?? "",
             lineCount: textPreview?.lineCount ?? 0,
             title: fileName,
-            isMarkdown: textPreview?.isMarkdown ?? false
+            isMarkdown: textPreview?.isMarkdown ?? false,
+            onOpenFile: {
+                if let previewData, !FileHandoff.deliver(previewData, named: fileName, app: app) {
+                    app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
+                }
+            }
         )
     }
 
@@ -1180,6 +1186,7 @@ private struct MarkdownFileLinkView: View {
                 #endif
             }
             if let preview = TextFilePreview(data: data, fileName: fileName) {
+                previewData = data
                 textPreview = preview
             } else if !FileHandoff.deliver(data, named: handoffName, app: app) {
                 app?.showToast("Couldn't open that file", detail: fileName, tone: .error)

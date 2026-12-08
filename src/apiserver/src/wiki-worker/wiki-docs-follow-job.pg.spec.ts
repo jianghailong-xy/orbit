@@ -42,6 +42,7 @@ import type { PrismaClient } from '@prisma/client';
 import {
   toUuid,
   WIKI_DOCS_FOLLOW,
+  WIKI_REPO_INDEX_VERSION,
   WIKI_REPO_OP_CAPABILITY,
   WIKI_REPO_OP_READ_CAPABILITY,
   WIKI_REPO_OPS,
@@ -380,7 +381,7 @@ function playRunner(h: Harness, runnerId: string, history: History): { ops: Arra
           const files = history.trees.get(head)!;
           result = op.input.skipSha === head && held
             ? { sha: head, skipped: true }
-            : { sha: head, index: JSON.stringify({ sha: head, files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [...history.commits].reverse() }) };
+            : { sha: head, index: JSON.stringify({ sha: head, files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })), commits: [...history.commits].reverse() }), indexVersion: WIKI_REPO_INDEX_VERSION };
         } else if (op.kind === 'diff') {
           result = diffOf(history, String(op.input.from), String(op.input.to), op.input.docPaths as string[] | undefined);
         } else {

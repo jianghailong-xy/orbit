@@ -109,6 +109,7 @@ import {
 } from './wikiMaintain';
 import {
   WIKI_REPO_OPS,
+  WIKI_REPO_INDEX_VERSION,
   WIKI_REPO_LOOKS,
   WIKI_REPO_TIERS,
   WIKI_REPO_TIER_REASONS,
@@ -330,6 +331,9 @@ describe('wiki contract', () => {
     // The read cache's table is the whole-file read's own migration, named where the contract names it.
     expect(repoOps.fileMigration).toBe('src/apiserver/prisma/migrations/0406_wiki_repo_file/migration.sql');
     expect(existsSync(path.join(ROOT, repoOps.fileMigration)), `${repoOps.fileMigration} does not exist`).toBe(true);
+    // What built a snapshot's index: the version a current runner reports, and the column it is kept in.
+    expect(repoOps.indexVersion.current).toBe(WIKI_REPO_INDEX_VERSION);
+    expect(existsSync(path.join(ROOT, repoOps.indexVersion.migration)), `${repoOps.indexVersion.migration} does not exist`).toBe(true);
     // The numbers the dispatch, the fragments and the reads are held to, each read from the file the
     // runner-side constants are read from too.
     expect(repoOps.dispatch.perHeartbeat).toBe(WIKI_REPO_OPS.perHeartbeat);

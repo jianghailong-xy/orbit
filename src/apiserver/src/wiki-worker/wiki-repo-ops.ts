@@ -14,6 +14,7 @@ import {
   wikiMaintenanceSettings,
   wikiRepoFailureReason,
   wikiRepoPathOverlap,
+  wikiRepoSnapshotIsCurrent,
   type WikiRepoFileRead,
   type WikiRepoFileState,
   type WikiRepoLook,
@@ -164,6 +165,8 @@ export interface WikiRepoSnapshotRead {
   sha: string;
   /** What the index was read from (migration 0521): git, or a working directory that is not a git checkout. */
   source: WikiRepoSnapshotSource;
+  /** What built the index (migration 2253): the version its runner reported, 0 when it is not known. */
+  indexVersion: number;
   bytes: number;
   digest: string;
   fragments: number;
@@ -852,6 +855,9 @@ async function settleSnapshot(
     index = null;
   }
   const source: WikiRepoSnapshotSource = index?.source === 'folder' ? 'folder' : 'git';
+  // What built the index, as the runner reports it beside the digest (contract repoOps.indexVersion). An older runner names
+  // none, and its snapshot is kept as 0: not current, so the next job asks for it again rather than skip it.
+  const indexVersion = snapshotIndexVersion(result?.indexVersion);
   // `Use this folder` (design §7.3): the owner accepted this folder for one run, so its snapshot is kept whatever it shares
   // with the last one, and the runs after it compare with it.
   const accepted = (row.input as { acceptFolder?: unknown } | null)?.acceptFolder === true;
@@ -870,6 +876,7 @@ async function settleSnapshot(
       sha,
       defaultBranch: typeof index?.defaultBranch === 'string' && index.defaultBranch || 'main',
       source,
+      indexVersion,
       digest,
       sizeBytes: BigInt(bytes),
       fragmentCount: fragments,
@@ -926,6 +933,11 @@ async function folderOverlapRefusal(
   const of = where?.repoUrlNorm ? ` of ${where.repoUrlNorm}` : '';
   return new FolderSnapshotRefused('path_overlap', overlap, `${folder} shares ${Math.floor(overlap * 100)}% of its files with the last `
     + `snapshot${of}: it reads as another directory, so this snapshot was not kept`);
+}
+
+/** The index version a snapshot's result reports: a whole number from 1 up, else 0 (unknown) — what an older runner's says. */
+function snapshotIndexVersion(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647 ? value : 0;
 }
 
 /** What a snapshot's index is read for here: what it was read from, and its paths. */
@@ -1135,7 +1147,7 @@ export async function readWikiRepoSnapshot(
 ): Promise<WikiRepoSnapshotRead | null> {
   const header = await prisma.wikiRepoSnapshot.findFirst({
     where: { spaceId: input.spaceId, ownerId: input.ownerId },
-    select: { sha: true, defaultBranch: true, source: true, digest: true, sizeBytes: true, fragmentCount: true },
+    select: { sha: true, defaultBranch: true, source: true, indexVersion: true, digest: true, sizeBytes: true, fragmentCount: true },
   });
   if (!header) return null;
   const fragments = await prisma.wikiRepoSnapshotFragment.findMany({
@@ -1147,11 +1159,30 @@ export async function readWikiRepoSnapshot(
     sha: header.sha,
     defaultBranch: header.defaultBranch,
     source: header.source === 'folder' ? 'folder' : 'git',
+    indexVersion: header.indexVersion,
     bytes: Number(header.sizeBytes),
     digest: header.digest,
     fragments: header.fragmentCount,
     index: fragments.map((fragment) => fragment.content).join(''),
   };
+}
+
+/**
+ * The `skipSha` a snapshot operation is asked with (contract repoOps.indexVersion): the commit the space holds when its
+ * snapshot was built by the current index (WIKI_REPO_INDEX_VERSION) or a newer one, so the runner skips an unchanged
+ * branch; null when the space holds none, or holds one an older indexer built — version 0 included, every snapshot kept
+ * before the version was recorded and every one an older runner reports — so the same commit is built again and its
+ * index replaces the stale one. Every job that asks for a snapshot names its skip through this, and nothing else.
+ */
+export async function wikiRepoSnapshotSkipSha(
+  prisma: PrismaService,
+  input: { ownerId: string; spaceId: string },
+): Promise<string | null> {
+  const held = await prisma.wikiRepoSnapshot.findFirst({
+    where: { spaceId: input.spaceId, ownerId: input.ownerId },
+    select: { sha: true, indexVersion: true },
+  });
+  return held !== null && wikiRepoSnapshotIsCurrent(held.indexVersion) ? held.sha : null;
 }
 
 /** What a pipeline reads a file as: its text, and whether it is the whole file at the sha. */
