@@ -193,10 +193,10 @@ final class OrbitTooltipLayoutTests: XCTestCase {
 
         // AppKit import must stay guarded for iOS compilation.
         XCTAssertTrue(tooltipSwift.contains("#if os(macOS)\nimport AppKit\n#endif"))
-        // Shadows SwiftUI's .help on macOS and preserves VoiceOver accessibilityHelp.
+        // Shadows SwiftUI's .help on macOS and preserves VoiceOver accessibilityHint.
         XCTAssertTrue(tooltipSwift.contains("func help(_ text: String) -> some View"))
         XCTAssertTrue(tooltipSwift.contains("func help<S: StringProtocol>(_ text: S) -> some View"))
-        XCTAssertTrue(tooltipSwift.contains(".accessibilityHelp(config.text)"))
+        XCTAssertTrue(tooltipSwift.contains(".accessibilityHint(config.text)"))
         // iOS fallback calls SwiftUI's .help(text).
         XCTAssertTrue(tooltipSwift.contains("#else\n        self.help(text)\n        #endif"))
 

@@ -8,7 +8,7 @@ extension View {
     #if os(macOS)
     /// Replaces SwiftUI's native macOS `.help(_:)` with Orbit's web-aligned tooltip
     /// (`src/web/src/components/ui/Tooltip.tsx` + `Floating.css`) while keeping VoiceOver
-    /// `.accessibilityHelp`. Every existing `.help(...)` site in `OrbitApp` automatically
+    /// `.accessibilityHint`. Every existing `.help(...)` site in `OrbitApp` automatically
     /// adopts the web callout style and timing.
     func help(_ text: String) -> some View {
         orbitTooltip(text)
@@ -600,7 +600,7 @@ private struct OrbitTooltipModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(OrbitTooltipAnchorRepresentable(config: config))
-            .accessibilityHelp(config.text)
+            .accessibilityHint(config.text)
     }
 }
 
