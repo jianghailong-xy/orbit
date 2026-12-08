@@ -146,7 +146,7 @@ struct WikiContentsColumn: View {
     /// nil when healthy — never tied to the waiting count.
     private func activityAlarmParts(_ wiki: WikiModel) -> [WikiStatusPart] {
         guard let health = wiki.spaceHealth ?? wiki.activity?.health else { return [] }
-        return WikiHealthLogic.statusParts(health, now: Date(), narrow: false)
+        return WikiHealthLogic.parts(health, now: Date(), narrow: false)
             .filter { $0.mark == .dot && ($0.tone == .error || $0.tone == .warn) }
     }
 
