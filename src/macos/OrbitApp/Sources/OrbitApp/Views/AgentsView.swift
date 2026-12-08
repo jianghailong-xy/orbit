@@ -1762,6 +1762,7 @@ struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
     #else
     /// Width of the right-hand Project Sessions column, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
@@ -1833,153 +1834,166 @@ struct AgentConsoleDetail: View {
     }
 
     var body: some View {
-        Group {
-            if let guestID = app.guestSessionID {
-                // A session somebody shared with this account: its guest view (Shared with me, or a
-                // session id the owner's read found nothing of yours at).
-                GuestSessionView(sessionID: guestID)
-                    .id(guestID)
-            } else if let runnerID = app.machineDraftRunnerID {
-                // A machine's own new session page, whose Set up row put it here (board rule 1).
-                MachineDraftPage(runnerID: runnerID)
-                    .id(runnerID)
-            } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
-                      let id = app.selectedAgentID, let agent = agents.agent(id) {
-                // Draft compose state: the same ComposerView a live console uses, but its send creates a
-                // new session, after which we open that session's console. One branch for both drafts, so
-                // ✎ over the root's keeps what was typed — and only the one asked for takes focus: a
-                // keyboard raised on every launch and workspace switch would cover half the screen.
-                NewSessionView(agent: agent, registry: registry,
-                               defaultModel: agents.effectiveDefaultModel(for: agent),
-                               configuredProviders: agents.configuredProviders,
-                               configuredProvidersLoaded: agents.configuredProvidersLoaded,
-                               providerPools: agents.providerPools,
-                               sharedPools: agents.sharedPools,
-                               modelCatalog: agents.modelCatalog(for: agent.runnerId),
-                               defaultEffort: app.user?.preferences?.defaultEffort,
-                               // ✎ on a folder's page: the draft's frame names the folder, and the
-                               // session it creates lands in it (§3.3).
-                               folderID: draftFolderID,
-                               focusesComposer: app.composingAgentSession,
-                               // The session column beside this pane names the workspace already.
-                               workspaceTitleInBar: false) { session in
-                    app.openCreatedAgentSession(session)
-                }
-                // Rebuild when settings change the selected Agent's execution identity/defaults too;
-                // @State would otherwise retain the old provider after an in-place Agent edit.
-                .id(newSessionDraftIdentity(agent, folderID: draftFolderID))
-            } else if let sid = app.selectedAgentSessionID, let registry = app.consoleRegistry {
-                // No `.id(sid)`: reuse the warm cached console and swap streams via `.task(id:)`.
-                // A just-created session isn't in the Open list yet, so fall back to the agent
-                // we're viewing for `/` autocomplete scoping.
-                HStack(spacing: 0) {
-                    ConsoleView(sessionID: sid, agentID: app.agentID(for: sid) ?? app.selectedAgentID, registry: registry)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    #if os(macOS)
-                    if let address = app.macProjectColumnAddress, !app.macProjectColumnOverlay {
-                        ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
-                        SessionProjectPage(address: address, rowNavigation: .selection,
-                                           onClose: { app.setMacProjectColumnFolded(true) })
-                            .frame(width: projectColWidthBinding.wrappedValue)
-                            .frame(maxHeight: .infinity)
-                    }
-                    #endif
-                }
+        #if os(iOS)
+        // Seat the conversation in its own `NavigationStack` and hide the split detail's outer bar
+        // so the conversation's toolbar (`Task ▯ · ⋯`) stays pinned to the conversation column
+        // instead of floating across the docked Task right sidebar (and the sidebar renders on an
+        // opaque grouped surface rather than iPadOS 26's translucent inspector glass).
+        HStack(spacing: 0) {
+            NavigationStack {
+                detailContent
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
+                Divider()
+                TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
+                    .frame(width: sidebarWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        #else
+        detailContent
+        #endif
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        if let guestID = app.guestSessionID {
+            // A session somebody shared with this account: its guest view (Shared with me, or a
+            // session id the owner's read found nothing of yours at).
+            GuestSessionView(sessionID: guestID)
+                .id(guestID)
+        } else if let runnerID = app.machineDraftRunnerID {
+            // A machine's own new session page, whose Set up row put it here (board rule 1).
+            MachineDraftPage(runnerID: runnerID)
+                .id(runnerID)
+        } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
+                  let id = app.selectedAgentID, let agent = agents.agent(id) {
+            // Draft compose state: the same ComposerView a live console uses, but its send creates a
+            // new session, after which we open that session's console. One branch for both drafts, so
+            // ✎ over the root's keeps what was typed — and only the one asked for takes focus: a
+            // keyboard raised on every launch and workspace switch would cover half the screen.
+            NewSessionView(agent: agent, registry: registry,
+                           defaultModel: agents.effectiveDefaultModel(for: agent),
+                           configuredProviders: agents.configuredProviders,
+                           configuredProvidersLoaded: agents.configuredProvidersLoaded,
+                           providerPools: agents.providerPools,
+                           sharedPools: agents.sharedPools,
+                           modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                           defaultEffort: app.user?.preferences?.defaultEffort,
+                           // ✎ on a folder's page: the draft's frame names the folder, and the
+                           // session it creates lands in it (§3.3).
+                           folderID: draftFolderID,
+                           focusesComposer: app.composingAgentSession,
+                           // The session column beside this pane names the workspace already.
+                           workspaceTitleInBar: false) { session in
+                app.openCreatedAgentSession(session)
+            }
+            // Rebuild when settings change the selected Agent's execution identity/defaults too;
+            // @State would otherwise retain the old provider after an in-place Agent edit.
+            .id(newSessionDraftIdentity(agent, folderID: draftFolderID))
+        } else if let sid = app.selectedAgentSessionID, let registry = app.consoleRegistry {
+            // No `.id(sid)`: reuse the warm cached console and swap streams via `.task(id:)`.
+            // A just-created session isn't in the Open list yet, so fall back to the agent
+            // we're viewing for `/` autocomplete scoping.
+            HStack(spacing: 0) {
+                ConsoleView(sessionID: sid, agentID: app.agentID(for: sid) ?? app.selectedAgentID, registry: registry)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 #if os(macOS)
-                .overlay(alignment: .trailing) {
-                    if let address = app.macProjectColumnAddress, app.macProjectColumnOverlay {
-                        let overlayWidth = min(projectColWidthBinding.wrappedValue,
-                                               max(240, detailWidth > 0 ? detailWidth - 40 : projectColWidthBinding.wrappedValue))
-                        SessionProjectPage(address: address, rowNavigation: .selection,
-                                           onClose: { app.setMacProjectColumnFolded(true) })
-                            .frame(width: overlayWidth)
-                            .frame(maxHeight: .infinity)
-                            .overlay(alignment: .leading) {
-                                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
-                            }
-                            .shadow(color: .black.opacity(0.08), radius: 12, x: -4, y: 0)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
-                    detailWidth = width
-                    app.updateMacProjectColumnLayout(detailWidth: Double(width),
-                                                     columnWidth: Double(projectColWidthBinding.wrappedValue))
-                }
-                .onExitCommand {
-                    if app.macProjectColumnAddress != nil { app.setMacProjectColumnFolded(true) }
-                }
-                .onChange(of: coordinatorPromotionKey, initial: true) { _, now in
-                    let sameSession = hasSeenSessionState && now.sessionID != nil && lastSeenSessionID == now.sessionID
-                    let promoted = sameSession && lastSeenCoordinatedProjectID == nil && now.projectID != nil
-                    if now.hasRecord {
-                        lastSeenSessionID = now.sessionID
-                        lastSeenCoordinatedProjectID = now.projectID
-                        hasSeenSessionState = true
-                    } else if lastSeenSessionID != now.sessionID {
-                        lastSeenSessionID = now.sessionID
-                        lastSeenCoordinatedProjectID = nil
-                        hasSeenSessionState = false
-                    }
-                    if promoted, let projectID = now.projectID, let sid = now.sessionID,
-                       let session = app.session(id: sid) {
-                        app.promoteOpenSessionToCoordinator(projectID: projectID, session: session)
-                    }
-                }
-                #endif
-            } else {
-                #if os(iOS)
-                if SessionListPresentation.resolve(
-                    isCompactWidth: horizontalSizeClass == .compact
-                ).showsPersistentScope {
-                    ContentUnavailableView {
-                        Label("Select a session", systemImage: "bubble.left.and.bubble.right")
-                    } description: {
-                        Text("The session transcript appears here.")
-                    } actions: {
-                        if app.selectedAgentID != nil {
-                            Button {
-                                app.startComposingSession()
-                            } label: {
-                                Label("New Session", systemImage: "square.and.pencil")
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                } else {
-                    ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("The session transcript appears here."))
-                }
-                #else
-                if let address = app.macProjectColumnAddress {
-                    HStack(spacing: 0) {
-                        ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                               description: Text("The session transcript appears here."))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
-                        SessionProjectPage(address: address, rowNavigation: .selection,
-                                           onClose: { app.setMacProjectColumnFolded(true) })
-                            .frame(width: projectColWidthBinding.wrappedValue)
-                            .frame(maxHeight: .infinity)
-                    }
-                    .onExitCommand { app.setMacProjectColumnFolded(true) }
-                } else {
-                    ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("The session transcript appears here."))
+                if let address = app.macProjectColumnAddress, !app.macProjectColumnOverlay {
+                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { app.setMacProjectColumnFolded(true) })
+                        .frame(width: projectColWidthBinding.wrappedValue)
+                        .frame(maxHeight: .infinity)
                 }
                 #endif
             }
+            #if os(macOS)
+            .overlay(alignment: .trailing) {
+                if let address = app.macProjectColumnAddress, app.macProjectColumnOverlay {
+                    let overlayWidth = min(projectColWidthBinding.wrappedValue,
+                                           max(240, detailWidth > 0 ? detailWidth - 40 : projectColWidthBinding.wrappedValue))
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { app.setMacProjectColumnFolded(true) })
+                        .frame(width: overlayWidth)
+                        .frame(maxHeight: .infinity)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                        }
+                        .shadow(color: .black.opacity(0.08), radius: 12, x: -4, y: 0)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+                detailWidth = width
+                app.updateMacProjectColumnLayout(detailWidth: Double(width),
+                                                 columnWidth: Double(projectColWidthBinding.wrappedValue))
+            }
+            .onExitCommand {
+                if app.macProjectColumnAddress != nil { app.setMacProjectColumnFolded(true) }
+            }
+            .onChange(of: coordinatorPromotionKey, initial: true) { _, now in
+                let sameSession = hasSeenSessionState && now.sessionID != nil && lastSeenSessionID == now.sessionID
+                let promoted = sameSession && lastSeenCoordinatedProjectID == nil && now.projectID != nil
+                if now.hasRecord {
+                    lastSeenSessionID = now.sessionID
+                    lastSeenCoordinatedProjectID = now.projectID
+                    hasSeenSessionState = true
+                } else if lastSeenSessionID != now.sessionID {
+                    lastSeenSessionID = now.sessionID
+                    lastSeenCoordinatedProjectID = nil
+                    hasSeenSessionState = false
+                }
+                if promoted, let projectID = now.projectID, let sid = now.sessionID,
+                   let session = app.session(id: sid) {
+                    app.promoteOpenSessionToCoordinator(projectID: projectID, session: session)
+                }
+            }
+            #endif
+        } else {
+            #if os(iOS)
+            if SessionListPresentation.resolve(
+                isCompactWidth: horizontalSizeClass == .compact
+            ).showsPersistentScope {
+                ContentUnavailableView {
+                    Label("Select a session", systemImage: "bubble.left.and.bubble.right")
+                } description: {
+                    Text("The session transcript appears here.")
+                } actions: {
+                    if app.selectedAgentID != nil {
+                        Button {
+                            app.startComposingSession()
+                        } label: {
+                            Label("New Session", systemImage: "square.and.pencil")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            } else {
+                ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
+                                       description: Text("The session transcript appears here."))
+            }
+            #else
+            if let address = app.macProjectColumnAddress {
+                HStack(spacing: 0) {
+                    ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
+                                           description: Text("The session transcript appears here."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
+                    SessionProjectPage(address: address, rowNavigation: .selection,
+                                       onClose: { app.setMacProjectColumnFolded(true) })
+                        .frame(width: projectColWidthBinding.wrappedValue)
+                        .frame(maxHeight: .infinity)
+                }
+                .onExitCommand { app.setMacProjectColumnFolded(true) }
+            } else {
+                ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
+                                       description: Text("The session transcript appears here."))
+            }
+            #endif
         }
-        #if os(iOS)
-        .inspector(isPresented: Binding(
-            get: { showsActiveConversation && app.taskOverPageID != nil },
-            set: { if !$0 { app.closeTaskOverPageFromUser(inSessionID: app.selectedAgentSessionID) } }
-        )) {
-            TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
-                .inspectorColumnWidth(min: CGFloat(TaskRunSidebarLayout.iPadInspectorMinWidth),
-                                      ideal: CGFloat(TaskRunSidebarLayout.iPadInspectorIdealWidth),
-                                      max: CGFloat(TaskRunSidebarLayout.iPadInspectorMaxWidth))
-        }
-        #endif
     }
 }
 

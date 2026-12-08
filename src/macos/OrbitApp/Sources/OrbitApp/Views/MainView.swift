@@ -67,11 +67,13 @@ struct MainView: View {
             } detail: {
                 // The page is kept mounted under the task, so the conversation's scroll position and
                 // its live transcript are exactly what closing returns to. Over an active conversation
-                // on iPad, the task docks as a trailing inspector beside the conversation (`AgentConsoleDetail`)
-                // instead of covering it; other pages keep the overlay here.
+                // on a roomy iPad window, the task docks as a trailing column beside the conversation
+                // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
+                // the overlay here.
                 let dockedTask = iPadTaskSidebarDocked
                 ZStack {
                     SectionDetail(section: model.selectedSection)
+                        .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
                         .orbitPaneBackground()
                         .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
                     if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
@@ -206,9 +208,18 @@ struct MainView: View {
     }
 
     #if os(iOS)
-    /// Whether the task panel is docked in the trailing inspector beside the iPad conversation.
+    /// Width of the docked right sidebar beside an iPad conversation, or `nil` when not docked
+    /// (portrait, narrow Split View, non-conversation page, or no task open).
+    private var iPadTaskSidebarWidth: CGFloat? {
+        guard activeConversationSessionID != nil, model.taskOverPageID != nil,
+              let width = TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: Double(windowWidth), isPortrait: portrait)
+        else { return nil }
+        return CGFloat(width)
+    }
+
+    /// Whether the task panel is docked as a trailing column beside the iPad conversation.
     private var iPadTaskSidebarDocked: Bool {
-        activeConversationSessionID != nil && model.taskOverPageID != nil
+        iPadTaskSidebarWidth != nil
     }
     #endif
 
@@ -1570,3 +1581,17 @@ struct TaskOverPagePanel: View {
         .keyboardShortcut(.cancelAction)
     }
 }
+
+#if os(iOS)
+private struct IPadTaskSidebarWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    /// Width of the docked Task right sidebar beside an iPad conversation, or `nil` when not docked.
+    var iPadTaskSidebarWidth: CGFloat? {
+        get { self[IPadTaskSidebarWidthKey.self] }
+        set { self[IPadTaskSidebarWidthKey.self] = newValue }
+    }
+}
+#endif

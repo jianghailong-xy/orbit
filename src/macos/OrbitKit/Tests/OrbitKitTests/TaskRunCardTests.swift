@@ -115,6 +115,10 @@ final class TaskRunCardTests: XCTestCase {
         XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1024, isPortrait: true))
         XCTAssertFalse(TaskRunSidebarLayout.iPadRoomy(windowWidth: 820, isPortrait: false))
         XCTAssertTrue(TaskRunSidebarLayout.iPadRoomy(windowWidth: 1180, isPortrait: false))
+        XCTAssertNil(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 1024, isPortrait: true))
+        XCTAssertNil(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 820, isPortrait: false))
+        XCTAssertEqual(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 1194, isPortrait: false), 358)
+        XCTAssertEqual(TaskRunSidebarLayout.iPadSidebarWidth(windowWidth: 1366, isPortrait: false), 400)
 
         XCTAssertEqual(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: true, closed: false), "T1")
         XCTAssertNil(TaskRunSidebarLogic.autoOpenTaskID(sessionID: "S1", taskID: "T1", trashed: false, roomy: true, closed: true))

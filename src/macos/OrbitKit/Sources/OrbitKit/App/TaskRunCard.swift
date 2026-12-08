@@ -332,6 +332,14 @@ public enum TaskRunSidebarLayout {
     public static func iPadRoomy(windowWidth: Double, isPortrait: Bool) -> Bool {
         !isPortrait && windowWidth >= iPadMinAutoOpenWidth
     }
+
+    /// Docked right-sidebar width on iPad given the window width and orientation. Returns `nil`
+    /// in portrait or narrow Split View windows so the task opens as an overlay instead of
+    /// squeezing the conversation.
+    public static func iPadSidebarWidth(windowWidth: Double, isPortrait: Bool) -> Double? {
+        guard iPadRoomy(windowWidth: windowWidth, isPortrait: isPortrait) else { return nil }
+        return min(400, max(340, (windowWidth * 0.30).rounded()))
+    }
 }
 
 /// Auto-open rule for the task right sidebar on a task's own run conversation (D2 = B).
