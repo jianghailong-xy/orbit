@@ -154,7 +154,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let row = try slice(source, from: "struct SessionProjectListRow: View {", to: "\n}\n")
         XCTAssertTrue(row.contains("SessionProjectAddress(projectID: row.projectId"))
         XCTAssertTrue(row.contains("private var onOpenTarget: () -> Void {"))
-        XCTAssertTrue(row.contains("content: { SessionProjectRowView(row: row) }"))
+        XCTAssertTrue(row.contains("content: { SessionProjectRowView(row: row).equatable() }"))
         let tap = try slice(row, from: "private var onTap: () -> Void {", to: "private var onOpenTarget")
         XCTAssertTrue(tap.contains("switch SessionProjectSheet.rowTap(row, held: held"),
                       "the tap is OrbitKit's rule, read against the sessions the app holds")

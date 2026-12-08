@@ -890,10 +890,17 @@ struct AgentPanes: View {
             // sit over it. With the title gone it reads as a stray rule above the first
             // session, so that one row drops its top separator (measured on an iOS 26.2
             // simulator: hiding the *section* separator, or giving the Section an empty
-            // header, both leave the line; only this removes it).
+            // header, both leave the line; only this removes it). On iOS 26 compact,
+            // `CircleSwipeRow` draws every separator itself and hides the system ones, so
+            // keep `.hidden` on every row instead of overriding `.top` back to `.automatic`.
+            let usesCircleSwipe: Bool = {
+                if #available(iOS 26.0, *) { return listPresentation == .compact }
+                return false
+            }()
             ForEach(section.sessions) { session in
                 listRow(session, projects: projectRows, marks: projectMarks)
-                    .listRowSeparator(session.id == section.sessions.first?.id && foldersEmpty ? .hidden : .automatic,
+                    .listRowSeparator(usesCircleSwipe || (session.id == section.sessions.first?.id && foldersEmpty)
+                                      ? .hidden : .automatic,
                                       edges: .top)
             }
         } else if let folded = sectionFold(section.title) {
@@ -1512,14 +1519,16 @@ struct AgentPanes: View {
     /// either selects a row that isn't the page showing or pushes the one that is.
     ///
     /// The entry itself — a project's row or a plain session's — is `SessionListEntryRow`, the one
-    /// builder a folder's page also draws its rows through.
+    /// builder a folder's page also draws its rows through. Never wrap this outer List row in
+    /// `.equatable()`: SwiftUI's List drops row traits (`.listRowBackground`, `.listRowInsets`,
+    /// `.listRowSeparator`, `.swipeActions`) emitted inside an `EquatableView` subtree on both
+    /// macOS and iOS. Row content short-circuits via `.equatable()` inside `SessionListRow` instead.
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
                                       marks: [String: SessionProjectMark]) -> some View {
         SessionListEntryRow(
             session: s, project: projects[s.id], mark: marks[s.id], view: view, agentID: agent.id,
             navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
-            .equatable()
     }
 
     /// Whether this list is drawing folder rows: not Trash, and not under a tag filter, Group by
@@ -2661,6 +2670,14 @@ struct AgentSessionRow: View {
         case .failed:                        return .red
         }
         #endif
+    }
+}
+
+extension AgentSessionRow: Equatable {
+    static func == (lhs: AgentSessionRow, rhs: AgentSessionRow) -> Bool {
+        lhs.session == rhs.session
+            && lhs.deleted == rhs.deleted
+            && lhs.projectMark == rhs.projectMark
     }
 }
 

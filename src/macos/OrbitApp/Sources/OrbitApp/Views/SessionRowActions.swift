@@ -115,7 +115,7 @@ struct SessionRow: View {
             leadingFullSwipe: canPerformPositiveAction,
             draggable: draggable, drag: drag,
             dragTitle: session.title ?? "Untitled session",
-            content: { AgentSessionRow(session: session, deleted: isTrash, projectMark: projectMark) },
+            content: { AgentSessionRow(session: session, deleted: isTrash, projectMark: projectMark).equatable() },
             menu: {
                 SessionRowMenu(sessionID: session.id, isCompleted: isCompleted, isTrash: isTrash) { menu }
             })
