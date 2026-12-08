@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import OrbitKit
 @testable import OrbitApp
 
 /// Verifies `OrbitTooltip` placement math, text measurement, `.help(_:)` shadowing, live floating
@@ -319,7 +320,7 @@ final class OrbitTooltipTests: XCTestCase {
                 }
                 HStack(spacing: 24) {
                     OrbitTooltipSurface(text: "Runner full (2/2 slots)\nWaiting for an open slot", bubbleSize: multiSize, side: .top, arrowOffset: multiSize.width / 2, animated: false)
-                    OrbitTooltipSurface(text: "src/macos/OrbitApp/Views/OrbitTooltip.swift", bubbleSize: monoSize, side: .bottom, arrowOffset: monoSize.width / 2, maxWidth: OrbitTooltipDefaults.wideMaxWidth, mono: true, animated: false)
+                    OrbitTooltipSurface(text: "src/macos/OrbitApp/Views/OrbitTooltip.swift", bubbleSize: monoSize, side: .bottom, arrowOffset: monoSize.width / 2, mono: true, animated: false)
                 }
             }
             .padding(32)
