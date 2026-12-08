@@ -116,7 +116,6 @@ struct MainView: View {
                         }
                     }
                     .frame(width: sidebarContainerWidth, alignment: .leading)
-                    .ignoresSafeArea(.container, edges: .top)
                     .clipped()
 
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
@@ -126,6 +125,7 @@ struct MainView: View {
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .ignoresSafeArea(.container, edges: .top)
 
                 if !sidebarOpen {
                     // Hovering the leading edge below the traffic-light band peeks the collapsed drawer

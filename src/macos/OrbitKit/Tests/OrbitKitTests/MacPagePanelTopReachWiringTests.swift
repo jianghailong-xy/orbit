@@ -81,8 +81,9 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         XCTAssertTrue(
             macShell.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : 0")
                 && macShell.contains(".frame(width: sidebarContainerWidth, alignment: .leading)")
-                && macShell.contains(".ignoresSafeArea(.container, edges: .top)\n                    .clipped()"),
-            "macOS sidebar uses a single clipped container extending into the top safe area before clipping so Row 1 controls are never clipped"
+                && macShell.contains(".clipped()")
+                && macShell.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)\n                .ignoresSafeArea(.container, edges: .top)"),
+            "macOS shell HStack ignores top safe area so the clipped sidebar container starts at y=0 and never clips Row 1 controls"
         )
         XCTAssertTrue(
             main.contains("withAnimation(macSidebarToggleAnimation)")
