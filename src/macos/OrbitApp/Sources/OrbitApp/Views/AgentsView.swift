@@ -1764,26 +1764,11 @@ struct AgentConsoleDetail: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
     #else
-    /// Width of the right-hand Project Sessions column, persisted across launches (web `orbit.projectColWidth`).
-    @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
-    /// Measured detail width tracked in `@State` ONLY while the narrow project column overlay is
-    /// visible, so ordinary window resizing does not re-evaluate `AgentConsoleDetail.body`.
-    @State private var overlayDetailWidth: CGFloat?
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
     /// unfolds and opens the project column beside the conversation without firing on ordinary opens.
     @State private var lastSeenSessionID: String?
     @State private var lastSeenCoordinatedProjectID: String?
     @State private var hasSeenSessionState = false
-
-    private var projectColWidthBinding: Binding<CGFloat> {
-        Binding(get: { min(max(CGFloat(projectColWidth), 240), 480) },
-                set: { next in
-                    projectColWidth = Double(next)
-                    if let detailWidth = app.macProjectColumnLastDetailWidth, detailWidth > 0 {
-                        app.updateMacProjectColumnLayout(detailWidth: detailWidth, columnWidth: Double(next))
-                    }
-                })
-    }
 
     private struct CoordinatorPromotionKey: Equatable {
         let sessionID: String?
@@ -1914,66 +1899,29 @@ struct AgentConsoleDetail: View {
         } else if let sid = app.selectedAgentSessionID, let registry = app.consoleRegistry {
             // No `.id(sid)`: reuse the warm cached console and swap streams via `.task(id:)`.
             // A just-created session isn't in the Open list yet, so fall back to the agent
-            // we're viewing for `/` autocomplete scoping.
-            HStack(spacing: 0) {
-                ConsoleView(sessionID: sid, agentID: app.agentID(for: sid) ?? app.selectedAgentID, registry: registry)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // we're viewing for `/` autocomplete scoping. On macOS the right-hand project column
+            // renders as its own separate rounded panel beside this panel in `MacPagePanel`.
+            ConsoleView(sessionID: sid, agentID: app.agentID(for: sid) ?? app.selectedAgentID, registry: registry)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 #if os(macOS)
-                if let address = app.macProjectColumnAddress, !app.macProjectColumnOverlay {
-                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
-                    SessionProjectPage(address: address, rowNavigation: .selection,
-                                       onClose: { app.setMacProjectColumnFolded(true) })
-                        .frame(width: projectColWidthBinding.wrappedValue)
-                        .frame(maxHeight: .infinity)
+                .onChange(of: coordinatorPromotionKey, initial: true) { _, now in
+                    let sameSession = hasSeenSessionState && now.sessionID != nil && lastSeenSessionID == now.sessionID
+                    let promoted = sameSession && lastSeenCoordinatedProjectID == nil && now.projectID != nil
+                    if now.hasRecord {
+                        lastSeenSessionID = now.sessionID
+                        lastSeenCoordinatedProjectID = now.projectID
+                        hasSeenSessionState = true
+                    } else if lastSeenSessionID != now.sessionID {
+                        lastSeenSessionID = now.sessionID
+                        lastSeenCoordinatedProjectID = nil
+                        hasSeenSessionState = false
+                    }
+                    if promoted, let projectID = now.projectID, let sid = now.sessionID,
+                       let session = app.session(id: sid) {
+                        app.promoteOpenSessionToCoordinator(projectID: projectID, session: session)
+                    }
                 }
                 #endif
-            }
-            #if os(macOS)
-            .overlay(alignment: .trailing) {
-                if let address = app.macProjectColumnAddress, app.macProjectColumnOverlay {
-                    let measuredWidth = overlayDetailWidth ?? CGFloat(app.macProjectColumnLastDetailWidth ?? 0)
-                    let overlayWidth = min(projectColWidthBinding.wrappedValue,
-                                           max(240, measuredWidth > 0 ? measuredWidth - 40 : projectColWidthBinding.wrappedValue))
-                    SessionProjectPage(address: address, rowNavigation: .selection,
-                                       onClose: { app.setMacProjectColumnFolded(true) })
-                        .frame(width: overlayWidth)
-                        .frame(maxHeight: .infinity)
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
-                        }
-                        .shadow(color: .black.opacity(0.08), radius: 12, x: -4, y: 0)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
-                app.updateMacProjectColumnLayout(detailWidth: Double(width),
-                                                 columnWidth: Double(projectColWidthBinding.wrappedValue))
-                if app.macProjectColumnOverlay {
-                    if overlayDetailWidth != width { overlayDetailWidth = width }
-                } else if overlayDetailWidth != nil {
-                    overlayDetailWidth = nil
-                }
-            }
-            .onExitCommand {
-                if app.macProjectColumnAddress != nil { app.setMacProjectColumnFolded(true) }
-            }
-            .onChange(of: coordinatorPromotionKey, initial: true) { _, now in
-                let sameSession = hasSeenSessionState && now.sessionID != nil && lastSeenSessionID == now.sessionID
-                let promoted = sameSession && lastSeenCoordinatedProjectID == nil && now.projectID != nil
-                if now.hasRecord {
-                    lastSeenSessionID = now.sessionID
-                    lastSeenCoordinatedProjectID = now.projectID
-                    hasSeenSessionState = true
-                } else if lastSeenSessionID != now.sessionID {
-                    lastSeenSessionID = now.sessionID
-                    lastSeenCoordinatedProjectID = nil
-                    hasSeenSessionState = false
-                }
-                if promoted, let projectID = now.projectID, let sid = now.sessionID,
-                   let session = app.session(id: sid) {
-                    app.promoteOpenSessionToCoordinator(projectID: projectID, session: session)
-                }
-            }
-            #endif
         } else {
             #if os(iOS)
             if SessionListPresentation.resolve(
@@ -1998,22 +1946,8 @@ struct AgentConsoleDetail: View {
                                        description: Text("The session transcript appears here."))
             }
             #else
-            if let address = app.macProjectColumnAddress {
-                HStack(spacing: 0) {
-                    ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("The session transcript appears here."))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    ListColumnDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)
-                    SessionProjectPage(address: address, rowNavigation: .selection,
-                                       onClose: { app.setMacProjectColumnFolded(true) })
-                        .frame(width: projectColWidthBinding.wrappedValue)
-                        .frame(maxHeight: .infinity)
-                }
-                .onExitCommand { app.setMacProjectColumnFolded(true) }
-            } else {
-                ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("The session transcript appears here."))
-            }
+            ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
+                                   description: Text("The session transcript appears here."))
             #endif
         }
     }
@@ -2577,12 +2511,12 @@ struct AgentSessionRow: View {
                         SessionRowIconsView(icons: rowIcons)
                         createdTasksBadge
                         rowTime
+                        SessionCoordinatorBadge(session: session)
                     }
                     HStack(spacing: 7) {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
                         // hover says the title and progress, and the context menu's Sessions opens it.
                         if let projectMark { SessionProjectMarkChip(mark: projectMark) }
-                        SessionCoordinatorBadge(session: session)
                         Text(line.text).font(.orbitListSubtitle)
                             .foregroundStyle(lineColor(line.tone)).lineLimit(1)
                             // A full runner, run or batch: which one, and how its slots are taken.

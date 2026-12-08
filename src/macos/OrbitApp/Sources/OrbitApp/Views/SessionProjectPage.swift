@@ -272,6 +272,18 @@ private struct SessionProjectProgressBar: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
+                #if os(macOS)
+                OrbitTokens.Palette.text4
+                if counts.total > 0 && paused {
+                    OrbitTokens.Palette.text3.frame(width: proxy.size.width * CGFloat(counts.done) / CGFloat(counts.total))
+                } else if counts.total > 0 {
+                    HStack(spacing: 0) {
+                        OrbitTokens.Palette.successSolid.frame(width: proxy.size.width * CGFloat(counts.done) / CGFloat(counts.total))
+                        OrbitTokens.Palette.brand.frame(width: proxy.size.width * CGFloat(running) / CGFloat(counts.total))
+                        OrbitTokens.Palette.errorSolid.frame(width: proxy.size.width * CGFloat(counts.failed) / CGFloat(counts.total))
+                    }
+                }
+                #else
                 Color.secondary.opacity(0.3)
                 if counts.total > 0 && paused {
                     Color.secondary.frame(width: proxy.size.width * CGFloat(counts.done) / CGFloat(counts.total))
@@ -282,6 +294,7 @@ private struct SessionProjectProgressBar: View {
                         Color.red.frame(width: proxy.size.width * CGFloat(counts.failed) / CGFloat(counts.total))
                     }
                 }
+                #endif
             }
         }
         .frame(height: 4)
@@ -567,7 +580,8 @@ struct SessionProjectPage: View {
     private var selection: Binding<String?>? {
         guard rowNavigation == .selection else { return nil }
         return Binding(get: { app.selectedAgentSessionID }, set: { id in
-            if let session = sessions.first(where: { $0.id == id }) {
+            if let id,
+               let session = sessions.first(where: { $0.id == id || PublicID.storageKey($0.id) == PublicID.storageKey(id) }) {
                 app.openProjectMember(session, push: false)
             }
         })
@@ -576,34 +590,62 @@ struct SessionProjectPage: View {
     /// One recency section of the member sessions. The section is the row the page's ForEach draws,
     /// so that closure holds no second ForEach of its own.
     @ViewBuilder private func projectTimeSection(_ section: ProjectTimelineSection) -> some View {
+        #if os(macOS)
+        TitledListSection {
+            ForEach(section.sessions) { session in sessionRow(session) }
+        } title: {
+            Text(section.title).textCase(nil)
+        }
+        #else
         Section {
             ForEach(section.sessions) { session in sessionRow(session) }
         } header: {
             Text(section.title).textCase(nil)
         }
+        #endif
     }
 
     var body: some View {
         List(selection: selection) {
             firstCard
+                .macProjectCardRow()
                 .listRowSeparator(.hidden)
             mergeCard
+                .macProjectCardRow()
                 .listRowSeparator(.hidden)
             if let detail = ProjectDone.staleRequest(app.projectSessionsOpenItems) {
                 ProjectStaleDoneRow(detail: detail)
+                    .macProjectCardRow()
                     .listRowSeparator(.hidden)
             } else if app.projectSessionsOpenItems?.doneRequest == nil,
                let decline = app.projectSessionsOpenItems?.latestDoneRequestDecline {
                 ProjectDoneDeclineRow(decline: decline)
+                    .macProjectCardRow()
                     .listRowSeparator(.hidden)
             }
             if let coordinator {
+                #if os(iOS)
                 Section(SessionProjectCopy.coordinatorSection) { sessionRow(coordinator) }
+                #else
+                TitledListSection {
+                    sessionRow(coordinator)
+                } title: {
+                    Text(SessionProjectCopy.coordinatorSection).textCase(nil)
+                }
+                #endif
             }
             // The one Landings row (owner 2026-10-27, board 01 b): under the coordinator, above the
             // timeline, for a project that has had a landing; it opens the project's Landings window.
             if let landingsSummary {
+                #if os(iOS)
                 Section(SessionLandingsCopy.title) { landingsRow(landingsSummary) }
+                #else
+                TitledListSection {
+                    landingsRow(landingsSummary)
+                } title: {
+                    Text(SessionLandingsCopy.title).textCase(nil)
+                }
+                #endif
             }
             ForEach(timeSections) { section in
                 projectTimeSection(section)
@@ -617,6 +659,7 @@ struct SessionProjectPage: View {
         #if os(macOS)
         .orbitRevealSurface()
         .orbitListSelectionByRows()
+        .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
         .background(OrbitTokens.Palette.bgBase)
         .safeAreaInset(edge: .top, spacing: 0) {
             if let onClose { macColumnHeader(onClose: onClose) }
@@ -832,8 +875,14 @@ struct SessionProjectPage: View {
             progressLine
             startLine
         }
+        #if os(macOS)
+        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+        #else
         .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
         .padding(.vertical, 4)
+        #endif
     }
 
     private var progressLine: some View {
@@ -844,16 +893,31 @@ struct SessionProjectPage: View {
                 Text(notStarted ? SessionProjectCopy.pageNotStarted(tasks: counts.total)
                                 : SessionProjectCopy.pageProgress(done: counts.done, total: counts.total,
                                                                   running: runningCount))
+                    #if os(macOS)
+                    .font(.orbitNote)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    #else
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
+                    #endif
             } else {
                 Text(project?.status.label ?? sessions.first?.projectMembership?.projectStatus.label ?? "Project")
+                    #if os(macOS)
+                    .font(.orbitNote)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    #else
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
+                    #endif
             }
             Spacer()
         }
+        #if os(macOS)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        #else
         .padding(12)
+        #endif
     }
 
     /// The start, under the progress line, while nobody has started the project
@@ -1045,41 +1109,41 @@ struct SessionProjectPage: View {
     #if os(macOS)
     /// The right-hand column's own header (web `.session-project-page-header`, owner 2026-11-27):
     /// project title and session count on the left, Open project and ✕ (Hide project sessions) at
-    /// the top-right. Drawn inline so nothing leaks into the Mac window's toolbar.
+    /// the top-right. Drawn inline at the same 20pt top inset and pane gutter as the session list
+    /// and conversation headers, with no bottom divider line, matching the web column.
     private func macColumnHeader(onClose: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(titleText)
-                        .font(.orbitListTitle.weight(.semibold))
-                        .foregroundStyle(OrbitTokens.Palette.text1)
-                        .lineLimit(1)
-                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
-                         ?? SessionProjectCopy.pageSubtitleLoading)
-                        .font(.orbitMeta)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
-                        .lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                MacProjectColumnHeaderIconButton(
-                    systemImage: "square.grid.2x2",
-                    font: .orbitGlyph,
-                    label: SessionProjectCopy.openProject,
-                    action: { openProject() })
-                MacProjectColumnHeaderIconButton(
-                    systemImage: "xmark",
-                    font: .orbitMeta.weight(.semibold),
-                    label: "Hide project sessions",
-                    action: onClose)
+        HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(titleText)
+                    .font(.orbitCardTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
+                     ?? SessionProjectCopy.pageSubtitleLoading)
+                    .font(.orbitMeta)
+                    .foregroundStyle(OrbitTokens.Palette.text4)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            Rectangle()
-                .fill(OrbitTokens.Palette.borderSubtle)
-                .frame(height: 1)
+            .padding(.leading, 2)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            MacProjectColumnHeaderIconButton(
+                systemImage: "square.grid.2x2",
+                font: .orbitGlyph,
+                label: SessionProjectCopy.openProject,
+                action: { openProject() })
+            MacProjectColumnHeaderIconButton(
+                systemImage: "xmark",
+                font: .orbitMeta.weight(.semibold),
+                label: "Hide project sessions",
+                action: onClose)
+                .padding(.trailing, -6)
         }
+        .frame(minHeight: 40)
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.top, 20)
+        .padding(.bottom, 4)
         .background(OrbitTokens.Palette.bgBase)
     }
     #endif
@@ -1096,6 +1160,34 @@ struct SessionProjectPage: View {
                 showsLandings = true
             }
         } label: {
+            #if os(macOS)
+            HStack(alignment: .top, spacing: 10) {
+                landingsMark(summary.mark)
+                    .frame(width: 28, height: 28)
+                    .background(landingsInk(summary.mark).opacity(0.14), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text(SessionLandingsCopy.title)
+                            .font(.orbitListTitle.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if !summary.time.isEmpty {
+                            Text(summary.time)
+                                .font(.orbitMeta)
+                                .foregroundStyle(OrbitTokens.Palette.text4)
+                        }
+                    }
+                    Text(summary.line)
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .lineLimit(2)
+                }
+            }
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+            #else
             HStack(alignment: .top, spacing: 11) {
                 landingsMark(summary.mark)
                     .frame(width: 30, height: 30)
@@ -1117,8 +1209,15 @@ struct SessionProjectPage: View {
                 }
             }
             .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(.plain)
+        #if os(macOS)
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .orbitListRow(selected: false)
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        #endif
         .accessibilityIdentifier("landings-row")
     }
 
@@ -1663,6 +1762,20 @@ private struct RequestedStartProjectSheet: View {
         } else {
             dismiss()
         }
+    }
+}
+
+private extension View {
+    /// macOS: aligns a top card row in `SessionProjectPage` to the 20pt pane gutter with zero
+    /// default table insets, matching web's `.session-col` padding. No-op on iOS.
+    @ViewBuilder func macProjectCardRow() -> some View {
+        #if os(macOS)
+        self
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .listRowInsets(EdgeInsets())
+        #else
+        self
+        #endif
     }
 }
 

@@ -197,7 +197,10 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
 
     private var isSelected: Bool {
         if let pick { return pick.ids.contains(sessionID) }
-        if app.selectedAgentSessionID == sessionID { return true }
+        if let selectedID = app.selectedAgentSessionID,
+           selectedID == sessionID || PublicID.storageKey(selectedID) == PublicID.storageKey(sessionID) {
+            return true
+        }
         guard let projectID, let selectedID = app.selectedAgentSessionID else { return false }
         guard let selectedProjectID = app.session(id: selectedID)?.projectMembership?.projectId else { return false }
         return PublicID.storageKey(selectedProjectID) == PublicID.storageKey(projectID)
