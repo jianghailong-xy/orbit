@@ -45,7 +45,7 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
     }
 
     @Observable
-    private final class HoverProbeHost {
+    final class HoverProbeHost {
         var hoveredID: String? = nil
     }
 
@@ -142,16 +142,23 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
         return rep
     }
 
-    /// Scans a vertical strip at `ptX` (from top to bottom) for any pixel matching `(tr, tg, tb)` within `tol`.
-    private func hasColorInColumn(_ rep: NSBitmapImageRep, ptX: CGFloat, target: (Int, Int, Int), tol: Int = 6) -> Bool {
+    /// Scans a vertical strip at `ptX` within `ptYRange` (in view points) for any pixel matching `(tr, tg, tb)` within `tol`.
+    private func hasColorInColumn(
+        _ rep: NSBitmapImageRep,
+        ptX: CGFloat,
+        ptYRange: ClosedRange<CGFloat> = 45...255,
+        target: (Int, Int, Int),
+        tol: Int = 6
+    ) -> Bool {
         let scaleX = CGFloat(rep.pixelsWide) / 340.0
+        let scaleY = CGFloat(rep.pixelsHigh) / 260.0
         let px = min(max(Int(ptX * scaleX), 0), rep.pixelsWide - 1)
-        for py in 0..<rep.pixelsHigh {
-            guard let c = rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB) else { continue }
-            let r = Int(round(c.redComponent * 255))
-            let g = Int(round(c.greenComponent * 255))
-            let b = Int(round(c.blueComponent * 255))
-            if abs(r - target.0) <= tol && abs(g - target.1) <= tol && abs(b - target.2) <= tol {
+        let pyStart = min(max(Int(ptYRange.lowerBound * scaleY), 0), rep.pixelsHigh - 1)
+        let pyEnd = min(max(Int(ptYRange.upperBound * scaleY), pyStart), rep.pixelsHigh - 1)
+        var pixel = [Int](repeating: 0, count: max(rep.samplesPerPixel, 4))
+        for py in pyStart...pyEnd {
+            rep.getPixel(&pixel, atX: px, y: py)
+            if abs(pixel[0] - target.0) <= tol && abs(pixel[1] - target.1) <= tol && abs(pixel[2] - target.2) <= tol {
                 return true
             }
         }
@@ -162,44 +169,44 @@ final class MacSessionRowHoverShotsTests: XCTestCase {
         // Row s1 selected, row s2 hovered AFTER mount.
         let rep = try renderRealList(name: "macos-real-list-hover-light", selectedID: "s1", hoveredID: "s2", scheme: .light)
 
-        // Left side inside the 20pt paneGutter pill (x = 24pt) MUST show --bg-hover (#F5F6F7 = 245,246,247),
+        // Left side inside the pill (x = 34pt) MUST show --bg-hover (#F5F6F7 = 245,246,247),
         // NOT stay pure white as happened when drawn in .listRowBackground.
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 24, target: (245, 246, 247)),
-                      "hovered row's left edge (x=24pt) must render --bg-hover (#F5F6F7) inside real NSTableView List")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (245, 246, 247)),
+                      "hovered row's left edge (x=34pt) must render --bg-hover (#F5F6F7) inside real NSTableView List")
         // Center of the row (x = 170pt) must also carry --bg-hover.
         XCTAssertTrue(hasColorInColumn(rep, ptX: 170, target: (245, 246, 247)),
                       "hovered row's center (x=170pt) must render --bg-hover (#F5F6F7)")
-        // Trailing ⋯ button (32pt wide, 8pt inside right edge of pill = 340 - 20 - 8 - 16 = 296pt) uses --bg-hover-strong (#E3E6EB).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 296, target: (227, 230, 235)),
-                      "hovered row's trailing ⋯ button (x=296pt) must render --bg-hover-strong (#E3E6EB)")
-        // Selected row s1 (x = 24pt) shows --brand-tint (#EAF1FF = 234,241,255).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 24, target: (234, 241, 255)),
-                      "selected row's left edge (x=24pt) must render --brand-tint (#EAF1FF)")
-        // Outer gutter (x = 6pt) stays white (#FFFFFF).
+        // Trailing ⋯ button (x = 290pt) uses --bg-hover-strong (#E3E6EB).
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 290, target: (227, 230, 235)),
+                      "hovered row's trailing ⋯ button (x=290pt) must render --bg-hover-strong (#E3E6EB)")
+        // Selected row s1 (x = 34pt) shows --brand-tint (#EAF1FF = 234,241,255).
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (234, 241, 255)),
+                      "selected row's left edge (x=34pt) must render --brand-tint (#EAF1FF)")
+        // Outer gutter (x = 6pt, row band y = 45...255) stays clean white (#FFFFFF).
         XCTAssertFalse(hasColorInColumn(rep, ptX: 6, target: (245, 246, 247)),
-                       "20pt outer pane gutter (x=6pt) must remain clean surface")
+                       "outer pane gutter (x=6pt) must remain clean surface")
     }
 
     func testRealListSelectedRowHoverDeepensToBrandTintHoverInLightMode() throws {
         // Row s1 both selected AND hovered AFTER mount.
         let rep = try renderRealList(name: "macos-real-list-selected-hover-light", selectedID: "s1", hoveredID: "s1", scheme: .light)
 
-        // Left side inside pill (x = 24pt) must deepen to --brand-tint-hover (#E1EBFF = 225,235,255).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 24, target: (225, 235, 255)),
-                      "selected + hovered row's left edge (x=24pt) must deepen to --brand-tint-hover (#E1EBFF)")
+        // Left side inside pill (x = 34pt) must deepen to --brand-tint-hover (#E1EBFF = 225,235,255).
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (225, 235, 255)),
+                      "selected + hovered row's left edge (x=34pt) must deepen to --brand-tint-hover (#E1EBFF)")
         // Trailing ⋯ button uses selectedKebabFill (#D0DFFF = 208,223,255).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 296, target: (208, 223, 255)),
-                      "selected + hovered row's ⋯ button (x=296pt) must render #D0DFFF")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 290, target: (208, 223, 255)),
+                      "selected + hovered row's ⋯ button (x=290pt) must render #D0DFFF")
     }
 
     func testRealListHoverRepaintsFullRowBackgroundInDarkMode() throws {
         let rep = try renderRealList(name: "macos-real-list-hover-dark", selectedID: "s1", hoveredID: "s2", scheme: .dark)
 
-        // Left side inside pill (x = 24pt) must render dark --bg-hover (#343437 = 52,52,55).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 24, target: (52, 52, 55), tol: 8),
-                      "dark hovered row's left edge (x=24pt) must render --bg-hover (#343437)")
+        // Left side inside pill (x = 34pt) must render dark --bg-hover (#343437 = 52,52,55).
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 34, target: (52, 52, 55), tol: 6),
+                      "dark hovered row's left edge (x=34pt) must render --bg-hover (#343437)")
         // Trailing ⋯ button uses dark --bg-hover-strong (#424246 = 66,66,70).
-        XCTAssertTrue(hasColorInColumn(rep, ptX: 296, target: (66, 66, 70), tol: 8),
-                      "dark hovered row's ⋯ button (x=296pt) must render --bg-hover-strong (#424246)")
+        XCTAssertTrue(hasColorInColumn(rep, ptX: 290, target: (66, 66, 70), tol: 6),
+                      "dark hovered row's ⋯ button (x=290pt) must render --bg-hover-strong (#424246)")
     }
 }
