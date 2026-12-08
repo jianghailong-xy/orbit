@@ -128,7 +128,11 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         )
         XCTAssertTrue(
             brandRow.contains("windowedChromeBandHeight") && brandRow.contains("windowedBrandRowHeight"),
-            "Windowed mode keeps traffic lights + toggle on Row 1 and left-aligned brand on Row 2"
+            "Windowed mode keeps traffic lights + trailing controls on Row 1 and left-aligned brand on Row 2"
+        )
+        XCTAssertTrue(
+            brandRow.contains("SidebarSearchButton { model.searchOpen = true }"),
+            "SidebarBrandRow places the session-search button beside the sidebar toggle"
         )
 
         let login = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/LoginView.swift")

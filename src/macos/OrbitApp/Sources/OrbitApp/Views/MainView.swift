@@ -483,8 +483,8 @@ struct SectionSidebar: View {
             .onKeyPress(.upArrow) { step(-1, through: keyboardOrder, proxy: proxy) }
             }
         }
-        // The brand row stands in the window's top band, beside the traffic lights and the sidebar toggle, where the
-        // web's rail starts; the band keeps no search button (the web's rail has none: ⌘K and Go ▸ Search Sessions…).
+        // The brand row adapts to macOS windowed vs. fullscreen: windowed reserves Row 1 for the traffic lights and
+        // trailing search/collapse controls with the brand below; fullscreen collapses Row 1 into one 52pt row.
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .navigationTitle("Orbit")
@@ -748,20 +748,28 @@ struct SectionSidebar: View {
 }
 
 /// The web's brand row at the top of the rail (`.tp-brand`), adapted for macOS windowed vs. fullscreen:
-/// - Windowed: Row 1 reserves the top chrome band for macOS traffic lights (leading) and the quiet collapse
-///   button (trailing); Row 2 places the crisp unboxed web vector mark (`OrbitBrandMark`) and "Orbit" below
-///   them, left-aligned at 16pt with the nav icons underneath.
+/// - Windowed: Row 1 reserves the top chrome band for macOS traffic lights (leading) and the quiet search +
+///   collapse buttons (trailing); Row 2 places the crisp unboxed web vector mark (`OrbitBrandMark`) and "Orbit"
+///   below them, left-aligned at 16pt with the nav icons underneath.
 /// - Fullscreen: macOS hides the traffic lights, so the empty top chrome band collapses and the brand lockup
-///   and collapse button merge onto one 52pt row matching web's `.tp-brand`.
+///   and search/collapse buttons merge onto one 52pt row matching web's `.tp-brand`.
 private struct SidebarBrandRow: View {
     /// Width from the window's leading edge past the traffic lights (x≈14…68 on macOS 15, 14…72 on macOS 26).
     static let trafficLightsWidth: CGFloat = 78
-    /// Height of the top titlebar chrome band (traffic lights + trailing toggle) in windowed mode.
+    /// Height of the top titlebar chrome band (traffic lights + trailing controls) in windowed mode.
     static let windowedChromeBandHeight: CGFloat = 38
     /// Height of the brand row sitting below the traffic lights in windowed mode.
     static let windowedBrandRowHeight: CGFloat = 40
+    @Environment(AppModel.self) private var model
     @Environment(\.toggleMacSidebar) private var toggleSidebar
     @Environment(\.macWindowFullScreen) private var isFullScreen
+
+    private var trailingControls: some View {
+        HStack(spacing: 4) {
+            SidebarSearchButton { model.searchOpen = true }
+            SidebarToggleButton(collapsed: false) { toggleSidebar?() }
+        }
+    }
 
     var body: some View {
         if isFullScreen {
@@ -772,7 +780,7 @@ private struct SidebarBrandRow: View {
                     .font(.orbitBrandName)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                 Spacer(minLength: 0)
-                SidebarToggleButton(collapsed: false) { toggleSidebar?() }
+                trailingControls
             }
             .padding(.leading, 16)
             .padding(.trailing, 10)
@@ -781,7 +789,7 @@ private struct SidebarBrandRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    SidebarToggleButton(collapsed: false) { toggleSidebar?() }
+                    trailingControls
                 }
                 .padding(.leading, 16)
                 .padding(.trailing, 10)
@@ -825,6 +833,30 @@ private struct SidebarToggleButton: View {
         .onHover { hovering = $0 }
         .help(collapsed ? "Show Sidebar (⌥⌘S)" : "Hide Sidebar (⌥⌘S)")
         .accessibilityLabel(collapsed ? "Show Sidebar" : "Hide Sidebar")
+    }
+}
+
+/// Quiet session-search button beside `SidebarToggleButton` in the macOS sidebar header (opens ⌘K search).
+private struct SidebarSearchButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "magnifyingglass")
+                .font(.orbitSidebarIcon)
+                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Search Sessions (⌘K)")
+        .accessibilityLabel("Search Sessions")
     }
 }
 
