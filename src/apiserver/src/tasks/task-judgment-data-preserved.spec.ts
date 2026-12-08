@@ -3891,7 +3891,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2247_session_schedule_chat_index',
       // 2248 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
       // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
-      '2248_conversation_turn_schedule_context'],
+      '2248_conversation_turn_schedule_context',
+      // 2253 adds only index_version (INTEGER NOT NULL DEFAULT 0) to wiki_repo_snapshot: catalog-only, no row written.
+      '2253_wiki_snapshot_index_version'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
