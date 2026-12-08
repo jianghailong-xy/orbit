@@ -5079,10 +5079,6 @@ export class SessionsService {
       taskTitle: string | null;
       taskProjectId: string | null;
       contextProjectId: string | null;
-      rootId: string | null;
-      rootKind: string | null;
-      rootTaskProjectId: string | null;
-      rootContextProjectId: string | null;
       turnAt: Date | null;
       subagentTitle: string | null;
     };
@@ -5102,10 +5098,6 @@ export class SessionsService {
         t.title AS "taskTitle",
         t.project_id AS "taskProjectId",
         ctx.project_id AS "contextProjectId",
-        root.id AS "rootId",
-        root.kind::text AS "rootKind",
-        rt.project_id AS "rootTaskProjectId",
-        rctx.project_id AS "rootContextProjectId",
         CASE WHEN ${sessionTurnStateSql('s')} IN ('IN_FLIGHT', 'QUEUED') THEN (
           SELECT max(ct.delivered_at) FROM conversation_turn ct
            WHERE ct.session_id = s.id AND ct.answered_at IS NULL
@@ -5116,9 +5108,6 @@ export class SessionsService {
       FROM session s
       LEFT JOIN task t ON t.id = s.task_id
       LEFT JOIN task ctx ON ctx.id = s.context_task_id
-      LEFT JOIN session root ON root.id = s.root_session_id AND root.id <> s.id
-      LEFT JOIN task rt ON rt.id = root.task_id
-      LEFT JOIN task rctx ON rctx.id = root.context_task_id
       WHERE s.owner_id = ${o}
         ${query.scope}
         AND (${query.visibility})
@@ -5188,11 +5177,9 @@ export class SessionsService {
         row.own, row.taskTitle, row.turnAt, row.subagentTitle,
         freshRunningBgJobs(row.runningBgJobs, row.runningBgJobActivity, nowMs).length,
         workspace,
-        // Every project a membership candidate of the row or its root can name.
+        // Every project a direct membership candidate of the row can name.
         project(row.taskProjectId), project(row.contextProjectId),
         project(coordinatorOf.get(row.id)), project(wakeOf.get(row.id)),
-        row.rootId, project(row.rootTaskProjectId), project(row.rootContextProjectId),
-        project(row.rootId ? coordinatorOf.get(row.rootId) : null), project(row.rootId ? wakeOf.get(row.rootId) : null),
         watching.has(row.id), shared.has(row.id), guests.has(row.id),
         createdTasks.get(row.id) ?? null,
       ]);
@@ -5206,7 +5193,7 @@ export class SessionsService {
         runningBgShells: row.runningBgShells,
         runningSubagentCount: row.runningSubagentCount,
         token,
-        always: unknown || row.status === 'PENDING' || row.rootKind === 'LANDING',
+        always: unknown || row.status === 'PENDING',
         coordinator: coordinatorOf.has(row.id),
       };
     }) };
