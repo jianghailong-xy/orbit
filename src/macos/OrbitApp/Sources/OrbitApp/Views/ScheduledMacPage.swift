@@ -14,6 +14,7 @@ private typealias SC = ScheduleCopy
 /// The timeline column (web board 01 ① ② ③ ⑤).
 struct ScheduledMacPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @State private var typed = ""
     @State private var asking = false
     @AppStorage("scheduled.quickAddWorkspace") private var chosenWorkspace = ""
@@ -86,7 +87,7 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            .padding(.top, 24)
+            .padding(.top, macSidebarCollapsed ? 44 : 24)
             .padding(.bottom, 28)
         }
         .task {

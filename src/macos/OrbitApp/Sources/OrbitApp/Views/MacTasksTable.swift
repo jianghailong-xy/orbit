@@ -7,6 +7,7 @@ import OrbitKit
 /// then the table — checkbox, Status, Task. A ticked row turns the tabs into the web's batch actions.
 struct MacTasksTable<Banners: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     let tasks: TasksModel
     /// The row's actions and menu, as the narrow list attaches them.
     let decorate: (AnyView, TaskItem) -> AnyView
@@ -26,9 +27,10 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The web's 24pt top inset inside `.app-view--doc`.
+            // The web's 24pt top inset inside `.app-view--doc` (44pt while collapsed full-bleed to clear
+            // the 38pt traffic-lights + toggle chrome band).
             header
-                .padding(.top, 24)
+                .padding(.top, macSidebarCollapsed ? 44 : 24)
                 .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
                 .padding(.horizontal, 20)

@@ -382,6 +382,8 @@ struct AgentPanes: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #else
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     #endif
     let agents: AgentsModel
     let agent: Agent
@@ -1020,7 +1022,7 @@ struct AgentPanes: View {
             trashLine
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 20)
+        .padding(.top, macSidebarCollapsed ? 44 : 20)
         .padding(.bottom, 8)
         .background(OrbitTokens.Palette.bgBase)
     }

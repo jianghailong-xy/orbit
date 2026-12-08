@@ -12,6 +12,7 @@ import OrbitKit
 struct WikiContentsColumn: View {
     @Environment(AppModel.self) private var model
     #if os(macOS)
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     /// The foot's Share opens the space's link panel, as the web column's Share button does.
     @State private var sharing = false
     #endif
@@ -38,7 +39,7 @@ struct WikiContentsColumn: View {
             .softTopEdgeEffect()
             #if os(macOS)
             // The web's column: no system row separators or striping, a foot of Settings and Share under it.
-            .padding(.top, 12)
+            .padding(.top, macSidebarCollapsed ? 38 : 12)
             .scrollContentBackground(.hidden)
             .safeAreaInset(edge: .bottom, spacing: 0) { macFoot }
             .sheet(isPresented: $sharing) {

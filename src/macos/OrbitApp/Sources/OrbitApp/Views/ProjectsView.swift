@@ -401,6 +401,8 @@ struct ProjectDetailView: View {
     @Environment(AppModel.self) private var model
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
+    #else
+    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     #endif
     let projectID: String
 
@@ -713,7 +715,8 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            .padding(.top, macSidebarCollapsed ? 44 : 24)
+            .padding(.bottom, 24)
         }
         #endif
     }
