@@ -503,6 +503,7 @@ internal fun WorkspaceTitle(
                         CircularProgressIndicator(
                             Modifier.size(11.dp).clearAndSetSemantics {},
                             color = muted,
+                            trackColor = muted.copy(alpha = 0.22f),
                             strokeWidth = 1.5.dp,
                         )
                         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = muted)

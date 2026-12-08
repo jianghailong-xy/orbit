@@ -158,18 +158,23 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     val machine = data.machineName(workspace)
 
     // Outside Open the bar names the view too (board ④); in Open the workspace list carries the freshness line (ios-launch-updating).
+    // Read through State inside `center`, which the shell draws in TopAppBar outside this scope, so updates recompose the bar.
     val viewLine = view.label.takeIf { view != SessionView.OPEN }
     val listEmpty = content.groups.isEmpty() && content.folders.isEmpty()
+    val titleNameState = rememberUpdatedState(workspaceName)
+    val titleStatusState = rememberUpdatedState(data.openListStatus)
+    val titleEmptyState = rememberUpdatedState(listEmpty)
     PageBar.Bind(
         route,
         title = folderTitle,
         subtitle = if (folderTitle != null) listOfNotNull(workspaceName, viewLine).joinToString(" · ") else null,
         center = if (isFolder) null else ({
+            val currentView = shownView()
             WorkspaceTitle(
-                name = workspaceName,
-                status = if (view == SessionView.OPEN) data.openListStatus else null,
-                scope = view,
-                empty = listEmpty,
+                name = titleNameState.value,
+                status = if (currentView == SessionView.OPEN) titleStatusState.value else null,
+                scope = currentView,
+                empty = titleEmptyState.value,
                 onRetry = { app.realtime.retryOpenList() },
             )
         }),
