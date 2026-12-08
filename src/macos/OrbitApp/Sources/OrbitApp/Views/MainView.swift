@@ -42,6 +42,8 @@ struct MainView: View {
     @State private var macTaskSidebarRoomy = false
     /// The sidebar's width as dragged on the Mac, starting at the web's 280pt rail.
     @State private var macSidebarWidth: CGFloat = OrbitTokens.Sidebar.width
+    /// Whether the main window is currently in native macOS fullscreen (traffic lights hidden).
+    @State private var macWindowFullScreen = false
     private var inSettings: Bool { model.selectedSection == .settings || model.selectedSection == .runners }
     #endif
 
@@ -112,15 +114,20 @@ struct MainView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 if columnVisibility != .all {
-                    // When the rail is folded, keep the reopen button beside the traffic lights above the panel.
+                    // When the rail is folded, keep the reopen button beside the traffic lights above the panel
+                    // in windowed mode, and shift it onto the leading edge in fullscreen once traffic lights hide.
+                    let reopenLeading: CGFloat = macWindowFullScreen
+                        ? (inSettings ? 16 : (OrbitTokens.Sidebar.collapsedWidth - 28) / 2)
+                        : SidebarBrandRow.trafficLightsWidth
                     SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
-                        .padding(.leading, SidebarBrandRow.trafficLightsWidth)
+                        .padding(.leading, reopenLeading)
                         .frame(height: OrbitTokens.Sidebar.brandHeight)
                         .ignoresSafeArea(.container, edges: .top)
                 }
             }
             .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
             .environment(\.toggleMacSidebar, toggleMacSidebar)
+            .environment(\.macWindowFullScreen, macWindowFullScreen)
             .onChange(of: model.selectedSection) { old, now in
                 // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
                 let was = old == .settings || old == .runners
@@ -135,7 +142,7 @@ struct MainView: View {
             .onReceive(NotificationCenter.default.publisher(for: .orbitToggleMacSidebar)) { _ in
                 toggleMacSidebar()
             }
-            .orbitWebWindowChrome()
+            .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 })
             // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
             .environment(\.liveRowCues, model.windowVisible)
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
@@ -740,29 +747,59 @@ struct SectionSidebar: View {
     }
 }
 
-/// The web's brand row at the top of the rail (`.tp-brand`): the app's mark and "Orbit", 52 tall — drawn flat on
-/// the canvas beside the traffic lights, with the web's quiet collapse button at the rail's trailing edge.
+/// The web's brand row at the top of the rail (`.tp-brand`), adapted for macOS windowed vs. fullscreen:
+/// - Windowed: Row 1 reserves the top chrome band for macOS traffic lights (leading) and the quiet collapse
+///   button (trailing); Row 2 places the crisp unboxed web vector mark (`OrbitBrandMark`) and "Orbit" below
+///   them, left-aligned at 16pt with the nav icons underneath.
+/// - Fullscreen: macOS hides the traffic lights, so the empty top chrome band collapses and the brand lockup
+///   and collapse button merge onto one 52pt row matching web's `.tp-brand`.
 private struct SidebarBrandRow: View {
     /// Width from the window's leading edge past the traffic lights (x≈14…68 on macOS 15, 14…72 on macOS 26).
     static let trafficLightsWidth: CGFloat = 78
+    /// Height of the top titlebar chrome band (traffic lights + trailing toggle) in windowed mode.
+    static let windowedChromeBandHeight: CGFloat = 38
+    /// Height of the brand row sitting below the traffic lights in windowed mode.
+    static let windowedBrandRowHeight: CGFloat = 40
     @Environment(\.toggleMacSidebar) private var toggleSidebar
+    @Environment(\.macWindowFullScreen) private var isFullScreen
 
     var body: some View {
-        HStack(spacing: 8) {
-            Spacer().frame(width: Self.trafficLightsWidth - 16)
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: OrbitTokens.TypeSize.brandLogo, height: OrbitTokens.TypeSize.brandLogo)
-                .accessibilityHidden(true)
-            Text("Orbit")
-                .font(.orbitBrandName)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-            Spacer(minLength: 0)
-            SidebarToggleButton(collapsed: false) { toggleSidebar?() }
+        if isFullScreen {
+            HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+                OrbitBrandMark(size: OrbitTokens.TypeSize.brandLogo)
+                    .accessibilityHidden(true)
+                Text("Orbit")
+                    .font(.orbitBrandName)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                Spacer(minLength: 0)
+                SidebarToggleButton(collapsed: false) { toggleSidebar?() }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: OrbitTokens.Sidebar.brandHeight)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    SidebarToggleButton(collapsed: false) { toggleSidebar?() }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 10)
+                .frame(height: Self.windowedChromeBandHeight)
+
+                HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+                    OrbitBrandMark(size: OrbitTokens.TypeSize.brandLogo)
+                        .accessibilityHidden(true)
+                    Text("Orbit")
+                        .font(.orbitBrandName)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 10)
+                .frame(height: Self.windowedBrandRowHeight)
+            }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 10)
-        .frame(height: OrbitTokens.Sidebar.brandHeight)
     }
 }
 
