@@ -20837,6 +20837,11 @@ button.chat-jump-start:hover {
   font-weight: 600;
   color: var(--text-1);
 }
+/* Share .re-act with the engine rows above so .re-runner-card .re-act:not(:has(.re-more)) reserves
+   the 36px More slot and aligns the footer's button with the card's action column. */
+.re-keys-foot > .re-act {
+  flex: none;
+}
 /* The row a "Not signed in" link came here for. Tinted for as long as the URL names it, the way a
    linked-to line stays lit — so the answer to "which one?" survives a scroll or a second look. */
 .re-row.focused {
@@ -21060,7 +21065,8 @@ button.chat-jump-start:hover {
   font-size: 13px;
 }
 .re-action.re-add-account,
-.re-action.re-install {
+.re-action.re-install,
+.re-keys-foot .re-action {
   min-width: 112px;
 }
 .re-action.re-add-account:not(:disabled) {
