@@ -387,6 +387,29 @@ public enum SessionProviderChoices {
             ? " →" : ", sign in →"
     }
 
+    /// The formatted reason shown on an unavailable engine row, or nil when the engine can run.
+    /// Greyed-out rows and region-blocked rows carry no fix arrow because no install/sign-in fixes them.
+    public static func engineReasonText(_ engine: EngineChoice) -> String? {
+        guard let reason = engine.unavailable else { return nil }
+        let greyed = engine.fixEngine == nil
+        return greyed || engine.regionBlocked
+            ? reason : "\(reason)\(fixSuffix(engine.fixEngine, unavailable: reason))"
+    }
+
+    /// Whether an unavailable engine row prints its reason under the engine name instead of at the
+    /// trailing edge: DeepSeek Harness with no key to land on (`provider == nil`), or Cursor CLI when
+    /// its formatted reason is too long to sit beside the name cleanly (e.g. "Not signed in, sign in →",
+    /// "Unsupported version →"). Short reasons like "Not installed →" stay inline to match sibling rows.
+    public static func engineReasonBelowName(_ engine: EngineChoice) -> Bool {
+        guard let text = engineReasonText(engine) else { return false }
+        return engine.provider == nil || (engine.slug == CursorRuntime.engine && text.count > 18)
+    }
+
+    /// Transient confirmation pill shown under the new-session hero after switching engines (web's `.np-note`).
+    public static func engineSwitchNote(engineLabel: String, agentName: String) -> String {
+        "Switched to \(engineLabel) · saved as \(agentName)’s default"
+    }
+
     /// Why a pool none of whose credentials can run is greyed out, in the pool's own words: what it holds
     /// is what its reader can run on — its ChatGPT accounts first and its keys when none can (2026-10-03),
     /// built for one of the people its owner added the same way it is for its owner (web's

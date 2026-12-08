@@ -358,6 +358,12 @@ final class ConsoleModel {
         api.baseURL.appendingPathComponent("providers")
     }
 
+    /// The web app's Connect a provider page, opened from the new-session engine picker's trailing action
+    /// row (web's `NewSessionProviderHero` "+ Connect a provider…").
+    func webConnectProviderURL() -> URL {
+        api.baseURL.appendingPathComponent("settings/providers/new")
+    }
+
     /// A key's own page in the web app, where it is changed or turned back on.
     func webKeyURL(_ providerID: String) -> URL {
         api.baseURL.appendingPathComponent("providers/\(providerID)")

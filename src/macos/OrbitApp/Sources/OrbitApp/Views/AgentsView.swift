@@ -2002,6 +2002,16 @@ struct NewSessionView: View {
     @State private var draft: ConsoleModel
     @Environment(AppModel.self) private var app
     @State private var showEnginePicker = false
+    #if os(macOS)
+    @State private var hoveringEngineHero = false
+    #endif
+    /// Transient confirmation pill shown under the hero after switching engines (web's `.np-note`).
+    @State private var engineSwitchNote: EngineSwitchNote? = nil
+
+    private struct EngineSwitchNote: Equatable {
+        let id = UUID()
+        let text: String
+    }
 
     init(agent: Agent, registry: ConsoleRegistry, defaultModel: String,
          configuredProviders: [ConfiguredProvider] = [],
@@ -2064,27 +2074,19 @@ struct NewSessionView: View {
                     if app.projectDraftIntent { projectIntentTitle }
                     #endif
                     // Which engine runs this session is the hero — the native port of web's
-                    // `NewSessionProviderHero`: the vendor's own mark, then the engine's name as the
-                    // one tappable identity. Which provider of it the session spends is the
-                    // composer's Provider menu's to pick and to say. The workspace name sits in the iOS navigation bar; macOS keeps its workspace
-                    // switcher below the hero.
-                    VStack(spacing: 14) {
-                        ProviderMark(provider: currentEngine.slug, size: 68,
-                                     brandKey: currentEngine.brandKey,
-                                     label: currentEngine.label)
-                        Button { showEnginePicker = true } label: {
-                            HStack(spacing: 7) {
-                                Text(currentEngine.label)
-                                    .font(.title.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
-                                Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Engine: \(currentEngine.label). Switch")
+                    // `NewSessionProviderHero`: the vendor's own mark and the engine's name as one
+                    // tappable identity, opening an anchored popover on macOS/iPad and a bottom sheet
+                    // on compact iOS. Which provider of it the session spends is the composer's
+                    // Provider menu's to pick and to say.
+                    VStack(spacing: 12) {
+                        engineHeroButton
                         placePill
+                        if let note = engineSwitchNote {
+                            engineSwitchNotePill(note.text)
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        }
                     }
+                    .animation(.easeOut(duration: 0.18), value: engineSwitchNote)
                     VStack(spacing: 5) {
                         // The draft moved off what the workspace last ran on, which can't run here
                         // (board docs/mocks/new-session-usable-default ② ③): say what it uses now
@@ -2261,17 +2263,112 @@ struct NewSessionView: View {
         .task(id: defaultEffort) {
             draft.adoptDraftDefaultEffort(defaultEffort, legacyWorkspaceDefault: agent.effort)
         }
-        .sheet(isPresented: $showEnginePicker) {
+        .task(id: engineSwitchNote?.id) {
+            guard engineSwitchNote != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.2)) { engineSwitchNote = nil }
+            }
+        }
+    }
+
+    /// The clickable hero identity (`ProviderMark` + `Claude Code ⌄`): macOS/iPad anchor the engine
+    /// popover directly under this button, while compact iOS opens `EngineSwitchSheet`.
+    private var engineHeroButton: some View {
+        Button { showEnginePicker.toggle() } label: {
+            VStack(spacing: 12) {
+                ProviderMark(provider: currentEngine.slug, size: 68,
+                             brandKey: currentEngine.brandKey,
+                             label: currentEngine.label)
+                    #if os(macOS)
+                    .offset(y: hoveringEngineHero && !showEnginePicker ? -2 : 0)
+                    .animation(.easeOut(duration: 0.16), value: hoveringEngineHero)
+                    #endif
+                HStack(spacing: 7) {
+                    Text(currentEngine.label)
+                        .font(.title.weight(.bold))
+                        .foregroundStyle(engineHeroTitleColor)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(engineHeroChevronColor)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(engineHeroTitleFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #if os(macOS)
+        .onHover { hoveringEngineHero = $0 }
+        #endif
+        .accessibilityLabel("Engine: \(currentEngine.label). Switch")
+        .modifier(EnginePickerPresentation(
+            isPresented: $showEnginePicker,
+            engines: engines, current: currentEngine, agentName: agent.name,
+            onSelect: { engine, provider in
+                draft.pickDraft(engine: engine, provider: provider)
+                let label = engines.first { $0.slug == engine }?.label ?? ProviderEngines.cliName(engine)
+                withAnimation(.easeOut(duration: 0.18)) {
+                    engineSwitchNote = EngineSwitchNote(
+                        text: SessionProviderChoices.engineSwitchNote(engineLabel: label, agentName: agent.name))
+                }
+            },
             // The draft's own runnerID is only set for a live session, so take the agent's — it is
             // the machine this draft would run on, and the one whose engine page fixes a row.
-            EngineSwitchSheet(
-                engines: engines, current: currentEngine, agentName: agent.name,
-                onSelect: { engine, provider in draft.pickDraft(engine: engine, provider: provider) },
-                onFixRunner: agent.runnerId.map { rid in { engine in
-                    if let url = draft.webFixURL(engine: engine) { openURL(url) }
-                    else { app.openRunnerEngine(rid, engine: engine) }
-                } })
-        }
+            onFixRunner: agent.runnerId.map { rid in { engine in
+                if let url = draft.webFixURL(engine: engine) { openURL(url) }
+                else { app.openRunnerEngine(rid, engine: engine) }
+            } },
+            onConnectProvider: { openURL(draft.webConnectProviderURL()) }
+        ))
+    }
+
+    private var engineHeroTitleFill: Color {
+        #if os(macOS)
+        if showEnginePicker { return OrbitTokens.Palette.brandTint }
+        if hoveringEngineHero { return OrbitTokens.Palette.bgHover }
+        return .clear
+        #else
+        return showEnginePicker ? Color.accentColor.opacity(0.12) : .clear
+        #endif
+    }
+
+    private var engineHeroTitleColor: Color {
+        #if os(macOS)
+        showEnginePicker ? OrbitTokens.Palette.brandStrong : .primary
+        #else
+        showEnginePicker ? Color.accentColor : .primary
+        #endif
+    }
+
+    private var engineHeroChevronColor: Color {
+        #if os(macOS)
+        showEnginePicker ? OrbitTokens.Palette.brandStrong : .secondary
+        #else
+        showEnginePicker ? Color.accentColor : .secondary
+        #endif
+    }
+
+    private func engineSwitchNotePill(_ text: String) -> some View {
+        #if os(macOS)
+        let fill = OrbitTokens.Palette.brandTint
+        let stroke = OrbitTokens.Palette.brandBorder
+        let ink = OrbitTokens.Palette.brandStrong
+        #else
+        let fill = Color.accentColor.opacity(0.10)
+        let stroke = Color.accentColor.opacity(0.32)
+        let ink = Color.accentColor
+        #endif
+        return Text(text)
+            .font(.orbitLabel)
+            .foregroundStyle(ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(stroke, lineWidth: 1))
+            .accessibilityIdentifier("engine-switch-note")
     }
 
     #if os(macOS)
