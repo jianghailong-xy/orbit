@@ -288,7 +288,7 @@ struct MacWikiActivityPage: View {
                 HStack(alignment: .top, spacing: 10) {
                     if let fresh = isNew(item.at) {
                         Circle()
-                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
+                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border)
                             .frame(width: 7, height: 7)
                             .padding(.top, 5)
                     }
@@ -327,7 +327,7 @@ struct MacWikiActivityPage: View {
                 HStack(alignment: .top, spacing: 10) {
                     if let fresh = isNew(at) {
                         Circle()
-                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
+                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border)
                             .frame(width: 7, height: 7)
                             .padding(.top, 5)
                     }
