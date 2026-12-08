@@ -127,6 +127,7 @@ targets:
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WindowsSandboxShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/BetaUpdatesShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WorktreeChangesColumnsShotsTests.swift
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/iOSTypographyShotsTests.swift
       - path: ../web/src/test/sandboxPayloads.json
         buildPhase: resources
       - path: ../web/src/test/sandboxQueuePayloads.json

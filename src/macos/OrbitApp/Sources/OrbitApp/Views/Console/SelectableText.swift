@@ -766,26 +766,43 @@ private final class ChipLayoutManager: NSLayoutManager {
                   let container = textContainer(forGlyphAt: gRange.location, effectiveRange: nil) else { return }
             let font = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont)
                 ?? UIFont.preferredFont(forTextStyle: .callout)
-            var rects: [CGRect] = []
-            enumerateEnclosingRects(forGlyphRange: gRange,
-                                    withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                                    in: container) { rect, _ in
-                if rect.width > 0, rect.height > 0 { rects.append(rect) }
+            var slices: [(firstGlyph: Int, rect: CGRect, lineOrigin: CGPoint)] = []
+            var idx = gRange.location
+            let end = NSMaxRange(gRange)
+            while idx < end {
+                var lineRange = NSRange(location: 0, length: 0)
+                let lineFrag = lineFragmentRect(forGlyphAt: idx, effectiveRange: &lineRange)
+                let sliceStart = max(idx, lineRange.location)
+                let sliceEnd = min(end, NSMaxRange(lineRange))
+                if sliceEnd > sliceStart {
+                    let sliceRange = NSRange(location: sliceStart, length: sliceEnd - sliceStart)
+                    let box = boundingRect(forGlyphRange: sliceRange, in: container)
+                    // Clamp to the actual first glyph's x so wrapped continuation lines in a
+                    // hanging-indented list never stretch the chip back into the bullet/number gutter.
+                    let glyphStartX = lineFrag.origin.x + location(forGlyphAt: sliceStart).x
+                    let tightMinX = max(box.minX, glyphStartX)
+                    let tightWidth = box.maxX - tightMinX
+                    if tightWidth > 0 {
+                        let tightBox = CGRect(x: tightMinX, y: box.minY, width: tightWidth, height: box.height)
+                        slices.append((sliceStart, tightBox, lineFrag.origin))
+                    }
+                }
+                let next = NSMaxRange(lineRange)
+                if next <= idx { break }
+                idx = next
             }
-            guard !rects.isEmpty else { return }
+            guard !slices.isEmpty else { return }
             ctx.saveGState()
             let strokeWidth: CGFloat = 0.75
             kind.fillColor.setFill()
             kind.borderColor.setStroke()
-            for (index, rect) in rects.enumerated() {
-                let samplePoint = CGPoint(x: rect.minX + min(2, rect.width / 2), y: rect.midY)
-                let glyphIdx = glyphIndex(for: samplePoint, in: container)
-                let lineOrigin = lineFragmentRect(forGlyphAt: glyphIdx, effectiveRange: nil).origin
-                let baseline = lineOrigin.y + location(forGlyphAt: glyphIdx).y
+            for (index, slice) in slices.enumerated() {
+                let rect = slice.rect
+                let baseline = slice.lineOrigin.y + location(forGlyphAt: slice.firstGlyph).y
                 let chipTop = baseline - font.ascender - 1.5
                 let chipHeight = max(14, (font.ascender - font.descender) + 3.0)
                 let leftPad = min(kind.padding, max(0, rect.minX))
-                let isLastLine = index == rects.count - 1
+                let isLastLine = index == slices.count - 1
                 let rightAdjust = isLastLine ? -InlineChipKind.outerGap : 2.0
                 let chipRect = CGRect(
                     x: origin.x + rect.minX - leftPad,

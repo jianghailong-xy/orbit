@@ -450,7 +450,7 @@ extension Font {
 /// AssistantBubble/Thinking rows so the plain→Markdown swap can't shift the layout.
 enum ProseLayout {
     #if os(iOS)
-    static let lineSpacing: CGFloat = 5.5
+    static let lineSpacing: CGFloat = 4.5
     static let bilingualLineSpacing: CGFloat = 4
     static let recapLineSpacing: CGFloat = 4.5
     #else
