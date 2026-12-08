@@ -14,6 +14,9 @@ final class LandingCopyParityTests: XCTestCase {
     private static let landTaskStatus = "src/web/src/components/LandTaskStatus.tsx"
     private static let deliveryCard = "src/web/src/components/OpenItemDeliveryCard.tsx"
     private static let projectMerge = "src/web/src/lib/projectMerge.ts"
+    private static let landingPolicy = "src/web/src/lib/landingPolicy.ts"
+    private static let landingCheck = "src/web/src/lib/landingCheck.ts"
+    private static let projectStart = "src/web/src/lib/projectStart.ts"
     private static let sharedProgress = "src/shared/src/project-progress.ts"
 
     private struct Missing: Error, CustomStringConvertible {
@@ -376,5 +379,183 @@ final class LandingCopyParityTests: XCTestCase {
         let queued = TaskIntegrationView(state: "QUEUED")
         XCTAssertEqual(TaskLandingCopy.refetchInterval(queued), 15)
         XCTAssertNil(TaskLandingCopy.refetchInterval(TaskIntegrationView(state: "ON_UPSTREAM")))
+    }
+
+    // MARK: - Agent-First Landing 3-Client Copy Parity (§11.1–11.4, §12 Phase 3)
+
+    /// Settings → `LANDING` copy locked byte-for-byte against `src/web/src/lib/landingPolicy.ts`.
+    func testAgentFirstLandingSettingsCopyMatchesWebByteForByte() throws {
+        let web = try source(Self.landingPolicy)
+        let pairs: [(String, String)] = [
+            ("SECTION", LandingSettingsCopy.sectionTitle),
+            ("TARGET", LandingSettingsCopy.target),
+            ("TARGET_HINT", LandingSettingsCopy.targetHint),
+            ("TRANSPORT_DIRECT_PR", LandingSettingsCopy.transportDirectOrPr),
+            ("TRANSPORT_GITHUB_PR", LandingSettingsCopy.transportGithubPr),
+            ("TRANSPORT_PUSH_AS_ME", LandingSettingsCopy.transportPushAsMe),
+            ("AUTHORITY_AUTOMATIC", LandingSettingsCopy.authorityAutomatic),
+            ("AUTHORITY_ASK_OWNER", LandingSettingsCopy.authorityAskMe),
+            ("AUTHORITY_AUTOMATIC_HINT", LandingSettingsCopy.authorityAutomaticHint),
+            ("AUTHORITY_ASK_OWNER_HINT", LandingSettingsCopy.authorityAskMeHint),
+            ("POLICY_LABEL", LandingSettingsCopy.landingPolicy),
+            ("YOUR_POLICY", LandingSettingsCopy.yourPolicyBadge),
+            ("CONFIRMED_AT_START", LandingSettingsCopy.confirmedAtStart),
+            ("UNCONFIRMED_DRAFT", LandingSettingsCopy.draftPolicyBadge),
+            ("EDIT_POLICY", LandingSettingsCopy.editPolicy),
+            ("DONE_EDITING", LandingSettingsCopy.doneEditing),
+            ("POLICY_PLACEHOLDER", LandingSettingsCopy.policyPlaceholder),
+            ("POLICY_HINT", LandingSettingsCopy.policyWikiHint),
+            ("HARD_GUARDRAILS", LandingSettingsCopy.hardGuardrails),
+            ("HARD_GUARDRAILS_HINT", LandingSettingsCopy.hardGuardrailsHint),
+            ("HARD_GUARDRAILS_NONE", LandingSettingsCopy.hardGuardrailsNone),
+            ("GUARDRAIL_REQUIRE_PR", LandingSettingsCopy.requireGithubPr),
+            ("GUARDRAIL_ADD_COMMAND", LandingSettingsCopy.addShellGuardrail),
+            ("GUARDRAIL_NAME_PLACEHOLDER", LandingSettingsCopy.guardrailNamePlaceholder),
+            ("GUARDRAIL_COMMAND_PLACEHOLDER", LandingSettingsCopy.guardrailCommandPlaceholder),
+            ("GUARDRAIL_REMOVE", LandingSettingsCopy.removeGuardrail),
+            ("LEGACY_MERGE_CHECK_NOTE", LandingSettingsCopy.legacyGuardrailNote),
+        ]
+        for (key, value) in pairs {
+            assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
+        }
+        assertSays(web, "INTO_BRANCH: (branch: string = DEFAULT_MAIN_BRANCH): string => `Into ${branch}`,", in: Self.landingPolicy)
+        XCTAssertEqual(LandingSettingsCopy.intoTarget("main"), "Into main")
+        assertSays(web, "HARD_GUARDRAILS_COUNT: (count: number): string => `${count} ${count === 1 ? 'guardrail' : 'guardrails'}`,", in: Self.landingPolicy)
+        XCTAssertEqual(LandingSettingsCopy.hardGuardrailsCount(0), "None")
+        XCTAssertEqual(LandingSettingsCopy.hardGuardrailsCount(1), "1 guardrail")
+        XCTAssertEqual(LandingSettingsCopy.hardGuardrailsCount(3), "3 guardrails")
+    }
+
+    /// Start Card Landing Policy & `LANDING_POLICY_CHANGE` owner request copy locked byte-for-byte.
+    func testAgentFirstStartCardAndPolicyChangeCopyMatchesWebByteForByte() throws {
+        let web = try source(Self.landingPolicy)
+        let startPairs: [(String, String)] = [
+            ("COMES_TO_YOU_POLICY", StartPolicyCopy.comesToYouBody),
+            ("LANDS_INTO", StartPolicyCopy.landsInto),
+            ("AUTHORITY_AUTOMATIC_VALUE", StartPolicyCopy.automaticWhenPolicyPasses),
+            ("AUTHORITY_ASK_OWNER_VALUE", StartPolicyCopy.askMeBeforeMerging),
+            ("LANDING_POLICY", StartPolicyCopy.landingPolicy),
+            ("POLICY_PROPOSED", StartPolicyCopy.proposed),
+            ("POLICY_CUSTOM", StartPolicyCopy.custom),
+            ("POLICY_NONE", StartPolicyCopy.none),
+            ("POLICY_EDITOR_HINT", StartPolicyCopy.proposedHint),
+            ("POLICY_PLACEHOLDER", StartPolicyCopy.policyPlaceholder),
+            ("SEALS_LANDING_POLICY", StartPolicyCopy.sealsLandingPolicy),
+        ]
+        for (key, value) in startPairs {
+            assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
+        }
+        XCTAssertEqual(StartPolicyCopy.intoTarget("release"), "Into release")
+        assertSays(web, "`Grounded in ${count} verified Repo Wiki ${count === 1 ? 'guide' : 'guides'}`", in: Self.landingPolicy)
+        XCTAssertEqual(StartPolicyCopy.groundedInWiki(1), "Grounded in 1 verified Repo Wiki guide")
+        XCTAssertEqual(StartPolicyCopy.groundedInWiki(4), "Grounded in 4 verified Repo Wiki guides")
+
+        let changePairs: [(String, String)] = [
+            ("TAG", LandingPolicyChangeCopy.tag),
+            ("PRIMARY", LandingPolicyChangeCopy.apply),
+            ("DECLINE", LandingPolicyChangeCopy.decline),
+            ("KEEP", LandingPolicyChangeCopy.keep),
+            ("CHAT", LandingPolicyChangeCopy.chat),
+            ("DECLINE_PLACEHOLDER", LandingPolicyChangeCopy.declinePlaceholder),
+            ("CURRENT_POLICY", LandingPolicyChangeCopy.currentPolicy),
+            ("PROPOSED_POLICY", LandingPolicyChangeCopy.proposedPolicy),
+            ("PROPOSED_AUTHORITY", LandingPolicyChangeCopy.proposedAuthority),
+            ("PROPOSED_GUARDRAILS", LandingPolicyChangeCopy.proposedGuardrails),
+            ("NO_PREVIOUS_POLICY", LandingPolicyChangeCopy.noPreviousPolicy),
+            ("FOOT", LandingPolicyChangeCopy.foot),
+            ("STALE", LandingPolicyChangeCopy.stale),
+            ("APPLIED", LandingPolicyChangeCopy.applied),
+            ("DECLINED", LandingPolicyChangeCopy.declined),
+        ]
+        for (key, value) in changePairs {
+            assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
+        }
+    }
+
+    /// Inline Coordinator Chat Landing Card & Landings Window Receipts copy locked byte-for-byte.
+    func testAgentFirstInlineLandingAndReceiptCopyMatchesWebByteForByte() throws {
+        let web = try source(Self.landingPolicy)
+        let pairs: [(String, String)] = [
+            ("TOOL_LABEL", InlineLandingCopy.landingSubmitTitle),
+            ("OPEN_LANDINGS", InlineLandingCopy.openLandings),
+            ("LANDINGS", InlineLandingCopy.landings),
+            ("EXPAND", InlineLandingCopy.expand),
+            ("COLLAPSE", InlineLandingCopy.collapse),
+            ("TRANSCRIPT", InlineLandingCopy.transcriptLink),
+            ("LOG", InlineLandingCopy.logLink),
+            ("WATCH", InlineLandingCopy.watchLink),
+            ("REPORT", InlineLandingCopy.reportLink),
+            ("NOTES", InlineLandingCopy.notesLink),
+            ("SCREENSHOT", InlineLandingCopy.screenshotLink),
+            ("PR", InlineLandingCopy.prLink),
+            ("VIEW_DIFF", InlineLandingCopy.viewDiff),
+            ("OPEN_TASK_SESSION", InlineLandingCopy.openTaskSession),
+            ("CANCEL", InlineLandingCopy.cancel),
+            ("CANCEL_LANDING", InlineLandingCopy.cancelLanding),
+            ("NOT_NOW", InlineLandingCopy.notNow),
+            ("LANDING_BLOCKED", InlineLandingCopy.landingBlocked),
+            ("LANDING_BLOCKED_AGENT", InlineLandingCopy.landingBlockedAgent),
+            ("LANDING_BLOCKED_SHELL", InlineLandingCopy.landingBlockedShell),
+            ("LANDING_BLOCKED_CONFLICT", InlineLandingCopy.landingBlockedConflict),
+            ("AWAITING_APPROVAL", InlineLandingCopy.awaitingYourApproval),
+            ("GATE_PASSED", InlineLandingCopy.gatePassed),
+            ("HIGH_RISK_DIFF", InlineLandingCopy.highRiskDiff),
+            ("WIKI_TRAP_MATCHED", InlineLandingCopy.wikiTrapMatched),
+            ("FIXING_IN_AUTHOR", InlineLandingCopy.fixingInAuthorSession),
+            ("POLICY_AGENT_INDEPENDENT", InlineLandingCopy.policyAgentIndependentGate),
+            ("POLICY_AGENT_TURN1", InlineLandingCopy.policyAgentTurn1Plan),
+            ("POLICY_AGENT_TURN2", InlineLandingCopy.policyAgentTurn2SignOff),
+            ("POLICY_AGENT_ESCALATED", InlineLandingCopy.policyAgentEscalatedDepth),
+            ("INTENTIONALLY_SKIPPED", InlineLandingCopy.intentionallySkippedHeader),
+            ("SMART_CATCH_UP", InlineLandingCopy.smartCatchUpTitle),
+            ("LIVENESS_HEALTHY_FULL", InlineLandingCopy.livenessHealthyReceipt),
+            ("LIVENESS_HEALTHY", InlineLandingCopy.livenessHealthy),
+            ("QUIET_BADGE", InlineLandingCopy.badgeQuiet),
+            ("SHELL_BADGE", InlineLandingCopy.badgeShell),
+            ("AGENT_BADGE", InlineLandingCopy.badgeAgent),
+            ("GITHUB_BADGE", InlineLandingCopy.badgeGithub),
+            ("REUSED_BADGE", InlineLandingCopy.badgeReused),
+            ("VERIFIER_LIVE", InlineLandingCopy.readOnlyVerifierLive),
+            ("PREPARE", InlineLandingCopy.stagePrepare),
+            ("PLAN", InlineLandingCopy.stagePlan),
+            ("VERIFY", InlineLandingCopy.stageVerify),
+            ("JUDGE", InlineLandingCopy.stageJudge),
+            ("LAND", InlineLandingCopy.stageLand),
+            ("APPROVE", InlineLandingCopy.stageApprove),
+        ]
+        for (key, value) in pairs {
+            assertSays(web, "\(key): '\(value)',", in: Self.landingPolicy)
+        }
+        // Template parity
+        XCTAssertEqual(InlineLandingCopy.mergeInto("main"), "Merge into main")
+        XCTAssertEqual(InlineLandingCopy.landingIntoTitle("main", taskCount: 3, batched: true), "Landing into main · 3 tasks batched")
+        XCTAssertEqual(InlineLandingCopy.landingIntoTitle("main", taskCount: 1, batched: false), "Landing into main · 1 task")
+        XCTAssertEqual(InlineLandingCopy.landedIntoTitle("main", sha: "8a4f2c1999", taskCount: 3), "Landed into main · 8a4f2c1 · 3 tasks")
+        XCTAssertEqual(InlineLandingCopy.readyToMergeTitle("main", taskCount: 2), "Ready to merge into main · 2 tasks")
+        XCTAssertEqual(InlineLandingCopy.readyForApprovalTitle("main"), "Ready for your approval · main")
+        XCTAssertEqual(InlineLandingCopy.quietLabel(seconds: 900), "Quiet for 15m")
+        XCTAssertEqual(InlineLandingCopy.verifiedTree("8a4f2c1999"), "verified tree 8a4f2c1")
+        XCTAssertEqual(InlineLandingCopy.verifiedEqualsLanded("8a4f2c1999"), "verified tree 8a4f2c1 == landed tree 8a4f2c1")
+        XCTAssertEqual(InlineLandingCopy.allChecksVerified(count: 3, treeSha: "8a4f2c1999"), "All 3 checks verified on tree 8a4f2c1")
+        assertSays(web, "`Merge into ${branch}`", in: Self.landingPolicy)
+        assertSays(web, "`Ready for your approval · ${branch}`", in: Self.landingPolicy)
+        assertSays(web, "`Quiet for ${Math.max(1, minutes)}m`", in: Self.landingPolicy)
+        assertSays(web, "`verified tree ${sha7}`", in: Self.landingPolicy)
+        assertSays(web, "`verified tree ${treeSha7} == landed tree ${landedTreeSha7}`", in: Self.landingPolicy)
+        assertSays(web, "`All ${count} ${count === 1 ? 'check' : 'checks'} verified on tree ${sha7}`", in: Self.landingPolicy)
+        assertSays(web, "`nothing pushed to ${branch}`", in: Self.landingPolicy)
+    }
+
+    /// Dead v1 landing-check controls and copy constants stay pruned from Web & Apple.
+    func testDeadV1LandingControlsAndCopyStayPruned() throws {
+        let check = try source(Self.landingCheck)
+        for pruned in ["LANDING_MODE_COPY", "LANDING_CHECK_ORIGIN_COPY", "CHANGES_COPY", "TASK_EXEMPT_COPY",
+                       "Timeout (seconds)", "Uses merge check", "Who can set it", "Set at start"] {
+            XCTAssertFalse(check.contains(pruned), "\(Self.landingCheck) still contains pruned v1 token \(pruned)")
+        }
+        let start = try source(Self.projectStart)
+        for pruned in ["RUN_ESCALATE_AFTER", "RUN_ESCALATE_HINT", "RUN_MERGE_CHECK_TIMEOUT", "RUN_LANDING_CHECK_NOT_USED"] {
+            XCTAssertFalse(start.contains(pruned), "\(Self.projectStart) still contains pruned v1 token \(pruned)")
+        }
     }
 }
