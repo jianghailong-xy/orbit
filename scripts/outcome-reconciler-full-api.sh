@@ -190,7 +190,7 @@ SERIAL_INPUT=()
 INDEX=0
 for SPEC in "${SPECS[@]}"; do
   INDEX=$((INDEX + 1))
-  if [[ "$SPEC" =~ (task-(dispatch-epoch-aba|run-winner-recovery|completion-evidence)|judgment-delivery|runner-link-merged-notify-lock)\.pg\.spec\.js$ ]]; then
+  if [[ "$SPEC" =~ (task-(dispatch-epoch-aba|run-winner-recovery|completion-evidence)|judgment-delivery|runner-link-merged-notify-lock|managed-runner-boot)\.pg\.spec\.js$ ]]; then
     SERIAL_INPUT+=("$INDEX" "$SPEC")
   else
     PARALLEL_INPUT+=("$INDEX" "$SPEC")

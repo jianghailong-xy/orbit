@@ -111,57 +111,70 @@ export async function bootScrubbedApiserver(
   const preload = path.join(dir, 'tripwire.cjs');
   writeFileSync(preload, MANAGED_RUNNER_TRIPWIRE);
   const tripLog = path.join(dir, 'tripwire.log');
-  writeFileSync(tripLog, '');
-  const port = await freePort();
-  let log = '';
   // A spec that imported test-support/daemon-routes-over-http hands its apiserver the same lift.
   const lift = (process.env.NODE_OPTIONS ?? '').match(/--require \S*daemon-routes-over-http\.js/)?.[0];
-  const child = spawn(process.execPath, [MAIN], {
-    cwd: API_DIR,
-    env: {
-      PATH: process.env.PATH,
-      NO_COLOR: '1',
-      PORT: String(port),
-      CORS_ORIGINS: 'http://127.0.0.1',
-      HOME: home,
-      ORBIT_HOME: path.join(home, '.orbit'),
-      CODEX_HOME: path.join(home, '.codex'),
-      CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
-      TMPDIR: dir,
-      NODE_OPTIONS: [`--require ${preload}`, lift].filter(Boolean).join(' '),
-      MANAGED_RUNNER_TRIPWIRE_LOG: tripLog,
-      ...env,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const collect = (chunk: Buffer) => void (log = (log + chunk.toString('utf8')).slice(-400_000));
-  child.stdout!.on('data', collect);
-  child.stderr!.on('data', collect);
-  const server: ScrubbedApiserver = {
-    port,
-    child,
-    output: () => log,
-    tripped: () => readFileSync(tripLog, 'utf8'),
-    armed: () => readFileSync(`${tripLog}.armed`, 'utf8'),
-    async stop() {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-      child.kill('SIGTERM');
-      await Promise.race([exited, sleep(20_000)]);
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGKILL');
-        await exited;
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    writeFileSync(tripLog, '');
+    writeFileSync(`${tripLog}.armed`, '');
+    const port = await freePort();
+    let log = '';
+    const child = spawn(process.execPath, [MAIN], {
+      cwd: API_DIR,
+      env: {
+        PATH: process.env.PATH,
+        NO_COLOR: '1',
+        PORT: String(port),
+        CORS_ORIGINS: 'http://127.0.0.1',
+        HOME: home,
+        ORBIT_HOME: path.join(home, '.orbit'),
+        CODEX_HOME: path.join(home, '.codex'),
+        CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+        TMPDIR: dir,
+        NODE_OPTIONS: [`--require ${preload}`, lift].filter(Boolean).join(' '),
+        MANAGED_RUNNER_TRIPWIRE_LOG: tripLog,
+        ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const collect = (chunk: Buffer) => void (log = (log + chunk.toString('utf8')).slice(-400_000));
+    child.stdout!.on('data', collect);
+    child.stderr!.on('data', collect);
+    const server: ScrubbedApiserver = {
+      port,
+      child,
+      output: () => log,
+      tripped: () => readFileSync(tripLog, 'utf8'),
+      armed: () => readFileSync(`${tripLog}.armed`, 'utf8'),
+      async stop() {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+        child.kill('SIGTERM');
+        await Promise.race([exited, sleep(20_000)]);
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill('SIGKILL');
+          await exited;
+        }
+      },
+    };
+    const deadline = Date.now() + 150_000;
+    let portInUse = false;
+    for (;;) {
+      if (child.exitCode !== null) {
+        if (attempt < maxAttempts && log.includes('EADDRINUSE')) {
+          portInUse = true;
+          break;
+        }
+        assert.fail(`the apiserver exited ${child.exitCode} before answering:\n${log.slice(-6_000)}`);
       }
-    },
-  };
-  const deadline = Date.now() + 150_000;
-  for (;;) {
-    if (child.exitCode !== null) assert.fail(`the apiserver exited ${child.exitCode} before answering:\n${log.slice(-6_000)}`);
-    const reply = await call(server, 'GET', '/api/auth/setup-status').catch(() => null);
-    if (reply?.status === 200) return server;
-    if (Date.now() > deadline) assert.fail(`the apiserver did not answer within 150s:\n${log.slice(-6_000)}`);
-    await sleep(250);
+      const reply = await call(server, 'GET', '/api/auth/setup-status').catch(() => null);
+      if (reply?.status === 200) return server;
+      if (Date.now() > deadline) assert.fail(`the apiserver did not answer within 150s:\n${log.slice(-6_000)}`);
+      await sleep(250);
+    }
+    if (portInUse) continue;
   }
+  assert.fail('the scrubbed apiserver failed to bind an ephemeral port after retries');
 }
 
 /** The checks every scrubbed boot ends with: armed on the real module, and nothing tripped. */
