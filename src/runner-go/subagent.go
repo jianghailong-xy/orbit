@@ -737,6 +737,7 @@ func (s *bgJobService) handleSubagent(op string, args map[string]interface{}) bg
 		}
 		report := run.reportLocked()
 		s.subagents.mu.Unlock()
+		s.pool.detachSubagentSlot(run.id)
 		if report.Status == subagentStatusRunning {
 			// The server holds the wake from here, whatever happens to this runner before the run ends.
 			s.recordSubagentDetach(run.id)
@@ -933,13 +934,23 @@ func (s *bgJobService) subagentRecord(runID string) (*subagentRecord, error) {
 func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target AgentExecConfig, def subagentDefinition,
 	prompt string, resume bool) {
 	defer run.cancel()
+	defer s.pool.releaseSubagentSlot(run.id)
 	dir := subagentDir(s.sessionID, run.id)
 	_ = os.MkdirAll(dir, 0o700)
 	_ = writeJSONFile(filepath.Join(dir, "run.json"), subagentRecord{RunID: run.id, Engine: run.engine, EngineSession: run.engineSession, Type: run.kind, StateDir: run.stateDir})
 	files := newSubagentFileCollector(s.execDir)
-	// The tree as the child found it, so a stop can tell what changed while it ran (subagent_tree.go).
-	before, treeKnown := takeSubagentTreeSnapshot(s.execDir)
 	stderr := &subagentStderrTail{}
+	// Acquire a slot in the runner's shared maxConcurrent pool before spawning the child engine.
+	// Direct foreground delegate calls reuse their active parent session's turn slot so a full runner
+	// never deadlocks; background and workflow calls wait in FIFO order until a slot frees.
+	foreground := !run.background && run.workflowID == ""
+	slotErr := s.pool.acquireSubagentSlot(ctx, run.id, s.sessionID, foreground)
+	var before subagentTreeSnapshot
+	treeKnown := false
+	if slotErr == nil {
+		// The tree as the child found it once admitted, so a stop can tell what changed while it ran (subagent_tree.go).
+		before, treeKnown = takeSubagentTreeSnapshot(s.execDir)
+	}
 	emit := func(eventType string, payload map[string]interface{}) {
 		files.note(eventType, payload)
 		if line, ok := payload["stderr"].(string); ok && eventType == evSystem {
@@ -969,7 +980,7 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 	scratch := dir
 	// Every attempt's spend is the run's: a limit failure can still have cost something.
 	spent := 0.0
-	for attempt := 1; ; attempt++ {
+	for attempt := 1; slotErr == nil && ctx.Err() == nil; attempt++ {
 		res, err = s.runSubagentChild(ctx, run, target, def, prompt, resume, scratch, dir, emit, spawned, stderr)
 		spent += res.CostUsd
 		s.subagents.mu.Lock()
@@ -1140,6 +1151,7 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 		})
 	}
 	s.bg.subagentsLive.Add(-1)
+	s.pool.releaseSubagentSlot(run.id)
 	s.subagents.mu.Lock()
 	close(run.done)
 	s.subagents.mu.Unlock()
@@ -1182,6 +1194,9 @@ func (s *bgJobService) stopSubagents(reason string) {
 			go s.requestRemoteStop(r.id)
 		} else if r.cmd != nil {
 			_ = interruptSessionProcessGroup(r.cmd)
+		} else {
+			// Queued waiting for a runner slot (not spawned yet): unblock immediately.
+			r.cancel()
 		}
 	}
 	s.subagents.mu.Unlock()
@@ -1239,6 +1254,7 @@ func (s *bgJobService) announceSubagents() {
 		})
 	}
 	for _, id := range orphaned {
+		s.pool.detachSubagentSlot(id)
 		go s.recordSubagentDetach(id)
 	}
 	s.announceWorkflows()

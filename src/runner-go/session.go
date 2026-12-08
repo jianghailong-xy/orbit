@@ -1289,7 +1289,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// they were refused. What stays Claude-only is the *guard* that pushes an agent
 	// here (claude_spawn.go); each engine's own background mechanism, and what
 	// Orbit can do about it, is recorded beside that engine's spawn.
-	if stopBgJobService, err := startSessionBgJobService(sessionCtx, t, bg, job, execDir, scratch); err != nil {
+	if stopBgJobService, err := startSessionBgJobService(sessionCtx, t, bg, job, execDir, scratch, pool); err != nil {
 		// Not fatal, and not silent: the bg_* tools report the transport as
 		// unavailable, and the agent keeps the engine-owned shells it has today.
 		logln("background job service unavailable for", sessionID+":", err)

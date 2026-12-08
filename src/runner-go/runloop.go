@@ -2451,7 +2451,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				t.link.gates.markClaim()
 			}
 			// Remote SubAgents this runner is the target of: claimed while it takes work, stopped whenever asked.
-			remoteSubagents.onHeartbeat(t, resp.RemoteSubagentRuns, resp.StopSubagentRunIDs, draining)
+			remoteSubagents.onHeartbeat(t, resp.RemoteSubagentRuns, resp.StopSubagentRunIDs, draining, pool)
 			// The owner's stop of single bg_run jobs, carried out as bg_kill does under its own reason.
 			stopBackgroundJobsForOwner(resp.StopBackgroundJobs)
 			if loopCtx.Err() != nil {
