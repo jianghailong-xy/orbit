@@ -853,22 +853,23 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val taskActivity = remember(transcript?.taskProgress, state.window.events, background) {
         TaskActivity.of(transcript?.taskProgress, state.window.events, background.orEmpty())
     }
-    // The SubAgent runs by `delegate` call (GET /sessions/:id/subagents), which each SubAgent block draws its tier, model, duration,
-    // cost and Why from: read again when a delegate call starts or ends (iOS `refreshSubagentRunsIfNeeded`). A session that never
-    // delegated reads nothing, and a failed read is left alone until the transcript moves again.
-    // So are the session's Orbit workflows (GET /sessions/:id/workflows), read with the runs whenever a workflow, or one of its calls, moves
-    // (`WorkflowRuns.signature`); a workflow's calls' runs are among the SubAgent runs, under `<workflow call>#<callIndex>`.
+    // The SubAgent runs by `delegate` call (GET /sessions/:id/subagents), which both the composer band's Agents row
+    // (`SessionAgentsCard`) and each SubAgent block draw from: read immediately on open (so long sessions whose `delegate` calls
+    // scrolled above the loaded tail window still render the Agents bar), and re-read whenever a delegate call, wake turn,
+    // background agent, workflow, or running SubAgent count moves. Never wipes `subagentRuns` when the loaded tail window holds
+    // no delegate calls; only the server's answer replaces it.
+    // The session's Orbit workflows (GET /sessions/:id/workflows) are read beside it whenever a workflow is visible in the window.
     val delegateSignature = remember(state.window.events, background) { SubagentRuns.signature(state.window.events, background.orEmpty()) }
     val workflowSignature = remember(state.window.events, background) { WorkflowRuns.signature(state.window.events, background.orEmpty()) }
+    val runningSubagentCount = sessionDetail?.let(WorktreeBarLogic::runningSubagents)
     var subagentRuns by remember(handle, route.id) { mutableStateOf<Map<String, SubagentRun>>(emptyMap()) }
     var workflowRuns by remember(handle, route.id) { mutableStateOf<Map<String, WorkflowRun>>(emptyMap()) }
-    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature) {
-        if (delegateSignature.isEmpty() && workflowSignature.isEmpty()) { subagentRuns = emptyMap(); workflowRuns = emptyMap(); return@LaunchedEffect }
+    LaunchedEffect(handle, route.id, delegateSignature, workflowSignature, runningSubagentCount) {
         suspend fun rows(path: String) = (Wire.decode(app.session.request(handle, io.orbitd.android.core.net.ApiRequest(listOf("sessions", route.id!!, path))).body,
             JsonElement.serializer()) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         try {
             subagentRuns = SubagentRun.byCall(rows("subagents"))
-            if (workflowSignature.isNotEmpty()) workflowRuns = WorkflowRun.byCall(rows("workflows"))
+            workflowRuns = if (workflowSignature.isNotEmpty()) WorkflowRun.byCall(rows("workflows")) else emptyMap()
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
     }
     LaunchedEffect(cards, console.engine) { cards.engine = console.engine }
@@ -937,6 +938,15 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val jobCalls = remember(state.window.events) { jobCallsById(state.window.events) }
     val jobJump: (String) -> (() -> Unit)? = { jobId ->
         jobCalls[jobId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let { seq -> { model.show(seq) } }
+    }
+    // An Agent's row in the opened Agents list scrolls the conversation to its `delegate` block when drawn.
+    val delegateCalls = remember(state.window.events) {
+        state.window.events.filter { it.type == "tool_use" && it.parent() == null &&
+            (it.fields.string("name") ?: it.fields.string("toolName")) == SubagentBlock.TOOL_NAME }
+            .mapNotNull { e -> e.toolId()?.let { it to e.seq } }.toMap()
+    }
+    val agentJump: (String) -> Unit = { toolUseId ->
+        delegateCalls[toolUseId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let(model::show)
     }
     // A workflow's finished strip points back at its block, when that block is drawn.
     val workflowCalls = remember(state.window.events) {
@@ -1439,10 +1449,22 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                 }
                 Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) { SessionTasksCard(app, handle, route.id!!, cards, openLink) }
+                // Every Agent this session started (iOS `AgentsBandRow`, web `SessionAgentsStrip`): one line that opens their list.
+                Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) {
+                    SessionAgentsCard(
+                        sessionId = route.id!!,
+                        runs = subagentRuns.values.toList(),
+                        parentEngine = sessionDetail?.string("engine") ?: console.engine,
+                        parentModel = sessionDetail?.string("model"),
+                        liveLine = { toolUseId ->
+                            rows.firstOrNull { it.event.toolId() == toolUseId }?.children?.let { SubagentLiveLine.of(it) }
+                        },
+                        onReveal = agentJump,
+                    )
+                }
                 // The session's sandboxes with Stop on a running one (docs/sandbox-design.md §9; web
-                // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the tasks card, where the Agents row
-                // stands on the other clients. A 404 says this server has sandboxes off: it then draws nothing and
-                // does not retry.
+                // SessionSandboxesStrip, OrbitKit SessionSandboxesBand), after the Agents row. A 404 says
+                // this server has sandboxes off: it then draws nothing and does not retry.
                 val sandboxDoor = remember(handle, route.id) { SandboxApi(app.session, handle, route.id!!) }
                 Box(Modifier.fillMaxWidth().typingFold(foldsChrome)) {
                     SandboxesTray(sandboxDoor, route.id!!, folded = foldsChrome) { list ->
