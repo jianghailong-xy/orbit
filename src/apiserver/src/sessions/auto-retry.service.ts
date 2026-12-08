@@ -423,6 +423,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         session.workspace,
         await withActiveSessions(this.prisma, runnerId, await withAccountHealth(this.prisma, session.ownerId, runnerId, runner, now), now),
         now,
+        session.model,
       );
       if (!elsewhere || elsewhere > now) continue;
       const claimed = await this.rearm(session.id, parkedAsOf(session), now, session.retryAttempts, {
@@ -751,6 +752,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
                   )
                 : session.assignedRunner,
               now,
+              session.model,
             )
           : null;
         const blockedUntil = ownBlockedUntil && elsewhere && elsewhere < ownBlockedUntil

@@ -175,8 +175,8 @@ public enum BilingualEnglish {
     /// A source line wraps every this many characters, for the count.
     public static let lineChars = 60
 
-    /// The English's prose: a fenced code block is drawn once, in the translation, never again here
-    /// (board mark D). An unclosed fence is left as it is.
+    /// The English's prose: fenced code blocks and images are drawn once, in the translation, never
+    /// again here (board mark D). An unclosed fence is left as it is.
     public static func prose(_ text: String) -> String {
         let lines = text.components(separatedBy: "\n")
         var out: [String] = []
@@ -191,7 +191,7 @@ public enum BilingualEnglish {
             out.append(lines[i])
             i += 1
         }
-        var joined = out.joined(separator: "\n")
+        var joined = BilingualPairs.stripImages(out.joined(separator: "\n"))
         while joined.contains("\n\n\n") { joined = joined.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
         return joined.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -287,7 +287,10 @@ public enum BilingualPairs {
     private static let breakRule = re("^ {0,3}([-*_])(?: *\\1){2,} *$")
     private static let quote = re("^ {0,3}>")
     private static let table = re("^ *\\|")
-    private static let images = re("^(?:!\\[[^\\]]*\\]\\([^)]*\\)\\s*)+$")
+    private static let images = re("^(?:(?:\\[!\\[[^\\]]*\\]\\([^)]*\\)\\]\\([^)]*\\)|!\\[[^\\]]*\\]\\([^)]*\\))\\s*)+$")
+    private static let imageOrCode = re("(`+)[^`\\n][^\\n]*?\\1|\\[!\\[[^\\]]*\\]\\([^)]*\\)\\]\\([^)]*\\)|!\\[[^\\]]*\\]\\([^)]*\\)")
+    private static let emptyMarker = re("^(?:[-*+]|[0-9]{1,9}[.)]|>)$")
+    private static let multiSpace = re("[ \\t]{2,}")
     private static let headingClose = re("(?:^| +)#+ *$")
     private static let quoteMark = re("^ {0,3}> ?")
 
@@ -320,9 +323,54 @@ public enum BilingualPairs {
         s.drop { $0.unicodeScalars.allSatisfy(CharacterSet.whitespacesAndNewlines.contains) }
     }
 
+    /// Remove Markdown images (outside inline code spans) from bilingual original prose so pictures
+    /// are drawn once, from the translation, and never repeated or flattened to their alt-text filenames.
+    static func stripImages(_ text: String) -> String {
+        guard text.contains("![") else { return text }
+        var out: [String] = []
+        for line in text.components(separatedBy: "\n") {
+            guard line.contains("![") else {
+                out.append(line)
+                continue
+            }
+            let leadCount = indentOf(line)
+            let lead = String(line.prefix(leadCount))
+            let rest = String(line.dropFirst(leadCount))
+            let ns = rest as NSString
+            let matches = imageOrCode.matches(in: rest, range: NSRange(location: 0, length: ns.length))
+            var removed = false
+            var stripped = ""
+            var cursor = 0
+            for m in matches {
+                if m.range.location > cursor {
+                    stripped += ns.substring(with: NSRange(location: cursor, length: m.range.location - cursor))
+                }
+                if m.range(at: 1).location != NSNotFound {
+                    stripped += ns.substring(with: m.range)
+                } else {
+                    removed = true
+                }
+                cursor = m.range.location + m.range.length
+            }
+            if cursor < ns.length {
+                stripped += ns.substring(from: cursor)
+            }
+            guard removed else {
+                out.append(line)
+                continue
+            }
+            let cleaned = trimmed(replace(multiSpace, stripped, with: " "))
+            if cleaned.isEmpty || test(emptyMarker, cleaned) { continue }
+            out.append(lead + cleaned)
+        }
+        var joined = out.joined(separator: "\n")
+        while joined.contains("\n\n\n") { joined = joined.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
+        return trimmed(joined)
+    }
+
     private static func startsBlock(_ line: String) -> Bool {
         test(fence, line) || test(heading, line) || test(breakRule, line) || test(item, line)
-            || test(quote, line) || test(table, line)
+            || test(quote, line) || test(table, line) || test(images, trimmed(line))
     }
 
     private static func blocks(_ text: String) -> [Block] {
@@ -359,7 +407,13 @@ public enum BilingualPairs {
                 }
             }
             if let h = match(heading, line) {
-                push(.heading, trimmed(line), trimmed(replace(headingClose, h[2])))
+                let raw = trimmed(replace(headingClose, h[2]))
+                let words = stripImages(raw)
+                if raw.contains("![") && words.isEmpty {
+                    push(.other, trimmed(line))
+                } else {
+                    push(.heading, trimmed(line), words)
+                }
                 i += 1
                 continue
             }
@@ -378,7 +432,12 @@ public enum BilingualPairs {
                     i += 1
                 }
                 let joined = body.joined(separator: "\n")
-                blocks.append(Block(kind: .item, depth: depth, marker: m[2], body: joined, words: joined))
+                let words = stripImages(joined)
+                if test(images, trimmed(joined)) || (joined.contains("![") && words.isEmpty) {
+                    push(.other, trimmed(joined))
+                } else {
+                    blocks.append(Block(kind: .item, depth: depth, marker: m[2], body: joined, words: words))
+                }
                 items.append(column)
                 continue
             }
@@ -388,13 +447,28 @@ public enum BilingualPairs {
                     body.append(replace(quoteMark, lines[i]))
                     i += 1
                 }
-                push(.quote, body.joined(separator: "\n"))
+                let joined = body.joined(separator: "\n")
+                let words = stripImages(joined)
+                if test(images, trimmed(joined)) || (joined.contains("![") && words.isEmpty) {
+                    push(.other, trimmed(joined))
+                } else {
+                    push(.quote, joined, words)
+                }
                 continue
             }
             if test(table, line) {
                 var body: [String] = []
                 while i < lines.count, test(table, lines[i]) {
                     body.append(dedent(lines[i], indent))
+                    i += 1
+                }
+                push(.other, body.joined(separator: "\n"))
+                continue
+            }
+            if test(images, trimmed(line)) {
+                var body: [String] = []
+                while i < lines.count, test(images, trimmed(lines[i])), indentOf(lines[i]) >= base {
+                    body.append(trimmed(lines[i]))
                     i += 1
                 }
                 push(.other, body.joined(separator: "\n"))
@@ -407,7 +481,12 @@ public enum BilingualPairs {
                 i += 1
             }
             let joined = body.joined(separator: "\n")
-            push(test(images, trimmed(joined)) ? .other : .paragraph, joined)
+            let words = stripImages(joined)
+            if test(images, trimmed(joined)) || (joined.contains("![") && words.isEmpty) {
+                push(.other, trimmed(joined))
+            } else {
+                push(.paragraph, joined, words)
+            }
         }
         return blocks
     }

@@ -408,7 +408,11 @@ class WikiWatchDeviceTest {
         awaitTag("wiki-activity-list")
         compose.onNodeWithTag("wiki-activity-list").performScrollToNode(hasText("Agents used the wiki", substring = true))
         capture("activity-end")
-        // The drawer's Wiki row says the same number.
+        // Back to the root where the drawer opens: its Wiki row says the same number.
+        while (compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitForIdle()
+        }
         compose.onRoot().performTouchInput { swipeRight() }
         compose.waitForIdle()
         compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("wiki-drawer-count"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -423,6 +427,10 @@ class WikiWatchDeviceTest {
         await("The wiki is not switched on for this account.")
         assertTrue(compose.onAllNodesWithText("The wiki couldn't be loaded").fetchSemanticsNodes().isEmpty())
         capture("wiki-off")
+        while (compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitForIdle()
+        }
         compose.onRoot().performTouchInput { swipeRight() }
         compose.waitForIdle()
         compose.waitUntil(15_000) { journal().count { it.string("path").startsWith("/api/wiki/spaces") && it["status"]?.jsonPrimitive?.intOrNull == 404 } >= 2 }
@@ -471,7 +479,11 @@ class WikiWatchDeviceTest {
         // Every request on the link, in order: the home's read, the panel's own read, its two PUTs.
         File(output, "a12f-share-requests.txt").writeText(journal().filter { it.string("path").substringBefore('?') == share }
             .joinToString("\n") { "${it.string("method")} ${it.string("path")} ${it["body"] ?: ""}" } + "\n")
-        // Settings → Shared links: the list names the kinds, and the wiki's row is its title and "Wiki".
+        // Settings → Shared links: back to root to open the drawer, then open Settings.
+        while (compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitForIdle()
+        }
         compose.onRoot().performTouchInput { swipeRight() }
         compose.waitForIdle()
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("drawer:settings").fetchSemanticsNodes().isNotEmpty() }

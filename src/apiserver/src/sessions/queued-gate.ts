@@ -6,6 +6,7 @@ import {
   overCapacityPassPendingSql,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
+  runnerSubagentSlots,
   treeActiveTurns,
   treeCeiling,
 } from '../common/session-tree-sql';
@@ -39,6 +40,7 @@ export function queuedGateLateral(): Prisma.Sql {
         -- Other sessions' holders, as the gate itself and the runner count them: a session's own job holds no slot
         -- against its own message, so counted here it read one over the limit (5/4).
         ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)} AS runner_held,
+        ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)} AS runner_subagents,
         r.max_concurrent AS runner_limit,
         -- What Run now decides on: whether the runner's process admits a turn claimed over its limit, and whether
         -- this session already holds a pass for its queued turn.
@@ -54,7 +56,7 @@ export function queuedGateLateral(): Prisma.Sql {
           CASE g.reason
             -- The turns the drain waits for: every one in flight on the runner.
             WHEN 'runner_updating'    THEN g.runner_active
-            WHEN 'runner_at_capacity' THEN g.runner_active + g.runner_held
+            WHEN 'runner_at_capacity' THEN g.runner_active + g.runner_held + g.runner_subagents
             WHEN 'tree_at_capacity'   THEN g.tree_active
             WHEN 'batch_at_capacity'  THEN g.batch_active
           END AS active,

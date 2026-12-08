@@ -93,6 +93,7 @@ import {
   overCapacityPassPendingSql,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
+  runnerSubagentSlots,
   treeActiveTurns,
   treeCeiling,
 } from '../common/session-tree-sql';
@@ -337,7 +338,7 @@ export class QueueService {
         const move = canMove && accountBeforeDispatch(slug, {
           account: session[ACCOUNT_CHOICE[slug]],
           pinned: session[ACCOUNT_PINNED[slug]],
-        }, session.workspace, runnerWithHealth(runner, runnerId, health.get(session.ownerId), now), now);
+        }, session.workspace, runnerWithHealth(runner, runnerId, health.get(session.ownerId), now), now, session.model);
         // Off a Default its owner removed from Orbit the move is to Automatic's pick even when that is
         // paused too — every account left is — and the session waits for it.
         if (move && !runnerAccountPausedUntil(runner.accountPauses, slug, move.to, now)) until = null;
@@ -776,7 +777,7 @@ export class QueueService {
               -- against (runnerBackgroundHeldSessions): counted by turns alone, a runner whose jobs and
               -- turns fill it was handed a claim it could not start, and the row read RUNNING, "Getting
               -- the session ready", until a turn ended, instead of queued behind a full runner.
-              ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)}
+              ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)} + ${runnerSubagentSlots(runnerId)}
                 < (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${runnerId})
               -- Batch-run cap, independent of the runner cap above: a closed set the user
               -- dispatched together, with the cap they chose for it.
@@ -930,6 +931,7 @@ export class QueueService {
     assignedRunnerId: string | null;
     provider: string | null;
     providerBuiltin: boolean;
+    model?: string | null;
     codexAccount: string | null;
     codexAccountPinned: boolean;
     claudeAccount: string | null;
@@ -968,6 +970,7 @@ export class QueueService {
       // An account that account health takes out is left as a paused one is (§7.6), unless this run is its trial.
       await withAccountHealth(this.prisma, session.ownerId, session.assignedRunnerId, runner, now, session.id),
       now,
+      session.model,
     );
     if (!move || (!move.defaultRemoved && !(runner.capabilities ?? []).includes(ACCOUNT_MOVE_CAPABILITY[engine]))) {
       return accounts;

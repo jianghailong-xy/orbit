@@ -162,12 +162,12 @@ const subagentRow = (label: string) => {
 };
 
 describe('the SubAgents group on the Agent (docs/subagent-design.md §7)', () => {
-  it('shows the four rows with the board copy and the defaults: on, on, every provider, 4', async () => {
+  it('shows the three rows with the board copy and the defaults: on, on, every provider', async () => {
     mount(workspace(), {});
     await openEditor();
     const group = form().querySelector<HTMLElement>('.subagents-group')!;
     expect([...group.querySelectorAll('.rd-set-label')].map((el) => el.textContent)).toEqual([
-      'SubAgents', 'Workflows', 'Providers', 'Running at once',
+      'SubAgents', 'Workflows', 'Providers',
     ]);
     expect(subagentRow('SubAgents').querySelector('.rd-set-desc')?.textContent)
       .toBe('Let this agent hand work to other providers in the same folder');
@@ -178,15 +178,11 @@ describe('the SubAgents group on the Agent (docs/subagent-design.md §7)', () =>
     expect(subagentRow('Providers').querySelector('.rd-set-desc')?.textContent)
       .toBe('All enabled providers. Block one to keep SubAgents off it.');
     expect(squash(subagentRow('Providers').querySelector('button')?.textContent)).toBe('6 of 6 · Edit');
-    expect(subagentRow('Running at once').querySelector('.rd-set-desc')?.textContent)
-      .toBe('Per session: delegated SubAgents and workflow calls together');
-    expect(subagentRow('Running at once').querySelector<HTMLInputElement>('input')?.value).toBe('4');
   });
 
   it('saves the switch through its own PATCH /workspaces/:id', async () => {
-    const { writes } = mount(workspace({ subagentsMaxRunning: 6 }), {});
+    const { writes } = mount(workspace(), {});
     await openEditor();
-    expect(subagentRow('Running at once').querySelector<HTMLInputElement>('input')?.value).toBe('6');
     await click(subagentRow('SubAgents').querySelector<HTMLElement>('[role="switch"]')!);
     expect(writes).toEqual([
       { method: 'PATCH', path: `/workspaces/${WORKSPACE_ID}`, body: { subagentsEnabled: false } },

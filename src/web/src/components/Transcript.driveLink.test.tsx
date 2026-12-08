@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type RunEvent, Transcript } from './Transcript';
 import { DriveFilePicker } from './drive/DriveFilePicker';
+import { DriveTransferCard } from './drive/DriveTransferCard';
 import { materializeReferences } from '../lib/composerRefs';
 
 /**
@@ -14,9 +15,14 @@ import { materializeReferences } from '../lib/composerRefs';
  * Add from Files picker hands back the paths of the files picked (board docs/mocks/drive/02-web frame 8).
  */
 
-vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), api: vi.fn() }));
-const { api } = await import('../api');
+vi.mock('../api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api')>()),
+  api: vi.fn(),
+  authedFetch: vi.fn(),
+}));
+const { api, authedFetch } = await import('../api');
 const apiMock = vi.mocked(api);
+const fetchMock = vi.mocked(authedFetch);
 
 const FILE = {
   id: 'e1', parentId: 'f1', kind: 'FILE', name: 'sign-in-copy.md', sizeBytes: 4096, path: '/Orbit UI migration/sign-in-copy.md',
@@ -26,10 +32,19 @@ const FILE = {
 let container: HTMLDivElement;
 let root: Root;
 let client: QueryClient;
+let currentLocation = '/sessions/s1';
+
+function LocationProbe() {
+  const loc = useLocation();
+  currentLocation = `${loc.pathname}${loc.search}`;
+  return null;
+}
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   apiMock.mockReset();
+  fetchMock.mockReset();
+  currentLocation = '/sessions/s1';
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
   document.body.append(container);
@@ -38,13 +53,17 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
-const mount = async (node: React.ReactNode) => {
+const mount = async (node: React.ReactNode, initialEntry = '/sessions/s1') => {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>{node}</MemoryRouter>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          <LocationProbe />
+          {node}
+        </MemoryRouter>
       </QueryClientProvider>,
     );
   });
@@ -89,6 +108,138 @@ describe('a reply linking a drive file', () => {
     apiMock.mockRejectedValue(new Error('not found'));
     await reply('[old.png](orbit-drive:e9)');
     expect(container.querySelector('.drive-file-card.gone')?.textContent).toContain('No longer in Files');
+  });
+
+  it('previews a Drive image in place over the session so closing it does not jump to Drive', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
+    apiMock.mockResolvedValue({
+      id: 'img1',
+      parentId: 'f-previews',
+      kind: 'FILE',
+      name: 'session-menu-light.png',
+      sizeBytes: 38_000,
+      mtime: '2026-12-07T12:00:00Z',
+      currentVersionId: 'v1',
+      seq: 1,
+      createdAt: '2026-12-07T12:00:00Z',
+      updatedAt: '2026-12-07T12:00:00Z',
+      lastWriter: { kind: 'AGENT', sessionId: null, runnerId: 'r1', at: '2026-12-07T12:00:00Z' },
+      path: '/Previews/android-menu-consistency/session-menu-light.png',
+      trashedAt: null,
+      trashGroupId: null,
+    });
+    fetchMock.mockResolvedValue(new Response('pngdata', { status: 200 }));
+
+    await reply('![session-menu-light.png](orbit-drive:img1)');
+    const card = container.querySelector<HTMLAnchorElement>('a.drive-file-card')!;
+    expect(currentLocation).toBe('/sessions/s1');
+
+    await act(async () => {
+      card.click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('.orbit-image-preview img')?.getAttribute('src')).toBe('blob:7');
+    });
+    expect(currentLocation).toBe('/sessions/s1');
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('.orbit-image-preview [aria-label="Close"]')!.click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('.orbit-image-preview')).toBeNull();
+    });
+    expect(currentLocation).toBe('/sessions/s1');
+
+    // Opening again and choosing Show in Drive explicitly navigates to its folder in Drive.
+    await act(async () => {
+      card.click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('.orbit-image-preview [aria-label="Show in Drive"]')).not.toBeNull();
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('.orbit-image-preview [aria-label="Show in Drive"]')!.click();
+    });
+    expect(document.querySelector('.orbit-image-preview')).toBeNull();
+    expect(currentLocation).toBe('/drive?folder=f-previews');
+  });
+
+  it('still navigates to Drive for a non-previewable file card', async () => {
+    apiMock.mockResolvedValue({
+      ...FILE,
+      id: 'z1',
+      parentId: 'f1',
+      name: 'archive.zip',
+      path: '/Orbit UI migration/archive.zip',
+    });
+    await reply('[archive.zip](orbit-drive:z1)');
+    const card = container.querySelector<HTMLAnchorElement>('a.drive-file-card')!;
+    await act(async () => {
+      card.click();
+    });
+    expect(document.querySelector('.orbit-image-preview')).toBeNull();
+    expect(currentLocation).toBe('/drive?folder=f1&file=z1');
+  });
+
+  it('previews a transfer card image row in place over the session, while Show in Drive navigates to Drive', async () => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
+    apiMock.mockResolvedValue({
+      id: 'img2',
+      parentId: 'f-previews',
+      kind: 'FILE',
+      name: 'folder-options-menu-light.png',
+      sizeBytes: 28_000,
+      mtime: '2026-12-07T12:00:00Z',
+      currentVersionId: 'v1',
+      seq: 1,
+      createdAt: '2026-12-07T12:00:00Z',
+      updatedAt: '2026-12-07T12:00:00Z',
+      lastWriter: { kind: 'OWNER', sessionId: null, runnerId: null, at: '2026-12-07T12:00:00Z' },
+      path: '/Previews/folder-options-menu-light.png',
+      trashedAt: null,
+      trashGroupId: null,
+    });
+    fetchMock.mockResolvedValue(new Response('png', { status: 200 }));
+
+    await mount(
+      <DriveTransferCard
+        kind="put"
+        live={false}
+        files={[
+          { id: 't1', path: '/Previews/folder-options-menu-light.png', status: 'done', sent: 28_000, size: 28_000, link: 'orbit-drive:img2' },
+          { id: 't2', path: '/Previews/folder-options-menu-dark.png', status: 'done', sent: 29_000, size: 29_000, link: 'orbit-drive:img3' },
+        ]}
+      />,
+    );
+
+    const fileButton = [...container.querySelectorAll<HTMLButtonElement>('button.drive-xfer-link')].find(
+      (b) => b.textContent === 'folder-options-menu-light.png',
+    )!;
+    await act(async () => {
+      fileButton.click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('.orbit-image-preview img')?.getAttribute('src')).toBe('blob:3');
+    });
+    expect(currentLocation).toBe('/sessions/s1');
+
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('.orbit-image-preview [aria-label="Close"]')!.click();
+    });
+    await vi.waitFor(() => {
+      expect(document.querySelector('.orbit-image-preview')).toBeNull();
+    });
+    expect(currentLocation).toBe('/sessions/s1');
+
+    const showInDrive = [...container.querySelectorAll<HTMLButtonElement>('button.drive-xfer-link')].find(
+      (b) => b.textContent === 'Show in Drive',
+    )!;
+    await act(async () => {
+      showInDrive.click();
+    });
+    await vi.waitFor(() => {
+      expect(currentLocation).toBe('/drive?folder=f-previews&file=img2');
+    });
   });
 });
 

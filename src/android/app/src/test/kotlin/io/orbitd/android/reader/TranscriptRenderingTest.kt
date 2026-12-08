@@ -108,6 +108,17 @@ class TranscriptRenderingTest {
         assertEquals(1, grouped.size)
         assertEquals(listOf(1L, 5L), grouped.single().steps.map { it.event.seq })
     }
+    @Test fun promptSuggestionEventsDrawNoTranscriptRows() {
+        val events = listOf(
+            event(1, "user", """{"text":"Check CI"}"""),
+            event(2, "assistant", """{"text":"CI is red on one test."}"""),
+            event(3, "turn_end", """{"subtype":"success"}"""),
+            event(4, "prompt_suggestion", """{"text":"file a task for the frames test gloss timeout","source":"engine"}"""),
+        )
+        val rows = transcriptRows(events)
+        assertEquals(listOf(1L, 2L), rows.map { it.event.seq })
+        assertTrue(rows.none { it.event.type == "prompt_suggestion" })
+    }
     @Test fun aGuestReadsAnAttachmentThroughTheGuestDoor() {
         val id = "01a0cca7-8609-70ed-a0e2-d4b55b832b60"
         val attachment = "01a0cca7-8609-70ed-a0e2-d4b55b832b61"

@@ -493,6 +493,35 @@ describe('Show both languages', () => {
     );
   });
 
+  it('images under list items are drawn once, never duplicated or flattened into the original', async () => {
+    const event: RunEvent = {
+      seq: 2,
+      type: 'assistant',
+      payload: {
+        text: [
+          '- **iOS Simulator (iPhone 17 Pro):**',
+          '  ![ios-chinese-light.png](https://example.com/ios-light.png)',
+          '  ![ios-chinese-dark.png](https://example.com/ios-dark.png)',
+        ].join('\n'),
+        translation: {
+          lang: 'zh-Hans',
+          text: [
+            '- **iOS 模拟器（iPhone 17 Pro）：**',
+            '  ![ios-chinese-light.png](https://example.com/ios-light.png)',
+            '  ![ios-chinese-dark.png](https://example.com/ios-dark.png)',
+          ].join('\n'),
+        },
+      },
+      ts: TS,
+    };
+    await both(<Transcript events={[user(1, done), event]} />);
+    expect(container.querySelectorAll('.chat-interleaved img')).toHaveLength(2);
+    expect(container.querySelectorAll('.chat-bilingual-original img')).toHaveLength(0);
+    const original = withoutFoot(container.querySelector('.chat-bilingual-original')!);
+    expect(original).toBe('iOS Simulator (iPhone 17 Pro):');
+    expect(original).not.toContain('ios-chinese-light.png');
+  });
+
   it('a reply whose blocks do not pair is drawn whole, translation over the English under the divider (frame 4)', async () => {
     await both(<Transcript events={[user(1, done), fixtureReply(2, MERGED)]} />);
     expect(container.querySelector('.chat-interleaved')).toBeNull();

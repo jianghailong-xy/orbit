@@ -245,27 +245,32 @@ struct ConsoleView: View {
             }
             Spacer(minLength: 8)
             if let session {
-                HStack(spacing: 6) {
+                HStack(spacing: 12) {
                     if session.effectiveLifecycleState != .trash,
                        let projectID = SessionProjectSheet.projectID(of: session) {
                         macProjectSessionsButton(projectID, session: session)
                     }
-                    sessionMenu(session)
-                        .macPlainMenu()
-                        .help("More actions")
-                    // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
-                    // session can't be shared (docs/share-links-design.md §3).
-                    if session.effectiveLifecycleState != .trash {
-                        Button { showShare = true } label: {
-                            Label("Share session", systemImage: "square.and.arrow.up")
-                                .labelStyle(.iconOnly)
-                                .font(.orbitGlyph)
-                                .foregroundStyle(OrbitTokens.Palette.text1)
-                                .frame(width: 32, height: 32)
-                                .contentShape(Rectangle())
+                    // Web's `.workspace-header-actions`: ⋯ then Share, 30×30 buttons 14pt apart
+                    // with 18pt glyphs in `text1` (`SessionHeaderIcons.tsx`, `index.css`).
+                    HStack(spacing: 14) {
+                        sessionMenu(session)
+                            .macPlainMenu()
+                            .modifier(MacSessionHeaderActionChrome())
+                            .help("More actions")
+                        // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
+                        // session can't be shared (docs/share-links-design.md §3).
+                        if session.effectiveLifecycleState != .trash {
+                            Button { showShare = true } label: {
+                                SessionHeaderShareIcon()
+                                    .foregroundStyle(OrbitTokens.Palette.text1)
+                                    .frame(width: 30, height: 30)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .modifier(MacSessionHeaderActionChrome())
+                            .accessibilityLabel("Share session")
+                            .help("Share a read-only link to this session")
                         }
-                        .buttonStyle(.plain)
-                        .help("Share a read-only link to this session")
                     }
                 }
             }
@@ -1174,10 +1179,9 @@ struct ConsoleView: View {
             #if os(iOS)
             Image(systemName: "ellipsis")
             #else
-            Image(systemName: "ellipsis")
-                .font(.orbitGlyph)
+            SessionHeaderMoreIcon()
                 .foregroundStyle(OrbitTokens.Palette.text1)
-                .frame(width: 32, height: 32)
+                .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
             #endif
         }

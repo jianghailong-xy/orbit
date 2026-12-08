@@ -66,8 +66,18 @@ func TestAntigravityACPExtractInlineError(t *testing.T) {
 	if !ok || !strings.HasPrefix(msg, "agent executor error:") {
 		t.Fatalf("extractAgyACPInlineError = (%q, %v)", msg, ok)
 	}
+	quotaLine := "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s."
+	if got, ok := extractAgyACPInlineError("⚠ " + quotaLine); !ok || got != quotaLine {
+		t.Fatalf("extractAgyACPInlineError(quota) = (%q, %v)", got, ok)
+	}
+	if got, ok := extractAgyACPInlineError("⚠\ufe0f " + quotaLine); !ok || got != quotaLine {
+		t.Fatalf("extractAgyACPInlineError(quota emoji) = (%q, %v)", got, ok)
+	}
 	if _, ok := extractAgyACPInlineError("Normal assistant text mentioning ⚠ warning."); ok {
 		t.Fatal("normal assistant text was misclassified as an inline error")
+	}
+	if _, ok := extractAgyACPInlineError("The model replied: ⚠ " + quotaLine); ok {
+		t.Fatal("quoted warning mid-sentence was misclassified as an inline error")
 	}
 }
 

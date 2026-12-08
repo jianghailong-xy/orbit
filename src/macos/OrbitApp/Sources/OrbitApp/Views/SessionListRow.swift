@@ -170,6 +170,19 @@ private struct LazyContextMenu<Content: View>: View {
 }
 
 #if os(macOS)
+private struct MacSessionRowHoverProbeIDKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    /// Test-only hook used by `MacSessionRowHoverShotsTests` to toggle a row's `@State hovering`
+    /// after the `List` (`NSTableView`) has mounted, verifying live cell repainting on macOS.
+    var macSessionRowHoverProbeID: String? {
+        get { self[MacSessionRowHoverProbeIDKey.self] }
+        set { self[MacSessionRowHoverProbeIDKey.self] = newValue }
+    }
+}
+
 /// Preconverted dynamic hover colors for macOS session rows (hoisted outside the generic
 /// `MacSessionRowHighlight<MenuContent>` since Swift forbids static stored properties on generic types).
 private enum MacSessionRowHoverPalette {
@@ -193,6 +206,7 @@ private enum MacSessionRowHoverPalette {
 private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
+    @Environment(\.macSessionRowHoverProbeID) private var hoverProbeID
     let sessionID: String
     let projectID: String?
     let menu: () -> MenuContent
@@ -227,6 +241,9 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
             }
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
+            .onChange(of: hoverProbeID) { _, id in
+                if let id { hovering = (id == sessionID) } else if hovering { hovering = false }
+            }
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
     }
 

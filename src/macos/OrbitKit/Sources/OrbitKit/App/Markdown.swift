@@ -97,11 +97,14 @@ private func isFenceMarker(_ line: Substring) -> Bool {
 
 // MARK: - AST → block mapping
 
-/// Most block markup maps to a single block; a paragraph is the exception — one that embeds image(s)
-/// fans out into interleaved paragraph/image blocks (see `paragraphBlocks`).
+/// Most block markup maps to a single block; paragraphs and lists fan out when they embed images
+/// (see `paragraphBlocks` and `listBlocks`), because inline Markdown drops images to their alt text.
 private func blocks(from markup: Markup) -> [MarkdownBlock] {
     if let paragraph = markup as? Paragraph {
         return paragraphBlocks(paragraph)
+    }
+    if let list = markup as? ListItemContainer {
+        return listBlocks(list)
     }
     return block(from: markup).map { [$0] } ?? []
 }
@@ -120,11 +123,6 @@ private func block(from markup: Markup) -> MarkdownBlock? {
 
     case is ThematicBreak:
         return .rule
-
-    case let list as ListItemContainer:   // UnorderedList or OrderedList
-        var items: [MarkdownListItem] = []
-        flatten(list, depth: 0, into: &items)
-        return .list(items: items)
 
     case let table as Table:
         return .table(makeTable(table))
@@ -183,31 +181,69 @@ public func tableCellBlocks(_ cell: String) -> [MarkdownBlock] {
     return paragraphBlocks(paragraph)
 }
 
-/// Flatten a (possibly nested) list into items tagged with their nesting depth, mirroring the
-/// hand-rolled parser's `indent` model. Ordered numbering counts up from the list's start index.
-private func flatten(_ list: ListItemContainer, depth: Int, into items: inout [MarkdownListItem]) {
-    let ordered = list is OrderedList
-    var number: Int? = (list as? OrderedList).map { Int($0.startIndex) }
-
-    for item in list.listItems {
-        var text = ""
-        var assignedText = false
-        var sublists: [ListItemContainer] = []
-
-        for child in item.children {
-            if let sublist = child as? ListItemContainer {
-                sublists.append(sublist)
-            } else if !assignedText {
-                text = (child as? Paragraph).map(inlineText(of:)) ?? trimTrailingNewline(child.format())
-                assignedText = true
-            }
+/// Flatten a (possibly nested) list into `.list` blocks, splitting out any embedded images as
+/// standalone `.image` blocks so they render as pictures rather than falling back to alt-text
+/// filenames in `AttributedString(markdown:)`. A list with no images produces one `.list(items:)`.
+private func listBlocks(_ list: ListItemContainer) -> [MarkdownBlock] {
+    var result: [MarkdownBlock] = []
+    var pending: [MarkdownListItem] = []
+    func flushPending() {
+        if !pending.isEmpty {
+            result.append(.list(items: pending))
+            pending.removeAll()
         }
-
-        items.append(MarkdownListItem(indent: depth, ordered: ordered, number: number, text: text,
-                                      checkbox: item.checkbox.map { $0 == .checked }))
-        if let n = number { number = n + 1 }
-        for sublist in sublists { flatten(sublist, depth: depth + 1, into: &items) }
     }
+    func walk(_ container: ListItemContainer, depth: Int) {
+        let ordered = container is OrderedList
+        var number: Int? = (container as? OrderedList).map { Int($0.startIndex) }
+        for item in container.listItems {
+            var assignedText = false
+            var sublists: [ListItemContainer] = []
+            var trailingBlocks: [MarkdownBlock] = []
+            let checkbox = item.checkbox.map { $0 == .checked }
+
+            for child in item.children {
+                if let sublist = child as? ListItemContainer {
+                    sublists.append(sublist)
+                } else if let paragraph = child as? Paragraph {
+                    let parts = paragraphBlocks(paragraph)
+                    if !assignedText {
+                        assignedText = true
+                        if case .paragraph(let text)? = parts.first {
+                            pending.append(MarkdownListItem(indent: depth, ordered: ordered, number: number,
+                                                            text: text, checkbox: checkbox))
+                            trailingBlocks.append(contentsOf: parts.dropFirst())
+                        } else {
+                            trailingBlocks.append(contentsOf: parts)
+                        }
+                    } else {
+                        trailingBlocks.append(contentsOf: parts.filter {
+                            if case .image = $0 { return true }
+                            return false
+                        })
+                    }
+                } else if !assignedText {
+                    let text = trimTrailingNewline(child.format())
+                    pending.append(MarkdownListItem(indent: depth, ordered: ordered, number: number,
+                                                    text: text, checkbox: checkbox))
+                    assignedText = true
+                }
+            }
+            if !assignedText {
+                pending.append(MarkdownListItem(indent: depth, ordered: ordered, number: number,
+                                                text: "", checkbox: checkbox))
+            }
+            if let n = number { number = n + 1 }
+            if !trailingBlocks.isEmpty {
+                flushPending()
+                result.append(contentsOf: trailingBlocks)
+            }
+            for sublist in sublists { walk(sublist, depth: depth + 1) }
+        }
+    }
+    walk(list, depth: 0)
+    flushPending()
+    return result
 }
 
 private func makeTable(_ table: Table) -> MarkdownTable {

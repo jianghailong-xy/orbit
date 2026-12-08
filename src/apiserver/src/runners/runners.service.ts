@@ -166,7 +166,7 @@ export class RunnersService {
         // When it was last heard from (runners/runner-presence.ts), shown as `lastHeartbeatAt`, and the
         // sessions its background jobs hold slots for, which `activeSessions` counts while it is online.
         ...RUNNER_BEATS,
-        presence: { select: { ...RUNNER_PRESENCE, backgroundJobSessionIds: true } },
+        presence: { select: { ...RUNNER_PRESENCE, backgroundJobSessionIds: true, subagentSlots: true } },
         enrolledAt: true,
         position: true,
         availableCommands: true,

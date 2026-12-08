@@ -10,7 +10,7 @@ import kotlin.math.ceil
 
 /** One auto-retry row of the transcript (OrbitKit `AutoRetryNotice`, projected by [EngineReading]): the runtime's own sentence,
  * which failure it is, whether the session went on past it, and whether the bubble it would re-send is the line right above. */
-internal data class AutoRetryNotice(val message: String, val quota: Boolean, val stale: Boolean, val afterUserMsg: Boolean)
+internal data class AutoRetryNotice(val message: String, val quota: Boolean, val stale: Boolean, val afterUserMsg: Boolean, val tsMs: Long? = null)
 
 /**
  * What the auto-retry card shows (OrbitKit `AutoRetryLogic`, web `AutoRetryCard`): the transcript supplies the failure, the
@@ -85,7 +85,7 @@ internal object AutoRetryLogic {
         val gaveUp = live && at == null && attempts >= maxAttempts(quota)
         val needsYou = live && !armed && !firing
         val window = quotaWindow(notice.message)
-        val rearm = if (quota) EngineErrors.parseQuotaResetAt(notice.message, nowMs)
+        val rearm = if (quota) EngineErrors.parseQuotaResetAt(notice.message, notice.tsMs ?: nowMs)?.takeIf { it > nowMs }
             else EngineErrors.apiErrorRetryAt(attempts, nowMs, rand)
         val canArm = live && !armed && !firing && !gaveUp && rearm != null
         // The runner's own connection broke before the provider answered (Antigravity's `request failed:`):

@@ -581,11 +581,10 @@ export const BILINGUAL_COLLAPSE_LINES = 6;
 export const BILINGUAL_LINE_CHARS = 60;
 
 /** The English drawn under the owner's translated message, and under a reply whose blocks do not pair
- *  (bilingualPairs answers null): its prose only. A fenced code block is drawn once, in the
+ *  (bilingualPairs answers null): its prose only. Fenced code blocks and images are drawn once, in the
  *  translation above it, never again in the English (board mark D). */
 export function bilingualEnglish(text: string): string {
-  return text
-    .replace(/^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, '')
+  return stripImages(text.replace(/^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm, ''))
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -642,7 +641,37 @@ const ITEM = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)$/;
 const BREAK = /^ {0,3}([-*_])(?: *\1){2,} *$/;
 const QUOTE = /^ {0,3}>/;
 const TABLE = /^ *\|/;
-const IMAGES = /^(?:!\[[^\]]*\]\([^)]*\)\s*)+$/;
+const IMAGES = /^(?:(?:\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)|!\[[^\]]*\]\([^)]*\))\s*)+$/;
+const IMAGE_OR_CODE = /(`+)[^`\n][^\n]*?\1|\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)/g;
+const EMPTY_MARKER = /^(?:[-*+]|\d{1,9}[.)]|>)$/;
+
+/** Remove Markdown images (outside inline code spans) from bilingual original prose so pictures are
+ *  drawn once, from the translation, and never repeated or flattened to their alt-text filenames. */
+function stripImages(text: string): string {
+  if (!text.includes('![')) return text;
+  const out: string[] = [];
+  for (const line of text.split('\n')) {
+    if (!line.includes('![')) {
+      out.push(line);
+      continue;
+    }
+    const lead = line.slice(0, indentOf(line));
+    let removed = false;
+    const stripped = line.slice(lead.length).replace(IMAGE_OR_CODE, (match, code?: string) => {
+      if (code) return match;
+      removed = true;
+      return '';
+    });
+    if (!removed) {
+      out.push(line);
+      continue;
+    }
+    const cleaned = stripped.replace(/[ \t]{2,}/g, ' ').trim();
+    if (cleaned === '' || EMPTY_MARKER.test(cleaned)) continue;
+    out.push(lead + cleaned);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 
 function indentOf(line: string): number {
   return line.length - line.replace(/^ +/, '').length;
@@ -654,7 +683,15 @@ function dedent(line: string, n: number): string {
 }
 
 function startsBlock(line: string): boolean {
-  return FENCE.test(line) || HEADING.test(line) || BREAK.test(line) || ITEM.test(line) || QUOTE.test(line) || TABLE.test(line);
+  return (
+    FENCE.test(line) ||
+    HEADING.test(line) ||
+    BREAK.test(line) ||
+    ITEM.test(line) ||
+    QUOTE.test(line) ||
+    TABLE.test(line) ||
+    IMAGES.test(line.trim())
+  );
 }
 
 function bilingualBlocks(text: string): BilingualBlock[] {
@@ -688,7 +725,10 @@ function bilingualBlocks(text: string): BilingualBlock[] {
     }
     const heading = HEADING.exec(line);
     if (heading) {
-      push('heading', line.trim(), heading[2].replace(/(?:^| +)#+ *$/, '').trim());
+      const raw = heading[2].replace(/(?:^| +)#+ *$/, '').trim();
+      const words = stripImages(raw);
+      if (raw.includes('![') && words === '') push('other', line.trim());
+      else push('heading', line.trim(), words);
       i++;
       continue;
     }
@@ -707,7 +747,13 @@ function bilingualBlocks(text: string): BilingualBlock[] {
         body.push(dedent(lines[i], column));
         i++;
       }
-      blocks.push({ kind: 'item', depth, marker: item[2], body: body.join('\n'), words: body.join('\n') });
+      const joined = body.join('\n');
+      const words = stripImages(joined);
+      if (IMAGES.test(joined.trim()) || (joined.includes('![') && words === '')) {
+        push('other', joined.trim());
+      } else {
+        blocks.push({ kind: 'item', depth, marker: item[2], body: joined, words });
+      }
       items.push(column);
       continue;
     }
@@ -717,13 +763,28 @@ function bilingualBlocks(text: string): BilingualBlock[] {
         body.push(lines[i].replace(/^ {0,3}> ?/, ''));
         i++;
       }
-      push('quote', body.join('\n'));
+      const joined = body.join('\n');
+      const words = stripImages(joined);
+      if (IMAGES.test(joined.trim()) || (joined.includes('![') && words === '')) {
+        push('other', joined.trim());
+      } else {
+        push('quote', joined, words);
+      }
       continue;
     }
     if (TABLE.test(line)) {
       const body: string[] = [];
       while (i < lines.length && TABLE.test(lines[i])) {
         body.push(dedent(lines[i], indent));
+        i++;
+      }
+      push('other', body.join('\n'));
+      continue;
+    }
+    if (IMAGES.test(line.trim())) {
+      const body: string[] = [];
+      while (i < lines.length && IMAGES.test(lines[i].trim()) && indentOf(lines[i]) >= base) {
+        body.push(lines[i].trim());
         i++;
       }
       push('other', body.join('\n'));
@@ -736,7 +797,12 @@ function bilingualBlocks(text: string): BilingualBlock[] {
       i++;
     }
     const joined = body.join('\n');
-    push(IMAGES.test(joined.trim()) ? 'other' : 'paragraph', joined);
+    const words = stripImages(joined);
+    if (IMAGES.test(joined.trim()) || (joined.includes('![') && words === '')) {
+      push('other', joined.trim());
+    } else {
+      push('paragraph', joined, words);
+    }
   }
   return blocks;
 }
