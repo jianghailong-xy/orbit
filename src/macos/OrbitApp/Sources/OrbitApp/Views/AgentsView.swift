@@ -3161,7 +3161,6 @@ struct AgentFormContent: View {
     @State private var workDir = ""
     @State private var enabled = true
     @State private var subagentsEnabled = true
-    @State private var subagentsMaxRunning = SubagentSettings.defaultMaxRunning
     @State private var workflowsEnabled = true
     @State private var confirmingDelete = false
     #if os(macOS)
@@ -3245,7 +3244,7 @@ struct AgentFormContent: View {
             }
 
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
-                                    workflowsEnabled: $workflowsEnabled, maxRunning: $subagentsMaxRunning)
+                                    workflowsEnabled: $workflowsEnabled)
 
             if let env = agent.env, !env.isEmpty {
                 Section("Environment") {
@@ -3318,7 +3317,6 @@ struct AgentFormContent: View {
         workDir = agent.workDir ?? ""
         enabled = agent.enabled ?? true
         subagentsEnabled = agent.subagentsEnabled ?? true
-        subagentsMaxRunning = SubagentSettings.maxRunning(agent.subagentsMaxRunning)
         workflowsEnabled = agent.workflowsEnabled ?? true
     }
 
@@ -3336,7 +3334,6 @@ struct AgentFormContent: View {
         || workDir != (agent.workDir ?? "")
         || enabled != (agent.enabled ?? true)
         || subagentsEnabled != (agent.subagentsEnabled ?? true)
-        || subagentsMaxRunning != SubagentSettings.maxRunning(agent.subagentsMaxRunning)
         || workflowsEnabled != (agent.workflowsEnabled ?? true)
     }
 
@@ -3360,8 +3357,6 @@ struct AgentFormContent: View {
             enabled: enabled,
             // SubAgents: each only when moved.
             subagentsEnabled: subagentsEnabled != (agent.subagentsEnabled ?? true) ? subagentsEnabled : nil,
-            subagentsMaxRunning: subagentsMaxRunning != SubagentSettings.maxRunning(agent.subagentsMaxRunning)
-                ? subagentsMaxRunning : nil,
             workflowsEnabled: workflowsEnabled != (agent.workflowsEnabled ?? true) ? workflowsEnabled : nil
         )
         Task { await agents.save(agent.id, req) }

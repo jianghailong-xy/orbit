@@ -317,8 +317,7 @@ Claude 的额度或登录失败先在下一个未尝试且合格的账号上重�
 - 每个 SubAgent 的结果带 `changedFiles`；两个并行的 SubAgent 改了同一个文件时，后结束的那个的结果里加一句
   `Also changed by <runId>: <path>`，父 Agent 能看到并自己核对。
 
-并发上限：每个父会话同时最多 4 个（设置可调），另受 runner 的 `maxConcurrent` 之外的一个进程上限保护，与 `bg_run` 的上限
-分开计数。
+并发上限：与会话共享所在 runner 的 `maxConcurrent` 槽位池（`activeSessions + runningSubagents <= runner.maxConcurrent`，本地和远程 SubAgent 均在满载时按 FIFO 排队直到有槽位释放）；直接前台 `delegate` 调用可复用其活跃父会话的 1 个槽位以避免 `maxConcurrent = 1` 或满载死锁，原有每 workspace 的 `subagentsMaxRunning` 上限已由 `runner.maxConcurrent` 替代。
 
 ## 6. 数据与改动面
 
@@ -350,7 +349,7 @@ Claude 的额度或登录失败先在下一个未尝试且合格的账号上重�
   （`runner-api.controller.ts`），`runningSubagents` 的增减照旧。
 - 路由：`model-routing.ts` 增加 `routeSubagent(input)`，与 `routeTaskRun` 共用档位表和引擎状态读取；档位表扩成按模型。
 - 审批：`ApprovalCreateRequest` 加 `subagentRunId`；`reapApprovalsOfReturnedCalls` 跳过它。
-- 设置：Agent（workspace）上加 `subagentsEnabled`、`subagentsMaxRunning`；屏蔽列表放 owner 级
+- 设置：Agent（workspace）上加 `subagentsEnabled`（`subagentsMaxRunning` 已由 runner 级 `maxConcurrent` 替代）；屏蔽列表放 owner 级
   `UserPreferences.subagentBlockedProviders`；Optimize For 是账号级的 `UserPreferences.optimizeFor`（没设过 = Balance，owner，2026-11-19；
   原先复用 Agent 的 `modelRoutingOptimizeFor`，已不再读）。
 
