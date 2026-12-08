@@ -183,6 +183,33 @@ extension Font {
     static let orbitMenuCheck: Font = .system(size: 13, weight: .semibold)
     static let orbitMenuGroupLabel: Font = .system(size: 12.5)
     static let orbitMenuSubtitle: Font = .system(size: 12)
+    // The web's desktop Wiki typography (index.css `.wk-*` sizes, macOS only).
+    /// Directory column row label (`.wk-toc-item`): 13.5.
+    static let orbitWikiTocLabel: Font = .system(size: 13.5)
+    /// Directory column icon (`.wk-toc-item .tp-ico`): 15.
+    static let orbitWikiTocIcon: Font = .system(size: 15)
+    /// Directory column section/subtopic row (`.wk-toc-item.sec`, `.wk-toc-item.sub`): 12.5.
+    static let orbitWikiTocSub: Font = .system(size: 12.5)
+    /// Directory column document/category number (`.wk-toc-item .no`): 12 mono.
+    static let orbitWikiTocNum: Font = .system(size: 12, design: .monospaced)
+    /// Document & plan row number (`.wk-pl-doc > .no`, `.wk-pl-cat-h .no`): 12.5 semibold mono.
+    static let orbitWikiRowNum: Font = .system(size: 12.5, weight: .semibold, design: .monospaced)
+    /// Category header number on Home (`.wk-home .wk-pl-cat-h .no`): 13 semibold mono.
+    static let orbitWikiCatNum: Font = .system(size: 13, weight: .semibold, design: .monospaced)
+    /// Reading page large title (`.wk-art-page .t-title`, `.wk-pl-titlerow .t-title`): 30 semibold.
+    static let orbitWikiDocTitle: Font = .system(size: 30, weight: .semibold)
+    /// Reading page section heading (`.wk-art h2`): 20 semibold.
+    static let orbitWikiSectionHeading: Font = .system(size: 20, weight: .semibold)
+    /// Reading page browse/index group heading (`.wk-browse-cat > h2`, `.wk-az-g > h2`): 18 semibold.
+    static let orbitWikiGroupHeading: Font = .system(size: 18, weight: .semibold)
+    /// Reading page subheading (`.wk-dc-body h3`): 16 semibold.
+    static let orbitWikiSubHeading: Font = .system(size: 16, weight: .semibold)
+    /// Reading page body prose (`.wk-art`): 15.5.
+    static let orbitWikiProse: Font = .system(size: 15.5)
+    /// Reading page inline code block (`.wk-dc-code`): 13 mono.
+    static let orbitWikiCode: Font = .system(size: 13, design: .monospaced)
+    /// Entry/Run drawer title (`.wk-drawer .tdp-title`): 18 semibold.
+    static let orbitWikiDrawerTitle: Font = .system(size: 18, weight: .semibold)
 
     static func orbitHeading(_ level: Int) -> Font {
         // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).

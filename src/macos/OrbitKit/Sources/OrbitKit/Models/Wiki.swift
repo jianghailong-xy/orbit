@@ -1017,6 +1017,8 @@ public struct WikiSearchHit: Codable, Equatable, Sendable, Identifiable {
     public let changedAt: String?
     public let anchorCheckedRef: String?
     public let anchorCheckedAt: String?
+    /// The space slug the entry lives in, returned by cross-space search (`/wiki/search` with no space).
+    public let spaceSlug: String?
 }
 
 // MARK: - writes

@@ -314,6 +314,11 @@ public enum WikiArticleLogic {
         return segments
     }
 
+    /// Plain words with inline `code` and `**bold**` markers stripped (`wikiPlainWords`).
+    public static func plainWords(_ text: String) -> String {
+        segments(text).map(\.text).joined()
+    }
+
     /// The kinds an article's tags count, in the registry's order (`wikiArticleKindTags`).
     private static let kindPlurals: [(WikiEntryKind, String, String)] = [
         (.principle, "principle", "principles"), (.convention, "convention", "conventions"),
