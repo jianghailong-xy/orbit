@@ -602,6 +602,20 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val doneAtHead = donePlacement == CoordinatorCleanStart.Placement.Head
     val doneAfterIndex = (donePlacement as? CoordinatorCleanStart.Placement.After)?.index
     val doneInTail = donePlacement == null
+    // Whether the tail rail actually draws a card: omitting an empty `interaction-cards` list item keeps
+    // `Arrangement.spacedBy(12.dp)` from leaving a phantom 12 dp gap under the last row / Recap card.
+    val hasDoneCardInTail = doneInTail && state.session?.snapshot?.let { snap ->
+        snap.detail.text("projectId") != null &&
+            (snap.standing["project"] as? JsonObject)?.let { doc ->
+                val liveDone = ProjectDone.live(snap.standing["openItems"] as? JsonObject, ProjectDoc.status(doc))
+                ProjectDone.slot(doc, liveDone, snap.detail.text("waitingKind"), null) != ProjectDone.Slot.None
+            } == true
+    } == true
+    var keptDoneInTail by remember(model) { mutableStateOf(false) }
+    val doneProjectDoc = state.session?.snapshot?.standing?.get("project") as? JsonObject
+    if (hasDoneCardInTail) keptDoneInTail = true
+    else if (!doneInTail || doneProjectDoc == null || ProjectDoc.status(doneProjectDoc) == "DONE") keptDoneInTail = false
+    val hasTailCards = placedCards.tail.isNotEmpty() || hasDoneCardInTail || keptDoneInTail
     val hasHeadDecisionCards = placedCards.head.isNotEmpty() || placedMerges.head.isNotEmpty() || doneAtHead
     // The list item an inline owner request or inline/head decision card is drawn in; null for tail cards.
     val cardHostIndex: (String) -> Int? = { row ->
@@ -832,7 +846,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
     }
     LaunchedEffect(state.window.events, transcript?.textDrafts, transcript?.thinkingDrafts, transcript?.toolOutputs, follow, placed, repin,
-        state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId, showWorkingIndicator) {
+        state.session?.snapshot?.queuedTurns, pendingShown?.clientTurnId, sentShown?.turnId, showWorkingIndicator, recapCard) {
         if (placed && follow && !dragging && state.window.newerAfter == null && !state.loading) {
             withFrameNanos { }
             // A reader who stopped following during that frame stays where they went: a card brought into view, a touch.
@@ -848,6 +862,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     FollowsTailGeometry(list, model, pinned = { placed && follow && !dragging && state.window.newerAfter == null && !state.loading },
         moving = { positioning }) { positioning = it }
     val rail = remember(model) { RailHeight() }
+    LaunchedEffect(hasTailCards) { if (!hasTailCards) { cardsSize = 0; rail.grew(0) } }
     // Background agents' and workflows' progress, as their cards and the background list read it.
     val background = state.session?.snapshot?.background
     val taskActivity = remember(transcript?.taskProgress, state.window.events, background) {
@@ -1353,27 +1368,32 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         }
                         itemIdx++
                     }
-                    item(key = "newer") {
-                        if (displayedWindow.newerAfter != null) Box(
-                            // Extra bottom padding clears the floating jump-to-latest disc (30..70 dp above bottom) so the spinner stays visible while loading.
-                            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 36.dp)
-                                .testTag("transcript-load-newer")
-                                .semantics { contentDescription = "Loading newer messages…" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    if (displayedWindow.newerAfter != null) {
+                        item(key = "newer") {
+                            Box(
+                                // Extra bottom padding clears the floating jump-to-latest disc (30..70 dp above bottom) so the spinner stays visible while loading.
+                                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 36.dp)
+                                    .testTag("transcript-load-newer")
+                                    .semantics { contentDescription = "Loading newer messages…" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
+                        itemIdx++
                     }
-                    itemIdx++
                     tailCardsIndex[0] = itemIdx
-                    item(key = "interaction-cards") {
-                        Box(Modifier.onSizeChanged { cardsSize = it.height; if (rail.grew(it.height) && placed && follow && state.window.newerAfter == null) repin++ }) {
-                            SessionCards(cards, openLink, discuss = discussCard, tailCards = placedCards.tail, includeDone = doneInTail, includeMerges = false, env = cardsEnv)
+                    if (hasTailCards) {
+                        item(key = "interaction-cards") {
+                            Box(Modifier.onSizeChanged { cardsSize = it.height; if (rail.grew(it.height) && placed && follow && state.window.newerAfter == null) repin++ }) {
+                                SessionCards(cards, openLink, discuss = discussCard, tailCards = placedCards.tail, includeDone = doneInTail, includeMerges = false, env = cardsEnv)
+                            }
                         }
+                        itemIdx++
                     }
                     if (showWorkingIndicator) item(key = "working") { WorkingIndicator() }
                     // A08-4: what is still waiting in the queue, as the turns it will be — after the decisions, before the tail.
@@ -1391,7 +1411,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         }
                     }
                     // A06-12: the room the fade lies over, so a list at its tail has nothing in it — and the 1 dp anchor it always was.
-                    item(key = "tail") { Spacer(Modifier.height(COMPOSER_BAND_FADE + 1.dp).testTag("transcript-tail")) }
+                    // When the tail rail holds no cards, keep its testTag here so it does not add an empty `spacedBy` gap above the fade.
+                    item(key = "tail") {
+                        Box {
+                            if (!hasTailCards && cardsEnv != null) Box(Modifier.testTag("interaction-cards"))
+                            Spacer(Modifier.height(COMPOSER_BAND_FADE + 1.dp).testTag("transcript-tail"))
+                        }
+                    }
                 }
                 // iOS's floating disc (`scrollToBottomButton`): over the list's bottom centre, 6 dp above the fade, while the tail is
                 // out of view. "Your question" is the capsule over the list, as on iOS, so there is no "Last question" here.
