@@ -26,10 +26,11 @@ enum OrbitMenuTone: Equatable {
     case brand
 }
 
-enum OrbitMenuIcon: Equatable {
+enum OrbitMenuIcon {
     case system(String, tone: OrbitMenuTone = .default)
     case dot(OrbitMenuTone)
     case colorDot(Color)
+    case image(Image)
 }
 
 enum OrbitMenuTrailing: Equatable {
@@ -43,7 +44,7 @@ enum OrbitMenuTrailing: Equatable {
 enum OrbitMenuNode {
     case action(OrbitMenuAction)
     case submenu(OrbitMenuSubmenu)
-    case section(header: String?, items: [OrbitMenuNode])
+    case section(header: String?, headerImage: Image? = nil, items: [OrbitMenuNode])
     case divider
 }
 
@@ -134,10 +135,12 @@ struct OrbitMenuSubmenu {
 
 struct OrbitMenuSection {
     let header: String?
+    let headerImage: Image?
     let items: [OrbitMenuNode]
 
-    init(_ header: String? = nil, @OrbitMenuBuilder content: () -> [OrbitMenuNode]) {
+    init(_ header: String? = nil, headerImage: Image? = nil, @OrbitMenuBuilder content: () -> [OrbitMenuNode]) {
         self.header = header
+        self.headerImage = headerImage
         self.items = content()
     }
 }
@@ -169,7 +172,7 @@ enum OrbitMenuBuilder {
     }
 
     static func buildExpression(_ expression: OrbitMenuSection) -> [OrbitMenuNode] {
-        [.section(header: expression.header, items: expression.items)]
+        [.section(header: expression.header, headerImage: expression.headerImage, items: expression.items)]
     }
 
     static func buildExpression(_ expression: OrbitMenuDivider) -> [OrbitMenuNode] {
@@ -202,12 +205,12 @@ enum OrbitMenuBuilder {
 enum OrbitMenuRenderEntry: Identifiable {
     case action(id: String, OrbitMenuAction)
     case submenu(id: String, OrbitMenuSubmenu)
-    case header(id: String, String)
+    case header(id: String, String, Image?)
     case divider(id: String)
 
     var id: String {
         switch self {
-        case let .action(id, _), let .submenu(id, _), let .header(id, _), let .divider(id):
+        case let .action(id, _), let .submenu(id, _), let .header(id, _, _), let .divider(id):
             return id
         }
     }
@@ -248,13 +251,13 @@ func normalizeOrbitMenuNodes(_ nodes: [OrbitMenuNode]) -> [OrbitMenuRenderEntry]
                 result.append(.submenu(id: nextID(sub.id ?? sub.title, prefix: "sub"), sub))
             case .divider:
                 appendDividerIfNeeded()
-            case let .section(header, children):
+            case let .section(header, headerImage, children):
                 let inner = normalizeOrbitMenuNodes(children)
                 let hasHeader = header.map { !$0.isEmpty } ?? false
                 guard hasHeader || !inner.isEmpty else { continue }
                 appendDividerIfNeeded()
                 if let header, !header.isEmpty {
-                    result.append(.header(id: nextID(header, prefix: "hdr"), header))
+                    result.append(.header(id: nextID(header, prefix: "hdr"), header, headerImage))
                 }
                 for entry in inner {
                     // Re-key inner entries so duplicate titles across sections never collide.
@@ -263,8 +266,8 @@ func normalizeOrbitMenuNodes(_ nodes: [OrbitMenuNode]) -> [OrbitMenuRenderEntry]
                         result.append(.action(id: nextID(id, prefix: "s"), a))
                     case let .submenu(id, s):
                         result.append(.submenu(id: nextID(id, prefix: "s"), s))
-                    case let .header(id, h):
-                        result.append(.header(id: nextID(id, prefix: "s"), h))
+                    case let .header(id, h, img):
+                        result.append(.header(id: nextID(id, prefix: "s"), h, img))
                     case .divider:
                         appendDividerIfNeeded()
                     }
@@ -422,7 +425,7 @@ private struct OrbitMenuNativeNodes: View {
         switch node {
         case .divider:
             Divider()
-        case let .section(header, items):
+        case let .section(header, _, items):
             if let header, !header.isEmpty {
                 Section(header) {
                     OrbitMenuNativeNodes(nodes: items)
@@ -1279,14 +1282,24 @@ struct MacOrbitMenuCard: View {
                         .padding(.vertical, OrbitTokens.Menu.separatorMarginV)
                         .padding(.horizontal, OrbitTokens.Menu.separatorMarginH)
 
-                case let .header(_, text):
-                    Text(text)
-                        .font(.orbitMenuGroupLabel)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
-                        .lineLimit(wrapLabels ? nil : 1)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, OrbitTokens.Menu.groupLabelPaddingV)
-                        .padding(.horizontal, OrbitTokens.Menu.groupLabelPaddingH)
+                case let .header(_, text, image):
+                    HStack(spacing: 8) {
+                        if let image {
+                            image
+                                .resizable()
+                                .interpolation(.high)
+                                .scaledToFit()
+                                .frame(width: 16, height: 16)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                        }
+                        Text(text)
+                            .font(.orbitMenuGroupLabel)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            .lineLimit(wrapLabels ? nil : 1)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, OrbitTokens.Menu.groupLabelPaddingV)
+                    .padding(.horizontal, OrbitTokens.Menu.groupLabelPaddingH)
 
                 case let .action(id, action):
                     MacOrbitMenuActionRow(
@@ -1534,6 +1547,13 @@ private struct OrbitMenuLeadingIconView: View {
                 Circle()
                     .fill(disabled ? OrbitTokens.Menu.disabledFg : color)
                     .frame(width: 8, height: 8)
+            case let .image(image):
+                image
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .opacity(disabled ? 0.35 : 1)
             }
         }
         .frame(width: OrbitTokens.Menu.iconSlotWidth, alignment: .center)

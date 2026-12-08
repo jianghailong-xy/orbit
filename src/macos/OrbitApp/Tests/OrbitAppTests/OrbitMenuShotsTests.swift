@@ -88,7 +88,7 @@ final class OrbitMenuShotsTests: XCTestCase {
         let entries = normalizeOrbitMenuNodes(nodes)
         let kinds = entries.map { entry -> String in
             switch entry {
-            case let .header(_, text): return "H:\(text)"
+            case let .header(_, text, _): return "H:\(text)"
             case let .action(_, a): return "A:\(a.title)"
             case let .submenu(_, s): return "S:\(s.title)"
             case .divider: return "DIV"

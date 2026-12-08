@@ -1295,7 +1295,10 @@ struct ComposerView: View {
     private var modelMenu: some View {
         #if os(macOS)
         OrbitMenu(side: .top, align: .trailing, minWidth: 230, maxWidth: 340) {
-            OrbitMenuSection(engineTitleLabel) {
+            OrbitMenuSection(
+                engineTitleLabel,
+                headerImage: ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
+            ) {
                 if let route = smartRoute {
                     let noteText = [route.reasons.first, TaskDetailCopy.modelChangeAppliesToThisRun]
                         .compactMap { $0 }
@@ -1602,6 +1605,7 @@ struct ComposerView: View {
         }
         return .action(OrbitMenuAction(
             choice.label,
+            icon: .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)),
             disabled: gone == .deleted,
             selected: gone == nil,
             trailing: trailing
@@ -1674,9 +1678,13 @@ struct ComposerView: View {
         } else {
             let selected = choice.slug == console.provider
             let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
+            let icon: OrbitMenuIcon? = (choice.kind == .pool || choice.kind == .key)
+                ? .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label))
+                : nil
             OrbitMenuAction(
                 blocked ? SessionProviderChoices.providerName(on: console.engine, choice) : choice.label,
                 subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : nil,
+                icon: icon,
                 disabled: (blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider),
                 selected: !blocked && selected,
                 trailing: !blocked ? choice.labelDetail.map { .text($0) } : nil
