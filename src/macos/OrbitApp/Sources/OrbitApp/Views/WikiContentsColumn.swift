@@ -15,12 +15,56 @@ struct WikiContentsColumn: View {
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     /// The foot's Share opens the space's link panel, as the web column's Share button does.
     @State private var sharing = false
+    /// The space's public link, so the foot shows the green `Shared · Live` pill when one is open.
+    @State private var shareRead: ShareLinkRead?
     #endif
 
     var body: some View {
         if let wiki = model.wiki {
             // A space with a confirmed plan reads by its documents; before one, by its topic articles.
             let docGroups = WikiDocLogic.readsByDocs(wiki.docsDirectory) ? wiki.docsDirectory.map(WikiDocLogic.directoryGroups) ?? [] : []
+            #if os(macOS)
+            VStack(spacing: 0) {
+                if wiki.currentSpace != nil {
+                    columnHead(wiki)
+                        .padding(.horizontal, 16)
+                        .padding(.top, macSidebarCollapsed ? 38 : 16)
+                        .padding(.bottom, 10)
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        WikiContentsRows(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [],
+                                         at: model.nav.wikiContentsAt, docGroups: docGroups,
+                                         planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
+                                         macColumn: true, activityLit: model.nav.wikiActivityOnTop,
+                                         activityAlarm: activityAlarm(wiki), activityAlarmHelp: activityAlarmHelp(wiki),
+                                         activityWaiting: wiki.waiting, activeDocSection: wiki.activeDocSection,
+                                         openActivity: { open(.wikiActivity) },
+                                         pick: select)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 12)
+                }
+                macFoot
+            }
+            .background(OrbitTokens.Palette.bgBase)
+            .sheet(isPresented: $sharing) {
+                if let baseURL = model.baseURL, let space = wiki.currentSpace {
+                    ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) {
+                        shareRead = $0
+                    }
+                }
+            }
+            .task(id: wiki.currentSpace?.id) {
+                shareRead = await readShareLink(wiki.currentSpace?.id)
+            }
+            .task(id: wiki.currentSpace?.slug) {
+                await wiki.loadDocsDirectory()
+                await wiki.loadDirectory()
+                await wiki.loadPlan()
+                await wiki.loadSpaceHealth()
+            }
+            #else
             List {
                 ForEach(WikiContentsListLogic.columnRows(hasSpace: wiki.currentSpace != nil)) { row in
                     switch row {
@@ -37,26 +81,14 @@ struct WikiContentsColumn: View {
             }
             .listStyle(.plain)
             .softTopEdgeEffect()
-            #if os(macOS)
-            // The web's column: no system row separators or striping, a foot of Settings and Share under it.
-            .padding(.top, macSidebarCollapsed ? 38 : 12)
-            .scrollContentBackground(.hidden)
-            .safeAreaInset(edge: .bottom, spacing: 0) { macFoot }
-            .sheet(isPresented: $sharing) {
-                if let baseURL = model.baseURL, let space = wiki.currentSpace {
-                    ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) { _ in }
-                }
-            }
-            #endif
             .navigationTitle("")
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .task(id: wiki.currentSpace?.slug) {
                 await wiki.loadDocsDirectory()
                 await wiki.loadDirectory()
                 await wiki.loadPlan()
             }
+            #endif
         } else {
             ProgressView()
         }
@@ -75,7 +107,7 @@ struct WikiContentsColumn: View {
     private func head(_ space: WikiSpace, _ wiki: WikiModel) -> some View {
         HStack(spacing: 10) {
             #if os(macOS)
-            // The web column's page title.
+            // The web column's page title, aligned with the rows beneath it (margin-left: -6px on web).
             WikiSpacePicker(space: space, spaces: wiki.spaces, title: .orbitPageTitle,
                             pick: { slug in
                                 model.nav.popToRoot()
@@ -83,6 +115,7 @@ struct WikiContentsColumn: View {
                             },
                             manage: { open(.wikiSettings) },
                             create: { wiki.creating = true })
+                .padding(.leading, -6)
             #else
             WikiSpacePicker(space: space, spaces: wiki.spaces, title: .title3.weight(.semibold),
                             pick: { slug in
@@ -94,8 +127,10 @@ struct WikiContentsColumn: View {
             #endif
             Spacer(minLength: 0)
         }
+        #if os(iOS)
         .padding(.vertical, 4)
         .listRowSeparator(.hidden)
+        #endif
     }
 
     private var isMac: Bool {
@@ -107,34 +142,50 @@ struct WikiContentsColumn: View {
     }
 
     #if os(macOS)
-    /// `.wk-contents` foot: Settings and Share as bordered buttons under a hairline.
+    /// Maintenance health alarm dot on Activity (`WikiActivityRow` in `WikiPage.tsx`): red on error, amber on warn,
+    /// nil when healthy — never tied to the waiting count.
+    private func activityAlarmParts(_ wiki: WikiModel) -> [WikiStatusPart] {
+        guard let health = wiki.spaceHealth ?? wiki.activity?.health else { return [] }
+        return WikiHealthLogic.statusParts(health, now: Date(), narrow: false)
+            .filter { $0.mark == .dot && ($0.tone == .error || $0.tone == .warn) }
+    }
+
+    private func activityAlarm(_ wiki: WikiModel) -> WikiStatusPart.Tone? {
+        let dots = activityAlarmParts(wiki)
+        if dots.contains(where: { $0.tone == .error }) { return .error }
+        return dots.isEmpty ? nil : .warn
+    }
+
+    private func activityAlarmHelp(_ wiki: WikiModel) -> String {
+        activityAlarmParts(wiki).map(\.text).joined(separator: " · ")
+    }
+
+    private func readShareLink(_ spaceID: String?) async -> ShareLinkRead? {
+        guard let spaceID, let baseURL = model.baseURL else { return nil }
+        return try? await APIClient(baseURL: baseURL, tokenStore: model.tokenStore).shareLink(.wiki, spaceID)
+    }
+
+    private var shareLive: Bool {
+        shareRead?.link.map { $0.state != .ended } ?? false
+    }
+
+    /// `.wk-rail-foot`: Settings and Share (or green `Shared · Live`) under a hairline.
     private var macFoot: some View {
         VStack(spacing: 0) {
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
             HStack(spacing: 8) {
-                footButton(WikiModeCopy.settings, glyph: "gearshape") { open(.wikiSettings) }
-                footButton(SharePanelCopy.share, glyph: "globe") { sharing = true }
+                MacWikiFootButton(title: WikiModeCopy.settings, glyph: "gearshape") { open(.wikiSettings) }
+                if shareLive {
+                    MacWikiLiveShareButton(title: "Shared · Live") { sharing = true }
+                } else {
+                    MacWikiFootButton(title: "Share", glyph: "globe") { sharing = true }
+                }
                 Spacer(minLength: 0)
             }
-            .padding(12)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
         }
         .background(OrbitTokens.Palette.bgBase)
-    }
-
-    private func footButton(_ title: String, glyph: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: glyph).font(.orbitSubtext)
-                Text(title).font(.orbitSidebarLabel)
-            }
-            .foregroundStyle(OrbitTokens.Palette.text1)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
     #endif
 

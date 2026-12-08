@@ -1463,9 +1463,11 @@ struct MacPagePanel: View {
 
     var body: some View {
         let detail = showsDetail
-        // The web's project page is the whole panel, its list hidden; `← Back` returns to it.
-        let pageOnly = detail && section == .projects
-            && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil)
+        // The web's project page, Wiki Settings, Trash and Review are full-panel pages with no directory column.
+        let pageOnly = detail && (
+            (section == .projects && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil))
+            || (section == .wiki && (model.nav.wikiSettingsOnTop || model.nav.wikiTrashOnTop || model.nav.wikiReviewOnTop))
+        )
         let range = Self.listWidth(section)
         let width = listWidths[section] ?? range.ideal
         let showsProjectColumnHost = section == .agents
@@ -1713,6 +1715,8 @@ struct MacPagePanel: View {
         case .scheduled: return (400, 520, 760)
         // 600 at 1100 leaves the chat column the width it had beside the old 320 sidebar without squeezing the 280 one.
         case .drive: return (480, 600, 1000)
+        // Matches web `WIKI_DIRECTORY_WIDTH` ({ initial: 248, min: 200, max: 480 }).
+        case .wiki: return (200, 248, 480)
         default: return (240, 320, 480)
         }
     }

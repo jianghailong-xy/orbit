@@ -111,6 +111,19 @@ struct WikiHomePage: View {
     private static let underHead: Set<WikiLogic.HomeBand> = [.state, .search]
 
     var body: some View {
+        #if os(macOS)
+        if besideContents {
+            MacWikiHomePage(principles: principles, line: line, documents: documents, start: start,
+                            busy: busy, seen: seen, failed: failed, actions: actions)
+        } else {
+            phoneBody
+        }
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section {
                 if !besideContents {
@@ -726,6 +739,19 @@ struct WikiSpacePicker: View {
         Menu {
             menuRows(names)
         } label: {
+            #if os(macOS)
+            MacWikiSpaceTrigger {
+                HStack(alignment: .center, spacing: 6) {
+                    Text(name)
+                        .font(font)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.orbitChevron)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                }
+            }
+            #else
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(name)
                     .font(font)
@@ -736,7 +762,13 @@ struct WikiSpacePicker: View {
             }
             .foregroundStyle(Color.primary)
             .contentShape(Rectangle())
+            #endif
         }
+        #if os(macOS)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: false, vertical: true)
+        #endif
         .menuIndicator(.hidden)
         .accessibilityAddTraits(.isHeader)
         .accessibilityLabel(WikiCopy.spacePickerHint)
@@ -1083,6 +1115,15 @@ struct WikiEntryPage: View {
     private var entry: WikiEntry { detail.entry }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiEntryDrawer(detail: detail, now: now, sessionTitle: sessionTitle, sourceTitle: sourceTitle,
+                           busy: busy, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         List {
             Section { head }
             ForEach(WikiLogic.EntrySection.allCases, id: \.self) { section in
@@ -1530,6 +1571,14 @@ struct WikiReviewPage: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        MacWikiReviewPage(cards: cards, entry: entry, now: now, busy: busy, actions: actions)
+        #else
+        phoneBody
+        #endif
+    }
+
+    private var phoneBody: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
