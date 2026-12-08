@@ -546,9 +546,9 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     }
     // Frame 4 on a phone: the suggestion is a bottom sheet over the composer; the box is untouched until Use.
     optimizer.suggestion?.let { optimization ->
-        PromptOptimizationSheet(optimization, optimizer.basedOnEarlierDraft(draft.text), optimizer.showingGloss, translation.language,
-            toggleGloss = model::toggleOptimizationGloss, use = model::useOptimization,
-            editThenUse = { model.useOptimization(); editFocus++ }, tryAgain = model::retryOptimize, dismiss = model::dismissOptimization)
+        PromptOptimizationSheet(optimization, optimizer.basedOnEarlierDraft(draft.text), showingPrompt = !optimizer.showingGloss,
+            togglePrompt = model::toggleOptimizationGloss, use = model::useOptimization,
+            edit = { model.useOptimization(); editFocus++ }, tryAgain = model::retryOptimize, dismiss = model::dismissOptimization)
     }
     preview?.let { att ->
         if (att.mime.startsWith("image/")) {
