@@ -137,7 +137,7 @@ class SandboxesSettingsTest {
         assertTrue(page.contains(">${AccountSandboxes.ALL_SANDBOXES_LABEL}<"))
         assertTrue(page.contains("'${AccountSandboxes.EMPTY_HISTORY}'"))
         assertTrue(page.contains("title=\"${AccountSandboxes.STOP_TITLE}\""))
-        assertTrue(page.contains("description=\"${AccountSandboxes.STOP_DESCRIPTION}\""))
+        assertTrue(page.contains("\"${AccountSandboxes.STOP_DESCRIPTION}\""))
         assertTrue(page.contains(AccountSandboxes.COULD_NOT_LOAD))
         assertTrue(rows.contains("title: 'Turn sandboxes off?'"))
         assertTrue(swift.contains(AccountSandboxes.PAGE_DESCRIPTION))

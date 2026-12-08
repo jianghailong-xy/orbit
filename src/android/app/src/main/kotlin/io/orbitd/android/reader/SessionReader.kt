@@ -577,7 +577,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // reviewer returns, recorded project-done receipts) or at the tail (live questions, pending approvals), matching iOS `TranscriptRows`.
     val sessionCreatedAt = state.session?.snapshot?.detail?.text("createdAt")
     val rowTimes = remember(shownRows) { shownRows.map { it.event.ts } }
-    val visibleCards = remember(state.session?.snapshot, state.session?.fresh, cards.answered, cards.previous, cards.merged, cards.graph, answeredQuestions) {
+    val visibleCards = remember(state.session?.snapshot, state.session?.fresh, cards.engine, cards.answered, cards.previous, cards.merged, cards.graph, answeredQuestions) {
         state.session?.let(cards::shown).orEmpty().filterNot { answeredQuestions.leftToItsTurn(it) }
     }
     val placedCards = remember(sessionCreatedAt, rowTimes, visibleCards) {
