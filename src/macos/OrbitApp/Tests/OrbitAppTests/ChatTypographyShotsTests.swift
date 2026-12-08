@@ -300,6 +300,28 @@ final class ChatTypographyShotsTests: XCTestCase {
         try write("chat-chinese-dark", view, width: 1100, scheme: .dark)
     }
 
+    /// Renders a view containing `NSViewRepresentable` children (such as `ToolCardView`'s `RowHeightNudge`)
+    /// through an offscreen `NSHostingView` so `ImageRenderer` does not draw a placeholder band.
+    private func writeHosted<V: View>(_ name: String, _ view: V, width: CGFloat, height: CGFloat, scheme: ColorScheme) throws {
+        UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+        let content = view
+            .frame(width: width, height: height, alignment: .topLeading)
+            .background(OrbitTokens.Palette.bgBase)
+            .environment(\.colorScheme, scheme)
+        let host = NSHostingView(rootView: content)
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        try png.write(to: evidenceDir.appendingPathComponent("\(name).png"))
+        XCTAssertGreaterThan(png.count, 5_000, "\(name) looks empty")
+    }
+
     func testRenderLiveStepsAndToolTypographyLightAndDark() throws {
         let userBubble = UserBubble(
             id: "u-live",
@@ -355,7 +377,7 @@ final class ChatTypographyShotsTests: XCTestCase {
         .padding(.vertical, 16)
         .environment(store)
 
-        try write("chat-steps-live-light", view, width: 1100, scheme: .light)
-        try write("chat-steps-live-dark", view, width: 1100, scheme: .dark)
+        try writeHosted("chat-steps-live-light", view, width: 1100, height: 260, scheme: .light)
+        try writeHosted("chat-steps-live-dark", view, width: 1100, height: 260, scheme: .dark)
     }
 }
