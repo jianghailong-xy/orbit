@@ -2777,6 +2777,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
     public let taskId: String?
     public let taskTitle: String?
     public let lastTurnAt: String?
+    public let listedAt: String?
     public let createdAt: String?
     /// Lifecycle timestamps used when `lifecycleState` is absent. Completed / Trash badges explain why a
     /// hit isn't in Open instead of leaving it looking like a ghost.
@@ -2814,6 +2815,12 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
         return .open
     }
 
+    /// The activity timestamp shown at the trailing edge of a search row: matches the server's
+    /// recency order (`listedAt`, falling back to `lastTurnAt` and `createdAt` for older servers).
+    public var activityTimestamp: String? {
+        listedAt ?? lastTurnAt ?? createdAt
+    }
+
     private enum LegacyCodingKeys: String, CodingKey { case filingState, archivedAt }
 
     /// Unknown `matchField` values decode to `.message` rather than failing the whole response: a
@@ -2834,6 +2841,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
         taskId = try c.decodeIfPresent(String.self, forKey: .taskId)
         taskTitle = try c.decodeIfPresent(String.self, forKey: .taskTitle)
         lastTurnAt = try c.decodeIfPresent(String.self, forKey: .lastTurnAt)
+        listedAt = try c.decodeIfPresent(String.self, forKey: .listedAt)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt)
             ?? legacy.decodeIfPresent(String.self, forKey: .archivedAt)
