@@ -86,7 +86,8 @@ class MainBranchCopyTest {
             assertTrue("projectStart.ts no longer says $it", start.contains(it))
         }
         val card = web("components/StartProjectCard.tsx")
-        listOf("upstream: settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,",
+        listOf("? startMainBranch(lp.upstreamRef ?? settings.upstreamRef, standing)",
+            ": (settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null),",
             "...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),",
             "...(view.upstreamRef ? { upstreamRef: mainBranchRef(view.upstreamRef) } : {}),",
             "{lastMainBranch && draft.upstream === lastMainBranch.branch ? (").forEach {

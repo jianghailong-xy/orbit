@@ -123,6 +123,14 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         WorkflowBlockView(row, highlighted) { child -> TranscriptRowView(child, model, live, open) }
         return
     }
+    // Coordinator `landing_submit_candidate` renders the inline Live Landing Card directly under the call (§11.3).
+    if (!detailOnly && event.type == "tool_use" && InlineLandingCalls.isSubmitCandidateTool(event.fields.string("name") ?: event.fields.string("toolName"))) {
+        val failed = row.result?.fields?.string("isError") == "true" || row.result?.fields?.string("is_error") == "true"
+        if (!failed) {
+            InlineLandingToolRowView(row, highlighted, open)
+            return
+        }
+    }
     val clipboard = LocalClipboardManager.current
     var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
     var childrenOpen by rememberSaveable(row.key) { mutableStateOf(false) }

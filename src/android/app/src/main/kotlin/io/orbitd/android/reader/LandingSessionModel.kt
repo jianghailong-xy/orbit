@@ -1,6 +1,7 @@
 package io.orbitd.android.reader
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectPage
 import io.orbitd.android.projects.ProjectTime
@@ -238,6 +239,8 @@ data class LandingView(
     val timeline: LandingTimeline?,
     /** The pull request the landing waits on or ended in (design §8); null without one and from a server that predates it. */
     val pullRequest: JsonObject? = null,
+    /** Candidate details when `subject == "CANDIDATE"` (Agent-First Landing §10.2). */
+    val candidate: ProjectLandingCandidate? = null,
 )
 
 /** One page of one check's output (`GET /sessions/:id/landing/log`). */
@@ -358,6 +361,7 @@ object LandingSessionModel {
                 LandingCheckResult(it.text("name"), it.number("exitCode"), it.number("expectedExitCode"), it.flag("timedOut"), it.number("durationMs"), it.text("scope"), it.text("command"))
             },
             currentAttempt = attempt, timeline = timeline, pullRequest = json.obj("pullRequest"),
+            candidate = ProjectLandingCandidate.decode(json.obj("candidate")),
         )
     }
 

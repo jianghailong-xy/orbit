@@ -135,8 +135,13 @@ internal fun StartProjectCard(
                 }
             }
             // A record's press is made: no Start, no Chat about this, nothing about what pressing would do.
+            val footerCaption = if (draft.landingPolicy != null) {
+                StartLandingPolicy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest))
+            } else {
+                StartProjectCopy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest))
+            }
             if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && criteria.isNotEmpty(), tag, startTag,
-                StartProjectCopy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest)))
+                footerCaption)
         }
     }
 }
@@ -247,7 +252,11 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
         Text(StartProjectCopy.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)),
             Modifier.padding(12.dp).testTag("$tag-settings"), style = MaterialTheme.typography.bodySmall, color = muted)
     } else {
-        StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
+        if (draft.landingPolicy != null) {
+            StartLandingPolicySettings(draft.landingPolicy, plan, hasCoordinator, draft, onDraft, editable, tag, branches, lastChoice)
+        } else {
+            StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
+        }
         Text(StartProjectCopy.howItRunsNote(asked), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
     }
@@ -476,7 +485,8 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
     // reads resolve them.
     var edited by rememberSaveable(card.key, card.binding, stateSaver = draftSaver) { mutableStateOf<StartProjectCopy.Draft?>(null) }
     val draft = recorded?.settings?.let { pressed -> StartProjectCopy.Draft(pressed.line, pressed.maxConcurrentTasks,
-        pressed.mergeCheckCommand.orEmpty(), pressed.upstreamRef?.let(RunSettings::mainBranchName), pressed.deliveryMode) }
+        pressed.mergeCheckCommand.orEmpty(), pressed.upstreamRef?.let(RunSettings::mainBranchName), pressed.deliveryMode,
+        landingPolicy = pressed.landingPolicy?.let { lp -> LandingPolicyDraft(lp.authority ?: io.orbitd.android.core.landing.LandingAuthorities.ASK_OWNER, lp.policyText, lp.policyText, lp.hardGuardrails.orEmpty()) }) }
         ?: edited ?: request?.let { StartProjectCopy.Draft.of(it.settings, integration) } ?: StartProjectCopy.Draft("PROJECT_BRANCH", 1)
     Column(Modifier.fillMaxSize()) {
         if (request == null) {
@@ -508,7 +518,7 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
                 tag = card.key, startTag = "${card.key}:${CardVerb.START.name}",
                 onStart = { submit(CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.maxConcurrentTasks,
                     draft.mergeCheckCommand, request.settings.projectBranchName, draft.upstream?.let(RunSettings::mainBranchRef), draft.deliveryMode, draft.landingCheckCommand.takeIf { it.isNotBlank() },
-                    draft.landingCheckTimeoutSeconds, draft.mergeCheckTimeoutSeconds))) },
+                    draft.landingCheckTimeoutSeconds, draft.mergeCheckTimeoutSeconds, draft.landingPolicy?.toInput(draft.upstream)))) },
                 // The tasks the plan names, on the project's page (the browser's link when there is no list to open).
                 onViewTasks = { card.projectId?.let { open("orbit-project:$it") } },
                 onChatAbout = chat, chatEnabled = fresh && !result.busy,
@@ -537,8 +547,17 @@ fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen:
 
 /** An edited draft across recreation; none saved while nothing has been edited. */
 private val draftSaver = Saver<StartProjectCopy.Draft?, List<Any?>>(
-    save = { draft -> draft?.let { listOf(it.line, it.maxConcurrentTasks, it.mergeCheckCommand, it.upstream, it.deliveryMode) } },
-    restore = { StartProjectCopy.Draft(it[0] as String?, it[1] as Int, it[2] as String, it[3] as String?, it[4] as String?) })
+    save = { draft -> draft?.let { listOf(it.line, it.maxConcurrentTasks, it.mergeCheckCommand, it.upstream, it.deliveryMode,
+        it.landingPolicy?.authority, it.landingPolicy?.policyText, it.landingPolicy?.proposedPolicyText, it.landingPolicy?.verifiedWikiCount) } },
+    restore = {
+        val policy = if (it.size >= 9 && it[5] != null) LandingPolicyDraft(
+            authority = it[5] as String,
+            policyText = (it[6] as? String).orEmpty(),
+            proposedPolicyText = (it[7] as? String).orEmpty(),
+            verifiedWikiCount = (it[8] as? Int) ?: 0,
+        ) else null
+        StartProjectCopy.Draft(it[0] as String?, it[1] as Int, it[2] as String, it[3] as String?, it[4] as String?, landingPolicy = policy)
+    })
 
 /** What still comes to the owner once the project starts with these settings, on one tint. */
 @Composable

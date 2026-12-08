@@ -3,6 +3,7 @@ package io.orbitd.android.projects
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
 import io.orbitd.android.core.protocol.Wire
@@ -27,6 +28,50 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     suspend fun document(id: String) = readObject(listOf("projects", id))
     suspend fun panorama(id: String) = readObject(listOf("projects", id, "panorama"))
     suspend fun integration(id: String) = readObject(listOf("projects", id, "integration"))
+    /** The project's sealed landing policy (or legacy v1 compat view; `GET /projects/:id/landing-policy`). */
+    suspend fun landingPolicy(id: String): ProjectLandingPolicy =
+        Wire.decode(auth.request(handle, ApiRequest(listOf("projects", id, "landing-policy"))).body, ProjectLandingPolicy.serializer())
+    /** Owner-interactive landing policy update (`PATCH /projects/:id/landing-policy`). */
+    suspend fun updateLandingPolicy(id: String, body: UpdateProjectLandingPolicyBody, revision: String = ""): ProjectLandingPolicy {
+        val json = send("landing-policy:$revision", listOf("projects", id, "landing-policy"), HttpMethod.PATCH, body.toJson()) as? JsonObject
+            ?: throw ProtocolException()
+        return Wire.json.decodeFromJsonElement(ProjectLandingPolicy.serializer(), json)
+    }
+    /** Observe landing candidates for a project (`GET /projects/:id/landings`). */
+    suspend fun landings(id: String, candidateId: String? = null, state: String? = null): ProjectLandingsResponse {
+        val query = listOfNotNull(candidateId?.let { "candidateId" to it }, state?.let { "state" to it })
+        return Wire.decode(auth.request(handle, ApiRequest(listOf("projects", id, "landings"), query = query)).body, ProjectLandingsResponse.serializer())
+    }
+    /** Owner interactive approval of an `AWAITING_OWNER` landing candidate with strict CAS (`POST /projects/:id/landings/:candidateId/approve`). */
+    suspend fun approveLandingCandidate(id: String, candidateId: String, candidateTreeSha: String, policyRevision: Int): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:approve:$candidateId:$candidateTreeSha:$policyRevision",
+            listOf("projects", id, "landings", candidateId, "approve"),
+            body = buildJsonObject {
+                put("candidateTreeSha", candidateTreeSha)
+                put("policyRevision", policyRevision)
+            },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
+    /** Owner interactive decline of an `AWAITING_OWNER` landing candidate (`POST /projects/:id/landings/:candidateId/decline`). */
+    suspend fun declineLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:decline:$candidateId",
+            listOf("projects", id, "landings", candidateId, "decline"),
+            body = buildJsonObject { reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) } },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
+    /** Owner interactive cancel of a non-terminal landing candidate (`POST /projects/:id/landings/:candidateId/cancel`). */
+    suspend fun cancelLandingCandidate(id: String, candidateId: String, reason: String? = null): ProjectLandingCandidate? {
+        val json = send(
+            "candidate:cancel:$candidateId",
+            listOf("projects", id, "landings", candidateId, "cancel"),
+            body = buildJsonObject { reason?.trim()?.takeIf { it.isNotEmpty() }?.let { put("reason", it) } },
+        ) as? JsonObject
+        return ProjectLandingCandidate.decode(json)
+    }
     suspend fun openItems(id: String) = readObject(listOf("projects", id, "open-items"))
     suspend fun coordinator(id: String) = readObject(listOf("projects", id, "coordinator", "status"))
     suspend fun graph(id: String) = readObject(listOf("projects", id, "dependency-graph"))

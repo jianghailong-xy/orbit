@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.UpdateProjectLandingPolicyBody
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.directory.StatusMessage
 import io.orbitd.android.management.CodexSignInText
@@ -47,45 +48,61 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, editMergeCheck: () -> Unit,
     integration: (JsonObject?) -> Unit, stepConcurrency: (Int) -> Unit, pause: (Boolean) -> Unit,
     mergeLive: suspend () -> Boolean = { false },
-    revertChange: suspend (ProjectSettingChanges.Change) -> String? = { null }, openTask: ((String) -> Unit)? = null) {
+    revertChange: suspend (ProjectSettingChanges.Change) -> String? = { null }, openTask: ((String) -> Unit)? = null,
+    updateLandingPolicy: suspend (UpdateProjectLandingPolicyBody) -> String? = { null }) {
     // The coordinator's changes (board docs/mocks/landing-measured ⑤, D6): a row here, the list a page of its own over this one.
     var changesOpen by remember { mutableStateOf(false) }
     val changes = ProjectSettingChanges.of(doc)?.let(ProjectSettingChanges::listed)
     Column(Modifier.testTag("project-settings"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionHead(StartProjectCopy.howItRuns, RunSettings.appliesFromNextTask)
-        val view = state.integration
-        when {
-            view != null -> {
-                // The project's main branch — none for a project with no repository, which has no row for it — and the branch
-                // every sentence about where work goes names: that one, or main.
-                val stored = ProjectMainBranch.stored(view)
-                val main = stored ?: RunSettings.defaultMainBranch
-                LineSetting(view, doc, now, enabled, stored != null, main, integration)
-                // A server that predates the delivery mode reports none, and draws no row. Under the line: it only means something
-                // for a project that lands directly on main.
-                if (view.text("deliveryMode") != null) { HorizontalDivider(); DeliverySetting(view, enabled, main, integration, mergeLive) }
-                stored?.let { HorizontalDivider(); MainBranchSetting(view, it, now, enabled, integration) }
-                HorizontalDivider()
-                CoordinatorSetting(view, main)
-                HorizontalDivider()
-                AtMostSetting(state, doc, enabled, stepConcurrency)
-                HorizontalDivider()
-                LandingCheckSetting(view, enabled, now, changes != null, integration)
-                // A server that predates the record sends no list, and draws no row.
-                changes?.let { HorizontalDivider(); CoordinatorChangesRow(it.size) { changesOpen = true } }
-                HorizontalDivider()
-                MergeCheckSetting(view, enabled, main, editMergeCheck)
-                view.number("escalationSeconds")?.let { seconds -> HorizontalDivider(); EscalationSetting(view, seconds, enabled, integration) }
-                HorizontalDivider()
-                val paused = doc.text("pausedAt") != null
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
-                        contentPadding = PaddingValues(0.dp)) { Text(if (paused) RunSettings.resume else RunSettings.pause) }
-                    Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, main))
-                }
+        val policy = state.landingPolicy
+        if (policy != null) {
+            LandingPolicySettingsSection(policy, state.integration, now, enabled, updateLandingPolicy)
+            HorizontalDivider()
+            SectionHead(StartProjectCopy.howItRuns, RunSettings.appliesFromNextTask)
+            AtMostSetting(state, doc, enabled, stepConcurrency)
+            HorizontalDivider()
+            val paused = doc.text("pausedAt") != null
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
+                    contentPadding = PaddingValues(0.dp)) { Text(if (paused) RunSettings.resume else RunSettings.pause) }
+                Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, policy.targetBranch))
             }
-            state.integrationReadFailed -> Text(RunSettings.notLoaded, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
-            else -> CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally))
+        } else {
+            SectionHead(StartProjectCopy.howItRuns, RunSettings.appliesFromNextTask)
+            val view = state.integration
+            when {
+                view != null -> {
+                    // The project's main branch — none for a project with no repository, which has no row for it — and the branch
+                    // every sentence about where work goes names: that one, or main.
+                    val stored = ProjectMainBranch.stored(view)
+                    val main = stored ?: RunSettings.defaultMainBranch
+                    LineSetting(view, doc, now, enabled, stored != null, main, integration)
+                    // A server that predates the delivery mode reports none, and draws no row. Under the line: it only means something
+                    // for a project that lands directly on main.
+                    if (view.text("deliveryMode") != null) { HorizontalDivider(); DeliverySetting(view, enabled, main, integration, mergeLive) }
+                    stored?.let { HorizontalDivider(); MainBranchSetting(view, it, now, enabled, integration) }
+                    HorizontalDivider()
+                    CoordinatorSetting(view, main)
+                    HorizontalDivider()
+                    AtMostSetting(state, doc, enabled, stepConcurrency)
+                    HorizontalDivider()
+                    LandingCheckSetting(view, enabled, now, changes != null, integration)
+                    // A server that predates the record sends no list, and draws no row.
+                    changes?.let { HorizontalDivider(); CoordinatorChangesRow(it.size) { changesOpen = true } }
+                    HorizontalDivider()
+                    MergeCheckSetting(view, enabled, main, editMergeCheck)
+                    view.number("escalationSeconds")?.let { seconds -> HorizontalDivider(); EscalationSetting(view, seconds, enabled, integration) }
+                    HorizontalDivider()
+                    val paused = doc.text("pausedAt") != null
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
+                            contentPadding = PaddingValues(0.dp)) { Text(if (paused) RunSettings.resume else RunSettings.pause) }
+                        Note(RunSettings.pauseFootnote(doc.text("pausedAt"), now, main))
+                    }
+                }
+                state.integrationReadFailed -> Text(RunSettings.notLoaded, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                else -> CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally))
+            }
         }
     }
     if (changesOpen && changes != null) CoordinatorChangesPage(doc.text("title").orEmpty(), changes,
@@ -358,7 +375,17 @@ internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageStat
 private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageState, enabled: Boolean, starting: Boolean, setStarting: (Boolean) -> Unit,
     viewTasks: () -> Unit, start: suspend (JsonObject) -> String?, close: () -> Unit) {
     val graph = state.graph?.let(DependencyGraph::of)
-    val settings = StartProjectCopy.defaultSettings(state.integration, doc.number("maxConcurrentTasks"), graph)
+    val baseSettings = StartProjectCopy.defaultSettings(state.integration, doc.number("maxConcurrentTasks"), graph)
+    val settings = state.landingPolicy?.let { lp ->
+        baseSettings.copy(
+            landingPolicy = io.orbitd.android.core.landing.ProjectLandingPolicyInput(
+                upstreamRef = lp.upstreamRef,
+                authority = lp.authority,
+                policyText = lp.policyText,
+                hardGuardrails = lp.hardGuardrails,
+            ),
+        )
+    } ?: baseSettings
     val request = StartProjectCopy.ownerRequest(settings, digest, state.integration?.text("defaultProjectBranch")?.let { "refs/heads/$it" })
     // The owner's edits live and die with this sheet; until there are any, the default rule's settings as the reads resolve them —
     // the main branch among them, by the start's order (`StartProjectCopy.startMainBranch`).

@@ -77,6 +77,7 @@ object CardRequests {
                     // How the work reaches main, the same way, and with a main line only: the door refuses AGENT_PUSH anywhere else
                     // (409 DELIVERY_MODE_NEEDS_MAIN_LINE), and a card that offered no choice records none.
                     if (settings.line == "MAIN") input.settings?.deliveryMode?.let { put("deliveryMode", it) }
+                    settings.landingPolicy?.let { put("landingPolicy", it.toJson()) }
                 }
                 request(projectPath("start"), body)
             }

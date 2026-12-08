@@ -1,6 +1,8 @@
 package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.*
+import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.ProjectMergeCard
 import io.orbitd.android.taskprojects.SharePanelCopy
 import kotlinx.serialization.json.*
@@ -1273,7 +1275,8 @@ object StartProjectCopy {
      * null on a coordinator's request that names none (§12.15 P-M2). */
     data class Settings(val line: String?, val projectBranchName: String?, val maxConcurrentTasks: Int, val mergeCheckCommand: String?,
         val upstreamRef: String? = null, val landingCheckCommand: String? = null,
-        val landingCheckTimeoutSeconds: Int? = null, val mergeCheckTimeoutSeconds: Int? = null)
+        val landingCheckTimeoutSeconds: Int? = null, val mergeCheckTimeoutSeconds: Int? = null,
+        val landingPolicy: ProjectLandingPolicyInput? = null, val verifiedWikiGuideCount: Int = 0)
     /** `StartProject.defaultSettings`: the decided line, else a branch when the plan has dependencies — and the main branch the
      * project already stands on, which a start that names none would keep (the card's own order puts the owner's choices first). */
     fun defaultSettings(view: JsonObject?, maxConcurrentTasks: Int?, graph: DependencyGraph?): Settings {
@@ -1306,8 +1309,16 @@ object StartProjectCopy {
         val count = settings.number("maxConcurrentTasks")?.takeIf { it >= 0 } ?: return null
         val check = when (val value = settings["mergeCheckCommand"]) { null, JsonNull -> null; is JsonPrimitive -> if (value.isString) value.content else return null; else -> return null }
         val digest = asked.text("criteriaDigest") ?: return null
+        val landingPolicy = settings.obj("landingPolicy")?.let { raw ->
+            runCatching { Wire.json.decodeFromJsonElement(ProjectLandingPolicyInput.serializer(), raw) }.getOrNull()
+        }
+        val wikiCount = settings.number("verifiedWikiGuideCount")
+            ?: asked.number("verifiedWikiGuideCount")
+            ?: settings.objects("wikiSourcesUsed").count { it.flag("verified") }.takeIf { it > 0 }
+            ?: asked.objects("wikiSourcesUsed").count { it.flag("verified") }
         return Request(Settings(line, settings.text("projectBranchName"), count, check, settings.text("upstreamRef"),
-            settings.text("landingCheckCommand"), settings.number("landingCheckTimeoutSeconds"), settings.number("mergeCheckTimeoutSeconds")), asked.text("why").orEmpty(), digest,
+            settings.text("landingCheckCommand"), settings.number("landingCheckTimeoutSeconds"), settings.number("mergeCheckTimeoutSeconds"),
+            landingPolicy, wikiCount), asked.text("why").orEmpty(), digest,
             asked.text("defaultProjectBranchName"))
     }
     /** The settings as the card edits them (`StartSettingsDraft`). `upstream` is
@@ -1316,7 +1327,8 @@ object StartProjectCopy {
      * reaches it (§10.5 O-L1, A-Q21) — null where the card offers no choice: a read that does not say, or a server that predates it. */
     data class Draft(val line: String?, val maxConcurrentTasks: Int, val mergeCheckCommand: String = "",
         val upstream: String? = null, val deliveryMode: String? = null, val landingCheckCommand: String = "",
-        val landingCheckTimeoutSeconds: Int? = null, val mergeCheckTimeoutSeconds: Int? = null) {
+        val landingCheckTimeoutSeconds: Int? = null, val mergeCheckTimeoutSeconds: Int? = null,
+        val landingPolicy: LandingPolicyDraft? = null) {
         val complete get() = (line == null || line == "MAIN" || line == "PROJECT_BRANCH") && maxConcurrentTasks in 1..StartProjectCopy.maxConcurrentTasks && (landingCheckTimeoutSeconds == null || landingCheckTimeoutSeconds > 0) && (mergeCheckTimeoutSeconds == null || mergeCheckTimeoutSeconds > 0)
         val hasMergeCheck get() = mergeCheckCommand.isNotBlank()
         /** The branch every sentence about where work goes names: the one on the card, or main for a project with none. */
@@ -1327,11 +1339,26 @@ object StartProjectCopy {
             /** [view] is the project's integration read: only a project with a repository has a main branch to choose, and only a read
              * that says how the work reaches it offers that choice — opened on what the project already chose when that is AGENT_PUSH
              * on a line that stays main, and otherwise on PLATFORM, the default. */
-            fun of(settings: Settings, view: JsonObject? = null) = Draft(settings.line, settings.maxConcurrentTasks, settings.mergeCheckCommand.orEmpty(),
-                // A request with no line offers no main branch: nothing about the line is written at the start.
-                if (settings.line != null && ProjectMainBranch.repository(view) != null) startMainBranch(settings.upstreamRef, view) else null,
-                view?.text("deliveryMode")?.takeIf { settings.line != null }?.let { RunSettings.delivery(settings.line, it) }, settings.landingCheckCommand.orEmpty(),
-                settings.landingCheckTimeoutSeconds, settings.mergeCheckTimeoutSeconds)
+            fun of(settings: Settings, view: JsonObject? = null): Draft {
+                val policyDraft = settings.landingPolicy?.let { lp ->
+                    LandingPolicyDraft(
+                        authority = lp.authority ?: LandingAuthorities.ASK_OWNER,
+                        policyText = lp.policyText,
+                        proposedPolicyText = lp.policyText,
+                        hardGuardrails = lp.hardGuardrails.orEmpty(),
+                        verifiedWikiCount = settings.verifiedWikiGuideCount,
+                    )
+                }
+                val upstream = when {
+                    policyDraft != null -> startMainBranch(settings.landingPolicy.upstreamRef ?: settings.upstreamRef, view)
+                    settings.line != null && ProjectMainBranch.repository(view) != null -> startMainBranch(settings.upstreamRef, view)
+                    else -> null
+                }
+                return Draft(settings.line, settings.maxConcurrentTasks, settings.mergeCheckCommand.orEmpty(),
+                    upstream,
+                    view?.text("deliveryMode")?.takeIf { settings.line != null }?.let { RunSettings.delivery(settings.line, it) }, settings.landingCheckCommand.orEmpty(),
+                    settings.landingCheckTimeoutSeconds, settings.mergeCheckTimeoutSeconds, policyDraft)
+            }
         }
     }
     /** `StartProject.body`: the seal, every setting, and the request answered — the branch only with a project branch, a blank check
@@ -1353,6 +1380,7 @@ object StartProjectCopy {
         put("mergeCheckTimeoutSeconds", draft.mergeCheckTimeoutSeconds?.let(::JsonPrimitive) ?: JsonNull)
         // With a main line only: the door refuses AGENT_PUSH anywhere else, and a card that offered no choice records none.
         if (draft.line == "MAIN") draft.deliveryMode?.let { put("deliveryMode", it) }
+        draft.landingPolicy?.let { put("landingPolicy", it.toInput(draft.upstream).toJson()) }
         put("requestId", requestId?.let(::JsonPrimitive) ?: JsonNull)
     }
 
