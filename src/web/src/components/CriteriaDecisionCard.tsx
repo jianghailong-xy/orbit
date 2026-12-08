@@ -961,7 +961,7 @@ export function decideCriteriaChange(
 }
 
 /**
- * WHAT AN ANSWERED PROPOSAL LEAVES IN THE CONVERSATION IT WAS ASKED IN
+ * WHAT AN ANSWERED CHANGE REQUEST LEAVES IN THE CONVERSATION IT WAS ASKED IN
  * --------------------------------------------------------------------
  * The session that asked for the change is waiting on this answer, and the door sends it there
  * itself. This is the other reader: the conversation the card was delivered to, which keeps the

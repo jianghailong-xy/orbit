@@ -265,7 +265,6 @@ function substituteExactlyOnce(source, pairs) {
  */
 const ENVELOPE_ROUTED_VALUES = [
   ['convergenceThresholds', 'material."convergence_thresholds"'],
-  ['coordinatorEnabled', 'material."coordinator_enabled"'],
   ['maxConcurrentTasks', 'material."max_concurrent_tasks"'],
   ['attemptBudget', 'material."attempt_budget"'],
   ['sessionBudgetPerDay', 'material."session_budget_per_day"'],
@@ -303,11 +302,14 @@ async function installPreRemovalComposition() {
   ].join('\n\n')
     .replaceAll('project_authority_', `${PRE_REMOVAL_SCHEMA}.authority_`)
     .replace('contract."authority_envelope"', 'NULL::jsonb')
-    .replace('p."automation_policy"::text', 'NULL::text');
+    .replace('p."automation_policy"::text', 'NULL::text')
+    .replace('p."coordinator_enabled"', 'TRUE');
   assert.doesNotMatch(authority, /contract\."authority_envelope"/,
     'the replay must not read the dropped column');
   assert.doesNotMatch(authority, /p\."automation_policy"/,
     'the replay must not read the column 0292 dropped');
+  assert.doesNotMatch(authority, /p\."coordinator_enabled"/,
+    'the replay must not read the column 2225 dropped');
 
   const body = substituteExactlyOnce(
     await installedFunction('project_completion_contract_snapshot'),
@@ -496,10 +498,10 @@ test('(c) automatic dispatch no longer waits for an approval that no longer exis
   const sessionId = randomUUID();
   await pool.query(
     `INSERT INTO "session" ("id","owner_id","creator_id","task_id","workspace_id",
-                            "assigned_runner_id","title","prompt","provider","status",
+                            "assigned_runner_id","title","prompt","provider","turn_state",
                             "dispatch_origin","updated_at")
      VALUES ($1,$2,$2,$3,$4,$5,'dispatch session','run it','claude',
-             'PENDING'::"run_status",'PROJECT_COORDINATOR'::"session_dispatch_origin",now())`,
+             'QUEUED','PROJECT_COORDINATOR'::"session_dispatch_origin",now())`,
     [sessionId, ownerId, taskId, workspaceId, runnerId],
   );
   const admitted = (await pool.query(
@@ -733,7 +735,7 @@ test('(h) criteriaCopyMatchesTheWrite, and the removal is subtraction', () => {
   assert.deepEqual(offenders, [],
     'a surface still calls acceptance criteria a proposal while the write lands immediately');
   // The positive half, so the copy is not merely silent about what it does.
-  assert.match(read('src/runner-go/mcp.go'), /Whole structured replacement/);
+  assert.match(read('src/runner-go/operation_catalog.go'), /Whole structured replacement/);
   assert.match(read('src/runner-go/project_cli.go'), /whole-collection replacement/);
   evidence.invariants.criteriaCopyMatchesTheWrite = true;
 
@@ -813,8 +815,8 @@ test('(o) EVIDENCE_JUDGMENT is untouched: the migration cannot reach it, and it 
   const criteria = (await pool.query(
     `SELECT unnest(enum_range(NULL::"task_completion_criterion"))::text AS value`,
   )).rows.map((row) => row.value);
-  assert.deepEqual(criteria, ['EXECUTABLE', 'VERIFICATION', 'EVIDENCE_JUDGMENT'],
-    'EVIDENCE_JUDGMENT is still one of three peers, in its original position');
+  assert.deepEqual(criteria, ['EXECUTABLE', 'VERIFICATION', 'EVIDENCE_JUDGMENT', 'OWNER_CONFIRMED'],
+    'EVIDENCE_JUDGMENT is still in its original position alongside its peers');
   evidence.invariants.evidenceJudgmentUntouched = true;
   evidence.samples.evidenceJudgmentDigest = evidenceDigest;
 });
@@ -889,8 +891,11 @@ test('(q) this change adds no compose service and no resident process', () => {
   // under the same Compose profile (docs/runner-link-design.md §6.3; project 34bc0CsOzPh9KshG7H3DW, task B1), not
   // this change.
   assert.deepEqual(services.sort(), [
-    'apiserver', 'docker-channel', 'gateway', 'link-gateway', 'managed-runner-firewall', 'nats', 'pg-socket',
-    'pgbackup', 'postgres', 'web', 'wiki-worker',
+    'alloy', 'alloy-data', 'apiserver', 'docker-channel', 'gateway', 'grafana', 'grafana-data',
+    'link-gateway', 'loki', 'loki-data', 'managed-runner-firewall', 'nats', 'nats-exporter',
+    'nginx-exporter', 'node-exporter', 'pg-monitor-role', 'pg-monitor-secret', 'pg-socket',
+    'pgbackup', 'postgres', 'postgres-exporter', 'prometheus', 'prometheus-data', 'web',
+    'wiki-worker',
   ], 'the deployment is exactly the services it already had');
 
   // A resident process would arrive as a new long-running start script or a new scheduled job.
@@ -1004,12 +1009,12 @@ test('(s) contractDigest is byte-identical across the removal, for every project
     const projectId = randomUUID();
     await pool.query(
       `INSERT INTO "project" (
-         "id","owner_id","title","goal","coordinator_enabled",
+         "id","owner_id","title","goal",
          "max_concurrent_tasks","session_budget_per_day","attempt_budget","convergence_thresholds",
          "updated_at"
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,now())`,
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,now())`,
       [projectId, ownerId, `envelope shape ${index}`, `goal for ${projectId}`,
-        shape.coordinator, shape.concurrency, shape.sessions,
+        shape.concurrency, shape.sessions,
         shape.attempt === null ? null : JSON.stringify(shape.attempt),
         shape.thresholds === null ? null : JSON.stringify(shape.thresholds)],
     );
@@ -1162,8 +1167,11 @@ test('(v) this is subtraction: nothing new runs, and less SQL is in force than b
   // under the same Compose profile (docs/runner-link-design.md §6.3; project 34bc0CsOzPh9KshG7H3DW, task B1), not
   // this change.
   assert.deepEqual(services.sort(), [
-    'apiserver', 'docker-channel', 'gateway', 'link-gateway', 'managed-runner-firewall', 'nats', 'pg-socket',
-    'pgbackup', 'postgres', 'web', 'wiki-worker',
+    'alloy', 'alloy-data', 'apiserver', 'docker-channel', 'gateway', 'grafana', 'grafana-data',
+    'link-gateway', 'loki', 'loki-data', 'managed-runner-firewall', 'nats', 'nats-exporter',
+    'nginx-exporter', 'node-exporter', 'pg-monitor-role', 'pg-monitor-secret', 'pg-socket',
+    'pgbackup', 'postgres', 'postgres-exporter', 'prometheus', 'prometheus-data', 'web',
+    'wiki-worker',
   ], 'the deployment is exactly the services it already had');
   const packageJson = JSON.parse(read('package.json'));
   const apiserver = JSON.parse(read('src/apiserver/package.json'));

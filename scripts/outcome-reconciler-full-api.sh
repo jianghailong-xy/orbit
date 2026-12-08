@@ -89,7 +89,7 @@ for PORT_OFFSET in $(seq 0 255); do
   if docker run -d --name "$CONTAINER" \
     -p "127.0.0.1:$PORT_CANDIDATE:5432" \
     -e "POSTGRES_USER=$ADMIN" -e "POSTGRES_PASSWORD=$PASSWORD" -e POSTGRES_DB=postgres \
-    "$IMAGE" > /dev/null 2>"$DOCKER_RUN_ERROR"; then
+    "$IMAGE" -c max_connections=400 > /dev/null 2>"$DOCKER_RUN_ERROR"; then
     PG_PORT="$PORT_CANDIDATE"
     break
   fi
