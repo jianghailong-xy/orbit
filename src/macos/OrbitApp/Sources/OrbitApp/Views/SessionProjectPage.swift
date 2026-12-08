@@ -76,7 +76,7 @@ struct SessionProjectRowView: View {
     private var projectGlyph: some View {
         Group {
             if row.indicator == .running {
-                SpinnerGlyph(color: .secondary)
+                SpinnerGlyph(color: .secondary, size: glyphBox)
             } else {
                 Image(systemName: AppSection.projects.systemImage)
                     .font(.orbitGlyph)

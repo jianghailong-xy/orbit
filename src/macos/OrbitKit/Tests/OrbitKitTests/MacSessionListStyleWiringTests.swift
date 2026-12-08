@@ -118,7 +118,13 @@ final class MacSessionListStyleWiringTests: XCTestCase {
 
         let glyph = try slice(agents, from: "struct StatusGlyphView: View {", to: "struct SessionLiveIndicator: View {")
         XCTAssertTrue(glyph.contains("private let box: CGFloat = 16"), "macOS glyph box is 16pt like web")
+        XCTAssertTrue(glyph.contains("SpinnerGlyph(color: color, size: box)"), "macOS session spinner fills its 16pt box like web's LoadingOutlined")
         XCTAssertTrue(glyph.contains("OrbitTokens.Palette.text3"), "macOS idle glyph uses --text-3")
+
+        let spinner = try slice(agents, from: "struct SpinnerGlyph: View {", to: "\n}\n")
+        XCTAssertTrue(spinner.contains("static let arcFraction: CGFloat = 0.25"), "spinner uses web LoadingOutlined's 90° quarter-circle arc")
+        XCTAssertTrue(spinner.contains("static let strokeRatio: CGFloat = 72.0 / 1024.0"), "spinner matches web LoadingOutlined's 72/1024 stroke ratio")
+        XCTAssertTrue(spinner.contains("private let period: Double = 1.0"), "spinner matches web LoadingOutlined's 1s linear rotation")
 
         let project = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(project, from: "struct SessionProjectRowView: View {", to: "struct SessionProjectMarkChip: View {")

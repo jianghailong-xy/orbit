@@ -3394,7 +3394,7 @@ private struct MacProjectSessionsHeaderButton: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if active {
-                    SpinnerGlyph(color: OrbitTokens.Palette.brand).frame(width: 16, height: 16)
+                    SpinnerGlyph(color: OrbitTokens.Palette.brand, size: 16)
                 } else {
                     Image(systemName: SessionProjectSheet.glyph)
                         .font(.orbitGlyph)
