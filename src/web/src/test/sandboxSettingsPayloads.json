@@ -21,6 +21,8 @@
   "sandboxes": [
     {
       "id": "15oQSi58jTSLk88qyQFUEl",
+      "kind": "LINUX",
+      "profile": null,
       "state": "RUNNING",
       "purpose": "Build the web client",
       "imageRef": "ghcr.io/acme/web-builder:2",
@@ -49,6 +51,8 @@
     },
     {
       "id": "4ikS1e8H7HtRyqTxkc0303",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
@@ -77,6 +81,8 @@
     },
     {
       "id": "4VKoDByjtjSzhL0EFraSzc",
+      "kind": "LINUX",
+      "profile": null,
       "state": "RUNNING",
       "purpose": "Run the apiserver pg specs for the canary fix",
       "imageRef": "registry.invalid/orbit-sandbox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -105,6 +111,8 @@
     },
     {
       "id": "KYP2WyCkCYtV5RiKJWuAd",
+      "kind": "LINUX",
+      "profile": null,
       "state": "STOPPED",
       "purpose": "Try the release build on Ubuntu 24.04",
       "imageRef": "ubuntu:24.04",
@@ -133,6 +141,8 @@
     },
     {
       "id": "6KwMkaS0bGEeTUxfCyq6yy",
+      "kind": "LINUX",
+      "profile": null,
       "state": "PURGED",
       "purpose": "Reproduce the flaky migration test on PostgreSQL 17",
       "imageRef": "postgres:17",
@@ -343,6 +353,13 @@
             "coreHours": 0.334,
             "sandboxPublicId": "15oQSi58jTSLk88qyQFUEl"
           }
+        ],
+        "days": [
+          {
+            "day": "2026-12-05",
+            "coreHours": 2.002,
+            "sandboxes": 2
+          }
         ]
       },
       {
@@ -354,6 +371,13 @@
             "coreHours": 1.5,
             "sandboxPublicId": "KYP2WyCkCYtV5RiKJWuAd"
           }
+        ],
+        "days": [
+          {
+            "day": "2026-11-01",
+            "coreHours": 1.5,
+            "sandboxes": 1
+          }
         ]
       },
       {
@@ -364,6 +388,13 @@
             "sandboxId": "6KwMkaS0bGEeTUxfCyq6yy",
             "coreHours": 2.5,
             "sandboxPublicId": "6KwMkaS0bGEeTUxfCyq6yy"
+          }
+        ],
+        "days": [
+          {
+            "day": "2026-10-01",
+            "coreHours": 2.5,
+            "sandboxes": 1
           }
         ]
       }
@@ -422,6 +453,8 @@
   "sandboxesStopping": [
     {
       "id": "15oQSi58jTSLk88qyQFUEl",
+      "kind": "LINUX",
+      "profile": null,
       "state": "STOPPING",
       "purpose": "Build the web client",
       "imageRef": "ghcr.io/acme/web-builder:2",
@@ -450,6 +483,8 @@
     },
     {
       "id": "4ikS1e8H7HtRyqTxkc0303",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
@@ -478,6 +513,8 @@
     },
     {
       "id": "4VKoDByjtjSzhL0EFraSzc",
+      "kind": "LINUX",
+      "profile": null,
       "state": "STOPPING",
       "purpose": "Run the apiserver pg specs for the canary fix",
       "imageRef": "registry.invalid/orbit-sandbox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -506,6 +543,8 @@
     },
     {
       "id": "KYP2WyCkCYtV5RiKJWuAd",
+      "kind": "LINUX",
+      "profile": null,
       "state": "STOPPED",
       "purpose": "Try the release build on Ubuntu 24.04",
       "imageRef": "ubuntu:24.04",
@@ -534,6 +573,8 @@
     },
     {
       "id": "6KwMkaS0bGEeTUxfCyq6yy",
+      "kind": "LINUX",
+      "profile": null,
       "state": "PURGED",
       "purpose": "Reproduce the flaky migration test on PostgreSQL 17",
       "imageRef": "postgres:17",
@@ -564,6 +605,8 @@
   "sandboxesOff": [
     {
       "id": "15oQSi58jTSLk88qyQFUEl",
+      "kind": "LINUX",
+      "profile": null,
       "state": "STOPPED",
       "purpose": "Build the web client",
       "imageRef": "ghcr.io/acme/web-builder:2",
@@ -592,6 +635,8 @@
     },
     {
       "id": "4ikS1e8H7HtRyqTxkc0303",
+      "kind": "LINUX",
+      "profile": null,
       "state": "FAILED",
       "purpose": "Load the fixture database",
       "imageRef": "postgres:17",
@@ -620,6 +665,8 @@
     },
     {
       "id": "4VKoDByjtjSzhL0EFraSzc",
+      "kind": "LINUX",
+      "profile": null,
       "state": "STOPPED",
       "purpose": "Run the apiserver pg specs for the canary fix",
       "imageRef": "registry.invalid/orbit-sandbox@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
@@ -648,6 +695,8 @@
     },
     {
       "id": "KYP2WyCkCYtV5RiKJWuAd",
+      "kind": "LINUX",
+      "profile": null,
       "state": "STOPPED",
       "purpose": "Try the release build on Ubuntu 24.04",
       "imageRef": "ubuntu:24.04",
@@ -676,6 +725,8 @@
     },
     {
       "id": "6KwMkaS0bGEeTUxfCyq6yy",
+      "kind": "LINUX",
+      "profile": null,
       "state": "PURGED",
       "purpose": "Reproduce the flaky migration test on PostgreSQL 17",
       "imageRef": "postgres:17",
@@ -752,6 +803,13 @@
             "coreHours": 0.334,
             "sandboxPublicId": "15oQSi58jTSLk88qyQFUEl"
           }
+        ],
+        "days": [
+          {
+            "day": "2026-12-05",
+            "coreHours": 2.002,
+            "sandboxes": 2
+          }
         ]
       },
       {
@@ -763,6 +821,13 @@
             "coreHours": 1.5,
             "sandboxPublicId": "KYP2WyCkCYtV5RiKJWuAd"
           }
+        ],
+        "days": [
+          {
+            "day": "2026-11-01",
+            "coreHours": 1.5,
+            "sandboxes": 1
+          }
         ]
       },
       {
@@ -773,6 +838,13 @@
             "sandboxId": "6KwMkaS0bGEeTUxfCyq6yy",
             "coreHours": 2.5,
             "sandboxPublicId": "6KwMkaS0bGEeTUxfCyq6yy"
+          }
+        ],
+        "days": [
+          {
+            "day": "2026-10-01",
+            "coreHours": 2.5,
+            "sandboxes": 1
           }
         ]
       }
@@ -846,7 +918,8 @@
       {
         "month": "2026-12",
         "coreHours": 0,
-        "sandboxes": []
+        "sandboxes": [],
+        "days": []
       }
     ],
     "sandboxes": [],

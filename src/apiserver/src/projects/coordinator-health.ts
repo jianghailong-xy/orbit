@@ -416,6 +416,14 @@ export function coordinatorHealthReasonSql(itemAlias: string): Prisma.Sql {
       WHEN dms_runner."id" IS NOT NULL AND ${coordinatorRunnerOfflineSql('dms_runner')}
         THEN 'COORDINATOR_RUNNER_OFFLINE'
       WHEN ${coordinatorHasInFlightFixSql(itemAlias)}
+        OR EXISTS (
+          SELECT 1
+            FROM "conversation_turn" active_turn
+           WHERE active_turn."session_id" = dms_coord."id"
+             AND active_turn."kind" IN ('message', 'steer')
+             AND active_turn."status" = 'IN_FLIGHT'
+             AND active_turn."answered_at" IS NULL
+        )
         THEN NULL
       WHEN (${coordinatorLastActivitySql(itemAlias, 'dms_coord')}
             + (${accountLivenessWindowSecondsSql('dms_owner')} * interval '1 second')) <= now()
@@ -478,6 +486,14 @@ export function coordinatorHealthEscalatesAtSql(itemAlias: string): Prisma.Sql {
         OR (dms_runner."id" IS NOT NULL AND ${coordinatorRunnerOfflineSql('dms_runner')})
         THEN now()
       WHEN ${coordinatorHasInFlightFixSql(itemAlias)}
+        OR EXISTS (
+          SELECT 1
+            FROM "conversation_turn" active_turn
+           WHERE active_turn."session_id" = dms_coord."id"
+             AND active_turn."kind" IN ('message', 'steer')
+             AND active_turn."status" = 'IN_FLIGHT'
+             AND active_turn."answered_at" IS NULL
+        )
         THEN NULL
       ELSE ${coordinatorLastActivitySql(itemAlias, 'dms_coord')}
            + (${accountLivenessWindowSecondsSql('dms_owner')} * interval '1 second')

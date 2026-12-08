@@ -3337,12 +3337,8 @@ export class ProjectOpenItemService {
     }
     // Rank 55 before the job row's rank-60 write, as the stop door takes it: this orders the stop
     // against a result or a DONE that would queue the next generation.
-    const [codebase] = await tx.$queryRaw<Array<{
-      landingCheckCommand: string | null; landingCheckNone: boolean; mergeCheckCommand: string | null;
-    }>>(Prisma.sql`
-      SELECT "landing_check_command" AS "landingCheckCommand",
-             "landing_check_none" AS "landingCheckNone",
-             "merge_check_command" AS "mergeCheckCommand"
+    await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id"
         FROM "project_codebase"
        WHERE "project_id" = ${projectId}::uuid AND "slot" = 'primary'
          FOR UPDATE`);
@@ -3354,12 +3350,7 @@ export class ProjectOpenItemService {
       },
     });
     if (!job) throw new NotFoundException('landing not found');
-    const refusal = inFlightSkipRefusal({
-      ...job,
-      landingCheckCommand: codebase?.landingCheckCommand ?? null,
-      landingCheckNone: codebase?.landingCheckNone ?? false,
-      mergeCheckCommand: codebase?.mergeCheckCommand ?? null,
-    });
+    const refusal = inFlightSkipRefusal(job);
     if (refusal) throw new ConflictException(refusal);
 
     const skippedCheck = { reason, approvedByUserId: ownerId, approvalId: null };

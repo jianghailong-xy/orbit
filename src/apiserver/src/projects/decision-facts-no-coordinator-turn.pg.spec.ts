@@ -89,6 +89,7 @@ import { readPendingCriteriaDecisions } from './criteria-pending-decisions';
 import { CriterionReadyProducer } from './criterion-ready.producer';
 import { CriterionUnlandedProducer } from './criterion-unlanded.producer';
 import { DependentReadyProducer } from './dependent-ready.producer';
+import { LandingWorkReadyProducer } from './landing-work-ready.producer';
 import { criterionKeyOf } from './project-acceptance';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { ProjectOpenItemService } from './project-open-item.service';
@@ -181,6 +182,7 @@ function connect(url: string): Stack {
     [CriterionUnlandedProducer, new CriterionUnlandedProducer(prisma, convergence)],
     [TaskDispatchRefusalProducer, new TaskDispatchRefusalProducer(prisma, convergence, deliveries)],
     [DependentReadyProducer, new DependentReadyProducer(prisma, convergence, deliveries)],
+    [LandingWorkReadyProducer, new LandingWorkReadyProducer(prisma, convergence, deliveries)],
     [ProjectSettledUnmergedProducer,
       new ProjectSettledUnmergedProducer(prisma, convergence, deliveries)],
     [ProjectMergedProducer, new ProjectMergedProducer(prisma, convergence, deliveries)],

@@ -105,8 +105,6 @@ import {
 import { type PendingAddresseeRead, readPendingAddressees } from './pending-addressees';
 import { planCriterionMove, readCriterionMoveFacts, writeCriterionMove } from './criterion-move';
 import { readCriterionMoveRecord } from './criterion-move-record';
-import { readSettingChanges, type ProjectSettingChangeView } from './project-setting-change';
-import { putSettingChangeBack, readSettingChange } from './project-setting-revert';
 import { readLiveRulings } from './project-ruling';
 import { settleTaskSegmentAfterMove } from './landing-session';
 import { lockOwnerTaskGraph, orderedIds } from '../common/lock-order';
@@ -218,8 +216,6 @@ import {
 } from './criterion-landing-reason';
 import {
   configureProjectIntegration,
-  coordinatorLandingCheckRefusal,
-  coordinatorLandingCheckRefusalReason,
   type IntegrationReadSelectors,
   type IntegrationSettings,
   lastMainBranchView,
@@ -231,15 +227,6 @@ import {
   readProjectCodebase,
   readProjectListBindings,
 } from './project-integration-line';
-import {
-  findMergeCheckApproval,
-  isLandingCheckField,
-  isMergeCheckField,
-  MERGE_CHECK_AUDIT_TYPE,
-  type MergeCheckApproval,
-  mergeCheckAuditPayload,
-  namedIntegrationFields,
-} from './project-integration-approval';
 import {
   readProjectBlockers,
   resolveProjectBlocker,
@@ -318,25 +305,6 @@ export const COORDINATOR_MESSAGE_UNDELIVERED_CODE = 'COORDINATOR_MESSAGE_UNDELIV
  * A 409 that writes nothing: the start is refused before it begins.
  */
 export const START_COORDINATOR_UNAVAILABLE = 'START_COORDINATOR_UNAVAILABLE';
-
-/**
- * Who a session's integration write rests on (`assertIntegrationIsWrittenByItsOwner`): a card the
- * account owner answered, or the project's coordinator writing its landing check with no card
- * (§12.15 P-C1).
- */
-type IntegrationSessionWrite =
-  | { by: 'CARD'; approval: MergeCheckApproval }
-  | { by: 'COORDINATOR'; sessionId: string };
-
-/** A cardless landing-check write whose session stopped coordinating the project before it landed. */
-function coordinatorNoLongerCoordinates(): ForbiddenException {
-  return new ForbiddenException({
-    statusCode: 403,
-    code: 'INTEGRATION_SETTINGS_OWNER_ONLY',
-    message: 'this session no longer coordinates the project, so it cannot change the landing check '
-      + 'without the owner’s card. Nothing was written',
-  });
-}
 
 /**
  * Which press `coordinator` is answering.
@@ -1279,105 +1247,31 @@ export class ProjectsService {
   }
 
   /**
-   * The integration object on an UPDATE, split by who may write it (contract L5, and
-   * `project-integration-approval.ts` for the whole of the reasoning).
-   *
-   *   - Where the work lands — `line`, `projectBranchName`, `upstreamRef` — is the account owner's,
-   *     and no card changes that. A session sending one is refused whatever else it sends.
-   *   - The merge check — `mergeCheckCommand`, `mergeCheckTimeoutSeconds` — may be changed from a
-   *     session, but only on a confirmation card the account owner has answered for THIS project,
-   *     from THIS session, for EXACTLY this change. Anything less keeps today's refusal.
-   *   - Anything else in the object is refused too, which is what makes the split fail-closed: a
-   *     field added to `IntegrationSettings` later is owner-only until somebody deliberately gives
-   *     it a card.
-   *
-   *   - One exception needs no card (§12.15 P-C1): the project's current coordinator writing only
-   *     the landing check (`landingCheckCommand`, `landingCheckTimeoutSeconds`, `landingCheck`
-   *     NONE) on a `PROJECT_BRANCH` line that has a merge check, when the owner has not written the
-   *     landing check themselves or through a card. The landing check then guards the project branch,
-   *     and the merge check still guards main. Any other case looks for the card as before. The
-   *     binding's conditions are read again under its lock, and the coordinator under the project's.
-   *
-   * Returns who the session write rests on — the card that authorised it, or the coordinator with
-   * no card — or null when the request carried no integration fields or no session. The caller
-   * records it beside the write it is about. Async and query-free in the common cases: a session
-   * sending only a line field, or only an unwritable field, is refused without a lookup.
-   *
-   * Checked BEFORE the update's transaction, like `status` above, so a refusal writes nothing at
-   * all — not the merge check, and not the title the same request happened to carry.
+   * The integration object on an UPDATE is owner-only (contract L5). Any write from an acting
+   * session is refused before the transaction starts.
    */
-  private async assertIntegrationIsWrittenByItsOwner(
-    ownerId: string,
-    projectId: string,
+  private assertIntegrationIsWrittenByItsOwner(
     dto: UpdateProjectDto,
     actingSessionId: string | undefined,
-    coordinatorSessionId: string | null,
-  ): Promise<IntegrationSessionWrite | null> {
+  ): void {
     const settings = dto.integration as Record<string, unknown> | undefined;
-    if (settings === undefined) return null;
+    if (settings === undefined) return;
     const sessionId = actingSessionId?.trim();
-    // No acting session is the owner at their own terminal, the user API, or a token on it: nobody
-    // to ask and no card to bind, so the field is theirs exactly as it was before this existed.
-    if (!sessionId) return null;
-
-    // `landingCheckReason` is the words of a cardless write, not a setting: it is neither refused as an
-    // owner field nor part of any card's proposal.
-    const named = namedIntegrationFields(settings).filter((field) => field !== 'landingCheckReason');
-    const refused = named.filter((field) => !isMergeCheckField(field));
-    const mergeCheck = named.filter(isMergeCheckField);
-    if (refused.length > 0 || mergeCheck.length === 0) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: 'INTEGRATION_SETTINGS_OWNER_ONLY',
-        message: refused.includes('line') || refused.includes('projectBranchName')
-          || refused.includes('upstreamRef')
-          ? 'a project’s integration line is the account owner’s to set, not this session’s — ask '
-            + 'them to set it from the Orbit web app, the user API or `orbit project update` at '
-            + 'their own terminal'
-          : `a project’s integration settings are the account owner’s to set, not this session’s: `
-            + `${refused.join(', ') || named.join(', ') || 'an empty integration object'} can only `
-            + 'be changed from the Orbit web app, the user API or `orbit project update` at their '
-            + 'own terminal. The merge check is the exception — this session can propose one, and '
-            + 'it takes effect once the owner confirms it on the card the project_update tool raises',
-      });
-    }
-
-    // P-C1: the coordinator's own landing check, with no card, where the binding allows it.
-    let cardless: string | null = null;
-    if (named.every(isLandingCheckField) && coordinatorSessionId !== null
-      && ProjectsService.sameSession(sessionId, coordinatorSessionId)) {
-      const refusal = coordinatorLandingCheckRefusal(await readProjectCodebase(this.prisma, projectId));
-      if (!refusal) return { by: 'COORDINATOR', sessionId: coordinatorSessionId };
-      cardless = coordinatorLandingCheckRefusalReason(refusal);
-    }
-
-    const approval = await findMergeCheckApproval(this.prisma, { projectId, sessionId, settings });
-    if (!approval) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: 'INTEGRATION_SETTINGS_OWNER_ONLY',
-        message: 'a project’s merge check is the account owner’s to change, and only on a '
-          + 'confirmation card they have answered for this project, from this session, for exactly '
-          + `this change (${mergeCheck.join(', ')}). No such card was found — none was filed, the `
-          + 'one filed was declined or is still unanswered, or it authorised a different change — '
-          + 'so nothing was written. '
-          + (cardless !== null
-            ? `The coordinator could set the landing check without a card, but not here: ${cardless}. `
-            : '')
-          + 'Call project_update with the change you want: it puts the '
-          + 'question in front of them and performs the write once they answer',
-      });
-    }
-    return { by: 'CARD', approval };
-  }
-
-  /** Whether an acting session id names this session, in either spelling. */
-  private static sameSession(acting: string, sessionId: string): boolean {
-    try {
-      return toUuid(acting) === sessionId;
-    } catch {
-      return false;
-    }
+    if (!sessionId) return;
+    const named = Object.keys(settings).filter((key) => settings[key] !== undefined).sort();
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'INTEGRATION_SETTINGS_OWNER_ONLY',
+      message: named.includes('line') || named.includes('projectBranchName')
+        || named.includes('upstreamRef')
+        ? 'a project’s integration line is the account owner’s to set, not this session’s — ask '
+          + 'them to set it from the Orbit web app, the user API or `orbit project update` at '
+          + 'their own terminal'
+        : `a project’s integration settings are the account owner’s to set, not this session’s: `
+          + `${named.join(', ') || 'an empty integration object'} can only `
+          + 'be changed from the Orbit web app, the user API or `orbit project update` at their '
+          + 'own terminal.',
+    });
   }
 
   /**
@@ -3024,7 +2918,6 @@ export class ProjectsService {
       mainBranchMemory,
       moveRecord,
       rulings,
-      settingChanges,
       langs,
       storedTextTranslation,
     ] = await Promise.all([
@@ -3091,8 +2984,6 @@ export class ProjectsService {
       readCriterionMoveRecord(this.prisma, ownerId, id, criterionKeyOf),
       // And the owner rulings still live (coordinator handoff v2 §2): one statement, oldest first.
       readLiveRulings(this.prisma, ownerId, id),
-      // And the coordinator's cardless landing-check changes, newest first (§12.15 P-R1): one statement.
-      readSettingChanges(this.prisma, ownerId, id),
       // Settings › Translation (migration 1600): the owner's languages, one statement (none with no translator
       // configured), and the stored translation of the title and criteria, one statement by primary key.
       translationLanguages(this.prisma, ownerId),
@@ -3159,8 +3050,8 @@ export class ProjectsService {
       criteriaMovedOut: moveRecord.movedOut,
       // The owner rulings still live, oldest first; a superseded one is kept but not listed.
       rulings,
-      // The coordinator's cardless landing-check changes, newest first, each one the owner can revert.
-      settingChanges,
+      // Retired v1 landing-check setting changes (kept empty for wire compatibility with older clients).
+      settingChanges: [],
       // The title and criteria in the owner's language (ProjectTextTranslation); absent with translation off.
       ...(textTranslation ? { translation: textTranslation } : {}),
       blockers,
@@ -3369,33 +3260,6 @@ export class ProjectsService {
     // queue is doing is not part of what was just decided, and reading it in the transaction would
     // put two more statements under the binding's lock for a row nobody is waiting on.
     return readProjectIntegrationView(this.prisma, id, written);
-  }
-
-  /**
-   * The account owner putting one recorded landing-check change back to its old value (§12.15 P-R1). Owner
-   * only, like every integration write: a request that carries an acting session is refused whole.
-   */
-  async revertSettingChange(
-    ownerId: string,
-    id: string,
-    changeId: string,
-    actingSessionId?: string,
-  ): Promise<ProjectSettingChangeView> {
-    if (actingSessionId?.trim()) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: 'INTEGRATION_SETTINGS_OWNER_ONLY',
-        message: 'putting a recorded landing-check change back is the account owner\'s to do, not this '
-          + 'session\'s. Nothing was written',
-      });
-    }
-    await this.assertOwned(ownerId, id);
-    const row = await readSettingChange(this.prisma, ownerId, id, changeId);
-    return withTransactionRetry(
-      this.prisma,
-      (tx) => putSettingChangeBack(tx, ownerId, id, row),
-      loggedRetry(this.logger, 'projects.revertSettingChange'),
-    );
   }
 
   /** Read this project's landing policy (sealed row or unmigrated v1 compat view, §10.3, §12 D6). */
@@ -4086,12 +3950,7 @@ export class ProjectsService {
       );
     }
     ProjectsService.assertStatusIsNotWrittenFromASession(dto, actingSessionId);
-    // The card this write rests on, when it carries a merge check. Read BEFORE the transaction
-    // with the rest of the guards, so a request no card covers is refused having written nothing.
-    const integrationWrite = await this.assertIntegrationIsWrittenByItsOwner(
-      ownerId, id, dto, actingSessionId, current.coordinatorSessionId,
-    );
-    const mergeCheckApproval = integrationWrite?.by === 'CARD' ? integrationWrite.approval : null;
+    this.assertIntegrationIsWrittenByItsOwner(dto, actingSessionId);
     refuseOwnerFieldsToToken(credential, {
       status: dto.status,
       integration: dto.integration,
@@ -4185,36 +4044,10 @@ export class ProjectsService {
         // The integration line, under its binding's own lock: rank 55, after the project row above
         // and before any criterion row below.
         if (dto.integration !== undefined) {
-          // A cardless write is the CURRENT coordinator's: a rotation that committed since the
-          // guard read the project leaves this session nothing to write with.
-          if (integrationWrite?.by === 'COORDINATOR'
-            && locked.coordinator_session_id !== integrationWrite.sessionId) {
-            throw coordinatorNoLongerCoordinates();
-          }
           await configureProjectIntegration(tx, {
             ownerId,
             projectId: id,
             settings: dto.integration,
-            landingCheckWriter: integrationWrite?.by === 'COORDINATOR'
-              ? { by: 'COORDINATOR', sessionId: integrationWrite.sessionId }
-              : integrationWrite?.by === 'CARD' ? { by: 'CARD' } : { by: 'OWNER' },
-          });
-        }
-        // Who let this merge check through, when a card did — and in the same transaction as the
-        // write it is about, so a rolled-back attempt leaves no row claiming the change happened.
-        // The other doors (the owner's terminal, the user API) write none: nothing was approved.
-        if (mergeCheckApproval && actingSessionId?.trim() && dto.integration) {
-          await tx.activity.create({
-            data: {
-              actorId: mergeCheckApproval.decidedById,
-              type: MERGE_CHECK_AUDIT_TYPE,
-              payload: mergeCheckAuditPayload({
-                projectId: id,
-                sessionId: actingSessionId.trim(),
-                approval: mergeCheckApproval,
-                settings: dto.integration as unknown as Record<string, unknown>,
-              }) as Prisma.InputJsonValue,
-            },
           });
         }
 

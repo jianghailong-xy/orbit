@@ -506,16 +506,8 @@ commits to the main branch themselves, and Orbit checks that they arrived. AGENT
 MAIN line — on a project branch, or a line not decided yet, it is refused unless the same update
 chooses --integration-line MAIN. Unlike the line it stays changeable once integration starts.
 
-The merge check — --merge-check-command, --merge-check-timeout-seconds — is the other half, and it
-is answered differently. It is the check run on the combined tree before a landing, and the session
-holding a failing one is often the one that knows what the command should be. So inside a session
-the change is a PROPOSAL: this command first puts the project, the check as it stands and the check
-you are asking for on a confirmation card and waits for the account owner, and the change takes
-effect only once they approve it. Nothing is written if they decline, and a second change is a
-second question — an approval covers the exact command and timeout it named, so an old card cannot
-carry a later edit. Typed at a terminal there is nobody to ask and the write goes straight through.
-Passing --merge-check-command with an empty value removes the check, and that too is a change the
-owner is asked about.
+Landing verification is governed by the project's landing policy (hard guardrails and review
+rubric) rather than legacy v1 merge-check confirmation cards.
 
 --expected-config-revision is a compare-and-swap. Pass the configRevision you read from
 'orbit project get' and the write commits only if the project is still at it; otherwise

@@ -332,7 +332,9 @@ test('D1: turn_state and phase kept from the word by triggers, the backfill and 
         for (const facts of FACTS) await insertShape(db, w, shape, facts);
       }
     }
-    // The down script: session as it was before 1611.
+    // The down script: session as it was before 1611. Drop 2227's Grok trigger (which names turn_state)
+    // before dropping the column and restore it after migrateDeploy puts turn_state back.
+    await sql.query(`DROP TRIGGER IF EXISTS "session_grok_runner_acquisition_guard" ON "session"`);
     await sql.query(readFileSync(join(SCRIPTS, 'session-turn-state-phase-down.sql'), 'utf8'));
     await sql.query(`DELETE FROM _prisma_migrations WHERE migration_name = ANY($1::text[])`, [[...D1, ...AFTER_D1]]);
     const left = (await sql.query(
@@ -349,6 +351,10 @@ test('D1: turn_state and phase kept from the word by triggers, the backfill and 
     const updatedAt = (await sql.query(`SELECT max("updated_at") AS at, sum(xmin::text::bigint) AS x FROM "session"`)).rows[0];
 
     migrateDeploy(url);
+    await sql.query(`
+      CREATE TRIGGER session_grok_runner_acquisition_guard
+      BEFORE UPDATE OF "turn_state", "inbox_lease_owner", "inbox_lease_generation" ON "session"
+      FOR EACH ROW EXECUTE FUNCTION guard_grok_runner_acquisition()`);
     const applied = (await sql.query(
       `SELECT count(*)::int AS n FROM _prisma_migrations
         WHERE migration_name = ANY($1::text[]) AND finished_at IS NOT NULL AND rolled_back_at IS NULL`, [D1],

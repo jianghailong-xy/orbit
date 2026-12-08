@@ -1,36 +1,34 @@
 ---
 title: A task can't merge to main
-summary: What a landing conflict or failed merge check means, and how to get the work merged.
+summary: What a landing conflict or failed Policy Agent check means, and how to get the work merged.
 category: projects-and-tasks
 routes: [/projects/:id, /projects/:id/landings, /projects/:id/tasks/:taskId, /tasks/:id]
 errors: [landing.conflict, landing.checks-failed, landing.error]
 platforms: [web, macos, ios, android]
 common: true
-updated: 2026-11-14
+updated: 2026-12-08
 ---
 
-Landing merges a task's work with the latest code and runs the merge check on the combined tree. When either step fails, nothing is pushed and the task keeps its work.
+Before a candidate reaches `main`, Orbit prepares the combined tree and an independent Policy Agent verifies it against your **Landing policy** (running both shell checks and runtime agent verifiers). When any step fails or conflicts, nothing is pushed and your target branch stays untouched.
 
-## What the task says
+## What the landing shows
 
 | Status | What happened |
 | --- | --- |
-| **Landing conflict** ("Could not merge · conflict") | The task's changes and newer changes touch the same lines. |
-| **Landing checks failed** ("checks failed · exit N after …") | The merge worked, but the merge check failed on the combined tree. |
-| **A check timed out on the combined tree** | The check ran past its time limit. |
-| **Landing error** ("Stopped with an error") | Something else stopped it, such as the machine going away. |
+| **Landing conflict** ("Could not merge · conflict") | The candidate's changes and newer changes on `main` touch the same lines. |
+| **Landing checks failed** ("checks failed · exit N after …") | A shell command or runtime verifier step failed, or the Policy Agent signed `FAIL`. |
+| **Step stalled** | A shell check produced no output past the idle ceiling and was stopped. |
+| **Landing error** ("Stopped with an error") | Something else stopped it, such as the runner going offline. |
 
-The landing's page also says whether anything was pushed. "Nothing was pushed" means main is untouched.
+The landing receipt also confirms whether anything was pushed. "Nothing was pushed" means `main` is untouched.
 
 ## What to do
 
-1. Open the landing from the task or from the project's **Landings** window, and read the failure. For a failed check, the output shows which test broke.
-2. Pick an action:
-   - **Retry** runs the landing again, for example after a flaky test or a machine coming back.
-   - **Re-run the check** ends this check and queues the next one on the same candidate.
-   - **Abandon** only ends it; the work goes back to you.
-3. For a conflict or a real test failure, the fix is new work: ask the task's session, or the project's coordinator, to rebase onto the latest main and fix it. Use **Open Task** or **Open Coordinator** to get there.
+1. Open the landing from the coordinator chat, the task, or the project's **Landings** window, and inspect the Policy Agent's notes, failing log tail, or verifier screenshots.
+2. For single-task failures, Orbit automatically routes the failure back to the author task's session to fix on its own branch.
+3. For batch conflicts or cross-task failures, the project coordinator receives the receipts and decides whether to fix, split, or escalate.
+4. You can **Cancel** an in-flight landing or open **Open Task** / **Open Coordinator** to intervene directly.
 
-The coordinator handles conflicts and failed checks itself; you see **Coordinator is resolving it**. When it cannot, the card says **It is yours**.
+When the coordinator handles a failure, you see **Coordinator is resolving it**. If it needs human judgment — or if the coordinator stalls — the item surfaces to you in **Needs you**.
 
 Full guide: [Merging to main](orbit:/help/projects-and-tasks/merging-to-main) and [Onboarding, step 7](../../onboarding.md#7-recovery-when-a-run-stops).

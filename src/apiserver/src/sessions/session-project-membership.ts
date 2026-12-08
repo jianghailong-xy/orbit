@@ -7,44 +7,44 @@ function directProjectMembershipSql(sessionAlias: string): Prisma.Sql {
   const s = Prisma.raw(sessionAlias);
   return Prisma.sql`(
     SELECT jsonb_build_object(
-      'projectId', p.id, 'projectTitle', p.title, 'projectStatus', p.status,
+      'projectId', pm_proj.id, 'projectTitle', pm_proj.title, 'projectStatus', pm_proj.status,
       'role', candidate.role
     )
     FROM (
-      SELECT p.id, 'COORDINATOR', 1
-        FROM project p WHERE p.coordinator_session_id = ${s}.id
+      SELECT pm_p.id, 'COORDINATOR', 1
+        FROM project pm_p WHERE pm_p.coordinator_session_id = ${s}.id
       UNION ALL
       -- The platform-driven container a landing subject opens (contract §2.9 LS1/LS6): it belongs
       -- to the project of the subject it represents. The kind is required beside the link because
       -- project_landing.session_id is pre-generated — the row may not exist yet, and a session of
       -- any other kind is never that container.
-      SELECT l.project_id, 'LANDING', 2
-        FROM project_landing l
-        WHERE l.session_id = ${s}.id AND ${s}.kind = 'LANDING'
+      SELECT pm_l.project_id, 'LANDING', 2
+        FROM project_landing pm_l
+        WHERE pm_l.session_id = ${s}.id AND ${s}.kind = 'LANDING'
       UNION ALL
       -- Agent-First Landing §10.2: POLICY_GATE and LANDING_VERIFIER conversations attach to the
       -- project's landing record (kind = 'CONVERSATION', opened_by = 'POLICY_GATE' | 'LANDING_VERIFIER').
-      SELECT c.project_id, 'LANDING', 2
-        FROM project_landing_candidate c
-        WHERE c.policy_session_id = ${s}.id AND ${s}.opened_by = 'POLICY_GATE'
+      SELECT pm_c.project_id, 'LANDING', 2
+        FROM project_landing_candidate pm_c
+        WHERE pm_c.policy_session_id = ${s}.id AND ${s}.opened_by = 'POLICY_GATE'
       UNION ALL
-      SELECT c.project_id, 'LANDING', 2
-        FROM project_landing_plan_step st
-        JOIN project_landing_candidate c ON c.id = st.candidate_id
-        WHERE st.verifier_session_id = ${s}.id AND ${s}.opened_by = 'LANDING_VERIFIER'
+      SELECT pm_vc.project_id, 'LANDING', 2
+        FROM project_landing_plan_step pm_st
+        JOIN project_landing_candidate pm_vc ON pm_vc.id = pm_st.candidate_id
+        WHERE pm_st.verifier_session_id = ${s}.id AND ${s}.opened_by = 'LANDING_VERIFIER'
       UNION ALL
-      SELECT t.project_id, 'TASK', 3
-        FROM task t WHERE t.id = ${s}.task_id
+      SELECT pm_t.project_id, 'TASK', 3
+        FROM task pm_t WHERE pm_t.id = ${s}.task_id
       UNION ALL
-      SELECT t.project_id, 'CONTEXT', 4
-        FROM task t WHERE t.id = ${s}.context_task_id
+      SELECT pm_ct.project_id, 'CONTEXT', 4
+        FROM task pm_ct WHERE pm_ct.id = ${s}.context_task_id
       UNION ALL
-      SELECT w.project_id, 'JUDGMENT', 5
-        FROM project_coordinator_wake w
-        WHERE w.session_id = ${s}.id AND w.status = 'SESSION_OPENED'
+      SELECT pm_w.project_id, 'JUDGMENT', 5
+        FROM project_coordinator_wake pm_w
+        WHERE pm_w.session_id = ${s}.id AND pm_w.status = 'SESSION_OPENED'
     ) candidate(project_id, role, priority)
-    JOIN project p ON p.id = candidate.project_id
-    ORDER BY candidate.priority, p.id
+    JOIN project pm_proj ON pm_proj.id = candidate.project_id
+    ORDER BY candidate.priority, pm_proj.id
     LIMIT 1
   )`;
 }

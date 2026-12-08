@@ -122,7 +122,6 @@ interface World {
     integration_ref: string;
     integration_ref_source: string;
     integration_started_at: string | null;
-    merge_check_command: string | null;
   }>;
   turns: number;
 }
@@ -255,7 +254,7 @@ test('the owner starts a project in one write, once', {
     );
     const { rows: bindings } = await sql.query<World['bindings'][number]>(
       `SELECT "integration_ref", "integration_ref_source",
-              "integration_started_at"::text AS "integration_started_at", "merge_check_command"
+              "integration_started_at"::text AS "integration_started_at"
          FROM "project_codebase" WHERE "project_id" = $1::uuid ORDER BY "id"`,
       [projectId],
     );
@@ -513,7 +512,7 @@ test('the owner starts a project in one write, once', {
       line: 'PROJECT_BRANCH',
       automatic: true,
       maxConcurrentTasks: 5,
-      mergeCheckCommand: 'npm test',
+      mergeCheckCommand: null,
     });
     assert.equal(sent.status, 201, JSON.stringify(sent.json));
     // No branch named: the default, from the title's ASCII words and 8 characters of the id.
@@ -523,7 +522,7 @@ test('the owner starts a project in one write, once', {
       projectBranchName: branch,
       automatic: true,
       maxConcurrentTasks: 5,
-      mergeCheckCommand: 'npm test',
+      mergeCheckCommand: null,
       mergeCheckTimeoutSeconds: null,
     };
     assert.equal(sent.json.projectId, uuidToBase62(started.id));
@@ -559,8 +558,7 @@ test('the owner starts a project in one write, once', {
       integration_ref: branch,
       integration_ref_source: 'EXPLICIT',
       integration_started_at: null,
-      merge_check_command: 'npm test',
-    }], 'the line is the owner’s choice, and the merge check is set');
+    }], 'the line is the owner’s choice');
     assert.equal(await projectAwaitingStart(prisma, ownerId, started.id), null,
       'and task_start is no longer held');
 
@@ -576,7 +574,7 @@ test('the owner starts a project in one write, once', {
     }));
     assert.ok(told[0].content.includes(
       `It runs with: tasks land on the project branch project/five-at-once-${uuidToBase62(started.id).slice(0, 8)} first · `
-        + 'at most 5 tasks at a time · merge check `npm test`.',
+        + 'at most 5 tasks at a time · no merge check.',
     ), told[0].content);
     assert.ok(!told[0].content.includes('Different from what the start asked for'),
       'everything is what was asked for, so nothing is named as different');
@@ -634,8 +632,7 @@ test('the owner starts a project in one write, once', {
       criteriaDigest: await seal(locked.id),
       line: 'PROJECT_BRANCH',
       maxConcurrentTasks: 2,
-      // Whitespace is how it is typed, not a different check: stored trimmed, and not a difference.
-      mergeCheckCommand: '  make check  ',
+      mergeCheckCommand: null,
     });
     assert.equal(sent.status, 201, JSON.stringify(sent.json));
     assert.equal(sent.json.lineLocked, true, 'the answer says the line had started');
@@ -643,7 +640,7 @@ test('the owner starts a project in one write, once', {
       line: 'MAIN',
       automatic: true,
       maxConcurrentTasks: 2,
-      mergeCheckCommand: 'make check',
+      mergeCheckCommand: null,
       mergeCheckTimeoutSeconds: null,
     }, 'and gives the line the project is on, not the one asked for');
     assert.deepEqual(sent.json.differsFromRequest, ['line']);
@@ -651,8 +648,7 @@ test('the owner starts a project in one write, once', {
     const after = await world(locked.id, locked.sessionId);
     assert.deepEqual(after.bindings, [{
       ...before.bindings[0],
-      merge_check_command: 'make check',
-    }], 'the line — its ref, its source and its start — is untouched; only the merge check moved');
+    }], 'the line — its ref, its source and its start — is untouched');
     assert.ok(after.project.started_at, 'and the project is started all the same');
     assert.equal(after.project.max_concurrent_tasks, 2);
     assert.equal(after.project.config_revision, '1');
@@ -719,7 +715,7 @@ test('the owner starts a project in one write, once', {
     assert.match(message.content, /^From Orbit · project started/);
     assert.ok(message.content.includes(
       'It runs with: tasks land directly into main · at most 2 tasks at a time · '
-        + 'merge check `make check`. Different from what the start asked for: the integration line. '
+        + 'no merge check. Different from what the start asked for: the integration line. '
         + 'Its integration line had already started, so it stays where it was.',
     ), message.content);
     assert.ok(message.content.includes(`- ${HELD} (${uuidToBase62(locked.heldId)})`),
@@ -733,7 +729,7 @@ test('the owner starts a project in one write, once', {
       held: [{ id: locked.heldId, title: HELD }],
       heldCount: 1,
       settings: {
-        line: 'MAIN', automatic: true, maxConcurrentTasks: 2, mergeCheckCommand: 'make check',
+        line: 'MAIN', automatic: true, maxConcurrentTasks: 2, mergeCheckCommand: null,
         mergeCheckTimeoutSeconds: null,
       },
       differsFromRequest: ['line'],
@@ -743,22 +739,6 @@ test('the owner starts a project in one write, once', {
     const echo = await echoed(locked.runnerId, locked.sessionId, message.id, message.content);
     assert.equal(echo.text, message.content, 'the echo is what the coordinator read, kept whole');
     assert.deepEqual(echo.projectStarted, card, 'and the echo was stored with the same card');
-  });
-
-  await t.test('K1: the start door validates and persists landing settings', async () => {
-    const project = await coordinated('landing-start');
-    const sent = await press(project.id, {
-      criteriaDigest: await seal(project.id), line: 'PROJECT_BRANCH',
-      maxConcurrentTasks: 2, mergeCheckCommand: 'make full',
-      landingCheckCommand: 'make landing', landingCheckTimeoutSeconds: 180,
-    });
-    assert.equal(sent.status, 201, JSON.stringify(sent.json));
-    const cb = await prisma.projectCodebase.findFirstOrThrow({ where: { projectId: project.id } });
-    assert.equal(cb.landingCheckCommand, 'make landing');
-    assert.equal(cb.landingCheckTimeoutSeconds, 180);
-    assert.equal(cb.mergeCheckCommand, 'make full');
-    assert.equal((sent.json.settings as Record<string, unknown>).landingCheckCommand, 'make landing');
-    assert.equal((sent.json.settings as Record<string, unknown>).landingCheckTimeoutSeconds, 180);
   });
 
   // ═══ (7) the older door starts an unstarted project, with the defaults ═════════════════════════

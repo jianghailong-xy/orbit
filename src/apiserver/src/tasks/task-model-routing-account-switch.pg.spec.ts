@@ -74,7 +74,7 @@ const WEEK_MINS = 7 * 24 * 60;
 const MOVED_OFF_SPENT_CLAUDE = [
   `Picked ${CODEX} · medium on codex (Cost): a subscription with 90% of its quota left until ${RESETS.slice(0, 16)}Z, used before any metered key`,
   "1 candidate in tier M, 1 more in other tiers or untiered; ties go by the owner's provider order",
-  '6 candidates removed, each with its reason',
+  '7 candidates removed, each with its reason',
 ];
 /** What each tier routes a claude run to (the router's tier table on this runner's catalogue). */
 const TIERS: Record<string, { model: string; effort: string }> = {

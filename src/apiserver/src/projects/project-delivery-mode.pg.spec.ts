@@ -71,7 +71,6 @@ import {
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { ProjectFuseService } from './project-fuse.service';
 import { ProjectHandoffService } from './project-handoff.service';
-import { PROJECT_INTEGRATION_APPROVAL_TOOL_NAME } from './project-integration-approval';
 import { enqueueForDoneTask } from './project-integration-job';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectsController } from './projects.controller';
@@ -108,7 +107,6 @@ interface Binding {
   integration_ref: string;
   integration_ref_source: string;
   integration_started_at: Date | null;
-  merge_check_command: string | null;
 }
 
 interface Answer { status: number; body: string; json: Record<string, unknown> }
@@ -323,7 +321,7 @@ test('a project’s delivery mode is the owner’s to choose, unlocked by the li
   async function bindingOf(f: Fixture): Promise<Binding | undefined> {
     const { rows } = await sql.query<Binding>(
       `SELECT "delivery_mode", "delivery_mode_chosen_at", "upstream_ref", "integration_ref",
-              "integration_ref_source", "integration_started_at", "merge_check_command"
+              "integration_ref_source", "integration_started_at"
          FROM "project_codebase" WHERE "project_id" = $1::uuid AND "slot" = 'primary'`,
       [f.projectId],
     );
@@ -486,24 +484,6 @@ test('a project’s delivery mode is the owner’s to choose, unlocked by the li
     assert.equal(fromRunnerDoor.body.code, 'INTEGRATION_SETTINGS_OWNER_ONLY');
     assert.equal(await bindingOf(f), undefined, 'a refused write bound nothing and recorded nothing');
 
-    // A card the owner answered for this session's merge check covers the merge check and nothing
-    // else (L5-b): the mode beside it is refused, and the refusal takes the merge check with it.
-    await prisma.approval.create({
-      data: {
-        sessionId: f.sessionId,
-        toolName: PROJECT_INTEGRATION_APPROVAL_TOOL_NAME,
-        input: { projectId: f.projectId, mergeCheckCommand: 'npm test' },
-        status: 'ALLOWED',
-        decidedById: f.ownerId,
-        decidedAt: new Date(),
-      },
-    });
-    const withCard = await refused(() => runnerDoor.updateProject(runner, f.projectId, f.sessionId,
-      { integration: { mergeCheckCommand: 'npm test', deliveryMode: 'AGENT_PUSH' } } as never));
-    assert.equal(withCard.status, 403);
-    assert.equal(withCard.body.code, 'INTEGRATION_SETTINGS_OWNER_ONLY');
-    assert.equal(await bindingOf(f), undefined);
-
     // The owner's own integration door, asked from inside a session.
     const fromIntegrationDoor = await configure(f, { line: 'MAIN', deliveryMode: 'AGENT_PUSH' },
       uuidToBase62(f.sessionId));
@@ -559,7 +539,7 @@ test('a project’s delivery mode is the owner’s to choose, unlocked by the li
     // A line nobody decided yet is not a MAIN line: its first integration could still put it on a
     // project branch, where 0453's CHECK would refuse that transaction.
     const undecided = await project(owner, 'undecided');
-    assert.equal((await configure(undecided, { mergeCheckCommand: 'npm test' })).status, 200);
+    assert.equal((await configure(undecided, { upstreamRef: 'refs/heads/main' })).status, 200);
     const asBound = await bindingOf(undecided);
     assert.equal(asBound?.integration_ref_source, 'DEFAULT_RULE', 'bound, with no line chosen');
     needsMain(await configure(undecided, { deliveryMode: 'AGENT_PUSH' }), 'undecided');
@@ -639,9 +619,9 @@ test('a project’s delivery mode is the owner’s to choose, unlocked by the li
       assert.equal(agent.deliveryMode, 'AGENT_PUSH');
       assert.equal(new Date(agent.deliveryModeChosenAt as Date).toISOString(), at.toISOString());
 
-      // A binding nobody chose a mode for says so: bound by a merge check, PLATFORM, never chosen.
+      // A binding nobody chose a mode for says so: bound by upstreamRef, PLATFORM, never chosen.
       const g = await project(owner, 'reads-unchosen');
-      assert.equal((await configure(g, { mergeCheckCommand: 'npm test' })).status, 200);
+      assert.equal((await configure(g, { upstreamRef: 'refs/heads/main' })).status, 200);
       assert.deepEqual(deliveryOf(await integrationOf(g)), unbound);
       assert.deepEqual(deliveryOf(await documentOf(g)), unbound);
     });

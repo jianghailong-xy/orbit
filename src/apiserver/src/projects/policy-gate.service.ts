@@ -159,7 +159,7 @@ export class PolicyGateService {
       }),
       this.prisma.projectCodebase.findUnique({
         where: { id: candidate.codebaseId },
-        select: { id: true, canonicalRepoUrl: true, upstreamRef: true, mergeCheckCommand: true },
+        select: { id: true, canonicalRepoUrl: true, upstreamRef: true },
       }),
       readProjectLandingPolicy(this.prisma, ownerId, candidate.projectId),
       candidate.sourceTaskIds.length > 0

@@ -10,6 +10,8 @@ export async function reclaimFailedTaskSessions(
     ownerId: string;
     taskIds: readonly string[];
     excludeSessionId?: string;
+    /** Sessions released atomically beside the replacement (e.g. lost-runner replacement) must not be rewritten in a second transaction. */
+    alsoExcludeSessionIds?: readonly string[];
     settledStatus?: 'DONE' | 'CANCELLED';
     now?: Date;
   },
@@ -17,16 +19,21 @@ export async function reclaimFailedTaskSessions(
   const taskIds = [...new Set(input.taskIds)];
   if (taskIds.length === 0) return [];
   const now = input.now ?? new Date();
+  const extraExcluded = [...new Set(input.alsoExcludeSessionIds ?? [])];
+  const extraExcludeSql = extraExcluded.length > 0
+    ? Prisma.sql`AND NOT (s."id" = ANY(${extraExcluded}::uuid[]))`
+    : Prisma.empty;
   // A delayed start callback cannot file a run that failed after its replacement started.
   const superseded = input.excludeSessionId
     ? Prisma.sql`AND s."id" <> ${input.excludeSessionId}::uuid
+        ${extraExcludeSql}
         AND s."finished_at" <= (
           SELECT replacement."created_at" FROM "session" replacement
            WHERE replacement."id" = ${input.excludeSessionId}::uuid
              AND replacement."task_id" = s."task_id"
              AND replacement."owner_id" = s."owner_id"
         )`
-    : Prisma.empty;
+    : extraExcludeSql;
   const settled = input.settledStatus
     ? Prisma.sql`AND EXISTS (
         SELECT 1 FROM "task" t WHERE t."id" = s."task_id"

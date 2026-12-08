@@ -27,10 +27,9 @@ import { DEFAULT_UPSTREAM_REF } from './project-integration-line';
  * the owner-confirmed landing ruler for a project.
  *
  *   - `authority` defaults to `'ASK_OWNER'` until sealed at Start (or confirmed by owner edit).
- *   - `hardGuardrails` defaults to `[]` (D1) when sealed.
- *   - Unmigrated v1 projects (no sealed `ProjectLandingPolicy` row) synthesize a read-only
- *     legacy guardrail from `ProjectCodebase.mergeCheckCommand` so velocity and safety do not
- *     regress during rollout (§12 D6).
+ *   - `hardGuardrails` defaults to `[]` (D1) when sealed. Any unmigrated legacy v1
+ *     `ProjectCodebase.merge_check_command` rows were backfilled into `hardGuardrails` in
+ *     migration 2255 before the legacy columns were dropped.
  *   - Every direct edit (`PATCH /projects/:id/landing-policy`) is strictly HUMAN_ONLY: any
  *     request carrying `X-Orbit-Session-Id` is refused `403 LANDING_POLICY_OWNER_CHANNEL_ONLY`
  *     before anything is read (covering standing USER coordinators as well as one-shot sessions).
@@ -187,26 +186,6 @@ export function validateLandingPolicyPatch(raw: unknown): UpdateProjectLandingPo
   return out;
 }
 
-/**
- * Backward compatibility (§12 Phase 1 D6): an unmigrated v1 project (no sealed ProjectLandingPolicy)
- * synthesizes a read-only legacy guardrail from `ProjectCodebase.mergeCheckCommand`. Once an owner
- * seals a ProjectLandingPolicy (`confirmedAt !== null`), `hardGuardrails` defaults to `[]` (D1) and
- * no legacy guardrail is synthesized.
- */
-export function synthesizeLegacyMergeCheckGuardrail(
-  policy: { confirmedAt: Date | null } | null,
-  codebase: { mergeCheckCommand: string | null } | null,
-): HardGuardrailSpec | null {
-  if (policy?.confirmedAt != null) return null;
-  const command = codebase?.mergeCheckCommand?.trim();
-  if (!command) return null;
-  return {
-    kind: 'SHELL',
-    name: 'Legacy merge check',
-    command,
-  };
-}
-
 /** Full effective guardrail floor enforced at gate/execute_plan time. */
 export function effectiveHardGuardrails(
   policy: Pick<ProjectLandingPolicyDto, 'hardGuardrails' | 'legacyMergeCheckGuardrail'>,
@@ -239,7 +218,7 @@ function toPolicyDto(
     confirmedByUserId: string | null;
     updatedAt: Date;
   } | null,
-  codebase: { upstreamRef: string; mergeCheckCommand: string | null } | null,
+  codebase: { upstreamRef: string } | null,
 ): ProjectLandingPolicyDto {
   const sealed = policy?.confirmedAt != null;
   const authority: LandingAuthority = sealed && policy?.authority === 'AUTOMATIC'
@@ -253,7 +232,7 @@ function toPolicyDto(
     authority,
     policyText: policy?.policyText ?? '',
     hardGuardrails: policy ? parseStoredGuardrails(policy.hardGuardrails) : [],
-    legacyMergeCheckGuardrail: synthesizeLegacyMergeCheckGuardrail(policy, codebase),
+    legacyMergeCheckGuardrail: null,
     policyRevision: policy?.policyRevision ?? 0,
     confirmedAt: policy?.confirmedAt?.toISOString() ?? null,
     confirmedByUserId: policy?.confirmedByUserId ?? null,
@@ -277,7 +256,7 @@ export async function readProjectLandingPolicy(
     db.projectLandingPolicy.findUnique({ where: { projectId } }),
     db.projectCodebase.findFirst({
       where: { projectId, slot: 'primary' },
-      select: { upstreamRef: true, mergeCheckCommand: true },
+      select: { upstreamRef: true },
     }),
   ]);
   return toPolicyDto(projectId, policy, codebase);
@@ -387,10 +366,9 @@ export async function updateProjectLandingPolicy(
     const [codebase] = await tx.$queryRaw<Array<{
       id: string;
       upstreamRef: string;
-      mergeCheckCommand: string | null;
       integrationStartedAt: Date | null;
     }>>`
-      SELECT "id", "upstream_ref" AS "upstreamRef", "merge_check_command" AS "mergeCheckCommand",
+      SELECT "id", "upstream_ref" AS "upstreamRef",
              "integration_started_at" AS "integrationStartedAt"
         FROM "project_codebase"
        WHERE "project_id" = ${projectId}::uuid AND "slot" = 'primary'
