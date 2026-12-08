@@ -114,7 +114,7 @@ class ReaderIncrementsTest : ComposerShellTest() {
         val list = bounds("transcript-list")
         val last = compose.onNodeWithText("Message 30", useUnmergedTree = true).fetchSemanticsNode().let { Rect(it.positionInRoot, it.size.toSize()) }
         assertTrue("at rest nothing is in the fade: ${last.bottom} against ${list.bottom}", last.bottom <= list.bottom - dp(20f))
-        assertEquals("no phantom empty items sit between the last row and the tail", dp(33f), list.bottom - last.bottom, dp(2f))
+        assertEquals("no extra gap sits between the last row and the 21 dp tail fade", dp(21f), list.bottom - last.bottom, dp(2f))
         compose.onNodeWithTag("transcript-list").performTouchInput { swipeDown() }
         await { jumpShown() }
         compose.waitForIdle()
@@ -139,8 +139,8 @@ class ReaderIncrementsTest : ComposerShellTest() {
         compose.waitForIdle()
         val recap = bounds("recap-card")
         val bar = bounds("worktree-bar")
-        // Only the list's single 12 dp row spacing plus the 21 dp fade-clearance tail sits between Recap and the parking bar.
-        assertEquals("recap sits directly above the tail fade and parking bar", dp(33f), bar.top - recap.bottom, dp(2f))
+        // Only the 21 dp fade-clearance tail sits between Recap and the parking bar (no extra row spacing or empty items).
+        assertEquals("recap sits directly above the tail fade and parking bar", dp(21f), bar.top - recap.bottom, dp(2f))
         assertTrue("empty interaction-cards anchor remains for device tests", has(hasTestTag("interaction-cards"), unmerged = true))
         assertFalse("prompt_suggestion draws no transcript row", has(hasTestTag("event:32"), unmerged = true))
     }

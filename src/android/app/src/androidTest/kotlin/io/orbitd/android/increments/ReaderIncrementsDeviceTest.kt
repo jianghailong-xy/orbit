@@ -487,8 +487,8 @@ class ReaderIncrementsDeviceTest : IncrementDeviceTest() {
         val density = app.resources.displayMetrics.density
         val gapDp = (barTop - recapBottom) / density
         note("recapBottom=$recapBottom barTop=$barTop gapDp=$gapDp")
-        verify("recap sits directly above the tail fade and parking bar (got ${"%.1f".format(gapDp)} dp, expected ~33 dp)",
-            gapDp in 28f..36f)
+        verify("recap sits directly above the tail fade and parking bar (got ${"%.1f".format(gapDp)} dp, expected ~21 dp)",
+            gapDp in 19f..23f)
         capture("01-recap-and-suggestion")
     }
 }
