@@ -2414,59 +2414,17 @@ struct NewSessionView: View {
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
-    /// folder only when one is picked — a folder is a sidebar group, so none is the quiet default. Its
-    /// menu lists the workspaces alone, this one first; a workspace with folders opens them one level
-    /// down under None, so a folder of any workspace is one pick.
+    /// folder only when one is picked — a folder is a sidebar group, so none is the quiet default. Opens
+    /// a bounded, searchable workspace/folder picker (`NewSessionPlacePill`).
     private var placePill: some View {
-        let folder = app.sessionFolders.first { $0.workspaceId == agent.id && $0.id == folderID }
-        let label = folder.map { "\(agent.name) / \($0.name)" } ?? agent.name
-        let workspaces = [agent] + app.orderedAgents.filter { $0.id != agent.id }
-        return Menu {
-            ForEach(workspaces) { other in
-                let folders = app.sessionFolders.filter { $0.workspaceId == other.id }
-                let here = other.id == agent.id
-                if folders.isEmpty {
-                    Button { pick(other.id, folder: nil) } label: { placeRow(other.name, on: here) }
-                } else {
-                    Menu {
-                        Button { pick(other.id, folder: nil) } label: { placeRow("None", on: here && folder == nil) }
-                        ForEach(folders) { each in
-                            Button { pick(other.id, folder: each.id) } label: {
-                                placeRow(each.name, on: here && each.id == folder?.id)
-                            }
-                        }
-                    } label: {
-                        placeRow("\(other.name)  \(folders.count)", on: here)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "terminal").foregroundStyle(.secondary)
-                Text(agent.name).lineLimit(1).frame(maxWidth: 200)
-                if let folder {
-                    Text("/").foregroundStyle(.tertiary)
-                    Image(systemName: "folder").foregroundStyle(.secondary)
-                    Text(folder.name).lineLimit(1).frame(maxWidth: 200)
-                }
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .font(.callout).foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("Runs in: \(label)")
-    }
-
-    /// A row of the place menu: its name, ticked when it is the draft's.
-    @ViewBuilder private func placeRow(_ name: String, on: Bool) -> some View {
-        if on { Label(name, systemImage: "checkmark") } else { Text(name) }
+        NewSessionPlacePill(
+            currentAgent: agent,
+            currentFolderID: folderID,
+            allAgents: app.orderedAgents,
+            sessionFolders: app.sessionFolders,
+            runnerNames: app.agents?.runnerNames ?? [:],
+            onPick: { workspaceID, folder in pick(workspaceID, folder: folder) }
+        )
     }
 
     /// A workspace, and a folder of it or none: the draft for that place, with what was typed here.
