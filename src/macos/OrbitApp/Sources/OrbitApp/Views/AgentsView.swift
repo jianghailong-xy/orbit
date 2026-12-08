@@ -1835,15 +1835,14 @@ struct AgentConsoleDetail: View {
 
     var body: some View {
         #if os(iOS)
-        // Seat the conversation in its own `NavigationStack` and hide the split detail's outer bar
-        // so the conversation's toolbar (`Task ▯ · ⋯`) stays pinned to the conversation column
-        // instead of floating across the docked Task right sidebar (and the sidebar renders on an
-        // opaque grouped surface rather than iPadOS 26's translucent inspector glass).
+        // Seat the docked Task right sidebar beside the conversation on a roomy iPad window, with
+        // an opaque grouped surface rather than iPadOS 26's translucent inspector glass. While an
+        // active conversation is showing, hide the split detail's outer nav bar because
+        // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
+        // strictly across the conversation column.
         HStack(spacing: 0) {
-            NavigationStack {
-                detailContent
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            detailContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
                 Divider()
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
@@ -1852,7 +1851,7 @@ struct AgentConsoleDetail: View {
                     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
         #else
         detailContent
         #endif

@@ -196,18 +196,22 @@ struct ConsoleView: View {
                                         bandOpened: $bandOpened, showsStatusBar: showsStatusBar)
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            transcript
-                // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
-                // the transcript runs on clear behind the band and the folded pill, and only their
-                // glass softens it. Left to the system, the edge turned hard — a white band the
-                // screen's width behind the folded pill (beta.116) — and the soft style's
-                // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
-                .scrollEdgeEffectHidden(true, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
-                }
+            VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
+                transcript
+                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                    // the transcript runs on clear behind the band and the folded pill, and only their
+                    // glass softens it. Left to the system, the edge turned hard — a white band the
+                    // screen's width behind the folded pill (beta.116) — and the soft style's
+                    // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
+                    .scrollEdgeEffectHidden(true, for: .bottom)
+                    .safeAreaBar(edge: .bottom, spacing: 0) {
+                        AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
+                    }
+            }
         } else {
             VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
                 transcript
                 AnyView(composerBand(console))
             }
@@ -744,30 +748,29 @@ struct ConsoleView: View {
         // or task a session belongs to are in the menu; whether it runs, the composer's stop button
         // says.
         .toolbar {
-            // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
-            // every member's (owner 2026-11-11, docs/mocks/project-sessions-column board 5). Only a
-            // phone's stack: the iPad and the Mac keep the project's page in their own column.
-            if opensPagesOverConsole,
-               let projectID = SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) {
-                ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
-            }
-            if opensTasksOverPage,
-               let session = appModel.session(id: sessionID),
-               session.taskId != nil,
-               session.effectiveLifecycleState != .trash {
-                ToolbarItem(placement: .topBarTrailing) { iPadTaskSidebarButton(session) }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                // A landing session is platform work (LS6): its page carries the ⋯ menu the design
-                // gives it, and none of the conversation's own actions — no rename, share, pin,
-                // move or complete. The frame still shows Back, which is how a reader leaves.
-                if appModel.session(id: sessionID)?.isLanding != true {
-                    if let session = appModel.session(id: sessionID) {
-                        sessionMenu(session)
-                    } else {
-                        Button {} label: { Image(systemName: "ellipsis") }
-                            .disabled(true)
-                            .accessibilityLabel("Session actions")
+            // On iPad (`opensTasksOverPage`), `iPadHeader` draws the conversation header (title,
+            // `Task ›`, `⋯`) strictly inside the conversation column so it stays clear of the
+            // docked Task right sidebar; iPhone keeps the system navigation bar items here.
+            if !opensTasksOverPage {
+                // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
+                // every member's (owner 2026-11-11, docs/mocks/project-sessions-column board 5). Only a
+                // phone's stack: the iPad and the Mac keep the project's page in their own column.
+                if opensPagesOverConsole,
+                   let projectID = SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) {
+                    ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // A landing session is platform work (LS6): its page carries the ⋯ menu the design
+                    // gives it, and none of the conversation's own actions — no rename, share, pin,
+                    // move or complete. The frame still shows Back, which is how a reader leaves.
+                    if appModel.session(id: sessionID)?.isLanding != true {
+                        if let session = appModel.session(id: sessionID) {
+                            sessionMenu(session)
+                        } else {
+                            Button {} label: { Image(systemName: "ellipsis") }
+                                .disabled(true)
+                                .accessibilityLabel("Session actions")
+                        }
                     }
                 }
             }
@@ -961,20 +964,69 @@ struct ConsoleView: View {
         .accessibilityIdentifier("project-sessions-button")
     }
 
-    /// The trailing-bar toggle for a task run's right sidebar on iPad (`opensTasksOverPage`).
-    private func iPadTaskSidebarButton(_ session: Session) -> some View {
+    /// The conversation's own header bar on iPad (`opensTasksOverPage`), matching `macHeader` and
+    /// aligned horizontally with the docked Task right sidebar's `dockedTopBar` (`52pt` + hairline).
+    @ViewBuilder
+    private var iPadHeader: some View {
+        let session = appModel.session(id: sessionID)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityAddTraits(.isHeader)
+                if let session { SessionCoordinatorBadge(session: session) }
+                if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
+                    iPadTaskBadge(session)
+                }
+                Spacer(minLength: 8)
+                if session?.isLanding != true {
+                    if let session {
+                        sessionMenu(session)
+                            .tint(.primary)
+                            .frame(width: 32, height: 32)
+                    } else {
+                        Button {} label: { Image(systemName: "ellipsis") }
+                            .disabled(true)
+                            .frame(width: 32, height: 32)
+                            .accessibilityLabel("Session actions")
+                    }
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: 52)
+            Divider()
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    /// The `Task ›` pill beside a task run's title on iPad (mirroring `macTaskBadge` and web).
+    private func iPadTaskBadge(_ session: Session) -> some View {
         let isOpen = appModel.isOwnTaskSidebarOpen(for: session)
         return Button {
             appModel.toggleTaskSidebar(for: session)
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Text(TaskRunCardCopy.kicker)
-                Image(systemName: "sidebar.right")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
             }
-            .foregroundStyle(isOpen ? Color.accentColor : Color.primary)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(isOpen ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(isOpen ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(isOpen ? Color.accentColor.opacity(0.35) : Color.clear, lineWidth: 1))
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Capsule())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Task")
         .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityAddTraits(isOpen ? [.isSelected] : [])
         .accessibilityIdentifier("session-task-sidebar-button")
     }
     #else

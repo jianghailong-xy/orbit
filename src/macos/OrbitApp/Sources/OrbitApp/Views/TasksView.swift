@@ -1552,8 +1552,7 @@ private struct TaskDetailContent: View {
             .padding(.leading, 16)
             .padding(.trailing, 10)
             #if os(iOS)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
+            .frame(height: 52)
             .background(Color(uiColor: .systemGroupedBackground))
             #else
             .padding(.top, 8)
