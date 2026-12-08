@@ -132,6 +132,32 @@ class ModelMenuTest : ComposerShellTest() {
         await { !has(hasTestTag("composer-model-menu")) }
     }
 
+    /** Opening the model menu on a loaded session renders the full model list immediately with zero loading spinner,
+     * even while the background refresh request is still in flight (iOS parity). */
+    @Test fun tappingModelChipShowsModelsImmediatelyWithoutSpinnerWhileRefreshing() {
+        antigravityRunner()
+        signIn(); openSession()
+        await { ComposerShell.calls.any { it.startsWith("GET runners") } }
+        // Make the background refresh triggered on tap stall so any spinner or cleared catalog would be caught immediately.
+        val release = java.util.concurrent.CountDownLatch(1)
+        ComposerShell.answers["GET runners"] = {
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            io.orbitd.android.core.net.ApiResponse(200, "[${ComposerShell.runner}]".encodeToByteArray())
+        }
+        try {
+            compose.onNodeWithTag("composer-model").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithTag("composer-model-menu").assertExists()
+            compose.onNodeWithTag("composer-model-list").assertExists()
+            assertFalse("must never flash loading spinner when catalog is already loaded", has(hasTestTag("composer-model-loading")))
+            assertTrue("models render immediately on tap", menuLines().contains("Gemini 4 Neon\nCurrent"))
+            assertTrue(menuLines().contains("Claude Sonnet 5.5"))
+            compose.onNodeWithTag("composer-effort").assertExists()
+        } finally {
+            release.countDown()
+        }
+    }
+
     private fun capture(name: String) {
         compose.waitForIdle()
         val view = compose.activity.window.decorView

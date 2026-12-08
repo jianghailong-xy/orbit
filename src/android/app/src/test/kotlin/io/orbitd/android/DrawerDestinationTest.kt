@@ -41,14 +41,24 @@ class DrawerDestinationTest {
         signIn()
         openDrawer(); row("Tasks").performClick()
         await { compose.onAllNodesWithTag("task:${NavShell.TASK}").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drawer-edge").assertExists()
+        // At Tasks root, its row is selected and pressing it only closes the drawer.
+        swipeDrawerOpen(); row("Tasks").assertIsSelected().performClick()
+        compose.onAllNodesWithTag("drawer-scrim").assertCountEquals(0)
+        compose.onNodeWithTag("task:${NavShell.TASK}").assertExists()
+        // Pushed page (Task detail): Back owns the left edge — no drawer-edge exclusion and swipe right does not open the drawer.
         compose.onNodeWithTag("task:${NavShell.TASK}").performClick()
         await { compose.onAllNodesWithTag("task-runs-with").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Back").assertExists()
         compose.onAllNodesWithContentDescription("Open navigation").assertCountEquals(0)
-        // Tasks is showing: its row is the selected one, and pressing it only closes the drawer.
-        swipeDrawerOpen(); row("Tasks").assertIsSelected().performClick()
+        compose.onAllNodesWithTag("drawer-edge").assertCountEquals(0)
+        swipeDrawerOpen()
+        compose.onAllNodesWithTag("drawer-scrim").assertCountEquals(0)
         compose.onNodeWithTag("task-runs-with").assertExists()
-        compose.onNodeWithContentDescription("Back").assertExists()
+        // Going Back returns to the root, restoring the drawer button and edge gesture.
+        compose.onNodeWithContentDescription("Back").performClick()
+        await { compose.onAllNodesWithTag("task-runs-with").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("drawer-edge").assertExists()
         // A workspace's row: its session list, at the root.
         swipeDrawerOpen(); row("Alpha").performClick()
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
@@ -59,6 +69,54 @@ class DrawerDestinationTest {
         await { compose.onAllNodesWithTag("task:${NavShell.TASK}").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithTag("task-runs-with").assertCountEquals(0)
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+    }
+
+    @Test fun sessionDetailYieldsLeftEdgeToBackAndDoesNotOpenDrawerOnSwipe() {
+        signIn()
+        await { compose.onAllNodesWithText("Review navigation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drawer-edge").assertExists()
+        compose.onNodeWithText("Review navigation").performClick()
+        await { compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("drawer-edge").assertCountEquals(0)
+        swipeDrawerOpen()
+        compose.onAllNodesWithTag("drawer-scrim").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Back").performClick()
+        await { compose.onAllNodesWithContentDescription("Open navigation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drawer-edge").assertExists()
+    }
+
+    @Test fun returningFromFolderToSessionListRestoresLeftEdgeDrawerSwipeOverSessionRows() {
+        NavShell.folders = """[{"id":"34A05cFolderResearch1","workspaceId":"${NavShell.ALPHA}","name":"Research"}]"""
+        signIn()
+        await { compose.onAllNodesWithText("Research").fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodesWithTag("session-swipe:${NavShell.SESSION}").fetchSemanticsNodes().isNotEmpty() }
+
+        // Enter the folder (pushed page): Back owns the left edge and swiping right does not open the drawer.
+        compose.onNodeWithText("Research").performClick()
+        await { compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("drawer-edge").assertCountEquals(0)
+        compose.onRoot().performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(6f, height * 0.5f))
+            moveTo(androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.5f), delayMillis = 400)
+            up()
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("drawer-scrim").assertCountEquals(0)
+
+        // Return from the folder to the session list: drawer-edge returns and a left-edge swipe directly over a
+        // SwipeableSessionRow opens the drawer cleanly instead of sliding the row.
+        compose.onNodeWithContentDescription("Back").performClick()
+        await { compose.onAllNodesWithContentDescription("Open navigation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drawer-edge").assertExists()
+        compose.onNodeWithTag("session-swipe:${NavShell.SESSION}").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(6f, centerY))
+            moveTo(androidx.compose.ui.geometry.Offset(width * 0.85f, centerY), delayMillis = 400)
+            advanceEventTime(200)
+            up()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("drawer-scrim").assertExists()
+        compose.onAllNodesWithTag("session-swipe-action:complete", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun aProjectRowOpensItsSessionsPageAsADestinationOfItsOwn() {

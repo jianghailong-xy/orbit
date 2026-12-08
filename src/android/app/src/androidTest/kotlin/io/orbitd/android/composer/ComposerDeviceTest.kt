@@ -867,7 +867,11 @@ class ComposerDeviceTest {
               {"engine":"claude","installed":true,"auth":"yes","accounts":[{"id":"default","name":"Default","auth":"yes"},{"id":"abcd1234","name":"Claude account","auth":"yes"}]}]},
             "providers":[{"slug":"custom-codex","label":"Custom account","runtime":"codex","models":[{"value":"custom-model","label":"Custom model"}]},
               {"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek","runsOnOpenCode":true,"models":[{"value":"deepseek-chat","label":"DeepSeek Chat"}]}]}""")
-        modelChip(); compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-list").fetchSemanticsNodes().isNotEmpty() }
+        modelChip()
+        compose.waitForIdle()
+        // Catalog is preloaded as the session opens and never cleared on tap: models render immediately with zero loading spinner.
+        compose.onAllNodesWithTag("composer-model-loading").assertCountEquals(0)
+        compose.onNodeWithTag("composer-model-list").assertExists()
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
         capture("a07c-session-model-root")
         compose.onNodeWithTag("composer-provider").performClick()
@@ -894,7 +898,10 @@ class ComposerDeviceTest {
         capture("a07c-draft-engine-list")
         compose.onNodeWithTag("engine:antigravity").performClick(); awaitEngine("Antigravity CLI")
         compose.onNodeWithTag("composer-model").performClick()
-        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-list").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        // Warm account-level runner catalog seeds the draft synchronously: Antigravity's 8 models render immediately without a spinner.
+        compose.onAllNodesWithTag("composer-model-loading").assertCountEquals(0)
+        compose.onNodeWithTag("composer-model-list").assertExists()
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Antigravity CLI")
         capture("a07c-draft-antigravity-sign-in")
         compose.onNodeWithTag("composer-effort").performClick()

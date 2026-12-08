@@ -108,9 +108,10 @@ export async function countedAccountBeforeDispatch<R extends AccountRunner>(
   workspace: AccountWorkspace | null | undefined,
   runner: R,
   now: Date,
+  model?: string | null,
 ): Promise<AccountMove | null> {
-  if (!accountBeforeDispatch(engine, session, workspace, runner, now)) return null;
-  return accountBeforeDispatch(engine, session, workspace, await withActiveSessions(db, runnerId, runner, now), now);
+  if (!accountBeforeDispatch(engine, session, workspace, runner, now, model)) return null;
+  return accountBeforeDispatch(engine, session, workspace, await withActiveSessions(db, runnerId, runner, now), now, model);
 }
 
 /** `engines` as a client reads them: each account with its count, so that its own answer to "where does

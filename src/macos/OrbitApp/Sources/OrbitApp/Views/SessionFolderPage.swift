@@ -32,6 +32,49 @@ struct SessionFolderRowView: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // Matches web's `.session-folder-row`: 44pt height, 8pt side inset, 16pt indigo folder glyph
+        // so folder names align with session titles, a 6pt brand dot on the icon while a session runs,
+        // amber needs-you pill without a raw total count, and a quiet 10pt `--text-4` chevron.
+        HStack(spacing: 12) {
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: "folder")
+                    .font(.orbitGlyph)
+                    .foregroundStyle(OrbitTokens.Palette.folderIcon)
+                    .frame(width: 16, height: 16)
+                if status == .running {
+                    let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: 6, height: 6)
+                        .background(Circle().fill(ring).frame(width: 9, height: 9))
+                        .offset(x: 3, y: 1)
+                }
+            }
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+            Text(name)
+                .font(.orbitListTitle)
+                .lineLimit(1)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .layoutPriority(2)
+            Spacer(minLength: 6)
+            if case .needsYou(let count) = status {
+                NeedsYouCountCapsule(count: count)
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(OrbitTokens.Palette.text4)
+                .frame(width: 16)
+                .opacity(folderRowHovered ? 0 : 1)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, OrbitTokens.Space.listRowH)
+        .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.folderHeight, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(folderStatusWords)
+        #else
         HStack(spacing: 12) {
             Image(systemName: "folder")
                 .font(.orbitGlyph)
@@ -73,19 +116,22 @@ struct SessionFolderRowView: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(folderStatusWords)
+        #endif
     }
 
+    #if !os(macOS)
     private var waitsOnYou: Bool {
         if case .needsYou = status { return true }
         return false
     }
+    #endif
 
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows
     /// use for the same facts.
     private var folderStatusWords: String {
         switch status {
         case .needsYou(let count): return "\(count) waiting for you, \(sessionCount) sessions"
-        case .running:             return "Session running"
+        case .running:             return "Session running, \(sessionCount) sessions"
         case .idle:                return "\(sessionCount) sessions"
         }
     }
@@ -100,10 +146,19 @@ private struct FolderRowHoveredKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct FolderRowShowsDividerKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
 extension EnvironmentValues {
     var folderRowHovered: Bool {
         get { self[FolderRowHoveredKey.self] }
         set { self[FolderRowHoveredKey.self] = newValue }
+    }
+
+    var folderRowShowsDivider: Bool {
+        get { self[FolderRowShowsDividerKey.self] }
+        set { self[FolderRowShowsDividerKey.self] = newValue }
     }
 }
 
@@ -121,6 +176,7 @@ extension View {
 
 #if os(macOS)
 private struct MacFolderRowHighlight: ViewModifier {
+    @Environment(\.folderRowShowsDivider) private var showsDivider
     let onRename: () -> Void
     let onDelete: () -> Void
     @State private var hovering = false
@@ -152,6 +208,14 @@ private struct MacFolderRowHighlight: ViewModifier {
                     .macPlainMenu()
                     .onHover { hoveringMore = $0 }
                     .accessibilityLabel("Folder actions")
+                    .padding(.trailing, 4)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if showsDivider && !hovering {
+                    Rectangle()
+                        .fill(OrbitTokens.Palette.bgHover)
+                        .frame(height: 1)
                 }
             }
             .onHover { inside in
@@ -159,7 +223,7 @@ private struct MacFolderRowHighlight: ViewModifier {
                 if !inside { hoveringMore = false }
             }
             .orbitListRow(selected: false, hovered: hovering)
-            .environment(\.orbitListRowHorizontalInset, -6)
+            .environment(\.orbitListRowHorizontalInset, 0)
     }
 }
 #endif

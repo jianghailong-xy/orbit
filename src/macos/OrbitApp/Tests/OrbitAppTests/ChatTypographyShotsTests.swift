@@ -212,10 +212,11 @@ final class ChatTypographyShotsTests: XCTestCase {
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 HStack(spacing: 14) {
-                    Image(systemName: "ellipsis")
-                    Image(systemName: "square.and.arrow.up")
+                    SessionHeaderMoreIcon()
+                        .frame(width: 30, height: 30)
+                    SessionHeaderShareIcon()
+                        .frame(width: 30, height: 30)
                 }
-                .font(.orbitGlyph)
                 .foregroundStyle(OrbitTokens.Palette.text1)
             }
             .frame(height: 24)

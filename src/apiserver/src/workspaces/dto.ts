@@ -9,7 +9,6 @@ import {
   IsOptional,
   IsString,
   Matches,
-  Max,
   Min,
   MinLength,
   ValidateNested,
@@ -17,9 +16,6 @@ import {
 import { IsPublicId } from '../common/public-id';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
 import { MODEL_ROUTING_ENGINES } from '../tasks/model-routing';
-
-/** The most SubAgents one session may run at once that the owner can set (docs/subagent-design.md §7). */
-export const SUBAGENTS_MAX_RUNNING_LIMIT = 16;
 
 export class ProviderFallbackDto {
   @IsString() @MinLength(1) provider!: string;
@@ -99,11 +95,10 @@ export class CreateWorkspaceDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MODEL_ROUTING_ENGINES.length)
   @IsIn(MODEL_ROUTING_ENGINES, { each: true })
   modelRoutingProviders?: string[];
-  // SubAgents (docs/subagent-design.md §6.2, §7): whether this Agent's sessions may delegate, and how many
-  // of one session's SubAgents run at once. Human-only like modelRouting: the runner's whitelist
-  // (ORCHESTRATOR_WORKSPACE_CREATE_FIELDS) leaves them out and refuses them by name (HUMAN_ONLY_WORKSPACE_FIELDS).
+  // SubAgents (docs/subagent-design.md §6.2, §7): whether this Agent's sessions may delegate. Human-only like
+  // modelRouting: the runner's whitelist (ORCHESTRATOR_WORKSPACE_CREATE_FIELDS) leaves it out and refuses it by
+  // name (HUMAN_ONLY_WORKSPACE_FIELDS). Concurrency is governed by the runner's shared maxConcurrent pool.
   @IsOptional() @IsBoolean() subagentsEnabled?: boolean;
-  @IsOptional() @IsInt() @Min(1) @Max(SUBAGENTS_MAX_RUNNING_LIMIT) subagentsMaxRunning?: number;
   // Workflows (docs/subagent-workflow-design.md §6): whether this Agent's sessions may start a workflow, which also
   // takes SubAgents on. Human-only for the same reason as subagentsEnabled (HUMAN_ONLY_WORKSPACE_FIELDS).
   @IsOptional() @IsBoolean() workflowsEnabled?: boolean;
@@ -155,9 +150,8 @@ export class UpdateWorkspaceDto {
   @IsOptional() @IsArray() @ArrayMaxSize(MODEL_ROUTING_ENGINES.length)
   @IsIn(MODEL_ROUTING_ENGINES, { each: true })
   modelRoutingProviders?: string[];
-  /** See CreateWorkspaceDto.subagentsEnabled. Absent leaves each as it is. */
+  /** See CreateWorkspaceDto.subagentsEnabled. Absent leaves it as it is. */
   @IsOptional() @IsBoolean() subagentsEnabled?: boolean;
-  @IsOptional() @IsInt() @Min(1) @Max(SUBAGENTS_MAX_RUNNING_LIMIT) subagentsMaxRunning?: number;
   /** See CreateWorkspaceDto.workflowsEnabled. Absent leaves the switch as it is. */
   @IsOptional() @IsBoolean() workflowsEnabled?: boolean;
   /**

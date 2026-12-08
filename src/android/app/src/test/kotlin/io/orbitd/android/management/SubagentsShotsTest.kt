@@ -97,7 +97,7 @@ abstract class SubagentsShots {
         val api = api()
         page {
             Column(Modifier.padding(horizontal = 16.dp)) {
-                SubagentsSection(api, true, {}, true, {}, 8, {})
+                SubagentsSection(api, true, {}, true, {})
             }
         }
         await("5 of 6 · Edit")

@@ -952,6 +952,10 @@ export interface RunnerHeartbeatRequest {
    *  runners list counts them as running beside the sessions in a turn. Absent when there are
    *  none, and on older runners, which are counted by turns alone. */
   backgroundJobSessionIds?: string[];
+  /** How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner)
+   *  currently occupy beyond active session turns (sessionPool.subagentSlots). Kept on the runner's
+   *  presence row with each beat and counted against runner.maxConcurrent; absent (0) on older runners. */
+  subagentSlots?: number;
   /** For each session this process supervises, what is executing in it right now, stated whole (plan step 1.6): the
    *  control plane replaces the session's inferred sets with the ones an entry gives, for sessions assigned to this
    *  runner, open and leased to this process (runners/runner-executing-sets.ts). A set an entry leaves out, a session

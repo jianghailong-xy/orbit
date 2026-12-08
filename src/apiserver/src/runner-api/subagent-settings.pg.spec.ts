@@ -141,9 +141,8 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     name: `orbit-worker-${runnerId.slice(-8)}`, runnerId, workDir: '/work/repo',
   }));
 
-  await t.test('defaults: SubAgents and Workflows on, 8 at once, nothing blocked, Optimize For Balance', async () => {
+  await t.test('defaults: SubAgents and Workflows on, nothing blocked, Optimize For Balance', async () => {
     assert.equal(agent.subagentsEnabled, true);
-    assert.equal(agent.subagentsMaxRunning, 8);
     assert.equal(agent.workflowsEnabled, true, 'Workflows is on by default, as SubAgents is');
     // What the column itself holds for a row written without it: every Agent there was before the switch.
     const bare = await prisma.workspace.create({ data: { ownerId, name: `bare-${runnerId.slice(-8)}` } });
@@ -157,13 +156,12 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
 
   await t.test('the human doors write every field', async () => {
     const saved = await workspaces.update(ownerId, agent.id, await asSent(UpdateWorkspaceDto, {
-      subagentsEnabled: false, subagentsMaxRunning: 2, workflowsEnabled: false,
+      subagentsEnabled: false, workflowsEnabled: false,
     }));
     assert.equal(saved.subagentsEnabled, false);
-    assert.equal(saved.subagentsMaxRunning, 2);
     assert.equal(saved.workflowsEnabled, false);
     const stored = await prisma.workspace.findUniqueOrThrow({ where: { id: agent.id } });
-    assert.deepEqual([stored.subagentsEnabled, stored.subagentsMaxRunning, stored.workflowsEnabled], [false, 2, false]);
+    assert.deepEqual([stored.subagentsEnabled, stored.workflowsEnabled], [false, false]);
     // A save of another field leaves the switch alone.
     const other = await workspaces.update(ownerId, agent.id, await asSent(UpdateWorkspaceDto, { subagentsEnabled: true }));
     assert.equal(other.workflowsEnabled, false, 'absent leaves Workflows as it is');
@@ -180,11 +178,6 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
       assert.equal(route.optimizeFor, optimizeFor, 'routing reads the account preference');
     }
     await assert.rejects(asSent(UpdatePreferencesDto, { optimizeFor: 'fast' }), BadRequestException, 'an unknown mode is refused');
-    // Out of range is the global pipe's 400, before any write.
-    for (const subagentsMaxRunning of [0, 17, 2.5]) {
-      await assert.rejects(asSent(UpdateWorkspaceDto, { subagentsMaxRunning }), BadRequestException,
-        `subagentsMaxRunning ${subagentsMaxRunning} is refused`);
-    }
 
     const me = await users.updatePreferences(user, await asSent(UpdatePreferencesDto, {
       subagentBlockedProviders: ['codex', 'codex', 'opencode'],
@@ -194,7 +187,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     assert.deepEqual(subagentBlockedProviders(cleared.preferences), [], '[] unblocks every provider');
 
     await workspaces.update(ownerId, agent.id, await asSent(UpdateWorkspaceDto, {
-      subagentsEnabled: true, subagentsMaxRunning: 4, workflowsEnabled: true,
+      subagentsEnabled: true, workflowsEnabled: true,
     }));
   });
 

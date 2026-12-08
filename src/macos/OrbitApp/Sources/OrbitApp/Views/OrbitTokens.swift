@@ -132,6 +132,8 @@ enum OrbitTokens {
     enum ListRow {
         /// `.session-row` `min-height`: A session row: title and preview.
         static let sessionHeight: CGFloat = 64
+        /// `.session-folder-row` `height`: A session folder row.
+        static let folderHeight: CGFloat = 44
         /// `.task-row` `height`: A task row (one line in the web's table).
         static let taskHeight: CGFloat = 44
     }
@@ -147,6 +149,8 @@ enum OrbitTokens {
         static let brandHeight: CGFloat = 52
         /// `.tp-user-trigger` `height`.
         static let accountHeight: CGFloat = 44
+        /// `.app-nav.collapsed` `width`: the collapsed icon rail's width.
+        static let collapsedWidth: CGFloat = 56
         /// `.tp-rail-item` `width`: a collapsed rail icon button.
         static let railItemSize: CGFloat = 40
         /// `.tp-rail-avatar` `width`: a collapsed rail workspace monogram circle.
@@ -168,6 +172,11 @@ enum OrbitTokens {
 // A value is here only because no web rule sets it, or the rule's value is not the one the Mac draws.
 // Where the web rule disagrees with the Mac, the rule is named so the difference is visible; the Mac's
 // value was not changed (the board's measurements of the built web at 1100×720 are the Mac's reference).
+
+extension OrbitTokens.Palette {
+    /// `.session-folder-icon` `color`: Move's indigo (`#5856d6` light, `#7d7aff` dark), not a `:root` custom property.
+    static let folderIcon = Color(light: OrbitTokens.hex(0x5856D6), dark: OrbitTokens.hex(0x7D7AFF))
+}
 
 extension OrbitTokens.TypeSize {
     /// `body` 14/22: no rule sets a font-size on body, html or :root; the 14 is what the board measured.
@@ -206,9 +215,6 @@ extension OrbitTokens.Sidebar {
     /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
     static let minWidth: CGFloat = 220
     static let maxWidth: CGFloat = 360
-    /// The collapsed icon rail's width on Mac. The web's `.app-nav.collapsed` is 56; the Mac draws 78 so
-    /// the three traffic lights (to x≈72) sit cleanly on the rail's canvas without straddling the white panel.
-    static let collapsedWidth: CGFloat = 78
     /// The avatar in `.tp-user-trigger`: no web rule sets the avatar's size.
     static let avatar: CGFloat = 32
 }

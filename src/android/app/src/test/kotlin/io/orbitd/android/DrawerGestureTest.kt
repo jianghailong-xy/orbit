@@ -11,7 +11,10 @@ import io.orbitd.android.navigation.OrbitDrawerShell
 import io.orbitd.android.navigation.OrbitDrawerState
 import io.orbitd.android.navigation.rememberOrbitDrawerState
 import io.orbitd.android.ui.OrbitTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import android.graphics.Rect
@@ -61,6 +64,50 @@ class DrawerGestureTest {
         assertTrue("Open, the edge goes Back again", exclusionRects().isEmpty())
     }
 
+    @Test fun disabledGesturesReleaseTheLeftEdgeAndBlockSwipeToOpen() {
+        val drawer = shell(gesturesEnabled = false)
+        assertTrue("With gestures off (pushed page), the left edge belongs to system Back", exclusionRects().isEmpty())
+        compose.onAllNodesWithTag("drawer-edge").assertCountEquals(0)
+        compose.onRoot().performTouchInput {
+            down(Offset(width * 0.1f, height * 0.5f))
+            moveTo(Offset(width * 0.9f, height * 0.5f), delayMillis = 1_500)
+            advanceEventTime(500)
+            up()
+        }
+        compose.runOnIdle {
+            assertFalse("Swiping right with gestures disabled must not open the drawer", drawer.isOpen)
+            assertEquals(0f, drawer.progress, 0.001f)
+        }
+        compose.onNodeWithText("Navigation").assertIsNotDisplayed()
+    }
+
+    @Test fun disablingGesturesMidDragSettlesTheDrawerClosed() {
+        var enabled by mutableStateOf(true)
+        lateinit var drawer: OrbitDrawerState
+        compose.activityRule.scenario.onActivity { activity -> activity.setContent {
+            OrbitTheme {
+                drawer = rememberOrbitDrawerState()
+                scope = rememberCoroutineScope()
+                OrbitDrawerShell(drawer, gesturesEnabled = enabled, drawer = { Text("Navigation") }) {
+                    Text("Directory", Modifier.fillMaxSize())
+                }
+            }
+        } }
+        compose.waitForIdle()
+        compose.onRoot().performTouchInput {
+            down(Offset(width * 0.1f, height * 0.5f))
+            moveTo(Offset(width * 0.4f, height * 0.5f), delayMillis = 300)
+        }
+        compose.runOnIdle { assertTrue("Mid-drag peek is open", drawer.progress > 0f) }
+        compose.runOnIdle { enabled = false }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertFalse(drawer.isOpen)
+            assertEquals(0f, drawer.progress, 0.001f)
+        }
+        assertTrue("Edge exclusion is released once gestures turn off", exclusionRects().isEmpty())
+    }
+
     private fun exclusionRects(): List<Rect> {
         fun collect(view: View): List<Rect> = view.systemGestureExclusionRects +
             ((view as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { collect(group.getChildAt(it)) } } ?: emptyList())
@@ -69,13 +116,13 @@ class DrawerGestureTest {
 
     private lateinit var scope: CoroutineScope
 
-    private fun shell(): OrbitDrawerState {
+    private fun shell(gesturesEnabled: Boolean = true): OrbitDrawerState {
         lateinit var drawer: OrbitDrawerState
         compose.activityRule.scenario.onActivity { activity -> activity.setContent {
             OrbitTheme {
                 drawer = rememberOrbitDrawerState()
                 scope = rememberCoroutineScope()
-                OrbitDrawerShell(drawer, drawer = { Text("Navigation") }) {
+                OrbitDrawerShell(drawer, gesturesEnabled = gesturesEnabled, drawer = { Text("Navigation") }) {
                     Text("Directory", Modifier.fillMaxSize())
                 }
             }

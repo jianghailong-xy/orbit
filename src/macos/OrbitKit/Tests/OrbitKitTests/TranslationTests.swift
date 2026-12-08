@@ -203,6 +203,25 @@ final class TranslationTests: XCTestCase {
         // A long line wraps every 60 characters; blank lines do not count; an unclosed fence stays.
         XCTAssertEqual(BilingualEnglish.lineCount(String(repeating: "a", count: 121) + "\n\n\nb"), 4)
         XCTAssertEqual(BilingualEnglish.prose("a\n```\nb"), "a\n```\nb")
+        // Images are drawn once above and dropped from the English prose, keeping inline code intact.
+        let withImages = [
+            "- **iOS Simulator (iPhone 17 Pro):**",
+            "  ![ios-chinese-light.png](orbit-attachment:aaa)",
+            "  ![ios-chinese-dark.png](orbit-attachment:bbb)",
+            "",
+            "- ![only-image.png](orbit-attachment:ccc)",
+            "- Light mode: ![inline.png](orbit-attachment:ddd)",
+            "",
+            "Use `![alt](url)` for pictures.",
+        ].joined(separator: "\n")
+        XCTAssertEqual(BilingualEnglish.prose(withImages), [
+            "- **iOS Simulator (iPhone 17 Pro):**",
+            "",
+            "- Light mode:",
+            "",
+            "Use `![alt](url)` for pictures.",
+        ].joined(separator: "\n"))
+        XCTAssertEqual(BilingualEnglish.prose("![only.png](orbit-attachment:aaa)"), "")
     }
 
     // MARK: - The languages and the composer tag

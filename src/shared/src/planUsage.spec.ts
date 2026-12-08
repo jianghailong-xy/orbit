@@ -551,6 +551,44 @@ describe('accountToMoveToAt — when a session whose account hit its limit can g
     expect(accountToMoveToAt('claude', [account(ACCOUNT_3)], usage(0, 0, 100), NOW, ACCOUNT_3)).toBeNull();
     expect(accountToMoveToAt('claude', undefined, null, NOW, ACCOUNT_3)).toBeNull();
   });
+
+  it('scopes Antigravity account failover by model bucket group when model is provided', () => {
+    const agyAccounts: RunnerEngineAccount[] = [
+      { id: 'default', home: '/root/.orbit/antigravity/google', auth: 'yes' },
+      { id: ACCOUNT_2, home: `/root/.orbit/antigravity/accounts/${ACCOUNT_2}`, auth: 'yes' },
+    ];
+    const agyUsage: PlanUsage = {
+      antigravity: {
+        buckets: [
+          { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0, resetTime: LATER },
+          { id: '3p-weekly', window: 'weekly', remainingFraction: 0.8, resetTime: LATER },
+        ],
+        accounts: {
+          [ACCOUNT_2]: {
+            buckets: [
+              // Gemini bucket has room, 3p bucket is spent until LATER.
+              { id: 'gemini-weekly', window: 'weekly', remainingFraction: 0.7, resetTime: LATER },
+              { id: '3p-weekly', window: 'weekly', remainingFraction: 0, resetTime: LATER },
+            ],
+          },
+        },
+      },
+    };
+    // For a Gemini model, Account 2 has room (its spent 3p bucket is irrelevant).
+    expect(
+      accountToMoveTo('antigravity', agyAccounts, agyUsage, NOW, 'default', { model: 'gemini-3.8-flash' }),
+    ).toBe(ACCOUNT_2);
+    expect(
+      accountToMoveToAt('antigravity', agyAccounts, agyUsage, NOW, 'default', 'gemini-3.8-flash'),
+    ).toEqual(NOW);
+    // For a 3p model, Account 2's 3p bucket is spent until LATER.
+    expect(
+      accountToMoveTo('antigravity', agyAccounts, agyUsage, NOW, 'default', { model: 'claude-opus-5-5' }),
+    ).toBeNull();
+    expect(
+      accountToMoveToAt('antigravity', agyAccounts, agyUsage, NOW, 'default', 'claude-opus-5-5'),
+    ).toEqual(new Date(LATER));
+  });
 });
 
 describe('an account takes no more than its share of the active sessions', () => {

@@ -56,6 +56,8 @@ open class OrbitApplication : Application() {
     val updates: io.orbitd.android.update.AppUpdater by lazy { createUpdates() }
     private var composerHandle: SessionHandle? = null
     private val composers = mutableMapOf<String, ComposerModel>()
+    /** Account-scoped warm catalog cache keyed by canonical runner ID so opening another session or draft shows models immediately (iOS parity). */
+    private val catalogsByRunner = java.util.concurrent.ConcurrentHashMap<String, io.orbitd.android.composer.ComposerCatalog>()
     private var imageCacheHandle: SessionHandle? = null
     private var imageCacheInstance: ReaderImageCache? = null
 
@@ -70,15 +72,40 @@ open class OrbitApplication : Application() {
         return imageCacheInstance!!
     }
 
+    fun cachedCatalog(handle: SessionHandle, runnerId: String?): io.orbitd.android.composer.ComposerCatalog? {
+        if (runnerId.isNullOrEmpty() || composerHandle !== handle) return null
+        return catalogsByRunner[ObjectId.canonical(runnerId) ?: runnerId]
+    }
+
     fun composer(handle: SessionHandle, sessionId: String, target: DraftTarget? = null): ComposerModel {
         check((session.state.value as? AuthState.SignedIn)?.handle === handle)
-        if (composerHandle !== handle) { composers.values.forEach { it.close() }; composers.clear(); composerHandle = handle }
+        if (composerHandle !== handle) {
+            composers.values.forEach { it.close() }
+            composers.clear()
+            catalogsByRunner.clear()
+            composerHandle = handle
+        }
         val key = ObjectId.canonical(sessionId) ?: sessionId
         val cache = imageCache(handle)
         return composers.getOrPut(key) {
             ComposerModel(
                 session, handle, key, processScope, target,
                 seedImage = { remoteId, loadBytes -> cache.seedAttachmentIfMissing(remoteId, loadBytes) },
+                onCatalogLoaded = { catalog ->
+                    if (composerHandle === handle) {
+                        val id = (catalog.runner["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotEmpty() }
+                        if (id != null) catalogsByRunner[ObjectId.canonical(id) ?: id] = catalog
+                        catalog.fleet?.forEach { runner ->
+                            val rId = (runner["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotEmpty() }
+                            if (rId != null) {
+                                val canonical = ObjectId.canonical(rId) ?: rId
+                                if (canonical != (id?.let { ObjectId.canonical(it) ?: it })) {
+                                    catalogsByRunner.putIfAbsent(canonical, catalog.copy(runner = runner))
+                                }
+                            }
+                        }
+                    }
+                },
             ) { realtime.refreshSession(); realtime.refreshDirectory() }
         }
     }

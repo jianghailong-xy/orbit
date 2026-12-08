@@ -188,15 +188,18 @@ public struct AutoRetryNotice: Equatable, Sendable, Codable, Identifiable {
     /// The user bubble the retry would re-send sits directly above this card, so quoting it inside
     /// the card would be the same sentence twice.
     public var afterUserMsg: Bool
+    /// Event timestamp, used to anchor relative reset durations like "Resets in 40m27s.".
+    public let ts: Date?
 
     public init(id: String, message: String, variant: Variant, seq: Int,
-                stale: Bool = false, afterUserMsg: Bool = false) {
+                stale: Bool = false, afterUserMsg: Bool = false, ts: Date? = nil) {
         self.id = id
         self.message = message
         self.variant = variant
         self.seq = seq
         self.stale = stale
         self.afterUserMsg = afterUserMsg
+        self.ts = ts
     }
 }
 

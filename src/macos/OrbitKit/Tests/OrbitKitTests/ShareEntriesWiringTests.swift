@@ -121,8 +121,11 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertEqual(try branches(of: "@ViewBuilder private var macHeader: some View {", in: console), ["os(macOS)"],
                        "the header is the macOS half of the nav bar's menu")
         XCTAssertTrue(mac.contains("Button { showShare = true }"))
-        XCTAssertTrue(mac.contains("Label(\"Share session\", systemImage: \"square.and.arrow.up\")"))
+        XCTAssertTrue(mac.contains("SessionHeaderShareIcon()"))
+        XCTAssertTrue(mac.contains(".accessibilityLabel(\"Share session\")"))
         XCTAssertTrue(mac.contains("sessionMenu(session)"), "⋯ beside Share")
+        XCTAssertTrue(mac.contains("HStack(spacing: 14)"), "web's 14pt gap between ⋯ and Share")
+        XCTAssertTrue(mac.contains(".frame(width: 30, height: 30)"), "web's 30×30 Share button")
         let band = try slice(console, from: "private func transcriptAndBand(", to: "private func composerBand(")
         XCTAssertTrue(band.contains("macHeader\n"), "the console draws its header over the transcript")
         XCTAssertFalse(body.contains("ToolbarItem(placement: .primaryAction)"),
@@ -151,6 +154,24 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertEqual(presented.components(separatedBy: ".sheet(").count, 2, "one sheet, the flag's own")
         XCTAssertFalse(presented.contains("#"), "the sheet's content isn't gated either")
         XCTAssertEqual(console.components(separatedBy: "ShareSheet(").count, 2, "one place builds the sheet")
+    }
+
+    func testTheMacSessionHeaderIconsMatchWebGeometry() throws {
+        let icons = code(try appSource("Views/SessionHeaderIcons.swift"))
+        XCTAssertTrue(icons.contains("struct SessionHeaderMoreIcon: View"))
+        XCTAssertTrue(icons.contains("struct SessionHeaderShareIcon: View"))
+        XCTAssertTrue(icons.contains("var size: CGFloat = 18"), "18pt glyphs matching web's font-size: 18px")
+        XCTAssertTrue(icons.contains("1.45 * s"), "more dots match HeaderMoreIcon r=1.45")
+        XCTAssertTrue(icons.contains("1.35 * (size / 16)"), "share stroke matches HeaderShareIcon strokeWidth=1.35")
+        XCTAssertTrue(icons.contains("p(2, 8.5)") && icons.contains("p(14, 8.5)"), "open bottom tray matching HeaderShareIcon")
+
+        let console = code(try appSource("Views/Console/ConsoleView.swift"))
+        let menuLabel = try slice(console, from: "} label: {\n            #if os(iOS)\n            Image(systemName: \"ellipsis\")",
+                                  to: ".menuOrder(.fixed)")
+        XCTAssertTrue(menuLabel.contains("SessionHeaderMoreIcon()"))
+        XCTAssertTrue(menuLabel.contains(".frame(width: 30, height: 30)"))
+        XCTAssertEqual(try branches(of: "SessionHeaderMoreIcon()", in: console), ["!os(iOS)"],
+                       "macOS uses the web vector ⋯ while iOS keeps SF Symbol ellipsis")
     }
 
     func testTheIOSSessionMenuKeepsTrashAndPermanentDeletionSeparate() throws {

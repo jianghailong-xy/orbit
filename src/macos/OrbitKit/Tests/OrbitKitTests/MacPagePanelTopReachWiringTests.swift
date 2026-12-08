@@ -154,4 +154,29 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "SettingsMacSidebar must collapse its top traffic-light clearance in fullscreen"
         )
     }
+
+    func testMacShellClampsFlexiblePanesAndFooterMenuToPreventShrinkOverflow() throws {
+        let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
+        let macShell = try slice(main, from: "#else\n            // The web's shell", to: ".tint(OrbitTokens.Palette.brand)")
+        XCTAssertTrue(
+            macShell.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)"),
+            "MainView must clamp MacPagePanel minWidth to 0 so it never pushes the sidebar off the left edge"
+        )
+
+        let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
+        XCTAssertTrue(
+            panelBody.contains(".frame(minWidth: fixedDetail == nil ? 0 : nil,"),
+            "SectionDetail must clamp flexible minWidth to 0 so wide detail content never inflates the HStack"
+        )
+        XCTAssertTrue(
+            panelBody.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)\n        .overlay(alignment: .trailing)"),
+            "MacPagePanel must clamp its outer container to minWidth 0 before measuring available width in onGeometryChange"
+        )
+
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(
+            platform.contains("self.macPlainMenu(truncates: true).layoutPriority(1)"),
+            "macOS composer footer menus must allow horizontal truncation so long model names yield on narrow windows"
+        )
+    }
 }

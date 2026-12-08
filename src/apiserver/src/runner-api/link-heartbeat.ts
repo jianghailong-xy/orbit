@@ -116,6 +116,7 @@ export const HEARTBEAT_FACTS = {
   browser: 'REPORT',
   resources: 'PRESENCE',
   backgroundJobSessionIds: 'PRESENCE',
+  subagentSlots: 'PRESENCE',
   executing: 'PRESENCE',
   executingAt: 'PRESENCE',
 } as const satisfies { [K in keyof Required<RunnerHeartbeatRequest>]: HeartbeatFactRole };
@@ -469,6 +470,7 @@ export interface LinkBeatInput {
   /** The sessions its background jobs hold slots for, sanitized (runners/runner-background-holders.ts); empty for none.
    *  Only those assigned to this runner are kept. */
   backgroundJobSessionIds?: string[];
+  subagentSlots?: number;
 }
 
 /** One row of the beat statement; none when the runner does not exist or is not the token's owner's. */
@@ -529,12 +531,13 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
     ),
     beat AS (
       INSERT INTO "runner_presence" ("runner_id", "process_id", "gateway_id", "last_beat_at", "link_state", "resources",
-                                     "background_job_session_ids")
+                                     "background_job_session_ids", "subagent_slots")
       SELECT c."id", ${input.processId}::uuid, ${input.gatewayId}::text, (now() AT TIME ZONE 'UTC'), 'LINK',
              ${resourcesAfterBeatSql(Prisma.sql`NULL::jsonb`, input.resources ?? null)},
              ARRAY(SELECT s."id" FROM "session" s
                     WHERE s."id" = ANY(${input.backgroundJobSessionIds ?? []}::uuid[]) AND s."assigned_runner_id" = c."id"
-                    ORDER BY s."id")
+                    ORDER BY s."id"),
+             ${input.subagentSlots ?? 0}::int
         FROM caller c
        WHERE c."credentialHeld" AND NOT c."ownerDisabled" AND NOT c."managed" AND NOT c."landingNamed"
       ON CONFLICT ("runner_id") DO UPDATE
@@ -544,6 +547,7 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
              "link_state" = EXCLUDED."link_state",
              "resources" = ${resourcesAfterBeatSql(Prisma.sql`"runner_presence"."resources"`, input.resources ?? null)},
              "background_job_session_ids" = EXCLUDED."background_job_session_ids",
+             "subagent_slots" = EXCLUDED."subagent_slots",
              -- A Welcome counts as a beat here (migration 1750): a runner that reconnected within its beat gap lost nothing.
              "lost_at" = CASE
                WHEN GREATEST("runner_presence"."last_beat_at", "runner_presence"."last_heard_at")

@@ -507,6 +507,7 @@ struct AgentPanes: View {
         let timeSections = grouping.timeSections
         let projectRows = grouping.projectRows
         let projectMarks = grouping.projectListing.marks
+        ScrollViewReader { scrollProxy in
         List(selection: listSelection) {
             #if os(macOS)
             // The Mac has no capsule, so the waiting terminals are a Needs you section at the top
@@ -568,6 +569,19 @@ struct AgentPanes: View {
         #if os(macOS)
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
         .modifier(TerminalRequestsCurrent(now: $terminalNow))
+        // ↑ / ↓: step through the visible session list from anywhere outside editable text inputs,
+        // modals, and other tables — matching web's WorkspaceView.stepSession.
+        .onMacSessionListArrowStep(
+            isEnabled: {
+                rowNavigation == .selection
+                    && !app.searchOpen
+                    && !app.settingsPresented
+                    && app.selectedSection == .agents
+                    && app.guestSessionID == nil
+                    && app.machineDraftRunnerID == nil
+            },
+            onStep: { stepSession($0, proxy: scrollProxy) }
+        )
         #endif
         .overlay {
             if isSearching {
@@ -817,6 +831,7 @@ struct AgentPanes: View {
             await app.loadSessionTags()
             await app.loadSessionFolders()
         }
+        }
     }
 
     /// The list's folder rows and recency sections — what the workspace's list draws when it is
@@ -829,7 +844,7 @@ struct AgentPanes: View {
         // sections below. Trash, a tag filter and Group by Tag all leave this empty — see
         // `folderListing` — so the list goes on flat there.
         ForEach(Array(folderListing.folders.enumerated()), id: \.element.id) { index, row in
-            folderListRow(row, first: index == 0)
+            folderListRow(row, first: index == 0, last: index == folderListing.folders.count - 1)
         }
         // The leading "Today" keeps no title. A list that opens on today — which is nearly
         // always — would be saying something its rows already say (each carries its own time
@@ -845,14 +860,12 @@ struct AgentPanes: View {
         }
     }
 
-    /// One folder row at the top of the list; the first drops the hairline the list draws there.
-    private func folderListRow(_ row: SessionFolderRow, first: Bool) -> some View {
+    /// One folder row at the top of the list; on iOS the first drops the top hairline, and on macOS
+    /// the last drops the bottom hairline so no stray rule sits directly above `Pinned` or `Today`.
+    private func folderListRow(_ row: SessionFolderRow, first: Bool, last: Bool) -> some View {
         #if os(macOS)
         folderRow(row)
-            .padding(.horizontal, OrbitTokens.Space.listRowH)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(OrbitTokens.Palette.bgHover).frame(height: 1)
-            }
+            .environment(\.folderRowShowsDivider, !last)
             .padding(.horizontal, OrbitTokens.Space.paneGutter)
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -1008,6 +1021,7 @@ struct AgentPanes: View {
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         .padding(.top, 20)
+        .padding(.bottom, 8)
         .background(OrbitTokens.Palette.bgBase)
     }
 
@@ -1142,6 +1156,46 @@ struct AgentPanes: View {
                     }
                 }
             })
+    }
+
+    /// ↑ / ↓: step the open session up or down the visible session list (respecting folded Pinned
+    /// and Needs you sections and the open folder), scrolling the new selection into view. Mirrors
+    /// web's `WorkspaceView.stepSession`.
+    private func stepSession(_ direction: StepDirection, proxy: ScrollViewProxy) -> Bool {
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        let orderedIDs = KeyboardStepLogic.visibleSessionIDs(
+            sections: grouping.timeSections,
+            pinnedCollapsed: pinnedCollapsed,
+            needsYouCollapsed: needsYouCollapsed
+        )
+        let coordinatorsByProject: [String: String] = Dictionary(
+            grouping.projectRows.compactMap { projectID, row in
+                row.coordinator.map { (projectID, $0.id) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let currentRowID = KeyboardStepLogic.currentSessionRowID(
+            selectedSessionID: selectedSessionID,
+            orderedIDs: orderedIDs,
+            selectedProjectID: selectedSessionID.flatMap { app.session(id: $0)?.projectMembership?.projectId },
+            projectCoordinatorIDsByProject: coordinatorsByProject
+        )
+        guard let targetID = KeyboardStepLogic.nextSessionID(
+            orderedIDs: orderedIDs,
+            currentID: currentRowID,
+            direction: direction,
+            view: view
+        ) else {
+            return !orderedIDs.isEmpty && (currentRowID != nil || view != .trash)
+        }
+        picked = []
+        if let project = grouping.projectRows[targetID] {
+            app.openMacProjectRowBySelection(project, agentID: agent.id, view: view)
+        } else {
+            selectedSessionID = targetID
+        }
+        proxy.scrollTo(targetID)
+        return true
     }
 
     /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
@@ -1621,15 +1675,12 @@ struct AgentPanes: View {
     }
 }
 
-/// A titled section of a session list — the workspace list's and a folder page's. On iOS the title
-/// is the section's first row rather than its header: a plain list pins its section headers, so
-/// "Today" / "Yesterday" / Pinned stuck under the title bar as the rows scrolled, on a glass band of
-/// their own. The owner (2026-11-16): the titles need not stick — they scroll away with their rows,
-/// and the only glass at the top is the title area's own soft edge (`softTopEdgeEffect`), which the
-/// rows pass under. The title row is styled as the system header it replaces, carries no separator
-/// and cannot be selected.
-///
-/// The Mac's list draws its section headers in the sidebar's own way, so there it stays a header.
+/// A titled section of a session list — the workspace list's, a folder page's, and a project
+/// page's. The title is the section's first row rather than a `Section` header on both platforms:
+/// a plain list pins its section headers (`NSTableView` floating group rows on macOS, sticky
+/// headers on iOS), so "Pinned" / "Today" / "Yesterday" stuck at the top as the rows scrolled.
+/// Neither web (`SessionListWindow`) nor iOS sticks section titles — they scroll away with their
+/// rows. The title row carries no separator, cannot be selected, and keeps heading semantics.
 struct TitledListSection<Rows: View, Title: View>: View {
     let rows: Rows
     let title: Title
@@ -1654,10 +1705,11 @@ struct TitledListSection<Rows: View, Title: View>: View {
         }
         #else
         // The web's day headers (`.session-section-head`: 12 semibold in `--text-4`,
-        // `padding: 12px 2px 4px` inside the 20pt pane gutter, opaque sticky fill, no divider).
-        Section {
-            rows
-        } header: {
+        // `padding: 12px 2px 4px` inside the 20pt pane gutter, no divider). Emitted directly via
+        // `Group` rather than `Section` — on macOS `List(.plain)`, even a headerless `Section`
+        // emits an implicit floating AppKit group row (`isGroupRowStyle == true`), whereas flat
+        // rows let Pinned, Needs you, and date headings scroll away like web's `SessionListWindow`.
+        Group {
             title
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text4)
@@ -1665,10 +1717,13 @@ struct TitledListSection<Rows: View, Title: View>: View {
                 .padding(.top, 12)
                 .padding(.bottom, 4)
                 .padding(.horizontal, OrbitTokens.Space.paneGutter + 2)
-                .background(OrbitTokens.Palette.bgBase)
                 .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .selectionDisabled()
+                .accessibilityAddTraits(.isHeader)
+            rows
         }
-        .listSectionSeparator(.hidden)
         #endif
     }
 }
@@ -2002,6 +2057,16 @@ struct NewSessionView: View {
     @State private var draft: ConsoleModel
     @Environment(AppModel.self) private var app
     @State private var showEnginePicker = false
+    #if os(macOS)
+    @State private var hoveringEngineHero = false
+    #endif
+    /// Transient confirmation pill shown under the hero after switching engines (web's `.np-note`).
+    @State private var engineSwitchNote: EngineSwitchNote? = nil
+
+    private struct EngineSwitchNote: Equatable {
+        let id = UUID()
+        let text: String
+    }
 
     init(agent: Agent, registry: ConsoleRegistry, defaultModel: String,
          configuredProviders: [ConfiguredProvider] = [],
@@ -2064,27 +2129,19 @@ struct NewSessionView: View {
                     if app.projectDraftIntent { projectIntentTitle }
                     #endif
                     // Which engine runs this session is the hero — the native port of web's
-                    // `NewSessionProviderHero`: the vendor's own mark, then the engine's name as the
-                    // one tappable identity. Which provider of it the session spends is the
-                    // composer's Provider menu's to pick and to say. The workspace name sits in the iOS navigation bar; macOS keeps its workspace
-                    // switcher below the hero.
-                    VStack(spacing: 14) {
-                        ProviderMark(provider: currentEngine.slug, size: 68,
-                                     brandKey: currentEngine.brandKey,
-                                     label: currentEngine.label)
-                        Button { showEnginePicker = true } label: {
-                            HStack(spacing: 7) {
-                                Text(currentEngine.label)
-                                    .font(.title.weight(.bold)).foregroundStyle(.primary).lineLimit(1)
-                                Image(systemName: "chevron.down").font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Engine: \(currentEngine.label). Switch")
+                    // `NewSessionProviderHero`: the vendor's own mark and the engine's name as one
+                    // tappable identity, opening an anchored popover on macOS/iPad and a bottom sheet
+                    // on compact iOS. Which provider of it the session spends is the composer's
+                    // Provider menu's to pick and to say.
+                    VStack(spacing: 12) {
+                        engineHeroButton
                         placePill
+                        if let note = engineSwitchNote {
+                            engineSwitchNotePill(note.text)
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        }
                     }
+                    .animation(.easeOut(duration: 0.18), value: engineSwitchNote)
                     VStack(spacing: 5) {
                         // The draft moved off what the workspace last ran on, which can't run here
                         // (board docs/mocks/new-session-usable-default ② ③): say what it uses now
@@ -2261,17 +2318,112 @@ struct NewSessionView: View {
         .task(id: defaultEffort) {
             draft.adoptDraftDefaultEffort(defaultEffort, legacyWorkspaceDefault: agent.effort)
         }
-        .sheet(isPresented: $showEnginePicker) {
+        .task(id: engineSwitchNote?.id) {
+            guard engineSwitchNote != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled {
+                withAnimation(.easeOut(duration: 0.2)) { engineSwitchNote = nil }
+            }
+        }
+    }
+
+    /// The clickable hero identity (`ProviderMark` + `Claude Code ⌄`): macOS/iPad anchor the engine
+    /// popover directly under this button, while compact iOS opens `EngineSwitchSheet`.
+    private var engineHeroButton: some View {
+        Button { showEnginePicker.toggle() } label: {
+            VStack(spacing: 12) {
+                ProviderMark(provider: currentEngine.slug, size: 68,
+                             brandKey: currentEngine.brandKey,
+                             label: currentEngine.label)
+                    #if os(macOS)
+                    .offset(y: hoveringEngineHero && !showEnginePicker ? -2 : 0)
+                    .animation(.easeOut(duration: 0.16), value: hoveringEngineHero)
+                    #endif
+                HStack(spacing: 7) {
+                    Text(currentEngine.label)
+                        .font(.title.weight(.bold))
+                        .foregroundStyle(engineHeroTitleColor)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(engineHeroChevronColor)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(engineHeroTitleFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        #if os(macOS)
+        .onHover { hoveringEngineHero = $0 }
+        #endif
+        .accessibilityLabel("Engine: \(currentEngine.label). Switch")
+        .modifier(EnginePickerPresentation(
+            isPresented: $showEnginePicker,
+            engines: engines, current: currentEngine, agentName: agent.name,
+            onSelect: { engine, provider in
+                draft.pickDraft(engine: engine, provider: provider)
+                let label = engines.first { $0.slug == engine }?.label ?? ProviderEngines.cliName(engine)
+                withAnimation(.easeOut(duration: 0.18)) {
+                    engineSwitchNote = EngineSwitchNote(
+                        text: SessionProviderChoices.engineSwitchNote(engineLabel: label, agentName: agent.name))
+                }
+            },
             // The draft's own runnerID is only set for a live session, so take the agent's — it is
             // the machine this draft would run on, and the one whose engine page fixes a row.
-            EngineSwitchSheet(
-                engines: engines, current: currentEngine, agentName: agent.name,
-                onSelect: { engine, provider in draft.pickDraft(engine: engine, provider: provider) },
-                onFixRunner: agent.runnerId.map { rid in { engine in
-                    if let url = draft.webFixURL(engine: engine) { openURL(url) }
-                    else { app.openRunnerEngine(rid, engine: engine) }
-                } })
-        }
+            onFixRunner: agent.runnerId.map { rid in { engine in
+                if let url = draft.webFixURL(engine: engine) { openURL(url) }
+                else { app.openRunnerEngine(rid, engine: engine) }
+            } },
+            onConnectProvider: { openURL(draft.webConnectProviderURL()) }
+        ))
+    }
+
+    private var engineHeroTitleFill: Color {
+        #if os(macOS)
+        if showEnginePicker { return OrbitTokens.Palette.brandTint }
+        if hoveringEngineHero { return OrbitTokens.Palette.bgHover }
+        return .clear
+        #else
+        return showEnginePicker ? Color.accentColor.opacity(0.12) : .clear
+        #endif
+    }
+
+    private var engineHeroTitleColor: Color {
+        #if os(macOS)
+        showEnginePicker ? OrbitTokens.Palette.brandStrong : .primary
+        #else
+        showEnginePicker ? Color.accentColor : .primary
+        #endif
+    }
+
+    private var engineHeroChevronColor: Color {
+        #if os(macOS)
+        showEnginePicker ? OrbitTokens.Palette.brandStrong : .secondary
+        #else
+        showEnginePicker ? Color.accentColor : .secondary
+        #endif
+    }
+
+    private func engineSwitchNotePill(_ text: String) -> some View {
+        #if os(macOS)
+        let fill = OrbitTokens.Palette.brandTint
+        let stroke = OrbitTokens.Palette.brandBorder
+        let ink = OrbitTokens.Palette.brandStrong
+        #else
+        let fill = Color.accentColor.opacity(0.10)
+        let stroke = Color.accentColor.opacity(0.32)
+        let ink = Color.accentColor
+        #endif
+        return Text(text)
+            .font(.orbitLabel)
+            .foregroundStyle(ink)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(stroke, lineWidth: 1))
+            .accessibilityIdentifier("engine-switch-note")
     }
 
     #if os(macOS)
@@ -2317,59 +2469,17 @@ struct NewSessionView: View {
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
-    /// folder only when one is picked — a folder is a sidebar group, so none is the quiet default. Its
-    /// menu lists the workspaces alone, this one first; a workspace with folders opens them one level
-    /// down under None, so a folder of any workspace is one pick.
+    /// folder only when one is picked — a folder is a sidebar group, so none is the quiet default. Opens
+    /// a bounded, searchable workspace/folder picker (`NewSessionPlacePill`).
     private var placePill: some View {
-        let folder = app.sessionFolders.first { $0.workspaceId == agent.id && $0.id == folderID }
-        let label = folder.map { "\(agent.name) / \($0.name)" } ?? agent.name
-        let workspaces = [agent] + app.orderedAgents.filter { $0.id != agent.id }
-        return Menu {
-            ForEach(workspaces) { other in
-                let folders = app.sessionFolders.filter { $0.workspaceId == other.id }
-                let here = other.id == agent.id
-                if folders.isEmpty {
-                    Button { pick(other.id, folder: nil) } label: { placeRow(other.name, on: here) }
-                } else {
-                    Menu {
-                        Button { pick(other.id, folder: nil) } label: { placeRow("None", on: here && folder == nil) }
-                        ForEach(folders) { each in
-                            Button { pick(other.id, folder: each.id) } label: {
-                                placeRow(each.name, on: here && each.id == folder?.id)
-                            }
-                        }
-                    } label: {
-                        placeRow("\(other.name)  \(folders.count)", on: here)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "terminal").foregroundStyle(.secondary)
-                Text(agent.name).lineLimit(1).frame(maxWidth: 200)
-                if let folder {
-                    Text("/").foregroundStyle(.tertiary)
-                    Image(systemName: "folder").foregroundStyle(.secondary)
-                    Text(folder.name).lineLimit(1).frame(maxWidth: 200)
-                }
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            }
-            .font(.callout).foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("Runs in: \(label)")
-    }
-
-    /// A row of the place menu: its name, ticked when it is the draft's.
-    @ViewBuilder private func placeRow(_ name: String, on: Bool) -> some View {
-        if on { Label(name, systemImage: "checkmark") } else { Text(name) }
+        NewSessionPlacePill(
+            currentAgent: agent,
+            currentFolderID: folderID,
+            allAgents: app.orderedAgents,
+            sessionFolders: app.sessionFolders,
+            runnerNames: app.agents?.runnerNames ?? [:],
+            onPick: { workspaceID, folder in pick(workspaceID, folder: folder) }
+        )
     }
 
     /// A workspace, and a folder of it or none: the draft for that place, with what was typed here.
@@ -3106,7 +3216,6 @@ struct AgentFormContent: View {
     @State private var workDir = ""
     @State private var enabled = true
     @State private var subagentsEnabled = true
-    @State private var subagentsMaxRunning = SubagentSettings.defaultMaxRunning
     @State private var workflowsEnabled = true
     @State private var confirmingDelete = false
     #if os(macOS)
@@ -3190,7 +3299,7 @@ struct AgentFormContent: View {
             }
 
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
-                                    workflowsEnabled: $workflowsEnabled, maxRunning: $subagentsMaxRunning)
+                                    workflowsEnabled: $workflowsEnabled)
 
             if let env = agent.env, !env.isEmpty {
                 Section("Environment") {
@@ -3263,7 +3372,6 @@ struct AgentFormContent: View {
         workDir = agent.workDir ?? ""
         enabled = agent.enabled ?? true
         subagentsEnabled = agent.subagentsEnabled ?? true
-        subagentsMaxRunning = SubagentSettings.maxRunning(agent.subagentsMaxRunning)
         workflowsEnabled = agent.workflowsEnabled ?? true
     }
 
@@ -3281,7 +3389,6 @@ struct AgentFormContent: View {
         || workDir != (agent.workDir ?? "")
         || enabled != (agent.enabled ?? true)
         || subagentsEnabled != (agent.subagentsEnabled ?? true)
-        || subagentsMaxRunning != SubagentSettings.maxRunning(agent.subagentsMaxRunning)
         || workflowsEnabled != (agent.workflowsEnabled ?? true)
     }
 
@@ -3305,8 +3412,6 @@ struct AgentFormContent: View {
             enabled: enabled,
             // SubAgents: each only when moved.
             subagentsEnabled: subagentsEnabled != (agent.subagentsEnabled ?? true) ? subagentsEnabled : nil,
-            subagentsMaxRunning: subagentsMaxRunning != SubagentSettings.maxRunning(agent.subagentsMaxRunning)
-                ? subagentsMaxRunning : nil,
             workflowsEnabled: workflowsEnabled != (agent.workflowsEnabled ?? true) ? workflowsEnabled : nil
         )
         Task { await agents.save(agent.id, req) }
