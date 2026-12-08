@@ -315,8 +315,6 @@ test('a live fix has no escalation deadline, then one quiet window after it ends
       }, undefined, w.coordinatorSessionId);
       await stack.db.task.update({ where: { id: fix.id }, data: { status: PrismaTaskStatus.IN_PROGRESS } });
       await ageItem(stack, item.id, 3 * 60 * 60 * 1_000);
-      // Keep this case about the live-fix exemption rather than the taken-up exemption.
-      await stack.db.session.update({ where: { id: w.coordinatorSessionId }, data: { turnState: null, finishedAt: new Date()} });
       assert.deepEqual(await stack.escalation.sweep(), [], 'an in-progress fix suppresses the clock');
       const liveRead = await stack.openItems.list(w.ownerId, w.projectId);
       assert.equal(liveRead.withCoordinator.find((row) => row.itemId === item.id)?.escalateAt, null,
@@ -374,8 +372,10 @@ test('a taken delivery holds the item for its coordinator with or without an ans
       assert.ok(!escalated.includes(unanswered.id),
         'taking the ITEM is enough: it needs no answer or generic chat to retain custody');
       const read = await stack.openItems.list(w.ownerId, w.projectId);
-      assert.equal(read.withCoordinator.find((row) => row.itemId === taken.id)?.escalateAt, null,
-        'the reader agrees that a taken-up item has no deadline');
+      const takenRow = read.withCoordinator.find((row) => row.itemId === taken.id);
+      assert.ok(takenRow, 'taken item stays with the coordinator');
+      assert.ok(takenRow!.escalateAt && takenRow!.escalateAt.getTime() > Date.now(),
+        'under G3 dead-man\'s switch, recent coordinator activity moves the liveness deadline into the future');
     } finally {
       await stack.db.$disconnect();
     }

@@ -344,18 +344,9 @@ export interface IntegrationCheckSource {
   acceptanceCommand: string | null;
   acceptanceExpectedExitCode: number | null;
   acceptanceTimeoutSeconds: number | null;
-  landingCheckCommand?: string | null;
-  landingCheckTimeoutSeconds?: number | null;
-  /** The project runs no landing check (`landingCheck` NONE, §12.15 P-C1); absent reads false. */
-  landingCheckNone?: boolean;
-  /** The task is exempt from the landing check, and why (§12.15 P-C2); absent reads not exempt. */
-  landingCheckExempt?: boolean;
-  landingCheckExemptReason?: string | null;
-  /** Where the job lands and the upstream: an exemption holds only when they differ (a project branch). */
+  /** Where the job lands and the upstream. */
   targetRef?: string;
   upstreamRef?: string;
-  mergeCheckCommand: string | null;
-  mergeCheckTimeoutSeconds: number | null;
   skipMergeCheck: boolean;
 }
 
@@ -397,60 +388,19 @@ export function checksFor(row: IntegrationCheckSource): IntegrationCheckSpec[] {
       timeoutSeconds: checkTimeoutSeconds('TASK_ACCEPTANCE', row),
     });
   }
-  // The kind is checked as well as the flag even though 0393's CHECK makes the combination
-  // impossible: what skips a check is one task's landing onto the project's own branch, and a row
-  // that arrived saying otherwise — a hand-written fixture, a build ahead of the migration — keeps
-  // the check it was queued for rather than landing unchecked.
-  const landing = row.kind === 'LAND_TASK';
-  // NONE (§12.15 P-C1) is the project saying "no landing check": a landing then runs only the task's
-  // own acceptance above. A null command is not that: it falls back to the merge check (§11 K1).
-  if (landing && row.landingCheckNone) return checks;
-  // P-C2: a task exempt from the landing check gets its own acceptance above and nothing else. The
-  // server leaves the check out of the command rather than asking the runner to skip it, so a runner
-  // that has never heard of TASK_EXEMPT still runs exactly what the coordinator decided.
-  if (taskLandingCheckExemption(row) !== null) return checks;
-  const command = landing ? row.landingCheckCommand ?? row.mergeCheckCommand : row.mergeCheckCommand;
-  if (command && !(landing && row.skipMergeCheck)) {
-    checks.push({
-      name: landing ? 'LANDING_CHECK' : 'MERGE_CHECK',
-      command,
-      expectedExitCode: 0,
-      timeoutSeconds: checkTimeoutSeconds(landing ? 'LANDING_CHECK' : 'MERGE_CHECK', row),
-    });
-  }
   return checks;
 }
 
 /**
- * Why this job's landing check is not run because its task is exempt (§12.15 P-C2), or null when it
- * runs as usual. Null too when there was no landing check to skip — `landingCheck` NONE, an owner's
- * skip of this generation, no command at all — so a skip is recorded only where a check was due.
- *
- * Only for a landing onto a project branch. The door refuses the exemption on a MAIN line, and this
- * asks again of the job itself: a landing whose target IS the upstream is the gate into main, which no
- * task's exemption opens, whatever the task row says.
- */
-export function taskLandingCheckExemption(row: IntegrationCheckSource): string | null {
-  if (row.kind !== 'LAND_TASK' || !row.landingCheckExempt || !row.landingCheckExemptReason) return null;
-  if (!row.targetRef || !row.upstreamRef || row.targetRef === row.upstreamRef) return null;
-  if (row.landingCheckNone || row.skipMergeCheck || !(row.landingCheckCommand ?? row.mergeCheckCommand)) return null;
-  return row.landingCheckExemptReason;
-}
-
-/**
- * The budget `checksFor` gives the check of this name: the task's acceptance its own, a landing check
- * the project's landing budget or else its merge-check budget, a merge check the merge-check budget.
- * Also what a timed-out check's item records as the limit it was stopped at.
+ * The budget `checksFor` gives the check of this name: the task's acceptance its own budget, or the
+ * default budget. Also what a timed-out check's item records as the limit it was stopped at.
  */
 export function checkTimeoutSeconds(
   name: IntegrationCheckSpec['name'],
-  row: Pick<IntegrationCheckSource, 'acceptanceTimeoutSeconds' | 'landingCheckTimeoutSeconds' | 'mergeCheckTimeoutSeconds'>,
+  row: Pick<IntegrationCheckSource, 'acceptanceTimeoutSeconds'>,
 ): number {
   if (name === 'TASK_ACCEPTANCE') return row.acceptanceTimeoutSeconds ?? DEFAULT_CHECK_TIMEOUT_SECONDS;
-  if (name === 'LANDING_CHECK') {
-    return row.landingCheckTimeoutSeconds ?? row.mergeCheckTimeoutSeconds ?? DEFAULT_CHECK_TIMEOUT_SECONDS;
-  }
-  return row.mergeCheckTimeoutSeconds ?? DEFAULT_CHECK_TIMEOUT_SECONDS;
+  return DEFAULT_CHECK_TIMEOUT_SECONDS;
 }
 
 /**

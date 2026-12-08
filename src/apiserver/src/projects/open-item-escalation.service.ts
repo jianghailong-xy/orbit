@@ -89,12 +89,6 @@ function leaseLimitSeconds(alias: string): Prisma.Sql {
                   THEN COALESCE(acceptance_task."acceptance_timeout_seconds",
                                 ${DEFAULT_CHECK_TIMEOUT_SECONDS})::int
                   ELSE 0 END
-           + CASE WHEN cb."merge_check_command" IS NOT NULL
-                   AND NOT (${job}."kind" = 'LAND_TASK' AND ${job}."skip_merge_check")
-                   AND ${job}."kind" NOT IN ('PREPARE_CANDIDATE', 'LANDING_STEP_SHELL', 'LAND_CANDIDATE')
-                  THEN COALESCE(cb."merge_check_timeout_seconds",
-                                ${DEFAULT_CHECK_TIMEOUT_SECONDS})::int
-                  ELSE 0 END
     END`;
 }
 

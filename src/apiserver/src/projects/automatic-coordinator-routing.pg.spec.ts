@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
-import { RunStatus } from '@orbit/shared';
+import { DEFAULT_COORDINATOR_LIVENESS_WINDOW_SECONDS, RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { receiveOpenItem } from '../test-support/open-item-delivery';
@@ -199,6 +199,7 @@ async function fixture(stack: Stack, label: string): Promise<Fixture> {
       status: RunnerStatus.ONLINE,
       capabilities: [],
       capabilitiesReportedAt: new Date(),
+      lastHeartbeatAt: new Date(),
     },
   });
   // A repository, so a case that needs a project branch of its own can bind one (case (g)).
@@ -461,8 +462,9 @@ test('an Automatic project hands a path warning to its coordinator as a delivery
         assert.equal(item.dedupeKey, `DR:OUTSIDE_DECLARED_SCOPE:${taskId}`);
         assert.equal(item.title, 'Changed files it didn’t declare: scope 的交付：只动 projects 目录');
         assert.equal(
-          item.escalateAt!.getTime() - item.waitingSince.getTime(), ESCALATION_SECONDS * 1_000,
-          'the review does not wait the project’s own window before it goes to the owner',
+          item.escalateAt!.getTime() - item.waitingSince.getTime(),
+          DEFAULT_COORDINATOR_LIVENESS_WINDOW_SECONDS * 1_000,
+          'the review uses the G3 account liveness window (default 2 hours), not per-project exception_escalation_seconds',
         );
         const payload = item.payload as { reason?: string; paths?: string[]; declaredPaths?: string[] };
         assert.equal(payload.reason, 'OUTSIDE_DECLARED_SCOPE');

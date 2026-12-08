@@ -4622,24 +4622,6 @@ model ProjectCodebase {
   /// `authorityRunnerId`), and clearing this timestamp (0270; relaxed in 2235 so `integrationRef`
   /// is mutable while active-candidate `upstreamRef` protection remains enforced).
   integrationStartedAt     DateTime? @map("integration_started_at") @db.Timestamptz(3)
-  /// The project landing check; null falls back to mergeCheckCommand (0508). Not locked by 0270.
-  landingCheckCommand        String? @map("landing_check_command")
-  /// Landing check budget; null falls back to mergeCheckTimeoutSeconds.
-  landingCheckTimeoutSeconds Int?    @map("landing_check_timeout_seconds")
-  /// True: run no project landing check; a landing runs only the task's own acceptance (1310, P-C1).
-  /// Distinct from a null command, which falls back to the merge check.
-  landingCheckNone           Boolean   @default(false) @map("landing_check_none")
-  /// Who last wrote the landing check: OWNER and CARD lock it; START (the owner's Start press on the
-  /// coordinator's proposal) and COORDINATOR (a cardless write, P-C1) do not (1310). Null: nobody.
-  landingCheckSetBy          String?   @map("landing_check_set_by")
-  /// The coordinator session behind a COORDINATOR write; cleared by every other writer.
-  landingCheckSetBySessionId String?   @map("landing_check_set_by_session_id") @db.Uuid
-  /// When the last write happened, whoever wrote it.
-  landingCheckSetAt          DateTime? @map("landing_check_set_at") @db.Timestamptz(3)
-  /// The project-level check run before promotion into upstream. Null: none.
-  mergeCheckCommand        String?   @map("merge_check_command")
-  /// That check's budget in seconds. Null: the one-hour default an acceptance command gets.
-  mergeCheckTimeoutSeconds Int?      @map("merge_check_timeout_seconds")
   /// How a finished task's work reaches the upstream (0453, contract §10.4, O4): `PLATFORM` — Orbit
   /// lands it and the agent does not touch the target branch — or `AGENT_PUSH` — the agent pushes its
   /// commits to the upstream itself. A CHECK closes the set, and a second one allows `AGENT_PUSH` only
@@ -7209,16 +7191,6 @@ model Task {
   /// declaration takes the task out of its criterion's landing conjunction. NULL on a task that is
   /// not codeless, and on one created codeless — creating it so is the first statement, not a change.
   codelessReason     String?  @map("codeless_reason")
-  /// True: when this task lands on its project's branch, the project's landing check is not run; its
-  /// own acceptance still is, and the merge check before upstream is untouched (1350, §12.15 P-C2).
-  landingCheckExempt            Boolean @default(false) @map("landing_check_exempt")
-  /// Why, at most 280 characters; set exactly when `landingCheckExempt` is.
-  landingCheckExemptReason      String? @map("landing_check_exempt_reason")
-  /// The coordinator conversation that wrote the exemption; NULL when the owner did.
-  landingCheckExemptBySessionId String? @map("landing_check_exempt_by_session_id") @db.Uuid
-  /// When the owner last wrote or reverted this task's exemption (migration 1390); the coordinator's
-  /// next cardless write of it is refused while set. NULL when the owner never has.
-  landingCheckExemptOwnerSetAt  DateTime? @map("landing_check_exempt_owner_set_at")
   /// The session this task was forked from (migration 0615, SOURCE row PF, SR55): the session whose
   /// create call filed it, on that call's runner credential. The five fork columns are all NULL or
   /// all set, written by the create doors in the task's own INSERT and never afterwards (0615's

@@ -87,7 +87,8 @@ export const PROJECT_START_SETTING_KEYS: readonly ProjectStartSettingKey[] = [
  * the owner's choice; left out, the project keeps the one it has. Unlike the line it is written on a
  * line that has started too, and `AGENT_PUSH` needs the start to leave the project on `MAIN`.
  */
-export interface StartProjectRequestBody extends ProjectStartSettings {
+export interface StartProjectRequestBody extends Omit<ProjectStartSettings, 'mergeCheckCommand'> {
+  mergeCheckCommand?: string | null;
   criteriaDigest: string;
   requestId?: string | null;
   deliveryMode?: DeliveryMode;
@@ -267,17 +268,12 @@ export interface ProjectPauseState {
   pausedReason: ProjectPauseReason | null;
 }
 
-/** A merge check as it is stored: trimmed, and blank is none. */
-function storedMergeCheck(command: string | null | undefined): string | null {
-  return command?.trim() || null;
-}
-
 /**
  * Which of `settings` are not what `asked` asked for, in card order.
  *
  * A branch name the request did not give is not a difference: absent asks for whichever project
- * branch the project has, and whichever main branch. A merge check is compared as stored, so
- * whitespace is not one either.
+ * branch the project has, and whichever main branch. `automatic` and `mergeCheckCommand` are
+ * retired and never reported as differences.
  */
 export function differingStartSettings(
   asked: ProjectStartSettings,
@@ -294,8 +290,5 @@ export function differingStartSettings(
     differs.add('line');
   }
   if (asked.maxConcurrentTasks !== settings.maxConcurrentTasks) differs.add('maxConcurrentTasks');
-  if (storedMergeCheck(asked.mergeCheckCommand) !== storedMergeCheck(settings.mergeCheckCommand)) {
-    differs.add('mergeCheckCommand');
-  }
   return PROJECT_START_SETTING_KEYS.filter((key) => differs.has(key));
 }

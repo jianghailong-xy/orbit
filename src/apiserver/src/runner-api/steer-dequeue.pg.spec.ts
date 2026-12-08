@@ -55,6 +55,32 @@ before(async () => {
   await client.connect();
   await client.query(`CREATE SCHEMA IF NOT EXISTS steer_dequeue_test`);
   await client.query(`SET search_path TO steer_dequeue_test, public`);
+  // Mirror migration 1671's session_legacy_status in the scratch schema so this spec stays
+  // self-contained against an empty ORBIT_TEST_PG_URL database (full-api passes an unmigrated DB).
+  await client.query(`
+    CREATE OR REPLACE FUNCTION steer_dequeue_test.session_legacy_status(
+      finished_at timestamp, turn_state text, end_reason text, last_turn_outcome text, started_at timestamp,
+      import_source_cwd text, kind text, landing_settled_as text
+    ) RETURNS text
+      LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+      SELECT CASE
+               WHEN finished_at IS NULL THEN
+                 CASE turn_state
+                   WHEN 'QUEUED' THEN 'PENDING'
+                   WHEN 'IN_FLIGHT' THEN 'RUNNING'
+                   WHEN 'ABANDONED' THEN 'INTERRUPTED'
+                   ELSE 'AWAITING_INPUT'
+                 END
+               WHEN end_reason IS NULL AND last_turn_outcome IS NOT DISTINCT FROM 'FAILED' THEN 'FAILED'
+               WHEN end_reason IS NULL AND last_turn_outcome IS NULL AND import_source_cwd IS NOT NULL THEN 'FAILED'
+               WHEN end_reason IS NULL AND kind IS NOT DISTINCT FROM 'LANDING' THEN
+                 CASE WHEN landing_settled_as IN ('LANDED', 'ALREADY_LANDED', 'NOTHING_TO_LAND', 'MERGED') THEN 'SUCCEEDED'
+                      ELSE 'CANCELLED' END
+               WHEN end_reason IS NOT DISTINCT FROM 'task_done' AND started_at IS NOT NULL THEN 'SUCCEEDED'
+               ELSE 'CANCELLED'
+             END
+    $$;
+  `);
   // Only the columns the predicate reads. Deliberately not the application schema: this is a
   // test of one WHERE clause, and pulling in migrations would make it a test of those too.
   // `engine` is the recorded engine (migration 0414): the claim reads it to decide whether this
@@ -85,10 +111,22 @@ before(async () => {
   // the facts it reads, with the application's types: the times are timestamps without a time zone. It has no
   // `status`: since deploy D3 nothing here reads or writes it (task T14).
   await client.query(`
+    DROP TABLE IF EXISTS steer_dequeue_test."runner";
+    DROP TABLE IF EXISTS steer_dequeue_test."dispatch_pause";
     DROP TABLE IF EXISTS steer_dequeue_test."session_permission_mode_change";
     DROP TABLE IF EXISTS steer_dequeue_test."conversation_turn";
     DROP TABLE IF EXISTS steer_dequeue_test."inbox_lease_generation";
     DROP TABLE IF EXISTS steer_dequeue_test."session";
+    CREATE TABLE steer_dequeue_test."runner" (
+      id uuid PRIMARY KEY,
+      claude_account_swap_status text,
+      account_pauses jsonb,
+      default_removed text[] NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE steer_dequeue_test."dispatch_pause" (
+      id integer PRIMARY KEY,
+      paused boolean NOT NULL DEFAULT false
+    );
     CREATE TABLE steer_dequeue_test."session" (
       id uuid PRIMARY KEY,
       owner_id uuid,
@@ -122,6 +160,10 @@ before(async () => {
       requested_mode text,
       reason text,
       created_at timestamp(3) NOT NULL
+    );
+    CREATE TABLE steer_dequeue_test."project_landing" (
+      session_id uuid PRIMARY KEY,
+      settled_as text
     );
     CREATE TABLE steer_dequeue_test."inbox_lease_generation" (
       generation uuid PRIMARY KEY,

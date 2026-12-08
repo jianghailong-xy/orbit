@@ -241,12 +241,22 @@ test('a shared project: its seven blocks, the red line, and the scope a token re
     data: { id: projectId, ownerId, title: PROJECT_TITLE, goal: GOAL, instructions: SECRET.instructions },
   });
   await db.project.create({ data: { id: otherProjectId, ownerId, title: `Another project ${RUN}` } });
-  // The project's line: a branch of its own, decided, with a merge check the owner configured.
+  // The project's line: a branch of its own, decided, with a hard guardrail the owner configured.
   await db.projectCodebase.create({
     data: {
       ownerId, projectId, canonicalRepoUrl: REPO, upstreamRef: 'refs/heads/main',
       integrationRef: `refs/heads/${SECRET.line}`, integrationRefSource: 'EXPLICIT', refAuthority: 'REMOTE',
-      mergeCheckCommand: SECRET.mergeCheck, integrationStartedAt: new Date('2026-09-20T09:00:00Z'),
+      integrationStartedAt: new Date('2026-09-20T09:00:00Z'),
+    },
+  });
+  await db.projectLandingPolicy.create({
+    data: {
+      projectId,
+      ownerId,
+      authority: 'ASK_OWNER',
+      policyText: '',
+      hardGuardrails: [{ kind: 'SHELL', name: 'Secret check', command: SECRET.mergeCheck }],
+      policyRevision: 1,
     },
   });
   // A blocker: the owner's to answer, in words nobody else is shown.
@@ -637,7 +647,9 @@ test('a shared project: its seven blocks, the red line, and the scope a token re
     assert.equal(ownersLanded.status, 200, ownersLanded.text);
     const ownersWaiting = await owner('GET', `/tasks/${pub(waiting)}`);
     assert.equal(ownersWaiting.status, 200, ownersWaiting.text);
-    const ownersText = [ownersProject, ownersTasks, ownersGraph, ownersTask, ownersLanded, ownersWaiting]
+    const ownersLandingPolicy = await owner('GET', `/projects/${pub(projectId)}/landing-policy`);
+    assert.equal(ownersLandingPolicy.status, 200, ownersLandingPolicy.text);
+    const ownersText = [ownersProject, ownersTasks, ownersGraph, ownersTask, ownersLanded, ownersWaiting, ownersLandingPolicy]
       .map((answer) => answer.text).join('\n');
     const inOwners = [
       ...Object.values(SECRET).filter((value) => value !== SECRET.runner && value !== SECRET.path),

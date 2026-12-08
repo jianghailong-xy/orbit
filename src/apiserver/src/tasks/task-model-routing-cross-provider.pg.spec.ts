@@ -83,7 +83,7 @@ const picked = (engine: 'claude' | 'codex', left: number, both: boolean) => [
   both
     ? "2 candidates in tier M, 4 more in other tiers or untiered; ties go by the owner's provider order"
     : "1 candidate in tier M, 1 more in other tiers or untiered; ties go by the owner's provider order",
-  `${both ? 5 : 6} candidates removed, each with its reason`,
+  `${both ? 6 : 7} candidates removed, each with its reason`,
 ];
 
 interface Services {
