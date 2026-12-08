@@ -167,7 +167,7 @@ func (sd *sandboxSeeder) readState(ctx context.Context) (string, error) {
 	if sd.state != nil {
 		return sd.state(ctx)
 	}
-	data, err := runSandboxTool(sd.caller.t, sd.caller.session, "sandbox_list", map[string]interface{}{})
+	data, err := runSandboxTool(sd.caller.t, sd.caller.session, "sandbox_list", map[string]interface{}{"query": sd.id, "limit": 1})
 	if err != nil {
 		return "", err
 	}

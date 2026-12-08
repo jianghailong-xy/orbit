@@ -1710,7 +1710,9 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/sandboxes header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
   'GET /runner/sandboxes header x-orbit-session-id':
-    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:275, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'GET /runner/sandboxes/page header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:275, callingSession); listPage scopes every count and bucket query to caller.accountId",
   'POST /runner/sandboxes/:id/wake header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
   'POST /runner/sandboxes/:id/extend header x-orbit-session-id':

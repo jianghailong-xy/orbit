@@ -467,6 +467,95 @@ export function apply(ctx) {
 
   const waiters = new Map();
   const claimedIds = new Set();
+  const compactionStates = new Map();
+  const sessionEventBuffers = new Map();
+  const eventSubscribers = new Map();
+
+  const extractSummaryText = (blocks) => {
+    if (!Array.isArray(blocks)) return '';
+    return blocks
+      .map((block) => (block && typeof block.text === 'string' ? block.text : ''))
+      .filter((text) => text.length > 0)
+      .join('\n');
+  };
+
+  const publishSessionEvent = (sessionId, payload) => {
+    if (!sessionId) return;
+    let buf = sessionEventBuffers.get(sessionId);
+    if (!buf) {
+      buf = [];
+      sessionEventBuffers.set(sessionId, buf);
+    }
+    buf.push(payload);
+    if (buf.length > 64) buf.shift();
+    const subs = eventSubscribers.get(sessionId);
+    if (!subs || subs.size === 0) return;
+    const line = JSON.stringify(payload) + '\n';
+    for (const res of [...subs]) {
+      try {
+        res.write(line);
+      } catch {
+        subs.delete(res);
+      }
+    }
+  };
+
+  ctx.on('session/event', (session, event) => {
+    const sessionId = session?.header?.id;
+    if (!sessionId || !event || typeof event.type !== 'string') return;
+    const data = event.data || {};
+    if (event.type === 'compaction/start') {
+      const compactionId = typeof data.compactionId === 'string' ? data.compactionId : '';
+      const trigger = data.sourceCommandId ? 'manual' : 'auto';
+      if (compactionId) {
+        compactionStates.set(sessionId + '\0' + compactionId, { trigger });
+      }
+      publishSessionEvent(sessionId, {
+        sessionUpdate: 'compaction_update',
+        compactionId,
+        status: 'in_progress',
+        trigger,
+      });
+      return;
+    }
+    if (event.type === 'compaction/summary') {
+      const compactionId = typeof data.compactionId === 'string' ? data.compactionId : '';
+      const key = sessionId + '\0' + compactionId;
+      const prev = compactionStates.get(key) || { trigger: data.sourceCommandId ? 'manual' : 'auto' };
+      const summary = extractSummaryText(data.summary);
+      const tokensBefore = Number.isSafeInteger(data.shadowedTokenCount) && data.shadowedTokenCount >= 0
+        ? data.shadowedTokenCount : undefined;
+      compactionStates.set(key, { ...prev, summary, tokensBefore });
+      return;
+    }
+    if (event.type === 'compaction/end') {
+      const compactionId = typeof data.compactionId === 'string' ? data.compactionId : '';
+      const key = sessionId + '\0' + compactionId;
+      const state = compactionStates.get(key) || {};
+      compactionStates.delete(key);
+      const trigger = state.trigger || (data.sourceCommandId ? 'manual' : 'auto');
+      const errText = typeof data.error === 'string' && data.error ? data.error : '';
+      if (errText) {
+        publishSessionEvent(sessionId, {
+          sessionUpdate: 'compaction_update',
+          compactionId,
+          status: 'failed',
+          trigger,
+          error: errText,
+        });
+      } else {
+        const payload = {
+          sessionUpdate: 'compaction_update',
+          compactionId,
+          status: 'completed',
+          trigger,
+        };
+        if (state.summary) payload.summary = state.summary;
+        if (state.tokensBefore !== undefined) payload.tokensBefore = state.tokensBefore;
+        publishSessionEvent(sessionId, payload);
+      }
+    }
+  });
 
   ctx.on('agent/inbox/claimed', ({ message }) => {
     const id = message?.id;
@@ -495,6 +584,37 @@ export function apply(ctx) {
       res.end(JSON.stringify(body));
     };
     if (!authorized(req)) return reply(401, { ok: false, code: 'E-UNAUTHORIZED', message: 'unauthorized' });
+
+    const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    if (req.method === 'GET' && parsedUrl.pathname === '/events') {
+      const sessionId = parsedUrl.searchParams.get('sessionId') || '';
+      if (!sessionId) {
+        return reply(400, { ok: false, code: 'E-BAD-REQUEST', message: 'sessionId is required' });
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/x-ndjson',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+      });
+      if (typeof res.flushHeaders === 'function') res.flushHeaders();
+      const buffered = sessionEventBuffers.get(sessionId);
+      if (buffered && buffered.length > 0) {
+        for (const item of buffered) {
+          res.write(JSON.stringify(item) + '\n');
+        }
+      }
+      let subs = eventSubscribers.get(sessionId);
+      if (!subs) {
+        subs = new Set();
+        eventSubscribers.set(sessionId, subs);
+      }
+      subs.add(res);
+      req.on('close', () => {
+        subs.delete(res);
+        if (subs.size === 0) eventSubscribers.delete(sessionId);
+      });
+      return;
+    }
 
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -571,6 +691,12 @@ export function apply(ctx) {
   ctx.effect(() => () => {
     for (const w of waiters.values()) w.resolve('unclaimed');
     waiters.clear();
+    for (const subs of eventSubscribers.values()) {
+      for (const res of subs) {
+        try { res.end(); } catch {}
+      }
+    }
+    eventSubscribers.clear();
     server.close();
     try { unlinkSync(infoFile); } catch {}
   }, 'orbit-steer.server');

@@ -129,12 +129,11 @@ public enum SessionFilter {
     /// ignores pinning, and that timestamp isn't in the list payload, so the client can't reproduce
     /// it — the server order is preserved verbatim, exactly as web's AgentView does
     /// (`if view === 'completed' return rows`). Without these two rules the clients disagree on order.
-    public static func forAgent(_ sessions: [Session], agentID: String, view: SessionView,
-                                scheduled: Bool = false) -> [Session] {
-        // A schedule's change conversation (runSource SCHEDULE_CHANGE, §8.2) is in no list: it is reached from
-        // the schedule (its history, Change…) and from Waiting on you, exactly as the web's list reads it.
+    public static func forAgent(_ sessions: [Session], agentID: String, view: SessionView) -> [Session] {
+        // Scheduled runs and a schedule's change conversations (runSource SCHEDULE / SCHEDULE_CHANGE)
+        // stay out of workspace session lists; they are reached from Scheduled, notifications, or direct links.
         let scoped = forAgent(sessions, agentID: agentID).filter {
-            $0.runSource != "SCHEDULE_CHANGE" && ($0.runSource == "SCHEDULE") == scheduled
+            $0.runSource != "SCHEDULE_CHANGE" && $0.runSource != "SCHEDULE"
         }
         return view == .completed ? scoped : consoleSorted(scoped, pinnedFirst: view == .open)
     }

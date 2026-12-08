@@ -84,6 +84,10 @@ extension Font {
     }
     #else
     static let orbitProse: Font = .system(size: 14)
+    /// Softened `**bold**` inside transcript prose (600 semibold instead of heavy 700 bold, matching web's calmer weight).
+    static let orbitProseStrong: Font = .system(size: 14, weight: .semibold)
+    /// Softened `**bold**` inside bilingual English originals (500 medium so secondary lines stay quiet under Chinese prose).
+    static let orbitBilingualStrong: Font = .system(size: 12.5, weight: .medium)
     static let orbitProseAside: Font = .system(size: 12)
     static let orbitTableCell: Font = .system(size: 13)
     static let orbitControl: Font = .system(size: 14)
@@ -101,6 +105,16 @@ extension Font {
     static let orbitComposer: Font = .system(size: OrbitTokens.TypeSize.composer)
     /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).
     static let orbitInlineCode: Font = .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
+    /// Inline `code` inside `**bold**` prose: medium mono rather than heavy SF Mono Bold.
+    static let orbitInlineCodeMedium: Font = .system(size: OrbitTokens.TypeSize.inlineCode, weight: .medium, design: .monospaced)
+    /// Inline `code` inside a bilingual original (`.chat-bilingual-original .md code`): 0.88em of 12.5.
+    static let orbitBilingualInlineCode: Font = .system(size: 11, design: .monospaced)
+    /// Inline file reference chip in prose (`.chat-file`): 12 regular.
+    static let orbitFileChip: Font = .system(size: 12)
+    /// Inline file reference chip inside a bilingual original: 11.5 regular.
+    static let orbitBilingualFileChip: Font = .system(size: 11.5)
+    /// Fenced code block body (`.md pre code`): 12.5 mono.
+    static let orbitCodeBlock: Font = .system(size: 12.5, design: .monospaced)
     /// The sidebar: a row's label, a group's head, the brand row, a row's icon and its shortcut hint.
     static let orbitSidebarLabel: Font = .system(size: OrbitTokens.TypeSize.sidebarLabel)
     static let orbitSidebarGroup: Font = .system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold)
@@ -151,13 +165,22 @@ extension Font {
     static let orbitBadge: Font = .system(size: 11)
 
     static func orbitHeading(_ level: Int) -> Font {
-        // The pre-token fixed ramp, kept verbatim: a notch above the 14pt macOS prose so an h4
-        // never renders smaller than the paragraphs it heads.
+        // Matches web `.md h1–h4` (1.3em / 1.18em / 1.05em / 1em of 14px = 18.2 / 16.5 / 14.7 / 14).
         switch level {
-        case 1:  return .system(size: 20)
-        case 2:  return .system(size: 17)
+        case 1:  return .system(size: 18)
+        case 2:  return .system(size: 16.5)
         case 3:  return .system(size: 15)
         default: return .system(size: 14)
+        }
+    }
+
+    /// Inline `code` inside a Markdown heading: 0.88em of `orbitHeading(level)`, matching web `.md code`.
+    static func orbitHeadingInlineCode(_ level: Int) -> Font {
+        switch level {
+        case 1:  return .system(size: 16, design: .monospaced)
+        case 2:  return .system(size: 14.5, design: .monospaced)
+        case 3:  return .system(size: 13, design: .monospaced)
+        default: return .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
         }
     }
     #endif
@@ -222,7 +245,13 @@ extension Font {
 enum ProseLayout {
     #if os(iOS)
     static let lineSpacing: CGFloat = 7
+    static let bilingualLineSpacing: CGFloat = 5
+    static let recapLineSpacing: CGFloat = 5
     #else
-    static let lineSpacing: CGFloat = 5
+    static let lineSpacing: CGFloat = 6
+    /// Additive leading for 12.5pt bilingual originals toward web's `line-height: 1.55`.
+    static let bilingualLineSpacing: CGFloat = 5
+    /// Additive leading for 13pt recap lines toward web's `line-height: 1.55`.
+    static let recapLineSpacing: CGFloat = 4
     #endif
 }

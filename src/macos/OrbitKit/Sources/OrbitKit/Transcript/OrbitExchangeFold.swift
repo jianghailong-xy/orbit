@@ -214,6 +214,24 @@ public enum OrbitExchangeFold {
         return re.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
     }
 
+    /// Cheap necessary condition for `orbitTurn(_:watchName:)` returning non-nil, used by
+    /// `TranscriptRows.build` to skip `OrbitExchangeFold.fold` altogether when no turn in the
+    /// window can fold.
+    static func mayFold(_ bubble: UserBubble) -> Bool {
+        if bubble.steer || bubble.queued || bubble.undelivered { return false }
+        if bubble.delivery == "failed" || bubble.delivery == "unconfirmed" { return false }
+        if bubble.itemCard != nil || bubble.ownerAnswer != nil
+            || bubble.taskStart != nil || bubble.startedCard != nil
+            || bubble.reviewRequest != nil || bubble.reviewReturn != nil { return false }
+        if bubble.sessionMessage != nil
+            || bubble.sessionReplies != nil
+            || bubble.coordinatorDelivery != nil
+            || bubble.note != nil {
+            return true
+        }
+        return bubble.text.hasPrefix("Orbit Watch ") || bubble.text.contains("</orbit-run-notice>")
+    }
+
     /// What a turn's opening bubble says happened, when Orbit opened the turn and it is one the reader
     /// can be spared: a fact told to a coordinator, a watch or a background job coming back, another
     /// session's reply. Nil for everything else, and for those that went wrong — a refused start, a
@@ -340,6 +358,7 @@ public enum OrbitExchangeFold {
     public static func fold(_ rows: [TranscriptRow],
                             watchName: ((WatchWake, WatchWakeTarget) -> String?)? = nil) -> [TranscriptRow] {
         var segments: [Segment] = []
+        segments.reserveCapacity(min(rows.count, 64))
         var open: (head: UserBubble, rows: [TranscriptRow])?
         func close() {
             if let turn = open { segments.append(.turn(head: turn.head, rows: turn.rows)) }
@@ -360,6 +379,7 @@ public enum OrbitExchangeFold {
         let lastTurn = segments.lastIndex { if case .turn = $0 { return true } else { return false } }
 
         var out: [TranscriptRow] = []
+        out.reserveCapacity(rows.count)
         var run: [OrbitExchange] = []
         func flush() {
             if !run.isEmpty { out.append(.exchanges(run)) }

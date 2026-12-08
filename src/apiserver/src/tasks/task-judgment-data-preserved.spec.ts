@@ -3883,6 +3883,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2233 adds only the default branch to wiki_repo_snapshot.
       '2233_wiki_snapshot_default_branch',
       '2234_wiki_isolation_withdrawal',
+      // 2246 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
+      // change of it; 2247 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
+      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
+      // from 1890-1891 above main's 2227 and every other branch's 2234 when main took 1900-2227.
+      '2246_session_schedule_chat',
+      '2247_session_schedule_chat_index',
+      // 2248 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
+      // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
+      '2248_conversation_turn_schedule_context',
       // 2253 adds only index_version (INTEGER NOT NULL DEFAULT 0) to wiki_repo_snapshot: catalog-only, no row written.
       '2253_wiki_snapshot_index_version'],
 

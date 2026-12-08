@@ -53,8 +53,6 @@ class SessionListCopyParityTest {
         assertTrue(agents.contains("\"No \\(view.title.lowercased()) sessions\""))
         assertEquals("Folder view, filters and actions, Completed", SessionListCopy.folderMenu(SessionView.COMPLETED))
         assertTrue(folder.contains("\"Folder view, filters and actions, \\(view.title)\""))
-        assertEquals("Session view, Open", SessionListCopy.scheduledMenu(SessionView.OPEN))
-        assertTrue(folder.contains("\"Session view, \\(view.title)\""))
         assertEquals("Nothing in this folder", SessionListCopy.folderEmpty(SessionView.OPEN, null))
         assertEquals("No completed sessions in this folder", SessionListCopy.folderEmpty(SessionView.COMPLETED, null))
         assertTrue(folder.contains("\"No \\(kind)sessions in this folder\""))

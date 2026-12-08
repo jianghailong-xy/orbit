@@ -51,8 +51,15 @@ import Security
 
 /// Keychain-backed token store (one generic-password item per instance host). Shared by the
 /// macOS and iOS shells — the Security API is identical on both.
+///
+/// Caches non-nil tokens in memory so every HTTP request does not hit `securityd` IPC + CSSM
+/// Keychain decryption, while invalidating the cache on writes so read-back verification
+/// (`TokenNotStoredError` in `APIClient.keepSession`) still reads the real Keychain state.
 public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
     private let service: String
+    private let lock = NSLock()
+    private var cachedTokens: [String: String] = [:]
+    private var cachedRefreshTokens: [String: String] = [:]
     public init(service: String = "com.orbit.client") { self.service = service }
 
     private func query(_ account: String) -> [String: Any] {
@@ -62,20 +69,34 @@ public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
     }
 
     public func token(for serverURL: URL) -> String? {
-        var q = query(account(serverURL))
+        let key = account(serverURL)
+        lock.lock()
+        if let hit = cachedTokens[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        var q = query(key)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+              let data = out as? Data,
+              let value = String(data: data, encoding: .utf8) else { return nil }
+        lock.lock()
+        cachedTokens[key] = value
+        lock.unlock()
+        return value
     }
 
     public func setToken(_ token: String?, for serverURL: URL) {
-        let account = account(serverURL)
-        SecItemDelete(query(account) as CFDictionary)
+        let key = account(serverURL)
+        lock.lock()
+        cachedTokens.removeValue(forKey: key)
+        lock.unlock()
+        SecItemDelete(query(key) as CFDictionary)
         guard let token, let data = token.data(using: .utf8) else { return }
-        var add = query(account)
+        var add = query(key)
         add[kSecValueData as String] = data
         // Readable after first unlock so a push-launched iOS app can reconnect in the
         // background; device-bound (no iCloud Keychain sync) since this is an auth credential.
@@ -85,20 +106,34 @@ public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
     }
 
     public func refreshToken(for serverURL: URL) -> String? {
-        var q = query(refreshAccount(serverURL))
+        let key = refreshAccount(serverURL)
+        lock.lock()
+        if let hit = cachedRefreshTokens[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        var q = query(key)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+              let data = out as? Data,
+              let value = String(data: data, encoding: .utf8) else { return nil }
+        lock.lock()
+        cachedRefreshTokens[key] = value
+        lock.unlock()
+        return value
     }
 
     public func setRefreshToken(_ token: String?, for serverURL: URL) {
-        let account = refreshAccount(serverURL)
-        SecItemDelete(query(account) as CFDictionary)
+        let key = refreshAccount(serverURL)
+        lock.lock()
+        cachedRefreshTokens.removeValue(forKey: key)
+        lock.unlock()
+        SecItemDelete(query(key) as CFDictionary)
         guard let token, let data = token.data(using: .utf8) else { return }
-        var add = query(account)
+        var add = query(key)
         add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(add as CFDictionary, nil)

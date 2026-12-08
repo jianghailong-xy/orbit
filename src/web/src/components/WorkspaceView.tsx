@@ -36,7 +36,6 @@ import {
   ExclamationCircleFilled,
   ExclamationCircleOutlined,
   ExportOutlined,
-  FieldTimeOutlined,
   FolderOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
@@ -213,8 +212,6 @@ import {
   listShowsFolders,
   placedByOwnFiling,
   sessionsInFolder,
-  SCHEDULED_RUNS_COPY,
-  SCHEDULED_RUNS_FOLDER,
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
@@ -2488,7 +2485,6 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
  *  order, as one list the window mounts a part of. */
 type ColumnItem =
   | { kind: 'top'; key: string }
-  | { kind: 'scheduled'; key: string }
   | { kind: 'folder-edit'; key: string; folderId: string | null }
   | { kind: 'folder'; key: string; row: SessionFolderRow }
   | { kind: 'head'; key: string; section: ListSection }
@@ -4020,7 +4016,7 @@ export function WorkspaceView({
   // which groups it there: a folder's count and marks are the server's, and a folder's page is the same read
   // with the folder named. Narrowed to or grouped by a tag, the list is flat and keeps paging GET /sessions.
   const listByTag = !!tagFilter || groupByTag;
-  // The page the list is on: an encoded folder id, `scheduled` for Scheduled runs, or null for the
+  // The page the list is on: an encoded folder id, or null for the
   // workspace's own list. A list's own address keeps it as `?folder=`, so a reload and Back keep the
   // page. A conversation's address does not (owner 2026-11-25): a copied `/sessions/<id>` has to
   // open the same way anywhere, so there the page is the console's own, and a conversation the page
@@ -4062,25 +4058,22 @@ export function WorkspaceView({
       return next;
     }, { replace: true });
   }, [pageInUrl, urlFolder, setSearchParams]);
-  // The workspace's Scheduled runs folder is open (`?folder=scheduled`): the list is its runs' sessions alone, which
-  // every other list leaves out, with no folder or project rows of its own.
-  const onScheduledRuns = !listProjectId && folderParam === SCHEDULED_RUNS_FOLDER;
   // A folder's page, by its page alone: it reads the listing with the folder named, as long as no tag narrows
   // it; under a tag it pages the tag's list and shows the sessions filed in the folder.
-  const onFolderPage = !listProjectId && !onScheduledRuns && !!folderParam;
-  const foldersShown = !onScheduledRuns && listShowsFolders(effectiveView, listByTag) && workspaceFolders.length > 0;
+  const onFolderPage = !listProjectId && !!folderParam;
+  const foldersShown = listShowsFolders(effectiveView, listByTag) && workspaceFolders.length > 0;
   const projectScope = `${runner.id}:${scopeWorkspaceId}:${effectiveView}:${tagFilter ?? ''}`;
   const [membershipScope, setMembershipScope] = useState<string | null>(null);
   const projectsQ = useQuery({
     ...openProjectsQuery(),
     enabled: !!openProjectId || membershipScope === projectScope,
   });
-  const projectsShown = !onScheduledRuns && listShowsProjects(effectiveView, listByTag) &&
+  const projectsShown = listShowsProjects(effectiveView, listByTag) &&
     ((projectsQ.data?.length ?? 0) > 0 || membershipScope === projectScope);
   // A workspace's list that shows folders or projects, and a folder's page, read `GET /sessions/listing` a
   // page at a time (docs/session-list-scale-design.md §3): the server groups it, so no read is the whole
-  // Open list. Trash, a tag's list and Scheduled runs keep the flat `GET /sessions` read.
-  const listingRead = !!scopeWorkspaceId && !listProjectId && !onScheduledRuns && !listByTag &&
+  // Open list. Trash and a tag's list keep the flat `GET /sessions` read.
+  const listingRead = !!scopeWorkspaceId && !listProjectId && !listByTag &&
     effectiveView !== 'trash' && (foldersShown || projectsShown || onFolderPage);
   const listingView: 'open' | 'completed' = effectiveView === 'completed' ? 'completed' : 'open';
   const listingFolderId = onFolderPage ? (routeId(folderParam) ?? null) : null;
@@ -4091,8 +4084,7 @@ export function WorkspaceView({
     workspaceId: scopeWorkspaceId,
     view: effectiveView,
     tagId: tagFilter,
-    limit: scopeWorkspaceId && onScheduledRuns ? null : sessionLimit,
-    scheduled: onScheduledRuns,
+    limit: sessionLimit,
   });
   const listingOpts = sessionListingQuery({
     runnerId: runner.id, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId,
@@ -4185,11 +4177,10 @@ export function WorkspaceView({
   const sessionTags = useQuery(sessionTagsQuery()).data ?? [];
 
   const sessions = useMemo(() => {
-    // A scheduled task's run is listed only in its workspace's Scheduled runs folder (owner 2026-11-18): the server
-    // reads the folder apart, and a row on the wrong side is not drawn here either.
-    // A schedule's change conversation (§8.2) is in no list: it is reached from its schedule.
+    // Scheduled task runs and schedule change conversations (§8.2) stay out of workspace session lists:
+    // they are reached from Scheduled, notifications, or direct session links.
     const rows = (sessionsQ.data ?? []).filter((row) =>
-      row.runSource !== 'SCHEDULE_CHANGE' && (row.runSource === 'SCHEDULE') === onScheduledRuns);
+      row.runSource !== 'SCHEDULE_CHANGE' && row.runSource !== 'SCHEDULE');
     // The Completed view is ordered by the server on completed_at (newest first) and
     // intentionally ignores pinning. The optimistic cache edits
     // (drop/rename/pin) only remove or patch rows in place — never reorder — and a real
@@ -4201,7 +4192,7 @@ export function WorkspaceView({
       // listedAt, never lastTurnAt: streamed activity must not move a row (contracts/session-list-order.fixtures.json).
       return compareListed(a, b);
     });
-  }, [sessionsQ.data, effectiveView, onScheduledRuns]);
+  }, [sessionsQ.data, effectiveView]);
   const selectedFromList = useMemo(
     () => sessions.find((s) => s.id === selectedId) ?? null,
     [sessions, selectedId],
@@ -4757,9 +4748,9 @@ export function WorkspaceView({
   // docs/mocks/session-folder-page-filter). Trash still has no folders.
   const openFolder = useMemo(() => {
     const id = routeId(folderParam);
-    return !listProjectId && !onScheduledRuns && listShowsFolders(effectiveView, false) && id
+    return !listProjectId && listShowsFolders(effectiveView, false) && id
       ? (workspaceFolders.find((f) => f.id === id) ?? null) : null;
-  }, [folderParam, onScheduledRuns, effectiveView, workspaceFolders, listProjectId]);
+  }, [folderParam, effectiveView, workspaceFolders, listProjectId]);
   // The tag filter and Group by Tag belong to the page they were set on: entering a folder's page starts
   // with neither, and leaving it gives the workspace's list back its folders. Reset in the render that
   // changes the page, so no frame reads the new page with the old page's tag.
@@ -4779,13 +4770,13 @@ export function WorkspaceView({
   // known: before that a missing folder is one not loaded yet. Arriving from another workspace, the
   // list is that one's until the scope catches up with the route, and its folders are not these.
   useEffect(() => {
-    if (listProjectId || !folderParam || openFolder || onScheduledRuns || !foldersQ.isSuccess || !scopeWorkspaceId) return;
+    if (listProjectId || !folderParam || openFolder || !foldersQ.isSuccess || !scopeWorkspaceId) return;
     if (scopeWorkspaceId !== resolvedWorkspaceId) return;
     if (!listShowsFolders(effectiveView, false)) return;
     setListPage(null, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setListPage is rebuilt each render
   }, [folderParam, openFolder, foldersQ.isSuccess, scopeWorkspaceId, resolvedWorkspaceId, effectiveView,
-    listProjectId, onScheduledRuns, pageInUrl]);
+    listProjectId, pageInUrl]);
   // The folder page is kept for the workspace whose list it is, so the sidebar opens the workspace on
   // it again after a trip to another one (lib/workspaceListFolder). A project's sessions page over
   // the list leaves it as it was.
@@ -4898,7 +4889,7 @@ export function WorkspaceView({
     [folderListing, listProjectId, projectMembers],
   );
   // A conversation the list's page does not show — a pasted link, a search pick, a notification — takes
-  // the list to where it is filed: its folder's page, Scheduled runs for a scheduled run, or the
+  // the list to where it is filed: its folder's page, or the
   // workspace's own list. One opened from the page leaves the page as it is, and so does a member of a
   // project whose row the page shows: that row is the one selected for it. Decided once a conversation,
   // when its row and this workspace's list and folders are in.
@@ -4923,18 +4914,7 @@ export function WorkspaceView({
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
     selectedRole, headerCoordinator, headerCoordinatorRead]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
-  const folderSearch = openFolder
-    ? `?folder=${encodeId(openFolder.id)}`
-    : onScheduledRuns ? `?folder=${SCHEDULED_RUNS_FOLDER}` : '';
-  // The Scheduled runs folder's row on the workspace's list: shown while the view has any run of this workspace,
-  // with how many wait on you. Run starts reach no list's stream (session.created leaves them out), so it polls.
-  const scheduledRunsQ = useQuery({
-    ...sessionsQuery({ runnerId: runner.id, workspaceId: scopeWorkspaceId, view: effectiveView, scheduled: true }),
-    enabled: !listProjectId && !onScheduledRuns && !!scopeWorkspaceId && listShowsFolders(effectiveView, listByTag),
-    refetchInterval: 30_000,
-  });
-  const scheduledRuns = (scheduledRunsQ.data ?? []).filter((row) =>
-    row.runSource === 'SCHEDULE' && row.workspace?.id === scopeWorkspaceId);
+  const folderSearch = openFolder ? `?folder=${encodeId(openFolder.id)}` : '';
   // The project's page on a list's own address (a phone's list): beside a conversation the console
   // keeps it instead (lib/conversationProjectPage).
   const projectSearch = openProjectId
@@ -5087,21 +5067,18 @@ export function WorkspaceView({
   }, [effectiveView, scopeWorkspaceId, folderParam, listProjectId, clearPicked]);
   // What the session column draws, in its order, as one list the window mounts a part of
   // (SessionListWindow): the top block (a terminal's Needs you row, a project page's cards, the empty
-  // note), the Scheduled runs row, the folder rows with an open name field in its place, then each
+  // note), the folder rows with an open name field in its place, then each
   // section's heading and rows.
-  const hasScheduledRuns = scheduledRuns.length > 0;
   const folderEditId = folderEdit ? folderEdit.id : undefined;
   const listItems = useMemo<ColumnItem[]>(() => [
     { kind: 'top', key: 'top' },
-    ...(!listProjectId && !openFolder && !onScheduledRuns && hasScheduledRuns
-      ? [{ kind: 'scheduled' as const, key: 'scheduled-runs' }] : []),
     ...(!listProjectId && !openFolder && folderEditId === null
       ? [{ kind: 'folder-edit' as const, key: 'new-folder', folderId: null }] : []),
-    ...(!listProjectId && !onScheduledRuns ? liveListing.folders.map((row): ColumnItem => folderEditId === row.folder.id
+    ...(!listProjectId ? liveListing.folders.map((row): ColumnItem => folderEditId === row.folder.id
       ? { kind: 'folder-edit', key: `folder:${row.folder.id}`, folderId: row.folder.id }
       : { kind: 'folder', key: `folder:${row.folder.id}`, row }) : []),
     ...sectionItems(sections, !!listProjectId, !!landingsSummary),
-  ], [listProjectId, openFolder, onScheduledRuns, hasScheduledRuns, folderEditId, liveListing.folders, sections, landingsSummary]);
+  ], [listProjectId, openFolder, folderEditId, liveListing.folders, sections, landingsSummary]);
   listItemCount.current = listItems.length;
   // Beside a conversation of the project, or its Landings window; never over a new session's draft.
   const showProjectColumn = !!columnProjectId && (!!selectedId || !!landingsProjectId);
@@ -10830,11 +10807,6 @@ export function WorkspaceView({
     setFolderEdit(null);
     setFolderParam(folder.id);
   };
-  const enterScheduledRuns = (): void => {
-    setSwipeOpen(null);
-    setFolderEdit(null);
-    navigateWithPaneSlide('push', () => setListPage(SCHEDULED_RUNS_FOLDER), { swapsPane: false });
-  };
   const leaveFolder = (replace = false): void => {
     setFolderEdit(null);
     setFolderParam(null, replace);
@@ -10986,7 +10958,7 @@ export function WorkspaceView({
   };
   // ── Drag a row onto a folder (lib/sessionDrag): Move…'s first group, as a shortcut ──
   // Somewhere to drop: the workspace's folder rows, or on a folder's page its head (No Folder).
-  const dropTargetsShown = !listProjectId && !onScheduledRuns && !!scopeWorkspaceId &&
+  const dropTargetsShown = !listProjectId && !!scopeWorkspaceId &&
     (!!openFolder || (folderListing?.folders.length ?? 0) > 0);
   const { fileInFolder } = useSessionFolderFiling();
   // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
@@ -11156,46 +11128,6 @@ export function WorkspaceView({
               </span>
             }
           />
-        </span>
-      </div>
-    );
-  };
-  // The Scheduled runs folder's row: a folder row with no menu, since nobody files into it or renames it.
-  const scheduledRunsRowView = (): ReactNode => {
-    const needsYou = scheduledRuns.filter(sessionNeedsYou).length;
-    const running = scheduledRuns.some((s) => s.status === 'RUNNING');
-    const waiting = `${needsYou} ${needsYou === 1 ? 'run needs' : 'runs need'} your reply · ${scheduledRuns.length} ${scheduledRuns.length === 1 ? 'run' : 'runs'}`;
-    return (
-      <div
-        key="scheduled-runs"
-        className="session-folder-row session-scheduled-runs-row"
-        role="button"
-        tabIndex={0}
-        onClick={enterScheduledRuns}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-          e.preventDefault();
-          enterScheduledRuns();
-        }}
-      >
-        <span className="session-icon session-folder-icon">
-          <FieldTimeOutlined />
-          {running && (
-            <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-              <span className="session-folder-activity" aria-label="Running" />
-            </Tooltip>
-          )}
-        </span>
-        <span className="session-folder-name">{SCHEDULED_RUNS_COPY.title}</span>
-        {needsYou > 0 ? (
-          <Tooltip content={waiting} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-            <span className="session-folder-needs" aria-label={waiting}>
-              {needsYou}
-            </span>
-          </Tooltip>
-        ) : null}
-        <span className="session-folder-end">
-          <RightOutlined className="session-folder-chev" />
         </span>
       </div>
     );
@@ -12573,8 +12505,6 @@ export function WorkspaceView({
     switch (item.kind) {
       case 'top':
         return <div className="session-list-top">{top()}</div>;
-      case 'scheduled':
-        return scheduledRunsRowView();
       case 'folder-edit':
         return folderEditRow(item.folderId);
       case 'folder':
@@ -12734,26 +12664,6 @@ export function WorkspaceView({
               }
             />
           </div>
-        ) : onScheduledRuns ? (
-          // The Scheduled runs folder's page: back to the workspace's list, and the folder's name. It lists the view
-          // it was opened from, as a folder's page does.
-          <div className="session-col-head session-folder-head">
-            <Tooltip side="bottom" align="start" content={FOLDER_COPY.back(headWorkspaceName)}>
-              <button
-                type="button"
-                className="session-folder-back"
-                aria-label={FOLDER_COPY.back(headWorkspaceName)}
-                onClick={() => leaveFolder()}
-              >
-                <LeftOutlined />
-              </button>
-            </Tooltip>
-            <span className="session-folder-titles">
-              <span className="session-folder-title">{SCHEDULED_RUNS_COPY.title}</span>
-              <span className="session-folder-workspace">{headWorkspaceName}</span>
-            </span>
-            {scopeMenu}
-          </div>
         ) : (
           <div className="session-col-head">
             {managedHeadRow ? (
@@ -12851,7 +12761,7 @@ export function WorkspaceView({
         )}
         {/* A folder's page names its tag filter under the field too, with one click to clear it: the
             page's narrow head has no room to spell the tag out in the trigger. */}
-        {(openFolder || onScheduledRuns) && activeTag && (
+        {openFolder && activeTag && (
           <div className="session-tag-chips">
             <Tooltip content={FOLDER_COPY.clearTag(activeTag.name)} side="bottom" align="start">
               <button
@@ -12892,14 +12802,11 @@ export function WorkspaceView({
                 {listProjectId && projectPageTop(listProjectId)}
                 {listProjectId
                   ? projectPageEmpty
-                  : openFolder || onScheduledRuns
+                  : openFolder
                   ? listedSessions.length === 0 &&
                     !loadingSessions && (
                       <div className="chat-note">
-                        {openFolder
-                          ? folderPageEmpty(effectiveView, activeTag?.name ?? null)
-                          : activeTag ? folderPageEmpty(effectiveView, activeTag.name, SCHEDULED_RUNS_COPY.title)
-                            : SCHEDULED_RUNS_COPY.empty}
+                        {folderPageEmpty(effectiveView, activeTag?.name ?? null)}
                         {activeTag && (
                           <button type="button" className="chat-note-action" onClick={() => setTagFilter(null)}>
                             {FOLDER_COPY.clearFilter}

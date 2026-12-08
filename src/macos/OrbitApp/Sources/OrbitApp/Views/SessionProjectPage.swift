@@ -11,7 +11,7 @@ struct SessionProjectRowView: View {
     let row: SessionProjectRow
     #if os(macOS)
     /// The leading glyph's box, the session rows' (`StatusGlyphView`), so the two titles line up.
-    @ScaledMetric(relativeTo: .subheadline) private var glyphBox: CGFloat = 20
+    private let glyphBox: CGFloat = 16
     #endif
 
     private var regular: Bool {
@@ -31,11 +31,7 @@ struct SessionProjectRowView: View {
 
     @ViewBuilder private var layout: some View {
         #if os(macOS)
-        // The session row's own cell metrics (`AgentSessionRow`): zeroed insets and the
-        // separator under the title.
         macRow
-            .listRowInsets(EdgeInsets())
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 44 }
         #else
         Group {
             if regular { regularIOSRow } else { compactRow }
@@ -50,24 +46,30 @@ struct SessionProjectRowView: View {
     /// and time over the progress and the line.
     private var macRow: some View {
         HStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 projectGlyph
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(row.title).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
+                        Text(row.title)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                            .layoutPriority(1)
                         Spacer(minLength: 8)
                         coordinatorMarks
                         if let timestamp = row.listedAt ?? row.createdAt,
                            let relative = RelativeTime.format(timestamp) {
-                            Text(relative).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                            Text(relative)
+                                .font(.orbitMeta)
+                                .foregroundStyle(OrbitTokens.Palette.text4)
+                                .lineLimit(1)
+                                .fixedSize()
                         }
                     }
                     secondLine
                 }
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, OrbitTokens.Space.listRowH)
+            .padding(.vertical, OrbitTokens.Space.listRowV)
         }
     }
 
@@ -182,12 +184,22 @@ struct SessionProjectRowView: View {
     }
 
     private var lineColor: Color {
+        #if os(macOS)
+        switch row.line.tone {
+        case .approval, .warning: return OrbitTokens.Palette.warningSolid
+        case .failed:             return OrbitTokens.Palette.errorSolid
+        case .running:            return OrbitTokens.Palette.brand
+        case .preview:            return OrbitTokens.Palette.text2
+        case .queued, .background, .watching, .review: return OrbitTokens.Palette.text3
+        }
+        #else
         switch row.line.tone {
         case .approval, .warning: return .orange
         case .failed: return .red
         case .running: return .blue
         case .preview, .queued, .background, .watching, .review: return .secondary
         }
+        #endif
     }
 
     private var statusWords: String {
@@ -371,15 +383,33 @@ struct SessionProjectListRow: View {
         case .session(let id):
             return {
                 if let session = held.first(where: { $0.id == id }) {
+                    #if os(macOS)
+                    app.openMacProjectSessions(address, opening: session)
+                    #else
                     app.openProjectMember(session, push: navigation == .push)
+                    #endif
                 }
             }
         case .project:
-            return { app.openProjectSessions(address) }
+            return {
+                #if os(macOS)
+                app.openMacProjectSessions(address)
+                #else
+                app.openProjectSessions(address)
+                #endif
+            }
         }
     }
 
-    private var onSessions: () -> Void { { app.openProjectSessions(address) } }
+    private var onSessions: () -> Void {
+        {
+            #if os(macOS)
+            app.openMacProjectSessions(address)
+            #else
+            app.openProjectSessions(address)
+            #endif
+        }
+    }
     private var onProject: () -> Void { { app.openProject(row.projectId) } }
 
     private var canOpenSession: Bool {
@@ -428,6 +458,9 @@ struct SessionProjectPage: View {
     /// Set while the page is that sheet: closes it, then runs what a press of the page opens, so
     /// the page it opens lands on the conversation's stack rather than under the sheet.
     var leaveSheet: ((@escaping () -> Void) -> Void)? = nil
+    /// Set on macOS while the page stands as the right-hand column beside a conversation: folds the
+    /// column (`✕`, web `Hide project sessions`).
+    var onClose: (() -> Void)? = nil
 
     #if os(iOS)
     @State private var rowSwipe = RowSwipeState()
@@ -581,6 +614,14 @@ struct SessionProjectPage: View {
         // section header floats on it with no line (the owner, 2026-11-12,
         // docs/mocks/ios-header-soft-edge/04-board.html).
         .softTopEdgeEffect()
+        #if os(macOS)
+        .orbitRevealSurface()
+        .orbitListSelectionByRows()
+        .background(OrbitTokens.Palette.bgBase)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let onClose { macColumnHeader(onClose: onClose) }
+        }
+        #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .rowSwipeList(rowSwipe)
@@ -608,15 +649,14 @@ struct SessionProjectPage: View {
                 ContentUnavailableView("No sessions", systemImage: "bubble.left.and.bubble.right")
             }
         }
+        #if os(iOS)
         .toolbar {
-            #if os(iOS)
             if leaveSheet != nil {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { leaveSheet?({}) } label: { Image(systemName: "xmark") }
                         .accessibilityLabel("Close")
                 }
             }
-            #endif
             if rowNavigation == .selection {
                 ToolbarItem(placement: backPlacement) {
                     Button { app.leaveProjectSessions(address.projectID) } label: {
@@ -628,6 +668,7 @@ struct SessionProjectPage: View {
             ToolbarItem(placement: .principal) { title }
             ToolbarItem(placement: openPlacement) { openProjectButton }
         }
+        #endif
         .sheet(item: $taggingSession) { SessionTagSheet(session: $0).environment(app) }
         .sheet(item: $sharingSession) { session in
             if let baseURL = app.baseURL {
@@ -1000,6 +1041,48 @@ struct SessionProjectPage: View {
         }
         .accessibilityLabel(SessionProjectCopy.openProject)
     }
+
+    #if os(macOS)
+    /// The right-hand column's own header (web `.session-project-page-header`, owner 2026-11-27):
+    /// project title and session count on the left, Open project and ✕ (Hide project sessions) at
+    /// the top-right. Drawn inline so nothing leaks into the Mac window's toolbar.
+    private func macColumnHeader(onClose: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(titleText)
+                        .font(.orbitListTitle.weight(.semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
+                         ?? SessionProjectCopy.pageSubtitleLoading)
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                MacProjectColumnHeaderIconButton(
+                    systemImage: "square.grid.2x2",
+                    font: .orbitGlyph,
+                    label: SessionProjectCopy.openProject,
+                    action: { openProject() })
+                MacProjectColumnHeaderIconButton(
+                    systemImage: "xmark",
+                    font: .orbitMeta.weight(.semibold),
+                    label: "Hide project sessions",
+                    action: onClose)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            Rectangle()
+                .fill(OrbitTokens.Palette.borderSubtle)
+                .frame(height: 1)
+        }
+        .background(OrbitTokens.Palette.bgBase)
+    }
+    #endif
 
     /// The Landings row: the merged line's head — one circle with the most urgent landing's mark, the
     /// title, how long it has waited (or since the last one settled), and the day's counts under them,
@@ -1582,3 +1665,31 @@ private struct RequestedStartProjectSheet: View {
         }
     }
 }
+
+#if os(macOS)
+private struct MacProjectColumnHeaderIconButton: View {
+    let systemImage: String
+    let font: Font
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(font)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+#endif

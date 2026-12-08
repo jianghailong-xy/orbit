@@ -15,6 +15,9 @@ struct SessionListRow<Content: View, Menu: View>: View {
     /// The session behind the row: the session itself, or a project's coordinator. Its id is the
     /// row's selection tag and what a drag carries.
     let subject: Session
+    /// Set for a project row in the workspace's session list so the Mac keeps that row highlighted
+    /// while any member of its project is open in the conversation pane (web `ProjectEntryRow`).
+    let projectID: String?
     let navigation: SessionRowNavigation
     /// What a tap opens. Nil opens the subject itself: through the `List`'s selection in the
     /// three-column shell, through `AppModel.openSessionRow` in the compact one. A project row passes
@@ -32,13 +35,14 @@ struct SessionListRow<Content: View, Menu: View>: View {
     let content: Content
     let menu: () -> Menu
 
-    init(subject: Session, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
+    init(subject: Session, projectID: String? = nil, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
          leading: @autoclosure @escaping () -> [RowSwipeAction] = [],
          trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
          leadingFullSwipe: Bool = false,
          draggable: Bool = false, drag: SessionDragState? = nil, dragTitle: String,
          @ViewBuilder content: () -> Content, @ViewBuilder menu: @escaping () -> Menu) {
         self.subject = subject
+        self.projectID = projectID
         self.navigation = navigation
         self.onOpen = onOpen
         self.leading = leading
@@ -65,13 +69,16 @@ struct SessionListRow<Content: View, Menu: View>: View {
                 label
             }
         }
+        .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.sessionHeight, alignment: .leading)
+        .contentShape(Rectangle())
         .tag(subject.id)
         .contextMenu { LazyContextMenu(build: menu) }
         .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
-        // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open.
-        // Isolated in its own modifier so changing the selected row never re-evaluates the row's
-        // content or menu.
-        .modifier(MacSessionRowHighlight(sessionID: subject.id))
+        // The web's session row: 64 tall, 14pt title, brand tint when selected, grey wash + trailing ⋯ on hover,
+        // and a faint full-row-width hairline inside the 20pt pane gutter.
+        // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
+        // content or eagerly builds its menu.
+        .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID, menu: menu))
         #else
         swipeable(wrapped)
             // Both are read off the view the `List` hosts as its row, so they attach here — outside
@@ -108,7 +115,11 @@ struct SessionListRow<Content: View, Menu: View>: View {
     }
 
     private var label: some View {
+        #if os(macOS)
+        content.foregroundStyle(OrbitTokens.Palette.text1)
+        #else
         content.foregroundStyle(.primary)
+        #endif
     }
 
     /// The compact list's rows draw their own circles on iOS 26. The regular-width list keeps the
@@ -156,17 +167,101 @@ private struct LazyContextMenu<Content: View>: View {
 }
 
 #if os(macOS)
-/// Applies the macOS brand-tint row highlight in its own modifier so changing the selected session
-/// or picked rows only re-evaluates the background chrome instead of the row's content or menu.
-private struct MacSessionRowHighlight: ViewModifier {
+/// Preconverted dynamic hover colors for macOS session rows (hoisted outside the generic
+/// `MacSessionRowHighlight<MenuContent>` since Swift forbids static stored properties on generic types).
+private enum MacSessionRowHoverPalette {
+    /// Opaque composited surface for the trailing fade behind the hover `⋯` button on a selected or
+    /// picked row, matching web's `linear-gradient(var(--session-menu-surface), …), var(--bg-base)`.
+    static let selectedHoverSurface = Color(
+        light: Color(red: 225 / 255, green: 235 / 255, blue: 255 / 255),
+        dark: Color(red: 45 / 255, green: 57 / 255, blue: 86 / 255)
+    )
+    /// The `⋯` button fill on a selected/picked row (`color-mix(in srgb, var(--brand) 10%, var(--session-menu-surface))`).
+    static let selectedKebabFill = Color(
+        light: Color(red: 208 / 255, green: 223 / 255, blue: 255 / 255),
+        dark: Color(red: 50 / 255, green: 65 / 255, blue: 103 / 255)
+    )
+}
+
+/// Applies the macOS web-parity row chrome (20pt pane gutter, faint full-width bottom hairline,
+/// selection/hover fills, and hover-revealed `⋯` actions button) in its own modifier so changing the
+/// selected or hovered session only re-evaluates this row's chrome instead of the row's content or
+/// eagerly building menus for unhovered rows.
+private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
     let sessionID: String
+    let projectID: String?
+    let menu: () -> MenuContent
+    @State private var hovering = false
+
+    private var isSelected: Bool {
+        if let pick { return pick.ids.contains(sessionID) }
+        if app.selectedAgentSessionID == sessionID { return true }
+        guard let projectID, let selectedID = app.selectedAgentSessionID else { return false }
+        guard let selectedProjectID = app.session(id: selectedID)?.projectMembership?.projectId else { return false }
+        return PublicID.storageKey(selectedProjectID) == PublicID.storageKey(projectID)
+    }
 
     func body(content: Content) -> some View {
-        content.orbitListRow(
-            selected: pick.map { $0.ids.contains(sessionID) } ?? (app.selectedAgentSessionID == sessionID),
-            minHeight: OrbitTokens.ListRow.sessionHeight)
+        let selected = isSelected
+        content
+            .frame(maxWidth: .infinity, minHeight: OrbitTokens.ListRow.sessionHeight, alignment: .leading)
+            .overlay(alignment: .trailing) {
+                if hovering {
+                    hoverMenu(selected: selected)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if !selected && !hovering {
+                    Rectangle()
+                        .fill(OrbitTokens.Palette.bgHover)
+                        .frame(height: 1)
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .orbitListRow(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+    }
+
+    private func hoverMenu(selected: Bool) -> some View {
+        let surface = selected ? MacSessionRowHoverPalette.selectedHoverSurface : OrbitTokens.Palette.bgHover
+        let buttonFill = selected ? MacSessionRowHoverPalette.selectedKebabFill : OrbitTokens.Palette.bgHoverStrong
+        return ZStack(alignment: .trailing) {
+            LinearGradient(
+                stops: [
+                    .init(color: surface.opacity(0), location: 0),
+                    .init(color: surface, location: 0.42),
+                    .init(color: surface, location: 1),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 68)
+            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+            .padding(.vertical, 1)
+            .allowsHitTesting(false)
+
+            Menu {
+                LazyContextMenu(build: menu)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.orbitSidebarIcon)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(width: 32, height: 32)
+                    .background(
+                        RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                            .fill(buttonFill)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .macPlainMenu()
+            .accessibilityLabel("More actions")
+            .padding(.trailing, 8)
+        }
     }
 }
 #endif
@@ -213,6 +308,7 @@ struct SessionListEntryRow: View {
         }
         SessionListRow(
             subject: rowSubject,
+            projectID: project?.projectId,
             navigation: navigation,
             onOpen: project.map { row in { openProjectRow(row) } },
             draggable: rowDraggable,
@@ -236,8 +332,9 @@ struct SessionListEntryRow: View {
                         onTag: { onTag(session) },
                         onMove: { onMove(session) },
                         onSessions: mark.map { mark in
-                            { app.openProjectSessions(SessionProjectAddress(projectID: mark.projectId,
-                                                                            agentID: agentID, view: view)) }
+                            { app.openMacProjectSessions(SessionProjectAddress(projectID: mark.projectId,
+                                                                               agentID: agentID, view: view),
+                                                         opening: session) }
                         })
                 }
             })
@@ -264,12 +361,7 @@ struct SessionListEntryRow: View {
     #if os(macOS)
     private func openProjectRow(_ row: SessionProjectRow) {
         let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
-        let held = app.sessions + (app.agents?.allSessions ?? [])
-        switch SessionProjectSheet.rowTap(row, held: held, push: navigation == .push) {
-        case .waitingMember(let member): app.openWaitingMember(member, project: address, push: navigation == .push)
-        case .coordinator(let coordinator): app.openProjectMember(coordinator, push: true)
-        case .sessions: app.openProjectSessions(address)
-        }
+        app.openMacProjectRow(row, address: address)
     }
     #endif
 }

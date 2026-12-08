@@ -93,12 +93,12 @@ private fun ReceiptFrame(tag: String, tone: Color, content: @Composable ColumnSc
         verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
-/** The receipt's head: a round check in the frame's tone, and "Decision recorded" (iOS `ApprovalHeader`). */
+/** The receipt's head: a round check in the frame's tone, and "Decision recorded" (iOS `ApprovalHeader` `checkmark.circle.fill`). */
 @Composable
 private fun ReceiptHead(title: String, tone: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_check), null, Modifier.size(14.dp), tint = tone)
+            Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = tone)
         }
         Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold))
     }
