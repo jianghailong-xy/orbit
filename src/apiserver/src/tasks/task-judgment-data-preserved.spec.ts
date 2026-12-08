@@ -3893,7 +3893,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
       '2248_conversation_turn_schedule_context',
       // 2253 adds only index_version (INTEGER NOT NULL DEFAULT 0) to wiki_repo_snapshot: catalog-only, no row written.
-      '2253_wiki_snapshot_index_version'],
+      '2253_wiki_snapshot_index_version',
+      // 2254 adds runner_presence.subagent_slots (INTEGER NOT NULL DEFAULT 0) only, catalog-only on UNLOGGED
+      // runner_presence; no preserved rows, triggers or DONE fence change, and no row is written.
+      '2254_runner_presence_subagent_slots'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

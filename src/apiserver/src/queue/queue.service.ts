@@ -93,6 +93,7 @@ import {
   overCapacityPassPendingSql,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
+  runnerSubagentSlots,
   treeActiveTurns,
   treeCeiling,
 } from '../common/session-tree-sql';
@@ -776,7 +777,7 @@ export class QueueService {
               -- against (runnerBackgroundHeldSessions): counted by turns alone, a runner whose jobs and
               -- turns fill it was handed a claim it could not start, and the row read RUNNING, "Getting
               -- the session ready", until a turn ended, instead of queued behind a full runner.
-              ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)}
+              ${runnerActiveTurns(runnerId)} + ${runnerBackgroundHeldSessions(runnerId, Prisma.sql`s.id`)} + ${runnerSubagentSlots(runnerId)}
                 < (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${runnerId})
               -- Batch-run cap, independent of the runner cap above: a closed set the user
               -- dispatched together, with the cap they chose for it.

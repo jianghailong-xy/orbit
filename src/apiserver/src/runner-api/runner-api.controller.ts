@@ -656,7 +656,7 @@ import {
   runnerPresentAt,
 } from '../runners/runner-presence';
 import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runner-resources';
-import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds } from '../runners/runner-background-holders';
+import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
   CHECK_ONLY_REFUSED_MESSAGE,
@@ -2242,6 +2242,7 @@ export class RunnerApiController {
         planUsageDigest: digests.facts.planUsage ?? null,
         resources: sanitizeRunnerResources(dto?.resources),
         backgroundJobSessionIds: sanitizeBackgroundJobSessionIds(dto?.backgroundJobSessionIds),
+        subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
       });
     } catch (error) {
       // Nothing recorded this beat: the reaper must not read the silence it leaves as the runner's.
@@ -2573,6 +2574,7 @@ export class RunnerApiController {
         gatewayId: link?.gatewayId ?? null,
         linkState: link ? 'LINK' : 'HTTP',
         backgroundJobSessionIds,
+        subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
         at: beatAt,
       }).catch(beatLost);
       await this.recordExecuting(runner.id, heartbeatLeaseOwner, dto);

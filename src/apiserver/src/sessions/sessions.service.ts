@@ -246,7 +246,7 @@ import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
 import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
 import { reachesPastOneMcpTool } from './remember-rules';
-import { runnerActiveTurns, runnerBackgroundHeldSessions } from '../common/session-tree-sql';
+import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerSubagentSlots } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
 import { queuedGateLateral, queuedRunNowOf } from './queued-gate';
 import { grantRunNow, refuseRunNowForSession } from './run-now';
@@ -5868,6 +5868,7 @@ export class SessionsService {
         CASE WHEN ${sessionTurnStateSql('s')} = 'IN_FLIGHT' AND s.over_capacity_turn_id IS NOT NULL THEN
           ${runnerActiveTurns(Prisma.sql`s.assigned_runner_id`)}
             + ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`)}
+            + ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)}
         END AS "overLimitActive",
         CASE WHEN ${sessionTurnStateSql('s')} = 'IN_FLIGHT' AND s.over_capacity_turn_id IS NOT NULL THEN r.max_concurrent END AS "overLimitLimit",
         -- A claimed turn the runner has no slot for yet (enginePhase waiting_for_slot): what holds the runner's slots
@@ -5876,6 +5877,7 @@ export class SessionsService {
         CASE WHEN s.engine_phase = 'waiting_for_slot' THEN
           ${runnerActiveTurns(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
             + ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
+            + ${runnerSubagentSlots(Prisma.sql`s.assigned_runner_id`)}
         END AS "slotWaitActive",
         CASE WHEN s.engine_phase = 'waiting_for_slot' THEN
           ${runnerBackgroundHeldSessions(Prisma.sql`s.assigned_runner_id`, Prisma.sql`s.id`)}
