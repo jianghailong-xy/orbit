@@ -45,7 +45,9 @@ class DrawerBackGestureDeviceTest {
     private val evidence get() = File(app.filesDir, "drawer-back").also { it.mkdirs() }
 
     private val alpha = "34A05cWorkspaceAlpha01"
+    private val folderId = "34A05cFolderResearch01"
     private val review = "34A05cSessionReview001"
+    private val fillerIds = (2..10).map { "34A05cSessionFiller00$it" }
 
     @Test fun sessionDetailReleasesLeftEdgeToBackAndRootOpensDrawer() {
         compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
@@ -120,13 +122,45 @@ class DrawerBackGestureDeviceTest {
                 assertTrue("WindowManager restores root left-edge exclusion: $wmRestored", wmRestored != "SkRegion()")
                 capture("04-back-at-root")
 
-                // 5. Left-edge right swipe at Workspace root (in the 200 dp center-left strip) opens the drawer.
+                // 5. Enter a Folder (pushed page): WindowManager exclusion clears and left-edge swipe does NOT open the drawer.
+                await { exists(hasText("Research")) }
+                compose.onNodeWithText("Research").performClick()
+                await { exists(hasContentDescription("Back")) }
+                settle()
+                compose.onAllNodesWithTag("drawer-edge").assertCountEquals(0)
+                assertEquals("Folder page must release left-edge exclusion to system Back", "SkRegion()", wmSystemGestureExclusion())
                 injectSwipe(startX = 2f, endX = width * 0.85f, y = centerY.toFloat())
+                settle()
+                compose.onAllNodesWithTag("drawer-scrim").assertCountEquals(0)
+
+                // 6. Return from the Folder to the session list: left-edge right swipe DIRECTLY OVER a SwipeableSessionRow
+                //    must open the drawer (not trigger Complete/Pin row swipe).
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await { exists(hasContentDescription("Open navigation")) }
+                await { exists(hasTestTag("session-swipe:$review")) }
+                settle()
+                val wmAfterFolder = wmSystemGestureExclusion()
+                log.appendText("after-folder view=${exclusionRects()} wm=$wmAfterFolder\n")
+                assertTrue("Returning from folder restores WindowManager exclusion: $wmAfterFolder", wmAfterFolder != "SkRegion()")
+                val rowBounds = compose.onNodeWithTag("session-swipe:$review").fetchSemanticsNode().boundsInWindow
+                val rowY = (rowBounds.top + rowBounds.bottom) / 2f
+                injectSwipe(startX = 2f, endX = width * 0.85f, y = rowY)
                 await { exists(hasTestTag("drawer-scrim")) }
                 settle()
                 compose.onNodeWithTag("drawer:settings").assertIsDisplayed()
+                compose.onAllNodesWithTag("session-swipe-action:complete", useUnmergedTree = true).assertCountEquals(0)
                 assertTrue("Open drawer releases left-edge exclusion so Back closes it", exclusionRects().isEmpty())
-                capture("05-root-swipe-opens-drawer")
+                capture("05-folder-return-edge-opens-drawer")
+
+                // 7. Close drawer and verify a mid-row right swipe on the same session row still opens row actions (not the drawer).
+                instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                await { !exists(hasTestTag("drawer-scrim")) }
+                settle()
+                injectSwipe(startX = width * 0.25f, endX = width * 0.70f, y = rowY)
+                await { compose.onAllNodesWithTag("session-swipe-action:complete", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+                settle()
+                compose.onAllNodesWithTag("drawer-scrim").assertCountEquals(0)
+                capture("06-mid-row-swipe-actions")
             } finally {
                 app.realtime.selectSession(null)
             }
@@ -194,9 +228,11 @@ class DrawerBackGestureDeviceTest {
                 path == "/api/auth/login" -> """{"accessToken":"gesture-access","refreshToken":"gesture-refresh","user":{"id":"u1","email":"gesture@example.test","name":"Gesture fixture"}}"""
                 path == "/api/users/me" -> """{"id":"u1","email":"gesture@example.test","name":"Gesture fixture"}"""
                 path == "/api/workspaces" -> """[{"id":"$alpha","name":"Alpha","runnerId":"r1","enabled":true,"position":0,"createdAt":"2026-10-01T01:00:00.000Z"}]"""
+                path == "/api/session-folders" -> """[{"id":"$folderId","workspaceId":"$alpha","name":"Research"}]"""
                 path == "/api/runners" -> """[{"id":"r1","name":"Fixture runner","online":true}]"""
-                path == "/api/sessions" -> """[${sessionJson()}]"""
-                isSession && parts.size == 2 -> sessionJson()
+                path == "/api/sessions" -> "[" + (listOf(sessionJson(review, "Review navigation")) +
+                    fillerIds.mapIndexed { idx, id -> sessionJson(id, "Session item ${idx + 2}") }).joinToString(",") + "]"
+                isSession && parts.size == 2 -> sessionJson(review, "Review navigation")
                 isSession && parts.last() == "page" -> """{"events":[{"seq":1,"type":"user","turnId":"turn-1","ts":"2026-10-09T01:00:00Z","payload":{"text":"Check left-edge Back vs side drawer on Session detail."}},{"seq":2,"type":"assistant","turnId":"turn-1","ts":"2026-10-09T01:00:05Z","payload":{"text":"Swiping right from the left edge belongs to Back on Session detail, and opens the drawer at the workspace root."}}],"hasMore":false,"lastSeq":2,"latestSeq":2}"""
                 path.endsWith("/events") -> return MockResponse().setHeader("Content-Type", "text/event-stream")
                     .setChunkedBody(": ok\n\n".repeat(120), 6)
@@ -210,7 +246,7 @@ class DrawerBackGestureDeviceTest {
         }
     }
 
-    private fun sessionJson() = """{"id":"$review","title":"Review navigation","status":"AWAITING_INPUT","runState":"AWAITING_INPUT","lifecycleState":"OPEN",
+    private fun sessionJson(id: String, title: String) = """{"id":"$id","title":"$title","status":"AWAITING_INPUT","runState":"AWAITING_INPUT","lifecycleState":"OPEN",
         "agent":{"id":"$alpha","name":"Alpha"},"agentId":"$alpha","createdAt":"2026-10-08T08:00:00Z","lastTurnAt":"2026-10-09T01:00:00Z",
         "capabilities":{"canComplete":true,"canRestore":false},"tags":[],"pendingApprovals":0}"""
 }
