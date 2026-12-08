@@ -3914,7 +3914,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
       '2248_conversation_turn_schedule_context',
       // 2253 adds only index_version (INTEGER NOT NULL DEFAULT 0) to wiki_repo_snapshot: catalog-only, no row written.
-      '2253_wiki_snapshot_index_version'],
+      '2253_wiki_snapshot_index_version',
+      // 2254 retires v1 hardcoded landing/merge check columns on project_codebase and task (Phase 3e,
+      // docs/design/agent-first-landing.md §10.4): backfills any remaining unmigrated primary
+      // project_codebase.merge_check_command into project_landing_policy.hard_guardrails, drops their
+      // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
+      // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
+      // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
+      '2254_retire_v1_landing_checks'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

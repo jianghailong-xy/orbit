@@ -347,10 +347,10 @@ test('0453 §10.4 on a database every migration ran on from empty', { skip, time
     await setMode(started, 'PLATFORM');
     assert.equal((await binding(started)).revision, before.revision);
     await assert.rejects(
-      () => sql.query(`UPDATE "project_codebase" SET "integration_ref" = $2 WHERE "id" = $1`,
-        [started.codebaseId, 'refs/heads/project/started']),
+      () => sql.query(`UPDATE "project_codebase" SET "canonical_repo_url" = $2 WHERE "id" = $1`,
+        [started.codebaseId, 'https://other.invalid/started-repo']),
       /INTEGRATION_LINE_LOCKED/,
-      'the lock still refuses moving the line: it is live, and it does not name delivery_mode',
+      'the lock still refuses changing the repository binding: it is live, and it does not name delivery_mode',
     );
     // And the guard is live: a column it does name moves the revision.
     const unstarted = await binding(main);
@@ -782,6 +782,23 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
         // 2195 restates the open item's resolution CHECK (over 1110's) and `project_paused_shape`. Self-contained and
         // without BEGIN/COMMIT, so it is replayed as it ships.
         await sql.query(readFileSync(path.join(MIGRATIONS, '2195_retired_item_and_coordinator_ended_pause', 'migration.sql'), 'utf8'));
+        // 2227 widens `task_engine_check` to admit `'grok'`.
+        await sql.query(`ALTER TABLE "task"
+          DROP CONSTRAINT IF EXISTS "task_engine_check",
+          ADD CONSTRAINT "task_engine_check" CHECK ("engine" IS NULL OR "engine" IN (
+            'claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'cursor', 'grok'
+          ))`);
+        // 2235/2236 widen project_integration_job constraints for STAGE_TASK and candidate jobs, and
+        // 2254 retires the twelve v1 landing/merge check columns on project_codebase and task.
+        await sql.query(`ALTER TABLE "project_integration_job"
+          DROP CONSTRAINT IF EXISTS "project_integration_job_kind_chk",
+          ADD CONSTRAINT "project_integration_job_kind_chk" CHECK ("kind" IN (
+            'LAND_TASK', 'STAGE_TASK', 'CHECK_PROMOTION', 'LAND_PROMOTION', 'OBSERVE_LANDING',
+            'PREPARE_CANDIDATE', 'LANDING_STEP_SHELL', 'LAND_CANDIDATE'
+          ))`);
+        await sql.query(readFileSync(path.join(MIGRATIONS, '2236_stage_task_constraints', 'migration.sql'), 'utf8')
+          .replace(/ALTER TABLE "project_integration_job_event"[\s\S]*?;\n/m, ''));
+        await sql.query(readFileSync(path.join(MIGRATIONS, '2254_retire_v1_landing_checks', 'migration.sql'), 'utf8'));
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,
         // so 1060 cannot be replayed here alone: its four objects, by name, are left out of the empty side instead.
