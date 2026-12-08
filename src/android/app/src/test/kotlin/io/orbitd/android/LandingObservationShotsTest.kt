@@ -149,7 +149,7 @@ abstract class LandingObservationShots {
         val doc = j("""{"id":"$launch","coordinatorEnabled":true,"configRevision":"3","maxConcurrentTasks":3,"pausedAt":null}""")
         show {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                RunSettingsSection(state, doc, Instant.now(), enabled = true, editMergeCheck = {}, integration = {}, stepConcurrency = {}, pause = {})
+                RunSettingsSection(state, doc, Instant.now(), enabled = true, integration = {}, stepConcurrency = {}, pause = {})
             }
         }
     }

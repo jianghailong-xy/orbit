@@ -17,7 +17,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -37,22 +36,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.*
 import java.time.Instant
-import io.orbitd.android.ui.OrbitDropdownMenu
 
-// How it runs on the project page, the merge check's own sheet and the owner's own Start… —
-// ProjectsView.swift's `runSettingsSection`, `MergeCheckEditor` and `OwnerStartProjectSheet` (whose card is
-// StartProjectCard.kt), with OrbitKit's words (`RunSettings`, `StartProject`).
+// How it runs on the project page and the owner's own Start… —
+// ProjectsView.swift's `runSettingsSection` and `OwnerStartProjectSheet` (whose card is
+// StartProjectCard.kt), with OrbitKit's words (`RunSettings`, `StartProject`, `LandingSettingsCopy`).
 
 /** Each control writes as it is changed; a write the door refuses says so over its own words (`runSettingsSection`). */
 @Composable
-internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean, editMergeCheck: () -> Unit,
+internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: Instant, enabled: Boolean,
     integration: (JsonObject?) -> Unit, stepConcurrency: (Int) -> Unit, pause: (Boolean) -> Unit,
     mergeLive: suspend () -> Boolean = { false },
-    revertChange: suspend (ProjectSettingChanges.Change) -> String? = { null }, openTask: ((String) -> Unit)? = null,
     updateLandingPolicy: suspend (UpdateProjectLandingPolicyBody) -> String? = { null }) {
-    // The coordinator's changes (board docs/mocks/landing-measured ⑤, D6): a row here, the list a page of its own over this one.
-    var changesOpen by remember { mutableStateOf(false) }
-    val changes = ProjectSettingChanges.of(doc)?.let(ProjectSettingChanges::listed)
     Column(Modifier.testTag("project-settings"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val policy = state.landingPolicy
         if (policy != null) {
@@ -86,13 +80,6 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
                     HorizontalDivider()
                     AtMostSetting(state, doc, enabled, stepConcurrency)
                     HorizontalDivider()
-                    LandingCheckSetting(view, enabled, now, changes != null, integration)
-                    // A server that predates the record sends no list, and draws no row.
-                    changes?.let { HorizontalDivider(); CoordinatorChangesRow(it.size) { changesOpen = true } }
-                    HorizontalDivider()
-                    MergeCheckSetting(view, enabled, main, editMergeCheck)
-                    view.number("escalationSeconds")?.let { seconds -> HorizontalDivider(); EscalationSetting(view, seconds, enabled, integration) }
-                    HorizontalDivider()
                     val paused = doc.text("pausedAt") != null
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { pause(!paused) }, enabled = enabled, modifier = Modifier.testTag("project-pause"),
@@ -105,10 +92,6 @@ internal fun RunSettingsSection(state: ProjectPageState, doc: JsonObject, now: I
             }
         }
     }
-    if (changesOpen && changes != null) CoordinatorChangesPage(doc.text("title").orEmpty(), changes,
-        taskTitle = { id -> state.tasks.firstOrNull { io.orbitd.android.navigation.ObjectId.same(it.text("id"), id) }?.text("title") },
-        now = now, enabled = enabled, close = { changesOpen = false }, revert = revertChange,
-        openTask = openTask?.let { open -> { taskId: String -> changesOpen = false; open(taskId) } })
 }
 
 @Composable
@@ -254,71 +237,6 @@ internal fun Stepper(value: Int, range: IntRange, enabled: Boolean, tag: String,
         TextButton(onClick = { change(value + 1) }, enabled = enabled && value < range.last, modifier = Modifier.testTag("$tag-plus")
             .semantics { contentDescription = "${RunSettings.atMost}: more" }) { Text("+") }
     }
-}
-
-/** The merge check: the command or that there is none — amber while a project branch would merge with nothing run. Edited on its own sheet. */
-@Composable
-private fun MergeCheckSetting(view: JsonObject, enabled: Boolean, main: String, edit: () -> Unit) {
-    val missing = RunSettings.mergeCheckMissing(view.text("line"), view.text("mergeCheckCommand"))
-    val warning = LocalOrbitColors.current.needsYou
-    Column(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = edit).testTag("project-merge-check"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.mergeCheck, Modifier.weight(1f), color = if (missing) warning else MaterialTheme.colorScheme.onSurface)
-            Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        view.text("mergeCheckCommand")?.let { Text(it, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
-            overflow = TextOverflow.Ellipsis) } ?: Note(RunSettings.mergeCheckPlaceholder)
-        // While the agent pushes, the check is the agent's to run.
-        Note(if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH") RunSettings.mergeCheckHintAgentPush(main)
-            else RunSettings.mergeCheckHint(main))
-        if (missing) Note("⚠ ${RunSettings.noMergeCheckWarning(main)}", warning)
-    }
-}
-
-/** Escalate after: the window's points, and the project's own when it is none of them. */
-@Composable
-private fun EscalationSetting(view: JsonObject, seconds: Int, enabled: Boolean, write: (JsonObject?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.escalateAfter, Modifier.weight(1f))
-            Box {
-                TextButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.testTag("project-escalation")) { Text("${RunSettings.escalationLabel(seconds)} ▾") }
-                OrbitDropdownMenu(open, { open = false }) {
-                    RunSettings.escalationOptions(seconds).forEach { (value, label) ->
-                        DropdownMenuItem(text = { Text(if (value == seconds) "✓ $label" else label) }, onClick = { open = false; write(RunSettings.escalationWrite(view, value)) })
-                    }
-                }
-            }
-        }
-        Note(RunSettings.escalateHint)
-    }
-}
-
-/** The merge check where a command has room. A refused save keeps the sheet up, the command as typed, the door's words under it. */
-@Composable
-internal fun MergeCheckEditor(view: JsonObject, enabled: Boolean, close: () -> Unit, save: suspend (JsonObject?) -> String?) {
-    // The draft lives and dies with this editor.
-    var command by remember { mutableStateOf(view.text("mergeCheckCommand").orEmpty()) }
-    var refused by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val missing = RunSettings.mergeCheckMissing(view.text("line"), command)
-    val main = ProjectMainBranch.stored(view) ?: RunSettings.defaultMainBranch
-    AlertDialog(onDismissRequest = { if (!saving) close() }, modifier = Modifier.testTag("merge-check-editor"), title = { Text(RunSettings.mergeCheck) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(command, { command = it }, Modifier.fillMaxWidth().testTag("merge-check-command"), placeholder = { Text(RunSettings.mergeCheckPlaceholder) },
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace), enabled = !saving)
-            Note(if (RunSettings.delivery(view.text("line"), view.text("deliveryMode")) == "AGENT_PUSH") RunSettings.mergeCheckHintAgentPush(main)
-                else RunSettings.mergeCheckHint(main))
-            if (missing) Note("⚠ ${RunSettings.noMergeCheckWarning(main)}", LocalOrbitColors.current.needsYou)
-            refused?.let { Note(it, MaterialTheme.colorScheme.error) }
-        } },
-        confirmButton = { TextButton(onClick = {
-            saving = true
-            scope.launch { try { val failure = save(RunSettings.mergeCheckWrite(view, command)); if (failure == null) close() else refused = failure } finally { saving = false } }
-        }, enabled = enabled && !saving && RunSettings.mergeCheckWrite(view, command) != null, modifier = Modifier.testTag("merge-check-save")) { Text(RunSettings.save) } },
-        dismissButton = { TextButton(onClick = close, enabled = !saving) { Text("Cancel") } })
 }
 
 /** The start sheets' own reads (A11i, A15 F-25). Android reads a start card afresh as its sheet opens, where iOS draws it from the
@@ -560,85 +478,4 @@ internal fun ProjectDoneSheet(api: ProjectApi, id: String, state: ProjectPageSta
             }
         }
     }
-}
-
-/** The landing check (board docs/mocks/landing-measured ③, rulings D3, D4, D9): its three values on one switch — the merge check,
- * a command, or no check — the command in its box, who set it and when, and what No check means. Command opens the editor; the
- * other two write at the press. A MAIN line has no landing check of its own to set. [listed] says the coordinator's changes have a
- * row under it, which the hint names. */
-@Composable
-private fun LandingCheckSetting(view: JsonObject, enabled: Boolean, now: Instant, listed: Boolean, write: (JsonObject?) -> Unit) {
-    var editing by remember { mutableStateOf(false) }
-    val read = ProjectLandingCheck.of(view)
-    Column(Modifier.fillMaxWidth().testTag("project-landing-check"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(LandingCheckCopy.label)
-        if (view.text("line") == "MAIN" || read == null) Note(LandingCheckCopy.main) else {
-            LandingCheckSegments(read.mode, enabled, "project-landing-check-mode") { mode ->
-                when (mode) {
-                    ProjectLandingCheck.Mode.COMMAND -> editing = true
-                    else -> write(landingCheckModeWrite(view, mode))
-                }
-            }
-            when (read.mode) {
-                ProjectLandingCheck.Mode.COMMAND -> CommandBox(read.command.orEmpty(), "project-landing-check-command", enabled) { editing = true }
-                ProjectLandingCheck.Mode.MERGE_CHECK -> Note(LandingCheckCopy.inheritedCommand(view.text("mergeCheckCommand")))
-                ProjectLandingCheck.Mode.NONE -> NoCheckSays("project-landing-check-none")
-            }
-            // Who set it (D3): the four pills, and when; a value nobody is named for, or a server that predates the field, draws none.
-            read.setBy?.let { setBy -> WhoLine(setBy, read.setAt?.let { ProjectTime.ago(it, now) }?.let { LandingMeasuredCopy.setAgo(setBy, it) },
-                "project-landing-check-by") }
-            // Who can set it, under the value's own origin, on No check (web's LANDING_CHECK_ORIGIN_NOTES, OrbitKit's originNotes).
-            if (read.mode == ProjectLandingCheck.Mode.NONE) WhoCanSet("project-landing-check-who-can-set")
-            if (read.mode != ProjectLandingCheck.Mode.NONE) {
-                if (read.mode == ProjectLandingCheck.Mode.COMMAND) Note(view.number("landingCheckTimeoutSeconds")?.let { "$it seconds" }
-                    ?: LandingCheckCopy.inheritedTimeout(view.number("mergeCheckTimeoutSeconds")))
-                Text(androidx.compose.ui.text.buildAnnotatedString {
-                    append(LandingCheckCopy.hint)
-                    if (listed) {
-                        append(" ${LandingMeasuredCopy.hintChanges} ")
-                        withStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold)) { append(LandingMeasuredCopy.changesTitle) }
-                        append(".")
-                    }
-                }, Modifier.testTag("project-landing-check-hint"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-    if (editing) {
-        var command by remember { mutableStateOf(view.text("landingCheckCommand").orEmpty()) }
-        var timeout by remember { mutableStateOf(view.number("landingCheckTimeoutSeconds")?.toString().orEmpty()) }
-        val valid = timeout.isEmpty() || (timeout.toIntOrNull() ?: 0) > 0
-        AlertDialog(onDismissRequest = { editing = false }, title = { Text(LandingCheckCopy.label) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(command, { command = it }, label = { Text(LandingCheckCopy.command) },
-                    placeholder = { Text(LandingCheckCopy.commandPlaceholder) }, modifier = Modifier.testTag("landing-check-command"))
-                if (command.isBlank()) Note(LandingCheckCopy.inheritedCommand(view.text("mergeCheckCommand")))
-                OutlinedTextField(timeout, { timeout = it }, label = { Text(LandingCheckCopy.timeout) },
-                    placeholder = { Text(LandingCheckCopy.timeoutPlaceholder) }, modifier = Modifier.testTag("landing-check-timeout"))
-                Note(LandingCheckCopy.timeoutHint)
-                if (timeout.isEmpty()) Note(LandingCheckCopy.inheritedTimeout(view.number("mergeCheckTimeoutSeconds")))
-            } }, confirmButton = { TextButton(onClick = {
-                write(landingCheckWrite(view, command, timeout.toIntOrNull())); editing = false
-            }, enabled = enabled && valid && landingCheckWrite(view, command, timeout.toIntOrNull()) != null) { Text(RunSettings.save) } },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } })
-    }
-}
-
-/** The switch's two values that write at the press: the merge check is no command of the project's own (null, §11 K1), No check
- * is the explicit `NONE` (§12.15 P-C1). Null when it is already the value. */
-internal fun landingCheckModeWrite(view: JsonObject, mode: ProjectLandingCheck.Mode): JsonObject? {
-    if (ProjectLandingCheck.of(view)?.mode == mode) return null
-    return when (mode) {
-        ProjectLandingCheck.Mode.MERGE_CHECK -> buildJsonObject { put("landingCheckCommand", JsonNull) }
-        ProjectLandingCheck.Mode.NONE -> buildJsonObject { put("landingCheck", "NONE") }
-        ProjectLandingCheck.Mode.COMMAND -> null
-    }
-}
-
-internal fun landingCheckWrite(view: JsonObject, command: String, timeout: Int?): JsonObject? {
-    val next = command.takeIf { it.isNotBlank() }
-    val body = buildJsonObject {
-        if (next != view.text("landingCheckCommand")) put("landingCheckCommand", next?.let(::JsonPrimitive) ?: JsonNull)
-        if (timeout != view.number("landingCheckTimeoutSeconds")) put("landingCheckTimeoutSeconds", timeout?.let(::JsonPrimitive) ?: JsonNull)
-    }
-    return body.takeIf { it.isNotEmpty() }
 }

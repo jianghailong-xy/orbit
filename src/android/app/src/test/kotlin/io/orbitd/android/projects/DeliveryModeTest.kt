@@ -91,7 +91,6 @@ class DeliveryModeTest {
         assertEquals("No merge card. The agent pushes to master itself, and Orbit records each commit once it sees it there.",
             RunSettings.deliveryAgentPushHint("master"))
         assertEquals("The agent doesn’t push to master: Orbit lands its branch once the work is accepted.", RunSettings.deliveryPlatformHint("master"))
-        assertEquals("Run by the agent before it pushes, on its work rebased onto master. Orbit doesn’t run it.", RunSettings.mergeCheckHintAgentPush("master"))
         assertEquals("Let the agent push to master?", RunSettings.agentPushConfirmTitle("master"))
         assertEquals("Tasks finished from now on are pushed by their agent: no merge card, and Orbit merges nothing into master. Merges already " +
             "waiting for you stay until you answer them.", RunSettings.agentPushConfirmBody("master"))

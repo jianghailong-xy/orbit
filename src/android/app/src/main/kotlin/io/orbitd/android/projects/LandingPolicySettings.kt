@@ -135,7 +135,7 @@ internal fun LandingPolicySettingsSection(
                 },
             )
             Text(
-                if (policy.isAutomatic) LandingPolicyCopy.automaticHint else LandingPolicyCopy.askMeHint(target),
+                if (policy.isAutomatic) LandingPolicyCopy.automaticHint else LandingPolicyCopy.askMeHint,
                 Modifier.testTag("project-landing-authority-hint"),
                 style = MaterialTheme.typography.labelMedium,
                 color = muted,

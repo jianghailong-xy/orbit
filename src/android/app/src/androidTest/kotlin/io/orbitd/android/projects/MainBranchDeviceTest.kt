@@ -99,14 +99,10 @@ class MainBranchDeviceTest {
                 compose.onNode(hasText("Directly into master") and hasAnyAncestor(hasTestTag("project-start-request-line:MAIN")), useUnmergedTree = true).assertExists()
                 capture("12-line-menu")
                 tap("project-start-request-line:PROJECT_BRANCH"); settle()
-                tap("project-start-request-merge-check")
                 compose.onNodeWithTag("project-start-request-comes-to-you").performScrollTo()
                 assertFalse(exists(hasTestTag("project-start-request-automatic")))
                 assertFalse(exists(hasText("Merging the branch into master") and hasAnyAncestor(hasTestTag("project-start-request-comes-to-you")), unmerged = true))
                 capture("13-comes-to-you")
-                compose.onNodeWithText(RunSettings.mergeCheckHint("master")).performScrollTo()
-                capture("15-merge-check-open")
-                tap("project-start-request-merge-check")
                 // ⑤ A branch the runner never reported, typed and used.
                 tap("project-start-request-main-branch"); await { exists(hasTestTag("project-start-request-main-branch-picker-field")) }
                 compose.onNodeWithTag("project-start-request-main-branch-picker-field").performTextInput("release/3.0")
@@ -143,7 +139,7 @@ class MainBranchDeviceTest {
                 // Edge e: a project with no repository has no row, and its start names no main branch.
                 open("orbit-project:$bare"); awaitScrollTo("project-detail", hasTestTag("project-start-own"))
                 tap("project-start-own"); await { exists(hasTestTag("project-start-line")) }
-                compose.onNodeWithTag("project-start-merge-check").performScrollTo()
+                compose.onNodeWithTag("project-start-at-most-row").performScrollTo()
                 assertFalse(exists(hasTestTag("project-start-main-branch")))
                 assertFalse(exists(hasText(RunSettings.mainBranch)))
                 capture("edge-e-no-repository")
@@ -176,14 +172,6 @@ class MainBranchDeviceTest {
                 assertTrue(exists(hasText("🔒 master") and hasAnyAncestor(hasTestTag("project-main-branch-locked")), unmerged = true))
                 assertFalse(exists(hasTestTag("project-main-branch")))
                 capture("10-locked")
-
-                // Board ④ (docs/mocks/all-projects-automatic): every project is Automatic, so a project branch with no merge check is
-                // amber on How it runs, its warning naming the main branch and no longer "with Automatic on".
-                runningMergeCheck = null
-                open("orbit-project:$running")
-                awaitScrollTo("project-detail", hasText("⚠ ${RunSettings.noMergeCheckWarning("develop")}"))
-                assertFalse(exists(hasText("Automatic on", substring = true)))
-                capture("16-no-merge-check-warning")
                 File(evidence, "result.txt").writeText("PASS\n")
             } catch (failure: Throwable) {
                 File(evidence, "failure.txt").writeText(failure.stackTraceToString())

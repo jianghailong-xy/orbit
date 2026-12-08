@@ -246,7 +246,7 @@ internal fun StartLandingPolicySettings(
                             StartLandingPolicy.Row.INTO_MAIN -> {
                                 val choices = listOf(
                                     Triple(LandingAuthorities.AUTOMATIC, LandingPolicyCopy.startAutomaticWhenPolicyPasses, LandingPolicyCopy.automaticHint),
-                                    Triple(LandingAuthorities.ASK_OWNER, LandingPolicyCopy.startAskMeBeforeMerging, LandingPolicyCopy.askMeHint(main)),
+                                    Triple(LandingAuthorities.ASK_OWNER, LandingPolicyCopy.startAskMeBeforeMerging, LandingPolicyCopy.askMeHint),
                                 )
                                 choices.forEach { (authValue, title, hint) ->
                                     val chosen = policy.authority == authValue

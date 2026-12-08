@@ -77,7 +77,6 @@ class LandingPolicySettingsViewTest {
                             doc = doc,
                             now = now,
                             enabled = true,
-                            editMergeCheck = {},
                             integration = {},
                             stepConcurrency = {},
                             pause = {},
@@ -118,7 +117,7 @@ class LandingPolicySettingsViewTest {
         compose.onNodeWithTag("project-landing-authority:ASK_OWNER").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(LandingAuthorities.ASK_OWNER, updates.last().authority)
-        compose.onNodeWithTag("project-landing-authority-hint").assertTextEquals(LandingPolicyCopy.askMeHint("main"))
+        compose.onNodeWithTag("project-landing-authority-hint").assertTextEquals(LandingPolicyCopy.askMeHint)
 
         // 3. Edit landing policy inline and save
         compose.onNodeWithTag("project-landing-policy-edit").performScrollTo().performClick()
