@@ -299,6 +299,8 @@ struct ComposerView: View {
     /// The translation tag's drawn width, which the text keeps clear of: "Portuguese → Indonesian" is
     /// wider than "Chinese → English".
     @State private var translationTagWidth: CGFloat = 104
+    /// The + menu's Drive: Add from Drive (web `DriveFilePicker`, iOS `DrivePickerSheet`).
+    @State private var showDrivePicker = false
     #if os(macOS)
     @FocusState private var inputFocused: Bool
     @State private var pasteMonitor: Any?
@@ -313,8 +315,6 @@ struct ComposerView: View {
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
-    /// The + menu's Drive: Add from Drive (docs/mocks/drive, 01-ios ⑭).
-    @State private var showDrivePicker = false
     #endif
 
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
@@ -1805,27 +1805,83 @@ struct ComposerView: View {
 
     // MARK: + menu (mirrors the web composer's `+` dropdown)
 
+    private var addMenuRows: [ComposerAddMenuRow] {
+        let pasteImage: Bool
+        #if os(iOS)
+        // Read from a cache: asking UIPasteboard.general.hasImages directly blocks the main thread (ClipboardImages).
+        pasteImage = ClipboardImages.shared.hasImages
+        #else
+        pasteImage = false
+        #endif
+        let runnerOnline = console.runnerOnline != false
+        return ComposerAddMenu.rows(
+            driveShown: app.drive?.shown == true,
+            pasteImageShown: pasteImage,
+            shellUnavailable: console.availability == .blocked,
+            skillsEnabled: runnerOnline && console.hasSkills,
+            commandsEnabled: runnerOnline && console.hasCommands
+        )
+    }
+
+    private func performAddMenuAction(_ kind: ComposerAddMenuRow.Kind) {
+        switch kind {
+        case .file:
+            #if os(iOS)
+            showFileImporter = true
+            #else
+            pickFiles(images: false)
+            #endif
+        case .image:
+            #if os(iOS)
+            showPhotoPicker = true
+            #else
+            pickFiles(images: true)
+            #endif
+        case .drive:
+            showDrivePicker = true
+        case .pasteImage:
+            #if os(iOS)
+            if let img = UIPasteboard.general.image {
+                Task { await attachClipboardImage(img) }
+            }
+            #endif
+        case .shell:
+            console.insertShell()
+            requestFocus()
+        case .skill:
+            console.openSlash(scope: "skill")
+            requestFocus()
+        case .command:
+            console.openSlash(scope: "command")
+            requestFocus()
+        case .separator:
+            break
+        }
+    }
+
+    private func insertDrivePaths(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
+        let text = console.composerText
+        let lead = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
+        console.composerText = text + lead + paths.joined(separator: " ") + " "
+        requestFocus()
+    }
+
+    private var sessionProjectForDrivePicker: (id: String, title: String)? {
+        app.session(id: console.sessionID)?.projectMembership
+            .map { (id: $0.projectId, title: $0.projectTitle) }
+    }
+
     private var addMenu: some View {
         #if os(macOS)
         OrbitMenu(side: .top, align: .leading, minWidth: 180) {
-            OrbitMenuSection {
-                OrbitMenuAction("Command", systemImage: "chevron.left.forwardslash.chevron.right",
-                                disabled: !console.hasCommands) {
-                    console.openSlash(scope: "command")
-                }
-                OrbitMenuAction("Skill", systemImage: "bolt", disabled: !console.hasSkills) {
-                    console.openSlash(scope: "skill")
-                }
-                OrbitMenuAction("Shell", systemImage: "terminal") {
-                    console.insertShell()
-                }
-            }
-            OrbitMenuSection {
-                OrbitMenuAction("Image", systemImage: "photo") {
-                    pickFiles(images: true)
-                }
-                OrbitMenuAction("File", systemImage: "paperclip") {
-                    pickFiles(images: false)
+            for row in addMenuRows {
+                if row.kind == .separator {
+                    OrbitMenuDivider()
+                } else {
+                    OrbitMenuAction(row.title, systemImage: row.systemImage, disabled: row.disabled) {
+                        performAddMenuAction(row.kind)
+                    }
                 }
             }
         } label: { isOpen in
@@ -1833,42 +1889,24 @@ struct ComposerView: View {
                                font: addGlyphFont, foreground: OrbitTokens.Palette.text1)
         }
         .help("Add a command, skill, shell command, or attachment")
+        .accessibilityLabel("Add attachment")
+        .popover(isPresented: $showDrivePicker, arrowEdge: .top) {
+            DrivePickerPopover(project: sessionProjectForDrivePicker,
+                               onClose: { showDrivePicker = false },
+                               onPick: insertDrivePaths)
+                .environment(app)
+        }
         #else
         Menu {
-            Button { console.openSlash(scope: "command") } label: {
-                Label("Command", systemImage: "chevron.left.forwardslash.chevron.right")
-            }
-            .disabled(!console.hasCommands)
-            Button { console.openSlash(scope: "skill") } label: {
-                Label("Skill", systemImage: "bolt")
-            }
-            .disabled(!console.hasSkills)
-            Button { console.insertShell() } label: {
-                Label("Shell", systemImage: "terminal")
-            }
-            Divider()
-            Button {
-                showPhotoPicker = true
-            } label: { Label("Image", systemImage: "photo") }
-            Button {
-                showFileImporter = true
-            } label: { Label("File", systemImage: "paperclip") }
-            // A drive file by its path (D21): offered while the server has Drive on, as the web's `drive` item.
-            if app.drive?.shown == true {
-                Button { showDrivePicker = true } label: {
-                    Label("Drive", systemImage: "folder")
-                }
-            }
-            // Paste an image from the clipboard (macOS does this via the ⌘V monitor above). Only
-            // shown when the clipboard actually holds an image — `hasImages` is a non-consuming
-            // check, so it doesn't trigger the paste-access banner until the user taps to paste.
-            // Read from a cache: asking the pasteboard here blocks the main thread (ClipboardImages).
-            if ClipboardImages.shared.hasImages {
-                Button {
-                    if let img = UIPasteboard.general.image {
-                        Task { await attachClipboardImage(img) }
+            ForEach(Array(addMenuRows.enumerated()), id: \.offset) { _, row in
+                if row.kind == .separator {
+                    Divider()
+                } else {
+                    Button { performAddMenuAction(row.kind) } label: {
+                        Label(row.title, systemImage: row.systemImage)
                     }
-                } label: { Label("Paste image", systemImage: "doc.on.clipboard") }
+                    .disabled(row.disabled)
+                }
             }
         } label: {
             Image(systemName: "plus")
@@ -1881,6 +1919,9 @@ struct ComposerView: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
+        // Keep the web composer's exact top-to-bottom order (File, Image, Drive, divider, Shell, Skill, Command)
+        // so Command stays nearest `+` without reversing the attachment group.
+        .menuOrder(.fixed)
         .borderlessMenuStyle()
         .menuIndicator(.hidden)
         .fixedSize()
@@ -1900,13 +1941,8 @@ struct ComposerView: View {
         }
         // The picked files go into the draft as their paths on the agent's mount; nothing is uploaded again.
         .sheet(isPresented: $showDrivePicker) {
-            DrivePickerSheet(project: app.session(id: console.sessionID)?.projectMembership
-                                    .map { (id: $0.projectId, title: $0.projectTitle) }) { paths in
-                let text = console.composerText
-                let lead = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
-                console.composerText = text + lead + paths.joined(separator: " ") + " "
-            }
-            .environment(app)
+            DrivePickerSheet(project: sessionProjectForDrivePicker, pick: insertDrivePaths)
+                .environment(app)
         }
         #endif
     }
