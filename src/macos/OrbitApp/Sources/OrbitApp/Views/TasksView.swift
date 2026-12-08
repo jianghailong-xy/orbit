@@ -2536,7 +2536,17 @@ private struct TaskDetailContent: View {
         )) {
             Text(pin.inheritedEngine).tag(String?.none)
             ForEach(pin.engineChoices, id: \.self) { engine in
+                #if os(macOS)
+                Label {
+                    Text(ProviderEngines.cliName(engine))
+                } icon: {
+                    ProviderMenuIcon.tileImage(provider: engine, brandKey: SessionProviderChoices.enginePreset[engine],
+                                               label: ProviderEngines.cliName(engine))
+                }
+                .tag(Optional(engine))
+                #else
                 Text(ProviderEngines.cliName(engine)).tag(Optional(engine))
+                #endif
             }
         }
         .pickerStyle(.menu)
@@ -2575,22 +2585,55 @@ private struct TaskDetailContent: View {
             Text("\(TaskDetailCopy.engineDefault) · \(engineDefault)").tag(String?.none)
             if !pools.isEmpty {
                 Section("Account pools") {
-                    ForEach(pools) { row in Text(row.label).tag(Optional(row.slug)) }
+                    ForEach(pools) { row in
+                        #if os(macOS)
+                        Label {
+                            Text(row.label)
+                        } icon: {
+                            ProviderMenuIcon.tileImage(provider: row.slug, brandKey: row.brandKey, label: row.label)
+                        }
+                        .tag(Optional(row.slug))
+                        #else
+                        Text(row.label).tag(Optional(row.slug))
+                        #endif
+                    }
                 }
             }
             if !keys.isEmpty {
                 Section(pin.runEngine == "dsh" ? "Your DeepSeek keys" : "Your keys") {
                     ForEach(keys) { row in
-                        Text(row.unavailable.map { "\(row.label) — \($0) →" } ?? row.label).tag(Optional(row.slug))
+                        let title = row.unavailable.map { "\(row.label) — \($0) →" } ?? row.label
+                        #if os(macOS)
+                        Label {
+                            Text(title)
+                        } icon: {
+                            ProviderMenuIcon.tileImage(provider: row.slug, brandKey: row.brandKey, label: row.label)
+                        }
+                        .tag(Optional(row.slug))
+                        #else
+                        Text(title).tag(Optional(row.slug))
+                        #endif
                     }
                 }
             }
             if let pinned = task.provider, !rows.contains(where: { $0.slug == pinned }) {
-                Text(ProviderEngines.isLoginProvider(pinned)
-                     ? runnerName.map { "Sign-in on \($0)" } ?? "Runner sign-in"
-                     : SessionProviderChoices.current(engine: pin.runEngine, provider: pinned, in: rows,
-                                                      sources: sources).label)
+                if ProviderEngines.isLoginProvider(pinned) {
+                    Text(runnerName.map { "Sign-in on \($0)" } ?? "Runner sign-in")
+                        .tag(Optional(pinned))
+                } else {
+                    let choice = SessionProviderChoices.current(engine: pin.runEngine, provider: pinned, in: rows,
+                                                                sources: sources)
+                    #if os(macOS)
+                    Label {
+                        Text(choice.label)
+                    } icon: {
+                        ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)
+                    }
                     .tag(Optional(pinned))
+                    #else
+                    Text(choice.label).tag(Optional(pinned))
+                    #endif
+                }
             }
         }
         .pickerStyle(.menu)

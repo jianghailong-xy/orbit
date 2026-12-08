@@ -1258,8 +1258,16 @@ struct ComposerView: View {
             // what the web draws as the title's border — `→ Codex` appears only while a held pick
             // will carry the next turn to another engine.
             Section {
+                #if os(macOS)
+                Label {
+                    Text(engineTitleLabel).lineLimit(1)
+                } icon: {
+                    ProviderMenuIcon.engineTitleImage(engine: console.engine, label: engineTitleLabel)
+                }
+                #else
                 Text(engineTitleLabel)
                     .lineLimit(1)
+                #endif
             }
             // A task run on smart selection's pick opens on why it is this model, and on where to fix
             // the model for every run (model routing §9; web parity: the `smart-route` group).
@@ -1688,6 +1696,33 @@ struct ComposerView: View {
         if listsAccounts {
             engineAccountItems(choice.slug, here: here, elsewhere: elsewhere)
         } else {
+            #if os(macOS)
+            if blocked {
+                let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
+                let title = "\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)"
+                Button {
+                    // Picking a blocked row isn't a switch — it's a request for the sign-in (or install)
+                    // that would make it one, so go to that engine's page on the runner rather than doing
+                    // nothing.
+                    if fixable {
+                        let engine = choice.fixEngine ?? ""
+                        if let url = console.webFixURL(engine: engine) { openURL(url) }
+                        else if let rid = console.runnerID { app.openRunnerEngine(rid, engine: engine) }
+                    }
+                } label: {
+                    macProviderRowLabel(choice, title: title)
+                }
+                .disabled(!fixable || (console.cursorMoveBlocked && choice.slug != console.provider))
+            } else {
+                // Native Toggle so NSMenuItem keeps both its checkmark state and its brand icon image.
+                let title = [choice.label, choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+                Toggle(isOn: Binding(get: { choice.slug == console.provider },
+                                     set: { if $0 { Task { await console.selectProvider(choice.slug) } } })) {
+                    macProviderRowLabel(choice, title: title)
+                }
+                .disabled(console.cursorMoveBlocked && choice.slug != console.provider)
+            }
+            #else
             Button {
                 // Picking a blocked row isn't a switch — it's a request for the sign-in (or install)
                 // that would make it one, so go to that engine's page on the runner rather than doing
@@ -1703,11 +1738,30 @@ struct ComposerView: View {
                 providerRowLabel(choice, blocked: blocked, fixable: fixable)
             }
             .disabled((blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider))
+            #endif
         }
     }
 
-    /// A credential's row: its own name — an engine's sign-in by the engine where it says why it can't
-    /// run — and, under it on iOS, how it signs in (`labelDetail`) and "Current" on the one in use.
+    #if os(macOS)
+    /// A Provider submenu row on macOS: pools and keys carry their 16pt vendor tile (web parity with
+    /// `BrandMark`), while an engine's own sign-in carries text alone.
+    @ViewBuilder
+    private func macProviderRowLabel(_ choice: ProviderChoice, title: String, forceMark: Bool = false) -> some View {
+        if forceMark || choice.kind == .pool || choice.kind == .key {
+            Label {
+                Text(title).lineLimit(1)
+            } icon: {
+                ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label)
+            }
+        } else {
+            Text(title).lineLimit(1)
+        }
+    }
+    #endif
+
+    #if os(iOS)
+    /// A credential's row on iOS: its own name — an engine's sign-in by the engine where it says why it
+    /// can't run — and underneath, how it signs in (`labelDetail`) and "Current" on the one in use.
     @ViewBuilder
     private func providerRowLabel(_ choice: ProviderChoice, blocked: Bool, fixable: Bool) -> some View {
         let selected = choice.slug == console.provider
@@ -1718,14 +1772,10 @@ struct ComposerView: View {
             menuItemLabel("\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)",
                           selected: false)
         } else {
-            #if os(iOS)
             accountRowLabel(choice.label, detail: choice.labelDetail, selected: selected)
-            #else
-            menuItemLabel([choice.label, choice.labelDetail].compactMap { $0 }.joined(separator: " · "),
-                          selected: selected)
-            #endif
         }
     }
+    #endif
 
     /// The session's own provider when its engine's menu no longer lists it — a key turned off or
     /// deleted, the legacy built-in `dsh` — under its own heading, saying what became of it: a
@@ -1734,17 +1784,28 @@ struct ComposerView: View {
     @ViewBuilder
     private func sessionKeyItem(_ choice: ProviderChoice) -> some View {
         let gone = console.keyGone
+        #if os(macOS)
+        let title = [choice.label, gone?.rowStatus ?? choice.labelDetail].compactMap { $0 }.joined(separator: " · ")
+        if gone == nil {
+            Toggle(isOn: .constant(true)) {
+                macProviderRowLabel(choice, title: title, forceMark: true)
+            }
+        } else {
+            Button {
+                if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
+            } label: {
+                macProviderRowLabel(choice, title: title, forceMark: true)
+            }
+            .disabled(gone == .deleted)
+        }
+        #else
         Button {
             if case .turnedOff(let id?) = gone { openURL(console.webKeyURL(id)) }
         } label: {
-            #if os(iOS)
             accountRowLabel(choice.label, detail: gone?.rowStatus ?? choice.labelDetail, selected: gone == nil)
-            #else
-            menuItemLabel([choice.label, gone?.rowStatus ?? choice.labelDetail].compactMap { $0 }.joined(separator: " · "),
-                          selected: gone == nil)
-            #endif
         }
         .disabled(gone == .deleted)
+        #endif
     }
 
     /// An engine's accounts in the Provider submenu: on the engine the session is on, the ones it moves
