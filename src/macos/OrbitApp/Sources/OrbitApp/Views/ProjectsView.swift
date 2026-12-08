@@ -1633,68 +1633,70 @@ struct ProjectDetailView: View {
                     // The lead press is the safe one — go to the conversation. Starting the next
                     // coordinator is a one-way door, so it is held behind the press, where it is
                     // chosen rather than hit.
-                    #if os(macOS)
-                    HStack(spacing: 0) {
-                        Button {
-                            openCoordinator(store, focus: nil)
+                    Group {
+                        #if os(macOS)
+                        HStack(spacing: 0) {
+                            Button {
+                                openCoordinator(store, focus: nil)
+                            } label: {
+                                Text(ProjectPage.coordinatorPress(finished: finished,
+                                                                  waiting: coordination.session?.pendingApprovals ?? 0))
+                                    .font(.orbitListTitle.weight(.medium))
+                                    .foregroundStyle(Color.white)
+                                    .frame(maxWidth: .infinity, minHeight: 34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            Rectangle()
+                                .fill(Color.white.opacity(0.24))
+                                .frame(width: 1, height: 18)
+                            OrbitMenu(align: .trailing, minWidth: 260, wrapLabels: true) {
+                                OrbitMenuAction(CoordinatorChangeCopy.button, systemImage: "folder") {
+                                    pageSheet = .coordinatorChange
+                                }
+                                OrbitMenuAction(
+                                    ProjectPage.startNewCoordinator,
+                                    subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
+                                    systemImage: "arrow.triangle.2.circlepath"
+                                ) {
+                                    if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                                }
+                            } label: { isOpen in
+                                Image(systemName: "chevron.down")
+                                    .font(.orbitChevron)
+                                    .foregroundStyle(Color.white)
+                                    .frame(width: 34, height: 34)
+                                    .background(isOpen ? Color.black.opacity(0.12) : Color.clear)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Coordinator options")
+                        }
+                        .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+                        .opacity((store.busy || changeMoving) ? 0.5 : 1)
+                        .disabled(store.busy || changeMoving)
+                        #else
+                        Menu {
+                            Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }
+                            Button {
+                                if finished { replaceCoordinator(store) } else { confirmingReplace = true }
+                            } label: {
+                                Text(ProjectPage.startNewCoordinator)
+                                Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
+                            }
                         } label: {
                             Text(ProjectPage.coordinatorPress(finished: finished,
                                                               waiting: coordination.session?.pendingApprovals ?? 0))
-                                .font(.orbitListTitle.weight(.medium))
-                                .foregroundStyle(Color.white)
-                                .frame(maxWidth: .infinity, minHeight: 34)
-                                .contentShape(Rectangle())
+                                .frame(maxWidth: .infinity)
+                        } primaryAction: {
+                            openCoordinator(store, focus: nil)
                         }
-                        .buttonStyle(.plain)
-                        Rectangle()
-                            .fill(Color.white.opacity(0.24))
-                            .frame(width: 1, height: 18)
-                        OrbitMenu(align: .trailing, minWidth: 260, wrapLabels: true) {
-                            OrbitMenuAction(CoordinatorChangeCopy.button, systemImage: "folder") {
-                                pageSheet = .coordinatorChange
-                            }
-                            OrbitMenuAction(
-                                ProjectPage.startNewCoordinator,
-                                subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
-                                systemImage: "arrow.triangle.2.circlepath"
-                            ) {
-                                if finished { replaceCoordinator(store) } else { confirmingReplace = true }
-                            }
-                        } label: { isOpen in
-                            Image(systemName: "chevron.down")
-                                .font(.orbitChevron)
-                                .foregroundStyle(Color.white)
-                                .frame(width: 34, height: 34)
-                                .background(isOpen ? Color.black.opacity(0.12) : Color.clear)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Coordinator options")
+                        .menuStyle(.button)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(store.busy || changeMoving)
+                        #endif
                     }
-                    .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
-                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
-                    .opacity((store.busy || changeMoving) ? 0.5 : 1)
-                    .disabled(store.busy || changeMoving)
-                    #else
-                    Menu {
-                        Button(CoordinatorChangeCopy.button) { pageSheet = .coordinatorChange }
-                        Button {
-                            if finished { replaceCoordinator(store) } else { confirmingReplace = true }
-                        } label: {
-                            Text(ProjectPage.startNewCoordinator)
-                            Text(ProjectPage.startNewCoordinatorDetail(finished: finished))
-                        }
-                    } label: {
-                        Text(ProjectPage.coordinatorPress(finished: finished,
-                                                          waiting: coordination.session?.pendingApprovals ?? 0))
-                            .frame(maxWidth: .infinity)
-                    } primaryAction: {
-                        openCoordinator(store, focus: nil)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(store.busy || changeMoving)
-                    #endif
                     // On the menu that asks, so the panel opens against it rather than at the top of
                     // the page.
                     .orbitConfirmation(ProjectPage.replaceCoordinatorQuestion, isPresented: $confirmingReplace) {

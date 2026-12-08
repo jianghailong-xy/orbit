@@ -249,7 +249,7 @@ final class SharePanelWiringTests: XCTestCase {
         XCTAssertTrue(share.contains("shareStatus"), "\(file): Share… carries the open-link status", line: line)
         XCTAssertTrue(menu.contains("PlatformPasteboard.copyString(\(markdown)"), "\(file): Copy as Markdown", line: line)
         XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.linkCopied)"), file, line: line)
-        XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.markdownCopied)"), file, line)
+        XCTAssertTrue(menu.contains("model.showToast(SharePanelCopy.markdownCopied)"), file, line: line)
         XCTAssertFalse(menu.contains("ShareLink("), "\(file): the menu hands nothing to the share sheet", line: line)
     }
 }
