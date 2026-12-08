@@ -103,8 +103,6 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
             ("runLineMainHint", RunSettings.lineMainHint(main)),
             ("automaticHintProjectBranch", RunSettings.automaticHint(.projectBranch, main: main)),
             ("automaticHintMain", RunSettings.automaticHint(.main, main: main)),
-            ("runMergeCheckHint", RunSettings.mergeCheckHint(main)),
-            ("runNoMergeCheckWarning", RunSettings.noMergeCheckWarning(main)),
             ("runAutomaticSays, on, checked",
              RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true, main: main)),
             ("runAutomaticSays, on, unchecked",
@@ -152,7 +150,7 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
         assertSays(card, "{draft.upstream !== null ? (", in: Self.card)
         assertSays(card, "{lastMainBranch && draft.upstream === lastMainBranch.branch ? (", in: Self.card)
         assertSays(card, "{runLastChoiceFor(lastMainBranch.repository)}", in: Self.card)
-        let order = ["<span>{RUN_TASKS_LAND_ON}</span>", "<span>{RUN_MAIN_BRANCH}</span>", "<span>{RUN_MERGE_CHECK}</span>"]
+        let order = ["<span>{RUN_TASKS_LAND_ON}</span>", "<span>{RUN_MAIN_BRANCH}</span>"]
         let at = order.map { card.range(of: $0)?.lowerBound }
         XCTAssertFalse(at.contains(nil), "the web card lost one of \(order)")
         XCTAssertEqual(at.compactMap { $0 }, at.compactMap { $0 }.sorted(), "Main branch sits under Tasks land on")
@@ -211,7 +209,5 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
         assertSays(block, "runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH)", in: Self.block)
         assertSays(block, "{runLineMain(main)}", in: Self.block)
         assertSays(block, "{runLineMainHint(main)}", in: Self.block)
-        assertSays(block, "{runMergeCheckHint(main)}", in: Self.block)
-        assertSays(block, "{runNoMergeCheckWarning(main)}", in: Self.block)
     }
 }

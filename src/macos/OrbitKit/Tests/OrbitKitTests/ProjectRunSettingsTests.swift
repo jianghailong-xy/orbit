@@ -186,31 +186,6 @@ final class ProjectRunSettingsTests: XCTestCase {
         XCTAssertNil(RunSettings.lineWrite(locked, to: .main), "a locked line is refused 409; it is not sent")
     }
 
-    func testTheMergeCheckIsTrimmedBlankIsNoneAndUnchangedIsNothing() throws {
-        let set = ProjectIntegrationView(line: .projectBranch, mergeCheckCommand: "npx tsc -b")
-        XCTAssertNil(RunSettings.mergeCheckWrite(set, to: "  npx tsc -b \n"))
-        XCTAssertEqual(RunSettings.mergeCheckWrite(set, to: "   "),
-                       UpdateProjectIntegrationRequest(mergeCheckCommand: .some(nil)))
-        XCTAssertEqual(RunSettings.mergeCheckWrite(ProjectIntegrationView(line: .main), to: " make test "),
-                       UpdateProjectIntegrationRequest(mergeCheckCommand: .some("make test")))
-        XCTAssertNil(RunSettings.mergeCheckWrite(ProjectIntegrationView(line: .main), to: ""))
-
-        // Removing it is said out loud — `null` — and leaving it alone says nothing.
-        let removed = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
-            UpdateProjectIntegrationRequest(mergeCheckCommand: .some(nil)))) as? [String: Any]
-        XCTAssertTrue(removed?["mergeCheckCommand"] is NSNull)
-        let alone = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
-            UpdateProjectIntegrationRequest(exceptionEscalationSeconds: 3600))) as? [String: Any]
-        XCTAssertEqual(alone?.keys.sorted(), ["exceptionEscalationSeconds"])
-    }
-
-    func testTheEscalationWindowIsWrittenWhenItMoves() {
-        let view = ProjectIntegrationView(line: .main, escalationSeconds: 7200)
-        XCTAssertNil(RunSettings.escalationWrite(view, to: 7200))
-        XCTAssertEqual(RunSettings.escalationWrite(view, to: 3600),
-                       UpdateProjectIntegrationRequest(exceptionEscalationSeconds: 3600))
-    }
-
     /// The concurrency limit, as the project's own PATCH takes it: only what changed, fenced on the
     /// revision read. Every project is Automatic, so nothing can send `automatic` or
     /// `coordinatorEnabled`.

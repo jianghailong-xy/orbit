@@ -453,7 +453,7 @@ final class ProjectsWiringTests: XCTestCase {
 
         // Start… opens the same card, set by the default rule, saying nothing a coordinator said.
         let sheet = try slice(view, from: "struct OwnerStartProjectSheet: View {",
-                              to: "private struct MergeCheckEditor: View {")
+                              to: "private struct ProjectDoneSheet: View {")
         XCTAssertTrue(sheet.contains("StartProjectCard("))
         XCTAssertTrue(sheet.contains("askedAt: nil,"))
         XCTAssertTrue(sheet.contains("StartProject.defaultSettings(view: store.integration,"))
@@ -508,7 +508,7 @@ final class ProjectsWiringTests: XCTestCase {
         let sheet = try slice(view, from: "case .mainBranch:", to: "case .landingJobs:")
         XCTAssertTrue(sheet.contains("MainBranchPicker(current:"))
         XCTAssertTrue(sheet.contains("store.updateLandingPolicy("))
-        let atMost = try slice(view, from: "private func atMostSetting(", to: "private func mergeCheckSetting(")
+        let atMost = try slice(view, from: "private func atMostSetting(", to: "private func pauseSetting(")
         XCTAssertTrue(atMost.contains("Stepper(RunSettings.atMost"))
         XCTAssertTrue(atMost.contains("store.stepConcurrency(to: next)"))
         let pause = try slice(view, from: "private func pauseSetting(", to: "private func goalSection(")

@@ -166,8 +166,6 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         let web = try flat(Self.words)
         assertDeclares(web, "START_HOW_IT_RUNS", StartProject.howItRuns)
         assertDeclares(web, "RUN_APPLIES_FROM_NEXT_TASK", RunSettings.appliesFromNextTask)
-        assertDeclares(web, "RUN_ESCALATE_AFTER", RunSettings.escalateAfter)
-        assertDeclares(web, "RUN_ESCALATE_HINT", RunSettings.escalateHint)
         assertDeclares(web, "RUN_SAVE", RunSettings.save)
         assertDeclares(web, "RUN_NOT_SAVED", RunSettings.notSaved)
         assertDeclares(web, "RUN_PAUSE", RunSettings.pause)
@@ -216,35 +214,21 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         XCTAssertEqual(RunSettings.pauseFootnote(pausedAt: nil, now: now), RunSettings.pauseHint)
     }
 
-    /// The escalation window's points and the words for one nobody offered.
-    func testTheEscalationChoicesAreTheWebsOwn() throws {
-        let block = try flat(Self.block)
-        for choice in RunSettings.escalationChoices {
-            assertSays(block, "{ seconds: \(choice.seconds), label: '\(choice.label)' },", in: Self.block)
-        }
-        let points = try NSRegularExpression(pattern: "\\{ seconds: \\d+, label: '")
-        let offered = points.numberOfMatches(in: block, range: NSRange(block.startIndex..., in: block))
-        XCTAssertEqual(offered, RunSettings.escalationChoices.count,
-                       "the browser offers a point this client does not, or the other way round")
-        assertSays(block, "return `${hours} hour${hours === 1 ? '' : 's'}`;", in: Self.block)
-        assertSays(block, "return `${minutes} minute${minutes === 1 ? '' : 's'}`;", in: Self.block)
-        XCTAssertEqual(RunSettings.escalationLabel(3 * 3600), "3 hours")
-        XCTAssertEqual(RunSettings.escalationLabel(3600), "1 hour")
-        XCTAssertEqual(RunSettings.escalationLabel(300), "5 minutes")
-        XCTAssertEqual(RunSettings.escalationOptions(current: 7200), RunSettings.escalationChoices)
-        XCTAssertEqual(RunSettings.escalationOptions(current: 300).last,
-                       RunSettings.EscalationChoice(seconds: 300, label: "5 minutes"),
-                       "a window nobody offered is shown as itself, not snapped to a point")
-    }
-
-    /// The block's rows, in the browser's order — the native block reads them in the same order
-    /// (`ProjectsWiringTests`).
+    /// The block's rows, in the browser's order — Agent-First LANDING replaces dead v1 Merge check
+    /// and Escalate after controls.
     func testTheWebBlockOrdersItsRowsTheWayTheNativeBlockDoes() throws {
         let block = try flat(Self.block)
         let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_COORDINATOR}</div>", "{RUN_AT_MOST}</div>",
-                     "{RUN_MERGE_CHECK}</div>", "{RUN_ESCALATE_AFTER}</div>", "{paused ? RUN_RESUME : RUN_PAUSE}"]
+                     "{LANDING_POLICY_SETTINGS_COPY.SECTION}</div>",
+                     "{LANDING_POLICY_SETTINGS_COPY.TARGET}</div>",
+                     "{LANDING_POLICY_SETTINGS_COPY.POLICY_LABEL}</div>",
+                     "{LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS}</div>",
+                     "{paused ? RUN_RESUME : RUN_PAUSE}"]
         let positions = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the web block lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted())
+        for pruned in ["RUN_ESCALATE_AFTER", "RUN_MERGE_CHECK", "ProjectChangesRow", "LANDING_MODE_COPY"] {
+            XCTAssertFalse(block.contains(pruned), "\(Self.block) must not render dead v1 control \(pruned)")
+        }
     }
 }

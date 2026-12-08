@@ -164,8 +164,6 @@ extension RunSettings {
         }
         return Summary(title: title, line: maxConcurrentTasks == nil ? "" : text(.maxConcurrentTasks))
     }
-    public static let escalateAfter = "Escalate after"
-    public static let escalateHint = "Items the coordinator hasn’t handled by then come to you."
     /// The merge check's editor saves what was typed.
     public static let save = "Save"
     /// What a change the doors did not take says, over the door's own message.
@@ -228,62 +226,11 @@ extension RunSettings {
         return "\(pausedSince(since)) \(pauseHint(main))"
     }
 
-    /// Whether How it runs' merge check row is the amber one, on the line the project is on: the
-    /// start card's rule (`mergeCheckMissing`), and never for a line nobody has decided — nothing
-    /// merges into main off a line that is not there yet.
-    public static func mergeCheckMissing(onLine line: IntegrationLine?, mergeCheckCommand: String?) -> Bool {
-        guard let line else { return false }
-        return mergeCheckMissing(line: line, mergeCheckCommand: mergeCheckCommand)
-    }
-
     /// Whether How it runs is drawn: once the project is started — and for a read that does not say,
     /// which is an older server's project that runs — but never for one nobody has started, whose
     /// settings are the start card's to set.
     public static func shown(started: Bool?) -> Bool {
         started != false
-    }
-
-    // MARK: the escalation window
-
-    /// One point on the escalation window's range worth a press.
-    public struct EscalationChoice: Equatable, Sendable, Identifiable {
-        public let seconds: Int
-        public let label: String
-        public var id: Int { seconds }
-
-        public init(seconds: Int, label: String) {
-            self.seconds = seconds
-            self.label = label
-        }
-    }
-
-    /// The column's CHECK bounds it 300 s to a week (§4.1); these are the points worth a press.
-    public static let escalationChoices: [EscalationChoice] = [
-        EscalationChoice(seconds: 1800, label: "30 minutes"),
-        EscalationChoice(seconds: 3600, label: "1 hour"),
-        EscalationChoice(seconds: 7200, label: "2 hours"),
-        EscalationChoice(seconds: 14400, label: "4 hours"),
-        EscalationChoice(seconds: 28800, label: "8 hours"),
-        EscalationChoice(seconds: 86400, label: "24 hours"),
-    ]
-
-    /// The window in words, including a window nobody offered.
-    public static func escalationLabel(_ seconds: Int) -> String {
-        if let known = escalationChoices.first(where: { $0.seconds == seconds }) { return known.label }
-        if seconds % 3600 == 0 {
-            let hours = seconds / 3600
-            return "\(hours) hour\(hours == 1 ? "" : "s")"
-        }
-        let minutes = Int((Double(seconds) / 60).rounded())
-        return "\(minutes) minute\(minutes == 1 ? "" : "s")"
-    }
-
-    /// The menu's choices: the offered points, and the project's own window when it is none of them
-    /// — shown as itself rather than snapped to the nearest one.
-    public static func escalationOptions(current: Int) -> [EscalationChoice] {
-        escalationChoices.contains { $0.seconds == current }
-            ? escalationChoices
-            : escalationChoices + [EscalationChoice(seconds: current, label: escalationLabel(current))]
     }
 
     // MARK: the main branch
@@ -413,12 +360,6 @@ extension RunSettings {
         return automaticHint(view.line == .main ? .main : .projectBranch, main: main)
     }
 
-    /// The merge check's hint, for the delivery the project stands on: while the agent pushes, Orbit
-    /// runs no check — the agent runs it before it pushes.
-    public static func mergeCheckHint(_ view: ProjectIntegrationView, main: String) -> String {
-        delivery(of: view) == .agentPush ? mergeCheckHintAgentPush(main) : mergeCheckHint(main)
-    }
-
     /// Whether a press on Delivery may have to ask first (owner decision 2026-11-10): a write that
     /// moves a project Orbit lands for to the agent's way. It asks only when a merge into main is
     /// also live (`mergeLive`), which takes a read this does not make.
@@ -445,30 +386,5 @@ extension RunSettings {
         guard !view.locked, let stored = storedMainBranch(view), !name.isEmpty, name != stored
         else { return nil }
         return UpdateProjectIntegrationRequest(upstreamRef: mainBranchRef(name))
-    }
-
-    /// The merge check a Save writes: trimmed, blank is none — and nothing when it is what is stored.
-    public static func landingCheckWrite(_ view: ProjectIntegrationView, command: String,
-                                         timeout: Int?) -> UpdateProjectIntegrationRequest? {
-        let next: String? = command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : command
-        guard next != view.landingCheckCommand || timeout != view.landingCheckTimeoutSeconds else { return nil }
-        return UpdateProjectIntegrationRequest(
-            landingCheckCommand: next != view.landingCheckCommand ? .some(next) : nil,
-            landingCheckTimeoutSeconds: timeout != view.landingCheckTimeoutSeconds ? .some(timeout) : nil)
-    }
-
-    public static func mergeCheckWrite(_ view: ProjectIntegrationView,
-                                       to command: String) -> UpdateProjectIntegrationRequest? {
-        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        let next: String? = trimmed.isEmpty ? nil : trimmed
-        guard next != view.mergeCheckCommand else { return nil }
-        return UpdateProjectIntegrationRequest(mergeCheckCommand: .some(next))
-    }
-
-    /// The escalation window a pick writes, when it moves it.
-    public static func escalationWrite(_ view: ProjectIntegrationView,
-                                       to seconds: Int) -> UpdateProjectIntegrationRequest? {
-        guard seconds != view.escalationSeconds else { return nil }
-        return UpdateProjectIntegrationRequest(exceptionEscalationSeconds: seconds)
     }
 }

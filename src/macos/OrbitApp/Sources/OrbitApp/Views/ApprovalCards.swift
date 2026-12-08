@@ -269,12 +269,13 @@ struct ToolApprovalCard: View {
     /// plain card drew no body at all — a yes to a command nobody could see.
     private func checkLayer(_ preview: MergeCheckChangePreview, layer: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(layer == "landing" ? LandingCheckCopy.label : RunSettings.mergeCheck).font(.orbitSubtext)
-            Text(layer == "landing" ? LandingCheckCopy.hint : "Runs before merging into main.").font(.orbitLabel)
+            Text(layer == "landing" ? LandingCheckCopy.label : "Merge check").font(.orbitSubtext)
             ForEach([false, true], id: \.self) { after in
                 Text(after ? "after" : "now").font(.orbitLabel).foregroundStyle(.secondary)
                 workspaceWriteBlock(preview.commandLine(layer, after: after))
-                Text(LandingCheckCopy.timeout + ": " + preview.budgetLine(layer, after: after)).font(.orbitLabel)
+                if let budget = preview.budgetLine(layer, after: after) {
+                    Text(budget).font(.orbitLabel)
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -4193,52 +4194,6 @@ struct StartProjectCard: View {
                 .disabled(!editable)
                 .accessibilityIdentifier("start-landing-policy-editor")
             editorHint(draft.landingPolicyIsCustom ? StartPolicyCopy.customHint : StartPolicyCopy.proposedHint)
-        case .landingCheck where draft.line == .main:
-            editorHint(LandingCheckCopy.main)
-        case .landingCheck:
-            TextField(LandingCheckCopy.commandPlaceholder, text: Binding(
-                get: { draft.landingCheckCommand }, set: { value in update { $0.landingCheckCommand = value } }), axis: .vertical)
-                .font(.orbitMono)
-                .editorField()
-                .disabled(!editable)
-            editorHint(LandingCheckCopy.hint)
-            if draft.landingCheckCommand.isEmpty {
-                editorHint(LandingCheckCopy.inheritedCommand(draft.mergeCheckCommand.isEmpty ? nil : draft.mergeCheckCommand))
-            }
-            TextField(LandingCheckCopy.timeoutPlaceholder, value: Binding(
-                get: { draft.landingCheckTimeoutSeconds }, set: { value in update { $0.landingCheckTimeoutSeconds = value } }), format: .number)
-                .accessibilityLabel(LandingCheckCopy.timeout)
-                .editorField()
-                .disabled(!editable)
-            editorHint(draft.landingCheckTimeoutSeconds == nil
-                       ? LandingCheckCopy.inheritedTimeout(draft.mergeCheckTimeoutSeconds) : LandingCheckCopy.timeoutHint)
-        case .mergeCheck:
-            TextField(RunSettings.mergeCheckPlaceholder,
-                      text: Binding(get: { draft.mergeCheckCommand },
-                                    set: { command in update { $0.mergeCheckCommand = command } }),
-                      axis: .vertical)
-                .font(.orbitMono)
-                .editorField()
-                .disabled(!editable)
-            editorHint(draft.hasMergeCheck ? draft.mergeCheckHint : RunSettings.mergeCheckNoneSays)
-            // The check's budget: an empty box is the platform's one-hour default.
-            HStack(spacing: 8) {
-                Text(RunSettings.mergeCheckTimeout).font(.orbitProse)
-                TextField("", value: Binding(
-                    get: { draft.mergeCheckTimeoutSeconds },
-                    set: { value in update { $0.mergeCheckTimeoutSeconds = value } }), format: .number)
-                    .accessibilityLabel(RunSettings.mergeCheckTimeout)
-                    .accessibilityIdentifier("start-merge-check-timeout")
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                    .editorField()
-                    .frame(maxWidth: 110)
-                    .disabled(!editable)
-                Text(RunSettings.mergeCheckTimeoutUnit).font(.orbitProse).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-            editorHint(RunSettings.mergeCheckTimeoutHint)
         case .atMost:
             // How many tasks may be in flight at once, within the door's own bounds.
             Stepper(value: Binding(get: { draft.maxConcurrentTasks },
