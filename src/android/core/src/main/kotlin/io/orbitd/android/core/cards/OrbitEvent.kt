@@ -111,18 +111,22 @@ object OrbitEvent {
         return cleaned
     }
 
+    private val runningSandboxStates = setOf("RUNNING", "SEEDING")
+
     /** Parse any recognised Orbit-written prose notice into a clean structured presentation. */
     fun parseWrittenNotice(
         text: String,
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
-    ): OrbitWrittenNotice? = parseSandboxNotice(text, now, zone) ?: parseReplyFileWakeNotice(text)
+        sandboxLookup: ((String) -> SessionSandbox?)? = null,
+    ): OrbitWrittenNotice? = parseSandboxNotice(text, now, zone, sandboxLookup) ?: parseReplyFileWakeNotice(text)
 
     /** Parse sandbox lifecycle notices written by `sandbox-sweep.ts` and `sandbox-queue.ts`. */
     fun parseSandboxNotice(
         text: String,
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
+        sandboxLookup: ((String) -> SessionSandbox?)? = null,
     ): OrbitWrittenNotice? {
         val head = sandboxHeadRegex.matchEntire(text.trim()) ?: return null
         val id = head.groupValues[1]
@@ -136,6 +140,60 @@ object OrbitEvent {
             val seedFailure = Regex("""Its checkout was not copied in:\s*([^.\n]+?)(?:\s+It waited |\s*$)""")
                 .find(tail)?.groupValues?.get(1)?.trim()
             val waited = Regex("""It waited (.+?) for room\.""").find(tail)?.groupValues?.get(1)?.trim()
+
+            val live = sandboxLookup?.invoke(id)
+            if (live != null && live.state !in runningSandboxStates) {
+                val stopWord = live.stopReason?.let(SessionSandbox::stopReasonWord)
+                val failureReason = (live.failure ?: "").replace(Regex("""^[A-Z_]+:\s*"""), "").trim()
+                val title: String
+                var tone = OrbitEventTone.NEUTRAL
+                val statusFact: String
+                val summaryParts = mutableListOf(image)
+
+                when {
+                    live.state == "STOPPING" -> {
+                        title = "Sandbox stopping"
+                        statusFact = "Stopping"
+                    }
+                    live.state == "FAILED" -> {
+                        title = "Sandbox failed"
+                        tone = OrbitEventTone.ERROR
+                        if (failureReason.isNotEmpty()) summaryParts += firstSentence(failureReason)
+                        statusFact = if (failureReason.isNotEmpty()) "Failed: $failureReason" else "Failed"
+                    }
+                    live.state == "PURGED" && live.kind != "ANDROID" -> {
+                        title = "Sandbox deleted"
+                        statusFact = "Deleted"
+                    }
+                    live.state == "PURGED" -> {
+                        title = "Sandbox stopped"
+                        summaryParts += (stopWord ?: "device discarded")
+                        statusFact = if (stopWord != null) "Stopped: $stopWord · device discarded" else "Stopped · device discarded"
+                    }
+                    else -> {
+                        title = "Sandbox stopped"
+                        if (stopWord != null) summaryParts += stopWord
+                        statusFact = if (stopWord != null) "Stopped: $stopWord" else "Stopped"
+                    }
+                }
+                if (seedFailure != null && live.state != "FAILED") summaryParts += "checkout not copied"
+
+                val facts = buildList {
+                    add(OrbitEventFact("Status", statusFact))
+                    add(OrbitEventFact("Image", image, mono = true))
+                    if (checkoutIn != null) add(OrbitEventFact("Checkout", checkoutIn, mono = true))
+                    if (seedFailure != null) add(OrbitEventFact("Checkout", "Not copied: $seedFailure"))
+                    if (waited != null) add(OrbitEventFact("Waited", "$waited for room"))
+                    add(OrbitEventFact("Sandbox", id, mono = true))
+                }
+                return OrbitWrittenNotice(
+                    title = title,
+                    summary = summaryParts.joinToString(" · "),
+                    tone = tone,
+                    kind = OrbitEventKind.SANDBOX,
+                    facts = facts,
+                )
+            }
 
             val summaryParts = buildList {
                 add(image)

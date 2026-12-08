@@ -57,7 +57,11 @@ struct MarkdownView: View, Equatable {
         // A card is the width of the column, so a bubble holding one hands the extra width back to
         // the words: their own inset (below) plus this gap is the block gap the rest of the renderer
         // uses, and a card then stands closer to the bubble's edge than the text beside it.
+        #if os(macOS)
+        let spacing: CGFloat = inBubble && hasCards ? 5 : 12
+        #else
         let spacing: CGFloat = inBubble && hasCards ? 5 : 8
+        #endif
         // The inset the words take back in that bubble, and nothing at all outside one.
         let inset = inBubble && hasCards
         #if os(iOS)
@@ -112,8 +116,11 @@ struct MarkdownView: View, Equatable {
             ForEach(blocks.indices, id: \.self) { i in
                 switch blocks[i] {
                 case .markdown(let block):
+                    let isHeading: Bool = { if case .heading = block { return true }; return false }()
                     MarkdownBlockView(block: block, base: base, ink: ink, fillWidth: fillWidth,
                                       tail: tailInline && i == blocks.count - 1 ? tail : nil)
+                        .padding(.top, isHeading && i > 0 ? 10 : 0)
+                        .padding(.bottom, isHeading && i < blocks.count - 1 ? -4 : 0)
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
@@ -248,18 +255,25 @@ private func splitDocumentLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock
     return result
 }
 
-/// Split a paragraph around Markdown links that name files. Keeping the surrounding prose as
-/// paragraphs preserves its existing Markdown styling, while each file gets the same tappable card
-/// treatment as a user attachment. Image syntax is parsed as `.image` by `parseMarkdownBlocks` and
-/// never reaches this function, so image previews keep their existing full-size treatment.
+/// Split a paragraph around Markdown links that belong as standalone file cards: uploaded
+/// attachments (`orbit-attachment:`, which may decode to images or folder bundles), image paths,
+/// and standalone file links that occupy a paragraph on their own. Non-image source-file links
+/// embedded inline inside surrounding prose stay in the paragraph so they never break a sentence
+/// or an enclosing bold span — on macOS `ProseChips` renders them as compact inline paperclip chips.
 private func splitFileLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock] {
     guard case .paragraph(let text) = block else { return [.markdown(block)] }
     let matches = MarkdownFileRef.matches(in: text)
     guard !matches.isEmpty else { return [.markdown(block)] }
 
+    let standalone = isOnlyFileLinks(text, matches: matches)
+    let cardMatches = matches.filter { match in
+        standalone || match.ref.isImage || AttachmentLink.attachmentID(source: match.ref.href) != nil
+    }
+    guard !cardMatches.isEmpty else { return [.markdown(block)] }
+
     var result: [MarkdownRenderBlock] = []
     var cursor = text.startIndex
-    for match in matches {
+    for match in cardMatches {
         let before = String(text[cursor..<match.range.lowerBound])
         appendFileProse(&result, before)
         result.append(.file(match.ref))
@@ -269,9 +283,23 @@ private func splitFileLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock] {
     return result
 }
 
+private func isOnlyFileLinks(_ text: String, matches: [MarkdownFileRef.Match]) -> Bool {
+    var cursor = text.startIndex
+    for match in matches {
+        if !isTrivialFileProse(text[cursor..<match.range.lowerBound]) { return false }
+        cursor = match.range.upperBound
+    }
+    return isTrivialFileProse(text[cursor...])
+}
+
+private func isTrivialFileProse(_ slice: Substring) -> Bool {
+    let trimmed = slice.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty || trimmed.allSatisfy { $0.isWhitespace || "，。；：、,.;:!?!?".contains($0) }
+}
+
 private func appendFileProse(_ result: inout [MarkdownRenderBlock], _ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, !trimmed.allSatisfy({ $0.isWhitespace || "，。；：、,.;:!?!?".contains($0) }) else {
+    guard !isTrivialFileProse(trimmed[...]) else {
         return
     }
     result.append(.markdown(.paragraph(text: trimmed)))
@@ -428,8 +456,15 @@ private struct MarkdownBlockView: View {
         // (MarkdownView.proseGroups), so this view renders them only on macOS; the "island" blocks
         // below (code/table/quote/rule) can't share a text run and render here on both platforms.
         case .heading(let level, let text):
+            #if os(macOS)
+            let rendered = inlineMarkdownRendered(text, style: .heading(level))
+            (rendered.text.font(headingFont(level)).fontWeight(.medium) + tailText)
+                .proseChipped(active: rendered.hasChips)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
             (inlineMarkdown(text, codeBackground: false).font(headingFont(level)).bold() + tailText)
                 .fixedSize(horizontal: false, vertical: true)
+            #endif
 
         case .paragraph(let text):
             let rendered = inlineMarkdownRendered(text)
@@ -439,11 +474,20 @@ private struct MarkdownBlockView: View {
                 .frame(maxWidth: proseWidth, alignment: .leading)
 
         case .list(let items):
-            VStack(alignment: .leading, spacing: 6) {
+            #if os(macOS)
+            let itemSpacing: CGFloat = 9
+            #else
+            let itemSpacing: CGFloat = 6
+            #endif
+            VStack(alignment: .leading, spacing: itemSpacing) {
                 ForEach(items.indices, id: \.self) { i in
                     let rendered = inlineMarkdownRendered(items[i].text)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        #if os(macOS)
+                        marker(items[i])
+                        #else
                         marker(items[i]).foregroundStyle(.secondary)
+                        #endif
                         (rendered.text + (i == items.count - 1 ? tailText : Text("")))
                             .proseChipped(active: rendered.hasChips)
                             .fixedSize(horizontal: false, vertical: true)
@@ -597,7 +641,7 @@ private struct CodeBlockView: View {
                 .padding(.trailing, 54)
             #else
             Text(code)
-                .font(.orbitMono)
+                .font(.orbitCodeBlock)
                 .lineSpacing(2)
                 .textSelection(.enabled)
                 .padding(10)
@@ -909,6 +953,7 @@ private struct MarkdownFileLinkView: View {
     @State private var localImage: PlatformImage?
     @State private var fetching = false
     @State private var textPreview: TextFilePreview?
+    @State private var previewData: Data?
     /// The bundle this link opens, once the folder route has said so; nil while unread, for a single
     /// file, and wherever the route cannot be read — the chip below in every one of those, as on web.
     @State private var folder: AttachmentFolder?
@@ -973,12 +1018,17 @@ private struct MarkdownFileLinkView: View {
         .monospaceOutputViewer(
             isPresented: Binding(
                 get: { textPreview != nil },
-                set: { if !$0 { textPreview = nil } }
+                set: { if !$0 { textPreview = nil; previewData = nil } }
             ),
             text: textPreview?.text ?? "",
             lineCount: textPreview?.lineCount ?? 0,
             title: fileName,
-            isMarkdown: textPreview?.isMarkdown ?? false
+            isMarkdown: textPreview?.isMarkdown ?? false,
+            onOpenFile: {
+                if let previewData, !FileHandoff.deliver(previewData, named: fileName, app: app) {
+                    app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
+                }
+            }
         )
     }
 
@@ -1143,6 +1193,7 @@ private struct MarkdownFileLinkView: View {
                 #endif
             }
             if let preview = TextFilePreview(data: data, fileName: fileName) {
+                previewData = data
                 textPreview = preview
             } else if !FileHandoff.deliver(data, named: handoffName, app: app) {
                 app?.showToast("Couldn't open that file", detail: fileName, tone: .error)
@@ -1270,18 +1321,63 @@ struct AttachmentFolderCard: View {
     }
 }
 
+enum InlineMarkdownStyle: Hashable {
+    case prose
+    case heading(Int)
+    case bilingual
+
+    #if os(macOS)
+    var codeFont: Font {
+        switch self {
+        case .prose: return .orbitInlineCode
+        case .heading(let level): return .orbitHeadingInlineCode(level)
+        case .bilingual: return .orbitBilingualInlineCode
+        }
+    }
+
+    var boldCodeFont: Font {
+        switch self {
+        case .prose: return .orbitInlineCodeMedium
+        case .heading(let level): return .orbitHeadingInlineCode(level)
+        case .bilingual: return .orbitBilingualInlineCode
+        }
+    }
+
+    var strongFont: Font? {
+        switch self {
+        case .prose: return .orbitProseStrong
+        case .bilingual: return .orbitBilingualStrong
+        case .heading: return nil
+        }
+    }
+
+    var fileFont: Font {
+        switch self {
+        case .bilingual: return .orbitBilingualFileChip
+        case .prose, .heading: return .orbitFileChip
+        }
+    }
+    #endif
+}
+
 private struct InlineMarkdownCacheKey: Hashable {
     let source: String
     let codeBackground: Bool
+    let style: InlineMarkdownStyle
 }
 
 @MainActor private var inlineMarkdownCache: [InlineMarkdownCacheKey: (text: Text, hasChips: Bool)] = [:]
 
-/// Cached inline-Markdown render for `MarkdownBlockView`: avoids re-parsing CommonMark, re-running
-/// `LinkDetection` and re-building `ProseChips` on repeated SwiftUI passes, and tells `proseChipped`
-/// whether any chip actually exists so plain paragraphs skip the duplicate `TextRenderer` layout.
-@MainActor private func inlineMarkdownRendered(_ s: String, codeBackground: Bool = true) -> (text: Text, hasChips: Bool) {
-    let key = InlineMarkdownCacheKey(source: s, codeBackground: codeBackground)
+/// Cached inline-Markdown render for `MarkdownBlockView` and bilingual originals: avoids re-parsing
+/// CommonMark, re-running `LinkDetection` and re-building `ProseChips` on repeated SwiftUI passes,
+/// and tells `proseChipped` whether any chip actually exists so plain paragraphs skip the duplicate
+/// `TextRenderer` layout.
+@MainActor func inlineMarkdownRendered(
+    _ s: String,
+    codeBackground: Bool = true,
+    style: InlineMarkdownStyle = .prose
+) -> (text: Text, hasChips: Bool) {
+    let key = InlineMarkdownCacheKey(source: s, codeBackground: codeBackground, style: style)
     if let hit = inlineMarkdownCache[key] { return hit }
     if inlineMarkdownCache.count >= 1024 { inlineMarkdownCache.removeAll(keepingCapacity: true) }
     guard var attributed = try? AttributedString(
@@ -1297,8 +1393,8 @@ private struct InlineMarkdownCacheKey: Hashable {
     // before mutating: attribute-only edits leave the text — and thus these indices — stable, and a
     // single Text keeps wrapping/selection intact. SwiftUI can't round or pad a per-run background,
     // so this is a flat tint — kept faint so a code-dense paragraph doesn't read as speckled, rather
-    // than web's rounded, bordered pill. Headings pass codeBackground: false: a tint bar behind a
-    // filename in a large bold heading reads as clutter, and the monospace run alone sets it apart.
+    // than web's rounded, bordered pill. Headings pass codeBackground: false on iOS: a tint bar
+    // behind a filename in a large bold heading reads as clutter.
     #if os(iOS)
     if codeBackground {
         let codeRanges = attributed.runs
@@ -1306,6 +1402,24 @@ private struct InlineMarkdownCacheKey: Hashable {
             .map(\.range)
         for range in codeRanges {
             attributed[range].backgroundColor = Color.secondary.opacity(0.08)
+        }
+    }
+    #endif
+    // Capture inline file-reference runs before dead-link stripping so macOS can draw them as
+    // compact paperclip chips (`ProseChips`) rather than plain text or block-splitting cards.
+    #if os(macOS)
+    var fileRanges: [Range<AttributedString.Index>] = []
+    var lastFileURL: URL?
+    for run in attributed.runs {
+        if let url = run.link, AttachmentLink.isFileReference(url) {
+            if let last = fileRanges.last, lastFileURL == url, last.upperBound == run.range.lowerBound {
+                fileRanges[fileRanges.count - 1] = last.lowerBound..<run.range.upperBound
+            } else {
+                fileRanges.append(run.range)
+                lastFileURL = url
+            }
+        } else {
+            lastFileURL = nil
         }
     }
     #endif
@@ -1323,8 +1437,31 @@ private struct InlineMarkdownCacheKey: Hashable {
         attributed[range].link = nil
     }
     #if os(macOS)
-    // The Mac draws the web's chips: inline code, and a link to an Orbit object (`ProseChips`).
-    let result = ProseChips.render(LinkDetection.linkifying(attributed), codeChips: codeBackground)
+    // Soften CommonMark `**bold**` (default 700 bold) to semibold in primary prose and medium in
+    // bilingual English originals so emphasis stays calm and readable like web's hierarchy.
+    if let strongFont = style.strongFont {
+        let strongRuns: [(range: Range<AttributedString.Index>, italic: Bool)] = attributed.runs.compactMap { run in
+            guard let intent = run.inlinePresentationIntent,
+                  intent.contains(.stronglyEmphasized),
+                  !intent.contains(.code),
+                  !fileRanges.contains(where: { $0.overlaps(run.range) }) else { return nil }
+            return (run.range, intent.contains(.emphasized))
+        }
+        for item in strongRuns {
+            attributed[item.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+            attributed[item.range].swiftUI.font = item.italic ? strongFont.italic() : strongFont
+        }
+    }
+    // The Mac draws the web's chips: inline code, inline file references, and links to Orbit objects (`ProseChips`).
+    let result = ProseChips.render(
+        LinkDetection.linkifying(attributed),
+        codeChips: codeBackground,
+        codeFont: style.codeFont,
+        boldCodeFont: style.boldCodeFont,
+        fileFont: style.fileFont,
+        fileRanges: fileRanges,
+        muted: style == .bilingual
+    )
     #else
     let result = (Text(LinkDetection.linkifying(attributed)), false)
     #endif

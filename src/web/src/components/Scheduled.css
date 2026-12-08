@@ -12,6 +12,34 @@
   border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; color: var(--text-1);
   background: var(--bg-raised); font: inherit; cursor: pointer;
 }
+/* ---- The page's chat (docs/scheduled-chat-design.md §2, §6; board scheduled-chat 01 parts 1–2) ---- */
+/* The chat's host around the page: the page fills it as it filled the view. */
+.wk-chat-frame.is-sched,
+.wk-chat-frame.is-sched > .wk-chat-host { height: 100%; min-height: 0; }
+.wk-chat-frame.is-sched > .wk-chat-host { display: flex; }
+/* Beside a docked chat the page gives up width: the list narrows rather than pushing the inspector under the chat. */
+.wk-chat-frame.is-sched > .wk-chat-host > .sched-page { min-width: 0; }
+/* The Chat button: the tools row's last, at its far right; pressed while the panel is open. */
+.sched-chat-btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-raised); color: var(--text-1); font: inherit; cursor: pointer;
+}
+.sched-chat-btn:hover { border-color: var(--brand-border); }
+.sched-chat-btn[aria-pressed='true'] { border-color: var(--brand-border); background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+.sched-chat-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.sched-tools > .sched-chat-btn { margin-left: auto; }
+/* Beside a docked chat the tools row keeps its words whole and wraps as a row; the list's sides and the inspector's
+   default width give up some room (the inspector keeps a width it was dragged to). */
+.wk-chat-frame.is-sched .sched-tools { flex-wrap: wrap; row-gap: 6px; }
+.wk-chat-frame.is-sched .sched-tools > * { white-space: nowrap; }
+.wk-chat-frame.is-sched.is-columned .sched-list { padding-left: 28px; padding-right: 28px; }
+.wk-chat-frame.is-sched.is-columned .sched-inspector { width: var(--sched-inspector-width, 360px); }
+/* Orbit's opening reads as the chat's first paragraph, not a centred empty state; its examples are dot-led lines. */
+.wk-chat-frame.is-sched .wk-chat-empty { margin: 6px 2px; text-align: left; }
+.wk-chat-frame.is-sched .wk-chat-examples { padding-left: 4px; list-style: none; }
+.wk-chat-frame.is-sched .wk-chat-examples li { display: flex; gap: 6px; }
+.wk-chat-frame.is-sched .wk-chat-examples li::before { content: '·'; color: var(--brand); }
+.wk-chat-frame.is-sched .wk-chat-example { flex: 1; color: var(--brand); }
 .sched-lead { color: var(--text-2); margin: 22px 0 4px; font-size: 14px; }
 
 .sched-group { margin-top: 20px; }
@@ -267,6 +295,16 @@
 .sched-run-door { flex: 1 1 0; min-width: 0; }
 .sched-run-door.is-wide { flex-basis: 100%; }
 .sched-run-error { margin-top: 8px; color: var(--error); font-size: 13px; }
+.sched-chat-ring { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--brand-border); border-top-color: var(--brand); animation: sched-spin 0.9s linear infinite; }
+.sched-chat-count { min-width: 16px; padding: 0 5px; border-radius: 8px; background: #f59f00; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.sched-record-name { padding: 0; }
+.sched-run-now { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.sched-run-now-offer { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.sched-run-now-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sched-run-now-started { display: flex; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-2); }
+.sched-run-now-started > span:first-child { color: #2f9e44; font-weight: 700; }
+@keyframes sched-row-flash { 0% { background: var(--brand-tint); } 100% { background: transparent; } }
+.sched-row.is-flash { animation: sched-row-flash 1.6s ease-out 1; }
 
 /* ---- A run's session in the inspector's column (docs/mocks/schedule-run-session ①) ---- */
 .sched-inspector.sched-run-pane { display: flex; flex-direction: column; padding: 0; overflow: hidden; background: var(--bg-base); }

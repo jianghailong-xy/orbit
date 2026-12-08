@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `c565bf64bab2c83911d9f7dfad4641938059185f3fbedfbd232a47264e9b1674`.
+> Content hash: `4be5dcc2fbcfa95c3dc7f4856892263115bb44a884f27a12fe02c3b025444767`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -96,12 +96,12 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `runner_engine_install` | runner | high | yes | none | no | none | refused | orchestration | orchestration — `orbit runner install` | Install or update an engine CLI on one of this account's runners. |
 | `runner_engine_install_status` | runner | low | no | none | no | read | runs | orchestration | orchestration — `orbit runner install-status` | Read where an engine install or update stands. |
 | `runner_list` | runner | low | no | none | no | read | runs | orchestration | orchestration — `orbit runner list` | See the runners of this account and whether they are online. |
-| `sandbox_create` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox create` | Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres. |
+| `sandbox_create` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox create` | Create a Linux sandbox for builds and services, or an Android emulator for APK testing with orbit sandbox adb, screenshot and reset. |
 | `sandbox_delete` | sandbox | high | yes | none | yes | none | refused | always | always — `orbit sandbox delete` | Delete a sandbox and its storage, stopping it first if it runs. |
 | `sandbox_extend` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox extend` | Add minutes to a running sandbox's time to live, up to 8 hours per run. |
 | `sandbox_list` | sandbox | low | no | none | no | read | runs | always | always — `orbit sandbox list` | List the account's sandboxes, running and stopped. |
 | `sandbox_mount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox mount` | Mount this session's worktree in a running sandbox. |
-| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox, keeping its storage until the purge date. |
+| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded. |
 | `sandbox_unmount` | sandbox | medium | yes | none | no | none | own_gate | always | always — `orbit sandbox unmount` | End a sandbox's worktree mount. |
 | `sandbox_wake` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox wake` | Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running. |
 | `schedule_create` | schedule | high | yes | owner | no | none | runs | always | absent | Propose a scheduled task on a create card the owner answers. |

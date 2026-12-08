@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.DriveChatCopy
+import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.text.TranscriptImage
 import io.orbitd.android.translation.BilingualEnglish
@@ -61,7 +62,7 @@ internal fun UserWordsBubble(words: String, english: String?, open: (String) -> 
     Column(Modifier.testTag("user-bubble").clip(RoundedCornerShape(12.dp)).background(userBubbleColor())
         .padding(horizontal = 12.dp, vertical = 8.dp)) {
         MarkdownText(words, open = open)
-        english?.let { BilingualEnglish(it) }
+        english?.let { BilingualEnglish(it, open = open) }
     }
 }
 
@@ -89,11 +90,15 @@ internal fun UserTurnAttachments(sent: List<SentFile>, open: (String) -> Unit) {
  */
 @Composable
 private fun SentFileCard(file: SentFile, open: (String) -> Unit) {
+    val resources = LocalReaderResources.current
     val kind = FileKind.of(file.name, file.mime)
     val shape = RoundedCornerShape(14.dp)
     Row(Modifier.testTag("sent-file").width(260.dp).clip(shape).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-        .clickable(role = Role.Button) { open(file.source) }.padding(start = 9.dp, top = 9.dp, bottom = 9.dp, end = 12.dp),
+        .clickable(role = Role.Button) {
+            resources?.rememberFileMetadata(file.source, file.name, file.mime)
+            open(file.source)
+        }.padding(start = 9.dp, top = 9.dp, bottom = 9.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         FileKindIcon(kind)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -107,7 +112,7 @@ private fun SentFileCard(file: SentFile, open: (String) -> Unit) {
 
 /** A sent file's icon: a page in its kind's colour, a folded corner, and the badge along its foot (iOS `FileKindIcon`). */
 @Composable
-private fun FileKindIcon(kind: FileKind) {
+internal fun FileKindIcon(kind: FileKind, modifier: Modifier = Modifier) {
     val color = when (kind.tone) {
         FileKind.Tone.GREY -> Color(0xFF8E8E93)
         FileKind.Tone.RED -> Color(0xFFE5483B)
@@ -115,7 +120,7 @@ private fun FileKindIcon(kind: FileKind) {
         FileKind.Tone.GREEN -> Color(0xFF2F9E5B)
         FileKind.Tone.BLUE -> Color(0xFF3A7BD5)
     }
-    Box(Modifier.size(34.dp, 42.dp).clip(RoundedCornerShape(topStart = 5.dp, topEnd = 11.dp, bottomEnd = 5.dp, bottomStart = 5.dp)).background(color)) {
+    Box(modifier.size(34.dp, 42.dp).clip(RoundedCornerShape(topStart = 5.dp, topEnd = 11.dp, bottomEnd = 5.dp, bottomStart = 5.dp)).background(color)) {
         Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(RoundedCornerShape(bottomStart = 4.dp)).background(Color.White.copy(alpha = 0.45f)))
         Text(kind.badge, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp, start = 2.dp, end = 2.dp), color = Color.White,
             fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)

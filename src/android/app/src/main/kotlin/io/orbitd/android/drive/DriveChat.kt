@@ -35,6 +35,8 @@ import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.navigation.Origin
 import io.orbitd.android.reader.SessionReader
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -312,9 +314,10 @@ private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, scope: @Composab
             chats.refresh()
         }
     }
+    val dismissKeyboard = rememberDismissKeyboard()
     Column(Modifier.fillMaxSize()) {
         // The examples stand at the foot of the body, just over the box (board drive-chat 03 ②).
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard), contentAlignment = Alignment.BottomCenter) {
             if (state.draft.text.isEmpty()) ChatExamples(DRIVE_CHAT_ORIGIN, useExample = { model.edit(it, it.length, it.length) },
                 Modifier.verticalScroll(rememberScrollState()))
         }

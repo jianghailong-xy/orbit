@@ -143,31 +143,20 @@ export const folderPageEmpty = (view: SessionListView, tag: string | null, place
 };
 
 /**
- * A workspace's Scheduled runs folder (owner 2026-11-18): built in, never filed into, listing the sessions this
- * workspace's scheduled runs opened, which every other list leaves out. Its page is `?folder=scheduled`.
- */
-export const SCHEDULED_RUNS_FOLDER = 'scheduled';
-
-/**
- * The page of its workspace's list a session is filed on: Scheduled runs for a scheduled run, its folder's page,
- * or null for the workspace's own list. A conversation's address names no page, so this is where the console puts
+ * The page of its workspace's list a session is filed on: its folder's page, or null for the
+ * workspace's own list. A conversation's address names no page, so this is where the console puts
  * the list for one it opens; the splash warms that page's read on a reload (BootGate). A project member is placed
  * by its coordinator instead, which the caller decides. Never throws: an id in neither spelling is kept as it is
  * (routeId), and the splash reads this while it renders.
  */
 export const filedListPage = (session: { runSource?: string | null; folderId?: string | null }): string | null =>
-  session.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER : routeId(session.folderId);
+  session.runSource === 'SCHEDULE' ? null : routeId(session.folderId);
 
 /** Whether a session is placed by its own filing: anything but a project member, which goes where its coordinator is. */
 export const placedByOwnFiling = (session: { projectMembership?: { role?: string | null } | null }): boolean => {
   const role = session.projectMembership?.role;
   return !role || role === 'COORDINATOR' || role === 'LANDING';
 };
-
-export const SCHEDULED_RUNS_COPY = {
-  title: 'Scheduled runs',
-  empty: 'No scheduled runs here.',
-} as const;
 
 export const MOVE_COPY = {
   title: 'Move',

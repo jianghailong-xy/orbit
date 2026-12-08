@@ -216,7 +216,12 @@ class ManagementPanelTest {
                 logout = { signedOut++ }, changed = {}, workspaceDeleted = {}, deviceAlerts = { true }, notifications = {}, about = {})
         }
         await("Fixture")
-        compose.onNode(hasText("Sign out") and hasClickAction()).performScrollTo().performClick()
+        // Sign out carries its leading glyph like iOS, so its label lines up with About and Providers above it.
+        compose.onNode(hasText("Sign out") and hasClickAction()).performScrollTo()
+        val aboutLeft = compose.onNodeWithText("About", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x
+        val signOutLeft = compose.onNodeWithText("Sign out", useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x
+        assertEquals("Sign out aligns with About", aboutLeft, signOutLeft, 0.5f)
+        compose.onNode(hasText("Sign out") and hasClickAction()).performClick()
         compose.onNodeWithText("Sign out?").assertExists()
         compose.onAllNodesWithText("Sign out of", substring = true).assertCountEquals(0)
         compose.onNode(hasText("Cancel") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()

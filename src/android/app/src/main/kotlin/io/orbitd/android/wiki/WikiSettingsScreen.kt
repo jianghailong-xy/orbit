@@ -41,6 +41,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.time.Instant
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 // Wiki settings (iOS `WikiSettingsView.swift`; criterion 8, mock 20): which review mode the space runs in, whether
 // Automatic sends spot checks, the space's Wiki maintenance run, and moving the wiki to Trash (docs/mocks/wiki-trash) —
@@ -336,7 +337,7 @@ private fun SettingsAddWorkspaceRow(addable: List<WikiSpaceWorkspaceRow>, busy: 
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         SettingsButtonRow(WikiModeCopy.addWorkspace, "wiki-settings-add-workspace", busy) { expanded = true }
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             Text(WikiModeCopy.addWorkspaceGroup, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = WikiType.label, color = WikiPalette.secondary)
             addable.forEach { row ->
                 DropdownMenuItem(text = {
@@ -478,7 +479,7 @@ private fun SettingsPickerRow(label: String, value: String, tag: String, menu: @
             Text(value, Modifier.weight(1f), style = WikiType.prose, color = WikiPalette.secondary, textAlign = TextAlign.End)
             Icon(painterResource(R.drawable.ic_chevron_updown), null, Modifier.size(14.dp), tint = WikiPalette.secondary)
         }
-        DropdownMenu(expanded, { expanded = false }) { menu { expanded = false } }
+        OrbitDropdownMenu(expanded, { expanded = false }) { menu { expanded = false } }
     }
 }
 

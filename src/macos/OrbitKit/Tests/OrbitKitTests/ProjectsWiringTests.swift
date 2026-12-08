@@ -230,6 +230,21 @@ final class ProjectsWiringTests: XCTestCase {
                       "iOS 26's swipe-back from anywhere in the content included")
         let app = code(try appSource("AppModel.swift"))
         XCTAssertTrue(app.contains("var atDestinationRoot: Bool { nav.atDestinationRoot }"))
+
+        // CompactShell.body must read `model.atDestinationRoot` outside `GeometryReader`'s
+        // closure so `CompactShell` itself invalidates on stack pushes, `openDrag` must guard
+        // `model.atDestinationRoot` in both phases, and leaving a destination root must dismiss
+        // any open drawer / live drag.
+        let bodyBeforeGeo = try slice(shell, from: "struct CompactShell: View {", to: "GeometryReader { geo in")
+        XCTAssertTrue(bodyBeforeGeo.contains("let atDestinationRoot = model.atDestinationRoot"),
+                      "CompactShell.body tracks atDestinationRoot outside GeometryReader")
+        let shellBody = try slice(shell, from: "struct CompactShell: View {", to: "private func drawerWidth(_ w: CGFloat) -> CGFloat")
+        XCTAssertTrue(shellBody.contains(".onChange(of: atDestinationRoot)"),
+                      "leaving a destination root cancels any open drawer or live drag")
+        let openDrag = try slice(shell, from: "private func openDrag(width w: CGFloat) -> some Gesture {",
+                                 to: "private func closeDrag(width w: CGFloat) -> some Gesture {")
+        XCTAssertEqual(openDrag.components(separatedBy: "guard !drawerOpen, model.atDestinationRoot else {").count - 1, 2,
+                       "openDrag guards atDestinationRoot in both onChanged and onEnded")
     }
 
     /// The iPad's sidebar is this same drawer, seated in the split's first column (the owner's pick,
@@ -262,6 +277,19 @@ final class ProjectsWiringTests: XCTestCase {
         }
         // A project row opens the project's sessions page in the session column, as the iPad's does.
         XCTAssertTrue(sidebar.contains("model.openProjectSessions(id, inColumn: true)"))
+        // Each project row matches the web's ProjectRow: a leading status dot (not square.grid.2x2)
+        // in the icon column and an independent trailing needs-you count (no trailing spinner).
+        let macProjectRow = try slice(sidebar, from: "private func projectRow(_ row: SidebarProjectRow) -> some View {", to: "\n    }\n")
+        XCTAssertTrue(macProjectRow.contains("SidebarProjectDot(working: row.working)"))
+        XCTAssertTrue(macProjectRow.contains("if row.needsYou > 0 {\n                NeedsYouCountCapsule(count: row.needsYou)"))
+        XCTAssertFalse(macProjectRow.contains("AppSection.projects.systemImage"),
+                       "project list rows draw the status dot, not the section's 2x2 grid icon")
+        XCTAssertFalse(macProjectRow.contains("SpinnerGlyph"),
+                       "work in flight pulses the leading dot rather than adding a trailing spinner")
+        let dot = try slice(sidebar, from: "private struct SidebarProjectDot: View {", to: "private struct SidebarGroup<")
+        XCTAssertTrue(dot.contains("OrbitTokens.Palette.dotIdle"))
+        XCTAssertTrue(dot.contains("OrbitTokens.Palette.brand"))
+        XCTAssertTrue(dot.contains("MacPulsingDotView("))
         // A workspace row's right-click menu (board 01, owner 2026-11-12).
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
         try assertInOrder(menu, ["Button(\"New Session\")", "Button(\"Open Sessions\")", "Button(\"Workspace Settings…\")",

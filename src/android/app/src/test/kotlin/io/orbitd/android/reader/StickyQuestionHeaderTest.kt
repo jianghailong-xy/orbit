@@ -104,7 +104,7 @@ class StickyQuestionHeaderTest : ComposerShellTest() {
         open("orbit-session:${ComposerShell.SESSION}?at=$record")
         await { has(hasTestTag("composer-model") and isEnabled()) }
         await { names("Second question") }
-        assertTrue("the record's window has newer messages after it", has(hasText("Load newer messages")) || has(hasTestTag("transcript-jump")))
+        assertTrue("the record's window has newer messages after it", has(hasTestTag("transcript-load-newer")) || has(hasTestTag("transcript-jump")))
         compose.onNode(capsule).performClick()
         await { names("First question") }
     }

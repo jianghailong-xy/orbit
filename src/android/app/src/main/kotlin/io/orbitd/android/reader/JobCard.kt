@@ -41,6 +41,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /**
  * What a bg_run job's card reads about its job, joined by job id (web `BgJobHostCtx`, `JobShellsCtx`, `JobWakesCtx`, `JobQueuedWakesCtx`),
@@ -237,7 +238,7 @@ internal fun JobCardView(event: RunEvent, receipt: BgJob.Receipt?, highlighted: 
                     JobMark(phase)
                 }
                 // The folded card's long press: Stop (R3), behind the same confirmation as the opened card's.
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                OrbitDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(BgJob.stop) }, modifier = Modifier.testTag("job-menu-stop"),
                         onClick = { menu = false; confirming = true })
                 }

@@ -22,6 +22,8 @@ enum OrbitTokens {
         static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
         /// `--bg-hover`: a row under the pointer.
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
+        /// `--bg-hover-strong`: the collapsed rail's workspace monogram circle.
+        static let bgHoverStrong = Color(light: OrbitTokens.hex(0xE3E6EB), dark: OrbitTokens.hex(0x424246))
         /// `--fill-muted`: a quiet pill's fill.
         static let fillMuted = Color(light: OrbitTokens.hex(0xF1F1F4), dark: OrbitTokens.hex(0x38383C))
         /// `--bg-sunken`: inline code's chip.
@@ -54,6 +56,8 @@ enum OrbitTokens {
         static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
         /// `--success-solid`: an online dot.
         static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
+        /// `--dot-idle`: an idle project or status dot.
+        static let dotIdle = Color(light: OrbitTokens.hex(0xC0C4CC), dark: OrbitTokens.hex(0x4A4E56))
         /// `--canvas`: the window behind the panel, which the sidebar sits on.
         static let canvas = Color(light: OrbitTokens.hex(0xF4F4F4), dark: OrbitTokens.hex(0x17171A))
     }
@@ -119,6 +123,8 @@ enum OrbitTokens {
         static let inlineCode: CGFloat = 4
         /// `.tp-item` `border-radius`: a sidebar row's selection.
         static let row: CGFloat = 6
+        /// `.tp-rail-item` `border-radius`: a collapsed rail icon button.
+        static let railItem: CGFloat = 8
     }
 
     // MARK: ListRow (points) — the web's px
@@ -141,6 +147,14 @@ enum OrbitTokens {
         static let brandHeight: CGFloat = 52
         /// `.tp-user-trigger` `height`.
         static let accountHeight: CGFloat = 44
+        /// `.app-nav.collapsed` `width`: the collapsed icon rail's width.
+        static let collapsedWidth: CGFloat = 56
+        /// `.tp-rail-item` `width`: a collapsed rail icon button.
+        static let railItemSize: CGFloat = 40
+        /// `.tp-rail-avatar` `width`: a collapsed rail workspace monogram circle.
+        static let railAvatarSize: CGFloat = 28
+        /// `.tp-rail-divider` `width`: the line between nav icons and workspaces.
+        static let railDividerWidth: CGFloat = 24
     }
 
     // END GENERATED

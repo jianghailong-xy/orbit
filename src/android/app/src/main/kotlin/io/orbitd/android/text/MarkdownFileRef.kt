@@ -123,7 +123,13 @@ internal fun ImageFileRow(ref: MarkdownFileRef, open: (String) -> Unit) {
     val gone = expired
     Column(Modifier.widthIn(max = 320.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerLow)
         .border(1.dp, if (image != null) MaterialTheme.colorScheme.outlineVariant else accent.copy(alpha = 0.22f), shape)
-        .then(if (gone != null) Modifier.testTag("attachment-expired-file") else Modifier.clickable(onClickLabel = if (image != null) "Preview image" else "Preview or open this file") { if (image != null) viewer = true else open(ref.href) })
+        .then(if (gone != null) Modifier.testTag("attachment-expired-file") else Modifier.clickable(onClickLabel = if (image != null) "Preview image" else "Preview or open this file") {
+            if (image != null) viewer = true
+            else {
+                resources?.rememberFileMetadata(ref.href, ref.fileName)
+                open(ref.href)
+            }
+        })
         .semantics(mergeDescendants = true) { contentDescription = label }) {
         if (image != null) {
             Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {

@@ -16,8 +16,13 @@
  * and beside them what this task was given to fix and to guard: an entry is filed by its anchors'
  * paths before the slug it names and before its words (the demo filed a database write under
  * "sessions"); an article past 900 characters is cut back to it; a topic is split into an overview
- * and subtopic parts; a space with no topic is given the default ones, each with its display name
- * and category; and only the server's own articles job, or its import, writes.
+ * and subtopic parts; a space that has topics (Orbit's, as the old seeding wrote them) keeps every row
+ * through a plan and a derivation, while a space with none gets only the topics derived from the slugs
+ * its own entries name, each with its own category key and title (space isolation, D2a and D3a); a text
+ * match under the contract's floor files an entry in no topic, and a derived-topic space claims no file
+ * through an Orbit default pattern; an absolute path is stripped of any checkout root — one of the
+ * space's workspaces' work directories, the worktree form or /root/orbit/; and only the server's own
+ * articles job, or its import, writes.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki/wiki-articles.pg.spec.ts
  *
@@ -34,7 +39,7 @@ import { HttpException, type INestApplication, Module, ValidationPipe } from '@n
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { PrismaClient } from '@prisma/client';
-import { toUuid, uuidToBase62, WIKI_ARTICLE_CATEGORY_KEYS, WIKI_ARTICLE_KINDS, WIKI_DEFAULT_TOPICS } from '@orbit/shared';
+import { toUuid, uuidToBase62, WIKI_ARTICLE_KINDS } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -46,7 +51,8 @@ import type { PushService } from '../push/push.service';
 import type { RealtimeService } from '../realtime/realtime.service';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { RunnerWikiController } from '../runner-api/runner-wiki.controller';
-import { assignTopics, pathClaim, splitSentences, WikiArticles, wikiArticlesJobPrincipal } from './wiki-articles';
+import { ORBIT_SPACE_CATEGORIES, ORBIT_SPACE_TOPICS, orbitSpaceTopicRows } from '../test-support/wiki-orbit-space-topics';
+import { assignTopics, pathClaim, splitSentences, WikiArticles, wikiArticlesJobPrincipal, wikiRepoPath } from './wiki-articles';
 import { WikiArticlesController } from './wiki-articles.controller';
 import { appendWikiContext } from './wiki-push';
 import type { WikiRollout } from './wiki-rollout';
@@ -211,9 +217,9 @@ async function runner(h: Harness, ownerId: string): Promise<{ id: string; token:
   return { id, token };
 }
 
-async function workspace(h: Harness, ownerId: string): Promise<string> {
+async function workspace(h: Harness, ownerId: string, workDir: string | null = null): Promise<string> {
   const id = randomUUID();
-  await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id") VALUES ($1,'spec',$2)`, [id, ownerId]);
+  await h.sql.query(`INSERT INTO "workspace"("id","name","owner_id","work_dir") VALUES ($1,'spec',$2,$3)`, [id, ownerId, workDir]);
   return id;
 }
 
@@ -367,6 +373,8 @@ function setUp(h: Harness): Promise<Scene> {
     const machine = await runner(h, owner.id);
     const ws = await workspace(h, owner.id);
     const spaceId = await space(h, owner, ws);
+    // A space that has topics: Orbit's own, as the old seeding wrote them and migration 2232 titled their categories.
+    await h.prisma.wikiTopic.createMany({ data: orbitSpaceTopicRows(owner.id, spaceId) });
     const ordinary = await session(h, owner.id, ws, machine.id);
     const [dbPath, dbWords, web, webPage, declared, wikiAbs, wikiA, wikiB] = await ownerAdds(h, owner, spaceId, [
       pitfall(
@@ -421,46 +429,46 @@ function writeBody(sha: string, articles: Array<Record<string, unknown>>, extra:
 
 const b62 = (id: string): string => uuidToBase62(id);
 
-// ── 1. topics: seeded, named, categorized; entries filed by their paths first ────────────────────
+// ── 1. topics: a space's own, kept; entries filed by their paths first ───────────────────────────
 
-test('a space with no topic is given the default ones, and an entry is filed by its paths before its slug or its words', { skip }, async () => {
+/** Every wiki_topic row of a space, every column, as the database holds it: what "keeps every row" compares. */
+async function topicRows(h: Harness, spaceId: string): Promise<string> {
+  const rows = await h.sql.query(`SELECT to_jsonb(t) AS "row" FROM "wiki_topic" t WHERE "space_id" = $1 ORDER BY "slug"`, [spaceId]);
+  return JSON.stringify(rows.rows.map((r) => r.row));
+}
+
+test('a space that has topics keeps every row through a plan and a derivation, and an entry is filed by its paths before its slug or its words', { skip }, async () => {
   const h = await boot();
   const s = await setUp(h);
 
-  // The closed sets are CHECKs that list exactly the contract's values.
-  assert.deepEqual(await checkValues(h, 'wiki_topic', 'wiki_topic_category_chk'), [...WIKI_ARTICLE_CATEGORY_KEYS]);
+  // The one closed set left is the article's kind; the category's CHECK is gone (migration 2232).
   assert.deepEqual(await checkValues(h, 'wiki_topic_summary', 'wiki_topic_summary_kind_chk'), [...WIKI_ARTICLE_KINDS]);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  assert.deepEqual(WIKI_ARTICLE_CATEGORY_KEYS, CONTRACT.articles.categories.map((c: any) => c.key));
 
+  // Exempt and proven (contract `articles.derivation`): a space holding topics derivation did not write is not derived.
+  // An entry naming a slug the space has no topic for changes nothing either.
+  await ownerAdds(h, s.owner, s.spaceId, [concept('Glaze pottery at cone six', 'Kilns fire stoneware hotter than earthenware.', { topics: ['ceramics'] })]);
+  const rowsBefore = await topicRows(h, s.spaceId);
   const before = h.published.length;
   const plan = await articlePlan(h, s.writer, s.spaceId);
   expectStatus(plan, 200, 'the articles job asks for its plan');
-  assert.equal(plan.body.seeded, WIKI_DEFAULT_TOPICS.length, 'a space with no topic is given the default ones');
+  assert.equal(plan.body.seeded, undefined, 'the plan seeds nothing: it has no such field');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  assert.deepEqual(plan.body.topics.map((t: any) => t.slug), WIKI_DEFAULT_TOPICS.map((t) => t.slug), 'in the default order');
-  assert.equal(h.published.slice(before).filter((id) => id === s.spaceId).length, 1, 'seeding is announced once');
-
-  // Each topic now has its display name and category in wiki_topic.
-  const rows = await h.prisma.wikiTopic.findMany({ where: { spaceId: s.spaceId }, select: { slug: true, title: true, category: true, pathPrefixes: true } });
-  for (const topic of WIKI_DEFAULT_TOPICS) {
+  assert.deepEqual(plan.body.topics.map((t: any) => t.slug).sort(), ORBIT_SPACE_TOPICS.map((t) => t.slug).sort(), 'the space\'s own topics, and only them');
+  assert.equal(await h.articles.derivation(s.writer, s.spaceId), null, 'a space holding a topic derivation did not write is not derived');
+  assert.deepEqual(await h.articles.deriveTopics(s.writer, s.spaceId, [
+    { slug: 'ceramics', title: 'Ceramics', description: 'Glazes and kilns.', category: 'crafts', categoryTitle: 'Crafts' },
+  ]), [], 'and nothing is derived into it, whatever the model names');
+  assert.equal(await topicRows(h, s.spaceId), rowsBefore, 'every row, category and path pattern byte for byte');
+  assert.equal(h.published.slice(before).filter((id) => id === s.spaceId).length, 0, 'nothing was written, so nothing is announced');
+  // Each topic has its display name, its category key and the title migration 2232 gives that key.
+  const rows = await h.prisma.wikiTopic.findMany({ where: { spaceId: s.spaceId }, select: { slug: true, title: true, category: true, categoryTitle: true, derived: true } });
+  for (const topic of ORBIT_SPACE_TOPICS) {
     const row = rows.find((r) => r.slug === topic.slug);
-    assert.ok(row, `topic ${topic.slug} was written`);
-    assert.equal(row.title, topic.title, `${topic.slug} has its display name`);
-    assert.equal(row.category, topic.category, `${topic.slug} is filed under its category`);
-    assert.deepEqual(row.pathPrefixes, [...topic.pathPrefixes]);
+    assert.ok(row, `topic ${topic.slug} is there`);
+    assert.equal(row.category, topic.category);
+    assert.equal(row.categoryTitle, ORBIT_SPACE_CATEGORIES.find((c) => c.key === topic.category)!.title);
+    assert.equal(row.derived, false);
   }
-  // A category the contract does not list is refused by the CHECK.
-  await assert.rejects(
-    h.sql.query(`UPDATE "wiki_topic" SET "category" = 'bogus' WHERE "space_id" = $1 AND "slug" = 'wiki'`, [s.spaceId]),
-    /wiki_topic_category_chk/u,
-  );
-
-  // A second plan seeds nothing more.
-  const again = await articlePlan(h, s.writer, s.spaceId);
-  expectStatus(again, 200, 'a second plan');
-  assert.equal(again.body.seeded, 0);
-  assert.equal(await h.prisma.wikiTopic.count({ where: { spaceId: s.spaceId } }), WIKI_DEFAULT_TOPICS.length);
 
   // Membership, read off each topic's input.
   const database = await input(h, s.writer, s.spaceId, 'database');
@@ -476,13 +484,14 @@ test('a space with no topic is given the default ones, and an entry is filed by 
     'a worktree\'s absolute path is read relative to the repository, and src/runner-go/wiki is longer than src/runner-go/');
   assert.deepEqual(inputIds(await input(h, s.writer, s.spaceId, 'runner')), [], 'the longest prefix wins');
   // Neither the tainted entry nor the proposal is in any topic.
-  const everyInput = await Promise.all(WIKI_DEFAULT_TOPICS.map((topic) => input(h, s.writer, s.spaceId, topic.slug)));
+  const everyInput = await Promise.all(ORBIT_SPACE_TOPICS.map((topic) => input(h, s.writer, s.spaceId, topic.slug)));
   const filed = everyInput.flatMap(inputIds);
   assert.ok(!filed.includes(s.e.tainted), 'a tainted entry is not written from');
   assert.ok(!filed.includes(s.e.proposed), 'a proposal is not written from');
   assert.equal(filed.length, 8, 'each active untainted entry in exactly one topic');
-  assert.equal(plan.body.entries, 8);
-  assert.equal(plan.body.unassigned, 0);
+  // The ceramics concept names no topic of the space and is close to none of them: in no topic.
+  assert.equal(plan.body.entries, 9);
+  assert.equal(plan.body.unassigned, 1);
   // The input carries what the writer needs: kind, fields, paths, and the fingerprint.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pathEntry = database.body.entries.find((entry: any) => toUuid(entry.id) === s.e.dbPath);
@@ -528,9 +537,9 @@ test('a space with no topic is given the default ones, and an entry is filed by 
   assert.equal(pathClaim('ConsoleModel.swift', '*.swift'), 6, 'a bare file name, by its suffix');
   assert.equal(pathClaim('src/macos/OrbitApp/X.swift', '*.swift'), 6);
   assert.equal(pathClaim('anything', '*'), 0);
-  // With the default topics: the longest claim wins, so a directory's prefix outranks a suffix, and
+  // With Orbit's topics: the longest claim wins, so a directory's prefix outranks a suffix, and
   // what the demo misfiled under sessions by its words goes where its code is.
-  const defaults = WIKI_DEFAULT_TOPICS.map((topic) => ({ ...topic, description: topic.description, pathPrefixes: [...topic.pathPrefixes] }));
+  const defaults = ORBIT_SPACE_TOPICS.map((topic) => ({ ...topic, description: topic.description, pathPrefixes: [...topic.pathPrefixes] }));
   const topicFor = (paths: string[]) => assignTopics([{ id: 'x', revision: 1, title: 'x', summary: 'x', aliases: [], topics: ['sessions'], paths }], defaults).topicOf.get('x');
   assert.equal(topicFor(['ConsoleModel.swift']), 'apple-clients');
   assert.equal(topicFor(['src/runner-go']), 'runner', 'the runner directory itself');
@@ -548,6 +557,171 @@ test('a space with no topic is given the default ones, and an entry is filed by 
   assert.deepEqual(splitSentences('lastTurnAt ?? createdAt 降序[1]。为什么? 因为[2]。a != b 时成立[3]！'),
     ['lastTurnAt ?? createdAt 降序[1]。', '为什么?', ' 因为[2]。', 'a != b 时成立[3]！']);
   assert.deepEqual(splitSentences('It holds. [2] Then `x?.y` stays whole[1].'), ['It holds. [2]', ' Then `x?.y` stays whole[1].']);
+});
+
+test('a space with no topics gets none of Orbit\'s: its topics are derived from the slugs its entries name, under its own categories, and derivation only adds', { skip }, async () => {
+  const h = await boot();
+  const owner = await account(h, 'owner of a non-Orbit space');
+  const ws = await workspace(h, owner.id);
+  const spaceId = await space(h, owner, ws, 'Release Garden');
+  const writer = wikiArticlesJobPrincipal(owner.id);
+  const [notesA, notesB, cache, flaky] = await ownerAdds(h, owner, spaceId, [
+    concept('Notes are cut from the tag', 'Each release note is written from the tag it ships.', { topics: ['release-notes'] }),
+    concept('A note names its pull requests', 'Every line of a release note links its pull request.', { topics: ['release-notes'] }),
+    concept('The build cache is keyed by lockfile', 'A changed lockfile invalidates the whole cache.', { topics: ['build-cache'] }),
+    concept('A flaky test is quarantined first', 'Quarantine a flaky test before you fix it.', { topics: ['flaky-tests'] }),
+    concept('Glaze pottery at cone six', 'Kilns fire stoneware hotter than earthenware.'),
+  ]);
+
+  // Before derivation the space has no topic, and its plan writes none: nothing of Orbit's is given to it.
+  const bare = await articlePlan(h, writer, spaceId);
+  expectStatus(bare, 200, 'the plan of a space with no topic');
+  assert.deepEqual(bare.body.topics, []);
+  assert.equal(bare.body.entries, 5);
+  assert.equal(bare.body.unassigned, 5, 'no topic, so no entry is in one');
+  assert.equal(await h.prisma.wikiTopic.count({ where: { spaceId } }), 0, 'the plan wrote no topic');
+
+  // What derivation is given: the slugs its own entries name, the most named first, and no category yet.
+  const derivation = await h.articles.derivation(writer, spaceId);
+  assert.ok(derivation);
+  assert.deepEqual(derivation.slugs.map((one) => [one.slug, one.entries]), [['release-notes', 2], ['build-cache', 1], ['flaky-tests', 1]]);
+  assert.deepEqual(new Set(derivation.slugs[0].titles), new Set(['Notes are cut from the tag', 'A note names its pull requests']));
+  assert.deepEqual(derivation.categories, []);
+
+  // What the model named, checked here: a slug the entries do not name is dropped, an incomplete answer is left for the
+  // next job, a category key is normalized, and a category keeps the first title it is given.
+  const before = h.published.length;
+  const made = await h.articles.deriveTopics(writer, spaceId, [
+    { slug: 'release-notes', title: 'Release notes', description: 'How release notes are written from tags.', category: 'shipping', categoryTitle: 'Shipping' },
+    { slug: 'build-cache', title: 'Build cache', description: 'How the build cache is keyed and invalidated.', category: 'Build CI', categoryTitle: 'Build & CI' },
+    { slug: 'flaky-tests', title: 'Flaky tests', description: '', category: 'build-ci', categoryTitle: 'Builds' },
+    { slug: 'sessions', title: 'Sessions', description: 'Not a slug these entries name.', category: 'platform', categoryTitle: 'Platform core' },
+  ]);
+  assert.deepEqual(made.sort(), ['build-cache', 'release-notes']);
+  assert.equal(h.published.slice(before).filter((id) => id === spaceId).length, 1, 'the new topics are announced once');
+  const rows = await h.prisma.wikiTopic.findMany({ where: { spaceId }, orderBy: { slug: 'asc' }, select: { slug: true, title: true, description: true, category: true, categoryTitle: true, pathPrefixes: true, derived: true } });
+  assert.deepEqual(rows, [
+    { slug: 'build-cache', title: 'Build cache', description: 'How the build cache is keyed and invalidated.', category: 'build-ci', categoryTitle: 'Build & CI', pathPrefixes: [], derived: true },
+    { slug: 'release-notes', title: 'Release notes', description: 'How release notes are written from tags.', category: 'shipping', categoryTitle: 'Shipping', pathPrefixes: [], derived: true },
+  ]);
+  for (const topic of ORBIT_SPACE_TOPICS) assert.ok(!rows.some((row) => row.slug === topic.slug), `no row of Orbit's ${topic.slug}`);
+
+  // The next job: the slug left over is offered again, with the categories in use; a category keeps its title.
+  const again = await h.articles.derivation(writer, spaceId);
+  assert.ok(again);
+  assert.deepEqual(again.slugs.map((one) => one.slug), ['flaky-tests']);
+  assert.deepEqual(again.categories, [{ key: 'build-ci', title: 'Build & CI' }, { key: 'shipping', title: 'Shipping' }]);
+  assert.deepEqual(await h.articles.deriveTopics(writer, spaceId, [
+    { slug: 'flaky-tests', title: 'Flaky tests', description: 'How flaky tests are quarantined and fixed.', category: 'build-ci', categoryTitle: 'Builds' },
+  ]), ['flaky-tests']);
+  const flakyRow = await h.prisma.wikiTopic.findFirst({ where: { spaceId, slug: 'flaky-tests' }, select: { categoryTitle: true } });
+  assert.equal(flakyRow?.categoryTitle, 'Build & CI', 'one category, one title');
+
+  // Membership: the derived topics have no path pattern, so each entry is its own slug's; the pottery concept is in no topic.
+  const plan = await articlePlan(h, writer, spaceId);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  assert.deepEqual(plan.body.topics.map((t: any) => [t.slug, t.category, t.entryCount]).sort(), [
+    ['build-cache', 'build-ci', 1], ['flaky-tests', 'build-ci', 1], ['release-notes', 'shipping', 2],
+  ]);
+  assert.equal(plan.body.unassigned, 1, 'an entry close to no topic is in no topic');
+  assert.deepEqual(new Set(inputIds(await input(h, writer, spaceId, 'release-notes'))), new Set([notesA, notesB]));
+  assert.deepEqual(inputIds(await input(h, writer, spaceId, 'build-cache')), [cache]);
+  assert.deepEqual(inputIds(await input(h, writer, spaceId, 'flaky-tests')), [flaky]);
+
+  // The directory: the space's own categories, A to Z, under the titles they carry — neither is one of Orbit's six.
+  const directory = await call(h, { bearer: owner.bearer }, 'GET', `/wiki/spaces/${spaceId}/articles`);
+  expectStatus(directory, 200, 'the directory');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  assert.deepEqual(directory.body.categories.map((c: any) => [c.key, c.title, c.topics.map((t: any) => t.slug)]), [
+    ['build-ci', 'Build & CI', ['build-cache', 'flaky-tests']],
+    ['shipping', 'Shipping', ['release-notes']],
+  ]);
+  assert.deepEqual(directory.body.uncategorized, []);
+
+  // A derived-topic space claims no file through an Orbit default pattern (membership.patterns): its
+  // topics carry no path patterns, so an anchor at docs/wiki, package.json, test/ or a *.sql file
+  // votes for nothing — and with no slug named and a weak text score, the entry is in no topic.
+  const unclaimed = await ownerAdds(h, owner, spaceId, [
+    convention('A migration is reversible', 'Migrations carry a down step beside the up step.', 'db/001_init.sql'),
+    pitfall('Foreign keys are named', 'A foreign key is named fk_table_column.', 'db/002_fk.sql'),
+    concept('Node scripts go through npm', 'Run repository scripts through npm, never node directly.', { anchors: [{ type: 'path', path: 'package.json' }] }),
+    pitfall('Rendered pages need a clean checkout', 'A dirty checkout makes the rendered pages lie.', 'docs/wiki/build.md'),
+    pitfall('A fixture is rebuilt per run', 'Fixtures are rebuilt at the start of a run.', 'test/fixtures.spec.ts'),
+  ]);
+  const withAnchors = await articlePlan(h, writer, spaceId);
+  assert.equal(withAnchors.body.entries, 10);
+  assert.equal(withAnchors.body.unassigned, 6, 'the pottery entry and the five anchored ones: no Orbit default pattern claims a path here');
+  const claimed = new Set(
+    (await Promise.all(['release-notes', 'build-cache', 'flaky-tests'].map((slug) => input(h, writer, spaceId, slug)))).flatMap(inputIds),
+  );
+  for (const id of unclaimed) assert.ok(!claimed.has(id), `no topic claims ${id}`);
+
+  // A slug that appears later becomes a topic; the topics derived already are never renamed or removed.
+  const kept = await topicRows(h, spaceId);
+  await ownerAdds(h, owner, spaceId, [concept('The docs site builds from main', 'The docs site is rebuilt on every push to main.', { topics: ['docs-site', 'release-notes'] })]);
+  const later = await h.articles.derivation(writer, spaceId);
+  assert.deepEqual(later?.slugs.map((one) => one.slug), ['docs-site']);
+  assert.deepEqual(await h.articles.deriveTopics(writer, spaceId, [
+    { slug: 'release-notes', title: 'Renamed', description: 'A rename derivation never makes.', category: 'other', categoryTitle: 'Other' },
+    { slug: 'docs-site', title: 'Docs site', description: 'How the documentation site is built.', category: 'shipping', categoryTitle: 'Ship it' },
+  ]), ['docs-site']);
+  const after = JSON.parse(await topicRows(h, spaceId)) as Array<Record<string, unknown>>;
+  assert.equal(JSON.stringify(after.filter((row) => row.slug !== 'docs-site')), kept, 'the derived topics kept every byte');
+  assert.equal(after.find((row) => row.slug === 'docs-site')?.category_title, 'Shipping', 'the category in use keeps its title');
+});
+
+// ── 1b. membership: the text floor, and any checkout root ──────────────────────────────────────
+
+test('an entry under the text floor is in no topic, one above joins as before, and a workspace work directory is stripped like the Orbit forms', { skip }, async () => {
+  const h = await boot();
+
+  // The floor in isolation, on the fixture the demo misfiled (design B, "Membership"): SQL DDL
+  // conventions whose weak text scores joined "Wiki" when any positive score won. Under the floor
+  // none of them is in a topic; a genuine fit is above it and joins as before.
+  const orbitTopics = ORBIT_SPACE_TOPICS.map((topic) => ({ slug: topic.slug, title: topic.title, description: topic.description, pathPrefixes: [...topic.pathPrefixes] }));
+  const below = ['ddl-review', 'ddl-down', 'ddl-fk', 'ddl-timestamps'];
+  const fixture = [
+    { id: 'ddl-review', revision: 1, title: 'DDL review before a merge', summary: 'A schema change is reviewed before it merges.', aliases: [], topics: [], paths: [] },
+    { id: 'ddl-down', revision: 1, title: 'Migrations carry a down step', summary: 'A migration ships a down step beside its up step.', aliases: [], topics: [], paths: [] },
+    { id: 'ddl-fk', revision: 1, title: 'Foreign keys are named', summary: 'A foreign key is named fk_table_column.', aliases: [], topics: [], paths: [] },
+    { id: 'ddl-timestamps', revision: 1, title: 'Tables carry created_at', summary: 'A table carries created_at and updated_at.', aliases: [], topics: [], paths: [] },
+    { id: 'genuine-wiki', revision: 1, title: 'Wiki entries are reviewed before they go live', summary: 'The wiki holds entries, and a review decides what is pushed.', aliases: [], topics: [], paths: [] },
+  ];
+  const scored = assignTopics(fixture, orbitTopics);
+  for (const id of below) assert.equal(scored.topicOf.has(id), false, `${id} is under the floor: in no topic`);
+  assert.equal(scored.topicOf.get('genuine-wiki'), 'wiki', 'a genuine fit is above the floor and joins as before');
+  assert.equal(scored.unassigned, below.length);
+
+  // wikiRepoPath: a workspace's work directory is a checkout root, beside the worktree form and
+  // /root/orbit/; a sibling prefix and a path under no root are left alone.
+  assert.equal(wikiRepoPath('/home/dev/acme-repo/src/x.py', ['/home/dev/acme-repo']), 'src/x.py');
+  assert.equal(wikiRepoPath('/home/dev/acme-repo/src/x.py', ['/home/dev/acme-repo/']), 'src/x.py', 'a trailing slash is not doubled');
+  assert.equal(wikiRepoPath('/home/dev/acme-repo-other/src/x.py', ['/home/dev/acme-repo']), '/home/dev/acme-repo-other/src/x.py', 'a sibling prefix is not stripped');
+  assert.equal(wikiRepoPath('/home/dev/acme-repo/src/x.py'), '/home/dev/acme-repo/src/x.py', 'no root: left absolute');
+  assert.equal(wikiRepoPath('/root/.orbit/worktrees/0a1b2c/src/x.py', ['/home/dev/acme-repo']), 'src/x.py', 'the worktree form still strips');
+  assert.equal(wikiRepoPath('/root/orbit/src/x.py', ['/home/dev/acme-repo']), 'src/x.py', 'the Orbit checkout still strips');
+  assert.equal(wikiRepoPath('./src/x.py'), 'src/x.py', 'a leading ./ still goes');
+
+  // The same through the database: a workspace with workDir /home/dev/acme-repo bound to the space,
+  // and an entry anchored under it, is read as the repository-relative path, so a topic's pattern
+  // files it where no pattern would have claimed the absolute form.
+  const owner = await account(h, 'owner of the acme space');
+  const ws = await workspace(h, owner.id, '/home/dev/acme-repo');
+  const spaceId = await space(h, owner, ws, 'Acme');
+  const writer = wikiArticlesJobPrincipal(owner.id);
+  await h.prisma.wikiTopic.create({ data: {
+    ownerId: owner.id, spaceId, slug: 'python-src', title: 'Python source',
+    description: 'The Python source tree.', category: null, categoryTitle: null, pathPrefixes: ['src/'], derived: true,
+  } });
+  const [absolute] = await ownerAdds(h, owner, spaceId, [
+    pitfall('Calls go through the client module', 'Every call goes through the client module, never a raw request.', '/home/dev/acme-repo/src/x.py'),
+  ]);
+  const planned = await articlePlan(h, writer, spaceId);
+  assert.equal(planned.body.entries, 1);
+  assert.equal(planned.body.unassigned, 0, 'the stripped path is claimed by src/');
+  const inputAnswer = await input(h, writer, spaceId, 'python-src');
+  assert.deepEqual(inputIds(inputAnswer), [absolute]);
+  assert.deepEqual(inputAnswer.body.entries[0].paths, ['src/x.py'], 'the workspace work directory is stripped');
 });
 
 // ── 2. validation ───────────────────────────────────────────────────────────────────────────────
@@ -753,15 +927,22 @@ test('a split topic is an overview and its subtopic parts; a part with no footno
   assert.deepEqual(new Set(stored[1].entryIds), new Set([s.e.wikiA, s.e.wikiAbs]));
   expectStatus(await call(h, { bearer: s.owner.bearer }, 'GET', `/wiki/spaces/${s.spaceId}/articles/wiki/2`), 404, 'the dropped part');
 
-  // The directory: six categories in order, each topic with its article and parts.
+  // The directory: the space's own categories A to Z by title, each topic A to Z with its article and parts.
   const directory = await call(h, { bearer: s.owner.bearer }, 'GET', `/wiki/spaces/${s.spaceId}/articles`);
   expectStatus(directory, 200, 'the directory');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  assert.deepEqual(directory.body.categories.map((c: any) => [c.key, c.title]), CONTRACT.articles.categories.map((c: any) => [c.key, c.title]));
+  assert.deepEqual(directory.body.categories.map((c: any) => [c.key, c.title]), [
+    ['clients', 'Clients & UI'],
+    ['collaboration', 'Collaboration'],
+    ['data', 'Data & backend'],
+    ['engineering', 'Engineering workflow'],
+    ['platform', 'Platform core'],
+    ['runner', 'Runner & engines'],
+  ]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const platform = directory.body.categories.find((c: any) => c.key === 'platform');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  assert.deepEqual(platform.topics.map((t: any) => t.slug), ['sessions', 'tasks', 'projects', 'watches-wakeups', 'wiki']);
+  assert.deepEqual(platform.topics.map((t: any) => t.title), ['Projects & landing', 'Sessions', 'Tasks & dispatch', 'Watches & wakeups', 'Wiki']);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const wikiTopic = platform.topics.find((t: any) => t.slug === 'wiki');
   assert.equal(wikiTopic.title, 'Wiki');

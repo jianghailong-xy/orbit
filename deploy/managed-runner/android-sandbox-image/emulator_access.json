@@ -1,0 +1,11 @@
+{
+  "unprotected": [],
+  "allowlist": [{
+    "iss": "orbit-emu-init",
+    "protected": [
+      "/android[.]emulation[.]control[.]EmulatorController/getScreenshot",
+      "/android[.]emulation[.]control[.]SnapshotService/ListSnapshots",
+      "/android[.]emulation[.]control[.]SnapshotService/LoadSnapshot"
+    ]
+  }]
+}

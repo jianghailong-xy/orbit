@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountSandboxView, SandboxEventView } from '@orbit/shared';
+import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import payloads from '../test/sandboxSettingsPayloads.json';
 import {
   chartNumber,
   chartTop,
   dayLabel,
   daysInMonth,
-  monthSlots,
+  shiftMonth,
   accountDiskLine,
+  androidLabel,
   billName,
   coreHoursLine,
   coreHoursNumber,
@@ -185,14 +187,12 @@ describe('the usage charts\' scale and labels', () => {
     expect([daysInMonth('2026-12'), daysInMonth('2026-11'), daysInMonth('2028-02')]).toEqual([31, 30, 29]);
   });
 
-  it('draws the months from the first with any usage: six at least, twelve at most, across a year\'s end', () => {
-    expect(monthSlots([{ month: '2026-12', coreHours: 0 }], '2026-12')).toEqual(['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']);
-    expect(monthSlots([{ month: '2027-02', coreHours: 1 }, { month: '2026-10', coreHours: 2 }], '2027-02')).toEqual([
-      '2026-09', '2026-10', '2026-11', '2026-12', '2027-01', '2027-02',
-    ]);
-    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')).toHaveLength(12);
-    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-01', coreHours: 2 }], '2027-03')[0]).toBe('2026-04');
-    expect(monthSlots([{ month: '2027-03', coreHours: 1 }, { month: '2026-07', coreHours: 2 }], '2027-03')).toHaveLength(9);
+  it('shifts calendar months across year boundaries', () => {
+    expect(shiftMonth('2026-12', 0)).toBe('2026-12');
+    expect(shiftMonth('2026-12', -1)).toBe('2026-11');
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
+    expect(shiftMonth('2026-02', -14)).toBe('2024-12');
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
   });
 });
 
@@ -250,5 +250,24 @@ describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when
   it('counts hours where a wait took hours', () => {
     expect([waitLine(45_000), waitLine(12 * 60_000), waitLine(12 * 60_000 + 5_000), waitLine(2 * 3_600_000), waitLine(130 * 60_000 + 9_000)])
       .toEqual(['45 s', '12 min', '12 min 5 s', '2 h', '2 h 10 min']);
+  });
+});
+
+describe('Android sandbox rows from the apiserver', () => {
+  it('uses the Android profile and never promises disk retention for a discarded device', () => {
+    const rows = androidPayloads.purged.account.items as AccountSandboxView[];
+    const expired = rows.find((row) => row.stopReason === 'TTL')!;
+    expect(androidLabel(expired)).toBe('Android · api36-phone');
+    expect(accountDiskLine(expired)).toBeNull();
+    expect(timeLine(expired, Date.parse(expired.purgedAt!))).toBeNull();
+    expect(deletedLine(expired)).toMatch(/^Stopped: its time ran out · Device discarded on /);
+    expect((androidPayloads.history as SandboxEventView[]).slice(-2).map(historyLine)).toEqual([
+      'Stopped: its time ran out', 'Deleted',
+    ]);
+  });
+
+  it('separates the stop behavior of Android and Linux when turning sandboxes off', () => {
+    const copy = turnOffQuestion(2, 1).description;
+    expect(copy).toContain('Android devices are discarded. Linux disks are kept for 30 days.');
   });
 });

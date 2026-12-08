@@ -7,7 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandbox, ManagedSandboxEvent } from '@prisma/client';
+import type { ManagedSandbox, ManagedSandboxEvent, Prisma } from '@prisma/client';
 import { PermissionMode, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
@@ -28,6 +28,13 @@ import {
   parseAccountSandboxPageQuery,
   SANDBOX_HISTORY_GROUPS,
 } from './sandbox-account-page';
+import {
+  fetchRunnerSandboxPage,
+  parseRunnerSandboxPageQuery,
+  runnerSandboxBucketWhere,
+  runnerSandboxQueryWhere,
+  runnerSandboxStateWhere,
+} from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
 import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
@@ -75,6 +82,8 @@ const TURN_OFF_STOPS: ManagedSandbox['state'][] = ['RESOLVING', 'PROVISIONING', 
 const REFUSED_MODES: readonly string[] = [PermissionMode.PLAN, PermissionMode.DONT_ASK];
 
 export class SandboxCreateDto {
+  @IsOptional() @IsIn(['LINUX', 'ANDROID']) kind?: 'LINUX' | 'ANDROID';
+  @IsOptional() @IsString() profile?: string;
   /** What the sandbox is for, in one short sentence. Required: optional here so that create refuses its absence in its own words. */
   @IsOptional() @IsString() purpose?: string | null;
   @IsOptional() @IsString() @MaxLength(512) image?: string;
@@ -114,6 +123,8 @@ export interface SandboxCaller {
 
 /** A sandbox as the routes answer it (ids are encoded for the wire by the response layer). */
 export interface SandboxView {
+  kind: ManagedSandbox['kind'];
+  profile: string | null;
   id: string;
   state: ManagedSandbox['state'];
   /** What it is for, as its creator said; null on one made before create asked (migration 2199). */
@@ -150,7 +161,7 @@ export interface SandboxView {
 export function sandboxView(row: ManagedSandbox, queuePosition: number | null = null): SandboxView {
   const queued = row.state === 'QUEUED';
   return {
-    id: row.id,
+    id: row.id, kind: row.kind, profile: row.androidProfile,
     state: row.state,
     purpose: row.purpose,
     imageRef: row.imageRef,
@@ -185,6 +196,13 @@ export interface AccountSandboxView extends SandboxView {
 /** One page of an account's sandboxes (`GET /sandboxes/account/page`, §9). */
 export interface AccountSandboxPage {
   items: AccountSandboxView[];
+  nextCursor: string | null;
+  total: number;
+}
+
+/** One page of kept sandboxes for agents and the CLI (`GET /runner/sandboxes/page`). */
+export interface RunnerSandboxPage {
+  items: SandboxView[];
   nextCursor: string | null;
   total: number;
 }
@@ -312,6 +330,8 @@ export class SandboxControl {
     await this.refuseIneligible(caller.accountId);
     const purpose = checkedPurpose(dto.purpose, caller.runnerId !== null);
     const row = await lifecycle.create({
+      ...(dto.kind && { kind: dto.kind }),
+      ...(dto.profile !== undefined && { profile: dto.profile }),
       accountId: caller.accountId,
       purpose,
       createdBySessionId: session?.id ?? null,
@@ -381,6 +401,84 @@ export class SandboxControl {
       ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
     }));
+  }
+
+  /**
+   * Paginated, filterable list of the account's kept sandboxes (`GET /runner/sandboxes/page`):
+   * calling session's first, then other active/queued, then other stopped (wakeable), then other failed,
+   * newest first within each bucket. Mounts and queue positions are read only for the page returned.
+   */
+  async listPage(
+    caller: SandboxCaller,
+    query: { cursor?: string; limit?: string; query?: string; state?: string; mine?: string },
+  ): Promise<RunnerSandboxPage> {
+    const lifecycle = this.lifecycle();
+    const session = await this.callingSession(caller);
+    const parsed = parseRunnerSandboxPageQuery(query);
+    const sessionId = session?.id ?? null;
+
+    const commonClauses: Prisma.ManagedSandboxWhereInput[] = [
+      { accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
+    ];
+    const queryWhere = runnerSandboxQueryWhere(parsed.query, parsed.queryIdMatch);
+    if (queryWhere) commonClauses.push(queryWhere);
+
+    const countWhere: Prisma.ManagedSandboxWhereInput = {
+      AND: [
+        ...commonClauses,
+        runnerSandboxStateWhere(parsed.state),
+        ...(parsed.mine ? [{ runsForSessionId: sessionId }] : []),
+      ],
+    };
+
+    const [total, page] = await Promise.all([
+      this.prisma.managedSandbox.count({ where: countWhere }),
+      fetchRunnerSandboxPage(
+        async ({ bucket, after, take }) => {
+          const bucketWhere = runnerSandboxBucketWhere(bucket, sessionId, parsed.mine, parsed.state);
+          if (!bucketWhere) return [];
+          const and: Prisma.ManagedSandboxWhereInput[] = [...commonClauses, bucketWhere];
+          if (after) {
+            and.push({
+              OR: [
+                { createdAt: { lt: after.createdAt } },
+                { createdAt: after.createdAt, id: { lt: after.id } },
+              ],
+            });
+          }
+          return this.prisma.managedSandbox.findMany({
+            where: { AND: and },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+          });
+        },
+        {
+          cursor: parsed.cursor,
+          limit: parsed.limit,
+          sessionId,
+          mine: parsed.mine,
+        },
+      ),
+    ]);
+
+    const rows = page.rows;
+    const [mounts, views] = await Promise.all([
+      sandboxMountViews(
+        this.prisma,
+        rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id),
+        new Date(),
+      ),
+      Promise.all(rows.map((row) => this.view(row))),
+    ]);
+
+    return {
+      items: rows.map((row, index) => ({
+        ...views[index],
+        ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
+      })),
+      nextCursor: page.nextCursor,
+      total,
+    };
   }
 
   /** The titles of the account's own sessions among `ids`; one that is gone, or another account's, has none. */
@@ -546,7 +644,7 @@ export class SandboxControl {
     const stopped: string[] = [];
     try {
       const rows = await inSandboxAccount(this.prisma, accountId, (tx) =>
-        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, state: { in: TURN_OFF_STOPS } }, select: { id: true } }));
+        tx.managedSandbox.findMany({ where: { accountId, deploymentId: lifecycle.deploymentId, OR: [{ state: { in: TURN_OFF_STOPS } }, { kind: 'ANDROID', state: 'STOPPING', stopReason: null }] }, select: { id: true } }));
       for (const { id } of rows) {
         await lifecycle.stop(accountId, id, 'TURNED_OFF_IN_SETTINGS');
         stopped.push(id);
@@ -599,9 +697,10 @@ export class SandboxControl {
     const session = await this.callingSession(caller);
     const row = await this.prisma.managedSandbox.findFirst({
       where: { id: sandboxId, accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
-      select: { runsForSessionId: true },
+      select: { runsForSessionId: true, kind: true },
     });
     if (!row) throw new NotFoundException('sandbox not found');
+    if (row.kind === 'ANDROID') throw new BadRequestException({ code: 'SANDBOX_ANDROID_ACTION_UNSUPPORTED', operation: 'seed', message: 'Checkout seeding requires a Linux sandbox. Install the APK with adb.' });
     if (!session || row.runsForSessionId !== session.id) {
       throw new ForbiddenException({ code: SANDBOX_SEED_REFUSED, message: 'Only the session this sandbox runs for seeds it.' });
     }

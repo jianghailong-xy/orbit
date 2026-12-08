@@ -14,6 +14,9 @@
  * Mirrored in OrbitKit (`OrbitEvent.swift`) and Android (`OrbitEvent.kt`).
  */
 
+import type { SandboxView } from '@orbit/shared';
+import { STOP_WORDS } from './sandboxRows';
+
 export type OrbitEventTone = 'neutral' | 'ok' | 'warn' | 'error';
 
 export type OrbitEventKind = 'orbit' | 'sandbox' | 'reply-file';
@@ -31,6 +34,21 @@ export type OrbitWrittenNotice = {
   kind: OrbitEventKind;
   facts: OrbitEventFact[];
 };
+
+/** Live sandbox state used to reconcile a historical "Sandbox running" transcript card once the sandbox settles. */
+export type SandboxLiveStatus = {
+  state: SandboxView['state'];
+  kind?: SandboxView['kind'];
+  stopReason?: SandboxView['stopReason'];
+  failure?: string | null;
+};
+
+const RUNNING_SANDBOX_STATES = new Set<SandboxView['state']>(['RUNNING', 'SEEDING']);
+
+/** Quick check for whether an Orbit-written turn is a "Sandbox <id> is running, ..." notice. */
+export function isSandboxRunningNoticeText(text: string): boolean {
+  return /^Sandbox\s+[A-Za-z0-9-]+\s+is running,/i.test(text.trim());
+}
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -68,6 +86,7 @@ function firstSentence(text: string): string {
 export function parseSandboxNotice(
   text: string,
   formatTime?: (iso: string) => string,
+  lookupSandbox?: (id: string) => SandboxLiveStatus | undefined,
 ): OrbitWrittenNotice | null {
   const trimmed = text.trim();
   const head = trimmed.match(/^Sandbox\s+([A-Za-z0-9-]+)\s+([\s\S]+)$/);
@@ -87,6 +106,55 @@ export function parseSandboxNotice(
     const checkoutIn = tail.match(/Its checkout is in ([^.\n]+)\./)?.[1]?.trim();
     const seedFailure = tail.match(/Its checkout was not copied in:\s*([^.\n]+?)(?:\s+It waited |\s*$)/)?.[1]?.trim();
     const waited = tail.match(/It waited (.+?) for room\./)?.[1]?.trim();
+
+    const live = lookupSandbox?.(id);
+    if (live && !RUNNING_SANDBOX_STATES.has(live.state)) {
+      const stopWord = live.stopReason ? (STOP_WORDS[live.stopReason] ?? live.stopReason) : null;
+      const failureReason = (live.failure ?? '').replace(/^[A-Z_]+:\s*/, '').trim();
+      let title: string;
+      let tone: OrbitEventTone = 'neutral';
+      let statusFact: string;
+      const summaryParts = [image];
+
+      if (live.state === 'STOPPING') {
+        title = 'Sandbox stopping';
+        statusFact = 'Stopping';
+      } else if (live.state === 'FAILED') {
+        title = 'Sandbox failed';
+        tone = 'error';
+        if (failureReason) summaryParts.push(firstSentence(failureReason));
+        statusFact = failureReason ? `Failed: ${failureReason}` : 'Failed';
+      } else if (live.state === 'PURGED' && live.kind !== 'ANDROID') {
+        title = 'Sandbox deleted';
+        statusFact = 'Deleted';
+      } else if (live.state === 'PURGED') {
+        title = 'Sandbox stopped';
+        summaryParts.push(stopWord ?? 'device discarded');
+        statusFact = stopWord ? `Stopped: ${stopWord} · device discarded` : 'Stopped · device discarded';
+      } else {
+        title = 'Sandbox stopped';
+        if (stopWord) summaryParts.push(stopWord);
+        statusFact = stopWord ? `Stopped: ${stopWord}` : 'Stopped';
+      }
+      if (seedFailure && live.state !== 'FAILED') summaryParts.push('checkout not copied');
+
+      const facts: OrbitEventFact[] = [
+        { label: 'Status', value: statusFact },
+        { label: 'Image', value: image, mono: true },
+      ];
+      if (checkoutIn) facts.push({ label: 'Checkout', value: checkoutIn, mono: true });
+      if (seedFailure) facts.push({ label: 'Checkout', value: `Not copied: ${seedFailure}` });
+      if (waited) facts.push({ label: 'Waited', value: `${waited} for room` });
+      facts.push({ label: 'Sandbox', value: id, mono: true });
+
+      return {
+        title,
+        summary: summaryParts.join(' · '),
+        tone,
+        kind: 'sandbox',
+        facts,
+      };
+    }
 
     const summaryParts = [image];
     if (until) summaryParts.push(`until ${until}`);
@@ -296,8 +364,9 @@ export function parseReplyFileWakeNotice(text: string): OrbitWrittenNotice | nul
 export function parseOrbitWrittenNotice(
   text: string,
   formatTime?: (iso: string) => string,
+  lookupSandbox?: (id: string) => SandboxLiveStatus | undefined,
 ): OrbitWrittenNotice | null {
-  return parseSandboxNotice(text, formatTime) ?? parseReplyFileWakeNotice(text);
+  return parseSandboxNotice(text, formatTime, lookupSandbox) ?? parseReplyFileWakeNotice(text);
 }
 
 /** Whether a generic (unparsed) Orbit-written line carries an attention-worthy heading. */

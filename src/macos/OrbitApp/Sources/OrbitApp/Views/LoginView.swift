@@ -471,3 +471,54 @@ struct OrbitAppIcon: View {
         .frame(width: size, height: size)
     }
 }
+
+/// The web sidebar's unboxed vector mark (`TasksSidePanel.tsx` / `favicon.svg`): the 64-unit
+/// brand-gradient orbit ring, satellite and terminal prompt with no outer app-icon tile, so it
+/// stays sharp at 22pt in the macOS sidebar instead of raster-scaling `NSApp.applicationIconImage`.
+struct OrbitBrandMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Canvas { ctx, canvas in
+            ctx.scaleBy(x: canvas.width / 64, y: canvas.height / 64)
+            let start = CGPoint(x: 14, y: 12)
+            let end = CGPoint(x: 50, y: 54)
+            let brand = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [
+                    Color(red: 91 / 255, green: 139 / 255, blue: 1),
+                    Color(red: 51 / 255, green: 112 / 255, blue: 1)
+                ]),
+                startPoint: start, endPoint: end
+            )
+            let ring = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [
+                    Color(red: 91 / 255, green: 139 / 255, blue: 1, opacity: 0.6),
+                    Color(red: 51 / 255, green: 112 / 255, blue: 1, opacity: 0.6)
+                ]),
+                startPoint: start, endPoint: end
+            )
+
+            var orbit = ctx
+            orbit.translateBy(x: 32, y: 32)
+            orbit.rotate(by: .degrees(-26))
+            orbit.translateBy(x: -32, y: -32)
+            orbit.stroke(Path(ellipseIn: CGRect(x: 4, y: 19.5, width: 56, height: 25)),
+                         with: ring, lineWidth: 3.4)
+            orbit.fill(Path(ellipseIn: CGRect(x: 50.6, y: 20.2, width: 10.8, height: 10.8)),
+                       with: brand)
+
+            ctx.fill(Path(roundedRect: CGRect(x: 19, y: 20, width: 26, height: 24),
+                          cornerRadius: 6, style: .continuous),
+                     with: brand)
+            var prompt = Path()
+            prompt.move(to: CGPoint(x: 25, y: 27.5))
+            prompt.addLine(to: CGPoint(x: 30, y: 32))
+            prompt.addLine(to: CGPoint(x: 25, y: 36.5))
+            prompt.move(to: CGPoint(x: 33, y: 35.8))
+            prompt.addLine(to: CGPoint(x: 39.5, y: 35.8))
+            ctx.stroke(prompt, with: .color(.white),
+                       style: StrokeStyle(lineWidth: 2.9, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+    }
+}

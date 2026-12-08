@@ -131,12 +131,13 @@ class SandboxesSettingsTest {
         assertTrue(page.contains(AccountSandboxes.HERO_NOTE))
         assertTrue(page.contains("title=\"${AccountSandboxes.RUNNING_AND_PENDING_HEADER}\""))
         assertTrue(page.contains("'${AccountSandboxes.EMPTY_RUNNING}'"))
-        assertTrue(page.contains("title=\"${AccountSandboxes.BY_MONTH_HEADER}\""))
+        assertTrue(page.contains("aria-label=\"${AccountSandboxes.PREVIOUS_MONTH}\""))
+        assertTrue(page.contains("aria-label=\"${AccountSandboxes.NEXT_MONTH}\""))
         assertTrue(page.contains("title=\"${AccountSandboxes.HISTORY_HEADER}\""))
         assertTrue(page.contains(">${AccountSandboxes.ALL_SANDBOXES_LABEL}<"))
         assertTrue(page.contains("'${AccountSandboxes.EMPTY_HISTORY}'"))
         assertTrue(page.contains("title=\"${AccountSandboxes.STOP_TITLE}\""))
-        assertTrue(page.contains("description=\"${AccountSandboxes.STOP_DESCRIPTION}\""))
+        assertTrue(page.contains("\"${AccountSandboxes.STOP_DESCRIPTION}\""))
         assertTrue(page.contains(AccountSandboxes.COULD_NOT_LOAD))
         assertTrue(rows.contains("title: 'Turn sandboxes off?'"))
         assertTrue(swift.contains(AccountSandboxes.PAGE_DESCRIPTION))
@@ -175,12 +176,50 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Run the apiserver pg specs for the canary fix").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Enable toggle, hero, running-now line, and active row resources are rendered
+        // Enable toggle, hero, running-now line, and active row resources are rendered; By month is removed
         compose.onNodeWithTag("sandboxes-enable").assertIsOn()
         compose.onNodeWithTag("sandboxes-running-now").assertExists()
+        compose.onNodeWithTag("sandboxes-hero-month").assertTextEquals("December 2026 so far")
+        compose.onNodeWithTag("sandboxes-month-next").assertIsNotEnabled()
         compose.onNodeWithText(AccountSandboxes.RUNNING_AND_PENDING_HEADER).assertExists()
-        compose.onNodeWithText(AccountSandboxes.BY_MONTH_HEADER).assertExists()
+        compose.onAllNodesWithText("By month").assertCountEquals(0)
         compose.onNodeWithText(AccountSandboxes.HISTORY_HEADER).assertExists()
+
+        // Switching months via prev/next buttons (including past months with 0 usage)
+        compose.onNodeWithTag("sandboxes-month-prev").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("November 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("sandboxes-hero-hours").assertTextEquals("1.5")
+        compose.onNodeWithTag("sandboxes-month-next").assertIsEnabled()
+
+        // Swipe right reveals an even earlier month (October 2026)
+        compose.onNodeWithTag("sandboxes-month-pager").performTouchInput { swipeRight() }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("October 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("sandboxes-hero-hours").assertTextEquals("2.5")
+
+        // Swipe right again into a zero-usage month (September 2026)
+        compose.onNodeWithTag("sandboxes-month-pager").performTouchInput { swipeRight() }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("September 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("sandboxes-hero-hours").assertTextEquals("0")
+
+        // Swipe left returns forward toward newer months
+        compose.onNodeWithTag("sandboxes-month-pager").performTouchInput { swipeLeft() }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("October 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("sandboxes-month-next").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("November 2026").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("sandboxes-month-next").performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("December 2026 so far").fetchSemanticsNodes().isNotEmpty()
+        }
 
         // Turning off asks for confirmation with running count
         compose.onNodeWithTag("sandboxes-enable").performClick()

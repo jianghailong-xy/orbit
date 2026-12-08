@@ -230,9 +230,23 @@ async function session(h: Harness, ownerId: string, workspaceId: string, runnerI
   return id;
 }
 
-async function project(h: Harness, ownerId: string, title: string): Promise<string> {
+async function project(
+  h: Harness,
+  ownerId: string,
+  title: string,
+  bound?: { workspaceId: string; runnerId: string },
+): Promise<string> {
   const id = randomUUID();
   await h.sql.query(`INSERT INTO "project"("id","title","owner_id","updated_at") VALUES ($1,$2,$3,now())`, [id, title, ownerId]);
+  if (bound) {
+    const taskId = randomUUID();
+    await h.sql.query(
+      `INSERT INTO "task"("id","title","owner_id","creator_type","creator_id","status","project_id","completion_criterion","updated_at")
+       VALUES ($1,'a task',$2,'USER',$2,'OPEN'::task_status,$3,'OWNER_CONFIRMED',now())`,
+      [taskId, ownerId, id],
+    );
+    await session(h, ownerId, bound.workspaceId, bound.runnerId, taskId);
+  }
   return id;
 }
 
@@ -292,9 +306,10 @@ async function scene(h: Harness): Promise<Scene> {
   );
   assert.equal(made_.rowCount, 1, 'the space\'s first draft is made on the server');
   const ordinary = await session(h, owner.id, ws, machine.id);
-  const projectId = await project(h, owner.id, PROJECT);
-  await project(h, owner.id, TWIN);
-  await project(h, owner.id, TWIN);
+  const bound = { workspaceId: ws, runnerId: machine.id };
+  const projectId = await project(h, owner.id, PROJECT, bound);
+  await project(h, owner.id, TWIN, bound);
+  await project(h, owner.id, TWIN, bound);
   for (const slug of ['wiki', 'sessions']) await topic(h, owner.id, spaceId, slug);
   return {
     owner,
@@ -750,7 +765,7 @@ test('the gate reads a closed-set value as what its wrapping holds, and names wh
     [`${at}.entryKinds[2]`, '"Decision" is no kind of entry'],
     [`${at}.entryKinds[3]`, '"`a` and `b`" is no kind of entry'],
     [`${at}.topics[0]`, '"wiki ops" is not a topic of this space'],
-    [`${at}.projects[0]`, `no project of this account is titled "\`${PROJECT}\`" or has that id`],
+    [`${at}.projects[0]`, `no project of this space is titled "\`${PROJECT}\`" or has that id`],
     ['plan.docs[2].title ', '"title " is not a field of the plan schema'],
   ]) {
     expectGate(answer, path.endsWith('kind') || path.endsWith('title ') ? 'schema' : 'references', path, `the value at ${path}`);
@@ -1038,4 +1053,31 @@ test('the migration\'s CHECKs are the contract\'s closed sets, and a space has o
     [s.owner.id],
   );
   assert.equal(left.rows[0].n, 0);
+});
+
+test('the gate resolves projects only within the space and refuses a foreign space\'s project by id and by title', { skip }, async () => {
+  const h = await boot();
+  const s = await scene(h);
+  const otherTitle = `Foreign Space Project ${randomUUID().slice(0, 8)}`;
+  const otherProjectId = await project(h, s.owner.id, otherTitle);
+  const byId = planOf(20);
+  (byId.docs as Array<{ sections: Array<{ sources: { sessions?: { projects: string[] } } }> }>)[4].sections[2].sources.sessions!.projects = [otherProjectId];
+  const refusedById = await draft(h, s, null, byId);
+  expectGate(refusedById, 'references', 'plan.docs[4].sections[2].sources.sessions.projects[0]', 'foreign project by id');
+  assert.ok(
+    (refusedById.body.errors as Array<{ path: string; message: string }>)
+      .find((e) => e.path === 'plan.docs[4].sections[2].sources.sessions.projects[0]')!
+      .message.startsWith('no project of this space'),
+  );
+  assert.ok(!JSON.stringify(refusedById.body).includes(otherTitle), 'refusal by id must not leak foreign project title');
+
+  const byTitle = planOf(20);
+  (byTitle.docs as Array<{ sections: Array<{ sources: { sessions?: { projects: string[] } } }> }>)[4].sections[2].sources.sessions!.projects = [otherTitle];
+  const refusedByTitle = await draft(h, s, null, byTitle);
+  expectGate(refusedByTitle, 'references', 'plan.docs[4].sections[2].sources.sessions.projects[0]', 'foreign project by title');
+  assert.ok(
+    (refusedByTitle.body.errors as Array<{ path: string; message: string }>)
+      .find((e) => e.path === 'plan.docs[4].sections[2].sources.sessions.projects[0]')!
+      .message.startsWith('no project of this space'),
+  );
 });

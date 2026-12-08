@@ -393,8 +393,8 @@ describe('project entries in the session list', { timeout: 60_000 }, () => {
     for (const answer of ['Confirm done', 'Chat about this', 'Approve', 'Reject', 'Start project']) {
       expect(actions).not.toContain(answer);
     }
-    // Grouping reads the complete list even in a workspace with no manual folders.
-    expect(listCalls.some((p) => p.includes(`workspaceId=${WORKSPACE_ID}`) && !p.includes('limit='))).toBe(true);
+    // Grouping reads the server's listing even in a workspace with no manual folders.
+    expect(listCalls.some((p) => p.startsWith('/sessions/listing?') && p.includes(`workspaceId=${WORKSPACE_ID}`))).toBe(true);
   });
 
   it('merges Completed members and uses the Open coordinator without showing its session row', async () => {

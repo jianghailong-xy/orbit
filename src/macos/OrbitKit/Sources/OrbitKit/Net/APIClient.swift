@@ -226,18 +226,6 @@ public final class APIClient: @unchecked Sendable {
                                       projectId: projectId, includeLanding: includeLanding)
     }
 
-    /// The scheduled folder always reads a plain array, independent of the Open list cursor.
-    public func listScheduledRuns(workspaceID: String, view: SessionView) async throws -> [Session] {
-        // Every list row carries runSource, and the folder keeps only SCHEDULE rows, so a server that ignores
-        // `scheduled` (an older one answers its whole list) shows an empty folder rather than a person's sessions.
-        let rows: [Session] = try await getCancellable("sessions", query: [
-            URLQueryItem(name: "workspaceId", value: workspaceID),
-            URLQueryItem(name: "view", value: view.queryValue),
-            URLQueryItem(name: "scheduled", value: "1"),
-        ])
-        return SessionFilter.forAgent(rows, agentID: workspaceID, view: view, scheduled: true)
-    }
-
     /// How many rows `GET /sessions?view=<view>&limit=1` answers: 0 or 1. The welcome card's read of
     /// whether an account has ever had a session (docs/mocks/new-user-onboarding, board 03 rule 1), the
     /// web's `useNewAccount`. Rows are counted, never decoded: an answer that isn't an array throws.
@@ -2856,6 +2844,17 @@ public final class APIClient: @unchecked Sendable {
     /// The person's first words: opens the change conversation, or says them in the one another device opened.
     public func openScheduleChange(_ id: String, text: String) async throws -> ScheduleChangeAnswer {
         try await post("schedules/\(id)/change", body: ScheduleChangeBody(text: text))
+    }
+
+    /// The Scheduled page's chat (docs/scheduled-chat-design.md §3, §4.1): the account's open one, and Orbit's opening
+    /// for a new one, its next run worded for this device's zone. Writes nothing.
+    public func scheduledChat(timezone: String) async throws -> SchedulePageChatResponse {
+        try await get("schedules/chat", query: [URLQueryItem(name: "timezone", value: timezone)])
+    }
+
+    /// The person's first words open the page chat in `workspaceID` (or are said in its open one).
+    public func openScheduledChat(workspaceID: String, text: String) async throws -> SchedulePageChatOpenAnswer {
+        try await post("schedules/chat", body: SchedulePageChatOpenRequest(workspaceId: workspaceID, text: text))
     }
 
     // MARK: - request plumbing

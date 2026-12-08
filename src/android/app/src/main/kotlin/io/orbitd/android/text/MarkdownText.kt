@@ -77,7 +77,8 @@ internal fun markdownImages(markdown: String, sessionId: String? = null): List<S
 /** [tail]: words drawn at the end of the last line (a translated reply's "Translated · Show both"), or on a line of their own below
  * when the text ends in anything but a paragraph, a heading or a list (code, a table, a quote, a card) — web's `remarkTail`. */
 @Composable
-fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -> Unit = {}, tail: AnnotatedString? = null) {
+fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -> Unit = {}, tail: AnnotatedString? = null,
+    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     val mended = remember(source) { mendCjkMarkdown(source) }
     val nodes = remember(mended) { markdownParser.parse(mended).children() }
     // In a conversation view a paragraph that is nothing but a task reference is its card, and two or more in a row one list.
@@ -93,12 +94,12 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 blocks.forEach { block ->
                     when (block) {
-                        is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode })
+                        is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode }, bodyStyle)
                         is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
                         is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
                     }
                 }
-                if (tailNode == null) tail?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                if (tailNode == null) tail?.let { Text(it, style = bodyStyle) }
             }
         }
     }
@@ -112,7 +113,8 @@ private fun takesTail(node: Node): Boolean = when (node) {
 }
 
 @Composable
-private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedString? = null) {
+private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedString? = null,
+    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     when (node) {
         is Heading -> Text(if (tail != null) inline(node, open) + tail else inline(node, open), style = when (node.level) {
             1 -> MaterialTheme.typography.headlineLarge
@@ -123,15 +125,15 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
         is IndentedCodeBlock -> CodeText(node.literal.trimEnd('\n'))
         is ThematicBreak -> HorizontalDivider()
         is BlockQuote -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open) } }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open, bodyStyle = bodyStyle) } }
         }
         is BulletList, is OrderedList -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             node.children().forEachIndexed { index, child ->
                 Row {
-                    Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = 24.dp))
+                    Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = 24.dp), style = bodyStyle)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val items = node.children()
-                        child.children().forEach { MarkdownNode(it, open, tail?.takeIf { _ -> child === items.last() && it === child.lastChild }) }
+                        child.children().forEach { MarkdownNode(it, open, tail?.takeIf { _ -> child === items.last() && it === child.lastChild }, bodyStyle) }
                     }
                 }
             }
@@ -149,12 +151,12 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
                 } }
             }
         }
-        is HtmlBlock -> Text(node.literal, style = MaterialTheme.typography.bodyLarge)
+        is HtmlBlock -> Text(node.literal, style = bodyStyle)
         else -> {
             // A paragraph that is nothing but an `orbit-settings:` link is the Open in Settings row (design §6).
             val settingsRow = ((node as? org.commonmark.node.Paragraph)?.children()?.singleOrNull() as? Link)?.destination
                 ?.takeIf { it.startsWith("orbit-settings:") }?.removePrefix("orbit-settings:")?.let(SettingsFromConversation::place)
-            if (settingsRow != null) { io.orbitd.android.cards.SettingsLinkRow(settingsRow, open); tail?.let { Text(it) }; return }
+            if (settingsRow != null) { io.orbitd.android.cards.SettingsLinkRow(settingsRow, open); tail?.let { Text(it, style = bodyStyle) }; return }
             // Split images out of inline prose so they remain visible, including images inside links,
             // and a link to an image file the session can serve (a saved screenshot) as its file row.
             val sessionId = LocalReaderResources.current?.sessionId
@@ -171,16 +173,16 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
                 val file = (chunk.singleOrNull() as? Link)?.let { MarkdownFileRef.imageFile(it, sessionId) }
                 if (image != null) TranscriptImage(image.destination, plain(image))
                 else if (link != null) {
-                    MarkdownNode(link, open)
+                    MarkdownNode(link, open, bodyStyle = bodyStyle)
                     TextButton(onClick = { open(link.destination) }) { Text("Open link") }
                 }
                 else if (attachment != null) AttachmentLinkRow(attachment, open)
                 else if (file != null) ImageFileRow(file, open)
-                else if (tail != null && endsInText && index == chunks.lastIndex) Text(inlineNodes(chunk, open) + tail, style = MaterialTheme.typography.bodyLarge)
-                else Text(inlineNodes(chunk, open), style = MaterialTheme.typography.bodyLarge)
+                else if (tail != null && endsInText && index == chunks.lastIndex) Text(inlineNodes(chunk, open) + tail, style = bodyStyle)
+                else Text(inlineNodes(chunk, open), style = bodyStyle)
             }
             // A paragraph that ends in an image or a file row: the tail under it.
-            if (tail != null && !endsInText) Text(tail, style = MaterialTheme.typography.bodyLarge)
+            if (tail != null && !endsInText) Text(tail, style = bodyStyle)
         }
     }
 }
@@ -222,7 +224,8 @@ private fun inline(node: Node, open: (String) -> Unit): AnnotatedString {
 private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
     val background = MaterialTheme.colorScheme.surfaceVariant
-    return remember(nodes, color, background, open) { buildAnnotatedString {
+    val resources = LocalReaderResources.current
+    return remember(nodes, color, background, open, resources) { buildAnnotatedString {
         fun appendNode(n: Node) {
             fun children() { n.children().forEach { appendNode(it) } }
             when (n) {
@@ -232,8 +235,15 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedStr
                 is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { children() }
                 is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { children() }
                 is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = background)) { append(n.literal) }
-                is Link -> withLink(LinkAnnotation.Clickable(n.destination,
-                    TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) { open(n.destination) }) { children() }
+                is Link -> {
+                    val dest = n.destination
+                    val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
+                    withLink(LinkAnnotation.Clickable(dest,
+                        TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) {
+                        if (linkName != null) resources?.rememberFileMetadata(dest, linkName)
+                        open(dest)
+                    }) { children() }
+                }
                 is Image -> append(plain(n))
                 is HtmlInline -> append(n.literal)
                 is TaskListItemMarker -> append(if (n.isChecked) "☑ " else "☐ ")
@@ -244,11 +254,24 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedStr
     } }
 }
 
+private val inlineOnlyParser: Parser = Parser.builder()
+    .enabledBlockTypes(emptySet())
+    .extensions(listOf(StrikethroughExtension.create(), AutolinkExtension.create()))
+    .build()
+
 /** A Markdown source as one styled text — each block's inline content, a blank line between — for a preview that is cut by lines and
  * ends in an ellipsis, which a column of blocks cannot do. */
 @Composable
 internal fun markdownInline(source: String, open: (String) -> Unit = {}): AnnotatedString {
     val nodes = remember(source) { markdownParser.parse(mendCjkMarkdown(source)).children() }
+    val parts = nodes.map { inlineNodes(listOf(it), open) }
+    return remember(parts) { buildAnnotatedString { parts.forEachIndexed { i, part -> if (i > 0) append("\n\n"); append(part) } } }
+}
+
+/** Inline-only Markdown (code spans, emphasis, strikethrough, links) with line breaks kept (iOS `BilingualEnglishView.inline`). */
+@Composable
+internal fun markdownInlineOnly(source: String, open: (String) -> Unit = {}): AnnotatedString {
+    val nodes = remember(source) { inlineOnlyParser.parse(mendCjkMarkdown(source)).children() }
     val parts = nodes.map { inlineNodes(listOf(it), open) }
     return remember(parts) { buildAnnotatedString { parts.forEachIndexed { i, part -> if (i > 0) append("\n\n"); append(part) } } }
 }
@@ -269,10 +292,10 @@ internal fun streamingSplit(source: String): Pair<String, String> {
 }
 
 @Composable
-fun StreamingText(source: String, open: (String) -> Unit) {
+fun StreamingText(source: String, open: (String) -> Unit, bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     val split = remember(source) { streamingSplit(source) }
-    Column { if (split.first.isNotEmpty()) MarkdownText(split.first, open = open)
-        SelectionContainer { Text(split.second, style = MaterialTheme.typography.bodyLarge) } }
+    Column { if (split.first.isNotEmpty()) MarkdownText(split.first, open = open, bodyStyle = bodyStyle)
+        SelectionContainer { Text(split.second, style = bodyStyle) } }
 }
 
 @Composable

@@ -2857,6 +2857,11 @@ model Session {
   changeSchedule        Schedule? @relation("ScheduleChangeConversations", fields: [changeScheduleId], references: [id], onDelete: SetNull, map: "session_change_schedule_id_fkey")
   /// The opening Orbit drew for it, as the schedule was when the conversation was opened (`ScheduleChangeOpening`).
   scheduleChangeOpening Json?     @map("schedule_change_opening")
+  /// When the Scheduled page's chat was opened (migration 2246, docs/scheduled-chat-design.md §4.3): a session is the
+  /// page chat exactly when it is set. Written by `POST /api/schedules/chat` in this row's own INSERT and never
+  /// afterwards (a trigger refuses the UPDATE). An ordinary MANUAL session otherwise, listed in its workspace with
+  /// `chatOrigin: SCHEDULE_CHAT` (From Scheduled). Its partial index over (owner_id, created_at) is migration 2247's.
+  scheduleChatAt        DateTime? @map("schedule_chat_at")
 
   // "what did this workspace last run on", the derived seed a new session inherits when the
   // caller names no provider (workspaces/workspace-provider.ts).
@@ -3417,6 +3422,9 @@ model ConversationTurn {
   /// migration 1680), as ids. Delivery reads what they name and appends it as `<orbit_drive_chat>`, so `content` stays
   /// the owner's words. Null for every other turn.
   driveContext    Json?     @map("drive_context")
+  /// A Scheduled page chat's message: the workspace filter and selected schedule (`{ scheduleFilter?, scheduleId? }`,
+  /// migration 2248), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
+  scheduleContext Json?     @map("schedule_context")
   answeredAt      DateTime? @map("answered_at")
   /// How this turn's latest completion ended (migration 1201, CHECK conversation_turn_outcome_chk):
   /// ANSWERED | FAILED | INTERRUPTED | CANCELLED, written by runner turn-complete in the write that settles
@@ -9395,20 +9403,25 @@ model WikiSpaceWorkspace {
 /// 0317, contract `articles.membership`) an entry is in exactly one topic: its anchors' paths decide
 /// first, the slug it names second, and the words of its title and summary last.
 model WikiTopic {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  spaceId      String    @map("space_id") @db.Uuid
-  ownerId      String    @map("owner_id") @db.Uuid
-  space        WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
+  id            String    @id @default(uuid(7)) @db.Uuid
+  spaceId       String    @map("space_id") @db.Uuid
+  ownerId       String    @map("owner_id") @db.Uuid
+  space         WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_topic_space_fkey")
   /// Same shape as a space's slug; unique within the space.
-  slug         String
+  slug          String
   /// The topic's display name.
-  title        String
-  description  String?
-  pathPrefixes String[]  @default([]) @map("path_prefixes")
-  /// One of the contract's six categories (`articles.categories`), or NULL for a topic nothing has
-  /// filed yet (0317).
-  category     String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  title         String
+  description   String?
+  pathPrefixes  String[]  @default([]) @map("path_prefixes")
+  /// The key of the category the topic is filed under, the space's own (`articles.categories`), or
+  /// NULL for a topic nothing has filed yet (0317; no closed set since 2232).
+  category      String?
+  /// The category's display name: NULL exactly when `category` is (2232).
+  categoryTitle String?   @map("category_title")
+  /// Written by the articles job's derivation from the slugs the space's entries name (2232).
+  /// Derivation adds only to a space whose every topic it wrote (`articles.derivation`).
+  derived       Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   summaries WikiTopicSummary[]
 
@@ -10510,6 +10523,7 @@ model WikiRepoOpFragment {
 /// hold it. ONE ROW PER SPACE: a newer snapshot replaces the last one whole, which is what "only the
 /// most recent one is kept" means (design §7, §9), and the rows are deleted with the space.
 model WikiRepoSnapshot {
+  defaultBranch String @default("main") @map("default_branch")
   spaceId String    @id @map("space_id") @db.Uuid
   ownerId String    @map("owner_id") @db.Uuid
   space   WikiSpace @relation(fields: [spaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_repo_snapshot_space_fkey")
@@ -10521,6 +10535,10 @@ model WikiRepoSnapshot {
   /// What the index was read from (migration 0521): `git`, or `folder`, a working directory that is not a git checkout,
   /// whose sha is its tree hash (docs/wiki-repo-tiers-design.md §4.2).
   source        String   @default("git")
+  /// What built the index (migration 2253, contract repoOps.indexVersion): the version the runner reported with the snapshot,
+  /// 0 for one kept before the column or reported by a runner that names none. Below WIKI_REPO_INDEX_VERSION, the snapshot
+  /// is not held for skipping, and the next job rebuilds it (wikiRepoSnapshotSkipSha).
+  indexVersion  Int      @default(0) @map("index_version")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -11651,6 +11669,13 @@ model DriveSync {
   @@map("drive_sync")
 }
 
+enum ManagedSandboxKind {
+  LINUX
+  ANDROID
+
+  @@map("managed_sandbox_kind")
+}
+
 /// Where an Orbit Cloud sandbox is (docs/sandbox-design.md §6). The manager alone moves it.
 enum ManagedSandboxState {
   RESOLVING
@@ -11791,7 +11816,9 @@ model ManagedSandbox {
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
-  pvcName               String                     @map("pvc_name")
+  kind                  ManagedSandboxKind         @default(LINUX)
+  androidProfile        String?                    @map("android_profile")
+  pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
   memoryMiB             Int                        @map("memory_mib")

@@ -50,6 +50,8 @@ data class DirectorySession(
     /** When the turn now running began, which a working row counts from; null with none running and from an older server. */
     val currentTurnStartedAt: String? = null,
     val pendingApprovals: Int = 0, val runningBgJobCount: Int = 0,
+    /** What opened it when a page's chat did: `SCHEDULE_CHAT` for the Scheduled page's. Null for any other session and from an older server. */
+    val chatOrigin: String? = null,
     val confirmationUnderReview: JsonObject? = null,
     val lastAssistantText: String? = null, val lastUserText: String? = null,
     /** Who sent [lastUserText], when another Orbit session did: the row names that session instead of saying "You"
@@ -208,6 +210,33 @@ data class SessionGroup(val id: String, val title: String, val sessions: List<Di
 internal fun listShowsFolders(isFolder: Boolean, view: SessionView, tag: String?, grouping: Grouping) =
     !isFolder && view != SessionView.TRASH && tag == null && grouping != Grouping.TAG
 
+/** Folders by name as iOS `SessionFolderGrouping.byName` (`localizedStandardCompare`) orders them: case-insensitive with digit
+ * runs compared by numeric value ("Sprint 2" before "Sprint 10"), and id settling a tie. */
+internal fun orderedFolders(folders: List<Folder>): List<Folder> =
+    folders.sortedWith(Comparator { a, b -> compareNatural(a.name, b.name).takeIf { it != 0 } ?: a.id.compareTo(b.id) })
+
+internal fun compareNatural(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        if (a[i].isDigit() && b[j].isDigit()) {
+            val ai = i; while (i < a.length && a[i].isDigit()) i++
+            val bj = j; while (j < b.length && b[j].isDigit()) j++
+            val an = a.substring(ai, i).trimStart('0')
+            val bn = b.substring(bj, j).trimStart('0')
+            val cmp = an.length.compareTo(bn.length).takeIf { it != 0 }
+                ?: an.compareTo(bn).takeIf { it != 0 }
+                ?: (i - ai).compareTo(j - bj)
+            if (cmp != 0) return cmp
+        } else {
+            val cmp = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+            if (cmp != 0) return cmp
+            i++; j++
+        }
+    }
+    return a.length.compareTo(b.length)
+}
+
 internal fun List<DirectorySession>.withoutScheduledRuns() = filterNot { it.isScheduledRun || it.isScheduleChange }
 
 internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean)
@@ -223,19 +252,6 @@ internal fun DirectorySession.countsAsNeedsYou(): Boolean =
 internal fun List<DirectorySession>.needsYouCount() = count(DirectorySession::countsAsNeedsYou)
 
 internal fun List<DirectorySession>.folderNeedsYouCount() = needsYouCount()
-
-internal object ScheduledRunsFolder {
-    const val ID = "scheduled"
-    const val POLL_INTERVAL_MS = 30_000L
-
-    fun sessions(rows: List<DirectorySession>, workspace: String) =
-        rows.filter { it.isScheduledRun && ObjectId.same(it.workspace, workspace) }
-
-    fun row(sessions: List<DirectorySession>, showFolders: Boolean): FolderRowSummary? =
-        if (showFolders && sessions.isNotEmpty())
-            FolderRowSummary(sessions.size, sessions.folderNeedsYouCount(), sessions.any { it.status == "RUNNING" })
-        else null
-}
 
 /** Where the list places a row: its `listedAt`, or `createdAt` from an older server. */
 internal fun DirectorySession.listedInstant(): Instant? = runCatching { Instant.parse(listedAt ?: createdAt) }.getOrNull()

@@ -5644,7 +5644,7 @@ var catalogMetadata = map[string]operationMeta{
 	// ── Orbit Cloud sandboxes ──
 	"sandbox_create": {
 		Object:          objectSandbox,
-		Intent:          "Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres.",
+		Intent:          "Create a Linux sandbox for builds and services, or an Android emulator for APK testing with orbit sandbox adb, screenshot and reset.",
 		SuccessEvidence: "A receipt with the sandbox's id, its purpose and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
 		Returns:         "The sandbox (JSON): id, purpose, state, stopsAt, purgeAt, failure, seedFailure.",
 	},
@@ -5656,9 +5656,9 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_list": {
 		Object:          objectSandbox,
-		Intent:          "List the account's sandboxes, running and stopped.",
-		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for.",
-		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure and mount when present.",
+		Intent:          "List or search the account's sandboxes (paginated, filterable by query, state or mine).",
+		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for, plus total and nextCursor.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure and mount when present, plus total and nextCursor.",
 	},
 	"sandbox_mount":   {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
 	"sandbox_unmount": {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},
@@ -5670,7 +5670,7 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_stop": {
 		Object:          objectSandbox,
-		Intent:          "Stop a sandbox, keeping its storage until the purge date.",
+		Intent:          "Stop a sandbox. Linux storage is kept until the purge date. Android apps and data are discarded.",
 		SuccessEvidence: "A receipt naming the purge date (purgeAt).",
 		Returns:         "The sandbox (JSON): id, state, purgeAt.",
 	},

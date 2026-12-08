@@ -528,6 +528,66 @@ On the apiserver's host:
   apiserver's log, read during it, began at about 02:38Z and showed the sandbox runtime, storage and network ready
   within 11 seconds of sandboxes starting.
 
+### Android sandboxes (2026-12-07, with the owner's approval)
+
+Android sandboxes (`api36-phone` and `api36-tablet`) were rolled out on `.3` (`workstation`) and enabled on
+`orbit-prod` (`10.66.0.4`) on 2026-12-07 with owner approval. No k3s restart was required, and no running managed
+runner or Linux gVisor sandbox was disrupted.
+
+- **Disk headroom on `.3`.** Pruned ~94 GiB of unused Docker build cache before pre-pulling the Android images,
+  bringing `/` from 85% (kubelet's `imageGCHighThresholdPercent`) down to ~76–77% (~215 GiB free).
+- **KVM device plugin.** Mirrored `ghcr.io/squat/generic-device-plugin@sha256:c57b93a0…4d0646` (amd64) to
+  `10.66.0.3:30500/squat/generic-device-plugin@sha256:de2da2359e574d1ebbf7ad8eb46e2c39e7905aea9ec7e00895bd626c3dba0300`
+  and deployed DaemonSet `kube-system/orbit-kvm-device-plugin` on `workstation` (`priorityClassName: system-node-critical`,
+  non-privileged, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `--domain=devices.kubevirt.io`,
+  `count: 2` on `/dev/kvm`). `/dev/kvm` on `.3` is `crw-rw---- 0:105` (`kvmGid: 105`). `kubectl get node workstation`
+  reports `"devices.kubevirt.io/kvm":"2"` in `.status.allocatable`.
+- **Node-read RBAC.** Applied ClusterRole and ClusterRoleBinding `orbit-sandbox-manager-android-node`, granting
+  `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager` read-only `get` on `nodes/workstation` alone
+  (verified `can-i get nodes/workstation = yes`, `list nodes = no`, `get secrets = no`).
+- **ResourceQuota, NetworkPolicy, and admission webhooks.** Reused existing `sandbox-budget` (`4` CPU / `32Gi` memory /
+  `8Gi` ephemeral / `8` Pods / `100` PVCs / `1Ti` storage — room for 2 concurrent Android devices), `sandbox-egress`,
+  and both sandbox validating webhooks (`orbit-cloud-sandbox-pods` and `orbit-cloud-sandbox-exec`).
+- **Pre-pulled Android images and immutable ADB Secrets** (in namespace `orbit-cloud-sandboxes`, label
+  `app.kubernetes.io/name: orbit-sandbox`, `immutable: true`, single key `adbkey`; private keys transferred encrypted
+  in memory and wiped after Secret creation):
+  - `api36-phone`: `10.66.0.3:30500/orbit-android-api36-phone@sha256:495b0ca13c9261ef726f96237cb0204764ec6c2ad2a8348385f7a8cfe2971512`,
+    Secret `orbit-api36-phone-495b0ca13c9261ef726f` (ADB public-key DER SHA-256 `e68df9df…5e39fe1`).
+  - `api36-tablet`: `10.66.0.3:30500/orbit-android-api36-tablet@sha256:a5d0ca0f08a48a5f5f4da91be2e3ec5f58691afc8fca39c393394feb1938d52a`,
+    Secret `orbit-api36-tablet-a5d0ca0f08a48a5f5f4d` (ADB public-key DER SHA-256 `a6faee02…4f33b42e`).
+- **Release and profile enablement on `orbit-prod`.** Deployed `cdd00624efb123bd1379a6075ca3086cd4185383` (additive
+  migration `2227_managed_sandbox_kind`) via two-stage release without a gap, backed up the prior profile to
+  `profile.json.bak-20261207T093641Z-before-a9-android`, added `sandbox.android` (`enabled: true`, `kvmGid: 105`,
+  `kvmResourceName: "devices.kubevirt.io/kvm"`, `workstation` nodeSelector, both digest-pinned profiles and Secrets,
+  canary `600/180/120`), validated with `parseManagedRunnerProfile`, and recreated `apiserver`. All five readiness checks
+  passed: `RuntimeClass gvisor`, `StorageClass sandbox-data-xfs`, `the sandbox network`, `api36-phone Android canary`,
+  and `api36-tablet Android canary`.
+- **Verified live in production (2026-12-07):**
+  - Real Orbit Android instrumentation test `io.orbitd.android.auth.LoginRealStackDeviceTest#theStacksAnswersOnTheLoginPage`
+    passed (`OK (1 test)`, 57.1 s, 49 fixture requests over `adb reverse`) against a live production `api36-phone`
+    device (`1080x2400`, `ro.build.type=user`, `ro.adb.secure=1`), with PNG screenshots captured via both `adb` and
+    `orbit sandbox screenshot`.
+  - Guest security negative matrix inside a live `api36-phone` device: all 9 private/Ceph/node/k8s-API/registry/cluster-DNS
+    TCP+UDP targets and `10.0.2.2:5037` refused, public HTTPS (`https://one.one.one.one`) succeeded (200), emulator
+    console required authentication, gRPC rejected unauthenticated calls (`grpc-status: 16`), and `adbd` rejected bad
+    signatures without granting `CNXN`.
+  - Validating admission webhook negative matrix on `.3`: valid `sandbox-android-canary` Pod admitted (`--dry-run=server`),
+    while 12 tampered Pod and unauthorized exec/attach attempts (non-manager, bogus run Pod, floating tag, `privileged`,
+    `hostPath: /dev/kvm`, `hostNetwork`, extra sidecar, wrong ADB Secret, tampered command, `kvm: 2`, missing
+    `nodeSelector`, unauthorized exec/attach) were all denied.
+  - Lifecycle, concurrency, and accounting: concurrent `api36-phone` + `api36-tablet` (`2560x1600`) ran side by side,
+    3rd concurrent Android create refused `409 SANDBOX_RUNNING_LIMIT`, S29 queueing under full quota recorded
+    `QUEUED`/`QUEUE_ENDED` events, in-place `orbit sandbox reset` discarded guest files and installed APKs while
+    preserving `stopsAt`, 1-minute TTL stop automatically transitioned to `PURGED` with zero leftover Pod/PVC, Linux-only
+    actions (`wake`, `seed`, `mount`, `cp`, `exec`/`bg_run`) were cleanly refused, and `managed_sandbox_run` metered
+    Android core-hours.
+  - Cross-platform `orbit sandbox adb` connect, `adb install`, and `adb reverse` passed from Cloud Linux (`orbit-ws02`),
+    macOS arm64 (`orbit-ws05`), and Windows Server 2025 (`windows-mount-walk`), and an active `orbit sandbox adb` +
+    `adb reverse` bridge survived a live `orbit-apiserver` container recreation on `orbit-prod` with the same local
+    serial and reverse mapping intact.
+  - Linux gVisor non-regression check passed (egress isolation intact, Android-only `screenshot`/`reset` refused,
+    clean delete to `PURGED`).
+
 ## Incident 2026-12-02: a k3s restart under a new host name
 
 At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when

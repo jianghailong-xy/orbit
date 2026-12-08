@@ -219,7 +219,7 @@ final class SharePanelWiringTests: XCTestCase {
 
     func testTheTaskMenuOffersCopyLinkShareCopyAsMarkdownAndDelete() throws {
         let view = code(try appSource("Views/TasksView.swift"))
-        let menu = try slice(view, from: "ToolbarItem(placement: .primaryAction) {\n                    Menu {",
+        let menu = try slice(view, from: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {",
                              to: ".accessibilityLabel(\"Task actions\")")
         let order = try positions(["Label(SharePanelCopy.copyLink,", "Label(SharePanelCopy.share,",
                                    "Label(SharePanelCopy.copyAsMarkdown,", "Label(\"Delete task\""], in: menu)
@@ -232,7 +232,7 @@ final class SharePanelWiringTests: XCTestCase {
                                    file: "Views/TasksView.swift")
         XCTAssertTrue(view.contains(".shareLink(.task, taskID)"), "the status is read when the task opens")
         XCTAssertFalse(menu.contains("#if"), "one menu for both apps")
-        XCTAssertEqual(try branches(of: "ToolbarItem(placement: .primaryAction) {\n                    Menu {", in: view),
+        XCTAssertEqual(try branches(of: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {", in: view),
                        [], "iOS and macOS show the same menu")
     }
 

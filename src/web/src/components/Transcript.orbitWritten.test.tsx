@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Transcript, type RunEvent } from './Transcript';
+import { SessionSandboxesCtx, Transcript, type RunEvent } from './Transcript';
 import { orbitWrittenName } from './OrbitEventLine';
-import { parseOrbitWrittenNotice, shortSandboxImage } from '../lib/orbitWrittenNotice';
+import { parseOrbitWrittenNotice, shortSandboxImage, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
+import { routeId } from '../lib/idCodec';
 
 /**
  * A turn Orbit wrote in words of its own is nobody's message (owner 2026-12-05, after the orphan
@@ -156,6 +157,66 @@ describe('a turn Orbit wrote in words of its own', () => {
       summary: '2 files couldn’t be attached',
       tone: 'warn',
     });
+  });
+
+  it('reconciles a Sandbox running notice against live sandbox state once stopped, deleted, or failed', () => {
+    const androidRunning =
+      'Sandbox 75CHP4WrmhsOyviO4Mp58v is running, 10.66.0.3:30500/orbit-android-api36-phone@sha256:495b '
+      + '(sha256:495b), until 2026-12-08T09:21:00.000Z.';
+
+    // Ephemeral Android sandbox stopped by agent (state transitions to PURGED).
+    const androidStopped = new Map<string, SandboxLiveStatus>([
+      ['75CHP4WrmhsOyviO4Mp58v', { state: 'PURGED', kind: 'ANDROID', stopReason: 'AGENT' }],
+    ]);
+    const androidHtml = renderToStaticMarkup(
+      <SessionSandboxesCtx.Provider value={androidStopped}>
+        <Transcript events={[event(androidRunning, true)]} />
+      </SessionSandboxesCtx.Provider>,
+    );
+    expect(androidHtml).toContain('data-orbit-event-tone="neutral"');
+    expect(androidHtml).toContain('<span class="bgwake-title">Sandbox stopped</span>');
+    expect(androidHtml).toContain('<span class="bgwake-name">orbit-android-api36-phone · stopped by an agent</span>');
+    expect(androidHtml).not.toContain('Sandbox running');
+    expect(androidHtml).not.toContain('<dt>Runs until</dt>');
+    expect(androidHtml).toContain('Stopped: stopped by an agent · device discarded');
+
+    // Still running stays green Sandbox running.
+    const stillRunning = new Map<string, SandboxLiveStatus>([
+      ['75CHP4WrmhsOyviO4Mp58v', { state: 'RUNNING', kind: 'ANDROID', stopReason: null }],
+    ]);
+    const runningHtml = renderToStaticMarkup(
+      <SessionSandboxesCtx.Provider value={stillRunning}>
+        <Transcript events={[event(androidRunning, true)]} />
+      </SessionSandboxesCtx.Provider>,
+    );
+    expect(runningHtml).toContain('data-orbit-event-tone="ok"');
+    expect(runningHtml).toContain('<span class="bgwake-title">Sandbox running</span>');
+
+    // Legacy UUID in notice matches base62 public id in live sandbox map.
+    const linuxPublicId = routeId('a0c354d6-fe4a-4421-a843-d7f60b9054d5')!;
+    const linuxStopped = new Map<string, SandboxLiveStatus>([
+      [linuxPublicId, { state: 'STOPPED', kind: 'LINUX', stopReason: 'IDLE' }],
+    ]);
+    const linuxHtml = renderToStaticMarkup(
+      <SessionSandboxesCtx.Provider value={linuxStopped}>
+        <Transcript events={[event(SANDBOX_RUNNING, true)]} />
+      </SessionSandboxesCtx.Provider>,
+    );
+    expect(linuxHtml).toContain('data-orbit-event-tone="neutral"');
+    expect(linuxHtml).toContain('<span class="bgwake-title">Sandbox stopped</span>');
+    expect(linuxHtml).toContain('<span class="bgwake-name">orbit-sandbox · idle for 15 minutes</span>');
+
+    // Linux deleted, stopping, and failed variants.
+    const fmt = () => '5:00 PM';
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'PURGED', kind: 'LINUX', stopReason: 'OWNER' })),
+    ).toMatchObject({ title: 'Sandbox deleted', summary: 'orbit-sandbox', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'STOPPING', kind: 'LINUX', stopReason: 'AGENT' })),
+    ).toMatchObject({ title: 'Sandbox stopping', summary: 'orbit-sandbox', tone: 'neutral' });
+    expect(
+      parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'FAILED', kind: 'LINUX', failure: 'STARTING: pod evicted.' })),
+    ).toMatchObject({ title: 'Sandbox failed', summary: 'orbit-sandbox · pod evicted', tone: 'error' });
   });
 
   it('names an unparsed line by the first line, less the frame Orbit’s words open with', () => {

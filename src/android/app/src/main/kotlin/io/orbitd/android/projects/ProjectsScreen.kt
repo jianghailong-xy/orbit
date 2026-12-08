@@ -67,6 +67,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.util.UUID
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 /** How often a project's page is read while its line has a job in flight, which no event announces. */
 private const val DETAIL_IN_FLIGHT_MS = 15_000L
@@ -496,14 +498,14 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             Box {
                 TextButton(onClick = { menu = true }, enabled = !state.busy, modifier = Modifier.testTag("project-menu").semantics { contentDescription = "Project actions" }) {
                     Text("⋯", style = MaterialTheme.typography.titleLarge) }
-                DropdownMenu(menu, { menu = false }) {
+                OrbitDropdownMenu(menu, { menu = false }) {
                     if (status == "OPEN") {
                         DropdownMenuItem(text = { Text("Record as done") }, enabled = enabled, onClick = {
                             menu = false; dialog = if (ProjectDone.hasDoneDoor(doc)) ProjectDialog.Done else ProjectDialog.Status("DONE")
                         })
                         DropdownMenuItem(text = { Text("Record as cancelled") }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("CANCELLED") })
                     } else DropdownMenuItem(text = { Text("Reopen project") }, enabled = enabled, onClick = { menu = false; dialog = ProjectDialog.Status("OPEN") })
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     DropdownMenuItem(text = { Text(SharePanelCopy.copyLink) }, onClick = { menu = false; clipboard.setText(AnnotatedString(webUrl)); state.copied = SharePanelCopy.linkCopied })
                     DropdownMenuItem(text = { Column { Text(SharePanelCopy.share); SharePanel.menuStatus(state.share)?.let { Text(it, style = MaterialTheme.typography.bodySmall) } } },
                         onClick = { menu = false; dialog = ProjectDialog.Share })
@@ -511,7 +513,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         menu = false; clipboard.setText(AnnotatedString(ProjectMarkdown.project(doc, webUrl, state.panorama?.obj("buckets"), state.tasks)))
                         state.copied = SharePanelCopy.markdownCopied
                     })
-                    HorizontalDivider()
+                    OrbitMenuDivider()
                     DropdownMenuItem(text = { Text(ProjectPage.deletePress, color = MaterialTheme.colorScheme.error) }, enabled = enabled && ProjectDoc.taskCount(doc) == 0,
                         onClick = { menu = false; dialog = ProjectDialog.Delete })
                 }
@@ -1091,7 +1093,7 @@ private fun LazyListScope.coordinatorSection(state: ProjectPageState, doc: JsonO
                     Box {
                         FilledTonalButton(onClick = { more = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier.testTag("project-coordinator-more").semantics { contentDescription = "More coordinator actions" }) { Text("▾") }
-                        DropdownMenu(more, { more = false }) {
+                        OrbitDropdownMenu(more, { more = false }) {
                             DropdownMenuItem(text = { Text(CoordinatorChange.button) }, onClick = { more = false; change() },
                                 modifier = Modifier.testTag("project-coordinator-change"))
                             DropdownMenuItem(text = { Column(Modifier.widthIn(max = 300.dp)) {

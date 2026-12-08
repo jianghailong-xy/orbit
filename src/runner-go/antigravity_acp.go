@@ -745,8 +745,9 @@ type agyACPDriver struct {
 	signedOut bool
 	turn      *agyACPActiveTurn
 
-	stopTimer *time.Timer
-	ctxPing   contextPinger
+	stopTimer  *time.Timer
+	ctxPing    contextPinger
+	compaction *acpCompactionTracker
 
 	// Tracks the last process-level settings so reloads know whether a live config update suffices
 	// or a process restart is required (e.g. permission mode/env/account changes that rewrite settings.json).
@@ -796,9 +797,11 @@ func (d *agyACPDriver) spawn() error {
 	defer cancelInit()
 
 	if _, err := client.request(initCtx, "initialize", map[string]interface{}{
-		"protocolVersion":    1,
-		"clientCapabilities": map[string]interface{}{},
-		"clientInfo":         map[string]interface{}{"name": "orbit", "version": version},
+		"protocolVersion": 1,
+		"clientCapabilities": map[string]interface{}{
+			"session": map[string]interface{}{"compaction": map[string]interface{}{}},
+		},
+		"clientInfo": map[string]interface{}{"name": "orbit", "version": version},
 	}); err != nil {
 		return fmt.Errorf("initialize agy acp: %w", err)
 	}
@@ -1328,15 +1331,26 @@ func (d *agyACPDriver) handlePromptSettled(settled agyACPPromptSettled) {
 
 // handleUpdate maps one ACP `session/update` notification into Orbit transcript events.
 func (d *agyACPDriver) handleUpdate(params map[string]interface{}) {
-	turn := d.turn
-	if turn == nil {
-		return
-	}
 	upd := mapValue(params["update"])
 	if upd == nil {
 		return
 	}
 	kind := firstString(upd, "sessionUpdate")
+	if isACPCompactionUpdate(kind) {
+		if d.compaction == nil {
+			d.compaction = newACPUpdateCompactionTracker(d.emit)
+		}
+		if d.turn != nil {
+			d.flushThinking(d.turn)
+			d.flushAssistantText(d.turn)
+		}
+		d.compaction.handleACPUpdate(kind, upd)
+		return
+	}
+	turn := d.turn
+	if turn == nil {
+		return
+	}
 	switch kind {
 	case "agent_thought_chunk":
 		text := agyACPChunkText(upd)
@@ -1678,6 +1692,7 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 
 	d.flushThinking(turn)
 	d.flushAssistantText(turn)
+	d.compaction.clearIfActive()
 
 	var parsed agyACPPromptResult
 	if settled != nil && settled.err == nil {
@@ -1774,6 +1789,7 @@ func (d *agyACPDriver) processExited() {
 	if d.turn != nil {
 		d.finishTurn(nil, detail)
 	} else {
+		d.compaction.clearIfActive()
 		logln("antigravity acp: process for", d.job.SessionID, "stopped between turns ("+detail+"); next turn resumes")
 	}
 }
@@ -1804,6 +1820,7 @@ func runAntigravityACPSessionProcess(
 	d := &agyACPDriver{
 		ctx: ctx, t: t, job: job, execDir: execDir, scratchDir: scratchDir,
 		emit: emit, emitFor: emitFor, setTurn: setTurn, completeTurn: completeTurn,
+		compaction: newACPUpdateCompactionTracker(emit),
 	}
 	defer func() {
 		if d.stopTimer != nil {

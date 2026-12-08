@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.ChatFabState
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 
 // A chat beside a page (board docs/mocks/drive-chat/02-native.html frames 9–12, "Android: the same as iPhone, with Material's parts"):
 // the round button and the non-modal sheet, written once and configured by where the chat comes from — Drive today. Inside it the
@@ -57,6 +59,14 @@ class ReaderChatCard(val key: String, val turnId: String, val content: @Composab
  * composer ([scope]: what a message carries).
  */
 class ReaderChat(val placeholder: String, val scope: @Composable () -> Unit, val cards: List<ReaderChatCard>)
+
+/**
+ * A page chat's reading of the assistant's settled answers: [filter] gives the words as drawn, and [below] draws what stands under an
+ * answer (the Scheduled chat's Run now card). Provided around the reader by the page; nothing outside a page chat sets it.
+ */
+class AssistantExtras(val filter: (String) -> String, val below: @Composable (String) -> Unit)
+
+val LocalAssistantExtras = staticCompositionLocalOf<AssistantExtras?> { null }
 
 /** The board's metrics: the button 56 dp, 16 from the edges; the sheet's half detent a little over half the page. */
 object ChatMetrics {
@@ -150,10 +160,10 @@ fun ChatSheetHeader(origin: ChatOrigin, title: String, history: List<ChatHistory
                 Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
             }
-            DropdownMenu(menu, { menu = false }, Modifier.widthIn(min = 260.dp).testTag("chat-history")) {
+            OrbitDropdownMenu(menu, { menu = false }, Modifier.widthIn(min = 260.dp).testTag("chat-history")) {
                 DropdownMenuItem(text = { Text(origin.newChat) }, onClick = { menu = false; newChat() },
                     leadingIcon = { Icon(painterResource(R.drawable.ic_plus), null) }, modifier = Modifier.testTag("chat-new"))
-                HorizontalDivider()
+                OrbitMenuDivider()
                 Text(origin.history, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (history.isEmpty()) Text(origin.noHistory, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

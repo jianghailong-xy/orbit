@@ -35,10 +35,13 @@ import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.rememberNow
 import io.orbitd.android.management.rememberResumed
 import io.orbitd.android.navigation.*
+import io.orbitd.android.ui.dismissKeyboardOnTap
+import io.orbitd.android.ui.rememberDismissKeyboard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 @Composable
 fun NewSessionComposer(
@@ -97,7 +100,8 @@ fun NewSessionComposer(
             // A first message waiting on the server takes the picker's place, top-aligned
             // (docs/mocks/composer-sending-bubble/03-new-session.html): Sending…, then Not sent with Retry / Put back.
             val waiting = state.draft.pending?.takeIf { bubbled(it.endpoint) }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (waiting != null) 16.dp else 24.dp),
+            val dismissKeyboard = rememberDismissKeyboard()
+            Box(Modifier.weight(1f).fillMaxWidth().dismissKeyboardOnTap(dismissKeyboard).padding(horizontal = if (waiting != null) 16.dp else 24.dp),
                 contentAlignment = if (waiting != null) Alignment.TopEnd else Alignment.Center) {
                 if (waiting != null) {
                     val ready = state.loaded && !state.sending && !state.busy
@@ -204,7 +208,7 @@ private fun PlacePill(
             Spacer(Modifier.width(6.dp))
             Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp), tint = muted)
         }
-        DropdownMenu(open, onDismissRequest = close, modifier = Modifier.testTag("new-session-place-menu").widthIn(min = 240.dp)) {
+        OrbitDropdownMenu(open, onDismissRequest = close, modifier = Modifier.testTag("new-session-place-menu").widthIn(min = 240.dp)) {
             val shown = level?.let { id -> workspaces.firstOrNull { ObjectId.same(it.id, id) } }
             if (shown == null) {
                 (listOfNotNull(workspaces.firstOrNull { ObjectId.same(it.id, workspaceId) }) +

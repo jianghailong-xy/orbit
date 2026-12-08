@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -79,6 +80,7 @@ import io.orbitd.android.core.cards.OwnerRequestsApi
 import io.orbitd.android.core.schedule.ScheduleCopy
 import io.orbitd.android.schedule.ScheduledDrawerCount
 import io.orbitd.android.schedule.ScheduleChangePage
+import io.orbitd.android.schedule.ScheduledChatHost
 import io.orbitd.android.schedule.ScheduledPage
 import io.orbitd.android.schedule.ScheduledStore
 import io.orbitd.android.watch.WatchStore
@@ -299,34 +301,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             if (navigation.current != next) LastPageMarks.opened(next)
             navigation = navigation.replaceTop(next)
         }
-        fun openScheduledRun(id: String) = open(OrbitRoute(Destination.SESSION, id, folderId = ScheduledRunsFolder.ID))
-        if (route.destination == Destination.SESSION && route.folderId == ScheduledRunsFolder.ID &&
-            navigation.frames.getOrNull(navigation.frames.lastIndex - 1)?.let {
-                it.destination == Destination.FOLDER && it.id == ScheduledRunsFolder.ID
-            } != true) {
-            // Use the session's own workspace and lifecycle when its normal reader gets the detail.
-            // A schedule may have moved since this run, and an unavailable session can still go Back to its source.
-            val target by remember(app, signedIn.handle, route.id) {
-                app.realtime.state.map { state ->
-                    state.session?.takeIf { state.handle === signedIn.handle && ObjectId.same(it.id, route.id) }
-                        ?.snapshot?.detail?.let { detail ->
-                            val workspace = sequenceOf(detail.text("workspaceId"), detail.obj("workspace")?.text("id"),
-                                detail.text("agentId"), detail.obj("agent")?.text("id")).firstOrNull { !it.isNullOrEmpty() }
-                            workspace?.let { it to detail.text("lifecycleState").lowercase() }
-                        }
-                }.distinctUntilChanged()
-            }.collectAsState(null)
-            LaunchedEffect(route, target, data.workspaces) {
-                val (workspace, lifecycle) = target ?: return@LaunchedEffect
-                val id = data.workspaces.firstOrNull { ObjectId.same(it.id, workspace) }?.id ?: return@LaunchedEffect
-                val view = SessionView.entries.firstOrNull { it.query == lifecycle } ?: SessionView.OPEN
-                if (navigation.current == route) {
-                    navigation = navigation.land(id, OrbitRoute(Destination.WORKSPACE, id, id))
-                        .push(OrbitRoute(Destination.FOLDER, ScheduledRunsFolder.ID, id, sessionView = view.query))
-                        .push(route)
-                }
-            }
-        }
+        fun openScheduledRun(id: String) = open(OrbitRoute(Destination.SESSION, id, origin = Origin.LIST))
         // A filed session opened from outside the app (a link, a push, a share) lands with its folder's page under it, so Back
         // reaches its row: the workspace's list hides a filed session behind its folder. A link inside the app opens over the page
         // it was on, which Back returns to. Its folder is the directory row's, else the detail's once read. Once per open, and
@@ -375,7 +350,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         fun select(key: String, root: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             navigation = navigation.select(key, root) { id ->
-                id == ScheduledRunsFolder.ID || data.folders.any { ObjectId.same(it.id, id) }
+                data.folders.any { ObjectId.same(it.id, id) }
             }
             scope.launch { drawer.close() }
         }
@@ -467,7 +442,12 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         // iOS `NavigationDrawer(live: progress > 0)`: the drawer's animated marks move only while any of it is on screen. The closed
         // drawer stays composed behind the page, where a spinner would redraw every frame.
         val drawerLive by remember { derivedStateOf { drawer.progress > 0f } }
-        OrbitDrawerShell(drawer,
+        val fullscreen = PageBar.fullscreen(route)
+        // Like iOS `CompactShell` (`atDestinationRoot`), the drawer gesture belongs only to a destination's root so pushed pages
+        // (such as Session details) keep the full left edge for system Back and horizontal drags for their own content.
+        val drawerGestures = !fullscreen && !navigation.canGoBack
+        LaunchedEffect(drawerGestures) { if (!drawerGestures && (drawer.isOpen || drawer.offset > 0f)) drawer.close() }
+        OrbitDrawerShell(drawer, gesturesEnabled = drawerGestures,
             drawer = {
                 val projects = rememberDrawerProjects(app, signedIn.handle, api)
                 DrawerPanel(
@@ -563,7 +543,10 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             }) { key, root -> select(key, root) }
                 }
             }) {
-            Scaffold(topBar = {
+            Scaffold(
+                containerColor = if (fullscreen) Color.Black else MaterialTheme.colorScheme.background,
+                contentWindowInsets = if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                topBar = {
                 // iOS `ConsoleView.foldsChrome`: a phone's page folds the bar away while its own composer holds the
                 // keyboard — back, title and the page's buttons come back when the keyboard goes.
                 val machineName = if (route.destination == Destination.DRAFT && route.workspaceId == null && route.id != null) {
@@ -571,7 +554,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         ?: data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }
                 } else null
                 val floatingBar = PageBar.floats(route)
-                if (!PageBar.folds(route) && !floatingBar) TopAppBar(modifier = Modifier.testTag("app-bar"),
+                if (!PageBar.folds(route) && !floatingBar && !fullscreen) TopAppBar(modifier = Modifier.testTag("app-bar"),
                     title = {
                         PageBar.Title(route) {
                             if (machineName != null) {
@@ -592,20 +575,21 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                     }, actions = {
                         PageBar.Actions(route, this)
-                        // A workspace's new session page has back alone in its bar, as iOS's draft does, and a session page back and
-                        // its own ⋯ (iOS `ConsoleView`'s toolbar): neither carries the drawer or a refresh.
-                        val draftPage = route.destination == Destination.DRAFT && route.workspaceId != null || route.destination == Destination.SESSION ||
-                            // Drive' pages carry their own buttons (board 04-android ② ③): New folder and ⋮, nothing of the shell's.
-                            route.isDrive
-                        if (navigation.canGoBack && !draftPage) IconButton(onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) { NeedsYouMenuIcon(app, "Open navigation") }
-                        val localPage = (route.destination == Destination.SETTINGS && route.id == "about") || route.destination == Destination.BUILD
-                        // iOS: a session list is refreshed by pulling it. Local info pages (About, Build) hold no directory data.
-                        if (route.destination != Destination.WORKSPACES && route.destination != Destination.WORKSPACE && route.destination != Destination.FOLDER && !draftPage && !localPage)
+                        // As on iOS (`CompactShell.drawerToggle`), the drawer button only lives at a section's root (leading, above);
+                        // pushed pages keep Back and their own bar actions without a trailing drawer button.
+                        val noRefresh = route.destination == Destination.WORKSPACES || route.destination == Destination.WORKSPACE ||
+                            route.destination == Destination.FOLDER ||
+                            (route.destination == Destination.DRAFT && route.workspaceId != null) ||
+                            route.destination == Destination.SESSION || route.isDrive ||
+                            (route.destination == Destination.SETTINGS && route.id == "about") ||
+                            route.destination == Destination.BUILD
+                        // iOS: a session list is refreshed by pulling it. Draft, session, Drive and local info pages (About, Build) carry no refresh.
+                        if (!noRefresh)
                             IconButton(onClick = { app.realtime.refreshDirectory() }) { Icon(painterResource(R.drawable.ic_refresh), "Refresh directory") }
                     })
             }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
+                    Box(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
                         CompositionLocalProvider(LocalReaderResources provides remember(signedIn.handle) {
                             ReaderResources(app.session, signedIn.handle, imageCache = app.imageCache(signedIn.handle))
                         },
@@ -669,7 +653,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                         change = { open(OrbitRoute(Destination.SCHEDULE_CHANGE, ObjectId.canonical(it.id) ?: it.id, origin = Origin.LIST)) },
                                         openTask = { open(OrbitRoute(Destination.TASK, it, origin = Origin.LIST)) },
                                         waiting = requestState.scheduleItems, conditionWaiting = requestState.conditionItems,
-                                        answered = { requests.load(OwnerRequestStore.OPEN) })
+                                        answered = { requests.load(OwnerRequestStore.OPEN) },
+                                        chat = ScheduledChatHost(api, data, ::open))
                                 }
                                 // A schedule's Change… (§8.2, board 03-change ③): the draft change conversation. The
                                 // conversation it opens — or the one already open — takes the page's place.
@@ -684,7 +669,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         }
                     }
                     // Floating iOS-style session header overlaid on top of the transcript (no opaque TopAppBar slab).
-                    if (PageBar.floats(route) && !PageBar.folds(route)) {
+                    if (PageBar.floats(route) && !PageBar.folds(route) && !fullscreen) {
                         SessionFloatingHeaderBar(
                             modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).testTag("app-bar"),
                             leading = {
@@ -735,8 +720,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
 private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (route.destination) {
     Destination.WORKSPACES -> ""
     Destination.WORKSPACE -> data.workspaces.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Workspace"
-    Destination.FOLDER -> if (route.id == ScheduledRunsFolder.ID) ScheduledRunsFolderCopy.TITLE
-        else data.folders.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Folder unavailable"
+    Destination.FOLDER -> data.folders.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Folder unavailable"
     Destination.SEARCH -> "Search sessions"
     // The workspace the draft will run in names the page, as iOS's bar does (`WorkspaceTitle`); a machine's setup card has none yet.
     Destination.DRAFT -> route.workspaceId?.let { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.name } ?: "New session"

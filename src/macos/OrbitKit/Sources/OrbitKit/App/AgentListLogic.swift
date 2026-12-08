@@ -45,17 +45,20 @@ public struct SidebarSectionRow: Equatable, Sendable, Identifiable {
     }
 }
 
-/// One open project row, with the drawer's one trailing mark. Like the work rows, the Projects group
-/// draws one view per row from this array.
+/// One open project row of the macOS sidebar, matching the web's `ProjectRow`: work in flight is
+/// the leading dot in the icon column (grey when idle, breathing brand blue while working) and what
+/// waits on you is the trailing amber count. Both can show at once — they answer different questions.
 public struct SidebarProjectRow: Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String
-    public let mark: ProjectDrawerMark
+    public let working: Bool
+    public let needsYou: Int
 
-    public init(id: String, title: String, mark: ProjectDrawerMark) {
+    public init(id: String, title: String, working: Bool = false, needsYou: Int = 0) {
         self.id = id
         self.title = title
-        self.mark = mark
+        self.working = working
+        self.needsYou = needsYou
     }
 }
 
@@ -104,15 +107,34 @@ public enum AgentListLogic {
         return groups
     }
 
-    /// Sidebar order, also used by workspace switching and the default launch landing. macOS
-    /// keeps its runner groups. iOS keeps the API's global workspace order (position, then
-    /// createdAt), moving only runner-less workspaces to the bottom like the web.
+    /// Sidebar order, also used by workspace switching, ⌘1–9 shortcuts, and the default launch
+    /// landing. Matches the web (`workspaceOrder.ts`) across every platform: runner-backed
+    /// workspaces precede runner-less ones, placed workspaces sort by `position` ascending, and
+    /// unplaced workspaces (`position == nil`) follow oldest-first by `createdAt` (preserving input
+    /// order on ties or when those fields are absent). `runnerOrder` is ignored — the runner is
+    /// metadata, not a sort key.
     public static func ordered(_ agents: [Agent], runnerOrder: [String] = []) -> [Agent] {
-        #if os(macOS)
-        grouped(agents, runnerOrder: runnerOrder).flatMap(\.agents)
-        #else
-        agents.filter { $0.runnerId != nil } + agents.filter { $0.runnerId == nil }
-        #endif
+        agents.enumerated()
+            .sorted { l, r in
+                let la = l.element, ra = r.element
+                let lHost = la.runnerId == nil
+                let rHost = ra.runnerId == nil
+                if lHost != rHost { return !lHost }
+                switch (la.position, ra.position) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+                switch (la.createdAt, ra.createdAt) {
+                case let (a?, b?) where a != b: return a < b
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: break
+                }
+                return l.offset < r.offset
+            }
+            .map(\.element)
     }
 
     /// The Mac sidebar's Workspaces rows: the workspaces in `ordered` order, then a Set up row per machine
@@ -154,17 +176,19 @@ public enum AgentListLogic {
         }
     }
 
-    /// The open projects, each with the one trailing mark the drawer gives it: what waits on you,
-    /// or its work in flight, or nothing. Duplicate ids keep their first row, as `sidebarRows` does.
+    /// The open projects, each carrying the two independent marks the web's rail draws: whether work
+    /// is in flight (the leading dot) and how many items wait on you (the trailing amber count).
+    /// Duplicate ids keep their first row, as `sidebarRows` does.
     public static func sidebarProjects(_ projects: [ProjectSummary],
                                        coordinators: [String: ProjectCoordinatorPulse]) -> [SidebarProjectRow] {
         var seen = Set<String>()
         return projects.map { project in
-            SidebarProjectRow(
+            let pulse = coordinators[PublicID.storageKey(project.id)]
+            return SidebarProjectRow(
                 id: project.id,
                 title: project.title,
-                mark: ProjectAttention.drawerMark(
-                    project, coordinator: coordinators[PublicID.storageKey(project.id)]))
+                working: ProjectAttention.isWorking(project, coordinator: pulse),
+                needsYou: ProjectAttention.needsYouItemCount(project))
         }.filter { seen.insert($0.id).inserted }
     }
 

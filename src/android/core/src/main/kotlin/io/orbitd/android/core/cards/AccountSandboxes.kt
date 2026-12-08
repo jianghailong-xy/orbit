@@ -79,6 +79,7 @@ data class SandboxMonthUsage(
     val month: String,
     val coreHours: Double,
     val sandboxes: List<SandboxShare> = emptyList(),
+    val days: List<SandboxDayUsage>? = null,
 )
 
 /** One UTC day in the current month (`GET /api/sandboxes/usage`). */
@@ -118,7 +119,7 @@ object AccountSandboxes {
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     const val ENABLE_TITLE = "Enable sandboxes"
     const val ENABLE_DESCRIPTION =
-        "Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days."
+        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded."
     const val THIS_MONTH_FALLBACK = "This month"
     const val CORE_HOURS_UNIT = "core-hours"
     const val BY_DAY_TITLE = "By day"
@@ -127,7 +128,8 @@ object AccountSandboxes {
     const val RUNNING_AND_PENDING_HEADER = "Running and pending"
     const val EMPTY_RUNNING = "No sandbox is running or starting."
     const val LOADING = "Loading…"
-    const val BY_MONTH_HEADER = "By month"
+    const val PREVIOUS_MONTH = "Previous month"
+    const val NEXT_MONTH = "Next month"
     const val HISTORY_HEADER = "History"
     const val ALL_SANDBOXES_LABEL = "All sandboxes"
     const val EMPTY_HISTORY = "No sandbox yet. An agent creates one when a check needs it."
@@ -246,12 +248,6 @@ object AccountSandboxes {
         purposeLine(row)?.let { return it }
         val day = parseInstant(row.createdAt)?.let { MONTH_DAY.format(it.atZone(zone)) }.orEmpty()
         return "${imageParts(row).first}, made $day"
-    }
-
-    fun shareName(share: SandboxShare, live: AccountSandbox?, zone: ZoneId = ZoneId.systemDefault()): String {
-        live?.let { return billName(it, zone) }
-        share.purpose?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        return imageParts(share.imageRef).first
     }
 
     fun diskLine(row: AccountSandbox): String {
@@ -452,17 +448,12 @@ object AccountSandboxes {
             value >= 1.0 -> String.format(Locale.US, "%.1f", value)
             else -> String.format(Locale.US, "%.2f", value)
         }
-        return text.replace(Regex("\\.?0+$"), "").ifEmpty { "0" }
+        return if (text.contains('.')) text.replace(Regex("\\.?0+$"), "").ifEmpty { "0" } else text
     }
 
     fun monthLabel(month: String): String {
         val ym = parseYearMonth(month) ?: return month
         return MONTH_FULL.format(ym.atDay(1).atStartOfDay(ZoneOffset.UTC))
-    }
-
-    fun monthShortLabel(month: String): String {
-        val ym = parseYearMonth(month) ?: return month
-        return MONTH_SHORT.format(ym.atDay(1).atStartOfDay(ZoneOffset.UTC))
     }
 
     fun dayLabel(month: String, day: Int): String {
@@ -472,18 +463,19 @@ object AccountSandboxes {
 
     fun daysInMonth(month: String): Int = parseYearMonth(month)?.lengthOfMonth() ?: 30
 
-    /** Six consecutive YYYY-MM slots ending at current (or wider if months spans older). */
-    fun monthSlots(months: List<SandboxMonthUsage>, current: String, minCount: Int = 6): List<String> {
-        val cur = parseYearMonth(current) ?: return months.map { it.month }.reversed()
-        val end = cur.year * 12 + (cur.monthValue - 1)
-        val oldest = months.lastOrNull()?.let { parseYearMonth(it.month) }?.let { it.year * 12 + (it.monthValue - 1) } ?: end
-        val count = max(minCount, end - oldest + 1)
-        val start = end - count + 1
-        return (0 until count).map { i ->
-            val at = start + i
-            String.format(Locale.US, "%04d-%02d", Math.floorDiv(at, 12), Math.floorMod(at, 12) + 1)
-        }
+    /** Shift a UTC calendar month `YYYY-MM` by [delta] months (negative for earlier, positive for later). */
+    fun shiftMonth(month: String, delta: Int): String {
+        val ym = parseYearMonth(month) ?: return month
+        val next = ym.plusMonths(delta.toLong())
+        return String.format(Locale.US, "%04d-%02d", next.year, next.monthValue)
     }
+
+    fun utcDayOfMonth(iso: String): Int =
+        (parseInstant(iso) ?: Instant.now()).atZone(ZoneOffset.UTC).dayOfMonth
+
+    fun monthDays(usage: SandboxUsage, month: String): List<SandboxDayUsage> =
+        usage.months.firstOrNull { it.month == month }?.days
+            ?: usage.days.orEmpty().filter { it.day.startsWith(month) }
 
     // MARK: - JSON decoding
 
@@ -536,6 +528,15 @@ object AccountSandboxes {
         coreHours = row.dbl("coreHours") ?: 0.0,
     )
 
+    private fun decodeDays(element: JsonElement?): List<SandboxDayUsage>? =
+        (element as? JsonArray)?.filterIsInstance<JsonObject>()?.map { d ->
+            SandboxDayUsage(
+                day = d.str("day").orEmpty(),
+                coreHours = d.dbl("coreHours") ?: 0.0,
+                sandboxes = d.int("sandboxes") ?: 0,
+            )
+        }
+
     fun decodeUsage(element: JsonElement): SandboxUsage {
         val obj = element as? JsonObject ?: return SandboxUsage(asOf = "")
         val months = (obj["months"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { m ->
@@ -543,16 +544,11 @@ object AccountSandboxes {
                 month = m.str("month").orEmpty(),
                 coreHours = m.dbl("coreHours") ?: 0.0,
                 sandboxes = (m["sandboxes"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map(::decodeShare).orEmpty(),
+                days = decodeDays(m["days"]),
             )
         }.orEmpty()
         val sandboxes = (obj["sandboxes"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map(::decodeShare).orEmpty()
-        val days = (obj["days"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { d ->
-            SandboxDayUsage(
-                day = d.str("day").orEmpty(),
-                coreHours = d.dbl("coreHours") ?: 0.0,
-                sandboxes = d.int("sandboxes") ?: 0,
-            )
-        }
+        val days = decodeDays(obj["days"])
         return SandboxUsage(asOf = obj.str("asOf").orEmpty(), months = months, sandboxes = sandboxes, days = days)
     }
 

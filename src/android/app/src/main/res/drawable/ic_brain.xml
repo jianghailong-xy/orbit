@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The thinking row's reasoning glyph (iOS SF Symbol `brain`, stroked to match the app's other icons). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,5A3,3 0,1 0,6.003 5.125A4,4 0,0 0,3.477 10.895A4,4 0,0 0,4.033 17.483A4,4 0,1 0,12 18V5Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M12,5A3,3 0,1 1,17.997 5.125A4,4 0,0 1,20.523 10.895A4,4 0,0 1,19.967 17.483A4,4 0,1 1,12 18"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M9,9A2.5,2.5 0,0 1,6.5 11.5M15,9A2.5,2.5 0,0 0,17.5 11.5M8.5,14.5A2.5,2.5 0,0 0,12 14.5M15.5,14.5A2.5,2.5 0,0 1,12 14.5"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

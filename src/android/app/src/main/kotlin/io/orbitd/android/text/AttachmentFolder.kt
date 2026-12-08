@@ -48,7 +48,10 @@ internal fun AttachmentLinkRow(ref: MarkdownFileRef, open: (String) -> Unit) {
         // A link whose bytes may be a picture keeps the row that lets the decoder decide.
         ImageFileRow(ref, open)
     } else {
-        AttachmentFileRow(ref.label.ifEmpty { ref.fileName }) { open(ref.href) }
+        AttachmentFileRow(ref.label.ifEmpty { ref.fileName }) {
+            resources?.rememberFileMetadata(ref.href, ref.fileName)
+            open(ref.href)
+        }
     }
 }
 
@@ -80,6 +83,7 @@ internal fun AttachmentFileRow(label: String, onClick: () -> Unit) {
  */
 @Composable
 internal fun AttachmentFolderCard(folder: AttachmentFolder, linkText: String, open: (String) -> Unit) {
+    val resources = LocalReaderResources.current
     var all by rememberSaveable(folder.id) { mutableStateOf(false) }
     val shown = folder.shownPictures(all)
     Column(Modifier.fillMaxWidth().widthIn(max = 760.dp).clip(RoundedCornerShape(10.dp))
@@ -106,7 +110,10 @@ internal fun AttachmentFolderCard(folder: AttachmentFolder, linkText: String, op
                     // A picture whose bytes have gone keeps the image row, which says so; a document
                     // gets the light row, which does not fetch until tapped.
                     if (MarkdownFileRef.looksLikeImage(file.path)) ImageFileRow(MarkdownFileRef(href, file.path, file.path), open)
-                    else AttachmentFileRow(file.path) { open(href) }
+                    else AttachmentFileRow(file.path) {
+                        resources?.rememberFileMetadata(href, file.path.substringAfterLast('/'), file.mimeType)
+                        open(href)
+                    }
                 }
             }
         }

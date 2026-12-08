@@ -49,6 +49,7 @@ import io.orbitd.android.translation.TranslationCopy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
+import io.orbitd.android.ui.OrbitDropdownMenu
 
 /** Settings' own pages; "workspace" is the workspace list's gear, "profile" the header's edit card and "account" the Profile row's page;
  * "providers" is the Providers half of the Machines & models page, whose pool and key pages ("machines-and-models" with a
@@ -381,6 +382,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         Spacer(Modifier.height(20.dp))
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
             ListItem(headlineContent = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, colors = settingsRowColors(),
+                leadingContent = { SettingsIcon(R.drawable.ic_sign_out, MaterialTheme.colorScheme.error) },
                 modifier = Modifier.clickable(role = Role.Button) { signingOut = true })
         }
     }
@@ -455,7 +457,8 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
 
 /** A row's glyph, in the label colour as iOS draws it. */
 @Composable
-private fun SettingsIcon(icon: Int) = Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurface)
+private fun SettingsIcon(icon: Int, tint: Color = MaterialTheme.colorScheme.onSurface) =
+    Icon(painterResource(icon), null, tint = tint)
 
 @Composable
 internal fun settingsRowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
@@ -503,7 +506,7 @@ internal fun SettingsPicker(title: String, icon: Int?, current: String, options:
         ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), leadingContent = icon?.let { { SettingsIcon(it) } },
             trailingContent = { Text(options.firstOrNull { it.first == current }?.second ?: current, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.clickable(enabled = enabled, role = Role.DropdownList) { expanded = true })
-        DropdownMenu(expanded, { expanded = false }) {
+        OrbitDropdownMenu(expanded, { expanded = false }) {
             options.forEach { (value, label) ->
                 DropdownMenuItem(text = { Text(label) }, trailingIcon = if (value == current) { { Text("✓") } } else null,
                     onClick = { expanded = false; if (value != current) select(value) })

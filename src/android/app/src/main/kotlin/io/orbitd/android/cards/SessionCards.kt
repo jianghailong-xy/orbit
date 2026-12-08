@@ -57,6 +57,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
@@ -111,11 +114,22 @@ class SessionCardsModel internal constructor(val handle: SessionHandle, val sess
     fun current(session: SessionState): List<InteractionCard> = session.snapshot?.let { snapshot ->
         CardCatalog.session(session.id, snapshot, engine = snapshot.detail.text("engine") ?: engine, answered = answered)
     }.orEmpty()
-    /** What the rail draws: the current cards, then the ones it saw that the server stopped publishing, kept to say so. Absence is
-     * not success. While reconnecting it is what it last saw. */
-    fun shown(session: SessionState, current: List<InteractionCard> = current(session)): List<InteractionCard> =
-        (if (session.fresh) current + previous.filter { old -> current.none { it.key == old.key } }.map(::stale) else previous.ifEmpty { current })
-            .distinctBy { it.key }.filter { CoordinatorCleanStart.drawsCard(session.snapshot?.detail?.text("createdAt"), it) }.map(::withPlan)
+    /** What the rail draws: the current cards, then the ones it saw that the server stopped publishing (except those replaced by
+     * their receipts), kept to say so. Absence is not success. While reconnecting it is what it last saw. */
+    fun shown(session: SessionState, current: List<InteractionCard> = current(session)): List<InteractionCard> {
+        val mergedIds = merged.mapNotNull { it.text("promotionId") }.toSet()
+        val projectStarted = (session.snapshot?.standing?.get("project") as? JsonObject)?.get("startedAt")
+            ?.let { it != JsonNull } == true
+        val kept = if (session.fresh) {
+            current + SessionCardPlacement.retainStale(current, previous, mergedIds, projectStarted).map(::stale)
+        } else {
+            previous.ifEmpty { current }
+        }
+        return kept.distinctBy { it.key }
+            .filterNot { it.family == CardFamily.PROMOTION && it.status == CardPreviews.stale && it.objectId in mergedIds }
+            .filter { CoordinatorCleanStart.drawsCard(session.snapshot?.detail?.text("createdAt"), it) }
+            .map(::withPlan)
+    }
     /** The start card reads the project's task graph beside its request (A11b). */
     fun withPlan(card: InteractionCard) =
         if (card.family == CardFamily.START && graph != null) card.copy(context = JsonObject(card.context + ("plan" to graph!!))) else card
@@ -152,7 +166,43 @@ internal fun cardSession(): Pair<OrbitApplication, SessionState>? {
  * copies; and the doors' fences restored. A04 is the only live-state owner; these re-read behind its snapshot reads. */
 @Composable
 fun SessionCardsReads(cards: SessionCardsModel) {
-    val (app, session) = cardSession() ?: return
+    val resources = LocalReaderResources.current ?: return
+    val app = LocalContext.current.applicationContext as OrbitApplication
+    val auth by resources.auth.state.collectAsState()
+    val realtime by app.realtime.state.collectAsState()
+    if ((auth as? AuthState.SignedIn)?.handle !== resources.handle || realtime.handle !== resources.handle) return
+    val sessionId = resources.sessionId ?: return
+    val liveSession = realtime.session?.takeIf { it.id == sessionId }
+    if (liveSession?.accessDenied == true) return
+    // The session's created tasks (`GET /sessions/:id/created-tasks`): start immediately on open
+    // from `LocalReaderResources` (alongside `subagents` and `WorktreeBar`), without waiting for
+    // `RealtimeStore` to publish `realtime.session` or finish `RealtimeRest.session`'s serial
+    // project/confirmation waterfall (`session.fresh`, which also saturates OkHttp's per-host
+    // connections on a project session). Subsequent `snapshotReads` re-read once per snapshot
+    // (never on unrelated sessions, docs/list-freshness-design.md §4 R5), keeping the last good
+    // snapshot across transient failures.
+    LaunchedEffect(cards.handle, sessionId) {
+        val api = CardAuthority(app.session, cards.handle)
+        suspend fun readCreated(): Boolean {
+            val next = try { api.get(listOf("sessions", sessionId, "created-tasks")) as? JsonObject }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            if (next != null) cards.created = next
+            return next != null
+        }
+        val initialOk = readCreated()
+        val startReads = app.realtime.state.value.session?.takeIf { it.id == sessionId }?.snapshotReads ?: 0L
+        var lastReads = if (!initialOk && startReads == 0L) 0L else maxOf(1L, startReads)
+        app.realtime.state
+            .map { it.session?.takeIf { s -> s.id == sessionId && !s.accessDenied && s.fresh }?.snapshotReads ?: 0L }
+            .distinctUntilChanged()
+            .filter { it > lastReads }
+            .collect { reads ->
+                lastReads = reads
+                readCreated()
+            }
+    }
+    val session = liveSession ?: return
     val current = remember(session.snapshot) { session.snapshot?.let { CardCatalog.session(session.id, it) }.orEmpty() }
     val project = session.snapshot?.detail?.text("projectId") ?: session.snapshot?.detail?.obj("project")?.text("id")
     val wantsPlan = current.any { it.family == CardFamily.START }
@@ -165,10 +215,8 @@ fun SessionCardsReads(cards: SessionCardsModel) {
         suspend fun read(path: List<String>, query: List<Pair<String, String>> = emptyList()): JsonElement? = try { api.get(path, query) }
             catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         coroutineScope {
-            val tasks = async { read(listOf("sessions", session.id, "created-tasks")) }
             val receipts = async { project?.let { read(listOf("projects", it, "promotions", "merged")) } }
             val plan = async { if (wantsPlan) project?.let { read(listOf("projects", it, "dependency-graph")) } else null }
-            cards.created = tasks.await() as? JsonObject
             cards.merged = (receipts.await() as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             cards.graph = plan.await() as? JsonObject
         }
@@ -183,10 +231,15 @@ fun SessionCardsReads(cards: SessionCardsModel) {
         delay((java.time.Duration.between(java.time.Instant.now(), due).toMillis() + 1_000).coerceAtLeast(0))
         app.realtime.refreshSession()
     }
-    // Keep only a bounded in-memory history of cards this viewport actually saw. Absence is not success.
-    LaunchedEffect(current, session.fresh) {
-        if (session.fresh) cards.previous = (current + cards.previous.filter { old -> current.none { it.key == old.key } }
-            .map(SessionCardsModel::stale)).take(80)
+    // Keep only a bounded in-memory history of cards this viewport actually saw. Absence is not success; replaced cards are dropped.
+    LaunchedEffect(current, session.fresh, cards.merged) {
+        if (session.fresh) {
+            val mergedIds = cards.merged.mapNotNull { it.text("promotionId") }.toSet()
+            val projectStarted = (session.snapshot?.standing?.get("project") as? JsonObject)?.get("startedAt")
+                ?.let { it != JsonNull } == true
+            cards.previous = (current + SessionCardPlacement.retainStale(current, cards.previous, mergedIds, projectStarted)
+                .map(SessionCardsModel::stale)).take(80)
+        }
         try { cards.actions.restore(cards.handle, current) } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { /* Auth/storage errors leave the host's freshness gate closed. */ }
     }
@@ -195,106 +248,163 @@ fun SessionCardsReads(cards: SessionCardsModel) {
 /** The measured height available to bring in a waiting card by its top, in px. Zero while the reader positions the rail. */
 val LocalCardViewport = compositionLocalOf { 0 }
 
-/** A04 is the only live-state owner. Reconnection/foreground/REST invalidations all feed this rail. */
+/** Shared session-level rendering inputs for decision and request cards placed anywhere in the transcript (head, inline, or tail). */
+@Stable
+internal class SessionCardsEnv(
+    val app: OrbitApplication,
+    val session: SessionState,
+    val results: Map<String, CardActionState>,
+    val asked: String?,
+    val focus: String?,
+    val mergeCard: String?,
+    val coordinatedTitle: String?,
+    val escalationSeconds: Long?,
+    val coordinatorDoors: ProjectCoordinatorDoors,
+    val coordinatedMain: String,
+)
+
+@Composable
+internal fun rememberSessionCardsEnv(
+    cards: SessionCardsModel,
+    allShown: List<InteractionCard>,
+): SessionCardsEnv? {
+    val (app, session) = cardSession() ?: return null
+    val results by cards.actions.state.collectAsState()
+    val asked = CardFocus.pending(session.id)
+    val focus = CardFocus.resolve(asked, allShown)
+    val mergeCard = allShown.firstOrNull { it.family == CardFamily.PROMOTION && it.status != CardPreviews.stale }?.objectId
+    val coordinatedProject = session.snapshot?.standing?.get("project") as? JsonObject
+    val coordinatedTitle = coordinatedProject?.text("title")
+    val escalationSeconds = (coordinatedProject?.get("exceptionEscalationSeconds") as? JsonPrimitive)?.longOrNull
+    val coordinatorDoors = remember(cards.handle) {
+        ProjectCoordinatorDoors(ProjectApi(app.session, cards.handle) { app.canWrite(cards.handle) }) { app.realtime.refreshSession() }
+    }
+    val coordinatedMain = RunSettings.mainBranchName(coordinatedProject?.obj("integration")?.text("upstreamRef"))
+    return SessionCardsEnv(app, session, results, asked, focus, mergeCard, coordinatedTitle, escalationSeconds, coordinatorDoors, coordinatedMain)
+}
+
+/** One decision/request card rendered inline at its chronological moment or in the tail rail (matching iOS `DeliveredDecisionCardView`). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SessionCards(cards: SessionCardsModel, open: (String) -> Unit, discuss: ((String) -> Unit)? = null) {
-    val (app, session) = cardSession() ?: return
-    val results by cards.actions.state.collectAsState()
-    // A question whose answer a turn of this conversation handed to the coordinator is drawn by that turn, once (`AnsweredQuestions`).
+internal fun SessionCardItem(
+    card: InteractionCard,
+    cards: SessionCardsModel,
+    env: SessionCardsEnv,
+    open: (String) -> Unit,
+    discuss: ((String) -> Unit)? = null,
+) {
+    val session = env.session
+    val requester = remember { BringIntoViewRequester() }
+    val viewport = LocalCardViewport.current
+    val waiting = env.asked == CardFocus.WAITING
+    if (env.focus != null && CardFocus.matches(env.focus, card.key) && (!waiting || viewport > 0)) LaunchedEffect(env.focus, card.key) {
+        // Until it is held, the list's scroll is the card's, not the reader's.
+        CardFocus.bringIn(session.id) {
+            // The waiting card a project row opened onto shows its top, not its foot: a span from its top nearly the list's height.
+            if (waiting) requester.bringIntoView(Rect(0f, 0f, 1f, viewport * 0.9f))
+            else requester.bringIntoView()
+            // Spent, and then held where it was brought to: the reader re-applies it as the conversation moves around it. Held
+            // once the card has reported where it stands, which on a slow device can be a few frames after it was brought in:
+            // holding before that would hold nothing, and the spent request would leave the card free to drift.
+            withFrameNanos { }
+            repeat(30) { if (CardFocus.position(session.id, card.key) == null) withFrameNanos { } }
+            CardFocus.hold(session.id, card.key, waiting)
+            CardFocus.spend(session.id)
+        }
+    }
+    Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { CardFocus.report(session.id, card.key, it.positionInRoot().y) }
+        .then(if (CoordinatorQueue.isSent(card)) Modifier else Modifier.conversationCard())) {
+        val preview = CardPreviews.preview(card)
+        val fresh = cards.fresh(session, card)
+        val result = env.results[card.key]?.takeIf { it.binding == card.binding } ?: CardActionState()
+        val submit = { verb: CardVerb, input: CardInput -> cards.submit(card, verb, input) }
+        when {
+            // A08-13: a question that has ended is the record it became, unfolded in place (board card-ui-polish ③).
+            card.family == CardFamily.QUESTION_RECORD -> QuestionRecordCard(card, open = open)
+            // A11-9: the merge into main is one line where it happened; its card is on the project's sessions page, and the line
+            // opens the same review (iOS `PromotionEventLine`, 6b4bef713) — the conversation's way into a review, as a preview is.
+            card.family == CardFamily.PROMOTION -> PromotionEventLine(card.source.takeUnless { card.status == CardPreviews.stale },
+                "${card.key}:preview", Modifier.testTag(card.key)) { cards.open(card.key) }
+            // The start card is its preview here (docs/design/start-card-system.md, 1.1), its standing read off the session's reads.
+            card.family == CardFamily.START -> StartPreview(card, session.snapshot?.standing.orEmpty()) { cards.open(card.key) }
+            // A08-2: a long decision is a compact preview here, answered in its full-height review.
+            preview != null -> CardPreviewView(card, preview) { cards.open(card.key) }
+            // Board-4: the criteria decision's receipt is orange with what it approved folded under it, and the start's receipt
+            // says what the project was started on and with — each its own card, never a list of the record's fields.
+            card.key.startsWith("receipt:") && card.family == CardFamily.CRITERIA_CHANGE -> CriteriaReceiptCard(card)
+            card.key.startsWith("receipt:") && card.family == CardFamily.ACCEPTANCE -> StartReceiptCard(card)
+            card.key.startsWith("receipt:") && card.family == CardFamily.EVIDENCE ->
+                CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { EvidenceReceiptCard(card) }
+            CoordinatorQueue.isSent(card) -> SentToCoordinatorLine(card)
+            // A08-17: an exception that became the owner's, or a pause, is its own card (iOS `OwnerItemCardView`).
+            card.family == CardFamily.EXCEPTION -> ExceptionCard(card, fresh, result, env.mergeCard, open, discuss,
+                review = { promotion -> CardFocus.request(session.id, "promotion:$promotion") }, main = env.coordinatedMain,
+                projectName = env.coordinatedTitle, escalationSeconds = env.escalationSeconds, coordinator = env.coordinatorDoors, submit = submit)
+            else -> CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { BusinessCard(card, fresh, result, open, discuss, submit) }
+        }
+    }
+}
+
+/** One coordinator project-done card or receipt, drawn where it belongs (tail while asking, at its `doneAt` moment once recorded). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SessionDoneCardItem(
+    cards: SessionCardsModel,
+    env: SessionCardsEnv,
+    open: (String) -> Unit,
+) {
+    val session = env.session
+    val detail = session.snapshot?.detail ?: return
+    val coordinated = detail.text("projectId") ?: return
+    val requester = remember { BringIntoViewRequester() }
+    val key = NeedsYouLogic.doneKey(coordinated)
+    var doneReview by rememberSaveable(session.id, coordinated) { mutableStateOf(false) }
+    if (env.focus != null && CardFocus.matches(env.focus, key)) LaunchedEffect(env.focus, key) {
+        requester.bringIntoView(); doneReview = true; CardFocus.spend(session.id)
+    }
+    Box(Modifier.bringIntoViewRequester(requester).conversationCard()) {
+        CoordinatorDoneCard(env.app, cards.handle, session.id, coordinated, detail, session.snapshot?.standing.orEmpty(), session.fresh, open,
+            reviewing = doneReview, review = { doneReview = it })
+    }
+}
+
+/** One merged promotion receipt line (iOS `PromotionReceiptLine`), placed at its merge instant. */
+@Composable
+internal fun SessionPromotionReceiptItem(cards: SessionCardsModel, receipt: PromotionReceipt) {
+    PromotionReceiptLine(receipt.promotion, "${receipt.id}:line", Modifier.testTag(receipt.id)) { cards.receipt = receipt.promotion }
+}
+
+/** A04 is the only live-state owner. Reconnection/foreground/REST invalidations all feed this rail. Draws only the cards
+ * belonging at the tail (live questions, pending approvals, asking done card); timestamped records and exceptions are placed
+ * inline in the transcript by `SessionReader` (matching iOS `TranscriptRows`, with no "Decisions and requests" header or "Check status" button). */
+@Composable
+internal fun SessionCards(
+    cards: SessionCardsModel,
+    open: (String) -> Unit,
+    discuss: ((String) -> Unit)? = null,
+    tailCards: List<InteractionCard>? = null,
+    includeDone: Boolean = true,
+    includeMerges: Boolean = false,
+    env: SessionCardsEnv? = null,
+) {
     val answered = LocalAnsweredQuestions.current
-    val shown = cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true }
+    val resolvedEnv = env ?: run {
+        val (_, session) = cardSession() ?: return
+        val all = cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true }
+        rememberSessionCardsEnv(cards, all)
+    } ?: return
+    val session = resolvedEnv.session
+    val drawn = tailCards ?: cards.shown(session).filterNot { answered?.leftToItsTurn(it) == true }
     Column(Modifier.fillMaxWidth().testTag("interaction-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (shown.isNotEmpty()) {
-            Text("Decisions and requests", style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check status") }
+        drawn.forEach { card ->
+            key(cards.handle, card.key, card.binding) {
+                SessionCardItem(card, cards, resolvedEnv, open, discuss)
+            }
         }
-        val asked = CardFocus.pending(session.id)
-        val focus = CardFocus.resolve(asked, shown)
-        // A merge that happened is its record's line below, not a candidate that is no longer on offer (iOS closes its card).
-        val mergedIds = cards.merged.mapNotNull { it.text("promotionId") }.toSet()
-        // The merge candidate whose line this conversation draws: an exception's Review goes to it, and is drawn only while it is here.
-        val mergeCard = shown.firstOrNull { it.family == CardFamily.PROMOTION && it.status != CardPreviews.stale }?.objectId
-        // The main branch of the project this conversation coordinates, which an exception's rerun or observation names.
-        // The project's name, which an owner exception card's subline names, and the project page's coordinator reads and writes,
-        // which its coordinator row repairs the coordinator with (board owner-exception-who-fixes).
-        val coordinatedProject = session.snapshot?.standing?.get("project") as? JsonObject
-        val coordinatedTitle = coordinatedProject?.text("title")
-        // The project's escalation window, which Ask again's note names ("with a fresh 2h clock").
-        val escalationSeconds = (coordinatedProject?.get("exceptionEscalationSeconds") as? JsonPrimitive)?.longOrNull
-        val coordinatorDoors = remember(cards.handle) {
-            ProjectCoordinatorDoors(ProjectApi(app.session, cards.handle) { app.canWrite(cards.handle) }) { app.realtime.refreshSession() }
-        }
-        val coordinatedMain = RunSettings.mainBranchName((session.snapshot?.standing?.get("project") as? JsonObject)?.obj("integration")?.text("upstreamRef"))
-        shown.filterNot { it.family == CardFamily.PROMOTION && it.status == CardPreviews.stale && it.objectId in mergedIds }.forEach { card -> key(cards.handle, card.key, card.binding) {
-            // A11 hook: the card a project page opened this conversation onto is brought into view once drawn.
-            val requester = remember { BringIntoViewRequester() }
-            val viewport = LocalCardViewport.current
-            val waiting = asked == CardFocus.WAITING
-            if (focus != null && CardFocus.matches(focus, card.key) && (!waiting || viewport > 0)) LaunchedEffect(focus, card.key) {
-                // Until it is held, the list's scroll is the card's, not the reader's.
-                CardFocus.bringIn(session.id) {
-                    // The waiting card a project row opened onto shows its top, not its foot: a span from its top nearly the list's height.
-                    if (waiting) requester.bringIntoView(Rect(0f, 0f, 1f, viewport * 0.9f))
-                    else requester.bringIntoView()
-                    // Spent, and then held where it was brought to: the reader re-applies it as the conversation moves around it. Held
-                    // once the card has reported where it stands, which on a slow device can be a few frames after it was brought in:
-                    // holding before that would hold nothing, and the spent request would leave the card free to drift.
-                    withFrameNanos { }
-                    repeat(30) { if (CardFocus.position(session.id, card.key) == null) withFrameNanos { } }
-                    CardFocus.hold(session.id, card.key, waiting)
-                    CardFocus.spend(session.id)
-                }
-            }
-            Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { CardFocus.report(session.id, card.key, it.positionInRoot().y) }.then(if (CoordinatorQueue.isSent(card)) Modifier else Modifier.conversationCard())) {
-                val preview = CardPreviews.preview(card)
-                val fresh = cards.fresh(session, card)
-                val result = results[card.key]?.takeIf { it.binding == card.binding } ?: CardActionState()
-                val submit = { verb: CardVerb, input: CardInput -> cards.submit(card, verb, input) }
-                when {
-                    // A08-13: a question that has ended is the record it became, unfolded in place (board card-ui-polish ③).
-                    card.family == CardFamily.QUESTION_RECORD -> QuestionRecordCard(card, open = open)
-                    // A11-9: the merge into main is one line where it happened; its card is on the project's sessions page, and the line
-                    // opens the same review (iOS `PromotionEventLine`, 6b4bef713) — the conversation's way into a review, as a preview is.
-                    card.family == CardFamily.PROMOTION -> PromotionEventLine(card.source.takeUnless { card.status == CardPreviews.stale },
-                        "${card.key}:preview", Modifier.testTag(card.key)) { cards.open(card.key) }
-                    // The start card is its preview here (docs/design/start-card-system.md, 1.1), its standing read off the session's reads.
-                    card.family == CardFamily.START -> StartPreview(card, session.snapshot?.standing.orEmpty()) { cards.open(card.key) }
-                    // A08-2: a long decision is a compact preview here, answered in its full-height review.
-                    preview != null -> CardPreviewView(card, preview) { cards.open(card.key) }
-                    // Board-4: the criteria decision's receipt is orange with what it approved folded under it, and the start's receipt
-                    // says what the project was started on and with — each its own card, never a list of the record's fields.
-                    card.key.startsWith("receipt:") && card.family == CardFamily.CRITERIA_CHANGE -> CriteriaReceiptCard(card)
-                    card.key.startsWith("receipt:") && card.family == CardFamily.ACCEPTANCE -> StartReceiptCard(card)
-                    card.key.startsWith("receipt:") && card.family == CardFamily.EVIDENCE ->
-                        CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { EvidenceReceiptCard(card) }
-                    CoordinatorQueue.isSent(card) -> SentToCoordinatorLine(card)
-                    // A08-17: an exception that became the owner's, or a pause, is its own card (iOS `OwnerItemCardView`).
-                    card.family == CardFamily.EXCEPTION -> ExceptionCard(card, fresh, result, mergeCard, open, discuss,
-                        review = { promotion -> CardFocus.request(session.id, "promotion:$promotion") }, main = coordinatedMain,
-                        projectName = coordinatedTitle, escalationSeconds = escalationSeconds, coordinator = coordinatorDoors, submit = submit)
-                    else -> CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { BusinessCard(card, fresh, result, open, discuss, submit) }
-                }
-            }
-        } }
-        // A11c: the project's closing card in the conversation that coordinates the project (iOS `ProjectDoneCardView`: a
-        // session's `projectId` is set on coordinators alone) — a preview while it asks, whose review sheet is open while [doneReview].
-        session.snapshot?.detail?.let { detail -> detail.text("projectId")?.let { coordinated ->
-            // The needs-you bar points at this card while it asks: brought into view, and its review opened, as a press on it does.
-            val requester = remember { BringIntoViewRequester() }
-            val key = NeedsYouLogic.doneKey(coordinated)
-            var doneReview by rememberSaveable(session.id, coordinated) { mutableStateOf(false) }
-            if (focus != null && CardFocus.matches(focus, key)) LaunchedEffect(focus, key) {
-                requester.bringIntoView(); doneReview = true; CardFocus.spend(session.id)
-            }
-            Box(Modifier.bringIntoViewRequester(requester).conversationCard()) {
-                CoordinatorDoneCard(app, cards.handle, session.id, coordinated, detail, session.snapshot?.standing.orEmpty(), session.fresh, open,
-                    reviewing = doneReview, review = { doneReview = it })
-            }
-        } }
-        // A11-9: each merge the project made is one line, opening its receipt (iOS `PromotionReceiptLine`).
-        PromotionCards.receipts(cards.merged).filter { CoordinatorCleanStart.drawsRecord(session.snapshot?.detail?.text("createdAt"), it.moment) }.forEach { receipt ->
-            PromotionReceiptLine(receipt.promotion, "${receipt.id}:line", Modifier.testTag(receipt.id)) { cards.receipt = receipt.promotion }
+        if (includeDone) SessionDoneCardItem(cards, resolvedEnv, open)
+        if (includeMerges) {
+            PromotionCards.receipts(cards.merged).filter { CoordinatorCleanStart.drawsRecord(session.snapshot?.detail?.text("createdAt"), it.moment) }
+                .forEach { receipt -> SessionPromotionReceiptItem(cards, receipt) }
         }
         // A08-6: what this conversation created is the Tasks card above the composer (`SessionTasksCard`), with what its watches wait on,
         // and its background work is the Background row above the composer (`BackgroundTray`) — never dumped into the transcript as iOS doesn't.
@@ -320,27 +430,46 @@ internal fun PreviewTone.color(): Color = when (this) {
     PreviewTone.ORANGE -> LocalOrbitColors.current.needsYou
 }
 
+/** The preview's icon in its 22dp tinted square (matching iOS `ApprovalHeader` symbols). */
+private fun previewIcon(family: CardFamily): Int = when (family) {
+    CardFamily.QUESTION, CardFamily.OWNER_QUESTION -> R.drawable.ic_question_bubble
+    CardFamily.PLAN -> R.drawable.ic_plan
+    CardFamily.BATCH, CardFamily.DAG -> R.drawable.ic_created_tasks
+    CardFamily.BLOCKER, CardFamily.CRITERIA_CHANGE -> R.drawable.ic_warning
+    CardFamily.START -> R.drawable.ic_play
+    else -> R.drawable.ic_check_circle
+}
+
 /**
  * A long decision as the conversation shows it (A08-2; iOS `ApprovalReviewLayout`'s compact preview): one press — its heading, its
  * summary in three lines, then "View details & act" — that opens the full review. No provenance, no fields, no buttons here; a
- * preview that asks nothing any more is dimmed and says "View details".
+ * preview that asks nothing any more is dimmed and says "View details". An open coordinator question wears the solid heavier border
+ * (iOS `CoordinatorQuestionCardView`'s `emphasized: open`).
  */
 @Composable
-internal fun CardPreviewView(card: InteractionCard, preview: CardPreview, reason: String? = null, mark: String? = null, onOpen: () -> Unit) =
-    CardPreviewView(card.key, preview, reason, mark, onOpen)
+internal fun CardPreviewView(card: InteractionCard, preview: CardPreview, reason: String? = null, mark: String? = null,
+    icon: Int? = previewIcon(card.family), onOpen: () -> Unit) =
+    CardPreviewView(card.key, preview, reason, mark, icon,
+        emphasized = card.family == CardFamily.OWNER_QUESTION && !preview.dimmed, onOpen = onOpen)
 
 /** The same preview for a card that is not one of the session's interaction cards — the project's closing card (`CoordinatorDoneCard`). */
 @Composable
-internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? = null, mark: String? = null, onOpen: () -> Unit) {
+internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? = null, mark: String? = null,
+    icon: Int? = null, emphasized: Boolean = false, onOpen: () -> Unit) {
     val tone = preview.tone.color()
+    val borderWidth = if (emphasized) 1.5.dp else 1.dp
+    val borderColor = if (emphasized) tone else tone.copy(alpha = 0.28f)
     Box(Modifier.testTag(key)) { Column(Modifier.fillMaxWidth().alpha(if (preview.dimmed) 0.72f else 1f)
-        .background(tone.copy(alpha = 0.07f), RoundedCornerShape(14.dp)).border(1.dp, tone.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
+        .background(tone.copy(alpha = 0.07f), RoundedCornerShape(14.dp)).border(borderWidth, borderColor, RoundedCornerShape(14.dp))
         .clickable(role = Role.Button, onClick = onOpen).testTag("$key:preview").padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // The kind's mark in its tinted square, where it has one (the start card's ▶, as iOS draws it).
+            // The kind's icon in its tinted square (iOS `ApprovalHeader`).
             Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-                mark?.let { Text(it, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = tone) }
+                when {
+                    icon != null -> Icon(painterResource(icon), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = tone)
+                    mark != null -> Text(mark, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = tone)
+                }
             }
             Text(preview.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -527,27 +656,38 @@ internal fun ReceiptFold(receipt: AcceptanceReceipt, tag: String = "card-review"
         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
     if (!open) return
     Column(Modifier.padding(start = indent, top = 6.dp).testTag("$tag:receipt-fold"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        receipt.changes.forEach { row ->
-            val tone = when (row.mark) { "+" -> colors.success; "↑" -> colors.needsYou; else -> secondary }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(row.mark, color = tone, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
-                Column {
-                    Text(row.kind, color = tone, style = MaterialTheme.typography.labelSmall)
-                    Text(row.text, style = MaterialTheme.typography.bodySmall)
-                    row.was?.let { Text(it, color = secondary, style = MaterialTheme.typography.labelSmall) }
+        if (receipt.changes.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                receipt.changes.forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    val tone = when (row.mark) { "+" -> colors.success; "↑" -> colors.needsYou; else -> secondary }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(row.mark, color = tone, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
+                        Column {
+                            Text(row.kind, color = tone, style = MaterialTheme.typography.labelSmall)
+                            Text(row.text, style = MaterialTheme.typography.bodySmall)
+                            row.was?.let { Text(it, color = secondary, style = MaterialTheme.typography.labelSmall) }
+                        }
+                    }
                 }
             }
         }
         receipt.criteria.forEach { item ->
-            Text(buildAnnotatedString {
-                item.ordinal?.let { append("$it. ") }
-                if (item.text != null) append(item.text)
-                else withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = secondary)) { append(CardPreviews.receiptWordsGone) }
-                item.tags.forEach { tag ->
-                    append(" ")
-                    withStyle(SpanStyle(fontSize = 11.sp, color = if (tag == CardPreviews.receiptTagNew) colors.success else colors.needsYou)) { append(tag) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(buildAnnotatedString {
+                    item.ordinal?.let { append("$it. ") }
+                    if (item.text != null) append(item.text)
+                    else withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = secondary)) { append(CardPreviews.receiptWordsGone) }
+                }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall)
+                item.tags.forEach { pill ->
+                    val pillTone = if (pill == CardPreviews.receiptTagNew) colors.success else colors.needsYou
+                    Text(pill, Modifier.background(pillTone.copy(alpha = 0.14f), RoundedCornerShape(50))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFamily = FontFamily.Monospace),
+                        color = pillTone, maxLines = 1)
                 }
-            }, style = MaterialTheme.typography.bodySmall)
+            }
         }
         receipt.note?.let { Text(it, color = secondary, style = MaterialTheme.typography.bodySmall) }
         Text(receipt.seal, color = secondary, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))

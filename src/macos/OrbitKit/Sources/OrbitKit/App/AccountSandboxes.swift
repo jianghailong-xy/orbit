@@ -106,12 +106,14 @@ public struct SandboxMonthUsage: Decodable, Identifiable, Equatable, Sendable {
     public let month: String
     public let coreHours: Double
     public let sandboxes: [SandboxShare]
+    public let days: [SandboxDayUsage]?
     public var id: String { month }
 
-    public init(month: String, coreHours: Double, sandboxes: [SandboxShare] = []) {
+    public init(month: String, coreHours: Double, sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil) {
         self.month = month
         self.coreHours = coreHours
         self.sandboxes = sandboxes
+        self.days = days
     }
 }
 
@@ -150,7 +152,7 @@ public enum AccountSandboxes {
         "Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service."
     public static let enableTitle = "Enable sandboxes"
     public static let enableDescription =
-        "Agents can create and wake Orbit Cloud sandboxes for this account. Turning this off stops every running sandbox; each keeps its disk for 30 days."
+        "Agents can create Orbit Cloud sandboxes and wake stopped Linux sandboxes for this account. Turning this off stops every running sandbox. Linux disks are kept for 30 days. Android devices are discarded."
     public static let thisMonthFallback = "This month"
     public static let coreHoursUnit = "core-hours"
     public static let byDayTitle = "By day"
@@ -159,7 +161,8 @@ public enum AccountSandboxes {
     public static let runningAndPendingHeader = "Running and pending"
     public static let emptyRunning = "No sandbox is running or starting."
     public static let loading = "Loading…"
-    public static let byMonthHeader = "By month"
+    public static let previousMonth = "Previous month"
+    public static let nextMonth = "Next month"
     public static let historyHeader = "History"
     public static let allSandboxesLabel = "All sandboxes"
     public static let emptyHistory = "No sandbox yet. An agent creates one when a check needs it."
@@ -177,7 +180,6 @@ public enum AccountSandboxes {
     public static let deleteConfirm = "Delete"
     public static let forYourOwnTerminal = "for your own terminal"
     public static let untitledConversation = "Untitled conversation"
-    public static let aSandbox = "A sandbox"
     public static let couldNotLoad = "Couldn't load sandboxes."
 
     // MARK: - State classification & ordering
@@ -519,15 +521,6 @@ public enum AccountSandboxes {
         return f.string(from: date)
     }
 
-    public static func monthShortLabel(_ month: String) -> String {
-        guard let date = utcMonthDate(month) else { return month }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US")
-        f.timeZone = TimeZone(secondsFromGMT: 0)
-        f.dateFormat = "MMM"
-        return f.string(from: date)
-    }
-
     public static func dayLabel(_ month: String, day: Int) -> String {
         let parts = month.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 2 else { return "\(day)" }
@@ -548,6 +541,23 @@ public enum AccountSandboxes {
         return cal.range(of: .day, in: .month, for: date)?.count ?? 30
     }
 
+    /// Shift a UTC calendar month "YYYY-MM" by `delta` months (negative for earlier, positive for later).
+    public static func shiftMonth(_ month: String, by delta: Int) -> String {
+        let parts = month.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 2 else { return month }
+        let total = parts[0] * 12 + (parts[1] - 1) + delta
+        let year = total >= 0 ? total / 12 : (total - 11) / 12
+        let m = ((total % 12) + 12) % 12 + 1
+        return String(format: "%04d-%02d", year, m)
+    }
+
+    public static func monthDays(usage: SandboxUsage, month: String) -> [SandboxDayUsage] {
+        if let days = usage.months.first(where: { $0.month == month })?.days {
+            return days
+        }
+        return (usage.days ?? []).filter { $0.day.hasPrefix(month) }
+    }
+
     public static func utcDayOfMonth(_ iso: String) -> Int {
         let date = RelativeTime.parse(iso) ?? Date()
         var cal = Calendar(identifier: .gregorian)
@@ -555,30 +565,10 @@ public enum AccountSandboxes {
         return cal.component(.day, from: date)
     }
 
-    public static func dayDetailLabel(month: String, day: Int, today: Int, usage: SandboxDayUsage?) -> String {
-        let base = dayLabel(month, day: day) + (day == today ? ", so far" : "")
+    public static func dayDetailLabel(month: String, day: Int, today: Int?, usage: SandboxDayUsage?) -> String {
+        let base = dayLabel(month, day: day) + (today == day ? ", so far" : "")
         let count = usage.map { " · \($0.sandboxes) sandbox\($0.sandboxes == 1 ? "" : "es")" } ?? ""
         return "\(base)\(count): \(coreHoursLine(usage?.coreHours ?? 0))"
-    }
-
-    /// Months for the month chart, oldest first and ending at `current`: 6 to 12 slots.
-    public static func monthSlots(_ months: [SandboxMonthUsage], current: String) -> [String] {
-        func monthIndex(_ m: String) -> Int? {
-            let parts = m.split(separator: "-").compactMap { Int($0) }
-            guard parts.count == 2 else { return nil }
-            return parts[0] * 12 + parts[1] - 1
-        }
-        guard let cur = monthIndex(current) else { return [current] }
-        let used = months.filter { $0.coreHours > 0 }.compactMap { monthIndex($0.month) }
-        let earliest = ([cur] + used).min() ?? cur
-        let span = cur - earliest + 1
-        let count = min(12, max(6, span))
-        return (0..<count).map { i in
-            let at = cur - count + 1 + i
-            let year = at / 12
-            let m = (at % 12) + 1
-            return String(format: "%04d-%02d", year, m)
-        }
     }
 
     public static func shareFraction(coreHours: Double, largest: Double) -> Double {

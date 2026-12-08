@@ -1,6 +1,7 @@
 package io.orbitd.android.reader
 
 import androidx.compose.runtime.compositionLocalOf
+import io.orbitd.android.core.cards.SubagentFinished
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.wiki.RelativeTime
 import io.orbitd.android.wiki.WikiRunsLogic
@@ -9,8 +10,9 @@ import kotlinx.serialization.json.*
 
 /**
  * One SubAgent run as the reader reads it (`GET /sessions/:id/subagents`), keyed by the `delegate` call it belongs to: what the
- * transcript's SubAgent block shows beside the call — tier, model, Why, time and cost (docs/subagent-design.md §6.4). Mirrors
- * `@orbit/shared`'s `SubagentRunView` and OrbitKit's `SubagentRunView`.
+ * transcript's SubAgent block shows beside the call — tier, model, Why, time and cost (docs/subagent-design.md §6.4) — and what
+ * the composer band's Agents row summarizes (`SubagentSessionSummary`). Mirrors `@orbit/shared`'s `SubagentRunView` and OrbitKit's
+ * `SubagentRunView`.
  */
 internal data class SubagentRun(val toolUseId: String, val type: String, val background: Boolean, val status: String,
     val level: String? = null, val model: String? = null, val modelLabel: String? = null, val reasons: List<String> = emptyList(),
@@ -31,7 +33,17 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
     val callIndex: Int? = null,
     /** The `agent()` call's `label` and `phase`, as the script gave them. */
     val label: String? = null,
-    val phase: String? = null) {
+    val phase: String? = null,
+    /** The run's own id, if the server sent one (`runId`). */
+    val runId: String? = null,
+    /** The `delegate` call's short 3-to-8-word description, shown on the Agents band and list. */
+    val description: String? = null,
+    /** The coding engine the run executed on (`claude`, `codex`, `dsh`, `kimi`, `antigravity`, `opencode`, `cursor`). */
+    val engine: String? = null,
+    /** Whether the SubAgent ran read-only (no edits in the working tree). */
+    val readonly: Boolean = false,
+    /** Reasoning effort chosen by the router, if any. */
+    val effort: String? = null) {
     /** A background call answers at once, so its card's own status cannot say whether the work still goes on. */
     val isRunning: Boolean get() = status == "RUNNING"
 
@@ -52,7 +64,9 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
                 },
                 row.string("workspaceName"),
                 (row["changedFiles"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.ifEmpty { null } },
-                row.string("workflowRunId"), (row["callIndex"] as? JsonPrimitive)?.intOrNull, row.string("label"), row.string("phase"))
+                row.string("workflowRunId"), (row["callIndex"] as? JsonPrimitive)?.intOrNull, row.string("label"), row.string("phase"),
+                row.string("runId") ?: row.string("id"), row.string("description"), row.string("engine"),
+                (row["readonly"] as? JsonPrimitive)?.booleanOrNull == true, row.string("effort"))
         }
 
         /** The list by `delegate` call; the later row wins a repeated id, as on iOS. */
@@ -107,11 +121,24 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
         }
 
         /** How long the run took, once it has ended: `41s`, `1m 12s` (web and iOS `wikiDuration`). */
-        private fun duration(run: SubagentRun?): String? {
+        internal fun duration(run: SubagentRun?): String? {
             if (run == null || run.isRunning) return null
             val start = RelativeTime.parse(run.createdAt) ?: return null
             val end = RelativeTime.parse(run.endedAt) ?: return null
             return WikiRunsLogic.duration(Duration.between(start, end).toMillis() / 1000.0)
+        }
+
+        /** Short human-readable engine name (OrbitKit `SubagentBlock.shortName`, web `agentShortName`). */
+        internal fun shortName(engine: String): String = when (engine) {
+            "claude" -> "Claude"
+            "codex" -> "Codex"
+            "kimi" -> "Kimi"
+            "antigravity" -> "Antigravity"
+            "opencode" -> "OpenCode"
+            "dsh" -> "DeepSeek"
+            "cursor" -> "Cursor"
+            "grok" -> "Grok"
+            else -> engine.replaceFirstChar { it.uppercase() }
         }
     }
 }
@@ -137,9 +164,10 @@ internal object SubagentResult {
 }
 
 /**
- * What moves a session's SubAgent runs (OrbitKit `SubagentRuns.signature`, web `delegateRunsSignature`): each top-level `delegate`
- * call, its result, and the terminal `background_task` a background run ends with. Empty when the window holds no delegate call, so a
- * session that never delegated reads nothing.
+ * What moves a session's SubAgent runs in the loaded window (OrbitKit `SubagentRuns.signature`, web `delegateRunsSignature`): each
+ * top-level `delegate` call and its result, any `<orbit-subagent-finished>` wake turn, and any SubAgent `background_task` or REST
+ * background row (matched by call id, `subagentRunId`, or `kind == "agent"`, so runs started above the loaded tail window still
+ * trigger a refresh). Empty when the loaded window holds none of those.
  */
 internal object SubagentRuns {
     /** [background]: the session's REST list (GET /sessions/:id/background), which says a background run ended when the window
@@ -147,19 +175,138 @@ internal object SubagentRuns {
     fun signature(events: List<RunEvent>, background: List<JsonObject> = emptyList()): String {
         val calls = events.filter { it.type == "tool_use" && it.parent() == null &&
             (it.fields.string("name") ?: it.fields.string("toolName")) == SubagentBlock.TOOL_NAME }.mapNotNull { it.toolId() }.toSet()
-        if (calls.isEmpty()) return ""
         return buildList {
             calls.forEach { add(it) }
             events.forEach { event ->
-                val id = event.toolId() ?: return@forEach
-                if (id !in calls) return@forEach
                 when (event.type) {
-                    "tool_result" -> add("$id:result:${event.seq}")
-                    "background_task" -> add("$id:${event.fields.string("status")}")
+                    "tool_result" -> event.toolId()?.takeIf { it in calls }?.let { add("$it:result:${event.seq}") }
+                    "background_task" -> {
+                        val id = event.toolId()
+                        val runId = event.fields.string("subagentRunId")?.ifEmpty { null }
+                        if ((id != null && id in calls) || runId != null) {
+                            add("${id ?: runId}:${event.fields.string("status")}")
+                        }
+                    }
+                    "user" -> {
+                        val wake = SubagentFinished.parse(event.fields.string("controlPlaneNote"))
+                        wake?.runs?.forEach { run -> add("wake:${run.runId}:${run.status}") }
+                    }
                 }
             }
-            background.forEach { row -> row.string("toolUseId")?.takeIf { it in calls }?.let { add("$it:${row.string("status")}") } }
+            background.forEach { row ->
+                val id = row.string("toolUseId") ?: row.string("shellId")
+                val isAgent = row.string("kind") == "agent"
+                if (id != null && (id in calls || isAgent)) add("$id:${row.string("status")}")
+            }
         }.joinToString(",")
+    }
+}
+
+/**
+ * Every Agent a session started, as the composer band's Agents row summarizes them and its opened list draws them (OrbitKit
+ * `SubagentSessionSummary`, web `subagentSessionSummary`, docs/mocks/agents-band-models). No cost is shown.
+ */
+internal data class SubagentSessionSummary(
+    val count: Int,
+    val running: Int,
+    val capsule: String,
+    /** The runs, the running ones first, then the rest newest first. */
+    val rows: List<SubagentRun>,
+    /** The models the runs took, most runs first. */
+    val models: List<ModelCount>,
+    /** Every place the runs ran, most runs first; the session's own machine is `name = null`. */
+    val machines: List<MachineCount>,
+    /** Whether any run went to another workspace. */
+    val elsewhere: Boolean,
+    /** Whether any run went to another workspace or another model than the session's. */
+    val spread: Boolean,
+    /** Whether the newest running run took the session's own engine and model (true while none runs). */
+    val currentIsOwnModel: Boolean,
+) {
+    data class ModelCount(val label: String, val engine: String?, val count: Int)
+    data class MachineCount(val name: String?, val count: Int)
+
+    /** The newest running run, named while one runs; null while none does. */
+    val current: SubagentRun? get() = rows.firstOrNull { it.isRunning }
+
+    /** The band's words after "Agents". */
+    val band: String
+        get() {
+            if (running <= 0) return "$count"
+            val newest = described(current)
+            if (newest.isEmpty()) return "$count · $running running"
+            return if (running > 1) "$running running · $newest" else newest
+        }
+
+    /** Accessibility description for the folded band row. */
+    val spoken: String
+        get() = buildList {
+            add("Agents: $band")
+            if (running > 0) {
+                current?.workspaceName?.takeIf { it.isNotEmpty() }?.let { add("on $it") }
+            } else if (spread) {
+                if (elsewhere) add("${machines.size} machines")
+                models.forEach { m -> add("${m.label} ${if (m.count == 1) "1 run" else "${m.count} runs"}") }
+            }
+        }.joinToString(", ")
+
+    companion object {
+        fun modelLabel(run: SubagentRun): String? =
+            nonEmpty(run.modelLabel) ?: nonEmpty(run.model) ?: nonEmpty(run.engine)?.let(SubagentBlock::shortName)
+
+        /** Model label for the expanded Agents list without a trailing 4+ digit build number. */
+        fun sheetModelLabel(run: SubagentRun): String? {
+            val label = modelLabel(run) ?: return null
+            val words = label.split(" ").filter { it.isNotEmpty() }.toMutableList()
+            if (words.size > 1 && words.last().length >= 4 && words.last().all { it.isDigit() }) {
+                words.removeAt(words.lastIndex)
+            }
+            return words.joinToString(" ")
+        }
+
+        fun ownModel(run: SubagentRun, parentEngine: String?, parentModel: String?): Boolean {
+            val engine = nonEmpty(run.engine) ?: return true
+            return engine == parentEngine && nonEmpty(run.model) == nonEmpty(parentModel)
+        }
+
+        private fun described(run: SubagentRun?): String = run?.description?.trim().orEmpty()
+        private fun nonEmpty(value: String?): String? = value?.takeIf { it.isNotEmpty() }
+
+        fun make(runs: List<SubagentRun>, parentEngine: String? = null, parentModel: String? = null): SubagentSessionSummary? {
+            if (runs.isEmpty()) return null
+            val runningCount = runs.count { it.isRunning }
+            val rows = runs.filter { it.isRunning }.sortedByDescending { it.createdAt } +
+                runs.filter { !it.isRunning }.sortedByDescending { it.createdAt }
+            val models = mutableListOf<ModelCount>()
+            val machines = mutableListOf<MachineCount>()
+            // Oldest first so a tie preserves the order runs were started in.
+            for (run in rows.asReversed()) {
+                val label = modelLabel(run)
+                if (label != null) {
+                    val engine = nonEmpty(run.engine) ?: parentEngine
+                    val idx = models.indexOfFirst { it.label == label && it.engine == engine }
+                    if (idx >= 0) models[idx] = models[idx].copy(count = models[idx].count + 1)
+                    else models.add(ModelCount(label, engine, 1))
+                }
+                val place = nonEmpty(run.workspaceName)
+                val mIdx = machines.indexOfFirst { it.name == place }
+                if (mIdx >= 0) machines[mIdx] = machines[mIdx].copy(count = machines[mIdx].count + 1)
+                else machines.add(MachineCount(place, 1))
+            }
+            val own: (SubagentRun) -> Boolean = { ownModel(it, parentEngine, parentModel) }
+            val current = rows.firstOrNull { it.isRunning }
+            return SubagentSessionSummary(
+                count = runs.size,
+                running = runningCount,
+                capsule = "${runs.size}",
+                rows = rows,
+                models = models.sortedByDescending { it.count },
+                machines = machines.sortedByDescending { it.count },
+                elsewhere = runs.any { nonEmpty(it.workspaceName) != null },
+                spread = runs.any { nonEmpty(it.workspaceName) != null || !own(it) },
+                currentIsOwnModel = current?.let(own) ?: true,
+            )
+        }
     }
 }
 

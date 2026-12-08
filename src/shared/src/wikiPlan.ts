@@ -688,9 +688,9 @@ export interface WikiPlanTopic {
 
 /**
  * `GET /api/runner/wiki/spaces/:id/plan/materials` (contract `plan.jobs.materials`): what the drafting
- * job reads of Orbit besides the repository — the owner's projects, the space's sessions of the last
- * `materialsSessionDays` days, and how the space's entries and topics are spread. Titles are redacted
- * before they leave the server; the runner counts and clusters them.
+ * job reads of Orbit besides the repository — the space's projects (contract `space.binding.projects`),
+ * the space's sessions of the last `materialsSessionDays` days, and how the space's entries and topics
+ * are spread. Titles are redacted before they leave the server; the runner counts and clusters them.
  */
 export interface WikiPlanMaterials {
   spaceId: string;
@@ -709,7 +709,9 @@ export interface WikiPlanMaterials {
   topics: Array<{
     slug: string;
     title: string;
+    /** The key of the category the topic is filed under, the space's own, and its title: both null when it has none. */
     category: string | null;
+    categoryTitle: string | null;
     pathPrefixes: string[];
     active: number;
     /** The topic's newest active entries, at most six. */

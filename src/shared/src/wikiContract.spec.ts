@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PUBLIC_ID_FIELDS } from './codec';
+import cardFixture from './wiki-repo-card.fixture.json';
+import { wikiRepoProbeAnswer } from './wikiRepoOps';
 import { WIKI_IMPORT_RULES } from './wiki';
 import { WIKI_CHAT_READ, WIKI_CHAT_RULES } from './wikiChat';
 import {
@@ -82,13 +84,11 @@ import {
   wikiVerdictTrust,
 } from './wiki';
 import {
-  WIKI_ARTICLE_CATEGORIES,
-  WIKI_ARTICLE_CATEGORY_KEYS,
   WIKI_ARTICLE_ENTRIES_LISTED,
   WIKI_ARTICLE_KINDS,
   WIKI_ARTICLE_RULES,
   WIKI_ARTICLES_JOB,
-  WIKI_DEFAULT_TOPICS,
+  WIKI_DERIVED_TOPIC_LIMITS,
   wikiArticleChars,
   type WikiArticleView,
 } from './wikiArticles';
@@ -109,6 +109,7 @@ import {
 } from './wikiMaintain';
 import {
   WIKI_REPO_OPS,
+  WIKI_REPO_INDEX_VERSION,
   WIKI_REPO_LOOKS,
   WIKI_REPO_TIERS,
   WIKI_REPO_TIER_REASONS,
@@ -127,6 +128,7 @@ import {
   WIKI_REPO_OP_FOLDER_CAPABILITY,
   WIKI_REPO_FOLDER,
   WIKI_REPO_SNAPSHOT_SOURCES,
+  WIKI_REPO_SOURCE,
   wikiRepoPathOverlap,
   WIKI_REPO_OP_STATES,
   WIKI_STORED_TEXT_ENCODINGS,
@@ -329,6 +331,9 @@ describe('wiki contract', () => {
     // The read cache's table is the whole-file read's own migration, named where the contract names it.
     expect(repoOps.fileMigration).toBe('src/apiserver/prisma/migrations/0406_wiki_repo_file/migration.sql');
     expect(existsSync(path.join(ROOT, repoOps.fileMigration)), `${repoOps.fileMigration} does not exist`).toBe(true);
+    // What built a snapshot's index: the version a current runner reports, and the column it is kept in.
+    expect(repoOps.indexVersion.current).toBe(WIKI_REPO_INDEX_VERSION);
+    expect(existsSync(path.join(ROOT, repoOps.indexVersion.migration)), `${repoOps.indexVersion.migration} does not exist`).toBe(true);
     // The numbers the dispatch, the fragments and the reads are held to, each read from the file the
     // runner-side constants are read from too.
     expect(repoOps.dispatch.perHeartbeat).toBe(WIKI_REPO_OPS.perHeartbeat);
@@ -394,6 +399,11 @@ describe('wiki contract', () => {
     expect(WIKI_REPO_OP_KINDS).toContain('probe');
     const runner = readFileSync(path.join(ROOT, 'src/runner-go/wiki_repo_probe.go'), 'utf8');
     expect(runner).toContain(`const wikiRepoOpProbeCapabilityV1 = "${WIKI_REPO_OP_PROBE_CAPABILITY}"`);
+    expect(repoOps.kindRuns.snapshot).toContain('defaultBranch');
+    expect(repoOps.kindRuns.diff).toContain('input.docPaths');
+    for (const { runner, expected } of cardFixture.gitProbeBranches) {
+      expect(wikiRepoProbeAnswer('workspace', { ...runner, tier: 'git' }, {}, new Date()).defaultBranch).toBe(expected);
+    }
     expect(repoOps.kindRuns.probe).toMatch(/no fetch, no snapshot/u);
     expect(repoOps.probe.waitSeconds).toBe(WIKI_REPO_PROBE.waitSeconds);
     expect(repoOps.probe.maxAttempts).toBe(WIKI_REPO_PROBE.maxAttempts);
@@ -413,6 +423,49 @@ describe('wiki contract', () => {
     const users: string[] = CONTRACT.agentSurface.doors.user.routes;
     expect(users).toContain(maintenance.probe.route);
     expect(users).toContain(maintenance.run.route);
+  });
+
+  it('counts the same files as source on the runner and on the server, in eight languages', () => {
+    const source = CONTRACT.repoOps.source;
+    expect(source.testFile).toBe(WIKI_REPO_SOURCE.testFile);
+    expect(source.languages).toEqual(JSON.parse(JSON.stringify(WIKI_REPO_SOURCE.languages)));
+    expect(source.vendored).toBe(WIKI_REPO_SOURCE.vendored);
+    expect(source.buildOutput).toEqual(JSON.parse(JSON.stringify(WIKI_REPO_SOURCE.buildOutput)));
+    // A source file over the cap is not read, and the cap is where a read of a file stops.
+    expect(source.maxFileBytes).toBe(WIKI_REPO_SOURCE.maxFileBytes);
+    expect(source.maxFileBytes).toBe(CONTRACT.repoOps.read.wholeFileBytes);
+    expect(WIKI_REPO_SOURCE.maxFileBytes).toBe(WIKI_REPO_OPS.wholeFileBytes);
+    expect(source.languages.map((language: { name: string }) => language.name)).toEqual([
+      'Go', 'TypeScript', 'Swift', 'Java', 'Kotlin', 'Scala', 'Python', 'SQL',
+    ]);
+    // What is listed of a file is said for every language, and for no other.
+    expect(Object.keys(source.symbols)).toEqual(['spelling', ...source.languages.map((language: { name: string }) => language.name)]);
+    // The runner's twin of the table (src/runner-go/wiki_plan_repo.go), which its own test holds to the contract
+    // pattern for pattern: every language and extension is there, and the patterns no language owns.
+    const runner = readFileSync(path.join(ROOT, 'src/runner-go/wiki_plan_repo.go'), 'utf8');
+    for (const language of source.languages) {
+      expect(runner, language.name).toContain(`{name: "${language.name}", extensions: []string{${language.extensions.map((ext: string) => `"${ext}"`).join(', ')}}`);
+      // One syntax for both sides: the server compiles each pattern as it stands.
+      for (const pattern of [language.tests, language.main]) if (pattern) expect(() => new RegExp(pattern, 'u')).not.toThrow();
+      // Go, TypeScript and Swift are read as they were: they name no tests of their own.
+      expect(language.tests === undefined, language.name).toBe(['Go', 'TypeScript', 'Swift'].includes(language.name));
+    }
+    expect(runner).toContain(`var wikiPlanTestFile = regexp.MustCompile(\`${source.testFile}\`)`);
+    expect(runner).toContain(`var wikiPlanVendored = regexp.MustCompile(\`${source.vendored}\`)`);
+    // gofmt aligns a map's values, so the table's rows are read with their spaces collapsed.
+    const rows = runner.replace(/ +/gu, ' ');
+    for (const [dir, builds] of Object.entries<string[]>(source.buildOutput)) {
+      expect(rows, dir).toContain(`"${dir}": {${builds.map((build) => `"${build}"`).join(', ')}}`);
+    }
+    expect(readFileSync(path.join(ROOT, 'src/runner-go/wiki_plan_repo_lang_test.go'), 'utf8')).toContain('func TestWikiPlanLanguagesAreTheContracts(');
+    expect(CONTRACT.repoOps.kindRuns.snapshot).toMatch(/repoOps\.source/u);
+    expect(source.skew).toMatch(/as a word of the file's text/u);
+    // Where the documents' writer finds a symbol of the five is held by the lines the runner's test writes.
+    expect(source.writer).toMatch(/wiki-plan-languages\.fixture\.json \(lines\)/u);
+    const languages = JSON.parse(readFileSync(path.join(ROOT, 'src/shared/src/wiki-plan-languages.fixture.json'), 'utf8'));
+    for (const [file, symbols] of Object.entries<string[]>(languages.index.symbols)) {
+      expect(Object.keys(languages.lines[file]).sort(), file).toEqual([...symbols].sort());
+    }
   });
 
   it('reads a working directory that is not git as a folder, for a runner that declares it (repo tiers P4)', () => {
@@ -1139,7 +1192,17 @@ describe('wiki contract', () => {
     const setting = CONTRACT.space.settings.maintenance;
     expect(setting.default).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
     expect(WIKI_DEFAULT_MAINTENANCE_SETTINGS.enabled).toBe(false);
-    expect(keysOf(setting.keys)).toEqual(Object.keys(WIKI_DEFAULT_MAINTENANCE_SETTINGS));
+    // platformKnowledge is the one key with no default: absent keeps, and only 'off_topic' is a value.
+    expect(keysOf(setting.keys)).toEqual([...Object.keys(WIKI_DEFAULT_MAINTENANCE_SETTINGS), 'platformKnowledge']);
+    expect(setting.keys.platformKnowledge).toMatch(/off_topic/u);
+    expect(setting.keys.platformKnowledge).toMatch(/entries\.platform/u);
+    expect(setting.keys.platformKnowledge).toMatch(/createSpaceRow/u);
+    expect(wikiMaintenanceSettings({ platformKnowledge: 'off_topic' }).platformKnowledge).toBe('off_topic');
+    for (const stored of ['keep', 'on', true, null, undefined]) {
+      expect(wikiMaintenanceSettings({ platformKnowledge: stored }), String(stored)).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
+    }
+    expect(CONTRACT.maintenance.job['offTopic.platform'].tool).toMatch(/ops:wiki-platform-knowledge/u);
+    expect(CONTRACT.maintenance.job.report).toMatch(/platform\?/u);
     expect(setting.channel).toMatch(/WIKI_OWNER_CHANNEL_ONLY/u);
     expect(WIKI_DEFAULT_SPACE_SETTINGS.maintenance).toEqual(WIKI_DEFAULT_MAINTENANCE_SETTINGS);
     expect(CONTRACT.space.settings.reservedForPhase2).not.toContain('maintenance');
@@ -1222,6 +1285,10 @@ describe('wiki contract', () => {
     expect(CONTRACT.maintenance.job.citation.locator).toEqual(['start', 'end']);
     expect(CONTRACT.maintenance.job.citation.rule).toMatch(/no quote and no locator/u);
     expect(CONTRACT.maintenance.job.run.steps.find((step: string) => step.startsWith('extract:'))).toMatch(/locator \{start, end\}/u);
+    // A space with no topics extracts against none of Orbit's: it names its own slug, which the run keeps.
+    expect(CONTRACT.maintenance.job.run.steps.find((step: string) => step.startsWith('context:'))).toMatch(/none for a space with no topics/u);
+    expect(CONTRACT.maintenance.job.run.steps.find((step: string) => step.startsWith('extract:')))
+      .toMatch(/with no topics, the short slug the model names, normalized and kept/u);
   });
 
   it('ships the maintenance job the contract states: its trigger and its run', () => {
@@ -1432,11 +1499,9 @@ describe('wiki contract', () => {
     expect(verify.tiered).toMatch(/pitfallMinSessions/u);
   });
 
-  it('ships the articles the contract states: six categories, three kinds, the rules, the default topics, and their doors', () => {
+  it('ships the articles the contract states: a space\'s own categories and derived topics, three kinds, the rules, and their doors', () => {
     // Criterion 9: a topic has a display name and a category, and its articles are a view of its entries.
     const articles = CONTRACT.articles;
-    expect(articles.categories).toEqual(WIKI_ARTICLE_CATEGORIES.map((c) => ({ ...c })));
-    expect(WIKI_ARTICLE_CATEGORY_KEYS).toEqual(['platform', 'runner', 'clients', 'data', 'engineering', 'collaboration']);
     expect(keysOf(articles.kinds)).toEqual([...WIKI_ARTICLE_KINDS]);
     expect(articles.rules).toEqual(WIKI_ARTICLE_RULES);
     // The two problems the demo showed, as numbers: 400-900 characters an article (the demo averaged 1,052).
@@ -1448,22 +1513,35 @@ describe('wiki contract', () => {
     expect(existsSync(path.join(ROOT, articles.migration))).toBe(true);
     // Paths decide first; the words only when neither the paths nor a named slug do.
     expect(articles.membership.order.map((step: string) => step.split(':')[0])).toEqual(['paths', 'declared', 'text']);
+    // The text step's floor: an entry whose best score is under it is close to none, and is in no
+    // topic — the number is one of the articles' rules, and the code reads it from the same constant.
+    expect(articles.rules.textFloor).toBe(WIKI_ARTICLE_RULES.textFloor);
+    expect(articles.membership.order[2]).toMatch(/under rules\.textFloor is close to none, and is in no topic/u);
+    expect(articles.rulesNote).toMatch(/textFloor the score under which membership's text step files an entry in no topic/u);
+    // A checkout's absolute prefix is any of the space's workspaces' work directories, beside the
+    // worktree form and /root/orbit/.
+    expect(articles.membership.paths).toMatch(/the work directory of one of the space's workspaces \(wiki_space_workspace's workspace's work_dir\)/u);
+    expect(articles.membership.paths).toMatch(/a worktree's \/\.orbit\/worktrees\/<id>\//u);
+    expect(articles.membership.paths).toMatch(/\/root\/orbit\//u);
 
-    // The default topics: the demo's 22, each filed under a category the contract lists, in the directory's order.
-    expect(articles.defaultTopics).toEqual(WIKI_DEFAULT_TOPICS.map((t) => ({ ...t, pathPrefixes: [...t.pathPrefixes] })));
-    expect(WIKI_DEFAULT_TOPICS).toHaveLength(22);
-    const slugs = WIKI_DEFAULT_TOPICS.map((t) => t.slug);
-    expect(new Set(slugs).size).toBe(slugs.length);
-    for (const topic of WIKI_DEFAULT_TOPICS) {
-      expect(topic.slug).toMatch(new RegExp(WIKI_SLUG_PATTERN, 'u'));
-      expect(WIKI_ARTICLE_CATEGORY_KEYS).toContain(topic.category);
-      expect(topic.title.trim()).not.toBe('');
-      // No catch-all: nothing claims the whole API server, the demo's rule that filed a database write under sessions.
-      expect(topic.pathPrefixes).not.toContain('src/apiserver/');
-      expect(topic.pathPrefixes).not.toContain('src/apiserver/src/');
-    }
-    const order = WIKI_ARTICLE_CATEGORY_KEYS.map((key) => WIKI_DEFAULT_TOPICS.filter((t) => t.category === key).map((t) => t.slug));
-    expect(order.flat()).toEqual(slugs);
+    // Space isolation (D2a, D3a): no closed set of categories and no default topics. A topic carries its own category's
+    // key and title; a space's topics are derived from its entries, and only a space whose every topic was derived.
+    expect(typeof articles.categories).toBe('string');
+    expect(articles.categories).toMatch(/There is no closed set of keys \(migration 2232 dropped wiki_topic_category_chk/u);
+    expect(articles.categoriesMigration).toMatch(/2232_wiki_topic_own_categories/u);
+    const categoriesSql = readFileSync(path.join(ROOT, articles.categoriesMigration), 'utf8');
+    expect(categoriesSql).toContain('DROP CONSTRAINT IF EXISTS "wiki_topic_category_chk"');
+    expect(categoriesSql).toContain('ADD COLUMN IF NOT EXISTS "category_title" TEXT');
+    expect(categoriesSql).toContain('ADD COLUMN IF NOT EXISTS "derived" BOOLEAN NOT NULL DEFAULT false');
+    expect(categoriesSql).not.toMatch(/ADD CONSTRAINT "wiki_topic_category_chk"/u);
+    expect(keysOf(articles)).not.toContain('defaultTopics');
+    expect(keysOf(articles)).not.toContain('seeding');
+    expect(articles.derivation).toMatch(/no code writes Orbit's former default topics into one/u);
+    expect(articles.derivation).toMatch(/only in a space whose every topic derivation wrote \(wiki_topic\.derived\)/u);
+    expect(articles.derivation).toMatch(/Derivation adds and never renames or removes a topic/u);
+    expect(articles.derivation).toMatch(/it keeps every row, category and path pattern it has/u);
+    expect(articles.derivedTopicLimits).toEqual({ ...WIKI_DERIVED_TOPIC_LIMITS });
+    expect(articles.serverExecution.steps.map((step: string) => step.split(':')[0])).toEqual(['derive', 'plan', 'ref', 'topic', 'write']);
 
     // Its doors: the owner's four reads on the user door, and no route on the runner door.
     const routes = articles.routes;
@@ -1735,6 +1813,8 @@ describe('wiki contract', () => {
     // The withdrawal hangs on the entry's single state writer, not on a writer of its own.
     expect(docs.withdrawal).toMatch(/recomputeFlags/u);
     expect(docs.withdrawal).toMatch(/applyOp/u);
+    expect(docs.withdrawal).toMatch(/outside the space as out_of_scope/u);
+    expect(WIKI_DOC_WITHDRAW_REASONS).toContain('out_of_scope');
     // A repository file gone from origin/main withdraws what cites it, as its anchor gone missing, naming the path.
     expect(docs.withdrawalPaths).toMatch(/anchor_missing/u);
     expect(WIKI_DOC_WITHDRAW_REASONS).toContain('anchor_missing');
@@ -1756,7 +1836,9 @@ describe('wiki contract', () => {
     expect(sql.replace(/\s+/gu, ' ')).toContain(`"kind" IN ( ${quoted(WIKI_DOC_FOOTNOTE_KINDS)})`);
     expect(sql).toContain(`"verdict" IN (${quoted(WIKI_DOC_VERDICTS)})`);
     expect(sql).toContain(`"checked_by" IN (${quoted(WIKI_DOC_CHECKERS)})`);
-    expect(sql.replace(/\s+/gu, ' ')).toContain(`"withdrawn_reason" IN (${quoted(WIKI_DOC_WITHDRAW_REASONS)})`);
+    const isolationSql = readFileSync(path.join(ROOT, docs.isolationWithdrawalMigration), 'utf8').replace(/\s+/gu, ' ');
+    expect(isolationSql).toContain(`"withdrawn_reason" IN ( ${quoted(WIKI_DOC_WITHDRAW_REASONS)})`);
+    expect(isolationSql).toContain(`WHEN "withdrawn_reason" = 'out_of_scope' THEN "withdrawn_entry_id" IS NULL AND "withdrawn_path" IS NULL`);
     expect(sql).toContain(`char_length("quote") <= ${WIKI_DOC_RULES.quoteMaxChars}`);
     expect(sql).toContain(`char_length("excerpt") <= ${WIKI_DOC_RULES.excerptMaxChars}`);
     expect(sql).toContain(`CONSTRAINT "wiki_doc_section_repo_sha_chk" CHECK ("repo_sha" ~ '^[0-9a-f]{40}$')`);
@@ -1824,6 +1906,12 @@ describe('wiki contract', () => {
     // A view, never a source: a wiki_read call is a wiki read.
     expect(wikiCallReadsWiki('wiki_read', null)).toBe(true);
     expect(read.source).toMatch(/WIKI_SOURCE_UNRESOLVED/u);
+  });
+
+  it('keeps a call with a session to the space of its workspace, whatever spaceId it names', () => {
+    const unbound: string = CONTRACT.space.binding.unbound;
+    expect(unbound).toMatch(/A call with a session writes and reads only the space of its workspace, whatever spaceId it names/u);
+    expect(unbound).toMatch(/A spaceId is honoured only on a headless propose, which has no workspace to derive one from\.$/u);
   });
 
   it('declares every refusal once, with a status and a scope, and names no code it does not declare', () => {
@@ -2078,6 +2166,11 @@ describe('wiki contract', () => {
     expect(runner.importRoutes).toEqual([imports.note.route]);
     for (const route of runner.importRoutes) expect(route).toMatch(/^POST \/api\/runner\/wiki\/spaces\/:id\/notes$/u);
     expect(imports.note.redaction).toMatch(/BEFORE anything is stored or hashed/u);
+    // A session imports into its own workspace's space, on every import route, and is refused anywhere else.
+    expect(imports.note.who).toMatch(/into the space its workspace is bound to and no other/u);
+    expect(imports.note.who).toMatch(/WIKI_SPACE_UNBOUND whatever space it names/u);
+    expect(imports.note.who).toMatch(/another space WIKI_SPACE_MISMATCH/u);
+    expect(CONTRACT.refusals.find((r: { code: string }) => r.code === 'WIKI_SPACE_MISMATCH')?.httpStatus).toBe(409);
     // A CLI verb with no tool beside it, whose description leads with what its reader must not do.
     expect(imports.cli.command).toMatch(/^orbit wiki import --from <dir\|file> --space <id>/u);
     expect(imports.cli.tool).toMatch(/^none/u);
@@ -2104,6 +2197,10 @@ describe('wiki contract', () => {
     const runner = CONTRACT.agentSurface.doors.runner;
     expect(runner.importJobRoutes).toEqual([WIKI_IMPORT_JOB.routes.executor, WIKI_IMPORT_JOB.routes.create, WIKI_IMPORT_JOB.routes.read]);
     expect([server.executor.route, server.create.route, server.read.route]).toEqual(runner.importJobRoutes);
+    expect(server.executor.who).toMatch(/As import\.note\.who/u);
+    expect(server.create.who).toMatch(/whose workspace is bound to the space \(else WIKI_SPACE_UNBOUND or WIKI_SPACE_MISMATCH, and no job is made\)/u);
+    expect(server.read.who).toMatch(/a later run in another session collects a job an earlier one left/u);
+    expect(server.read.who).toMatch(/one bound to another space WIKI_SPACE_MISMATCH/u);
     for (const route of runner.importJobRoutes) expect(route).toMatch(/^(GET|POST) \/api\/runner\/wiki\/spaces\/:id\/import(-jobs(\/:jobId)?)?$/u);
     // The note route takes only a note the server reads: a command that would read it with the session's own model is
     // refused before anything is registered.
@@ -2499,5 +2596,30 @@ describe('wiki contract', () => {
       'orbit_wiki_model_request_tokens_total',
       'orbit_wiki_model_request_errors_total',
     ]);
+  });
+
+  it('scopes plan materials, the plan gate and section material search to the space\'s projects (D1a)', () => {
+    const binding = CONTRACT.space.binding.projects as string;
+    const materials = CONTRACT.plan.jobs.materials as string;
+    const references = CONTRACT.plan.gate.references as string;
+    const search = CONTRACT.docs.material.search as string;
+    for (const [name, text] of [
+      ['space.binding.projects', binding],
+      ['plan.jobs.materials', materials],
+      ['plan.gate.references', references],
+      ['docs.material.search', search],
+    ] as const) {
+      expect(text, `${name} states codebase URL leg of D1a`).toMatch(/codebase.*normalized URL.*space's repository/iu);
+      expect(text, `${name} states task session leg of D1a`).toMatch(/task.*session.*workspace bound to the space/iu);
+    }
+    expect(binding).toMatch(/spaceProjectIds/u);
+    expect(binding).toMatch(/spaceScope\(\)/u);
+    expect(materials).toMatch(/the space's projects/u);
+    expect(materials).not.toMatch(/the owner's projects/u);
+    expect(references).toMatch(/no project of this space/u);
+    expect(references).toMatch(/lists none of another space's titles/u);
+    expect(references).not.toMatch(/Every project a session condition names is one of the owner's/u);
+    expect(search).toMatch(/space\.binding\.projects/u);
+    expect(search).toMatch(/gets no records and still builds/u);
   });
 });

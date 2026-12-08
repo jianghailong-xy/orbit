@@ -199,7 +199,7 @@ class TranscriptDeviceTest {
         capture("a06c-engine-rows")
         // A workflow's progress and an agent row that opens to what it did (baseline, A06-6).
         list.performScrollToNode(hasText("Review the reader increments"))
-        tap(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:15")))
+        tap(hasTestTag("tool-row") and hasParent(hasTestTag("event:15")))
         list.performScrollToNode(hasText("design:sticky-header"))
         compose.onNodeWithText("12 tool calls · 17m").assertExists()
         tap(hasText("design:sticky-header") and hasClickAction())
@@ -399,10 +399,14 @@ class TranscriptDeviceTest {
         awaitText("Latest answer 9999", true)
         scrollHistory()
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("event:9982"))
-        compose.onNode(hasText("Copy message") and hasAnyAncestor(hasTestTag("event:9982"))).performClick()
+        compose.runOnUiThread {
+            compose.onNodeWithTag("event:9982").fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+                .first { it.label == "Copy message" }.action()
+        }
         val directCopy = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         compose.waitUntil(10_000) { directCopy.primaryClip?.getItemAt(0)?.text?.count { it == '\n' } == 161 }
-        compose.onNode(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:9982"))).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:9982"))).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Loading messages…").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("View all 162 lines"))
         compose.onNodeWithText("View all 162 lines").performClick()
@@ -513,7 +517,7 @@ class TranscriptDeviceTest {
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("steps:99982"))
         compose.onNode(hasTestTag("steps-line") and hasAnyAncestor(hasTestTag("steps:99982"))).performClick()
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("event:99982"))
-        compose.onNode(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:99982"))).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:99982"))).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("View full output").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("View full output"))
         compose.onNodeWithText("View full output").performClick()
@@ -546,6 +550,72 @@ class TranscriptDeviceTest {
         File(evidence, "extreme-switches.txt").writeText("10 directory/session switches; seq=96001; drift <= 8dp\n")
         compose.onNodeWithContentDescription("Jump to latest").performClick()
         awaitText("Message 99999", true)
+    }
+
+    /**
+     * Real-device verification of iOS-parity load-newer pagination: scrolling the bottom of a detached
+     * record window into view draws the centered spinner above the jump disc (no "Load newer messages"
+     * button), fetches `after=` automatically without cascading, holds the reader's place steady, clears
+     * once the live tail is reached, and lets Jump to latest skip the gap straight to the tail.
+     */
+    @Test fun loadNewerAutoLoadsOnScrollAndKeepsPosition() = journey("load-newer") {
+        login(); control("{\"reset\":true,\"mode\":\"REVIEW\"}")
+        openSession(); awaitActions()
+        openRecord()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("event:110").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        assertTrue("no legacy Load newer messages button", compose.onAllNodesWithText("Load newer messages").fetchSemanticsNodes().isEmpty())
+        assertTrue("jump disc shows while detached", compose.onAllNodesWithTag("transcript-jump").fetchSemanticsNodes().isNotEmpty())
+        val statsBefore = stats()
+        assertFalse("no eager after= fetch while at record anchor: $statsBefore", statsBefore.contains("after=219"))
+
+        // Delay the first after= page long enough to observe and capture the spinner above the jump disc.
+        control("{\"after_delay_ms\":2500}")
+        val list = compose.onNodeWithTag("transcript-list")
+        list.performScrollToNode(hasTestTag("transcript-load-newer"))
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Loading newer messages…").assertIsDisplayed()
+        assertTrue("still no Load newer messages button text", compose.onAllNodesWithText("Load newer messages").fetchSemanticsNodes().isEmpty())
+        val beforeTop = screenTop(compose.onNodeWithTag("event:219"))
+        capture("load-newer-loading")
+
+        // Let the after=219 page land (220..419, after=419): event:219 stays steady and no cascade fires.
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("event:220").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        val afterTop = screenTop(compose.onNodeWithTag("event:219"))
+        val driftDp = kotlin.math.abs(afterTop - beforeTop) / app.resources.displayMetrics.density
+        File(evidence, "load-newer-drift.txt").writeText("beforePx=$beforeTop\nafterPx=$afterTop\ndriftDp=$driftDp\n")
+        assertTrue("appending holds event:219 within 8dp (drift=${driftDp}dp)", driftDp <= 8f)
+        capture("load-newer-appended")
+        val statsMid = stats()
+        assertTrue("first fetch used after=219", statsMid.contains("after=219"))
+        assertFalse("must not cascade into after=419: $statsMid", statsMid.contains("after=419"))
+
+        // Clear delay and scroll to the new bottom: loads after=419 (event:420, after=null) and clears spinner.
+        control("{\"after_delay_ms\":0}")
+        list.performScrollToNode(hasTestTag("transcript-tail"))
+        compose.waitUntil(15_000) { stats().contains("after=419") }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isEmpty() }
+        list.performScrollToNode(hasTestTag("event:420"))
+        compose.onNodeWithText("Protected latest 420").assertIsDisplayed()
+        capture("load-newer-tail")
+
+        // From a detached record window, tapping Jump to latest skips the gap straight to the tail.
+        openRecord("01a0cca7-8609-70ed-a0e2-d4b55b832b67")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("event:18").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Jump to latest").performClick()
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithTag("event:18").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithTag("transcript-load-newer").fetchSemanticsNodes().isEmpty()
+        }
+        list.performScrollToNode(hasTestTag("event:420"))
+        compose.onNodeWithText("Protected latest 420").assertIsDisplayed()
+    }
+
+    private fun stats(): String = (URL("$server/__stats").openConnection() as HttpURLConnection).run {
+        connectTimeout = 5_000; readTimeout = 5_000
+        try { inputStream.bufferedReader().use { it.readText() } } finally { disconnect() }
     }
 
     private fun login() {
