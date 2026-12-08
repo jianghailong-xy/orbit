@@ -1413,9 +1413,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // A06-12: the room the fade lies over, so a list at its tail has nothing in it — and the 1 dp anchor it always was.
                     // When the tail rail holds no cards, keep its testTag here so it does not add an empty `spacedBy` gap above the fade.
                     item(key = "tail") {
-                        Box {
-                            if (!hasTailCards && cardsEnv != null) Box(Modifier.testTag("interaction-cards"))
-                            Spacer(Modifier.height(COMPOSER_BAND_FADE + 1.dp).testTag("transcript-tail"))
+                        Box(Modifier.fillMaxWidth()) {
+                            if (!hasTailCards && cardsEnv != null) Box(Modifier.fillMaxWidth().testTag("interaction-cards"))
+                            Spacer(Modifier.fillMaxWidth().height(COMPOSER_BAND_FADE + 1.dp).testTag("transcript-tail"))
                         }
                     }
                 }
