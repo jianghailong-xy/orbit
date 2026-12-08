@@ -10527,6 +10527,10 @@ model WikiRepoSnapshot {
   /// What the index was read from (migration 0521): `git`, or `folder`, a working directory that is not a git checkout,
   /// whose sha is its tree hash (docs/wiki-repo-tiers-design.md §4.2).
   source        String   @default("git")
+  /// What built the index (migration 2253, contract repoOps.indexVersion): the version the runner reported with the snapshot,
+  /// 0 for one kept before the column or reported by a runner that names none. Below WIKI_REPO_INDEX_VERSION, the snapshot
+  /// is not held for skipping, and the next job rebuilds it (wikiRepoSnapshotSkipSha).
+  indexVersion  Int      @default(0) @map("index_version")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 

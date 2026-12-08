@@ -3882,7 +3882,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2232_wiki_topic_own_categories',
       // 2233 adds only the default branch to wiki_repo_snapshot.
       '2233_wiki_snapshot_default_branch',
-      '2234_wiki_isolation_withdrawal'],
+      '2234_wiki_isolation_withdrawal',
+      // 2253 adds only index_version (INTEGER NOT NULL DEFAULT 0) to wiki_repo_snapshot: catalog-only, no row written.
+      '2253_wiki_snapshot_index_version'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
