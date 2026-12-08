@@ -155,8 +155,6 @@ final class ProjectMainBranchTests: XCTestCase {
             ("Automatic on a project branch", { RunSettings.automaticHint(.projectBranch, main: $0) },
              RunSettings.automaticHintProjectBranch),
             ("Automatic directly into main", { RunSettings.automaticHint(.main, main: $0) }, RunSettings.automaticHintMain),
-            ("the merge check", { RunSettings.mergeCheckHint($0) }, RunSettings.mergeCheckHint),
-            ("no merge check", { RunSettings.noMergeCheckWarning($0) }, RunSettings.noMergeCheckWarning),
             ("Automatic on, checked",
              { RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true, main: $0) },
              RunSettings.automaticOnChecked),
@@ -182,8 +180,8 @@ final class ProjectMainBranchTests: XCTestCase {
             : before
     }
 
-    func testTheThirteenSentencesSayMainWordForWordAsBefore() {
-        XCTAssertEqual(sentences.count, 13)
+    func testTheElevenSentencesSayMainWordForWordAsBefore() {
+        XCTAssertEqual(sentences.count, 11)
         for (what, say, before) in sentences {
             XCTAssertEqual(say("main"), now(what, before), what)
             XCTAssertEqual(say(RunSettings.defaultMainBranch), now(what, before), what)

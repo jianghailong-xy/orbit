@@ -139,12 +139,22 @@ public enum OrbitEvent {
 
     /// Parse any recognised Orbit-written prose notice (sandbox lifecycle, unreachable reply-file wake)
     /// into a clean human-readable card presentation. Returns `nil` for unrecognised text.
-    public static func parseWrittenNotice(_ text: String, now: Date = Date()) -> OrbitWrittenNotice? {
-        parseSandboxNotice(text, now: now) ?? parseReplyFileWakeNotice(text)
+    public static func parseWrittenNotice(
+        _ text: String,
+        now: Date = Date(),
+        sandboxLookup: ((String) -> SessionSandbox?)? = nil
+    ) -> OrbitWrittenNotice? {
+        parseSandboxNotice(text, now: now, sandboxLookup: sandboxLookup) ?? parseReplyFileWakeNotice(text)
     }
 
+    private static let runningSandboxStates: Set<String> = ["RUNNING", "SEEDING"]
+
     /// Parse sandbox lifecycle notices written by `sandbox-sweep.ts` and `sandbox-queue.ts`.
-    public static func parseSandboxNotice(_ text: String, now: Date = Date()) -> OrbitWrittenNotice? {
+    public static func parseSandboxNotice(
+        _ text: String,
+        now: Date = Date(),
+        sandboxLookup: ((String) -> SessionSandbox?)? = nil
+    ) -> OrbitWrittenNotice? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let head = firstMatch(#"^Sandbox\s+([A-Za-z0-9-]+)\s+([\s\S]+)$"#, in: trimmed) else { return nil }
         let id = head[1]
@@ -158,6 +168,56 @@ public enum OrbitEvent {
             let checkoutIn = firstMatch(#"Its checkout is in ([^.\n]+)\."#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
             let seedFailure = firstMatch(#"Its checkout was not copied in:\s*([^.\n]+?)(?:\s+It waited |\s*$)"#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
             let waited = firstMatch(#"It waited (.+?) for room\."#, in: tail)?[1].trimmingCharacters(in: .whitespaces)
+
+            if let live = sandboxLookup?(id), !runningSandboxStates.contains(live.state) {
+                let stopWord = live.stopReason.map(SessionSandbox.stopReasonWord)
+                let failureReason = (live.failure ?? "")
+                    .replacingOccurrences(of: #"^[A-Z_]+:\s*"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let title: String
+                var tone: OrbitEventTone = .neutral
+                let statusFact: String
+                var summaryParts = [image]
+
+                if live.state == "STOPPING" {
+                    title = "Sandbox stopping"
+                    statusFact = "Stopping"
+                } else if live.state == "FAILED" {
+                    title = "Sandbox failed"
+                    tone = .error
+                    if !failureReason.isEmpty { summaryParts.append(firstSentence(failureReason)) }
+                    statusFact = failureReason.isEmpty ? "Failed" : "Failed: \(failureReason)"
+                } else if live.state == "PURGED" && live.kind != "ANDROID" {
+                    title = "Sandbox deleted"
+                    statusFact = "Deleted"
+                } else if live.state == "PURGED" {
+                    title = "Sandbox stopped"
+                    summaryParts.append(stopWord ?? "device discarded")
+                    statusFact = stopWord.map { "Stopped: \($0) · device discarded" } ?? "Stopped · device discarded"
+                } else {
+                    title = "Sandbox stopped"
+                    if let stopWord { summaryParts.append(stopWord) }
+                    statusFact = stopWord.map { "Stopped: \($0)" } ?? "Stopped"
+                }
+                if seedFailure != nil && live.state != "FAILED" { summaryParts.append("checkout not copied") }
+
+                var facts: [OrbitEventFact] = [
+                    OrbitEventFact(label: "Status", value: statusFact),
+                    OrbitEventFact(label: "Image", value: image, mono: true),
+                ]
+                if let checkoutIn { facts.append(OrbitEventFact(label: "Checkout", value: checkoutIn, mono: true)) }
+                if let seedFailure { facts.append(OrbitEventFact(label: "Checkout", value: "Not copied: \(seedFailure)")) }
+                if let waited { facts.append(OrbitEventFact(label: "Waited", value: "\(waited) for room")) }
+                facts.append(OrbitEventFact(label: "Sandbox", value: id, mono: true))
+
+                return OrbitWrittenNotice(
+                    title: title,
+                    summary: summaryParts.joined(separator: " · "),
+                    tone: tone,
+                    kind: .sandbox,
+                    facts: facts
+                )
+            }
 
             var summaryParts = [image]
             if !until.isEmpty { summaryParts.append("until \(until)") }

@@ -242,19 +242,31 @@ public enum SubagentResult {
     }
 }
 
-/// What moves a session's SubAgent runs: each top-level `delegate` call and its result, and the
-/// terminal `background_task` a background run ends with. Empty when the transcript holds no delegate
-/// call, so a session that never delegated reads nothing (web parity: `delegateRunsSignature`).
+/// What moves a session's SubAgent runs in the loaded window: each top-level `delegate` call and
+/// its result, any `<orbit-subagent-finished>` wake turn, and any SubAgent `background_task` row
+/// (matched by call id or `kind == "agent"`, so runs started above the loaded tail window still
+/// trigger a refresh). Empty when the loaded window holds none of those (web parity:
+/// `delegateRunsSignature`).
 public enum SubagentRuns {
     public static func signature(items: [TranscriptItem], background: [BackgroundProc]) -> String {
         var parts: [String] = []
         var calls: Set<String> = []
         for item in items {
-            guard case .toolCall(let card) = item, card.name == SubagentBlock.toolName else { continue }
-            calls.insert(card.id)
-            parts.append("\(card.id):\(card.status.rawValue):\(card.resultSeq.map(String.init) ?? "-")")
+            switch item {
+            case .toolCall(let card) where card.name == SubagentBlock.toolName:
+                calls.insert(card.id)
+                parts.append("\(card.id):\(card.status.rawValue):\(card.resultSeq.map(String.init) ?? "-")")
+            case .user(let bubble):
+                if let wake = SubagentFinishedText.parse(bubble.note) {
+                    for run in wake.runs {
+                        parts.append("wake:\(run.runId):\(run.status)")
+                    }
+                }
+            default:
+                continue
+            }
         }
-        for row in background where calls.contains(row.id) {
+        for row in background where calls.contains(row.id) || row.kind == "agent" {
             parts.append("\(row.id):\(row.status)")
         }
         return parts.joined(separator: ",")

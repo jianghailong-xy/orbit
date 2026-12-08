@@ -237,10 +237,10 @@ final class ProjectDoneWiringTests: XCTestCase {
         let row = code(try section(page, from: "private func doneItem(", to: "private func reviewStart("))
         XCTAssertTrue(row.contains("ProjectDoneRequestRow(row: row, now: now, busy: store.busy) { pageSheet = .done }"))
         XCTAssertTrue(row.contains("ProjectOwnDoneRow(busy: store.busy) { pageSheet = .done }"))
-        let sheets = code(try section(page, from: ".sheet(item: $pageSheet) { sheet in", to: "case .mergeCheck:"))
+        let sheets = code(try section(page, from: ".sheet(item: $pageSheet) { sheet in", to: "case .mainBranch:"))
         XCTAssertTrue(sheets.contains("case .done: ProjectDoneSheet(store: store, openTask: { taskID in"))
         let sheet = code(try section(page, from: "private struct ProjectDoneSheet: View {",
-                                     to: "/// The merge check, where a command has room"))
+                                     to: "private extension View {"))
         for call in ["ProjectDone.live(openItems: store.openItems, status: document.status.rawValue)",
                      "ProjectDoneCard(", "await store.loadDoneCard()",
                      "ProjectDone.body(subject: subject, requestID: row?.itemId,",
@@ -300,7 +300,7 @@ final class ProjectDoneWiringTests: XCTestCase {
                                        to: "/// The start card itself"))
         XCTAssertTrue(notDone.contains("owner: OwnerCardTranslations.ownerLanguage(model.user),"))
         let sheet = code(try section(try source(Self.projects), from: "private struct ProjectDoneSheet: View {",
-                                     to: "/// The merge check, where a command has room"))
+                                     to: "private extension View {"))
         XCTAssertTrue(sheet.contains("subject: subject.shown(owner: owner, showOriginal: showOriginal),"))
         XCTAssertTrue(sheet.contains("translationFoot: OwnerCardTranslations.doneCardFoot(subject: subject, request: row, owner: owner,"))
         XCTAssertTrue(sheet.contains("onRecord: { await recordDone(subject, row: row, digest: digest) },"),

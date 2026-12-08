@@ -155,7 +155,15 @@ final class QueuedTurnCardsTests: XCTestCase {
     /// which is how a queued turn would go back to being drawn as the owner's bubble.
     func testEveryCardABubbleCanCarryIsCarriedOffTheQueueAndCoveredHere() {
         let carried = Set(Mirror(reflecting: TurnCards()).children.compactMap(\.label))
-        let bubble = Set(Mirror(reflecting: UserBubble(id: "u", text: "", pending: false)).children.compactMap(\.label))
+        let top = Mirror(reflecting: UserBubble(id: "u", text: "", pending: false))
+        let fieldsMirror: Mirror = {
+            if let storage = top.children.first(where: { $0.label == "storage" })?.value,
+               let fields = Mirror(reflecting: storage).children.first(where: { $0.label == "fields" })?.value {
+                return Mirror(reflecting: fields)
+            }
+            return top
+        }()
+        let bubble = Set(fieldsMirror.children.compactMap(\.label))
         XCTAssertEqual(bubble.subtracting(Self.notCards), carried,
                        "UserBubble has a field that is neither one of TurnCards nor listed in notCards: a card "
                            + "belongs on TurnCards, QueuedTurnInfo.cards and a fixture here; anything else in notCards")

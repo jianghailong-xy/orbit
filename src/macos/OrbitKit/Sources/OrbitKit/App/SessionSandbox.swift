@@ -1,11 +1,12 @@
 import Foundation
 
-public struct SessionSandbox: Decodable, Identifiable, Sendable {
+public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     public let id: String
     public let state: String
+    public let kind: String?
     public var runsForSessionId: String?
     public let createdAt: String
-    public let purpose, imageDigest, stopReason, purgeReason, purgeAt, purgedAt, stopsAt, diskUsedBytes: String?
+    public let purpose, imageDigest, stopReason, purgeReason, purgeAt, purgedAt, stopsAt, diskUsedBytes, failure: String?
     public let imageRef: String
     public let diskGiB: Int
     /// While `QUEUED` for room (docs/sandbox-design.md §16.5): its place in line, and since when it has waited. Null in
@@ -13,6 +14,32 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
     /// nothing says when it stops waiting.
     public var queuePosition: Int?
     public var queuedAt: String?
+
+    public init(id: String, state: String, kind: String? = nil, runsForSessionId: String? = nil,
+                createdAt: String = "", purpose: String? = nil, imageRef: String = "",
+                imageDigest: String? = nil, stopReason: String? = nil, purgeReason: String? = nil,
+                purgeAt: String? = nil, purgedAt: String? = nil, stopsAt: String? = nil,
+                diskUsedBytes: String? = nil, failure: String? = nil, diskGiB: Int = 0,
+                queuePosition: Int? = nil, queuedAt: String? = nil) {
+        self.id = id
+        self.state = state
+        self.kind = kind
+        self.runsForSessionId = runsForSessionId
+        self.createdAt = createdAt
+        self.purpose = purpose
+        self.imageRef = imageRef
+        self.imageDigest = imageDigest
+        self.stopReason = stopReason
+        self.purgeReason = purgeReason
+        self.purgeAt = purgeAt
+        self.purgedAt = purgedAt
+        self.stopsAt = stopsAt
+        self.diskUsedBytes = diskUsedBytes
+        self.failure = failure
+        self.diskGiB = diskGiB
+        self.queuePosition = queuePosition
+        self.queuedAt = queuedAt
+    }
 
     public var deleted: Bool { state == "PURGED" }
     private var rank: Int {
@@ -137,6 +164,10 @@ public struct SessionSandbox: Decodable, Identifiable, Sendable {
         "PURGED": "Deleted",
         "QUEUED": "Queued",
     ]
+
+    public static func stopReasonWord(_ reason: String) -> String {
+        stopWords[reason] ?? reason
+    }
 
     private static let stopWords = [
         "AGENT": "stopped by an agent",

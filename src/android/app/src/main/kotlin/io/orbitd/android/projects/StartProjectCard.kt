@@ -317,35 +317,6 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                                 }
                                 if (lastChoice != null && main == lastChoice.branch) Hint(RunSettings.lastChoiceFor(lastChoice.repository), "$tag-main-branch-last")
                             }
-                            StartProjectCopy.SettingRow.LANDING_CHECK -> if (draft.line == "MAIN") Hint(LandingCheckCopy.main) else {
-                                OutlinedTextField(draft.landingCheckCommand, { onDraft(draft.copy(landingCheckCommand = it)) }, Modifier.fillMaxWidth()
-                                    .testTag("$tag-landing-check-command"), enabled = editable, placeholder = { Text(LandingCheckCopy.commandPlaceholder) },
-                                    label = { Text(LandingCheckCopy.command) }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
-                                Hint(LandingCheckCopy.hint)
-                                if (draft.landingCheckCommand.isBlank()) Hint(LandingCheckCopy.inheritedCommand(draft.mergeCheckCommand.takeIf { it.isNotBlank() }))
-                                OutlinedTextField(draft.landingCheckTimeoutSeconds?.toString().orEmpty(),
-                                    { if (it.isEmpty() || (it.toIntOrNull() ?: 0) > 0) onDraft(draft.copy(landingCheckTimeoutSeconds = it.toIntOrNull())) },
-                                    Modifier.fillMaxWidth().testTag("$tag-landing-check-timeout"), enabled = editable,
-                                    placeholder = { Text(LandingCheckCopy.timeoutPlaceholder) }, label = { Text(LandingCheckCopy.timeout) }, singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                Hint(LandingCheckCopy.timeoutHint)
-                                if (draft.landingCheckTimeoutSeconds == null) Hint(LandingCheckCopy.inheritedTimeout(draft.mergeCheckTimeoutSeconds))
-                            }
-                            StartProjectCopy.SettingRow.MERGE_CHECK -> {
-                                OutlinedTextField(draft.mergeCheckCommand, { onDraft(draft.copy(mergeCheckCommand = it)) }, Modifier.fillMaxWidth()
-                                    .testTag("$tag-merge-check-command"), enabled = editable, placeholder = { Text(RunSettings.mergeCheckPlaceholder) },
-                                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
-                                Hint(if (draft.agentPushes) RunSettings.mergeCheckHintAgentPush(main) else RunSettings.mergeCheckHint(main))
-                                if (!draft.hasMergeCheck) Hint(RunSettings.mergeCheckNoneSays)
-                                OutlinedTextField(draft.mergeCheckTimeoutSeconds?.toString().orEmpty(),
-                                    { if (it.isEmpty() || (it.toIntOrNull() ?: 0) > 0) onDraft(draft.copy(mergeCheckTimeoutSeconds = it.toIntOrNull())) },
-                                    Modifier.fillMaxWidth().testTag("$tag-merge-check-timeout"), enabled = editable,
-                                    placeholder = { Text(RunSettings.mergeCheckTimeoutPlaceholder) }, label = { Text(RunSettings.mergeCheckTimeout) }, singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                Hint(RunSettings.mergeCheckTimeoutHint)
-                            }
                             StartProjectCopy.SettingRow.AT_MOST -> Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}", Modifier.weight(1f), color = muted)
                                 Stepper(draft.maxConcurrentTasks, 1..StartProjectCopy.maxConcurrentTasks, editable, "$tag-at-most") { onDraft(draft.copy(maxConcurrentTasks = it)) }
@@ -361,8 +332,7 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
 
 /** Each row's tag after the card's: what a test and the device journeys press. */
 private val rowTags = mapOf(StartProjectCopy.SettingRow.LINE to "line", StartProjectCopy.SettingRow.DELIVERY to "delivery",
-    StartProjectCopy.SettingRow.MAIN_BRANCH to "main-branch", StartProjectCopy.SettingRow.LANDING_CHECK to "landing-check",
-    StartProjectCopy.SettingRow.MERGE_CHECK to "merge-check", StartProjectCopy.SettingRow.AT_MOST to "at-most-row")
+    StartProjectCopy.SettingRow.MAIN_BRANCH to "main-branch", StartProjectCopy.SettingRow.AT_MOST to "at-most-row")
 
 /** One setting: its name at the left, its value and › at the right — ⌄ while its editor is open under it, where the row is. */
 @Composable
@@ -579,7 +549,7 @@ private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String
 
 /** How it runs on a request with no line: the one sentence, on the tint the board gives it, and nothing to press. */
 @Composable
-private fun NoLineRow(tag: String) = Text(LandingMeasuredCopy.landsWhenATaskCommits, Modifier.fillMaxWidth()
+private fun NoLineRow(tag: String) = Text(StartProjectCopy.landsWhenATaskCommits, Modifier.fillMaxWidth()
     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)).padding(horizontal = 12.dp, vertical = 12.dp).testTag("$tag-no-line"))
 
 /** A main branch as a row shows it: the name, monospaced, and the › that opens the picker. */

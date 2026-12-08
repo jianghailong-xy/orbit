@@ -309,6 +309,24 @@ extension View {
         #endif
     }
 
+    /// macOS: draws the web list row's selection/hover background pill (`--brand-tint`, `--brand-tint-hover`,
+    /// `--bg-hover`) directly behind the row content instead of via `.listRowBackground(...)`, so
+    /// selection and hover updates stay isolated inside `MacSessionRowHighlight` and repaint reliably.
+    @ViewBuilder func orbitListRowContentBackground(selected: Bool, hovered: Bool, minHeight: CGFloat = 0) -> some View {
+        #if os(macOS)
+        self.font(.orbitListTitle)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(OrbitListRowBackgroundModifier.fill(selected: selected, hovered: hovered))
+                    .padding(.vertical, 1)
+            )
+            .contentShape(Rectangle())
+        #else
+        self
+        #endif
+    }
+
     /// macOS: the web's window (Shared foundation: Title bar and toolbar, Window frame): no window title, a toolbar
     /// with no band of its own, and the canvas grey behind everything. The traffic lights and the sidebar toggle stay.
     /// When `onFullScreenChange` is supplied, reports whether the hosting `NSWindow` is in native fullscreen so the
@@ -719,7 +737,7 @@ private struct OrbitListRowBackgroundModifier: ViewModifier {
             .listRowBackground(Color.clear)
     }
 
-    private static func fill(selected: Bool, hovered: Bool) -> Color {
+    fileprivate static func fill(selected: Bool, hovered: Bool) -> Color {
         if selected {
             return hovered ? OrbitTokens.Palette.brandTintHover : OrbitTokens.Palette.brandTint
         }

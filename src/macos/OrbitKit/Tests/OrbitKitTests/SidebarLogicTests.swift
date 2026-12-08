@@ -147,7 +147,7 @@ final class SidebarLogicTests: XCTestCase {
         let main = try String(contentsOf: root.appendingPathComponent("MainView.swift"), encoding: .utf8)
         let rail = try String(contentsOf: root.appendingPathComponent("CollapsedSidebarRail.swift"), encoding: .utf8)
 
-        XCTAssertTrue(main.contains("if columnVisibility != .all && !inSettings {"))
+        XCTAssertTrue(main.contains("showsCollapsedRail: columnVisibility != .all && !inSettings"))
         XCTAssertTrue(main.contains("CollapsedSidebarRail(isAdmin: model.user?.role == \"ADMIN\")"))
         XCTAssertTrue(main.contains("var collapsed: Bool = false"))
         XCTAssertTrue(rail.hasPrefix("#if os(macOS)"), "CollapsedSidebarRail.swift must stay macOS-only so iOS compiles")

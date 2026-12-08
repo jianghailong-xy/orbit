@@ -30,16 +30,21 @@ data class ReadingWindow(
     fun live(tail: Transcript, following: Boolean): ReadingWindow {
         if (!tail.seeded || newerAfter != null) return this
         if (!seeded) return seed(EventPage(tail.events, tail.hasMore))
+        if (events.isEmpty()) return if (tail.events.isEmpty()) this else seed(EventPage(tail.events, tail.hasMore))
         if (tail.events === events) return this
         // A resync can replace the entire tail. A reader in history keeps their window and
         // explicitly pages across the gap; a pinned reader can take the fresh tail immediately.
-        val overlaps = events.isEmpty() || tail.events.isEmpty() ||
+        val overlaps = tail.events.isEmpty() ||
             tail.events.first().seq <= events.last().seq && tail.events.last().seq >= events.first().seq
         if (!overlaps) return if (following) seed(EventPage(tail.events, tail.hasMore))
             else copy(newerAfter = events.lastOrNull()?.seq)
         val merged = merge(events, tail.events)
         if (!following && merged.size > LIMIT) return copy(newerAfter = events.lastOrNull()?.seq)
-        return copy(events = merged.takeLast(LIMIT), hasOlder = hasOlder || merged.size > LIMIT)
+        val kept = merged.takeLast(LIMIT)
+        val tailOldest = tail.events.firstOrNull()?.seq
+        val extendedOlderByTail = tail.hasMore && tailOldest != null && tailOldest < events.first().seq &&
+            kept.firstOrNull()?.seq == tailOldest
+        return copy(events = kept, hasOlder = hasOlder || merged.size > LIMIT || extendedOlderByTail)
     }
     companion object {
         const val LIMIT = 2_000

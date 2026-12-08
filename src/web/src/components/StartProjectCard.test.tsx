@@ -28,14 +28,8 @@ import {
   RUN_AUTOMATIC_ON_CHECKED,
   RUN_AUTOMATIC_ON_MAIN,
   RUN_AUTOMATIC_ON_UNCHECKED,
-  RUN_LANDING_CHECK_NOT_USED,
   RUN_LINE_MAIN_HINT,
   RUN_LINE_PROJECT_BRANCH_HINT,
-  RUN_MERGE_CHECK_HINT,
-  RUN_MERGE_CHECK_NONE_SAYS,
-  RUN_MERGE_CHECK_TIMEOUT,
-  RUN_MERGE_CHECK_TIMEOUT_HINT,
-  RUN_MERGE_CHECK_TIMEOUT_UNIT,
   START_CHAT_PLACEHOLDER,
   START_NOT_RECORDED,
   START_OPEN_WHOLE_GRAPH,
@@ -62,7 +56,6 @@ import {
   startPlanHead,
   startWithin,
 } from '../lib/projectStart';
-import { LANDING_CHECK_COPY } from '../lib/landingCheck';
 import {
   ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER,
   ACCEPTANCE_SHOW_LESS_LABEL,
@@ -563,8 +556,6 @@ describe('the words, as the copy table has them', () => {
       + 'revert. The criteria and anything irreversible stay yours.');
     expect(RUN_AUTOMATIC_HINT_MAIN).toContain(
       'Merging into main always asks you — to skip that card, choose “The agent pushes it” under Delivery.');
-    expect(RUN_MERGE_CHECK_HINT).toBe(
-      'Runs before merging into main.');
     expect(startExplanation(4)).toBe(
       'Orbit derives done from these 4 criteria and nothing else. If they change later, it asks you to '
       + 'confirm the new version — the project keeps running.');
@@ -586,7 +577,6 @@ describe('the words, as the copy table has them', () => {
     expect(runAutomaticSays('MAIN', true)).toBe(RUN_AUTOMATIC_ON_MAIN);
     expect(START_OPENS_COORDINATOR).toBe(
       'This project has no coordinator yet. Orbit opens one where its tasks run when it starts.');
-    expect(RUN_MERGE_CHECK_NONE_SAYS).toBe('Work lands once it rebases cleanly.');
     // The footnote of the approved board (docs/mocks/all-projects-automatic ③).
     expect(startHowItRunsNote(true)).toBe(
       'These settings are the coordinator’s suggestion. You can change any of them later on the project page.');
@@ -902,10 +892,11 @@ describe('what the card says', () => {
       'Any change to the criteria',
       'Problems it can’t resolve within 2 h',
     ]);
-    // The settings that can change later, one row each.
+    // The settings that can change later, one row each (no dead v1 Landing check or Merge check).
     expect(valueOf(card(), 'Tasks land on')).toBe('A project branch');
-    expect(valueOf(card(), 'Merge check')).toBe('Set');
     expect(valueOf(card(), 'At most')).toBe('3 tasks at a time');
+    expect(rowNames(card())).not.toContain('Landing check');
+    expect(rowNames(card())).not.toContain('Merge check');
     expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true));
     // The plan by level: what starts now, what runs side by side, and who confirms the last one.
     expect(levelsOf(card())).toEqual([
@@ -944,19 +935,6 @@ describe('what the card says', () => {
     const { card } = await delivered();
     expect(card().textContent).not.toContain(LEGACY_WARNING.message);
     expect(card().querySelector('.start-card-warn')).toBeNull();
-  });
-
-  it('says an empty merge check plainly', async () => {
-    const { card } = await delivered();
-    // An empty merge check is a choice like any other — None, what it means, nothing amber.
-    await type(await mergeCheckBox(card()), '');
-    // What an empty check means is the editor's to say; closed, the row says None and nothing more.
-    expect(settingRow(card(), 'Merge check').textContent).toContain(RUN_MERGE_CHECK_NONE_SAYS);
-    await press(card(), 'Merge check');
-    expect(valueOf(card(), 'Merge check')).toBe('None');
-    expect(settingRow(card(), 'Merge check').textContent).not.toContain(RUN_MERGE_CHECK_NONE_SAYS);
-    expect(coordinatorPanel(card()).textContent).toContain(RUN_AUTOMATIC_ON_UNCHECKED);
-    expect(card().querySelector('.is-warn, .start-card-warn')).toBeNull();
   });
 
   it('opens the tasks it names where the page keeps them, or links to the project when it keeps none', async () => {
@@ -1405,15 +1383,15 @@ describe('the compact project preview', () => {
     expect(preview.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' });
     expect(document.querySelector('.start-card-sheet[data-open]')).not.toBeNull();
     expect(bodies).toEqual([]);
-    await type(await mergeCheckBox(cardIn(node)!), 'npm run my-check');
+    await type(await atMostBox(cardIn(node)!), '5');
     await act(async () => { document.querySelector<HTMLButtonElement>('.start-card-sheet [aria-label="Close"]')!.click(); });
     await key();
     expect(bodies).toEqual([]);
     await act(async () => { node.querySelector<HTMLButtonElement>('.review-card-preview')!.click(); });
-    expect((await mergeCheckBox(cardIn(node)!)).value).toBe('npm run my-check');
+    expect((await atMostBox(cardIn(node)!)).value).toBe('5');
     await act(async () => { action(cardIn(node)!, START_PROJECT_ACTION).click(); });
     await until(() => bodies.length === 1, 'the start decision');
-    expect(bodies[0]).toMatchObject({ mergeCheckCommand: 'npm run my-check', requestId: 'item-1' });
+    expect(bodies[0]).toMatchObject({ maxConcurrentTasks: 5, requestId: 'item-1' });
   });
 });
 
@@ -1478,7 +1456,7 @@ describe('the main branch on the card', () => {
     server.integration = integrationOf();
     server.row = rowOf('item-1', suggestingMaster());
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'Main branch', 'At most']);
     expect(mainBranchShown(card())).toBe('master');
     // Nobody chose it before: nothing to say about it, in the editor either.
     await editorOf(card(), 'Main branch');
@@ -1487,8 +1465,6 @@ describe('the main branch on the card', () => {
     expect(coordinatorPanel(card()).textContent).toContain(
       'The coordinator decides when each task is done and merges into master once the merge check passes');
     expect(card().textContent).not.toMatch(/into main\b/u);
-    await mergeCheckBox(card());
-    expect(settingRow(card(), 'Merge check').textContent).toContain('Runs before merging into master.');
   });
 
   it('lists the branches the runner reported in the menu, and the line menu says directly into master', async () => {
@@ -1587,7 +1563,7 @@ describe('the main branch on the card', () => {
       settings: { line: 'MAIN', maxConcurrentTasks: 1, mergeCheckCommand: null },
     }));
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Tasks land on', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'At most']);
     expect(coordinatorPanel(card()).textContent).toContain(RUN_AUTOMATIC_ON_MAIN);
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
@@ -1602,7 +1578,7 @@ describe('the main branch on the card', () => {
       settings: { maxConcurrentTasks: 3, mergeCheckCommand: null },
     }));
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['At most']);
     // Nothing about the line is decided, so no sentence on the card names main.
     expect(coordinatorPanel(card()).textContent).toContain('The coordinator decides when each task is done.');
     expect(coordinatorPanel(card()).textContent).not.toMatch(/\bmain\b/);
@@ -1680,43 +1656,6 @@ describe('the main branch a press sends', () => {
   });
 });
 
-// ── the merge check's budget ──────────────────────────────────────────────────────────────────
-
-describe('the merge check budget on the card', () => {
-  it('opens on the coordinator’s suggestion, says what an empty box means, and presses it back', async () => {
-    server.row = rowOf('item-1', requestOf({
-      settings: { ...requestOf().settings, mergeCheckTimeoutSeconds: 900 },
-    }));
-    const { card } = await delivered();
-    const box = await mergeCheckBudgetBox(card());
-    expect(box.value).toBe('900');
-    // The number and the unit, then what it means and what an empty box is.
-    const row = settingRow(card(), 'Merge check');
-    expect(row.textContent).toContain(RUN_MERGE_CHECK_TIMEOUT);
-    expect(row.textContent).toContain(RUN_MERGE_CHECK_TIMEOUT_UNIT);
-    expect(row.textContent).toContain(RUN_MERGE_CHECK_TIMEOUT_HINT);
-
-    // The owner changes the budget the coordinator suggested, and the press carries theirs.
-    await type(box, '90');
-    await act(async () => {
-      action(card(), START_PROJECT_ACTION).click();
-    });
-    await until(() => bodies.length === 1, 'the press to reach the door');
-    expect(bodies[0]).toMatchObject({ mergeCheckTimeoutSeconds: 90, requestId: 'item-1' });
-  });
-
-  it('opens empty when nobody suggested a budget, and an empty box presses the default', async () => {
-    server.row = rowOf('item-1');
-    const { card } = await delivered();
-    expect((await mergeCheckBudgetBox(card())).value).toBe('');
-    await act(async () => {
-      action(card(), START_PROJECT_ACTION).click();
-    });
-    await until(() => bodies.length === 1, 'the press to reach the door');
-    expect(bodies[0]).toMatchObject({ mergeCheckTimeoutSeconds: null, requestId: 'item-1' });
-  });
-});
-
 // ── how the work reaches main (§10.5 O-L1, A-Q21) ───────────────────────────────────────────────
 
 /** A request to start a project that lands directly into main, as the coordinator suggests it. */
@@ -1746,11 +1685,8 @@ describe('the delivery mode on the card', () => {
     server.row = rowOf('item-1', suggestingMain());
     const { card } = await delivered();
     // Delivery straight under the line it belongs to, before Main branch (owner decision 2026-11-10).
-    expect(rowNames(card())).toEqual(['Tasks land on', 'Delivery', 'Main branch', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'Delivery', 'Main branch', 'At most']);
     expect(valueOf(card(), 'Delivery')).toBe('Orbit lands it');
-    await mergeCheckBox(card());
-    expect(settingRow(card(), 'Merge check').textContent).toContain(
-      'Runs before merging into main.');
     // Nothing stands under the row: what each way means is said in its menu.
     expect(settingRow(card(), 'Delivery').querySelector('.start-card-hint')).toBeNull();
     expect(comesToYou(card())).toContain('Each merge into main');
@@ -1766,12 +1702,6 @@ describe('the delivery mode on the card', () => {
     await pointerPress(menuOptions()[1], 'The agent pushes it');
 
     expect(valueOf(card(), 'Delivery')).toBe('The agent pushes it');
-    // The merge check is the agent's to run now. The delivery menu closed the editor; press it again.
-    expect(settingRow(card(), 'Merge check').querySelector('.start-card-editor')).toBeNull();
-    await mergeCheckBox(card());
-    expect(settingRow(card(), 'Merge check').textContent).toContain(
-      'Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.');
-    expect(settingRow(card(), 'Merge check').textContent).not.toContain('again before main');
     // No merge into main asks anybody now (O-L2): the sentence and the list both say so.
     expect(coordinatorPanel(card()).textContent).toContain(
       'The coordinator decides when each task is done. The agent pushes each task’s work to main itself.');
@@ -1799,7 +1729,7 @@ describe('the delivery mode on the card', () => {
   it('draws no Delivery on a project branch, and sends no mode', async () => {
     server.integration = integrationOf({ deliveryMode: 'PLATFORM', deliveryModeChosenAt: null });
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Tasks land on', 'Main branch', 'At most']);
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
@@ -1909,8 +1839,6 @@ describe('the settings, one row each', () => {
     expect(drawn(card())).toEqual([
       'Tasks land onA project branch›',
       `Main branch${LAST_CHOSEN.branch}›`,
-      'Landing checkUses merge check›',
-      'Merge checkSet›',
       'At most3 tasks at a time›',
     ]);
     expect(card().querySelectorAll('.start-card-settings > .start-card-row:not(:first-child) :is(.start-card-editor, .start-card-hint)'))
@@ -1926,7 +1854,7 @@ describe('the settings, one row each', () => {
   it('opens one editor at a time under its own row, and closes it on a second press', async () => {
     server.integration = integrationOf();
     const { card } = await delivered();
-    for (const label of ['Main branch', 'Landing check', 'Merge check', 'At most']) {
+    for (const label of ['Main branch', 'At most']) {
       await press(card(), label);
       expect(openRows(card()), label).toEqual([label]);
       expect(settingRow(card(), label).querySelector('.start-card-row-button')?.getAttribute('aria-expanded')).toBe('true');
@@ -1935,39 +1863,10 @@ describe('the settings, one row each', () => {
     await press(card(), 'At most');
     expect(openRows(card())).toEqual([]);
     // A menu's row closes the editor standing open.
-    await press(card(), 'Merge check');
+    await press(card(), 'At most');
     await pointerPress(settingRow(card(), 'Tasks land on').querySelector('[role="combobox"]'), 'the line menu');
     await until(() => menuOptions().length === 2, 'the line menu');
     expect(openRows(card())).toEqual([]);
-  });
-
-  it('edits the landing check’s command and budget in place, and the rows and the press carry them', async () => {
-    const { card } = await delivered();
-    const editor = await editorOf(card(), 'Landing check');
-    expect(editor.textContent).toContain(LANDING_CHECK_COPY.HINT);
-    expect(editor.textContent).toContain(LANDING_CHECK_COPY.TIMEOUT_HINT);
-    await type(editor.querySelector('textarea')!, 'npm run build');
-    await type(editor.querySelector('input')!, '120');
-    expect(valueOf(card(), 'Landing check')).toBe('Set');
-    await type(await atMostBox(card()), '1');
-    expect(valueOf(card(), 'At most')).toBe('1 task at a time');
-    await act(async () => {
-      action(card(), START_PROJECT_ACTION).click();
-    });
-    await until(() => bodies.length === 1, 'the press');
-    expect(bodies[0]).toMatchObject({
-      landingCheckCommand: 'npm run build', landingCheckTimeoutSeconds: 120, maxConcurrentTasks: 1,
-    });
-  });
-
-  it('says on a main line that the landing check is not used, in the editor and with no box', async () => {
-    server.row = rowOf('item-1', suggestingMain());
-    const { card } = await delivered();
-    expect(valueOf(card(), 'Landing check')).toBe(RUN_LANDING_CHECK_NOT_USED);
-    expect(settingRow(card(), 'Landing check').textContent).not.toContain(LANDING_CHECK_COPY.MAIN);
-    const editor = await editorOf(card(), 'Landing check');
-    expect(editor.textContent).toBe(LANDING_CHECK_COPY.MAIN);
-    expect(editor.querySelector('textarea, input')).toBeNull();
   });
 
   it('draws one line, and no line, landing or delivery row, for a request that named none', async () => {
@@ -1978,7 +1877,6 @@ describe('the settings, one row each', () => {
     const { card } = await delivered();
     expect(drawn(card())).toEqual([
       'Lands on the project’s branch when a task commits',
-      'Merge checkNone›',
       'At most3 tasks at a time›',
     ]);
   });

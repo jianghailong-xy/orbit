@@ -53,9 +53,8 @@ class LandingObservationCopyTest {
         assertTemplate(start, RunSettings.deliveryNeedsMainLine(b), b to main)
         assertTemplate(start, RunSettings.lineMainHintAgentPush(b), b to main)
         assertTemplate(start, RunSettings.automaticHintAgentPush(b), b to main)
-        // docs/mocks/agent-push-delivery: the merge check the agent runs, the question asked before it takes over while a merge is
+        // docs/mocks/agent-push-delivery: the question asked before it takes over while a merge is
         // live, the Automatic sentence with no Delivery row to point at, and why the merge card asks.
-        assertTemplate(start, RunSettings.mergeCheckHintAgentPush(b), b to main)
         assertTemplate(start, RunSettings.agentPushConfirmTitle(b), b to main)
         assertTemplate(start, RunSettings.agentPushConfirmBody(b), b to main)
         assertDeclares(start, "RUN_AGENT_PUSH_CONFIRM", RunSettings.agentPushConfirm)

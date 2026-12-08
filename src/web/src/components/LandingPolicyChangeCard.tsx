@@ -198,7 +198,7 @@ export function LandingPolicyChangeFolded({ request }: { request: OwnerRequest }
       id={`owner-request-${request.id}`}
       data-kind="LANDING_POLICY_CHANGE"
     >
-      <span>{COPY.APPLIED}</span>
+      <span>{`✓ ${COPY.APPLIED}`}</span>
     </div>
   );
 }

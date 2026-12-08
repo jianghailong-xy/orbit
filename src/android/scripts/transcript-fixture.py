@@ -148,6 +148,7 @@ class State:
     page_denial = 0
     record_denial = 0
     snapshot_status = 0
+    after_delay_ms = 0
     stream = False
     stream_started = 0.
     delta_count = 0
@@ -180,10 +181,10 @@ class Handler(BaseHTTPRequestHandler):
             with state.lock:
                 if body.get('reset'):
                     state.mode = body.get('mode', 'DS3'); state.extra = []; state.denial = 0; state.stream = False; state.delta_count = 0; state.epoch += 1
-                    state.page_denial = 0; state.record_denial = 0; state.snapshot_status = 0
+                    state.page_denial = 0; state.record_denial = 0; state.snapshot_status = 0; state.after_delay_ms = 0
                     state.merge = None; state.merge_target = 'main'; state.posts = []
                 if 'denial' in body: state.denial = body['denial']
-                for key in ('page_denial', 'record_denial', 'snapshot_status'):
+                for key in ('page_denial', 'record_denial', 'snapshot_status', 'after_delay_ms'):
                     if key in body: setattr(state, key, body[key])
                 if 'stream' in body: state.stream = body['stream']; state.stream_started = time.monotonic()
                 if body.get('disconnect'): state.epoch += 1
@@ -256,7 +257,10 @@ class Handler(BaseHTTPRequestHandler):
                 if anchor is None: return self.reply({}, 404)
                 start = max(1,anchor-90); end = start+199
             elif 'before' in query: end = int(query['before'][0])-1; start=max(1,end-199)
-            elif 'after' in query: start=int(query['after'][0])+1; end=min(total,start+199)
+            elif 'after' in query:
+                delay = state.after_delay_ms
+                if delay > 0: time.sleep(delay / 1000.0)
+                start=int(query['after'][0])+1; end=min(total,start+199)
             else: end=total; start=max(1,end-int(query.get('tail',['200'])[0])+1)
             base = state.base
             rows = [event(i,state.mode) if i<=base else state.extra[i-base-1] for i in range(start,end+1)]

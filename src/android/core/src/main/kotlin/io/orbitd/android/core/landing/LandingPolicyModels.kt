@@ -14,8 +14,8 @@ import kotlinx.serialization.json.put
 
 /**
  * Agent-First Landing DTOs, constants, and English UI copy (docs/design/agent-first-landing.md
- * §6, §7, §10.1–10.3, §11.1–11.4). Kept in a dedicated package so legacy v1 copy parity objects
- * remain untouched until P3d prunes dead v1 copy across all three clients together.
+ * §6, §7, §10.1–10.3, §11.1–11.4). Locked byte-for-byte against Web (`landingPolicy.ts`) and
+ * OrbitKit (`LandingPolicyCopy.swift`) by `LandingSessionCopyParityTest`.
  */
 
 object LandingAuthorities {
@@ -354,7 +354,7 @@ object LandingPolicyCopy {
     const val automatic = "Automatic"
     const val askMe = "Ask me"
     const val automaticHint = "Merges automatically once an independent Policy Agent verifies the candidate tree against your policy below."
-    fun askMeHint(branch: String) = "Asks for your confirmation before merging verified candidates into $branch."
+    const val askMeHint = "Waits for your approval once an independent Policy Agent verifies the candidate tree against your policy below."
 
     const val landingPolicyLabel = "Landing policy"
     const val yourPolicyBadge = "Your policy"
@@ -362,9 +362,10 @@ object LandingPolicyCopy {
     const val confirmed = "Confirmed"
     const val notConfirmedYet = "Not confirmed yet"
     const val editPolicy = "Edit policy"
+    const val doneEditing = "Done"
     const val savePolicy = "Save policy"
     const val cancel = "Cancel"
-    const val policyPlaceholder = "Describe the verification bar and integration rules for this project…"
+    const val policyPlaceholder = "Describe verification expectations, staging cadence, and high-risk paths…"
     const val policyEmpty = "No landing policy written yet. Add rules so the independent Policy Agent knows what to verify before landing."
     const val policyWikiHint = "Repo testing commands & known pitfalls are read from verified Repo Wiki. The coordinator cannot edit this policy without your confirmation."
     const val notSaved = "Landing policy was not saved"
@@ -377,11 +378,12 @@ object LandingPolicyCopy {
     const val requireGithubPrHint = "Always open a GitHub pull request instead of pushing directly."
     const val addShellGuardrail = "Add mandatory command"
     const val guardrailNameLabel = "Check name"
-    const val guardrailNamePlaceholder = "e.g. Full API suite"
+    const val guardrailNamePlaceholder = "Guardrail name (e.g. Migration dry-run)"
     const val guardrailCommandLabel = "Shell command"
-    const val guardrailCommandPlaceholder = "e.g. bash scripts/merge-check.sh"
+    const val guardrailCommandPlaceholder = "Command (e.g. npm run test:migrations)"
     const val removeGuardrail = "Remove"
     const val legacyGuardrailBadge = "Legacy merge check"
+    const val legacyGuardrailNote = "Legacy merge check guardrail is active until you seal a landing policy."
     const val saveGuardrails = "Save guardrails"
     fun guardrailSummary(count: Int, hasLegacy: Boolean): String = when {
         count == 0 -> none
@@ -398,6 +400,8 @@ object LandingPolicyCopy {
     const val startPolicyProposed = "Proposed"
     const val startPolicyCustom = "Custom"
     const val startPolicyEditorHint = "Proposed by coordinator for this project’s scope. Press Start to seal it as the immutable landing ruler."
+    const val startPolicyPlaceholder = "Describe verification rules and staging cadence for this project…"
+    const val startSealsLandingPolicy = "& landing policy"
     fun groundedInWikiGuides(count: Int) = "Grounded in $count verified Repo Wiki ${if (count == 1) "guide" else "guides"}"
     fun startFooterCriteriaAndPolicy(criteriaCount: Int): String =
         if (criteriaCount == 1) "confirms this criterion & landing policy"
@@ -406,18 +410,26 @@ object LandingPolicyCopy {
     // LANDING_POLICY_CHANGE owner request card
     const val changeTag = "LANDING POLICY"
     const val changePrimary = "Confirm policy update"
+    const val changeDecline = "Decline"
+    const val changeKeep = "Keep it"
+    const val changeChat = "Chat about this"
+    const val changeDeclinePlaceholder = "Why? The coordinator reads this."
     const val changeCurrentLabel = "Current policy"
     const val changeProposedLabel = "Proposed policy"
-    const val changeAuthorityLabel = "Proposed authority"
-    const val changeGuardrailsLabel = "Proposed hard guardrails"
+    const val changeAuthorityLabel = "Into main"
+    const val changeGuardrailsLabel = "Hard guardrails"
+    const val changeNoPreviousPolicy = "No policy sealed yet."
+    const val changeFoot = "Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates."
     const val changeAppliedOutcome = "Landing policy updated"
-    const val changeStaleNote = "The landing policy changed after this proposal was filed."
+    const val changeDeclinedOutcome = "Declined landing policy change"
+    const val changeStaleNote = "The landing policy changed since this proposal was filed."
     const val changeNone = "None"
     fun authorityLabel(authority: String) = if (authority == LandingAuthorities.AUTOMATIC) automatic else askMe
 }
 
 /** English copy for Inline Live Landing Card in Coordinator Chat and Landings Window candidate receipts (§11.3–11.4). */
 object LandingCandidateCopy {
+    const val toolLabel = "landing_submit_candidate"
     const val openLandings = "Open Landings"
     const val landings = "Landings"
     const val transcript = "Transcript"
@@ -426,6 +438,7 @@ object LandingCandidateCopy {
     const val report = "Report"
     const val notes = "Notes"
     const val screenshot = "Screenshot"
+    const val pr = "PR"
     const val viewDiff = "View diff"
     const val cancel = "Cancel"
     const val cancelLanding = "Cancel landing"
@@ -444,6 +457,13 @@ object LandingCandidateCopy {
     const val badgeShell = "SHELL"
     const val badgeAgent = "AGENT"
     const val badgeGithub = "GITHUB"
+    const val badgeReused = "REUSED"
+    const val badgeQuiet = "QUIET"
+
+    const val landingBlockedBase = "Landing blocked"
+    const val landingBlockedAgent = "Landing blocked · Agent check failed"
+    const val landingBlockedShell = "Landing blocked · Shell check failed"
+    const val landingBlockedConflict = "Landing blocked · Conflict"
 
     const val policyAgentIndependentGate = "POLICY AGENT · INDEPENDENT GATE"
     const val policyAgentEscalatedDepth = "POLICY AGENT · ESCALATED DEPTH"
@@ -476,12 +496,14 @@ object LandingCandidateCopy {
 
     fun readyToMerge(branch: String, taskCount: Int): String =
         if (taskCount > 0) "Ready to merge into $branch · $taskCount ${if (taskCount == 1) "task" else "tasks"}"
-        else "Ready for your approval · $branch"
+        else readyForApproval(branch)
 
+    fun readyForApproval(branch: String) = "Ready for your approval · $branch"
     fun mergeInto(branch: String) = "Merge into $branch"
     fun candidateTree(sha7: String) = "candidate tree $sha7"
     fun verifiedTree(sha7: String) = "verified tree $sha7"
     fun verifiedEqualsLanded(tree7: String) = "verified tree $tree7 == landed tree $tree7"
+    fun allChecksVerified(count: Int, sha7: String) = "All $count ${if (count == 1) "check" else "checks"} verified on tree $sha7"
     fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
     fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
     fun landingBlocked(reason: String) = "Landing blocked · $reason"

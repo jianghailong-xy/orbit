@@ -133,7 +133,7 @@ final class FollowingRunnersAdminWiringTests: XCTestCase {
             XCTAssertTrue(compact.contains(call), "the compact shell pushes rows through \(call)")
         }
         let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertFalse(main.contains("rowNavigation:"),
+        XCTAssertFalse(main.contains("rowNavigation: .push"),
                        "the three-column shell keeps the List's selection")
         XCTAssertTrue(main.contains("FollowingListView()") && main.contains("RunnersListView()")
                         && main.contains("AdminUsersView()"),

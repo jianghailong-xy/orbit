@@ -61,19 +61,33 @@ final class MacSessionListStyleWiringTests: XCTestCase {
 
     func testMacSessionRowChromeDrawsWebHoverFillAndFullWidthFaintHairline() throws {
         let shell = code(try appSource("Views/SessionListRow.swift"))
+        let rowBody = try slice(shell, from: "    var body: some View {", to: "    @ViewBuilder private var wrapped: some View {")
+        XCTAssertTrue(rowBody.contains(".listRowInsets(EdgeInsets())"))
+        XCTAssertTrue(rowBody.contains(".listRowSeparator(.hidden)"))
+        XCTAssertTrue(rowBody.contains(".listRowBackground(Color.clear)"))
+
         let highlight = try slice(shell, from: "private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {", to: "#endif")
         XCTAssertTrue(highlight.contains("@State private var hovering = false"),
                       "hover state stays isolated inside MacSessionRowHighlight")
         XCTAssertTrue(highlight.contains("OrbitTokens.Palette.bgHover"),
                       "bottom hairline uses --bg-hover")
-        XCTAssertTrue(highlight.contains(".orbitListRow(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)"),
-                      "row hover and selection fills go through orbitListRow")
+        XCTAssertTrue(highlight.contains(".orbitListRowContentBackground(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)"),
+                      "row hover and selection fills draw directly via orbitListRowContentBackground")
         XCTAssertTrue(highlight.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter)"),
                       "session rows align to the 20pt pane gutter")
-        XCTAssertTrue(highlight.contains(".listRowInsets(EdgeInsets())"))
-        XCTAssertTrue(highlight.contains(".listRowSeparator(.hidden)"))
+        XCTAssertFalse(highlight.contains(".listRowInsets("),
+                       "listRowInsets must live on SessionListRow directly, not inside MacSessionRowHighlight")
+        XCTAssertFalse(highlight.contains(".listRowSeparator("),
+                       "listRowSeparator must live on SessionListRow directly, not inside MacSessionRowHighlight")
+        XCTAssertFalse(highlight.contains(".listRowBackground("),
+                       "MacSessionRowHighlight draws its pill directly via .background rather than .listRowBackground")
 
         let platform = code(try appSource("Platform.swift"))
+        let contentBg = try slice(platform, from: "@ViewBuilder func orbitListRowContentBackground(", to: "@ViewBuilder func orbitWebWindowChrome(")
+        XCTAssertTrue(contentBg.contains(".background("),
+                      "orbitListRowContentBackground draws the selection/hover pill directly behind row content")
+        XCTAssertTrue(contentBg.contains("OrbitListRowBackgroundModifier.fill(selected: selected, hovered: hovered)"))
+
         let bg = try slice(platform, from: "private struct OrbitListRowBackgroundModifier: ViewModifier {", to: "#endif")
         XCTAssertTrue(bg.contains("OrbitTokens.Palette.brandTintHover"),
                       "selected hover fill uses --brand-tint-hover")

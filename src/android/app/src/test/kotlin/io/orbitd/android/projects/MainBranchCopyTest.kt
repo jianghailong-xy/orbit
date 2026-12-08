@@ -59,8 +59,6 @@ class MainBranchCopyTest {
         val main = "\${main}"
         assertTemplate(start, RunSettings.lineMain(b), b to main)
         assertTemplate(start, RunSettings.lineMainHint(b), b to main)
-        assertTemplate(start, RunSettings.mergeCheckHint(b), b to main)
-        assertTemplate(start, RunSettings.noMergeCheckWarning(b), b to main)
         assertTemplate(start, RunSettings.pauseHint(b), b to main)
         assertTemplate(start, RunSettings.automaticHint("PROJECT_BRANCH", b), b to main)
         assertTemplate(start, RunSettings.automaticHint("MAIN", b), b to main)

@@ -852,13 +852,7 @@ public enum StartProject {
             if let upstream = draft.upstream {
                 rows.append(StartSettingRow(key: .mainBranch, name: RunSettings.mainBranch, value: upstream))
             }
-            let command = draft.landingCheckCommand.trimmingCharacters(in: .whitespacesAndNewlines)
-            rows.append(StartSettingRow(key: .landingCheck, name: LandingCheckCopy.label,
-                                        value: draft.line == .main ? RunSettings.landingCheckNotUsed
-                                            : command.isEmpty ? LandingCheckCopy.inherits : RunSettings.mergeCheckSet))
         }
-        rows.append(StartSettingRow(key: .mergeCheck, name: RunSettings.mergeCheck,
-                                    value: draft.hasMergeCheck ? RunSettings.mergeCheckSet : RunSettings.mergeCheckNone))
         rows.append(StartSettingRow(key: .atMost, name: RunSettings.atMost,
                                     value: "\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))"))
         return rows
@@ -1096,7 +1090,7 @@ public enum StartPlanOutcome: Equatable, Sendable {
 /// press opens its editor in place.
 public struct StartSettingRow: Equatable, Sendable, Identifiable {
     public enum Key: String, Equatable, Sendable {
-        case line, delivery, mainBranch, intoMain, landingPolicy, landingCheck, mergeCheck, atMost
+        case line, delivery, mainBranch, intoMain, landingPolicy, atMost
     }
 
     public let key: Key
@@ -1233,12 +1227,6 @@ public struct StartSettingsDraft: Equatable, Sendable {
         if linePending { return RunSettings.automaticSaysNoLine }
         return agentPushes ? RunSettings.automaticSaysAgentPush(main: main)
                     : RunSettings.automaticSays(line: line, hasMergeCheck: hasMergeCheck, main: main)
-    }
-
-    /// The merge check's hint for the delivery chosen: while the agent pushes, it runs the check
-    /// before it pushes, and Orbit runs none.
-    public var mergeCheckHint: String {
-        agentPushes ? RunSettings.mergeCheckHintAgentPush(main) : RunSettings.mergeCheckHint(main)
     }
 
     /// The line under Delivery: why the agent may not push here, or what the chosen way means.
@@ -1430,25 +1418,6 @@ public enum RunSettings {
         + "and failed checks. Merging into main always asks you — to skip that card, choose “The agent "
         + "pushes it” under Delivery. The criteria and anything irreversible stay yours."
     public static let atMost = "At most"
-    public static let mergeCheck = "Merge check"
-    public static let mergeCheckHint =
-        "Runs before merging into main."
-    public static func mergeCheckHint(_ main: String) -> String {
-        "Runs before merging into \(main)."
-    }
-    /// The merge check while the agent pushes its own work: Orbit runs nothing, the agent runs it
-    /// before it pushes (owner decision 2026-11-10).
-    public static func mergeCheckHintAgentPush(_ main: String = defaultMainBranch) -> String {
-        "Run by the agent before it pushes, on its work rebased onto \(main). Orbit doesn’t run it."
-    }
-    public static let mergeCheckPlaceholder = "No check — work lands once it rebases cleanly"
-    /// Said under an empty merge check on a project branch, which merges into main by itself
-    /// unchecked (docs/mocks/all-projects-automatic ④).
-    public static let noMergeCheckWarning =
-        "No merge check: the branch merges into main with nothing run on the combined tree."
-    public static func noMergeCheckWarning(_ main: String) -> String {
-        "No merge check: the branch merges into \(main) with nothing run on the combined tree."
-    }
 
     public static let summaryMergeCheckSet = "merge check set"
     public static let summaryNoMergeCheck = "no merge check"
@@ -1516,30 +1485,9 @@ public enum RunSettings {
             + "and anything irreversible stay yours."
     }
 
-    /// The merge check's row on the start card, folded to its value, and what an empty one means.
-    public static let mergeCheckSet = "Set"
-    /// The landing check row's value on a main line, which has no landing step; its editor says why.
-    public static let landingCheckNotUsed = "Not used"
-    public static let mergeCheckNone = "None"
-    public static let mergeCheckNoneSays = "Work lands once it rebases cleanly."
-    /// The check's budget, under the command: the seconds it may run before the landing is stopped.
-    /// An empty box is the one-hour default the platform runs a check with no budget on.
-    public static let mergeCheckTimeout = "Times out after"
-    public static let mergeCheckTimeoutUnit = "seconds"
-    public static let mergeCheckTimeoutHint =
-        "How long the check may run on the combined tree before the landing is stopped. "
-        + "One hour unless set — leave the box empty for that."
-
     /// The words after the number: "At most 3 tasks at a time".
     public static func tasksAtATime(_ count: Int?) -> String {
         "\(count == 1 ? "task" : "tasks") at a time"
-    }
-
-    /// Whether the merge check row is the amber one: a project branch with nothing to run on the
-    /// combined tree before the branch merges into main — the ready check's own warning.
-    public static func mergeCheckMissing(line: IntegrationLine, mergeCheckCommand: String?) -> Bool {
-        line == .projectBranch
-            && (mergeCheckCommand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// A project branch as a line names it: without `refs/heads/`. Only the old bare-id form,

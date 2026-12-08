@@ -154,7 +154,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let row = try slice(source, from: "struct SessionProjectListRow: View {", to: "\n}\n")
         XCTAssertTrue(row.contains("SessionProjectAddress(projectID: row.projectId"))
         XCTAssertTrue(row.contains("private var onOpenTarget: () -> Void {"))
-        XCTAssertTrue(row.contains("content: { SessionProjectRowView(row: row) }"))
+        XCTAssertTrue(row.contains("content: { SessionProjectRowView(row: row).equatable() }"))
         let tap = try slice(row, from: "private var onTap: () -> Void {", to: "private var onOpenTarget")
         XCTAssertTrue(tap.contains("switch SessionProjectSheet.rowTap(row, held: held"),
                       "the tap is OrbitKit's rule, read against the sessions the app holds")
@@ -214,7 +214,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the same conversation boundary as the transcript, so earlier records stay hidden")
         XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)"))
         XCTAssertTrue(follow.contains("cardRequest = ScrollRequest(rowID: rowID, tick: scrollTick)"))
-        let publish = try slice(console, from: "private func publishStateNow() {", to: "\n    }")
+        let publish = try slice(console, from: "private func publishStateNow(deltaOnly: Bool = false) {", to: "\n    }")
         XCTAssertTrue(publish.contains("followPendingWaitingCard()"), "an approval read lands on its card")
         let ruler = try slice(console, from: "func refreshRulerQuestions(force: Bool = false) async {",
                               to: "lastRulerRead = Date()\n    }")

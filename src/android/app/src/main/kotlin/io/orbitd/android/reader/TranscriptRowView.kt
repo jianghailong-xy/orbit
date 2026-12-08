@@ -48,6 +48,8 @@ import io.orbitd.android.core.cards.BgJob
 import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.cards.OrbitEventLine
+import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.cards.LocalSessionSandboxes
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.directory.RunningOverLimit
 import io.orbitd.android.cards.TranscriptCardView
@@ -172,7 +174,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag(row.key)) {
                 val delivery = event.turnId?.let { LocalSteerDeliveries.current[it] } ?: shown.fields.string("delivery")
                 val undelivered = delivery == "failed"
-                val parsed = remember(echoed) { OrbitEvent.parseWrittenNotice(echoed!!) }
+                val sessionSandboxes = LocalSessionSandboxes.current
+                val parsed = remember(echoed, sessionSandboxes) {
+                    OrbitEvent.parseWrittenNotice(echoed!!) { id ->
+                        sessionSandboxes[ObjectId.toPublic(id)]
+                    }
+                }
                 val fallbackName = remember(echoed, parsed) { if (parsed == null) OrbitEvent.writtenName(echoed!!) else null }
                 OrbitEventLine(
                     note = echoed!!.trim(),

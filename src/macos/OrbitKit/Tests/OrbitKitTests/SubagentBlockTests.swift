@@ -461,7 +461,29 @@ final class SubagentBlockTests: XCTestCase {
         let ended = SubagentRuns.signature(items: [card(.ok, resultSeq: 9)], background: [])
         XCTAssertNotEqual(started, ended)
         XCTAssertEqual(SubagentRuns.signature(items: [], background: []), "",
-                       "a session that never delegated reads nothing")
+                       "an empty window carries no delegate signal")
+    }
+
+    func testTheSignatureSeesAgentBackgroundAndWakeTurnsAboveTheWindow() {
+        let runningBg = BackgroundProc(id: "toolu_above", command: nil, status: "running",
+                                       outputTail: "", kind: "agent")
+        let doneBg = BackgroundProc(id: "toolu_above", command: nil, status: "completed",
+                                    outputTail: "", kind: "agent")
+        let sigRunning = SubagentRuns.signature(items: [], background: [runningBg])
+        let sigDone = SubagentRuns.signature(items: [], background: [doneBg])
+        XCTAssertEqual(sigRunning, "toolu_above:running")
+        XCTAssertNotEqual(sigRunning, sigDone)
+
+        let wakeNote = """
+            <orbit-subagent-finished>
+              SubAgent Find callers (run 34y5Qcall0000000000001) finished: DONE
+              (no result)
+              The control plane opened this turn for it.
+            </orbit-subagent-finished>
+            """
+        let wake = TranscriptItem.user(UserBubble(id: "u1", text: "", pending: false, note: wakeNote))
+        XCTAssertEqual(SubagentRuns.signature(items: [wake], background: []),
+                       "wake:34y5Qcall0000000000001:DONE")
     }
 
     // MARK: - nesting

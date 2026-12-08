@@ -643,10 +643,24 @@ struct SessionFolderPage: View {
         if index == 0, section.title == "Today" {
             // The leading "Today" keeps no title, exactly as the workspace list draws it
             // (the first row drops its top separator with the title).
+            #if os(iOS)
+            let usesCircleSwipe: Bool = {
+                if #available(iOS 26.0, *) {
+                    return SessionListPresentation.resolve(isCompactWidth: horizontalSizeClass == .compact) == .compact
+                }
+                return false
+            }()
             ForEach(section.sessions) { session in
                 listRow(session, projects: projects, marks: marks)
-                    .listRowSeparator(session.id == section.sessions.first?.id ? .hidden : .automatic, edges: .top)
+                    .listRowSeparator(usesCircleSwipe || session.id == section.sessions.first?.id
+                                      ? .hidden : .automatic,
+                                      edges: .top)
             }
+            #else
+            ForEach(section.sessions) { session in
+                listRow(session, projects: projects, marks: marks)
+            }
+            #endif
         } else if let folded = sectionFold(section.title) {
             TitledListSection {
                 ForEach(folded.wrappedValue ? [] : section.sessions) {
@@ -674,7 +688,6 @@ struct SessionFolderPage: View {
             // Somewhere to drop a row: the page's head, in the wide shell that draws a back button there.
             dropTargets: !isSearching,
             onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
-            .equatable()
     }
 
     /// A folding section's header (Pinned, Needs you): its title, and a chevron that points down

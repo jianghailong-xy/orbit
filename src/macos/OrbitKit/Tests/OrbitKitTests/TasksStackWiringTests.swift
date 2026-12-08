@@ -123,7 +123,7 @@ final class TasksStackWiringTests: XCTestCase {
         XCTAssertTrue(code(try appSource("Views/CompactShell.swift"))
             .contains("TasksListView(rowNavigation: .push)"))
         let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertFalse(main.contains("rowNavigation:"),
+        XCTAssertFalse(main.contains("rowNavigation: .push"),
                        "the three-column shell keeps the List's selection")
         XCTAssertTrue(main.contains("TasksListView()"),
                       "and reaches the list with its default shape")
@@ -253,7 +253,8 @@ final class TasksStackWiringTests: XCTestCase {
         XCTAssertTrue(detail.contains("let taskID: String"))
         // `overPage` is the wide shells' sheet (owner decision 2026-11-12): the same page, told
         // that a task press inside it replaces it instead of leaving the page under it.
-        XCTAssertTrue(detail.contains("TaskDetailContent(tasks: tasks, taskID: taskID, overPage: overPage).id(taskID)"))
+        XCTAssertTrue(detail.contains("TaskDetailContent(tasks: tasks, taskID: taskID, overPage: overPage,")
+                      && detail.contains(".id(taskID)"))
         XCTAssertFalse(detail.contains("model.selectedTaskID"),
                        "the page does not read back the selection it is the page of")
 

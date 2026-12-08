@@ -2,8 +2,7 @@ import Foundation
 
 // Agent-First Landing copy constants and pure presentation logic
 // (docs/design/agent-first-landing.md §11.1–11.4 and UI mockups 01–05).
-// Legacy v1 copy constants in StartProject.swift / ProjectRunSettings.swift / LandingCheck.swift
-// remain untouched here so 3-client parity tests stay green while P3a/P3c run in parallel.
+// Locked byte-for-byte against `src/web/src/lib/landingPolicy.ts` by `LandingCopyParityTests`.
 
 // MARK: - §11.1 Project Settings -> LANDING
 
@@ -31,9 +30,10 @@ public enum LandingSettingsCopy {
         return "\(confirmedAtStart) · \(ago)"
     }
     public static let editPolicy = "Edit policy"
+    public static let doneEditing = "Done"
     public static let savePolicy = "Save policy"
     public static let cancelEdit = "Cancel"
-    public static let policyPlaceholder = "Describe verification rules and batching preferences for this project…"
+    public static let policyPlaceholder = "Describe verification expectations, staging cadence, and high-risk paths…"
     public static let policyEmptyNote = "No landing policy sealed yet. Add rules to govern how the Policy Agent verifies candidates."
     public static let policyWikiHint = "Repo testing commands & known pitfalls are read from verified Repo Wiki. The coordinator cannot edit this policy without your confirmation."
 
@@ -46,9 +46,9 @@ public enum LandingSettingsCopy {
     public static let requireGithubPr = "Require GitHub PR checks"
     public static let requireGithubPrHint = "Always open a GitHub pull request and wait for required checks before merging."
     public static let addShellGuardrail = "Add mandatory command"
-    public static let guardrailNamePlaceholder = "Check name (e.g. Full test suite)"
-    public static let guardrailCommandPlaceholder = "Shell command (e.g. npm test)"
-    public static let legacyGuardrailNote = "Inherited from legacy merge check until a landing policy is sealed."
+    public static let guardrailNamePlaceholder = "Guardrail name (e.g. Migration dry-run)"
+    public static let guardrailCommandPlaceholder = "Command (e.g. npm run test:migrations)"
+    public static let legacyGuardrailNote = "Legacy merge check guardrail is active until you seal a landing policy."
     public static let removeGuardrail = "Remove"
     public static let saveGuardrails = "Save guardrails"
     public static let policyNotSaved = "Landing policy was not saved"
@@ -86,7 +86,8 @@ public enum StartPolicyCopy {
     public static let none = "None"
     public static let proposedHint = "Proposed by coordinator for this project’s scope. Press Start to seal it as the immutable landing ruler."
     public static let customHint = "Edited for this project’s scope. Press Start to seal it as the immutable landing ruler."
-    public static let policyPlaceholder = "Describe how the Policy Agent should verify changes before landing…"
+    public static let policyPlaceholder = "Describe verification rules and staging cadence for this project…"
+    public static let sealsLandingPolicy = "& landing policy"
 
     public static func groundedInWiki(_ count: Int) -> String {
         "Grounded in \(count) verified Repo Wiki \(count == 1 ? "guide" : "guides")"
@@ -142,6 +143,8 @@ public enum InlineLandingCopy {
     public static let badgeShell = "SHELL"
     public static let badgeAgent = "AGENT"
     public static let badgeGithub = "GITHUB"
+    public static let badgeReused = "REUSED"
+    public static let badgeQuiet = "QUIET"
     public static let transcriptLink = "Transcript"
     public static let logLink = "Log"
     public static let watchLink = "Watch"
@@ -208,8 +211,13 @@ public enum InlineLandingCopy {
         "Ready for your approval · \(branch)"
     }
 
+    public static let landingBlocked = "Landing blocked"
+    public static let landingBlockedAgent = "Landing blocked · Agent check failed"
+    public static let landingBlockedShell = "Landing blocked · Shell check failed"
+    public static let landingBlockedConflict = "Landing blocked · Conflict"
+
     public static func blockedTitle(agentCheckFailed: Bool) -> String {
-        agentCheckFailed ? "Landing blocked · Agent check failed" : "Landing blocked"
+        agentCheckFailed ? landingBlockedAgent : landingBlocked
     }
 
     public static func verifiedTree(_ sha: String) -> String {
@@ -443,13 +451,21 @@ public enum InlineLandingCopy {
 // MARK: - §9.3 LANDING_POLICY_CHANGE Owner Request Copy
 
 public enum LandingPolicyChangeCopy {
-    public static let tag = "POLICY"
-    public static let apply = "Apply policy"
+    public static let tag = "LANDING POLICY"
+    public static let apply = "Confirm policy update"
+    public static let decline = "Decline"
+    public static let keep = "Keep it"
+    public static let chat = "Chat about this"
+    public static let declinePlaceholder = "Why? The coordinator reads this."
     public static let applied = "Landing policy updated"
+    public static let declined = "Declined landing policy change"
     public static let stale = "The landing policy changed since this proposal was filed."
     public static let currentPolicy = "Current policy"
     public static let proposedPolicy = "Proposed policy"
     public static let proposedAuthority = "Into main"
+    public static let proposedGuardrails = "Hard guardrails"
+    public static let noPreviousPolicy = "No policy sealed yet."
+    public static let foot = "Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates."
     public static let reason = "Why"
 
     public static func outcomeLine(_ request: OwnerRequest) -> String {

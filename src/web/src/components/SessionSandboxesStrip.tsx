@@ -37,18 +37,27 @@ const SETTLED = new Set(['STOPPED', 'FAILED', 'PURGED']);
  * person's next message: the panel keeps every sandbox of the session, deleted ones too. Hidden while the session has
  * none and while the server has sandboxes off (the route is a 404).
  */
+/** Shared query for the session's sandboxes (deduplicated across the Sandboxes strip and transcript cards). */
+export function useSessionSandboxes(sessionId: string, enabled = true) {
+  return useQuery({
+    queryKey: [QUERY_KEY, sessionId],
+    queryFn: () => listSandboxes(sessionId),
+    enabled,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+    // A stop or a wake takes seconds: read again soon while any sandbox is between states; never re-poll a 404.
+    refetchInterval: (q) => {
+      if (q.state.error instanceof ApiError && q.state.error.status === 404) return false;
+      return q.state.data?.some((row) => row.state !== 'RUNNING' && !SETTLED.has(row.state)) ? 3_000 : 30_000;
+    },
+  });
+}
+
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
   const toast = useToast();
   const client = useQueryClient();
   const now = useNow(30_000);
-  const query = useQuery({
-    queryKey: [QUERY_KEY, sessionId],
-    queryFn: () => listSandboxes(sessionId),
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
-    // A stop or a wake takes seconds: read again soon while any sandbox is between states.
-    refetchInterval: (q) => (q.state.data?.some((row) => row.state !== 'RUNNING' && !SETTLED.has(row.state)) ? 3_000 : 30_000),
-  });
+  const query = useSessionSandboxes(sessionId);
   const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
   const stop = useMutation({
     mutationFn: (id: string) => stopSandbox(id),

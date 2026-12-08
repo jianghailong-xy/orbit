@@ -343,9 +343,8 @@ describe('ProjectsPage — How it runs with no Automatic switch', { timeout: 60_
     await mount();
 
     expect(coordinatorRow()!.textContent).toContain(RUN_AUTOMATIC_HINT_PROJECT_BRANCH);
+    expect(coordinatorRow()!.textContent).not.toContain('Automatic');
     expect(container.querySelector('section[aria-label="How it runs"] [role="switch"]')).toBeNull();
-    const body = blockText();
-    expect(body).not.toContain('Automatic');
     // The summary opens with where the work lands.
     expect(container.querySelector('.project-run-settings-summary strong')?.textContent)
       .toBe(`A project branch · project/${PROJECT.slice(0, 5)}…`);

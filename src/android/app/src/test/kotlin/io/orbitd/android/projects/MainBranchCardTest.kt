@@ -209,7 +209,7 @@ class MainBranchCardTest {
         val doc = j("""{"id":"$project","coordinatorEnabled":true,"configRevision":"3","maxConcurrentTasks":2,"pausedAt":null}""")
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                RunSettingsSection(state, doc, now, enabled = true, editMergeCheck = {}, integration = { writes += it }, stepConcurrency = {}, pause = {})
+                RunSettingsSection(state, doc, now, enabled = true, integration = { writes += it }, stepConcurrency = {}, pause = {})
             }
         } } }
         compose.waitForIdle()
@@ -220,7 +220,7 @@ class MainBranchCardTest {
         compose.onNodeWithTag("project-main-branch").performScrollTo().assertTextEquals("master")
         shows("${RunSettings.mainBranchHint} New projects in acme/payments-api start with your last choice.")
         shows("Directly into master"); shows("For a single task or an urgent fix. Every merge into master asks you.")
-        shows(RunSettings.automaticHint("PROJECT_BRANCH", "master")); shows(RunSettings.mergeCheckHint("master"))
+        shows(RunSettings.automaticHint("PROJECT_BRANCH", "master"))
         shows(RunSettings.pauseHint("master"))
         compose.onNodeWithTag("project-main-branch").performScrollTo().performClick()
         compose.waitForIdle()

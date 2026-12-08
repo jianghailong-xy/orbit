@@ -265,4 +265,39 @@ final class CreatedTasksWiringTests: XCTestCase {
             .contains(".frame(minHeight: CGFloat(min(procs.count, 2)) * 30, maxHeight: 320)"),
                       "and the Background processes list keeps its floor too")
     }
+
+    /// `CreatedTasksCard` must read `console.createdTasks.snapshot` and `app.watches` directly in
+    /// `body` — outside `TimelineView` — so SwiftUI Observation invalidates the instant the snapshot
+    /// arrives instead of delaying until the 30s timeline tick. And `TimelineView` is only mounted
+    /// when this session actually has live watches.
+    func testTheTasksCardObservesSnapshotOutsideTimelineView() throws {
+        let card = code(try source("Views/CreatedTasksCard.swift"))
+        let body = try slice(card, from: "var body: some View {", to: "\n    }\n")
+        let timeline = try XCTUnwrap(body.range(of: "TimelineView(.periodic(from: .now, by: 30))"))
+        let beforeTimeline = String(body[..<timeline.lowerBound])
+        XCTAssertTrue(beforeTimeline.contains("console.createdTasks.snapshot"),
+                      "body must read createdTasks.snapshot before TimelineView so Observation tracks it")
+        XCTAssertTrue(beforeTimeline.contains("app.watches?.summary(for: console.sessionID)"),
+                      "body must read watches summary before TimelineView")
+        XCTAssertTrue(beforeTimeline.contains("if let summary {"),
+                      "TimelineView is only mounted when the session has live watches")
+    }
+
+    /// The Agents band must load on focus even when a long session's `delegate` calls scrolled above
+    /// the loaded tail page, must never wipe `subagentRuns` just because the loaded window holds no
+    /// delegate calls, and must refresh on reconnect alongside any missing/failed Tasks snapshot.
+    func testAgentsBandLoadsOnFocusWithoutRequiringTailDelegates() throws {
+        let console = code(try source("ConsoleModel.swift"))
+        let start = try slice(console, from: "func startStreaming() {", to: "\n    }")
+        XCTAssertTrue(start.contains("refreshSubagentRunsOnFocus()"),
+                      "focusing a console must fetch sessionSubagents even when the tail holds no delegate calls")
+        let stop = try slice(console, from: "func stopStreaming() {", to: "\n    }")
+        XCTAssertTrue(stop.contains("subagentRunsFetch?.cancel()"))
+        let refresh = try slice(console, from: "private func refreshSubagentRunsIfNeeded() {", to: "\n    }")
+        XCTAssertFalse(refresh.contains("subagentRuns = [:]"),
+                       "an empty tail window must not wipe subagentRuns loaded for earlier turns")
+        let reconnect = try slice(console, from: "if isReconnect {", to: "\n            }")
+        XCTAssertTrue(reconnect.contains("refreshSubagentRunsOnReconnect()"))
+        XCTAssertTrue(reconnect.contains("refreshCreatedTasksOnReconnect()"))
+    }
 }

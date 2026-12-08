@@ -211,6 +211,12 @@ struct SessionProjectRowView: View {
     }
 }
 
+extension SessionProjectRowView: Equatable {
+    static func == (lhs: SessionProjectRowView, rhs: SessionProjectRowView) -> Bool {
+        lhs.row == rhs.row
+    }
+}
+
 /// The project leading the second line of a member's own row, where its project has no row (owner
 /// 2026-11-07, docs/mocks/project-rows-by-workspace, option A): the project row's chip, naming the project
 /// by its abbreviation rather than drawing its progress (owner 2026-11-29, docs/mocks/session-row-project-abbr).
@@ -343,13 +349,13 @@ struct SessionProjectListRow: View {
                 draggable: navigation == .selection && SessionFolderDrag.draggable(
                     projectCoordinator: coordinator, view: view, dropTargets: dropTargets),
                 drag: drag, dragTitle: row.title,
-                content: { SessionProjectRowView(row: row) },
+                content: { SessionProjectRowView(row: row).equatable() },
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,
             // with the ways into the project (Complete still applies to a finished one, §4.3).
             Button(action: onTap) {
-                SessionProjectRowView(row: row)
+                SessionProjectRowView(row: row).equatable()
             }
             .buttonStyle(.plain)
             .contextMenu { menu(pin: nil) }
@@ -1251,7 +1257,6 @@ struct SessionProjectPage: View {
                    onTag: { taggingSession = session },
                    onShare: { sharingSession = session }, onMove: moveAction(session),
                    onOpen: open)
-            .equatable()
     }
 
     /// Move: the Move panel for this row, on every platform.

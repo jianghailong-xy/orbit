@@ -203,8 +203,8 @@ final class LandingPolicyTests: XCTestCase {
         """
         let req = try JSONDecoder().decode(OwnerRequest.self, from: Data(json.utf8))
         XCTAssertEqual(req.kind, .landingPolicyChange)
-        XCTAssertEqual(OwnerRequests.kindTag(req.kind), "POLICY")
-        XCTAssertEqual(OwnerRequests.primaryLabel(req.kind), "Apply policy")
+        XCTAssertEqual(OwnerRequests.kindTag(req.kind), "LANDING POLICY")
+        XCTAssertEqual(OwnerRequests.primaryLabel(req.kind), "Confirm policy update")
         let payload = try XCTUnwrap(LandingPolicyChangePayload.parse(req.payload))
         XCTAssertEqual(payload.basePolicyRevision, 2)
         XCTAssertEqual(payload.previousPolicyText, "Web checks only.")

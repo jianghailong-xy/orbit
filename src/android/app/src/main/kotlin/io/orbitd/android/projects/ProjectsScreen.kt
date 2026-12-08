@@ -276,7 +276,6 @@ private sealed interface ProjectDialog {
     data class Resolve(val blocker: JsonObject) : ProjectDialog
     data class ResumeList(val item: JsonObject) : ProjectDialog
     data object Start : ProjectDialog
-    data object MergeCheck : ProjectDialog
     data object Share : ProjectDialog
     data object Done : ProjectDialog
     data object OpenItems : ProjectDialog
@@ -539,7 +538,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         coordinatorSection(state, doc, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
             if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
         if (started != false) item(key = "runs") {
-            RunSettingsSection(state, doc, now, enabled, editMergeCheck = { dialog = ProjectDialog.MergeCheck },
+            RunSettingsSection(state, doc, now, enabled,
                 integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
                 stepConcurrency = { stepConcurrency(it) },
                 pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
@@ -547,9 +546,6 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 mergeLive = {
                     try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
                 },
-                // The owner's Revert on the coordinator's changes list; the page reads the project again whichever way it went.
-                revertChange = { change -> attempt("${LandingMeasuredCopy.notReverted} — ") { api.revertSettingChange(id, change.id) } },
-                openTask = openTask,
                 updateLandingPolicy = { body ->
                     attempt("${LandingPolicyCopy.notSaved} — ") {
                         state.landingPolicy = api.updateLandingPolicy(id, body, revision(doc) + body.toJson())
@@ -675,11 +671,6 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             dialog = null
             scope.launch { delay(300); listState.animateScrollToItem(maxOf(0, listState.layoutInfo.totalItemsCount - tasksTail(state))) }
         }, close = { dialog = null }) { body -> attempt("${StartProjectCopy.notRecorded} — ") { api.start(id, body) } }
-        ProjectDialog.MergeCheck -> state.integration?.let { view ->
-            MergeCheckEditor(view, enabled, close = { dialog = null }) { body ->
-                if (body == null || body.isEmpty()) null else attempt("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) }
-            }
-        } ?: run { dialog = null }
         ProjectDialog.Share -> ShareSheet(app, handle, ShareRootKind.PROJECT, id, close = { dialog = null }) { state.share = it }
         ProjectDialog.Done -> ProjectDoneSheet(api, id, state, now, enabled, close = { dialog = null }, actions = criteriaActions) { refusal, body -> attempt(refusal, body) }
         // The jobs the landing card counts, read off the page's own integration read, which its polls keep current. Retry answers the
