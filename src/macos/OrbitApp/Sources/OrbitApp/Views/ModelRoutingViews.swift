@@ -525,14 +525,22 @@ struct ModelTierCell: View {
             // "<tiers> · Inherits <row> · Unmeasured" is longer than a phone's Tier column: it wraps there.
             .multilineTextAlignment(.leading)
         if let path = SubagentSettings.tierPath(provider, model) {
-            Menu {
-                ForEach(SubagentSettings.tiers, id: \.self) { tier in
-                    Button(tier) { write(path, tier) }
+            OrbitMenu(align: .leading, minWidth: 160) {
+                OrbitMenuSection {
+                    for tier in SubagentSettings.tiers {
+                        OrbitMenuAction(tier, selected: model.levels.contains(tier)) {
+                            write(path, tier)
+                        }
+                    }
                 }
                 if SubagentSettings.menuOffersClear(provider, model) {
-                    Button(SubagentSettings.clear, role: .destructive) { write(path, nil) }
+                    OrbitMenuSection {
+                        OrbitMenuAction(SubagentSettings.clear, systemImage: "trash", role: .destructive) {
+                            write(path, nil)
+                        }
+                    }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 3) {
                     text
                     Image(systemName: "chevron.up.chevron.down")
@@ -540,8 +548,6 @@ struct ModelTierCell: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("tier.\(provider.slug).\(model.model)")
         } else {

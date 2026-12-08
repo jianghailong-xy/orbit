@@ -289,23 +289,23 @@ struct WikiSettingsPage: View {
     /// The workspaces with no repository, in the system's menu: a press adds the one picked, at once. A Button with
     /// two Texts is how a menu row gets a grey subtitle.
     private func addWorkspaceMenu(_ addable: [WikiSpaceWorkspaceRow]) -> some View {
-        Menu {
-            Section(WikiModeCopy.addWorkspaceGroup) {
-                ForEach(addable) { row in
-                    Button {
+        OrbitMenu(align: .leading, minWidth: 240) {
+            OrbitMenuSection(WikiModeCopy.addWorkspaceGroup) {
+                for row in addable {
+                    OrbitMenuAction(row.name, subtitle: row.runner) {
                         actions.setWorkspace(row.id, true)
-                    } label: {
-                        Text(row.name)
-                        if let runner = row.runner { Text(runner) }
                     }
                 }
             }
-        } label: {
+        } label: { _ in
             Text(WikiModeCopy.addWorkspace)
                 #if os(iOS)
                 // A menu in a form takes a press on its label alone: the label is the whole row, as a Button row is.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+                #else
+                .font(.orbitListTitle)
+                .foregroundStyle(OrbitTokens.Palette.brand)
                 #endif
         }
     }

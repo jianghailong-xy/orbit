@@ -64,12 +64,12 @@ final class SessionSettingsWiringTests: XCTestCase {
     func testThePhonesMenuHasSettingsRightAfterTags() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
-        let tags = try XCTUnwrap(menu.range(of: "Label(\"Tags…\", systemImage: \"tag\")"))
-        let settings = try XCTUnwrap(menu.range(of: "Label(SessionSettingsPanel.menuItem, systemImage: \"gearshape\")"))
+        let tags = try XCTUnwrap(menu.range(of: "OrbitMenuAction(\"Tags…\", systemImage: \"tag\""))
+        let settings = try XCTUnwrap(menu.range(of: "OrbitMenuAction(SessionSettingsPanel.menuItem, systemImage: \"gearshape\")"))
         XCTAssertLessThan(tags.upperBound, settings.lowerBound)
         let between = String(menu[tags.upperBound..<settings.lowerBound])
-        XCTAssertEqual(between.components(separatedBy: "Label(").count, 1, "nothing between Tags… and Settings…")
-        XCTAssertTrue(menu.contains("Button { settingsSession = session }"))
+        XCTAssertEqual(between.components(separatedBy: "OrbitMenuAction(").count, 1, "nothing between Tags… and Settings…")
+        XCTAssertTrue(menu.contains("settingsSession = session"))
         XCTAssertEqual(SessionSettingsPanel.menuItem, "Settings…")
     }
 
@@ -78,7 +78,7 @@ final class SessionSettingsWiringTests: XCTestCase {
         // Settings… is an item of the session's ⋯ menu, which the iPhone's nav bar and the Mac's header both open
         // (docs/mocks/macos-web-alignment, session row "Header"); the Mac's window toolbar keeps none.
         let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
-        XCTAssertTrue(menu.contains("Button { settingsSession = session }"))
+        XCTAssertTrue(menu.contains("settingsSession = session"))
         XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [], "the menu is every platform's")
         let mac = try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
         XCTAssertTrue(mac.contains("sessionMenu(session)"), "the Mac's header opens it")
@@ -88,7 +88,7 @@ final class SessionSettingsWiringTests: XCTestCase {
         let phone = try slice(console, from: "ToolbarItem(placement: .topBarTrailing) {", to: ".sessionRenameAlert(")
         XCTAssertEqual(try branches(of: "ToolbarItem(placement: .topBarTrailing) {", in: console), ["os(iOS)"])
         XCTAssertTrue(phone.contains("sessionMenu(session)"))
-        XCTAssertTrue(menu.contains("Label(\"Rename…\", systemImage: \"pencil\")"))
+        XCTAssertTrue(menu.contains("OrbitMenuAction(\"Rename…\", systemImage: \"pencil\")"))
         XCTAssertTrue(menu.contains("renaming = true"))
         XCTAssertEqual(console.components(separatedBy: ".sheet(item: $settingsSession)").count, 2, "one sheet")
         let sheet = try slice(console, from: ".sheet(item: $settingsSession)", to: ".environment(appModel)")

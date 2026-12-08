@@ -1061,27 +1061,17 @@ struct AgentPanes: View {
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             scopeMenu
-            Menu {
-                Button {
+            OrbitMenu(align: .trailing, minWidth: 180) {
+                OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", disabled: currentFolder == nil) {
                     renamingFolder = currentFolder
-                } label: {
-                    Label(SessionFolderCopy.rename, systemImage: "pencil")
                 }
-                .disabled(currentFolder == nil)
-                Button(role: .destructive) {
+                OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, disabled: currentFolder == nil) {
                     deletingFolder = currentFolder.map { SessionFolderDeletion(folder: $0) }
-                } label: {
-                    Label(SessionFolderCopy.delete, systemImage: "trash")
                 }
-                .disabled(currentFolder == nil)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+            } label: { isOpen in
+                MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 24, cornerRadius: 6,
+                                   font: .orbitListSubtitle, foreground: isOpen ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
             }
-            .macPlainMenu()
             .accessibilityLabel("Folder actions")
             .help("Rename or delete this folder")
         }
@@ -1092,27 +1082,29 @@ struct AgentPanes: View {
     /// The web's view menu at the head's right edge: Open, Completed or Trash, then (at the workspace root) New
     /// Folder… where folders show and the workspace's settings.
     private var scopeMenu: some View {
-        Menu {
-            Picker("View", selection: viewSelection) {
-                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            if folder == nil {
-                Divider()
-                if view != .trash {
-                    Button { namingFolder = true } label: {
-                        Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
+        OrbitMenu(align: .trailing, minWidth: 200) {
+            OrbitMenuSection {
+                for option in SessionView.pickerCases {
+                    OrbitMenuAction(option.title, selected: view == option) {
+                        viewSelection.wrappedValue = option
                     }
                 }
-                Button { showSettings = true } label: {
-                    Label("Workspace Settings…", systemImage: "gearshape")
+            }
+            if folder == nil {
+                OrbitMenuSection {
+                    if view != .trash {
+                        OrbitMenuAction(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus") {
+                            namingFolder = true
+                        }
+                    }
+                    OrbitMenuAction("Workspace Settings…", systemImage: "gearshape") {
+                        showSettings = true
+                    }
                 }
             }
         } label: {
             MacScopeMenuLabel(title: view.title)
         }
-        .macPlainMenu()
         .accessibilityLabel("Session view, \(view.title)")
         .help(folder == nil ? "Switch view, make a folder, or edit this workspace" : "Switch session view")
     }

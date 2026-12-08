@@ -1638,13 +1638,13 @@ struct DriveTrashPane: View {
                     }
                 }
                 .controlSize(.small)
-                Menu {
-                    Button("Delete Immediately…", role: .destructive) { deleting = group }
-                } label: {
-                    Image(systemName: "ellipsis")
+                OrbitMenu(align: .trailing, minWidth: 200) {
+                    OrbitMenuAction("Delete Immediately…", systemImage: "trash", role: .destructive) {
+                        deleting = group
+                    }
+                } label: { isOpen in
+                    MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 26, cornerRadius: 8)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("More for the group from \(DriveLogic.groupTitle(group))")
             }

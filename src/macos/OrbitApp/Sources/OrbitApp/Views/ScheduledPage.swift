@@ -913,19 +913,27 @@ extension ScheduleDetailPanel {
                     }
                     #if os(macOS)
                     // The web inspector's ⋯ beside Change…: Rename…, and Delete, which asks first.
-                    Menu {
-                        Button(SC.Actions.rename) { scheduled.renamingID = s.id }
-                        Divider()
-                        Button(SC.Actions.delete, role: .destructive) { confirmingDelete = true }
-                    } label: {
+                    OrbitMenu(align: .trailing, minWidth: 180) {
+                        OrbitMenuSection {
+                            OrbitMenuAction(SC.Actions.rename, systemImage: "pencil") {
+                                scheduled.renamingID = s.id
+                            }
+                        }
+                        OrbitMenuSection {
+                            OrbitMenuAction(SC.Actions.delete, systemImage: "trash", role: .destructive) {
+                                confirmingDelete = true
+                            }
+                        }
+                    } label: { isOpen in
                         Image(systemName: "ellipsis")
+                            .font(.orbitGlyph)
+                            .foregroundStyle(OrbitTokens.Palette.text1)
+                            .padding(.horizontal, 10).padding(.vertical, 9)
+                            .background(isOpen ? OrbitTokens.Palette.fillMuted : Color.scheduleCardFill,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.scheduleCardEdge))
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                     .fixedSize()
-                    .padding(.horizontal, 10).padding(.vertical, 9)
-                    .background(Color.scheduleCardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.scheduleCardEdge))
                     .accessibilityLabel("More")
                     #endif
                 }

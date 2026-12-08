@@ -508,13 +508,29 @@ struct OwnerRequestCard: View {
             }
             .buttonStyle(.borderless).disabled(closed)
             Spacer(minLength: 0)
-            Menu(OwnerRequests.remindLater) {
-                ForEach(OwnerRequests.snoozeChoices(request)) { choice in
-                    Button(choice.label) { model.snooze(request.id, for: choice.seconds) }
+            OrbitMenu(align: .trailing, minWidth: 180) {
+                for choice in OwnerRequests.snoozeChoices(request) {
+                    OrbitMenuAction(choice.label, systemImage: "clock") {
+                        model.snooze(request.id, for: choice.seconds)
+                    }
                 }
+            } label: { isOpen in
+                HStack(spacing: 4) {
+                    Text(OwnerRequests.remindLater)
+                    Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
+                }
+                .font(.orbitLabel)
+                #if os(macOS)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(isOpen ? OrbitTokens.Palette.bgHover : Color.clear,
+                            in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+                #else
+                .foregroundStyle(Color.accentColor)
+                #endif
             }
             .fixedSize()
-            .font(.orbitLabel)
             .disabled(OwnerRequests.snoozeChoices(request).isEmpty)
     }
 
@@ -547,13 +563,29 @@ struct OwnerRequestCard: View {
                     .disabled(busy || closed)
                     .accessibilityIdentifier("owner-request-not-here")
                 Spacer(minLength: 0)
-                Menu(OwnerRequests.remindLater) {
-                    ForEach(OwnerRequests.snoozeChoices(request)) { choice in
-                        Button(choice.label) { model.snooze(request.id, for: choice.seconds) }
+                OrbitMenu(align: .trailing, minWidth: 180) {
+                    for choice in OwnerRequests.snoozeChoices(request) {
+                        OrbitMenuAction(choice.label, systemImage: "clock") {
+                            model.snooze(request.id, for: choice.seconds)
+                        }
                     }
+                } label: { isOpen in
+                    HStack(spacing: 4) {
+                        Text(OwnerRequests.remindLater)
+                        Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
+                    }
+                    .font(.orbitLabel)
+                    #if os(macOS)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(isOpen ? OrbitTokens.Palette.bgHover : Color.clear,
+                                in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+                    #else
+                    .foregroundStyle(Color.accentColor)
+                    #endif
                 }
                 .fixedSize()
-                .font(.orbitLabel)
                 .disabled(OwnerRequests.snoozeChoices(request).isEmpty)
             }
         }

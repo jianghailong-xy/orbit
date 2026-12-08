@@ -46,16 +46,28 @@ struct RunnerUpdateLaterControl: View {
     }
     #else
     @ViewBuilder private var control: some View {
-        Menu {
-            ForEach(RunnerUpdateLater.menuRows(now: Date()), id: \.choice) { row in
-                Button { postpone(row.until) } label: {
-                    Text("\(row.label)\t\(row.detail ?? "")")
+        OrbitMenu(align: .trailing, minWidth: 210) {
+            for row in RunnerUpdateLater.menuRows(now: Date()) {
+                OrbitMenuAction(row.label, trailing: row.detail.map { .text($0) }) {
+                    postpone(row.until)
                 }
             }
-        } label: {
-            Text(title)
+        } label: { isOpen in
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                Image(systemName: "chevron.down")
+                    .font(.orbitChevronFine)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(isOpen ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase,
+                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
         }
-        .menuStyle(.button)
         .fixedSize()
     }
     #endif

@@ -254,7 +254,6 @@ struct ConsoleView: View {
                     // with 18pt glyphs in `text1` (`SessionHeaderIcons.tsx`, `index.css`).
                     HStack(spacing: 14) {
                         sessionMenu(session)
-                            .macPlainMenu()
                             .modifier(MacSessionHeaderActionChrome())
                             .orbitTooltip("More actions", side: .bottom, align: .end)
                         // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
@@ -1079,113 +1078,122 @@ struct ConsoleView: View {
     /// The session's ⋯: the phone's nav bar holds it, and the Mac's header (`macHeader`) beside Share,
     /// which on the Mac is a button of its own as on the wide web (so the Mac's menu leaves it out).
     private func sessionMenu(_ session: Session) -> some View {
-        Menu {
+        let tagCount = session.tags?.count ?? 0
+        #if os(macOS)
+        let agentToolsStatus = AgentTools.status(registry.peek(sessionID)?.worktree.detail?.agentTools, engine: session.engine)
+        let agentToolsTone: OrbitMenuTone = switch agentToolsStatus.tone {
+        case .ok: .ok
+        case .bad: .bad
+        case .quiet: .quiet
+        }
+        #endif
+        return OrbitMenu(align: .trailing, minWidth: 240) {
             if session.effectiveLifecycleState == .trash {
-                Button { appModel.moveSessionToOpen(session.id) } label: {
-                    Label("Move to Open", systemImage: "tray.and.arrow.up")
+                OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                                disabled: session.capabilities?.canRestore == false) {
+                    appModel.moveSessionToOpen(session.id)
                 }
-                .disabled(session.capabilities?.canRestore == false)
-                Divider()
-                Button(role: .destructive) { confirmPurge = true } label: {
-                    Label("Delete Permanently", systemImage: "trash.slash")
+                OrbitMenuDivider()
+                OrbitMenuAction("Delete Permanently", systemImage: "trash.slash", role: .destructive) {
+                    confirmPurge = true
                 }
             } else {
-                Section {
+                OrbitMenuSection {
                     #if os(iOS)
-                    Button { showShare = true } label: {
-                        Label(SharePanelCopy.share, systemImage: "square.and.arrow.up")
+                    OrbitMenuAction(SharePanelCopy.share, systemImage: "square.and.arrow.up") {
+                        showShare = true
                     }
                     #endif
                     if let url = appModel.sessionWebURL(session.id) {
-                        Button {
+                        OrbitMenuAction(SharePanelCopy.copyLink, systemImage: "link") {
                             PlatformPasteboard.copyString(url.absoluteString)
                             appModel.showToast(SharePanelCopy.linkCopied)
-                        } label: {
-                            Label(SharePanelCopy.copyLink, systemImage: "link")
                         }
                     }
                 }
-                Section {
-                    Button {
+                OrbitMenuSection {
+                    OrbitMenuAction("Rename…", systemImage: "pencil") {
                         renameDraft = session.title ?? ""
                         renaming = true
-                    } label: {
-                        Label("Rename…", systemImage: "pencil")
                     }
-                    Button { appModel.setPinned(session, pinned: session.pinnedAt == nil) } label: {
-                        Label(session.pinnedAt == nil ? "Pin" : "Unpin",
-                              systemImage: session.pinnedAt == nil ? "pin" : "pin.slash")
+                    OrbitMenuAction(session.pinnedAt == nil ? "Pin" : "Unpin",
+                                    systemImage: session.pinnedAt == nil ? "pin" : "pin.slash") {
+                        appModel.setPinned(session, pinned: session.pinnedAt == nil)
                     }
-                    Button { openMove(session) } label: {
-                        Label("Move…", systemImage: "folder")
+                    OrbitMenuAction("Move…", systemImage: "folder", disabled: sessionWorkspace(session) == nil) {
+                        openMove(session)
                     }
-                    .disabled(sessionWorkspace(session) == nil)
-                    Button { taggingSession = session } label: {
-                        Label("Tags…", systemImage: "tag")
+                    OrbitMenuAction("Tags…", systemImage: "tag",
+                                    trailing: tagCount > 0 ? .text("\(tagCount)") : nil) {
+                        taggingSession = session
                     }
-                    Button { settingsSession = session } label: {
-                        Label(SessionSettingsPanel.menuItem, systemImage: "gearshape")
+                    OrbitMenuAction(SessionSettingsPanel.menuItem, systemImage: "gearshape") {
+                        settingsSession = session
                     }
                     #if os(macOS)
                     // What the agent here can reach in Orbit and what it was told (docs/mocks/agent-tools
                     // board ⑤), an item of the web's ⋯ too.
-                    Button { showAgentTools = true } label: {
-                        Label(AgentToolsCopy.title, systemImage: "puzzlepiece.extension")
+                    OrbitMenuAction(AgentToolsCopy.title, systemImage: "puzzlepiece.extension",
+                                    trailing: .status(agentToolsStatus.word, tone: agentToolsTone)) {
+                        showAgentTools = true
                     }
                     #endif
                 }
                 if let taskID = session.taskId {
-                    Section {
-                        Button {
+                    OrbitMenuSection {
+                        OrbitMenuAction("Open Task", systemImage: "arrow.up.right") {
                             appModel.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
                                                           overPage: opensTasksOverPage)
-                        } label: {
-                            Label("Open Task", systemImage: "arrow.up.right")
                         }
                     }
                 } else if let projectID = session.projectId {
-                    Section {
-                        Button {
+                    OrbitMenuSection {
+                        OrbitMenuAction("Open Project", systemImage: "arrow.up.right") {
                             appModel.openProjectFromConversation(projectID, overConsole: opensPagesOverConsole)
-                        } label: {
-                            Label("Open Project", systemImage: "arrow.up.right")
                         }
                     }
                 }
-                Section {
+                OrbitMenuSection {
                     if session.effectiveLifecycleState == .completed {
-                        Button { appModel.moveSessionToOpen(session.id) } label: {
-                            Label("Move to Open", systemImage: "tray.and.arrow.up")
+                        OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                                        disabled: session.capabilities?.canRestore == false) {
+                            appModel.moveSessionToOpen(session.id)
                         }
-                        .disabled(session.capabilities?.canRestore == false)
                     } else if session.effectiveLifecycleState == .open {
-                        Button {
+                        OrbitMenuAction("Complete Session",
+                                        subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                                        systemImage: "checkmark.circle",
+                                        disabled: session.capabilities?.canComplete == false) {
                             appModel.sessionCompletionConfirmation = appModel.completeSession(session.id)
-                        } label: {
-                            Label("Complete Session", systemImage: "checkmark.circle")
-                            if session.effectiveRunState.isLive { Text("Stops the current run") }
                         }
-                        .disabled(session.capabilities?.canComplete == false)
                     }
                 }
-                Section {
-                    Button(role: .destructive) { appModel.deleteSession(session.id) } label: {
-                        Label("Move to Trash", systemImage: "trash")
-                        if session.effectiveRunState.isLive { Text("Stops the current run") }
+                OrbitMenuSection {
+                    OrbitMenuAction("Move to Trash",
+                                    subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                                    systemImage: "trash",
+                                    role: .destructive) {
+                        appModel.deleteSession(session.id)
                     }
                 }
             }
-        } label: {
+        } label: { isOpen in
             #if os(iOS)
             Image(systemName: "ellipsis")
             #else
             SessionHeaderMoreIcon()
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .frame(width: 30, height: 30)
+                .background(
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                        .fill(isOpen ? OrbitTokens.Palette.fillMuted : Color.clear)
+                )
                 .contentShape(Rectangle())
             #endif
         }
+        #if os(iOS)
         .menuOrder(.fixed)
+        #endif
         .accessibilityLabel("Session actions")
         // Raised by this menu, so it hangs off the menu rather than off the page: the panel opens
         // against the ⋯ that was pressed.

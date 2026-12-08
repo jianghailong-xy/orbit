@@ -414,27 +414,29 @@ struct WikiChatPanel: View {
 
     /// A phone's sheet keeps the title's menu of chats.
     private var historyMenu: some View {
-            Menu {
-                Button {
-                    chat.newChat()
-                } label: {
-                    Label(WikiChatCopy.newChat, systemImage: "plus")
+            OrbitMenu(align: .leading, minWidth: 240) {
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.newChat, systemImage: "plus") {
+                        chat.newChat()
+                    }
                 }
                 let rows = chat.list(scope)?.chats ?? []
-                Section(chat.copy.history) {
+                OrbitMenuSection(chat.copy.history) {
                     if rows.isEmpty {
-                        Text(chat.copy.noHistory)
-                    }
-                    ForEach(rows) { row in
-                        Button {
-                            chat.pick(chat: row.sessionId)
-                        } label: {
-                            Text(row.needsYou > 0 ? "\(row.title.isEmpty ? WikiChatCopy.newChat : row.title)  ·  \(row.needsYou)"
-                                                  : (row.title.isEmpty ? WikiChatCopy.newChat : row.title))
+                        OrbitMenuAction(chat.copy.noHistory, disabled: true) {}
+                    } else {
+                        for row in rows {
+                            let label = row.title.isEmpty ? WikiChatCopy.newChat : row.title
+                            OrbitMenuAction(
+                                label,
+                                trailing: row.needsYou > 0 ? .text("\(row.needsYou)", tone: .warning) : nil
+                            ) {
+                                chat.pick(chat: row.sessionId)
+                            }
                         }
                     }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 4) {
                     Text(title)
                         .font(.headline)
@@ -608,17 +610,39 @@ struct WikiChatHistoryList: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(current ? .isSelected : [])
-            Menu {
-                actions(row)
-            } label: {
+            OrbitMenu(align: .trailing, minWidth: 190) {
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.rename, systemImage: "pencil") {
+                        newTitle = row.title
+                        renaming = row
+                    }
+                    OrbitMenuAction(WikiChatCopy.openSession, systemImage: "arrow.up.right") {
+                        chat.close()
+                        model.route(to: .session(row.sessionId))
+                    }
+                    if !row.completed {
+                        OrbitMenuAction(WikiChatCopy.complete, systemImage: "checkmark.circle") {
+                            complete(row)
+                        }
+                    }
+                }
+                OrbitMenuSection {
+                    OrbitMenuAction(WikiChatCopy.moveToTrash, systemImage: "trash", role: .destructive) {
+                        trash(row)
+                    }
+                }
+            } label: { isOpen in
+                #if os(macOS)
+                MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 26, cornerRadius: 6,
+                                   font: .orbitBarGlyph, foreground: OrbitTokens.Palette.text3)
+                #else
                 Image(systemName: "ellipsis")
                     .font(.orbitBarGlyph)
                     .foregroundStyle(.secondary)
                     .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
+                #endif
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
             .accessibilityLabel("\(WikiChatCopy.rowActions): \(name)")
         }
         .padding(.leading, 8)
@@ -752,11 +776,13 @@ private struct WikiChatNewBody: View {
         HStack(spacing: 8) {
             Text(WikiChatCopy.runsIn)
                 .foregroundStyle(.secondary)
-            Menu {
-                ForEach(choices) { choice in
-                    Button(WikiChatLogic.workspaceName(choice)) { chat.pickedWorkspace = choice.id }
+            OrbitMenu(align: .leading, minWidth: 200) {
+                for choice in choices {
+                    OrbitMenuAction(WikiChatLogic.workspaceName(choice), selected: choice.id == workspace.id) {
+                        chat.pickedWorkspace = choice.id
+                    }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 4) {
                     Text(WikiChatLogic.workspaceName(workspace))
                         .foregroundStyle(Color.primary)
@@ -766,8 +792,6 @@ private struct WikiChatNewBody: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
             .accessibilityLabel(WikiChatCopy.workspace)
             Spacer(minLength: 0)
         }

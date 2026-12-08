@@ -619,16 +619,15 @@ private struct MergeTargetCaret: View {
                     MergeTargetPickerSheet(targets: targets, currentTarget: currentTarget, onPick: onPick)
                 }
         } else {
-            Menu {
-                ForEach(targets, id: \.self) { b in
-                    Button { onPick(b) } label: {
-                        if b == currentTarget { Label(b, systemImage: "checkmark") } else { Text(b) }
+            OrbitMenu(align: .trailing, minWidth: 208) {
+                for b in targets {
+                    OrbitMenuAction(b, selected: b == currentTarget) {
+                        onPick(b)
                     }
                 }
-            } label: {
+            } label: { _ in
                 caretLabel
             }
-            .menuIndicator(.hidden)
             .fixedSize()
         }
     }

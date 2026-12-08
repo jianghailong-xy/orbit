@@ -542,11 +542,10 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(page.contains(".wikiEntryListStyle()"))
         XCTAssertTrue(view.contains("self.listStyle(.insetGrouped)"), "grouped cards on iOS")
         let toolbar = try slice(page, from: ".toolbar {", to: "private var head: some View {")
-        assertOrder(toolbar, ["Button(WikiCopy.edit, action: actions.edit)", "Menu {",
-                              "Label(WikiCopy.supersede, systemImage:",
-                              "Button(role: .destructive, action: actions.retire)",
-                              "Label(WikiCopy.retire, systemImage:", "Divider()",
-                              "Label(WikiCopy.copyLink, systemImage:", "Image(systemName: \"ellipsis\")"],
+        assertOrder(toolbar, ["Button(WikiCopy.edit, action: actions.edit)", "OrbitMenu(",
+                              "OrbitMenuAction(WikiCopy.supersede, systemImage:",
+                              "OrbitMenuAction(WikiCopy.retire, systemImage:", "role: .destructive, action: actions.retire)",
+                              "OrbitMenuAction(WikiCopy.copyLink, systemImage:", "\"ellipsis\""],
                     "the entry's actions")
         let sections = try slice(page, from: "private func section(_ section: WikiLogic.EntrySection) -> some View {",
                                  to: "private func countedHeader")

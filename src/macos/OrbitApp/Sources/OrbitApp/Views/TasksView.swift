@@ -1531,7 +1531,6 @@ private struct TaskDetailContent: View {
                 }
                 if let task {
                     taskActionsMenu(task, icon: "ellipsis")
-                        .macPlainMenu()
                         .help("Task actions")
                 }
                 Button {
@@ -1562,75 +1561,78 @@ private struct TaskDetailContent: View {
     }
 
     private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {
-        Menu {
-            // The presses a stopped task's header no longer draws, and the two that used to
-            // be blocks of their own (docs/mocks/task-detail-agent-first, board 05).
-            if TaskReopen.isOffered(task) {
-                Button { confirmingReopen = true } label: {
-                    Label(TaskReopenCopy.actionLabel, systemImage: "arrow.uturn.backward")
+        let shareStatus = SharePanel.menuStatus(shareRead)
+        return OrbitMenu(align: .trailing, minWidth: 220) {
+            OrbitMenuSection {
+                // The presses a stopped task's header no longer draws, and the two that used to
+                // be blocks of their own (docs/mocks/task-detail-agent-first, board 05).
+                if TaskReopen.isOffered(task) {
+                    OrbitMenuAction(TaskReopenCopy.actionLabel, systemImage: "arrow.uturn.backward",
+                                    disabled: tasks.isMutating(taskID)) {
+                        confirmingReopen = true
+                    }
                 }
-                .disabled(tasks.isMutating(taskID))
-            }
-            if (task.status == .done || task.status == .cancelled) && !TaskJudgment.isGateRow(task) {
-                Button { Task { _ = await tasks.execute(task.id) } } label: {
-                    Label(TaskDetailCopy.runAgain, systemImage: "arrow.clockwise")
+                if (task.status == .done || task.status == .cancelled) && !TaskJudgment.isGateRow(task) {
+                    OrbitMenuAction(TaskDetailCopy.runAgain, systemImage: "arrow.clockwise",
+                                    disabled: !canStart(task) || tasks.isMutating(taskID)) {
+                        Task { _ = await tasks.execute(task.id) }
+                    }
                 }
-                .disabled(!canStart(task) || tasks.isMutating(taskID))
-            }
-            Button { following = true } label: {
-                Label(TaskDetailCopy.followTask, systemImage: "eye")
-            }
-            .disabled(model.watches == nil)
-            if !TaskDetailLogic.hasDependencies(task) {
-                Button { showingDependencyPicker = true } label: {
-                    Label(TaskDetailCopy.addPrerequisite, systemImage: "plus.circle")
+                OrbitMenuAction(TaskDetailCopy.followTask, systemImage: "eye", disabled: model.watches == nil) {
+                    following = true
                 }
-                .disabled(tasks.isMutating(taskID))
-            }
-            Divider()
-            // Two words for two links (docs/share-links-design.md §8). Copy Link is the
-            // signed-in address, for yourself; Share… is the public read-only link, and
-            // says under itself whether one is open. Copy as Markdown needs neither.
-            if let url = model.taskWebURL(taskID) {
-                Button {
-                    PlatformPasteboard.copyString(url.absoluteString)
-                    PlatformHaptics.success()
-                    model.showToast(SharePanelCopy.linkCopied)
-                } label: {
-                    Label(SharePanelCopy.copyLink, systemImage: "link")
+                if !TaskDetailLogic.hasDependencies(task) {
+                    OrbitMenuAction(TaskDetailCopy.addPrerequisite, systemImage: "plus.circle",
+                                    disabled: tasks.isMutating(taskID)) {
+                        showingDependencyPicker = true
+                    }
                 }
             }
-            Button { sharing = true } label: {
-                Label(SharePanelCopy.share, systemImage: "globe")
-                if let status = SharePanel.menuStatus(shareRead) { Text(status) }
-            }
-            if let url = model.taskWebURL(taskID) {
-                Button {
-                    PlatformPasteboard.copyString(ShareMarkdown.task(task, link: url.absoluteString))
-                    PlatformHaptics.success()
-                    model.showToast(SharePanelCopy.markdownCopied)
-                } label: {
-                    Label(SharePanelCopy.copyAsMarkdown, systemImage: "doc.plaintext")
+            OrbitMenuSection {
+                // Two words for two links (docs/share-links-design.md §8). Copy Link is the
+                // signed-in address, for yourself; Share… is the public read-only link, and
+                // says under itself whether one is open. Copy as Markdown needs neither.
+                if let url = model.taskWebURL(taskID) {
+                    OrbitMenuAction(SharePanelCopy.copyLink, systemImage: "link") {
+                        PlatformPasteboard.copyString(url.absoluteString)
+                        PlatformHaptics.success()
+                        model.showToast(SharePanelCopy.linkCopied)
+                    }
+                }
+                OrbitMenuAction(SharePanelCopy.share, systemImage: "globe",
+                                trailing: shareStatus.map { .text($0, tone: .ok) }) {
+                    sharing = true
+                }
+                if let url = model.taskWebURL(taskID) {
+                    OrbitMenuAction(SharePanelCopy.copyAsMarkdown, systemImage: "doc.plaintext") {
+                        PlatformPasteboard.copyString(ShareMarkdown.task(task, link: url.absoluteString))
+                        PlatformHaptics.success()
+                        model.showToast(SharePanelCopy.markdownCopied)
+                    }
                 }
             }
             // Setting the status by hand starts nothing and confirms nothing, so it is held
             // here rather than beside the presses under the title — where, on a task its
             // owner confirms, it read as a second `Confirm done`.
             if task.status != .done {
-                Divider()
-                Button {
-                    Task { await tasks.setStatus(task.id, .done) }
-                } label: {
-                    Label("Mark done", systemImage: "checkmark")
+                OrbitMenuSection {
+                    OrbitMenuAction("Mark done", systemImage: "checkmark", disabled: tasks.isMutating(taskID)) {
+                        Task { await tasks.setStatus(task.id, .done) }
+                    }
                 }
-                .disabled(tasks.isMutating(taskID))
             }
-            Divider()
-            Button(role: .destructive) { confirmingDelete = true } label: {
-                Label("Delete task", systemImage: "trash")
+            OrbitMenuSection {
+                OrbitMenuAction("Delete task", systemImage: "trash", role: .destructive,
+                                disabled: tasks.isMutating(taskID)) {
+                    confirmingDelete = true
+                }
             }
-            .disabled(tasks.isMutating(taskID))
-        } label: {
+        } label: { isOpen in
+            #if os(macOS)
+            MacMenuIconTrigger(systemImage: icon, isOpen: isOpen, size: docked ? 28 : 30, cornerRadius: 8,
+                               font: docked ? .orbitLabel.weight(.medium) : .orbitGlyph,
+                               foreground: docked ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text1)
+            #else
             if docked {
                 Image(systemName: icon)
                     .font(.orbitLabel.weight(.medium))
@@ -1640,6 +1642,7 @@ private struct TaskDetailContent: View {
             } else {
                 Image(systemName: icon)
             }
+            #endif
         }
         .accessibilityLabel("Task actions")
     }
@@ -2434,40 +2437,29 @@ private struct TaskDetailContent: View {
         let picks = TaskDetailLogic.modelHintPicks(task.modelHintOptions)
         let current = picks.first { $0.value == task.modelHint }?.label ?? task.modelHint ?? TaskDetailCopy.noSuggestion
         return LabeledContent(TaskDetailCopy.suggestedLabel) {
-            Menu {
-                // A Toggle rather than a Picker row: a menu item's second Text is its subtitle only in
-                // this shape (as `lineRow` in ApprovalCards draws it), so each tier says the work it is
-                // for, and the tick is drawn for the one that is on.
-                ForEach(picks) { pick in
-                    Toggle(isOn: Binding(
-                        get: { pick.value == task.modelHint },
-                        set: { on in
-                            guard on, pick.value != task.modelHint else { return }
-                            Task { await tasks.setModelHint(task.id, pick.value) }
-                        }
-                    )) {
-                        // A tier's name breaks only after a dot, so a wrapped one never splits its
-                        // model's name ("M ·" over "Sonnet 5.5 · medium").
-                        Text(TaskDetailLogic.menuTitle(pick.label))
-                        Text(pick.detail)
+            OrbitMenu(align: .trailing, minWidth: 260, maxWidth: 340, wrapLabels: true) {
+                for pick in picks {
+                    OrbitMenuAction(
+                        TaskDetailLogic.menuTitle(pick.label),
+                        subtitle: pick.detail,
+                        selected: pick.value == task.modelHint
+                    ) {
+                        guard pick.value != task.modelHint else { return }
+                        Task { await tasks.setModelHint(task.id, pick.value) }
                     }
                 }
-            } label: {
+            } label: { _ in
                 HStack(spacing: 6) {
                     Text(current)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    // macOS draws its own disclosure mark beside a borderless menu's title.
-                    #if os(iOS)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.orbitLabel.weight(.semibold))
-                    #endif
                 }
-                // The tint the menu pickers around it draw their value in, on iOS.
                 #if os(iOS)
                 .foregroundStyle(Color.accentColor)
                 #else
-                .foregroundStyle(Color.secondary)
+                .foregroundStyle(OrbitTokens.Palette.text2)
                 #endif
             }
             .borderlessMenuStyle()
@@ -3322,12 +3314,10 @@ private struct TaskDetailContent: View {
         let target: ComposeTarget = recipient == nil ? .comment : (composeTo ?? .run)
         return HStack(alignment: .bottom, spacing: 8) {
             if recipient != nil {
-                Menu {
-                    Picker(TaskDetailCopy.toTheRun, selection: Binding(get: { target }, set: { composeTo = $0 })) {
-                        Text(TaskDetailCopy.toTheRun).tag(ComposeTarget.run)
-                        Text(TaskDetailCopy.comment).tag(ComposeTarget.comment)
-                    }
-                } label: {
+                OrbitMenu(side: .top, align: .leading, minWidth: 160) {
+                    OrbitMenuAction(TaskDetailCopy.toTheRun, selected: target == .run) { composeTo = .run }
+                    OrbitMenuAction(TaskDetailCopy.comment, selected: target == .comment) { composeTo = .comment }
+                } label: { _ in
                     HStack(spacing: 3) {
                         Text(target == .run ? TaskDetailCopy.toTheRun : TaskDetailCopy.comment)
                         Image(systemName: "chevron.down").font(.orbitMeta.weight(.semibold))
@@ -3338,7 +3328,6 @@ private struct TaskDetailContent: View {
                     .padding(.vertical, 6)
                     .background((target == .run ? Color.accentColor : Color.secondary).opacity(0.12), in: Capsule())
                 }
-                .borderlessMenuStyle()
                 .fixedSize()
                 .padding(.bottom, 3)
             }

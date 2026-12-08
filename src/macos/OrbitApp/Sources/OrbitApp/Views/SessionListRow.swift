@@ -34,12 +34,16 @@ struct SessionListRow<Content: View, Menu: View>: View {
     let dragTitle: String
     let content: Content
     let menu: () -> Menu
+    #if os(macOS)
+    let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
+    #endif
 
     init(subject: Session, projectID: String? = nil, navigation: SessionRowNavigation, onOpen: (() -> Void)? = nil,
          leading: @autoclosure @escaping () -> [RowSwipeAction] = [],
          trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
          leadingFullSwipe: Bool = false,
          draggable: Bool = false, drag: SessionDragState? = nil, dragTitle: String,
+         hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])? = nil,
          @ViewBuilder content: () -> Content, @ViewBuilder menu: @escaping () -> Menu) {
         self.subject = subject
         self.projectID = projectID
@@ -51,6 +55,9 @@ struct SessionListRow<Content: View, Menu: View>: View {
         self.draggable = draggable
         self.drag = drag
         self.dragTitle = dragTitle
+        #if os(macOS)
+        self.hoverMenuItems = hoverMenuItems
+        #endif
         self.content = content()
         self.menu = menu
     }
@@ -78,7 +85,7 @@ struct SessionListRow<Content: View, Menu: View>: View {
         // and a faint full-row-width hairline inside the 20pt pane gutter.
         // Isolated in its own modifier so changing the selected/hovered row never re-evaluates the row's
         // content or eagerly builds its menu.
-        .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID, menu: menu))
+        .modifier(MacSessionRowHighlight(sessionID: subject.id, projectID: projectID, menu: menu, hoverMenuItems: hoverMenuItems))
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -210,7 +217,9 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
     let sessionID: String
     let projectID: String?
     let menu: () -> MenuContent
+    let hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])?
     @State private var hovering = false
+    @State private var menuOpen = false
 
     private var isSelected: Bool {
         if let pick { return pick.ids.contains(sessionID) }
@@ -225,15 +234,16 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         let selected = isSelected
+        let activeHover = hovering || menuOpen
         content
-            .orbitListRowContentBackground(selected: selected, hovered: hovering, minHeight: OrbitTokens.ListRow.sessionHeight)
+            .orbitListRowContentBackground(selected: selected, hovered: activeHover, minHeight: OrbitTokens.ListRow.sessionHeight)
             .overlay(alignment: .trailing) {
-                if hovering {
+                if activeHover {
                     hoverMenu(selected: selected)
                 }
             }
             .overlay(alignment: .bottom) {
-                if !selected && !hovering {
+                if !selected && !activeHover {
                     Rectangle()
                         .fill(OrbitTokens.Palette.bgHover)
                         .frame(height: 1)
@@ -265,22 +275,40 @@ private struct MacSessionRowHighlight<MenuContent: View>: ViewModifier {
             .padding(.vertical, 1)
             .allowsHitTesting(false)
 
-            Menu {
-                LazyContextMenu(build: menu)
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.orbitSidebarIcon)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .frame(width: 32, height: 32)
-                    .background(
-                        RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                            .fill(buttonFill)
-                    )
-                    .contentShape(Rectangle())
+            if let hoverMenuItems {
+                OrbitMenu(align: .trailing, minWidth: 200, onOpenChange: { menuOpen = $0 }) {
+                    hoverMenuItems(pick)
+                } label: { _ in
+                    Image(systemName: "ellipsis")
+                        .font(.orbitSidebarIcon)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .frame(width: 32, height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                                .fill(buttonFill)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("More actions")
+                .padding(.trailing, 8)
+            } else {
+                Menu {
+                    LazyContextMenu(build: menu)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.orbitSidebarIcon)
+                        .foregroundStyle(OrbitTokens.Palette.text1)
+                        .frame(width: 32, height: 32)
+                        .background(
+                            RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                                .fill(buttonFill)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .macPlainMenu()
+                .accessibilityLabel("More actions")
+                .padding(.trailing, 8)
             }
-            .macPlainMenu()
-            .accessibilityLabel("More actions")
-            .padding(.trailing, 8)
         }
     }
 }
@@ -334,6 +362,26 @@ struct SessionListEntryRow: View {
             draggable: rowDraggable,
             drag: drag,
             dragTitle: project?.title ?? session.title ?? "Untitled session",
+            hoverMenuItems: { pick in
+                if let project {
+                    return SessionProjectListRow.menuNodes(
+                        row: project, view: view, agentID: agentID, app: app, onMove: onMove
+                    )
+                }
+                return SessionRowContextMenu.menuNodes(
+                    session: session,
+                    model: app,
+                    pick: pick,
+                    scope: view,
+                    onTag: { onTag(session) },
+                    onMove: { onMove(session) },
+                    onSessions: mark.map { mark in
+                        { app.openMacProjectSessions(SessionProjectAddress(projectID: mark.projectId,
+                                                                           agentID: agentID, view: view),
+                                                     opening: session) }
+                    }
+                )
+            },
             content: {
                 if let project {
                     SessionProjectRowView(row: project).equatable()

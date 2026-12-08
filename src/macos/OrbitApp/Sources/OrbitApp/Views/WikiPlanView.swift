@@ -191,12 +191,18 @@ struct WikiPlanPage: View {
 
     /// The ⋯ menu beside the head's actions: a fresh draft over the version stored, behind its own confirmation.
     private func moreMenu(_ version: Int) -> some View {
-        Menu {
-            Button(WikiPlanCopy.startOver) { actions.startOver(version) }
-        } label: {
+        OrbitMenu(align: .trailing, minWidth: 180) {
+            OrbitMenuAction(WikiPlanCopy.startOver, systemImage: "arrow.counterclockwise") {
+                actions.startOver(version)
+            }
+        } label: { isOpen in
+            #if os(macOS)
+            MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 30, cornerRadius: 8)
+            #else
             Image(systemName: "ellipsis")
                 .frame(minWidth: 30, minHeight: 30)
                 .contentShape(Rectangle())
+            #endif
         }
         .fixedSize()
         .disabled(busy)
@@ -205,14 +211,17 @@ struct WikiPlanPage: View {
 
     /// The version beside the title: a menu of every version, the shown one ticked, each with where it came from.
     private func versionMenu(_ shown: WikiPlanLogic.Shown) -> some View {
-        Menu {
-            ForEach(versions) { row in
-                Toggle(isOn: Binding(get: { row.version == shown.version }, set: { if $0 { actions.pickVersion(row.version) } })) {
-                    Text("\(WikiPlanCopy.versionLabel(row.version)) · \(row.status.label)")
-                    Text(row.note)
+        OrbitMenu(align: .leading, minWidth: 300, maxWidth: 400, compact: true) {
+            for row in versions {
+                OrbitMenuAction(
+                    "\(WikiPlanCopy.versionLabel(row.version)) · \(row.status.label)",
+                    subtitle: row.note,
+                    selected: row.version == shown.version
+                ) {
+                    actions.pickVersion(row.version)
                 }
             }
-        } label: {
+        } label: { isOpen in
             HStack(spacing: 4) {
                 Text(WikiPlanCopy.versionLabel(shown.version))
                     .font(.orbitLabel.weight(.semibold))
@@ -225,7 +234,11 @@ struct WikiPlanPage: View {
             .foregroundStyle(Color.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            #if os(macOS)
+            .background(isOpen ? OrbitTokens.Palette.bgHoverStrong : OrbitTokens.Palette.fillMuted, in: Capsule())
+            #else
             .background(Color.primary.opacity(0.07), in: Capsule())
+            #endif
         }
     }
 

@@ -1231,15 +1231,26 @@ struct AccountFooter: View {
     var body: some View {
         let display = model.user?.name ?? model.user?.email
         HStack(spacing: 0) {
-            Menu {
-                // Menu items must be real controls — a bare `Text` gets dropped by AppKit, so the email
-                // rides along as a Section header above the actions.
-                if let email = model.user?.email {
-                    Section(email) { accountActions }
-                } else {
-                    accountActions
+            OrbitMenu(side: .top, align: .leading, minWidth: 240) {
+                OrbitMenuSection(model.user?.email) {
+                    OrbitMenuAction(AppSection.settings.title, systemImage: "gearshape") {
+                        model.selectedSection = .settings
+                    }
+                    if isAdmin {
+                        OrbitMenuAction(AppSection.admin.title, systemImage: "shield") {
+                            model.selectedSection = .admin
+                        }
+                    }
+                    OrbitMenuAction(AppSection.following.title, systemImage: "eye") {
+                        model.selectedSection = .following
+                    }
                 }
-            } label: {
+                OrbitMenuSection {
+                    OrbitMenuAction("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                        model.logout()
+                    }
+                }
+            } label: { isOpen in
                 // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
                 HStack(spacing: collapsed ? 0 : 10) {
                     AccountAvatar(name: display)
@@ -1256,30 +1267,14 @@ struct AccountFooter: View {
                        alignment: collapsed ? .center : .leading)
                 .background(
                     RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                        .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+                        .fill(isOpen ? OrbitTokens.Palette.fillMuted : (hovering ? OrbitTokens.Palette.bgHover : Color.clear))
                 )
                 .contentShape(Rectangle())
             }
-            // `.button` style + plain button + hidden indicator renders the custom label as-is (no
-            // chevron, no swallowed label) — unlike `.borderlessButton`, which dropped the whole row.
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
             .onHover { hovering = $0 }
             .orbitTooltip(collapsed ? (display ?? "Account") : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
-    }
-
-    @ViewBuilder
-    private var accountActions: some View {
-        Button(AppSection.settings.title) { model.selectedSection = .settings }
-        if isAdmin {
-            Button(AppSection.admin.title) { model.selectedSection = .admin }
-        }
-        Button(AppSection.following.title) { model.selectedSection = .following }
-        Divider()
-        Button("Sign out", role: .destructive) { model.logout() }
     }
 }
 

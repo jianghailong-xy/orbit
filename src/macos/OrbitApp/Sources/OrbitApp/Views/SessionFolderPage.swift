@@ -181,31 +181,27 @@ private struct MacFolderRowHighlight: ViewModifier {
     let onDelete: () -> Void
     @State private var hovering = false
     @State private var hoveringMore = false
+    @State private var menuOpen = false
 
     func body(content: Content) -> some View {
         content
-            .environment(\.folderRowHovered, hovering)
+            .environment(\.folderRowHovered, hovering || menuOpen)
             .overlay(alignment: .trailing) {
-                if hovering {
-                    Menu {
-                        Button(action: onRename) {
-                            Label(SessionFolderCopy.rename, systemImage: "pencil")
-                        }
-                        Button(role: .destructive, action: onDelete) {
-                            Label(SessionFolderCopy.delete, systemImage: "trash")
-                        }
-                    } label: {
+                if hovering || menuOpen {
+                    OrbitMenu(align: .trailing, minWidth: 180, onOpenChange: { menuOpen = $0 }) {
+                        OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil", action: onRename)
+                        OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, action: onDelete)
+                    } label: { isOpen in
                         Image(systemName: "ellipsis")
-                            .font(.system(size: 15))
-                            .foregroundStyle(hoveringMore ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
+                            .font(.orbitGlyph)
+                            .foregroundStyle((hoveringMore || isOpen) ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
                             .frame(width: 24, height: 24)
                             .background(
                                 RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                                    .fill(hoveringMore ? OrbitTokens.Palette.bgHoverStrong : Color.clear)
+                                    .fill((hoveringMore || isOpen) ? OrbitTokens.Palette.bgHoverStrong : Color.clear)
                             )
                             .contentShape(Rectangle())
                     }
-                    .macPlainMenu()
                     .onHover { hoveringMore = $0 }
                     .accessibilityLabel("Folder actions")
                     .padding(.trailing, 4)
@@ -222,7 +218,7 @@ private struct MacFolderRowHighlight: ViewModifier {
                 hovering = inside
                 if !inside { hoveringMore = false }
             }
-            .orbitListRow(selected: false, hovered: hovering)
+            .orbitListRow(selected: false, hovered: hovering || menuOpen)
             .environment(\.orbitListRowHorizontalInset, 0)
     }
 }
@@ -567,8 +563,8 @@ struct SessionFolderPage: View {
     /// Trash has no folders, so it leaves for the workspace's Trash (↗), as web's does. On the Mac
     /// the view is an inline picker, as its list head's menu has it.
     private var folderMenu: some View {
+        #if os(iOS)
         Menu {
-            #if os(iOS)
             if !showsPersistentScope {
                 ForEach(SessionView.pickerCases) { v in
                     Button { pick(v) } label: {
@@ -584,19 +580,36 @@ struct SessionFolderPage: View {
             }
             Divider()
             folderActions
-            #else
-            Picker("View", selection: Binding(get: { view }, set: { pick($0) })) {
-                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-            Divider()
-            folderActions
-            #endif
         } label: {
             Image(systemName: menuFilled ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
         .accessibilityLabel("Folder view, filters and actions, \(view.title)")
+        #else
+        OrbitMenu(align: .trailing, minWidth: 200) {
+            OrbitMenuSection {
+                for option in SessionView.pickerCases {
+                    OrbitMenuAction(option.title, selected: view == option) {
+                        pick(option)
+                    }
+                }
+            }
+            OrbitMenuSection {
+                OrbitMenuAction(SessionFolderCopy.rename, systemImage: "pencil") {
+                    renamingFolder = folder
+                }
+                OrbitMenuAction(SessionFolderCopy.delete, systemImage: "trash", role: .destructive, disabled: folder == nil) {
+                    deletingFolder = folder.map { SessionFolderDeletion(folder: $0) }
+                }
+            }
+        } label: { isOpen in
+            MacMenuIconTrigger(
+                systemImage: menuFilled ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease",
+                isOpen: isOpen,
+                size: 28
+            )
+        }
+        .accessibilityLabel("Folder view, filters and actions, \(view.title)")
+        #endif
     }
 
     /// Solid while the page shows something narrower than its Open list: another view (where this
