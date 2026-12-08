@@ -85,6 +85,40 @@ class DrawerDestinationTest {
         compose.onNodeWithTag("drawer-edge").assertExists()
     }
 
+    @Test fun returningFromFolderToSessionListRestoresLeftEdgeDrawerSwipeOverSessionRows() {
+        NavShell.folders = """[{"id":"34A05cFolderResearch1","workspaceId":"${NavShell.ALPHA}","name":"Research"}]"""
+        signIn()
+        await { compose.onAllNodesWithText("Research").fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodesWithTag("session-swipe:${NavShell.SESSION}").fetchSemanticsNodes().isNotEmpty() }
+
+        // Enter the folder (pushed page): Back owns the left edge and swiping right does not open the drawer.
+        compose.onNodeWithText("Research").performClick()
+        await { compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithTag("drawer-edge").assertCountEquals(0)
+        compose.onRoot().performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(6f, height * 0.5f))
+            moveTo(androidx.compose.ui.geometry.Offset(width * 0.85f, height * 0.5f), delayMillis = 400)
+            up()
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("drawer-scrim").assertCountEquals(0)
+
+        // Return from the folder to the session list: drawer-edge returns and a left-edge swipe directly over a
+        // SwipeableSessionRow opens the drawer cleanly instead of sliding the row.
+        compose.onNodeWithContentDescription("Back").performClick()
+        await { compose.onAllNodesWithContentDescription("Open navigation").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drawer-edge").assertExists()
+        compose.onNodeWithTag("session-swipe:${NavShell.SESSION}").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(6f, centerY))
+            moveTo(androidx.compose.ui.geometry.Offset(width * 0.85f, centerY), delayMillis = 400)
+            advanceEventTime(200)
+            up()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("drawer-scrim").assertExists()
+        compose.onAllNodesWithTag("session-swipe-action:complete", useUnmergedTree = true).assertCountEquals(0)
+    }
+
     @Test fun aProjectRowOpensItsSessionsPageAsADestinationOfItsOwn() {
         signIn()
         openDrawer(); row("Tasks").performClick()

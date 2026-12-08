@@ -370,6 +370,46 @@ class RowSwipeActionsTest {
         compose.onNodeWithTag("session-swipe-action:complete", useUnmergedTree = true).assertExists()
     }
 
+    @Test fun swipingLeftEdgeOverSessionRowOpensDrawerInsteadOfRowActions() {
+        lateinit var drawer: io.orbitd.android.navigation.OrbitDrawerState
+        var opened = 0
+        compose.setContent {
+            OrbitTheme {
+                drawer = rememberOrbitDrawerState()
+                val swipeState = rememberRowSwipeState()
+                OrbitDrawerShell(drawer, drawer = {}) {
+                    CompositionLocalProvider(LocalRowSwipeState provides swipeState) {
+                        SwipeableSessionRow(
+                            session = session(), view = SessionView.OPEN,
+                            onComplete = {}, onRestore = {}, onPin = {}, onShare = {}, onMove = {}, onDelete = {}, onPurge = {},
+                        ) { SessionRow(session(), null, onOpen = { opened++ }) {} }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Tapping near the left edge still opens the session normally.
+        compose.onNodeWithTag("session-swipe:s1").performTouchInput {
+            click(Offset(6f, centerY))
+        }
+        compose.waitForIdle()
+        assertEquals(1, opened)
+        assertFalse(drawer.isOpen)
+
+        // Swiping right from the left edge (inside the drawer edge strip) over the session row opens the drawer,
+        // rather than letting CircleSwipeRow steal the gesture for Complete / Pin.
+        compose.onNodeWithTag("session-swipe:s1").performTouchInput {
+            down(Offset(6f, centerY))
+            moveTo(Offset(width * 0.85f, centerY), delayMillis = 400)
+            advanceEventTime(200)
+            up()
+        }
+        compose.waitForIdle()
+        assertTrue("Left-edge right swipe over a session row must open the drawer", drawer.isOpen)
+        assertEquals("Edge swipe must not also trigger row click", 1, opened)
+        compose.onAllNodesWithTag("session-swipe-action:complete", useUnmergedTree = true).assertCountEquals(0)
+    }
+
     @Test fun verticalDragDoesNotTriggerRowSwipeAndCustomActionsAreExposed() {
         val s = session()
         compose.setContent {
