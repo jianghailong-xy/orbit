@@ -16,11 +16,14 @@ class SessionListCopyParityTest {
 
     @Test fun everyWordIsASwiftLiteral() {
         val agents = views("AgentsView.swift")
+        val identity = views("AgentIdentity.swift")
         val shell = views("CompactShell.swift")
         val folder = views("SessionFolderPage.swift")
         val held = mapOf(
             SessionListCopy.FILTER_BY_TAG to agents, SessionListCopy.GROUP_BY_TAG to agents, SessionListCopy.ALL_TAGS to agents,
             SessionListCopy.SETTINGS to agents, SessionListCopy.LOADING to agents, SessionListCopy.UNTAGGED to agents,
+            SessionListCopy.UPDATING to identity, SessionListCopy.LOADING_SESSIONS to identity, SessionListCopy.CONNECTING to identity,
+            SessionListCopy.OFFLINE_RETRY to identity, SessionListCopy.OFFLINE_LABEL to identity, SessionListCopy.OFFLINE_HINT to identity,
             SessionListCopy.PINNED_SHOWS to agents, SessionListCopy.PINNED_HIDES to agents, SessionListCopy.WORKSPACES_FAILED to agents,
             SessionListCopy.NEEDS_YOU_SHOWS to agents, SessionListCopy.NEEDS_YOU_HIDES to agents,
             SessionListCopy.REQUEST_FAILED to agents, SessionListCopy.RETRY to agents,

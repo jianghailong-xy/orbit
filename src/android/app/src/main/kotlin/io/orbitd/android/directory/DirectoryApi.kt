@@ -2,6 +2,7 @@ package io.orbitd.android.directory
 
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.realtime.OpenListFreshness
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
@@ -87,6 +88,8 @@ data class DirectoryData(
     val offline: Boolean = false,
     /** The rows are the copy this device's cache restored, not yet replaced by a read from the server. */
     val cached: Boolean = false,
+    /** Whether the Open list on screen is known to be the server's (iOS `AppModel.openListStatus`). */
+    val openListStatus: OpenListFreshness.Status? = null,
     val runnerRows: List<JsonObject> = emptyList(),
     val workspaceRows: List<JsonObject> = emptyList(),
 ) {

@@ -381,6 +381,32 @@ class SessionListPageShellTest {
         compose.onAllNodes(hasContentDescription("Folder view", substring = true)).assertCountEquals(0)
     }
 
+    /** iOS `SessionFolderPage`: switching Open → Completed inside a folder keeps the folder's rows visible while Completed loads
+     * instead of blanking to "Loading…", then swaps in the Completed rows once they arrive. */
+    @Test fun aFolderKeepsItsRowsWhileSwitchingToCompleted() {
+        NavShell.folders = """[{"id":"34A05cFolderResearch1","workspaceId":"${NavShell.ALPHA}","name":"Research"}]"""
+        NavShell.lifecycle = mapOf(NavShell.SESSION to "COMPLETED", NavShell.PLAIN to "OPEN")
+        NavShell.extra = mapOf(
+            "open" to listOf(NavShell.row("34A05cSessionFiled001", "Filed open row", fields = ""","folderId":"34A05cFolderResearch1"""")),
+            "completed" to listOf(NavShell.row("34A05cSessionFiled002", "Filed completed row", fields = ""","folderId":"34A05cFolderResearch1"""")),
+        )
+        signIn()
+        val row = hasTestTag("folder-row:34A05cFolderResearch1")
+        await { exists(row) }
+        compose.onNode(row).performClick()
+        await { exists(hasRowMenu("Options for Filed open row")) }
+        NavShell.holdScope = CompletableDeferred()
+        compose.onNodeWithContentDescription("Folder view, filters and actions, Open").performClick()
+        compose.onNode(hasText("Completed") and hasAnyAncestor(isPopup())).performClick()
+        await { exists(hasContentDescription("Folder view, filters and actions, Completed")) }
+        assertTrue("existing folder row stays visible while Completed loads", exists(hasRowMenu("Options for Filed open row")))
+        compose.onAllNodesWithText("Loading…").assertCountEquals(0)
+        NavShell.holdScope!!.complete(Unit)
+        NavShell.holdScope = null
+        await { exists(hasRowMenu("Options for Filed completed row")) }
+        assertFalse(exists(hasRowMenu("Options for Filed open row")))
+    }
+
     @Test fun scheduledRunsAreNotShownAtTheTopOfTheSessionList() {
         val run = NavShell.row(NavShell.RUN, "Completed run", fields = ""","runSource":"SCHEDULE"""")
         NavShell.lifecycle = NavShell.lifecycle + (NavShell.RUN to "COMPLETED")

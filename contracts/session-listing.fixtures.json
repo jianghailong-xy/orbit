@@ -91,6 +91,20 @@
               { "kind": "project", "id": "P4", "coordinator": "c4", "memberCount": 1, "placedAt": "2026-11-20T08:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false }
             ]
           }
+        },
+        {
+          "view": "all",
+          "folderId": null,
+          "expected": {
+            "folders": [],
+            "entries": [
+              {"kind": "project", "id": "P3", "coordinator": null, "memberCount": 2, "placedAt": "2026-11-20T11:00:00.000Z", "spokeAt": "2026-11-20T11:30:00.000Z", "running": false, "jobs": true},
+              {"kind": "project", "id": "P4", "coordinator": "c4", "memberCount": 2, "placedAt": "2026-11-20T16:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false},
+              {"kind": "session", "id": "m2a"},
+              {"kind": "session", "id": "s2a"},
+              {"kind": "session", "id": "m2b"}
+            ]
+          }
         }
       ]
     },
@@ -230,6 +244,22 @@
             ],
             "entries": [
               { "kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 1, "placedAt": "2026-11-20T15:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false }
+            ]
+          }
+        },
+        {
+          "view": "all",
+          "folderId": null,
+          "expected": {
+            "folders": [
+              {"folderId": "F9", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false},
+              {"folderId": "F7", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false},
+              {"folderId": "F8", "rowCount": 1, "needsYou": 0, "running": false, "jobs": false, "waiting": false}
+            ],
+            "entries": [
+              {"kind": "project", "id": "P7", "coordinator": "c7", "memberCount": 2, "placedAt": "2026-11-20T15:00:00.000Z", "spokeAt": "2026-11-19T00:00:00.000Z", "running": false, "jobs": false},
+              {"kind": "session", "id": "k2"},
+              {"kind": "session", "id": "k1"}
             ]
           }
         }

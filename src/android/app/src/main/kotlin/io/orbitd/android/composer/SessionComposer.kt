@@ -60,14 +60,12 @@ import io.orbitd.android.core.cards.ModeCapsule
 import io.orbitd.android.core.cards.PermissionModeDisplay
 import io.orbitd.android.core.protocol.PermissionModes
 import io.orbitd.android.core.realtime.SessionState
-import io.orbitd.android.management.EngineAccounts
 import io.orbitd.android.management.LocalSmartSelection
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.management.LocalPromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
-import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.personalPermissions
 import io.orbitd.android.reader.ComposerFold
 import io.orbitd.android.reader.SteerDelivery
@@ -506,13 +504,30 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                             }
                         }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            ModelChip(chipName, effortLabel(effective.text("effort")), smart != null,
-                                enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null,
-                                shownEffort = chipEffort?.takeIf { fit.showsEffort },
-                                // …and aloud with its effort said once (iOS `chipAccessibilityLabel`): the name above already holds it.
-                                spokenName = if (cursorModel == null) null else CursorRuntime.spokenName(state.catalog,
-                                    effective.text("provider") ?: shownEngine, effective.text("model").orEmpty(), effective.text("effort"))) {
-                                models = true; model.loadCatalog()
+                            Box {
+                                ModelChip(chipName, effortLabel(effective.text("effort")), smart != null,
+                                    enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null,
+                                    shownEffort = chipEffort?.takeIf { fit.showsEffort },
+                                    // …and aloud with its effort said once (iOS `chipAccessibilityLabel`): the name above already holds it.
+                                    spokenName = if (cursorModel == null) null else CursorRuntime.spokenName(state.catalog,
+                                        effective.text("provider") ?: shownEngine, effective.text("model").orEmpty(), effective.text("effort"))) {
+                                    models = true; model.loadCatalog()
+                                }
+                                if (session?.accessDenied != true) {
+                                    ModelMenu(
+                                        expanded = models,
+                                        onDismissRequest = { models = false },
+                                        model = model,
+                                        state = state,
+                                        detail = effective,
+                                        usable = usable,
+                                        smart = smart,
+                                        taskId = detail.text("taskId"),
+                                        openTask = openTask,
+                                        openRunner = openRunner,
+                                        isDriveDraft = target?.chat == "drive",
+                                    )
+                                }
                             }
                         }
                         ComposerUsage(model, state, effective, session, planRow)
@@ -546,9 +561,9 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     }
     // Frame 4 on a phone: the suggestion is a bottom sheet over the composer; the box is untouched until Use.
     optimizer.suggestion?.let { optimization ->
-        PromptOptimizationSheet(optimization, optimizer.basedOnEarlierDraft(draft.text), optimizer.showingGloss, translation.language,
-            toggleGloss = model::toggleOptimizationGloss, use = model::useOptimization,
-            editThenUse = { model.useOptimization(); editFocus++ }, tryAgain = model::retryOptimize, dismiss = model::dismissOptimization)
+        PromptOptimizationSheet(optimization, optimizer.basedOnEarlierDraft(draft.text), showingPrompt = !optimizer.showingGloss,
+            togglePrompt = model::toggleOptimizationGloss, use = model::useOptimization,
+            edit = { model.useOptimization(); editFocus++ }, tryAgain = model::retryOptimize, dismiss = model::dismissOptimization)
     }
     preview?.let { att ->
         if (att.mime.startsWith("image/")) {
@@ -581,8 +596,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             }
         }, confirmButton = { TextButton(onClick = { slashScope = null }) { Text("Close") } })
     }
-    if (models && session?.accessDenied != true) ModelChoices(model, state, effective, usable, smart, detail.text("taskId"), openTask,
-        openRunner, startsNext) { models = false }
 }
 
 /** Docked header strip inside the top of the composer card for completed-session reopen and blocked-send notices (iOS parity). */
@@ -754,19 +767,6 @@ internal fun PermissionModeItems(model: ComposerModel, state: ComposerState, det
     }
 }
 
-/** One account in its engine's section of the Provider list (iOS `accountRowLabel`): its name, and under it its own quota — "5h 12%",
- * what an Antigravity bucket has left, "gemini-5h 4% left" — or what Automatic does, or why it can't take the session. */
-@Composable
-private fun AccountRow(name: String, detail: String?, enabled: Boolean, nearLimit: Boolean = false, spoken: String? = null, press: () -> Unit) {
-    TextButton(enabled = enabled, onClick = press, modifier = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(name)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall,
-                color = if (nearLimit) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-    }
-}
-
 /** What the chip's menu opens on for a task run on smart selection's pick (iOS 6826eed7e, 7c49be60a): the tier it picked, its first
  * reason, and the note — a sentence an item, as a phone's menu cuts an item at its third line. */
 @Composable
@@ -775,209 +775,6 @@ internal fun SmartRouteNote(route: JsonObject) = Column(Modifier.testTag("compos
     route.strings("reasons").firstOrNull()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     sentences(TaskDetailCopy.modelChangeAppliesToThisRun).forEach {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun ModelChoices(model: ComposerModel, state: ComposerState, detail: JsonObject, usable: Boolean, smart: JsonObject?,
-    taskId: String?, openTask: ((String) -> Unit)?, openRunner: ((String, String) -> Unit)?, startsNext: Boolean, close: () -> Unit) {
-    val catalog = state.catalog
-    val provider = detail.text("provider") ?: ""
-    // The session's engine, which nothing here changes (contract §3.5): the menu opens on it, and every row below is its.
-    val engine = catalog?.engineOf(detail) ?: ProviderEngines.sessionEngine(detail.text("engine") ?: detail.text("lastEngine"), provider, emptyList())
-    val chosen = detail.text("model") ?: ""
-    val enabled = usable && !state.busy && catalog != null && state.draft.pending == null
-    fun change(key: String, value: String) { model.config(buildJsonObject { put(key, value) }) }
-    AlertDialog(onDismissRequest = close, title = {
-        // The engine this session runs on for good (iOS 0557592f8), over everything below that picks for the next turn — in the
-        // dialog's head, so it stays in view as the Provider list scrolls.
-        Column {
-            Text("Model and account")
-            Text(ProviderEngines.cliName(engine), Modifier.padding(top = 4.dp).testTag("composer-engine-title"), style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }, text = {
-        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-            // A task run on smart selection's pick opens on why it is this model, and on where to fix the model for every run.
-            smart?.let { SmartRouteNote(it); HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-            if (state.catalogLoading) CircularProgressIndicator()
-            state.catalogError?.let { Text(it); TextButton(onClick = model::loadCatalog) { Text("Retry model catalog") } }
-            val rows = catalog?.models(engine, provider).orEmpty()
-            // A Cursor CLI model is the one its value names, whatever context or speed it carries beside it (`CursorRuntime.pick`).
-            val cursorPick = if (engine == CursorRuntime.ENGINE) CursorRuntime.pick(chosen, catalog, provider) else null
-            val chosenName = cursorPick?.model ?: chosen
-            rows.forEach { row ->
-                TextButton(enabled = enabled, onClick = {
-                    val id = row.text("value") ?: return@TextButton
-                    model.config(buildJsonObject {
-                        put("model", id)
-                        val effort = detail.text("effort") ?: ""
-                        if (row.strings("reasoningLevels").isNotEmpty() && effort !in row.strings("reasoningLevels")) put("effort", row.text("defaultReasoningLevel") ?: "")
-                        // A Cursor CLI model with no effort of its own — Auto among them — runs with none.
-                        else if (engine == CursorRuntime.ENGINE && row.strings("reasoningLevels").isEmpty() && effort.isNotEmpty()) put("effort", "")
-                    })
-                }) { Text((if (row.text("value") == chosenName) "✓ " else "") + (row.text("label") ?: row.text("value").orEmpty())) }
-            }
-            if (catalog != null && rows.isEmpty()) Text("This provider has not reported available models.")
-            // Cursor CLI's Auto takes no parameters (contract §10): no Effort to offer, and a line on what it does instead (iOS 5 ②).
-            if (CursorRuntime.onAuto(engine, chosen)) Text(CursorRuntime.AUTO_NOTE, Modifier.padding(vertical = 6.dp).testTag("composer-cursor-auto-note"),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val levels = catalog?.efforts(engine, provider, chosen).orEmpty()
-            if (levels.isNotEmpty()) { Text("Effort"); (listOf("") + levels).forEach { effort ->
-                TextButton(enabled = enabled, onClick = { change("effort", effort) }) { Text(effort.ifBlank { "Default" }) }
-            } }
-            // A Cursor CLI model's own context and speed (iOS 5 ③, web `cursorSettingRows`), each where the runner's catalogue says the
-            // model takes it, carried in the session's model value by shared cursorModels.ts's rules (`claude-opus-5-5[context=1m,fast=true]`):
-            // a value the model doesn't offer reads as its own, and one picked back at its default is taken out.
-            if (cursorPick != null && !CursorRuntime.onAuto(engine, chosen)) CursorRuntime.settingRows(cursorPick).forEach { setting ->
-                Text(setting.title)
-                setting.values.forEach { (value, label) ->
-                    TextButton(enabled = enabled, modifier = Modifier.testTag("composer-cursor-${setting.title.lowercase()}:$value"), onClick = {
-                        change("model", CursorRuntime.encodeModel(cursorPick.model, cursorPick.parameters + (setting.id to value), cursorPick.row))
-                    }) { Text((if (value == setting.value) "✓ " else "") + label) }
-                }
-            }
-            // Asked of the engine: DeepSeek Harness enforces Default, Auto and Don't Ask alone, as the server does. Cursor CLI lists Default
-            // too, greyed with why (D6, iOS 6 ①).
-            val modes = catalog?.permissions(engine, provider, chosen).orEmpty()
-            val listed = if (engine == CursorRuntime.ENGINE && modes.isNotEmpty()) listOf("default") + modes else modes
-            val current = detail.text("permissionMode")
-            // Auto on a Claude model with none stays a pick, as in the toolbar's menu (board permission-mode-actual C1).
-            val noAuto = noAutoModel(catalog, engine, provider.ifEmpty { engine }, chosen)
-            if (listed.isNotEmpty()) { Text("Permissions"); listed.forEach { mode ->
-                TextButton(enabled = enabled && mode in modes, onClick = { change("permissionMode", mode) }, modifier = Modifier.testTag("composer-mode:$mode")) {
-                    Column {
-                        Text((if (mode == current) "✓ " else "") + (personalPermissions.firstOrNull { it.first == mode }?.second ?: mode))
-                        // What the mode does there, in the shared table's words, where it does less than its name says.
-                        (if (engine == CursorRuntime.ENGINE) CursorRuntime.modeNote(mode)
-                            else noAuto?.takeIf { mode == PermissionModes.AUTO }?.let { PermissionModeDisplay.autoNote(it, startsNext) })?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-            } }
-            if (catalog?.fast(engine, provider, chosen) == true) TextButton(enabled = enabled, onClick = { model.config(buildJsonObject { put("fastMode", detail.flag("fastMode") != true) }) }) {
-                Text(if (detail.flag("fastMode") == true) "Speed: Fast" else "Speed: Standard")
-            }
-            if (catalog != null) ProviderChoices(model, catalog, engine, provider, detail, state.draft.resumeConfig, enabled,
-                fix = openRunner?.let { open -> { engine: String -> catalog.runner.text("id")?.let { runner -> close(); open(runner, engine) } } })
-            // …and ends on the task, pushed over this run, so Back returns to it.
-            if (smart != null && taskId != null && openTask != null) {
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                TextButton(onClick = { close(); openTask(taskId) }, modifier = Modifier.testTag("composer-open-task")) { Text(TaskDetailCopy.openTask) }
-            }
-        }
-    }, confirmButton = { TextButton(onClick = close) { Text("Close") } })
-}
-
-/**
- * The Provider part of the menu (boards 4 ④⑤ and 5): only the credentials the session's [engine] runs, grouped by where they come
- * from — the runner's own sign-in (its accounts, where it keeps several: Automatic first with what it does, then each with its own
- * quota, iOS 9ee358083), or OpenCode's own configuration there; the account pools; the keys. Picking one moves the session's
- * credential and never its engine. A row this runner can't run says why and, where the engine's page on the runner fixes that,
- * goes there ([fix], iOS d2737d665). A session whose key the menu no longer lists — turned off, deleted — shows it first, under
- * its own heading, saying what became of it; a credential below fixes the session.
- */
-@Composable
-private fun ProviderChoices(model: ComposerModel, catalog: ComposerCatalog, engine: String, provider: String, detail: JsonObject, held: JsonObject,
-    enabled: Boolean, fix: ((engine: String) -> Unit)?) {
-    val antigravityKey = catalog.antigravityKeyAvailable(detail)
-    val options = catalog.credentials(engine, antigravityKey)
-    val current = catalog.current(engine, provider, antigravityKey)
-    val gone = catalog.gone(engine, provider)
-    val runnerName = RunnerPage.displayName(catalog.runner)
-    val amber = LocalOrbitColors.current.needsYou
-    val draft = model.target != null
-    // A Cursor CLI session that has talked, on a runner that can't carry its conversation: its other accounts and keys are listed but
-    // can't be picked, and the menu says why (D5, iOS 6 ④⑤) — the move the server would refuse.
-    val moveBlocked = CursorRuntime.moveBlocked(engine, detail, catalog.runner, draft)
-    fun pick(option: ProviderOption, account: String? = null) = model.config(buildJsonObject {
-        put("provider", option.id); put("engine", engine)
-        account?.let { put("account", it) }
-        // A draft lands on its workspace's lastModel where that is this engine and credential's, else their default.
-        put("model", if (draft) catalog.newSessionModel(engine, option.id, detail) else catalog.defaultModel(engine, option.id)); put("effort", "")
-    })
-    @Composable fun header(text: String) = Text(text, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    @Composable fun row(option: ProviderOption) {
-        // The one the session is on is the list's own caption, whatever stops it; any other this runner can't run says why.
-        val here = option.id == provider
-        val blocked = option.unavailable != null && !here
-        val repair = option.fixEngine?.takeIf { blocked && fix != null }
-        TextButton(enabled = enabled && (!blocked || repair != null) && !(moveBlocked && !here),
-            onClick = { if (repair != null) fix?.invoke(repair) else if (!here) pick(option) },
-            modifier = Modifier.testTag("composer-provider:${option.id}")) {
-            // What a sign-in is (`opencode auth`, a Google account) goes under its name, as the boards' menus put it.
-            Column {
-                // The runner's Claude region names no fix: the press still opens the machine's Claude Code page, which explains.
-                Text(if (blocked) "${option.label} — ${option.unavailable}" + (option.fixEngine?.takeUnless { option.regionBlocked }
-                    ?.let { ProviderChoices.fixSuffix(it, option.unavailable) } ?: "")
-                    else (if (here) "✓ " else "") + option.label)
-                option.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                option.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-        }
-    }
-    Row(Modifier.padding(top = 8.dp).testTag("composer-provider"), verticalAlignment = Alignment.CenterVertically) {
-        Text(EngineCopy.PROVIDER, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-        // A07-19 (d): a sign-in by the account in use — Automatic while Orbit picks it — OpenCode's own configuration as its own sign-in.
-        Text(gone ?: catalog.providerValue(current, engine, detail, held, draft), Modifier.testTag("composer-provider-value"),
-            color = if (gone != null) amber else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (options.none { it.id == provider } && provider.isNotEmpty()) {
-        if (current.kind == CredentialKind.KEY) header(EngineCopy.THIS_SESSIONS_KEY)
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("composer-provider-current"), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f, fill = false)) {
-                Text(current.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                current.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            gone?.let { Text("  " + if (it == EngineCopy.KEY_DELETED) "Deleted" else it, color = amber) }
-        }
-    }
-    val own = options.filter { it.kind == CredentialKind.LOGIN || it.kind == CredentialKind.OPENCODE }
-    if (own.isNotEmpty()) {
-        header(if (own.any { it.kind == CredentialKind.LOGIN && it.unavailable == null }) EngineCopy.signedInOn(runnerName) else EngineCopy.on(runnerName))
-        own.forEach { option ->
-            // An engine's own sign-in with several accounts is its accounts. On the sign-in the session is on, those are the ones it
-            // moves between — a draft starts on any of them, a session moves only where the runner carries it across; a draft on
-            // another credential of this engine lands on the one picked.
-            val here = option.id == provider
-            // Cursor CLI's are listed for a session on any runner: one that has not talked moves between them (D5), and one that has lists
-            // them greyed. None under a sign-in the runner's Claude region blocks: no session starts on any of them there.
-            val accounts = if (option.kind != CredentialKind.LOGIN || option.unavailable != null && !here || option.regionBlocked) emptyList()
-                else catalog.accountChoices(engine).takeIf { it.size >= 2 &&
-                    (draft || here && (catalog.movesAccounts(engine) || engine == CursorRuntime.ENGINE)) }.orEmpty()
-            if (accounts.isEmpty()) { row(option); return@forEach }
-            // The account this session (or draft) is on, as the Provider row names it (A07-19 (d)): Automatic while Orbit picks it,
-            // else the one picked, its own, its workspace's — Default, which dispatch resolves a sign-in with no account named to.
-            val on = if (here) catalog.accountOn(engine, detail, held, draft) else null
-            fun mark(account: String) = if (on != null && account == (if (on.automatic) EngineAccounts.AUTOMATIC else on.account)) "✓ " else ""
-            fun take(account: String) = if (here) model.config(buildJsonObject { put("account", account) }, true) else pick(option, account)
-            // A Cursor conversation that has started stays on its account: Automatic only picks where one starts.
-            AccountRow(mark(EngineAccounts.AUTOMATIC) + EngineCopy.AUTOMATIC, EngineCopy.AUTOMATIC_DETAIL, enabled && !moveBlocked,
-                spoken = "Automatic: starts on the ${ProviderEngines.cliName(engine)} account whose quota resets soonest" +
-                    if (engine == CursorRuntime.ENGINE) "" else ", and switches when it hits its limit") {
-                take(EngineAccounts.AUTOMATIC)
-            }
-            accounts.forEach { account ->
-                // Its own quota under it: "5h 12%", or what an Antigravity bucket has left, "gemini-5h 4% left". A signed-out account is a
-                // request for its sign-in, on the runner's page for the engine.
-                AccountRow(mark(account.id) + account.label, account.unavailable?.let { "$it, sign in →" } ?: account.quota,
-                    enabled && !moveBlocked && (account.unavailable == null || fix != null), nearLimit = account.nearLimit && account.unavailable == null) {
-                    if (account.unavailable == null) take(account.id) else fix?.invoke(engine)
-                }
-            }
-        }
-    }
-    options.filter { it.kind == CredentialKind.POOL }.takeIf { it.isNotEmpty() }?.let { pools -> header(EngineCopy.ACCOUNT_POOLS); pools.forEach { row(it) } }
-    options.filter { it.kind == CredentialKind.KEY }.takeIf { it.isNotEmpty() }?.let { keys -> header(EngineCopy.API_KEYS); keys.forEach { row(it) } }
-    if (moveBlocked) Text(CursorRuntime.MOVE_BLOCKED_NOTE, Modifier.padding(top = 8.dp).testTag("composer-provider-move-blocked"),
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    // A Claude subscription token is the one key on Anthropic's protocol OpenCode does not run: its absence there is said.
-    if (engine == ProviderEngines.OPENCODE) catalog.providers.filter { it.flag("pool") != true && it.text("runtime") == ProviderEngines.CLAUDE &&
-        it["engines"] is JsonArray && catalog.providerEngines(it.text("slug")) == listOf(ProviderEngines.CLAUDE) }.mapNotNull { it.text("label") ?: it.text("slug") }.takeIf { it.isNotEmpty() }?.let {
-        Text(EngineCopy.subscriptionOnly(it), Modifier.padding(top = 8.dp).testTag("composer-provider-note"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

@@ -2,12 +2,15 @@ package io.orbitd.android.directory
 
 import io.orbitd.android.core.schedule.ScheduledChatLogic
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -38,6 +41,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.composer.CloneHeard
 import io.orbitd.android.composer.CloneState
 import io.orbitd.android.composer.WorkspaceClone
+import io.orbitd.android.core.realtime.OpenListFreshness
 import kotlinx.coroutines.flow.MutableStateFlow
 import io.orbitd.android.R
 import io.orbitd.android.management.LocalSessionRecaps
@@ -73,6 +77,12 @@ internal object SessionListCopy {
     const val SETTINGS = "Settings"
     const val SEARCH = "Search sessions"
     const val LOADING = "Loading…"
+    const val UPDATING = "Updating…"
+    const val LOADING_SESSIONS = "Loading sessions…"
+    const val CONNECTING = "Connecting…"
+    const val OFFLINE_RETRY = "Offline · Tap to retry"
+    const val OFFLINE_LABEL = "Offline. Showing the saved list"
+    const val OFFLINE_HINT = "Reads the session list again"
     const val UNTAGGED = "Untagged"
     const val COORDINATOR = "Coordinator"
     const val COORDINATOR_LABEL = "Project coordinator"
@@ -459,5 +469,109 @@ internal fun DrawerUnreachableRow(data: DirectoryData, retry: () -> Unit) {
             Text(SessionListCopy.UNREACHABLE_DETAIL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (data.refreshing) RowSpinner() else TextButton(onClick = retry) { Text(SessionListCopy.RETRY) }
+    }
+}
+
+/** The workspace name over the session list, with the Open list's freshness line under it while the rows may still be the previous
+ * run's (iOS `WorkspaceTitle`, docs/mocks/ios-launch-updating). Completed / Trash say so under the name instead. */
+@Composable
+internal fun WorkspaceTitle(
+    name: String,
+    status: OpenListFreshness.Status? = null,
+    scope: SessionView = SessionView.OPEN,
+    empty: Boolean = false,
+    onRetry: () -> Unit = {},
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+        val line: Any? = status ?: scope.takeIf { it != SessionView.OPEN }
+        AnimatedContent(
+            targetState = line,
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+            label = "workspace-title-status",
+        ) { shown ->
+            when (shown) {
+                OpenListFreshness.Status.UPDATING, OpenListFreshness.Status.CONNECTING -> {
+                    val label = if (shown == OpenListFreshness.Status.CONNECTING) SessionListCopy.CONNECTING
+                    else if (empty) SessionListCopy.LOADING_SESSIONS else SessionListCopy.UPDATING
+                    Row(
+                        Modifier.testTag("open-list-status").semantics(mergeDescendants = true) {},
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            Modifier.size(11.dp).clearAndSetSemantics {},
+                            color = muted,
+                            trackColor = muted.copy(alpha = 0.22f),
+                            strokeWidth = 1.5.dp,
+                        )
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall, color = muted)
+                    }
+                }
+                OpenListFreshness.Status.OFFLINE -> {
+                    val amber = LocalOrbitColors.current.needsYou
+                    Row(
+                        Modifier.testTag("open-list-status")
+                            .clickable(role = Role.Button, onClickLabel = SessionListCopy.OFFLINE_HINT, onClick = onRetry)
+                            .semantics(mergeDescendants = true) { contentDescription = SessionListCopy.OFFLINE_LABEL },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(Modifier.size(6.dp).background(amber, CircleShape))
+                        Text(SessionListCopy.OFFLINE_RETRY, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelSmall, color = amber)
+                    }
+                }
+                is SessionView -> Text(
+                    shown.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = muted,
+                    modifier = Modifier.testTag("page-bar-subtitle"),
+                )
+                else -> Unit
+            }
+        }
+    }
+}
+
+private val PLACEHOLDER_WIDTHS = listOf(
+    0.72f to 0.46f, 0.60f to 0.52f, 0.80f to 0.38f,
+    0.55f to 0.60f, 0.68f to 0.42f, 0.76f to 0.50f,
+)
+
+/** Grey rows standing in for a session list that has never been read on this phone (iOS `SessionListPlaceholder`,
+ * docs/mocks/ios-launch-updating board 02 ④), in place of a blank page with a centred "Loading…" or spinner. */
+@Composable
+internal fun SessionListPlaceholder(modifier: Modifier = Modifier) {
+    val fill = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f)
+    Column(modifier.fillMaxWidth().testTag("session-list-placeholder").clearAndSetSemantics {}) {
+        PLACEHOLDER_WIDTHS.forEach { (top, bottom) ->
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.fillMaxWidth(top).height(12.dp).background(fill, CircleShape))
+                Box(Modifier.fillMaxWidth(bottom).height(10.dp).background(fill, CircleShape))
+            }
+            RowDivider()
+        }
+    }
+}
+
+/** iOS `ContentUnavailableView`: a muted glyph over the list's empty or loading title. */
+@Composable
+internal fun SessionListEmptyState(icon: Int, title: String, modifier: Modifier = Modifier) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier.padding(horizontal = 24.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(44.dp), tint = muted.copy(alpha = 0.7f))
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
     }
 }

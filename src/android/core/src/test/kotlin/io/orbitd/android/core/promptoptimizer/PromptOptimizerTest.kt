@@ -271,6 +271,17 @@ class PromptOptimizerTest {
         assertEquals("The agent receives the original prompt.", PromptOptimizerCopy.agentReceives(null))
     }
 
+    @Test fun thePhoneSheetCopyMatchesIos() {
+        assertEquals("Edit", PromptOptimizerCopy.EDIT)
+        assertEquals("Show", PromptOptimizerCopy.SHOW)
+        assertEquals("Hide", PromptOptimizerCopy.HIDE)
+        assertEquals("Sent to the agent in English", PromptOptimizerCopy.sentToAgent("en"))
+        assertEquals("Sent to the agent in Japanese", PromptOptimizerCopy.sentToAgent("ja"))
+        assertEquals("Sent to the agent in English", PromptOptimizerCopy.sentToAgent(null))
+        assertEquals("Used this session's last 106 turns · session recap",
+            PromptOptimizerCopy.usedLine(listOf("this session's last 106 turns", "session recap")))
+    }
+
     // optimizedTranslation (D2)
 
     private val boardPrompt =

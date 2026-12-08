@@ -1,0 +1,68 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+:root{--bg-raised:#fff;--bg-hover:#f5f6f7;--border:#dee0e3;--border-subtle:#eceef1;--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--brand:#3370ff;--brand-tint:#eaf1ff;--fill-muted:#f2f3f5;--ok:#1f8a4c}
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font:14px/1.5 Inter,NotoSC,sans-serif;color:var(--text-1);width:1500px;padding:28px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--text-2);margin:0 0 20px;font-size:13px}
+.row{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:18px;margin-bottom:18px}
+.panel{background:#fff;border-radius:12px;border:1px solid var(--border);overflow:hidden;display:flex;flex-direction:column}
+.ph{padding:10px 16px;border-bottom:1px solid var(--border-subtle);font-weight:600;display:flex;gap:8px;align-items:center}
+.tag{font-size:11px;font-weight:600;padding:1px 8px;border-radius:10px;background:var(--fill-muted);color:var(--text-2)}.tag.rec{background:#e8f7ee;color:var(--ok)}
+.pb{padding:16px 20px;flex:1;position:relative;min-height:400px}
+.cap{padding:10px 16px 14px;font-size:12.5px;color:var(--text-2);border-top:1px dashed var(--border-subtle);font-family:NotoSC,Inter}
+.trigger{position:absolute;right:28px;top:14px;color:var(--text-3);font-size:15px}
+.menu{position:absolute;right:22px;top:46px;width:230px;background:#fff;border:1px solid var(--border-subtle);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.12);padding:6px}
+.mi{display:flex;justify-content:space-between;align-items:center;padding:7px 14px;font-size:15px;border-radius:8px}
+.mi .ck{color:var(--text-2)}.mi .ch{color:var(--text-3)}
+.sep{height:1px;background:var(--border-subtle);margin:6px 12px}
+.new{background:var(--brand-tint);outline:2px solid var(--brand);outline-offset:-2px}
+.list{border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;margin-top:30px}
+.session-row{display:flex;gap:10px;min-height:60px;padding:8px 12px;border-bottom:1px solid var(--bg-hover);align-items:center}
+.session-row:last-child{border-bottom:0}
+.dot{width:8px;height:8px;border-radius:4px;flex:none;background:var(--brand)}
+.dot.idle{background:#c9cdd4}
+.b{flex:1;min-width:0}.l1{display:flex;gap:8px;align-items:center}
+.session-title{flex:1;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.when{font-size:12px;color:var(--text-3)}
+.session-preview{font-size:13px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.done .session-title{color:var(--text-2)}
+.done-mark{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--ok);background:#e8f7ee;border-radius:9px;padding:0 7px;flex:none}
+.hl{outline:2px solid var(--brand);outline-offset:-2px;border-radius:9px}
+.dec{background:#fff;border-radius:12px;border:1px solid var(--border);padding:16px 22px;font-family:NotoSC,Inter;font-size:13.5px}
+.dec h2{font-size:15px;margin:0 0 8px}.dec ol{margin:0;padding-left:20px}.dec li{margin:7px 0}
+.dec em{font-style:normal;color:var(--ok);font-weight:600}
+</style></head><body>
+<h1>会话列表范围菜单 · 加 All</h1>
+<p class="sub">Hand-drawn board: the frame is illustrative, but the menu and rows use the real class names (<code>.scope-menu-row</code>, <code>.session-row</code>, <code>.session-title</code>, <code>.session-preview</code>) and the light token values from index.css. New elements have a blue outline. This board replaces 01 (Download all), which misread the request.</p>
+<div class="row">
+ <div class="panel"><div class="ph">现状 <span class="tag">Today</span></div><div class="pb">
+  <span class="trigger">Open ⌄</span>
+  <div class="menu"><div class="mi">Open<span class="ck">✓</span></div><div class="mi">Completed</div><div class="mi">Trash</div>
+  <div class="sep"></div><div class="mi">Filter by Tag<span class="ch">›</span></div><div class="mi">Group by Tag</div><div class="sep"></div><div class="mi">New Folder…</div></div></div>
+  <div class="cap">只能分别看 Open 或 Completed，找一条不记得是否已完成的会话要来回切。</div></div>
+
+ <div class="panel"><div class="ph">菜单 · All 在最前 <span class="tag rec">推荐</span></div><div class="pb">
+  <span class="trigger">All ⌄</span>
+  <div class="menu"><div class="mi new">All<span class="ck">✓</span></div><div class="mi">Open</div><div class="mi">Completed</div><div class="mi">Trash</div>
+  <div class="sep"></div><div class="mi">Filter by Tag<span class="ch">›</span></div><div class="mi">Group by Tag</div><div class="sep"></div><div class="mi">New Folder…</div></div></div>
+  <div class="cap">和 Filter by Tag 子菜单里的 “All” 一样，All 放在第一位，它是范围最大的一项。选中后，菜单按钮显示 “All”。Trash 仍然是单独的一项。</div></div>
+
+ <div class="panel"><div class="ph">选中 All 后的列表</div><div class="pb">
+  <span class="trigger">All ⌄</span>
+  <div class="list">
+   <div class="session-row"><span class="dot"></span><div class="b"><div class="l1"><span class="session-title">Migrate leftover antd to ndc-ui</span><span class="when">10:29</span></div><div class="session-preview">Deployed ndc-web 2c932a2…</div></div></div>
+   <div class="session-row done"><span class="dot idle"></span><div class="b"><div class="l1"><span class="session-title">FS sandbox storage budget</span><span class="done-mark hl">✓ Completed</span><span class="when">09:12</span></div><div class="session-preview">B1b lab kit verified on gVisor…</div></div></div>
+   <div class="session-row"><span class="dot idle"></span><div class="b"><div class="l1"><span class="session-title">Dashboards for the monitoring stack</span><span class="when">Yesterday</span></div><div class="session-preview">Grafana panels for the apiserver…</div></div></div>
+   <div class="session-row done"><span class="dot idle"></span><div class="b"><div class="l1"><span class="session-title">Release v1.42 clients</span><span class="done-mark hl">✓ Completed</span><span class="when">Dec 2</span></div><div class="session-preview">TestFlight build 418 uploaded…</div></div></div>
+  </div></div>
+  <div class="cap">Open 和 Completed 的会话按最近活动时间混排。已完成的会话标题变为次要色，并带一个 “✓ Completed” 标记。置顶的会话仍然排在最前。</div></div>
+</div>
+<div class="dec"><h2>待定（每项附建议）</h2><ol>
+<li><b>位置</b>：All 在 Open 之前 / Trash 之后。<em>建议在最前</em>，与 Filter by Tag 子菜单中 All 的位置一致。</li>
+<li><b>范围</b>：All = Open + Completed，<em>建议不含 Trash</em>，已删除的会话不应混进日常列表。</li>
+<li><b>已完成会话的标记</b>：<em>建议用 “✓ Completed” 小标记加次要色标题</em>；另一种方案是只把标题变灰、不加标记（更安静，但不易分辨）。</li>
+<li><b>默认视图</b>：<em>建议仍默认 Open</em>，All 是可选项，会被记住。</li>
+<li><b>实现</b>：服务端的会话列表要新增 <code>view=all</code>（目前只有 open / completed / trash）；先做 web，iOS/Android 另开任务跟进。</li>
+</ol></div>
+</body></html>

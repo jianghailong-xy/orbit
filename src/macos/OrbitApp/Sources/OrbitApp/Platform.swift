@@ -311,10 +311,11 @@ extension View {
 
     /// macOS: the web's window (Shared foundation: Title bar and toolbar, Window frame): no window title, a toolbar
     /// with no band of its own, and the canvas grey behind everything. The traffic lights and the sidebar toggle stay.
-    /// No-op on iOS.
-    @ViewBuilder func orbitWebWindowChrome() -> some View {
+    /// When `onFullScreenChange` is supplied, reports whether the hosting `NSWindow` is in native fullscreen so the
+    /// sidebar header can collapse its traffic-light band cleanly. No-op on iOS.
+    @ViewBuilder func orbitWebWindowChrome(onFullScreenChange: ((Bool) -> Void)? = nil) -> some View {
         #if os(macOS)
-        self.background(WebWindowChrome())
+        self.background(WebWindowChrome(onFullScreenChange: onFullScreenChange))
             .modifier(WindowToolbarHidden())
             .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())
@@ -423,15 +424,44 @@ private struct TitlebarSeparatorRemover: NSViewRepresentable {
 }
 
 /// Reaches the hosting `NSWindow` to draw it as the web's: the title hidden (each page heads itself), the title
-/// bar see-through, and the window's own fill the canvas the sidebar and the panel sit on.
+/// bar see-through, and the window's own fill the canvas the sidebar and the panel sit on. Also observes native
+/// fullscreen transitions so the sidebar header can adapt when macOS hides or restores the traffic lights.
 private struct WebWindowChrome: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { HookView() }
+    var onFullScreenChange: ((Bool) -> Void)?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = HookView()
+        view.onFullScreenChange = onFullScreenChange
+        return view
+    }
     // SwiftUI sets the window's title again as pages change; hide it again with them.
-    func updateNSView(_ nsView: NSView, context: Context) { (nsView as? HookView)?.apply() }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let hook = nsView as? HookView else { return }
+        hook.onFullScreenChange = onFullScreenChange
+        hook.apply()
+    }
+
+    /// Holds NotificationCenter tokens off `@MainActor` so deallocation always unregisters cleanly.
+    private final class ObserverBag {
+        var tokens: [NSObjectProtocol] = []
+        func replace(with next: [NSObjectProtocol]) {
+            clear()
+            tokens = next
+        }
+        func clear() {
+            let nc = NotificationCenter.default
+            for token in tokens { nc.removeObserver(token) }
+            tokens.removeAll()
+        }
+        deinit { clear() }
+    }
 
     private final class HookView: NSView {
+        var onFullScreenChange: ((Bool) -> Void)?
         private weak var configuredWindow: NSWindow?
         private weak var cachedSplit: NSSplitView?
+        private let fullScreenObservers = ObserverBag()
+        private var lastReportedFullScreen: Bool?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -441,7 +471,10 @@ private struct WebWindowChrome: NSViewRepresentable {
         }
 
         func apply() {
-            guard let window else { return }
+            guard let window else {
+                fullScreenObservers.clear()
+                return
+            }
             if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
             if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
@@ -450,12 +483,46 @@ private struct WebWindowChrome: NSViewRepresentable {
                 configuredWindow = window
                 cachedSplit = nil
                 window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
+                installFullScreenObservers(for: window)
+                reportFullScreen(window.styleMask.contains(.fullScreen))
             }
             if cachedSplit == nil, let content = window.contentView {
                 cachedSplit = Self.firstSplitView(in: content)
             }
             if let split = cachedSplit {
                 SplitDividerHiding.apply(to: split)
+            }
+        }
+
+        private func installFullScreenObservers(for window: NSWindow) {
+            let nc = NotificationCenter.default
+            fullScreenObservers.replace(with: [
+                nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.reportFullScreen(true) }
+                },
+                nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                    }
+                },
+                nc.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.reportFullScreen(false) }
+                },
+                nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self, weak window] _ in
+                    MainActor.assumeIsolated {
+                        guard let window else { return }
+                        self?.reportFullScreen(window.styleMask.contains(.fullScreen))
+                    }
+                }
+            ])
+        }
+
+        private func reportFullScreen(_ fullScreen: Bool) {
+            guard lastReportedFullScreen != fullScreen else { return }
+            lastReportedFullScreen = fullScreen
+            DispatchQueue.main.async { [weak self] in
+                self?.onFullScreenChange?(fullScreen)
             }
         }
 
@@ -469,6 +536,18 @@ private struct WebWindowChrome: NSViewRepresentable {
             }
             return nil
         }
+    }
+}
+
+/// Whether the macOS main window is currently in native fullscreen (traffic lights hidden).
+private struct MacWindowFullScreenKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var macWindowFullScreen: Bool {
+        get { self[MacWindowFullScreenKey.self] }
+        set { self[MacWindowFullScreenKey.self] = newValue }
     }
 }
 
@@ -598,11 +677,11 @@ private struct OrbitListRowHoverModifier: ViewModifier {
     }
 }
 
-/// Horizontal inset of the macOS `orbitListRow` background pill from the list's edges.
-/// Defaults to `OrbitTokens.Space.listInset` (8pt); the session list sets `OrbitTokens.Space.paneGutter` (20pt)
-/// so its row pills align flush with its header controls.
+/// Horizontal inset of the macOS `orbitListRow` background pill from the row content's edges.
+/// Defaults to `-6` for rows using `List`'s default cell insets; full-bleed rows (`.listRowInsets(EdgeInsets())`)
+/// such as the session list set `OrbitTokens.Space.paneGutter` (20pt) so their pills align flush with header controls.
 private struct OrbitListRowInsetKey: EnvironmentKey {
-    static let defaultValue: CGFloat = OrbitTokens.Space.listInset
+    static let defaultValue: CGFloat = -6
 }
 
 extension EnvironmentValues {
@@ -614,6 +693,12 @@ extension EnvironmentValues {
 
 /// Draws the web list row's selection and hover background pill (`--brand-tint`, `--brand-tint-hover`,
 /// `--bg-hover`) on macOS.
+///
+/// Drawn with `.background(...)` inside the cell rather than `.listRowBackground(...)`: on macOS
+/// `NSTableView`-backed `List`s, `.listRowBackground` is a row-level trait cached on `NSTableRowView`
+/// and does not re-render when a row's local `@State` hover flag toggles, which left the row body
+/// white while only the hover `⋯` overlay appeared. Keeping `.listRowBackground(Color.clear)` static
+/// and painting the pill in `.background(...)` updates it in the same frame as hover overlays.
 private struct OrbitListRowBackgroundModifier: ViewModifier {
     @Environment(\.orbitListRowHorizontalInset) private var horizontalInset
     let selected: Bool
@@ -624,13 +709,14 @@ private struct OrbitListRowBackgroundModifier: ViewModifier {
         content
             .font(.orbitListTitle)
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
-            .contentShape(Rectangle())
-            .listRowBackground(
+            .background(
                 RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                     .fill(Self.fill(selected: selected, hovered: hovered))
                     .padding(.horizontal, horizontalInset)
                     .padding(.vertical, 1)
             )
+            .contentShape(Rectangle())
+            .listRowBackground(Color.clear)
     }
 
     private static func fill(selected: Bool, hovered: Bool) -> Color {

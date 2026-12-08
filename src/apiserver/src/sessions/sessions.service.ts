@@ -4721,14 +4721,14 @@ export class SessionsService {
       includeLanding?: boolean;
       /** The workspaces a token confined to them may see (`workspaceConfinement`). */
       confinedTo?: readonly string[];
-      view?: 'open' | 'completed' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
+      view?: 'open' | 'completed' | 'all' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
       limit?: number;
       /** A workspace's Scheduled runs folder: its scheduled runs' sessions alone, which every other read leaves out. */
       scheduled?: boolean;
     },
   ) {
     // Open = neither completed nor deleted; Completed = completed but not deleted;
-    // Trash = deleted, regardless of completion state. Legacy view names remain aliases.
+    // All = Open and Completed together (not deleted); Trash = deleted, regardless of completion state. Legacy view names remain aliases.
     // `system` is a removed scope retained only for installed older clients; explicitly
     // return no rows so it can never fall through and duplicate Open.
     const view =
@@ -4754,7 +4754,9 @@ export class SessionsService {
           ? Prisma.sql`FALSE`
           : view === 'completed'
             ? Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NOT NULL AND s.deleted_at IS NULL AND (${kindAllowed})`
-            : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND (${kindAllowed})`;
+            : view === 'all'
+              ? Prisma.sql`s.deleted_at IS NULL AND (${kindAllowed})`
+              : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND (${kindAllowed})`;
     const runnerFilter = filters.runnerId
       ? Prisma.sql`AND s.assigned_runner_id = ${filters.runnerId}::uuid`
       : Prisma.empty;
@@ -4843,7 +4845,7 @@ export class SessionsService {
       includeLanding?: boolean;
       /** The workspaces a token confined to them may see (`workspaceConfinement`). */
       confinedTo?: readonly string[];
-      view?: 'open' | 'completed' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
+      view?: 'open' | 'completed' | 'all' | 'trash' | 'active' | 'archived' | 'deleted' | 'system';
       limit?: number;
       /** A workspace's Scheduled runs folder: its scheduled runs' sessions alone, which every other read leaves out. */
       scheduled?: boolean;
@@ -5246,7 +5248,7 @@ export class SessionsService {
    */
   async projectPlacement(
     ownerId: string,
-    opts: { projectIds: readonly string[]; view: 'open' | 'completed'; confinedTo?: readonly string[] },
+    opts: { projectIds: readonly string[]; view: 'open' | 'completed' | 'all'; confinedTo?: readonly string[] },
   ): Promise<ProjectPlacement[]> {
     const requested = [...new Set(opts.projectIds)];
     if (requested.length === 0) return [];
@@ -5383,7 +5385,7 @@ export class SessionsService {
       deletedAt: null,
       ...(opts.view === 'open'
         ? { completedAt: null, archivedAt: null }
-        : { NOT: { completedAt: null, archivedAt: null } }),
+        : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
       sessionKind: SESSION_KIND_CONVERSATION,
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
     };
@@ -5499,7 +5501,7 @@ export class SessionsService {
       id: s.id, folderId: s.folderId, pinnedAt: s.pinnedAt, listedAt: s.listedAt, createdAt: s.createdAt,
       lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId, row,
     });
-    if (view !== 'open' || scoped.length === 0) return scoped.map((s) => place(s, null));
+    if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
     const [cards, decisions] = await Promise.all([
       this.liveCardCounts(scoped),
       readOwnerDecisionsBySession(this.prisma, ownerId, { sessionIds: scoped.map((s) => s.id) }),
@@ -13918,17 +13920,40 @@ export class SessionsService {
    * the commit, each is hinted, which delivers what the swap held. Null when the swap is not the pending one.
    */
   async applyClaudeAccountSwap(
-    runnerId: string, added: string, attempt: Date, formerDefaultEmail: string | null = null,
+    runnerId: string,
+    added: string,
+    attempt: Date,
+    formerDefaultEmail: string | null = null,
+    defaultMoved = true,
   ): Promise<ClaudeAccountSwapApplied | null> {
-    const applied = await withTransactionRetry(this.prisma, (tx) => swapClaudeAccountRecords(tx, runnerId, added, attempt, async (lockTx, id) => {
-      await lockTx.$queryRaw`SELECT id FROM "session" WHERE id = ${id}::uuid FOR UPDATE`;
-      await this.insertTurnLocked(lockTx, id, {
-        kind: 'reload',
-        content: JSON.stringify({ provider: AgentProvider.CLAUDE }),
-        clientTurnId: randomUUID(),
-        senderClient: 'orbit',
-      });
-    }, formerDefaultEmail), loggedRetry(this.logger, 'sessions.applyClaudeAccountSwap'));
+    const applied = await withTransactionRetry(
+      this.prisma,
+      (tx) => swapClaudeAccountRecords(tx, runnerId, added, attempt, async (lockTx, ids) => {
+        await lockTx.$queryRaw`SELECT id FROM "session" WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+        const content = JSON.stringify({ provider: AgentProvider.CLAUDE });
+        for (let i = 0; i < ids.length; i += 1000) {
+          const chunk = ids.slice(i, i + 1000);
+          const latest = await lockTx.conversationTurn.groupBy({
+            by: ['sessionId'],
+            where: { sessionId: { in: chunk } },
+            _max: { seq: true },
+          });
+          const maxSeq = new Map(latest.map((row) => [row.sessionId, row._max.seq ?? 0]));
+          await lockTx.conversationTurn.createMany({
+            data: chunk.map((sessionId) => ({
+              sessionId,
+              seq: (maxSeq.get(sessionId) ?? 0) + 1,
+              kind: 'reload',
+              content,
+              clientTurnId: randomUUID(),
+              status: 'PENDING',
+              senderClient: 'orbit',
+            })),
+          });
+        }
+      }, formerDefaultEmail, defaultMoved),
+      loggedRetry(this.logger, 'sessions.applyClaudeAccountSwap', { transaction: { maxWait: 10_000, timeout: 30_000 } }),
+    );
     for (const id of applied?.release ?? []) this.realtime.notifyInbox(id);
     return applied;
   }

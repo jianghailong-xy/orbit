@@ -247,11 +247,13 @@ class ComposerDeviceTest {
             capture("attachment-only-sent")
             appClick(staged.name)
             val oldClip = app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.uri
-            appClick("Copy")
+            compose.onNodeWithTag("attachment-share").performClick()
+            appClick("Copy file")
             compose.waitUntil(5000) { app.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.uri?.let { it != oldClip } == true }
             val clip=app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).uri!!
             assertArrayEquals(bytes,resolver.openInputStream(clip)!!.use { it.readBytes() })
-            compose.waitUntil(5000) { compose.onNodeWithText("Share",useUnmergedTree=true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled)==null }
+            compose.waitUntil(5000) { compose.onNodeWithTag("attachment-share").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled)==null }
+            compose.onNodeWithTag("attachment-share").performClick()
             appClick("Share")
             capture("system-share")
             compose.waitUntil(10000) { systemNode("A07 receiver")!=null }
@@ -286,14 +288,16 @@ class ComposerDeviceTest {
             assertEquals(sha(bytes),systemNode("Received file")!!.contentDescription.toString())
             capture("share-recipient-read")
             shellBytes("input keyevent KEYCODE_BACK")
-            appClick("Open")
+            compose.onNodeWithTag("attachment-share").performClick()
+            appClick("Open in another app")
             systemClick("A07 receiver")
             if (systemNode("Just once") != null) systemClick("Just once")
             compose.waitUntil(5000) { systemNode("Received file") != null }
             assertEquals(sha(bytes),systemNode("Received file")!!.contentDescription.toString())
             capture("open-recipient-read")
             shellBytes("input keyevent KEYCODE_BACK")
-            appClick("Download")
+            compose.onNodeWithTag("attachment-share").performClick()
+            appClick("Save to Files")
             selectFilesRoot("Downloads")
             var filename:AccessibilityNodeInfo?=null
             compose.waitUntil(5000) { filename=systemFind { it.isEditable };filename!=null }
@@ -306,12 +310,12 @@ class ComposerDeviceTest {
             shellBytes("rm /sdcard/Download/$exportName")
             // A real external process reads the temporary grant and publishes its digest in the UI.
             File(evidence,"attachment-digest.txt").writeText(sha(bytes)+"\n")
-            appClick("Close attachment")
+            appClick("Done")
             val att=stats()["attachments"]!!.jsonObject.values.single().jsonObject
             assertEquals(sha(bytes),att["sha256"]!!.jsonPrimitive.content)
             assertEquals(1,att["references"]!!.jsonArray.size)
-            // The in-app reader reads the text file as it opens (A07-1); Copy, Share, Open and Download each fetch it again.
-            assertEquals(5,stats()["downloads"]!!.jsonArray.size)
+            // The in-app reader fetches once on open and reuses the loaded bytes for Copy, Share, Open and Save.
+            assertEquals(1,stats()["downloads"]!!.jsonArray.size)
             assertTrue(resolver.persistedUriPermissions.none { it.uri==uri })
         } finally { resolver.delete(uri,null,null) }
     }
@@ -844,22 +848,40 @@ class ComposerDeviceTest {
     @Test fun a07cModelMenuEnginesAccountsAndKeys() = journey("a07c-model-menu") {
         login("""{"runnerExtra":{"capabilities":["codex-account-move/v1"],
             "antigravity":{"supported":true,"installed":true,"version":"1.2.16","envKeyAvailable":true,"authSource":"google","googleLogin":"available"},
+            "modelCatalog":{
+              "codex":[{"value":"fixture-model","label":"Fixture One","reasoningLevels":["low","high"],"serviceTiers":["priority"],"permissionModes":["default","plan"]},{"value":"fixture-model-2","label":"Fixture Two"}],
+              "claude":[{"value":"claude-model","label":"Claude model"}],
+              "antigravity":[
+              {"value":"gemini-4-neon","label":"Gemini 4 Neon","reasoningLevels":["low","medium","high"],"defaultReasoningLevel":"medium"},
+              {"value":"gemini-4-carbon","label":"Gemini 4 Carbon","reasoningLevels":["low","medium","high"]},
+              {"value":"gemini-4-hydrogen","label":"Gemini 4 Hydrogen","reasoningLevels":["low","medium","high"]},
+              {"value":"orchestrator-neon","label":"Orchestrator (Neon)","reasoningLevels":["low","medium","high"]},
+              {"value":"orchestrator-carbon","label":"Orchestrator (Carbon)","reasoningLevels":["low","medium","high"]},
+              {"value":"orchestrator-argon","label":"Orchestrator (Argon)","reasoningLevels":["low","medium","high"]},
+              {"value":"claude-opus-5-5","label":"Claude Opus 5.5","reasoningLevels":["low","medium","high","max"]},
+              {"value":"claude-sonnet-5-5","label":"Claude Sonnet 5.5","reasoningLevels":["low","medium","high"]}
+            ]},
             "engines":[{"engine":"kimi","installed":true,"auth":"yes"},{"engine":"opencode","installed":true},
               {"engine":"codex","installed":true,"auth":"yes","accounts":[{"id":"default","name":"Default","auth":"yes"},{"id":"1a2b3c4d","name":"Second account","auth":"yes"},{"id":"deadbeef","name":"Expired account","auth":"no"}]},
               {"engine":"antigravity","installed":true,"auth":"yes","authSource":"google"},
               {"engine":"claude","installed":true,"auth":"yes","accounts":[{"id":"default","name":"Default","auth":"yes"},{"id":"abcd1234","name":"Claude account","auth":"yes"}]}]},
             "providers":[{"slug":"custom-codex","label":"Custom account","runtime":"codex","models":[{"value":"custom-model","label":"Custom model"}]},
               {"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek","runsOnOpenCode":true,"models":[{"value":"deepseek-chat","label":"DeepSeek Chat"}]}]}""")
-        modelChip(); compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-engine-title").fetchSemanticsNodes().isNotEmpty() }
+        modelChip(); compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-list").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
-        awaitText("Switches to soonest reset")
+        capture("a07c-session-model-root")
+        compose.onNodeWithTag("composer-provider").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-submenu-back").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Automatic: starts on the Codex account whose quota resets soonest, and switches when it hits its limit").assertExists()
-        File(evidence,"a07c-session-menu.txt").writeText(dialogTexts().joinToString("\n"))
+        fun popupTexts() = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasText("", substring = true)).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString(" | ") { t -> t.text } }
+        File(evidence,"a07c-session-menu.txt").writeText(popupTexts().joinToString("\n"))
         capture("a07c-session-model-menu")
-        compose.onNodeWithText("Close").performClick()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.startNewSession()
         fun engineList(): List<String> {
+            compose.waitUntil(15000) { compose.onAllNodesWithTag("new-session-engine").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("new-session-engine").performClick()
             compose.waitUntil(15000) { compose.onAllNodesWithTag("engine:claude").fetchSemanticsNodes().isNotEmpty() }
             return dialogTexts()
@@ -871,23 +893,32 @@ class ComposerDeviceTest {
             engines.map { it.substringBefore(" | ").removeSuffix(" | ✓") }.filter { it in order })
         capture("a07c-draft-engine-list")
         compose.onNodeWithTag("engine:antigravity").performClick(); awaitEngine("Antigravity CLI")
-        compose.onNodeWithTag("composer-model").performClick(); awaitText("Google account")
+        compose.onNodeWithTag("composer-model").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-list").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Antigravity CLI")
         capture("a07c-draft-antigravity-sign-in")
-        compose.onNodeWithText("Close").performClick()
+        compose.onNodeWithTag("composer-effort").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-effort:high").fetchSemanticsNodes().isNotEmpty() }
+        capture("a07c-draft-antigravity-effort")
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
         engineList(); compose.onNodeWithTag("engine:opencode").performClick(); awaitEngine("OpenCode")
         // The Provider row says "Own sign-in" for OpenCode's own configuration since A07-19 (d) (A07e, d66ddbc8e); the row under
         // "On Fixture runner" keeps the full name.
         compose.onNodeWithTag("composer-model").performClick(); awaitText("Own sign-in")
-        val all = dialogTexts()
+        compose.onNodeWithTag("composer-provider").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-submenu-back").fetchSemanticsNodes().isNotEmpty() }
+        val all = popupTexts()
         File(evidence,"a07c-draft-menu.txt").writeText(all.joinToString("\n"))
         // OpenCode's Provider section: its own sign-in, then the keys it runs — the DeepSeek key, by its own name.
-        val rows = all.drop(all.indexOf("Provider") + 2)
-        assertEquals(listOf("On Fixture runner", "✓ OpenCode's own sign-in | opencode auth", "API keys", "DeepSeek"), rows.filter { it != "Close" })
-        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo()
+        val rows = all.drop(1)
+        assertEquals(listOf("On Fixture runner", "OpenCode's own sign-in | Current · opencode auth", "API keys", "DeepSeek"), rows)
+        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo()
         capture("a07c-draft-opencode-keys")
-        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-        awaitText("✓ DeepSeek Chat")
-        compose.onNodeWithText("Close").performClick()
+        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("composer-model").performClick()
+        compose.waitUntil(15000) { compose.onAllNodes(hasText("DeepSeek Chat") and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-menu").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("composer-input").performTextInput("A07-6 on OpenCode with the DeepSeek key")
         clickSendWhenEnabled(); awaitCreatedSession()
         val created = stats()["creations"]!!.jsonArray.single().jsonObject
@@ -1180,10 +1211,83 @@ class ComposerDeviceTest {
         capture("a07c-markdown-preview")
         appClick("Source"); awaitText("# Release notes")
         capture("a07c-markdown-source")
-        appClick("Close attachment")
+        appClick("Done")
         appClick("build.log"); awaitText("3 lines"); awaitText("BUILD SUCCESSFUL in 4m")
         capture("a07c-text-file")
-        appClick("Close attachment")
+        appClick("Done")
+    }
+
+    /** Full iOS-parity attachment preview walk on a real Android device: linked Kotlin file (title preserved, unwrapped, wrapped, Find, Share menu), Markdown Preview/Source, and binary no-preview card. */
+    @Test fun a07cAttachmentPreviewParityWalk() = journey("a07c-attachment-parity") {
+        val ktId = "01a250bb-7334-7343-8bab-3aa592e61eff"
+        val mdId = "11111111-1111-4111-8111-111111111111"
+        val zipId = "33333333-3333-4333-8333-333333333333"
+        val ktText = buildString {
+            appendLine("package io.orbitd.android.composer")
+            appendLine()
+            appendLine("import android.graphics.Bitmap")
+            appendLine("import androidx.compose.ui.test.*")
+            appendLine("import io.orbitd.android.core.auth.AuthState")
+            appendLine("import io.orbitd.android.core.net.ApiResponse")
+            appendLine("import org.junit.Assert.assertTrue")
+            appendLine("import org.junit.Test")
+            appendLine()
+            appendLine("/** Verifies the composer input card uses its full height budget so multi-line drafts display all lines cleanly. */")
+            appendLine("class ComposerMultilineInputTest : ComposerShellTest() {")
+            for (i in 12..107) {
+                appendLine("    fun testCase$i() = assertTrue(\"line $i stays readable even when it extends beyond the narrow phone viewport\", true)")
+            }
+            append("}")
+        }
+        val ktJson = kotlinx.serialization.json.JsonPrimitive(ktText).toString()
+        val zipBase64 = android.util.Base64.encodeToString(byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(2048), android.util.Base64.NO_WRAP)
+        login("""{"files":{
+              "$ktId":{"name":"ComposerMultilineInputTest.kt","mime":"text/x-kotlin","text":$ktJson},
+              "$mdId":{"name":"release-notes.md","mime":"text/markdown","text":"# Release notes\n\n- **Fixed** attachment viewer parity\n- Added line numbers, Wrap, Find, and scrub rail\n"},
+              "$zipId":{"name":"release-bundle.zip","mime":"application/zip","base64":"$zipBase64"}},
+            "rows":[
+              {"seq":1,"type":"assistant","payload":{"text":"Review [ComposerMultilineInputTest.kt](orbit-attachment:$ktId \"ComposerMultilineInputTest.kt\")"}},
+              {"seq":2,"type":"user","payload":{"text":"Files attached","attachments":[
+                {"id":"$mdId","name":"release-notes.md","mime":"text/markdown"},
+                {"id":"$zipId","name":"release-bundle.zip","mime":"application/zip"}]}}]}""")
+
+        awaitText("ComposerMultilineInputTest.kt")
+        appClick("ComposerMultilineInputTest.kt")
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("attachment-text").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("attachment-title").assertTextEquals("ComposerMultilineInputTest.kt")
+        awaitText("108 lines")
+        capture("01-kotlin-unwrapped")
+
+        compose.onNodeWithTag("attachment-wrap").performClick()
+        compose.waitForIdle()
+        capture("02-kotlin-wrapped")
+
+        compose.onNodeWithTag("attachment-find").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("attachment-find-input").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("attachment-find-input").performTextInput("testCase")
+        awaitText("1 / 96")
+        capture("03-kotlin-find")
+        compose.onNodeWithTag("attachment-find-close").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("attachment-share").performClick()
+        awaitText("Save to Files")
+        capture("04-share-menu")
+        shellBytes("input keyevent KEYCODE_BACK")
+        compose.waitForIdle()
+        appClick("Done")
+
+        appClick("release-notes.md")
+        awaitText("4 lines"); awaitText("Release notes")
+        capture("05-markdown-preview")
+        appClick("Source"); awaitText("# Release notes")
+        capture("06-markdown-source")
+        appClick("Done")
+
+        appClick("release-bundle.zip")
+        awaitText("No preview available")
+        capture("07-binary-fallback")
+        appClick("Done")
     }
 
     private fun imageSignature(image:Bitmap):String {

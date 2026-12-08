@@ -70,7 +70,6 @@ import { currentProviderChoice, engineProviders, engineTitleFor, type ChoiceSour
 import { BrandMark } from './NewSessionProviderHero';
 import { encodeId, routeId } from '../lib/idCodec';
 import { revealOwnerConfirmationCard } from './DecisionRail';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { supersessionNote, taskOutcomeChip } from '../lib/taskOutcome';
 import { taskStartOwnedByCompletionDeclaration, type FilterableTask } from '../lib/taskFilters';
 import type { ProjectTaskVerificationState } from '../lib/projectDependencyGraph';
@@ -101,7 +100,7 @@ import { QUEUED_LABEL } from '../lib/runnerSlots';
 import { sessionDisplayState, sessionDisplayText, sessionMarks } from '../lib/sessionDisplay';
 import { SessionMarkChips } from './SessionStateDisplay';
 import { refreshTaskScheduleViews, scheduledStart } from '../lib/taskSchedule';
-import { MD } from './Transcript';
+import { MD, MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { LandingLink } from './LandingLink';
 import { ModelOptionName } from './ModelOptionName';
 import { TaskAttributionNotice } from './TaskAttributionCard';
@@ -1806,8 +1805,8 @@ export function TaskDetailPanel({
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeHighlight, mentionPlugin]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={transcriptUrlTransform}
+            components={{ a: MarkdownLink, img: MarkdownImage }}
           >
             {c.body}
           </Markdown>

@@ -1055,15 +1055,21 @@ final class SessionProjectPageWiringTests: XCTestCase {
                                       to: "            #endif")
         XCTAssertFalse(macListColumn.contains("SessionProjectPage("),
                        "the Mac keeps the workspace session list in the middle column")
-        let detail = try slice(agents, from: "struct AgentConsoleDetail: View {", to: "struct NewSessionView: View {")
-        XCTAssertTrue(detail.contains("if let address = app.macProjectColumnAddress, !app.macProjectColumnOverlay {"),
-                      "the Mac draws the project sessions column beside the conversation when wide enough")
-        XCTAssertTrue(detail.contains("if let address = app.macProjectColumnAddress, app.macProjectColumnOverlay {"),
-                      "and floats it as an overlay when unfolded on demand in a narrow window (board 4)")
-        XCTAssertTrue(detail.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
-                      "the right-hand column renders SessionProjectPage")
-        XCTAssertTrue(detail.contains("onClose: { app.setMacProjectColumnFolded(true) })"),
+        let main = code(try appSource("Views/MainView.swift"))
+        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
+        XCTAssertTrue(panel.contains("let dockedProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !model.macProjectColumnOverlay)"),
+                      "the Mac draws the project sessions column as a separate rounded panel beside the conversation when wide enough")
+        XCTAssertTrue(panel.contains("let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && model.macProjectColumnOverlay)"),
+                      "and floats it as a rounded overlay panel when unfolded on demand in a narrow window (board 4)")
+        XCTAssertTrue(panel.contains("PanelGapDivider(width: projectColWidthBinding, range: 240...480, invertDrag: true)"),
+                      "docked project panel sits across an 8pt canvas gap resize handle matching web")
+        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"),
+                      "the right-hand panel renders SessionProjectPage")
+        XCTAssertTrue(panel.contains("onClose: { model.setMacProjectColumnFolded(true) })"),
                       "the column's ✕ folds it")
+        let detail = try slice(agents, from: "struct AgentConsoleDetail: View {", to: "struct NewSessionView: View {")
+        XCTAssertFalse(detail.contains("SessionProjectPage("),
+                       "AgentConsoleDetail must not embed SessionProjectPage inside the first panel")
         let entry = code(try appSource("Views/SessionListRow.swift"))
         XCTAssertTrue(entry.contains("app.openMacProjectRow(row, address: address)"),
                       "clicking a project row on the Mac opens the conversation beside the project column")

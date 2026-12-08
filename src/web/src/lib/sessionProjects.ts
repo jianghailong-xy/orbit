@@ -20,6 +20,7 @@ import { DEFAULT_MAIN_BRANCH, mainBranchName, runLineMain } from './projectStart
 import type { SessionListView } from './queries';
 import { sessionFolderListing, type FolderSessionReadings, type SessionFolderRow } from './sessionFolders';
 import { compareListed, sessionTimeSections, type GroupableSession } from './sessionGrouping';
+import { drawnAsOpen, sessionLifecycleStateOf } from './sessionState';
 
 export interface SessionProjectSession extends GroupableSession {
   title?: string | null;
@@ -68,12 +69,16 @@ export type ProjectStateAction = 'pause' | 'resume' | 'complete';
 
 /** The first swipe slot / first menu item that is about the project's state (§4.3). Null for a project
  *  nobody has started (starting spends money and stays in the conversation), and for a finished one
- *  outside the Open view. */
+ *  outside the Open view. In All a finished project completes while its coordinator is still Open. */
 export function projectStateAction(
-  project: Pick<SessionProjectRow<unknown>, 'status' | 'startedAt' | 'pause'>,
+  project: Pick<SessionProjectRow<unknown>, 'status' | 'startedAt' | 'pause'> & { coordinator?: unknown },
   view: SessionListView,
 ): ProjectStateAction | null {
-  if (project.status === 'DONE' || project.status === 'CANCELLED') return view === 'open' ? 'complete' : null;
+  if (project.status === 'DONE' || project.status === 'CANCELLED') {
+    const coordinator = project.coordinator as Parameters<typeof sessionLifecycleStateOf>[0] | null | undefined;
+    return view === 'open' || (view === 'all' && !!coordinator && sessionLifecycleStateOf(coordinator) === 'OPEN')
+      ? 'complete' : null;
+  }
   if (project.pause) return 'resume';
   return project.startedAt ? 'pause' : null;
 }
@@ -780,7 +785,7 @@ export function sessionProjectListing<T extends SessionProjectSession>(
     ...rows.map((project) => ({ ...project, kind: 'project' as const })),
   ];
   entries.sort((a, b) => {
-    if (opts.view === 'open' && !!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
+    if (drawnAsOpen(opts.view) && !!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
     // Completed, at the same place, puts a session before a project, as GET /sessions/listing pages it
     // (contracts/session-listing.fixtures.json).
     if (opts.view === 'completed' && a.kind !== b.kind &&

@@ -116,10 +116,21 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     val openSnapshot = data.sessions[SessionView.OPEN.query].orEmpty()
     val openRows = remember(openSnapshot) { openSnapshot.withoutScheduledRuns() }
     val scopeRows = if (view == SessionView.OPEN) null else scopeList.rows(view)
-    val sessions = if (view == SessionView.OPEN) openRows else remember(scopeRows, trashing) {
+    val failure = if (view == SessionView.OPEN) data.error.takeIf { !data.ready } else scopeList.error(view).takeIf { scopeRows == null }
+    val waiting = failure == null && if (view == SessionView.OPEN) !data.ready else scopeRows == null
+    val liveSessions = if (view == SessionView.OPEN) openRows else remember(scopeRows, trashing) {
         TrashingSessions.without(scopeRows.orEmpty().withoutScheduledRuns(), trashing) { it.id }
     }
-    val content = remember(sessions, openRows, data.folders, sidebar, view, workspace, folderId,
+    // iOS `SessionFolderPage` calls `loadSessions` without `reset: true`, so switching Open ↔ Completed inside a folder keeps
+    // the rows already on screen in place until the new scope answers rather than blanking to "Loading…".
+    var keptFolder by remember(workspace, folderId) { mutableStateOf<Pair<SessionView, List<DirectorySession>>?>(null) }
+    if (isFolder && !waiting && failure == null) keptFolder = view to liveSessions
+    val showingKeptFolder = isFolder && waiting && keptFolder != null
+    val displayView = if (showingKeptFolder) keptFolder!!.first else view
+    val sessions = if (showingKeptFolder) remember(keptFolder, trashing) {
+        TrashingSessions.without(keptFolder!!.second, trashing) { it.id }
+    } else liveSessions
+    val content = remember(sessions, openRows, data.folders, sidebar, displayView, workspace, folderId,
         showFolders, tag, grouping, runnerOffline, watching, recaps) {
         // This workspace's rows, by the few spellings of a workspace there are: `ObjectId.same` parses both ids, and an owner's Completed
         // has thousands of rows, mostly in other workspaces.
@@ -128,30 +139,46 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
         // A05-6: in Open and Completed, a project's members are one row in its coordinator's place. Members elsewhere may supply the
         // words the row borrows; what the row counts and shows moving is this workspace's. A project whose coordinator runs in another
         // workspace has no row here: its members are rows of their own, each marked with it (owner 2026-11-07, option A).
-        val listing = if (!SessionProjectGrouping.listShowsProjects(view, byTag = tag != null || grouping == Grouping.TAG)) null else {
+        val listing = if (!SessionProjectGrouping.listShowsProjects(displayView, byTag = tag != null || grouping == Grouping.TAG)) null else {
             SessionProjectGrouping.listing(local, data.folders.filter { ObjectId.same(it.workspaceId, workspace) },
-                sidebar, view, byTag = false, folderId = folderId, runnerOffline = runnerOffline,
+                sidebar, displayView, byTag = false, folderId = folderId, runnerOffline = runnerOffline,
                 coordinators = (sessions + openRows).filter { it.projectMembership?.isCoordinator == true },
                 // The view's own list across every workspace (iOS: the account's Open list, or the scope's `allSessions`).
                 contentSessions = sessions, watching = watching, recaps = recaps, workspaceId = workspace)
         }
         val groups = directoryGroups(listing?.entries?.map { it.groupingSession } ?: visibleSessions(local, data.folders, workspace,
-            folderId, view, tag, grouping == Grouping.TAG), view, grouping, tagFiltered = tag != null)
+            folderId, displayView, tag, grouping == Grouping.TAG), displayView, grouping, tagFiltered = tag != null)
         // A folder counts a project's members where their coordinator is filed.
         val counted = listing?.assigned ?: local
         val folders = if (!showFolders) emptyList() else orderedFolders(data.folders.filter { f ->
-            ObjectId.same(f.workspaceId, workspace) && (view == SessionView.OPEN || counted.any { ObjectId.same(it.folderId, f.id) })
+            ObjectId.same(f.workspaceId, workspace) && (displayView == SessionView.OPEN || counted.any { ObjectId.same(it.folderId, f.id) })
         }).map { f -> f to counted.filter { ObjectId.same(it.folderId, f.id) } }
         ListContent(groups, listing?.projects.orEmpty().associateBy { it.projectId }, listing?.marks.orEmpty(), folders, listing?.held.orEmpty())
     }
-    val failure = if (view == SessionView.OPEN) data.error.takeIf { !data.ready } else scopeList.error(view).takeIf { scopeRows == null }
-    val waiting = failure == null && if (view == SessionView.OPEN) !data.ready else scopeRows == null
     val machine = data.machineName(workspace)
 
-    // Outside Open the bar names the view too (board ④): a Completed list otherwise reads like Open's with fewer sections.
+    // Outside Open the bar names the view too (board ④); in Open the workspace list carries the freshness line (ios-launch-updating).
+    // Read through State inside `center`, which the shell draws in TopAppBar outside this scope, so updates recompose the bar.
     val viewLine = view.label.takeIf { view != SessionView.OPEN }
-    PageBar.Bind(route, title = folderTitle ?: workspaceName.takeIf { viewLine != null },
-        subtitle = if (folderTitle != null) listOfNotNull(workspaceName, viewLine).joinToString(" · ") else viewLine, actions = {
+    val listEmpty = content.groups.isEmpty() && content.folders.isEmpty()
+    val titleNameState = rememberUpdatedState(workspaceName)
+    val titleStatusState = rememberUpdatedState(data.openListStatus)
+    val titleEmptyState = rememberUpdatedState(listEmpty)
+    PageBar.Bind(
+        route,
+        title = folderTitle,
+        subtitle = if (folderTitle != null) listOfNotNull(workspaceName, viewLine).joinToString(" · ") else null,
+        center = if (isFolder) null else ({
+            val currentView = shownView()
+            WorkspaceTitle(
+                name = titleNameState.value,
+                status = if (currentView == SessionView.OPEN) titleStatusState.value else null,
+                scope = currentView,
+                empty = titleEmptyState.value,
+                onRetry = { app.realtime.retryOpenList() },
+            )
+        }),
+        actions = {
         if (!isFolder || folder != null) SessionOptionsMenu(shownView(), data.tags, tag, grouping == Grouping.TAG,
             onView = { next ->
                 pickView(next)
@@ -260,20 +287,32 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
                                     RowDivider(Modifier.alpha(if (hideDivider) 0f else 1f))
                                 }
                             }
-                            // iOS's overlay on an empty list: Loading…, or that there is nothing. A read that failed says so.
-                            if (content.groups.isEmpty() && content.folders.isEmpty()) item(key = "empty") {
-                                Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    // Open not read yet is a page brought back with no rows yet: a bare spinner, as at a launch.
-                                    if (failure != null) StatusMessage("Couldn't load sessions", failure) {
-                                        if (view == SessionView.OPEN) refresh()
-                                        else coroutines.launch { scopeList.read(view, asks) }
-                                    } else if (waiting && view == SessionView.OPEN) CircularProgressIndicator()
-                                    else Text(when {
-                                        waiting -> SessionListCopy.LOADING
-                                        isFolder -> SessionListCopy.folderEmpty(view, data.tags.firstOrNull { ObjectId.same(it.id, tag) }?.name)
-                                        tag != null -> "No matches"
-                                        else -> SessionListCopy.noSessions(view)
-                                    }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // iOS overlay on an empty list (`AgentsView.body` / `SessionFolderPage.list`): grey placeholder rows for an
+                            // Open list never read yet, `ContentUnavailableView` (icon + title) for Completed/Trash loading or empty,
+                            // nothing while a folder page waits for its read, and Retry on failure.
+                            if (content.groups.isEmpty() && content.folders.isEmpty()) {
+                                if (failure == null && !isFolder && waiting && view == SessionView.OPEN) {
+                                    item(key = "placeholder") { SessionListPlaceholder() }
+                                } else if (failure != null || !isFolder || !waiting) {
+                                    item(key = "empty") {
+                                        Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                            if (failure != null) StatusMessage("Couldn't load sessions", failure) {
+                                                if (view == SessionView.OPEN) refresh()
+                                                else coroutines.launch { scopeList.read(view, asks) }
+                                            } else if (waiting) {
+                                                SessionListEmptyState(R.drawable.ic_sessions, SessionListCopy.LOADING)
+                                            } else if (isFolder) {
+                                                SessionListEmptyState(
+                                                    R.drawable.ic_folder,
+                                                    SessionListCopy.folderEmpty(view, data.tags.firstOrNull { ObjectId.same(it.id, tag) }?.name),
+                                                )
+                                            } else if (tag != null) {
+                                                SessionListEmptyState(R.drawable.ic_search, "No matches")
+                                            } else {
+                                                SessionListEmptyState(R.drawable.ic_sessions, SessionListCopy.noSessions(view))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -33,10 +33,10 @@ class RetryProviderTest : ComposerShellTest() {
     @Test fun aRetryAfterAProviderPickRunsOnThePick() {
         failedSession()
         signIn(); openSession(); openModelMenu()
-        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo().performClick()
+        openProviderSubmenu()
+        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo().performClick()
         // What the pick will do, and when (A07-19 (a)): the session has ended, so its next message.
         awaitText("Your next message uses DeepSeek.")
-        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
         retryFromTheCard()
         assertEquals(buildJsonObject { put("provider", "deepseek"); put("engine", "claude") },
             ComposerShell.body("POST sessions/${ComposerShell.SESSION}/retry-message"))

@@ -367,7 +367,8 @@ export const avatarQuery = (version: string | null | undefined) =>
  * tagId, limit]` — so every scope is its own cache entry while the broad `['sessions']` prefix
  * still invalidates them all.
  */
-export type SessionListView = SessionLifecycleView;
+/** All is Open and Completed together (`view=all`): the list's widest slice short of Trash. */
+export type SessionListView = SessionLifecycleView | 'all';
 
 /**
  * Rows in one page of the console's session column. The list asks for a single page on open
@@ -408,7 +409,8 @@ async function fetchSessions(
       api<OpenListAnswer<SessionListItem>>(path(view, since)));
   }
   const rows = await api<SessionListItem[]>(path(view));
-  if (!view || view === 'open') return rows;
+  // All mixes lifecycles, so no row can say the server misread it: it is read as it comes.
+  if (!view || view === 'open' || view === 'all') return rows;
   const expected = view === 'completed' ? 'COMPLETED' : 'TRASH';
   // Older APIs silently interpret unknown view values as Open rather than returning 4xx.
   // A non-empty correctly scoped response proves canonical support; otherwise retry the
@@ -469,7 +471,7 @@ export const sessionsQuery = (
 export const sessionListingQuery = (opts: {
   runnerId?: string | null;
   workspaceId: string | null;
-  view: 'open' | 'completed';
+  view: 'open' | 'completed' | 'all';
   folderId?: string | null;
 }) => {
   const runnerId = opts.runnerId ?? null;
@@ -580,7 +582,7 @@ export interface ProjectPlacement {
  * its projects, or about one of the projects, reads it once a coalescing window. The answer carries an
  * ETag, so the safety read is answered 304 when nothing moved.
  */
-export const projectPlacementQuery = (opts: { view: 'open' | 'completed'; projectIds: readonly string[] }) => {
+export const projectPlacementQuery = (opts: { view: 'open' | 'completed' | 'all'; projectIds: readonly string[] }) => {
   const ids = [...new Set(opts.projectIds)].sort().join(',');
   return queryOptions({
     queryKey: ['project-placement', opts.view, ids] as const,

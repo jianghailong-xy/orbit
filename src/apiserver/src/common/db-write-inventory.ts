@@ -2600,7 +2600,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'sessions/sessions.service.ts#applyClaudeAccountSwap',
     shape: 'TX_RETRIED',
-    locks: 'runner FOR UPDATE (fenced on the pending swap), then its UPDATE; workspace rows of that runner by one UPDATE; session rows by one UPDATE and by one UPDATE each for sessions nothing chose an account for; then, for each live one, session FOR UPDATE and its reload turn.',
+    locks: 'runner FOR UPDATE (fenced on the pending swap), then its UPDATE; workspace rows of that runner by one UPDATE; session rows by one UPDATE and up to two batched UPDATEs for sessions nothing chose an account for; then all live sessions locked in id order by one FOR UPDATE and their reload turns inserted in batches.',
     identity: 'The runner, the account and the attempt the report names, above the closure.',
     isolation: '',
     attempts: 4,
@@ -4114,7 +4114,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // A new account's welcome email row (docs/welcome-email-design.md §3.3): a plain read of email_settings, then one
   // INSERT into email_outbox under its unique (kind, user_id) and its foreign key to the account just inserted.
   { at: 'email/email-outbox.ts#enqueueWelcome', under: 'auth/google-login.service.ts#link and auth/apple-login.service.ts#link (a SIGNUP) and users/users.util.ts#createOrResetUser (a new account)' },
-  { at: 'runners/claude-account-swap.ts#swapClaudeAccountRecords', under: "sessions/sessions.service.ts#applyClaudeAccountSwap: the runner row FOR UPDATE fenced on the pending swap, then its UPDATE, the workspace UPDATE of claude_account on that runner, the session UPDATE of claude_account on that runner, a session UPDATE per session whose account nothing chose, and the reload turns of the live ones" },
+  { at: 'runners/claude-account-swap.ts#swapClaudeAccountRecords', under: "sessions/sessions.service.ts#applyClaudeAccountSwap: the runner row FOR UPDATE fenced on the pending swap, then its UPDATE, the workspace UPDATE of claude_account on that runner, the session UPDATE of claude_account on that runner, batched session UPDATEs for sessions whose account nothing chose, and the batched reload turns of the live ones" },
   // A session guest's invitation email row (migration 0618): a plain read of email_settings, then one INSERT into
   // email_outbox ... ON CONFLICT DO NOTHING under its unique NULLS NOT DISTINCT (kind, user_id, session_id).
   { at: 'email/email-outbox.ts#enqueueSessionInvite', under: 'session-guests/session-guests.service.ts#invite (a new live invitation)' },

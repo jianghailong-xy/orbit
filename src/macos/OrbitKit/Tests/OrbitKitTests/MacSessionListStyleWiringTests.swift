@@ -109,4 +109,46 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(projectRow.contains(".padding(.vertical, OrbitTokens.Space.listRowV)"))
         XCTAssertFalse(projectRow.contains(".alignmentGuide(.listRowSeparatorLeading)"))
     }
+
+    func testMacProjectRightSidebarMatchesWebPanelHeaderSectionsAndRows() throws {
+        let main = code(try appSource("Views/MainView.swift"))
+        let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var fixedDetail: CGFloat?")
+        XCTAssertTrue(panel.contains("PanelGapDivider(width: projectColWidthBinding"),
+                      "project right sidebar is separated from the main panel by the 8pt canvas gap divider")
+        XCTAssertTrue(panel.contains(".background { floatingPanelSurface }"),
+                      "overlay project sidebar uses web's floating rounded panel surface")
+
+        let page = code(try appSource("Views/SessionProjectPage.swift"))
+        let body = try slice(page, from: "    var body: some View {", to: ".refreshable {")
+        XCTAssertTrue(body.contains(".environment(\\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)"),
+                      "project sidebar row pills align to the 20pt pane gutter")
+        XCTAssertTrue(body.contains("TitledListSection"),
+                      "project sidebar sections use web's light semibold section headers")
+        XCTAssertTrue(body.contains(".macProjectCardRow()"),
+                      "project sidebar cards align to the 20pt pane gutter")
+
+        let header = try slice(page, from: "private func macColumnHeader(", to: "#endif")
+        XCTAssertTrue(header.contains(".font(.orbitCardTitle)"), "header title uses 15pt semibold like web")
+        XCTAssertTrue(header.contains(".foregroundStyle(OrbitTokens.Palette.text4)"), "header subtitle uses --text-4")
+        XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter)"), "header aligns to 20pt pane gutter")
+        XCTAssertTrue(header.contains(".padding(.top, 20)"), "header sits level with list and conversation headers")
+        XCTAssertFalse(header.contains("OrbitTokens.Palette.borderSubtle"), "header has no bottom divider line, matching web")
+
+        let progress = try slice(page, from: "private var progressCard: some View {", to: "private var startLine:")
+        XCTAssertTrue(progress.contains("OrbitTokens.Palette.fillMuted"), "progress card uses --fill-muted")
+        XCTAssertTrue(progress.contains("OrbitTokens.Radius.card"), "progress card uses 10pt card radius")
+        XCTAssertTrue(progress.contains(".font(.orbitNote)"), "progress label uses 12.5pt like web")
+        XCTAssertTrue(progress.contains(".foregroundStyle(OrbitTokens.Palette.text2)"), "progress label uses --text-2")
+
+        let badge = code(try appSource("Views/SessionCoordinatorBadge.swift"))
+        XCTAssertTrue(badge.contains("OrbitTokens.Palette.brand"), "macOS Coordinator badge uses --brand text")
+        XCTAssertTrue(badge.contains("OrbitTokens.Palette.brandTint"), "macOS Coordinator badge uses --brand-tint fill")
+        XCTAssertTrue(badge.contains("OrbitTokens.Palette.brandBorder"), "macOS Coordinator badge uses --brand-border stroke")
+
+        let agents = code(try appSource("Views/AgentsView.swift"))
+        let row = try slice(agents, from: "struct AgentSessionRow: View {", to: "struct StatusGlyphView: View {")
+        let macFirstLine = try slice(row, from: "HStack(spacing: 8) {", to: "HStack(spacing: 7) {")
+        XCTAssertTrue(macFirstLine.contains("SessionCoordinatorBadge(session: session)"),
+                      "macOS Coordinator badge sits on the first line beside the timestamp, matching web")
+    }
 }

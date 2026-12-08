@@ -224,7 +224,8 @@ private fun inline(node: Node, open: (String) -> Unit): AnnotatedString {
 private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
     val background = MaterialTheme.colorScheme.surfaceVariant
-    return remember(nodes, color, background, open) { buildAnnotatedString {
+    val resources = LocalReaderResources.current
+    return remember(nodes, color, background, open, resources) { buildAnnotatedString {
         fun appendNode(n: Node) {
             fun children() { n.children().forEach { appendNode(it) } }
             when (n) {
@@ -234,8 +235,15 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedStr
                 is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { children() }
                 is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { children() }
                 is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = background)) { append(n.literal) }
-                is Link -> withLink(LinkAnnotation.Clickable(n.destination,
-                    TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) { open(n.destination) }) { children() }
+                is Link -> {
+                    val dest = n.destination
+                    val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
+                    withLink(LinkAnnotation.Clickable(dest,
+                        TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) {
+                        if (linkName != null) resources?.rememberFileMetadata(dest, linkName)
+                        open(dest)
+                    }) { children() }
+                }
                 is Image -> append(plain(n))
                 is HtmlInline -> append(n.literal)
                 is TaskListItemMarker -> append(if (n.isChecked) "☑ " else "☐ ")
