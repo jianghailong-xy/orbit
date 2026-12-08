@@ -232,13 +232,7 @@ struct WikiDetailPane: View {
 
     var body: some View {
         #if os(macOS)
-        if let id = model.selectedWikiEntryID {
-            drawerOverUnderlying { WikiEntryView(entryID: id).id(id) }
-        } else if let run = model.nav.selectedWikiRunID {
-            drawerOverUnderlying { WikiRunView(changesetID: run).id(run) }
-        } else {
-            standardPane
-        }
+        macBody
         #else
         standardPane
         #endif
@@ -278,6 +272,16 @@ struct WikiDetailPane: View {
     }
 
     #if os(macOS)
+    @ViewBuilder
+    private var macBody: some View {
+        if let id = model.selectedWikiEntryID {
+            drawerOverUnderlying { WikiEntryView(entryID: id).id(id) }
+        } else if let run = model.nav.selectedWikiRunID {
+            drawerOverUnderlying { WikiRunView(changesetID: run).id(run) }
+        } else {
+            standardPane
+        }
+    }
     /// Web `.wk-with-drawer`: keeps the underlying page visible behind a subtle scrim and slides a 560pt
     /// drawer over its trailing edge, dismissed by clicking the scrim, pressing Esc, or the drawer's `×`.
     private func drawerOverUnderlying<Drawer: View>(@ViewBuilder _ drawer: () -> Drawer) -> some View {

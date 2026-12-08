@@ -549,10 +549,10 @@ final class WikiModel {
     }
 
     /// The entries a query finds across every space of the account, for the ⌘K search palette.
-    func searchAllSpaces(_ query: String) async -> [WikiSearchHit] {
+    func searchAllSpaces(_ query: String) async -> [WikiGlobalSearchHit] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        return (try? await api.wikiSearch(trimmed, spaceID: nil))?.hits ?? []
+        return (try? await api.wikiGlobalSearch(trimmed))?.hits ?? []
     }
 
     /// Health of the space on screen, for the macOS directory column's Activity alarm dot.

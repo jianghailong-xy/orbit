@@ -59,7 +59,7 @@ struct SessionSearchView: View {
 
     @State private var query = ""
     @State private var hits: [SessionSearchHit] = []
-    @State private var wikiHits: [WikiSearchHit] = []
+    @State private var wikiHits: [WikiGlobalSearchHit] = []
     @State private var contentSearched = true
     @State private var loading = false
     /// Matches the server found, which is more than `hits` whenever the page was capped — the
@@ -386,7 +386,7 @@ struct SessionSearchView: View {
         }
         loading = true
         defer { loading = false }
-        let wikiTask: Task<[WikiSearchHit], Never>? = (!q.isEmpty && wikiOn)
+        let wikiTask: Task<[WikiGlobalSearchHit], Never>? = (!q.isEmpty && wikiOn)
             ? Task { await model.wiki?.searchAllSpaces(q) ?? [] }
             : nil
         defer { wikiTask?.cancel() }
@@ -418,7 +418,7 @@ struct SessionSearchView: View {
         dismiss()
     }
 
-    private func openWiki(_ hit: WikiSearchHit) {
+    private func openWiki(_ hit: WikiGlobalSearchHit) {
         if let slug = hit.spaceSlug, !slug.isEmpty {
             model.wiki?.selectedSlug = slug
         }
@@ -429,7 +429,7 @@ struct SessionSearchView: View {
 
 /// One wiki entry hit inside the ⌘K search palette, mirroring `WikiRow` in `SessionSearch.tsx`.
 private struct WikiPaletteSearchRow: View {
-    let hit: WikiSearchHit
+    let hit: WikiGlobalSearchHit
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {

@@ -91,10 +91,7 @@ struct WikiDocScreen: View {
                 }
             }
             // Leaving moves the stamp too, so what was seen here is not news next time (the web's `writeWikiSeen`).
-            .onDisappear {
-                leaveSeen(wiki)
-                if wiki.activeDocSection?.slug == address.slug { wiki.activeDocSection = nil }
-            }
+            .onDisappear { leaveSeen(wiki) }
             .task {
                 moveSeen(wiki)
                 await wiki.loadDoc(address.slug)
@@ -178,6 +175,7 @@ struct WikiDocScreen: View {
     }
 
     private func leaveSeen(_ wiki: WikiModel) {
+        if wiki.activeDocSection?.slug == address.slug { wiki.activeDocSection = nil }
         guard let slug = wiki.currentSpace?.slug else { return }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: WikiChatLogic.seenKey(space: slug, doc: address.slug))
     }
