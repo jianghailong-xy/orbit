@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
 import { api, fetchAttachmentObjectUrl } from '../api';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { DEFAULT_MAIN_BRANCH, mainBranchName } from '../lib/projectStart';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { criterionTextIn } from '../lib/translation';
@@ -791,8 +791,8 @@ export function AcceptanceCriteriaList({
           <div className="acceptance-row-text">
             <Markdown
               remarkPlugins={[remarkGfm]}
-              urlTransform={referenceUrlTransform}
-              components={{ ...INLINE_ONLY, a: ReferenceLink }}
+              urlTransform={transcriptUrlTransform}
+              components={{ ...INLINE_ONLY, a: MarkdownLink, img: MarkdownImage }}
             >
               {criterionTextIn(translation, c.id, c.text)}
             </Markdown>

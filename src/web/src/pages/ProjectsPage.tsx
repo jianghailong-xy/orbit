@@ -13,9 +13,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import Markdown from '../components/Markdown';
-import rehypeHighlight from 'rehype-highlight';
-import remarkGfm from 'remark-gfm';
 import { ApiError, api, restoreSession } from '../api';
 import {
   ProjectAcceptanceCard,
@@ -63,7 +60,7 @@ import {
 import { encodeId, routeId } from '../lib/idCodec';
 import { LANDING_FIX_COPY } from '../lib/landingFix';
 import { NOT_STARTED, START_PROJECT_INTENT, projectStarted } from '../lib/projectStart';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { MD } from '../components/Transcript';
 import { markdownToPlainText } from '../lib/markdownText';
 import { firstOpenableWorkspace, workspaceRunnerId } from '../lib/workspaceOrder';
 // The one relative-time spelling this app already exports. A row that says "3h ago" and a runner
@@ -110,7 +107,6 @@ import { Spinner } from '../components/ui/Spinner';
 import '../components/ui/List.css';
 import '../components/ui/Typography.css';
 import { useOpenProjectTask } from '../lib/projectTaskRoute';
-import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { useToast } from '../lib/toast';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import {
@@ -730,21 +726,10 @@ function Field({ label, text, empty }: { label: string; text?: string | null; em
     <div style={{ marginBottom: 24 }}>
       <h5 className="orbit-typography">{label}</h5>
       {/* Instructions are written the way task descriptions are — headings, lists, fenced
-          commands — and are handed to a coordinator as a prompt, so read them as Markdown rather
-          than source. `remarkHardBreaks` preserves the hand-laid-out lines. react-markdown is used
-          directly because the transcript's `MD` carries session attachment resolution; only its
-          `#`-reference links are shared (lib/markdownLinks). */}
+          commands, and uploaded files/images — and are handed to a coordinator as a prompt, so
+          render them with MD (with `breaks` to preserve hand-laid-out lines). */}
       {body ? (
-        <div className="md">
-          <Markdown
-            remarkPlugins={[remarkGfm, remarkHardBreaks]}
-            rehypePlugins={[rehypeHighlight]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
-          >
-            {body}
-          </Markdown>
-        </div>
+        <MD breaks>{body}</MD>
       ) : (
         <div className="orbit-typography orbit-typography-secondary" style={{ marginBottom: 0 }}>
           {empty}
