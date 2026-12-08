@@ -45,6 +45,7 @@ Secrets, node profiles or checkpoints. [W1](orbit-task:35ApFPPiHYrE0G0BCF0hz) ·
 - virtio-serial throughput for a 1 GiB copy. W1 verified the transfers, but its numbers are on its runner and could not be reached.
 - Clock skew right after restore and after `set-time`. The canary's bound stays at < 2 s after `set-time` (§5).
 - The named QEMU CPU model and the exact machine type W1 used.
+- .3's CPU model and flags. W4 reads them with `lscpu` on .3.
 - The reset under P1. W1 measured it outside the P1 Pod. W4's canary and W8 confirm it.
 
 ### What fits
@@ -107,11 +108,11 @@ The guest setup:
 - Shrink `C:` so that **about 12 GiB is free at capture** (D3's guest-disk cap). Windows then reports a full disk before the overlay can outgrow its emptyDir.
 
 Then compact the disk (`sdelete -z`, TRIM), boot cold on .3 and capture `clean` with QEMU `mapped-ram` migration to file.
-- **Machine type.** Pin **`pc-q35-10.0`**, the q35 alias on .3.
+- **Machine type.** Pin `pc-q35-10.0`, the q35 alias of the image's QEMU 10.0. W4 pins it and records it in `image.lock`.
 - **CPU model.** Use a named QEMU CPU model that matches .3 (never `host`), plus the Hyper-V enlightenments
   `hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_time,hv_synic,hv_stimer,hv_vpindex,hv_runtime,hv_frequencies`.
-  .3 has an Intel Core Ultra 7 270K Plus: `vmx`, `ept`, `vpid`, `avx2`, `avx_vnni`, `sha_ni`, `vaes`, `waitpkg`, and no `avx512f`. W4 chooses the named model and records it in `image.lock`.
-- **Versions.** .3's host packages are `qemu-system-x86 1:10.0.13+ds-0+deb13u1`, `ovmf 2025.02-8+deb13u1` and `swtpm 0.7.1-1.5`. The image pins the same versions, or the checkpoint is rebuilt. passt ships only in the image.
+  W4 reads .3's CPU model and flags with `lscpu` on .3, chooses the named model, and records both in `image.lock`.
+- **Versions.** QEMU, OVMF, swtpm and passt all come from the pinned image (Debian trixie). The host needs none of them. W4 records their exact versions in `image.lock`.
 
 A change to QEMU, OVMF, the machine type, the CPU model, swtpm or the guest requires a new image. Cold boot is a build step only.
 
@@ -392,6 +393,8 @@ qemu-system-x86_64 -machine pc-q35-10.0,accel=kvm -cpu <named model>,hv_relaxed,
   (+ swtpm chardev/tpm-crb and Secure Boot OVMF code for win11-dev; + §5's -netdev/-device)
 ```
 
+The machine type and the named CPU model come from `image.lock` (§2).
+
 | Allowed manager argv after `/.orbit/orbit-win-init` | Result |
 | --- | --- |
 | `ctl status` | One UTF-8 JSON object: `phase` (`booting`, `ready`, `resetting`, `stopping` or `failed`), `ready`, `profile`, `lastProbeAt`, `resetId`, `reason`, `evaluationDaysLeft`. Exit 0 means a reply was read. |
@@ -596,8 +599,7 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
    `orbit-win-passt` at boot (from `/etc/apparmor.d/`). A Pod on a node without them stays in `CreateContainerError`.
    Re-qualify both on any passt, containerd or kernel upgrade, because a passt that needs more fails closed.
    If `kernel.apparmor_restrict_unprivileged_userns` is 1, the AppArmor profile also needs a `userns,` rule. That applies on 6.7+ kernels.
-   The records disagree about .3's kernel: W1b recorded 6.1 with AppArmor parser 3.0.8, and a later read on 2026-12-08 gave
-   `7.2.12+deb13-amd64`. W4 checks the running kernel and that sysctl on .3 before installing the profile.
+   W4 checks the running kernel and that sysctl on .3 before installing the profile.
 3. **Quota.** Patch `sandbox-budget` `requests.ephemeral-storage` and `limits.ephemeral-storage` from 8Gi to **40Gi**, with the owner's approval.
    CPU, memory and Pods are unchanged. The manager never changes the quota.
 4. **Disk headroom on `/`. This is a prerequisite, and it is not met today.** `/` is at 83.04 %, and kubelet image GC starts at 85 %.
