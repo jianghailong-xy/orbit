@@ -391,6 +391,7 @@ final class TranscriptRowsTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<ThinkingBlock>.size, pointerSize)
         XCTAssertEqual(MemoryLayout<MainCheckoutNoticeItem>.size, pointerSize)
         XCTAssertEqual(MemoryLayout<DeliveredDecisionCard>.size, pointerSize)
+        XCTAssertEqual(MemoryLayout<PendingApproval>.size, pointerSize)
         XCTAssertLessThanOrEqual(MemoryLayout<TranscriptItem>.stride, 128)
         XCTAssertLessThanOrEqual(MemoryLayout<TranscriptRow>.stride, 160)
 

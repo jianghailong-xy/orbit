@@ -1176,27 +1176,77 @@ public struct BackgroundProc: Equatable, Sendable, Identifiable, Codable {
 }
 
 /// A live tool-permission / question / plan prompt awaiting a human decision.
+///
+/// Copy-on-Write backed by a single heap box (`Storage`) so `TranscriptRow` is not padded to the
+/// ~240-byte inline footprint of `ApprovalTranslation`.
 public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
     public enum Kind: String, Sendable, Codable { case tool, question, plan }
-    public let id: String
-    public var kind: Kind
-    public var toolName: String?
-    public var input: JSONValue?
+
+    private final class Storage: @unchecked Sendable {
+        var fields: Fields
+        init(_ fields: Fields) { self.fields = fields }
+    }
+
+    private struct Fields: Equatable, Sendable, Codable {
+        let id: String
+        var kind: Kind
+        var toolName: String?
+        var input: JSONValue?
+        var translation: ApprovalTranslation?
+        var toolUseId: String?
+    }
+
+    private var storage: Storage
+
+    private mutating func ensureUnique() {
+        if !isKnownUniquelyReferenced(&storage) {
+            storage = Storage(storage.fields)
+        }
+    }
+
+    public var id: String { storage.fields.id }
+    public var kind: Kind {
+        get { storage.fields.kind }
+        set { ensureUnique(); storage.fields.kind = newValue }
+    }
+    public var toolName: String? {
+        get { storage.fields.toolName }
+        set { ensureUnique(); storage.fields.toolName = newValue }
+    }
+    public var input: JSONValue? {
+        get { storage.fields.input }
+        set { ensureUnique(); storage.fields.input = newValue }
+    }
     /// Settings › Translation (3A): what the card shows in the owner's language. Draw `shownInput`;
     /// `input` stays the English the engine sent.
-    public var translation: ApprovalTranslation?
+    public var translation: ApprovalTranslation? {
+        get { storage.fields.translation }
+        set { ensureUnique(); storage.fields.translation = newValue }
+    }
     /// The engine's call it asks about, where the server named it: an answered question's record
     /// keeps the card's translation under it.
-    public var toolUseId: String?
+    public var toolUseId: String? {
+        get { storage.fields.toolUseId }
+        set { ensureUnique(); storage.fields.toolUseId = newValue }
+    }
     /// `input` as the card shows it — translated where the server translated it.
     public var shownInput: JSONValue? { ApprovalTranslation.shownInput(input, translation) }
+
     public init(id: String, kind: Kind, toolName: String?, input: JSONValue?,
                 translation: ApprovalTranslation? = nil, toolUseId: String? = nil) {
-        self.translation = translation
-        self.toolUseId = toolUseId
-        self.id = id
-        self.kind = kind
-        self.toolName = toolName
-        self.input = input
+        self.storage = Storage(Fields(id: id, kind: kind, toolName: toolName, input: input,
+                                      translation: translation, toolUseId: toolUseId))
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.storage = Storage(try Fields(from: decoder))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try storage.fields.encode(to: encoder)
+    }
+
+    public static func == (lhs: PendingApproval, rhs: PendingApproval) -> Bool {
+        lhs.storage === rhs.storage || lhs.storage.fields == rhs.storage.fields
     }
 }
