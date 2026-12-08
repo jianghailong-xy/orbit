@@ -73,11 +73,16 @@ class DrawerBackGestureDeviceTest {
                 assertTrue("WindowManager must hold the root left-edge exclusion: $wmRoot", wmRoot != "SkRegion()")
                 capture("01-root-list")
 
-                // 2. Open Session detail: Back button shown, drawer-edge and WindowManager exclusion completely cleared.
+                // 2. Open Session detail: Back button shown, user bubble + plain assistant prose (no fallback headings/Copy message),
+                //    and drawer-edge + WindowManager exclusion completely cleared.
                 compose.onNodeWithText("Review navigation").performClick()
                 await { exists(hasContentDescription("Back")) }
                 await { exists(hasText("Swiping right from the left edge", substring = true)) }
                 settle()
+                compose.onNodeWithTag("user-bubble", useUnmergedTree = true).assertExists()
+                listOf("User message", "Assistant message", "Copy message").forEach { word ->
+                    compose.onAllNodesWithText(word, useUnmergedTree = true).assertCountEquals(0)
+                }
                 compose.onAllNodesWithTag("drawer-edge").assertCountEquals(0)
                 assertTrue("Session detail must not hold View systemGestureExclusion", exclusionRects().isEmpty())
                 val wmSession = wmSystemGestureExclusion()
@@ -192,7 +197,7 @@ class DrawerBackGestureDeviceTest {
                 path == "/api/runners" -> """[{"id":"r1","name":"Fixture runner","online":true}]"""
                 path == "/api/sessions" -> """[${sessionJson()}]"""
                 isSession && parts.size == 2 -> sessionJson()
-                isSession && parts.last() == "page" -> """{"events":[{"seq":1,"type":"user_message","createdAt":"2026-10-09T01:00:00Z","payload":{"text":"Check left-edge Back vs side drawer on Session detail."}},{"seq":2,"type":"assistant_message","createdAt":"2026-10-09T01:00:05Z","payload":{"text":"Swiping right from the left edge belongs to Back on Session detail, and opens the drawer at the workspace root."}}],"hasMore":false,"lastSeq":2,"latestSeq":2}"""
+                isSession && parts.last() == "page" -> """{"events":[{"seq":1,"type":"user","turnId":"turn-1","ts":"2026-10-09T01:00:00Z","payload":{"text":"Check left-edge Back vs side drawer on Session detail."}},{"seq":2,"type":"assistant","turnId":"turn-1","ts":"2026-10-09T01:00:05Z","payload":{"text":"Swiping right from the left edge belongs to Back on Session detail, and opens the drawer at the workspace root."}}],"hasMore":false,"lastSeq":2,"latestSeq":2}"""
                 path.endsWith("/events") -> return MockResponse().setHeader("Content-Type", "text/event-stream")
                     .setChunkedBody(": ok\n\n".repeat(120), 6)
                     .throttleBody(6, 5, java.util.concurrent.TimeUnit.SECONDS)
