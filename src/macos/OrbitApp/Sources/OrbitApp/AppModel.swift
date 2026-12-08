@@ -4401,28 +4401,52 @@ final class AppModel {
     /// to a project's coordinator.
     private(set) var macProjectColumnFolded: Bool = UserDefaults.standard.bool(forKey: "orbit.projectColumnFolded")
     /// Last measured width of the Mac detail pane and column, for board 4's narrow-window auto-fold.
-    private var macProjectColumnDetailWidth: Double?
-    private var macProjectColumnWidth: Double = 320
+    /// Kept `@ObservationIgnored` so window-resize pixels never trigger `@Observable` invalidations
+    /// unless the boolean `macProjectColumnCrowds` threshold actually flips.
+    @ObservationIgnored private var macProjectColumnDetailWidth: Double?
+    @ObservationIgnored private var macProjectColumnWidth: Double = 320
+    private var macProjectColumnCrowds = false
     /// Unfolded on demand by the header button while the window is too narrow for four columns
     /// (docs/mocks/project-sessions-column, board 4): floats over the conversation's right edge
     /// until folded or the window widens.
     private(set) var macProjectColumnOnDemand = false
 
+    /// Latest measured detail width (untracked), read when opening the narrow overlay or dragging
+    /// the column divider without forcing `@State` resize churn on `AgentConsoleDetail`.
+    var macProjectColumnLastDetailWidth: Double? { macProjectColumnDetailWidth }
+
     func updateMacProjectColumnLayout(detailWidth: Double, columnWidth: Double) {
-        macProjectColumnDetailWidth = detailWidth > 0 ? detailWidth : nil
+        let nextDetail: Double? = detailWidth > 0 ? detailWidth : nil
+        macProjectColumnDetailWidth = nextDetail
         macProjectColumnWidth = columnWidth
-        if !macProjectColumnVisibility.crowds || nav.projectSessionsColumn == nil {
+        let nextCrowds = SessionProjectSheet.desktopColumnVisibility(
+            hasProject: true,
+            handFolded: false,
+            detailWidth: nextDetail,
+            columnWidth: columnWidth,
+            onDemand: false
+        ).crowds
+        if macProjectColumnCrowds != nextCrowds {
+            macProjectColumnCrowds = nextCrowds
+        }
+        if (!nextCrowds || nav.projectSessionsColumn == nil) && macProjectColumnOnDemand {
             macProjectColumnOnDemand = false
         }
     }
 
     func setMacProjectColumnFolded(_ folded: Bool) {
-        macProjectColumnFolded = folded
-        macProjectColumnOnDemand = !folded && macProjectColumnVisibility.crowds
+        if macProjectColumnFolded != folded {
+            macProjectColumnFolded = folded
+        }
+        let nextOnDemand = !folded && macProjectColumnVisibility.crowds
+        if macProjectColumnOnDemand != nextOnDemand {
+            macProjectColumnOnDemand = nextOnDemand
+        }
         UserDefaults.standard.set(folded, forKey: Self.projectColumnFoldedKey)
     }
 
     var macProjectColumnVisibility: SessionProjectSheet.DesktopColumnVisibility {
+        _ = macProjectColumnCrowds
         let hasProject = nav.projectSessionsColumn != nil && !composingAgentSession
             && guestSessionID == nil && machineDraftRunnerID == nil
         return SessionProjectSheet.desktopColumnVisibility(

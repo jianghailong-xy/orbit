@@ -184,11 +184,7 @@ struct MainView: View {
         }
         .onChange(of: wikiChatColumn) { _, _ in refold() }
         .onChange(of: taskSidebarColumn) { _, _ in refold() }
-        .onChange(of: taskSidebarSyncKey, initial: true) { old, now in
-            guard model.selectedSection == .agents else { return }
-            let sessionChanged = old.sessionID.map(PublicID.storageKey) != now.sessionID.map(PublicID.storageKey)
-            model.syncTaskRunSidebar(sessionID: now.sessionID, roomy: now.roomy, sessionChanged: sessionChanged)
-        }
+        .background { TaskSidebarSyncObserver(roomy: taskSidebarRoomy) }
         // Stream lifecycle: start exactly the focused session's SSE and stop any other, from the
         // always-present shell so it never depends on a console view unmounting (see syncConsoleFocus).
         .onChange(of: model.focusedConsoleSessionID, initial: true) { _, _ in model.syncConsoleFocus() }
@@ -251,30 +247,12 @@ struct MainView: View {
         #endif
     }
 
-    private struct TaskSidebarSyncKey: Equatable {
-        let sessionID: String?
-        let taskID: String?
-        let trashed: Bool
-        let roomy: Bool
-    }
-
     private var taskSidebarRoomy: Bool {
         #if os(iOS)
         TaskRunSidebarLayout.iPadRoomy(windowWidth: Double(windowWidth), isPortrait: portrait)
         #else
         macTaskSidebarRoomy
         #endif
-    }
-
-    private var taskSidebarSyncKey: TaskSidebarSyncKey {
-        let sid = activeConversationSessionID
-        let session = sid.flatMap { model.session(id: $0) }
-        return TaskSidebarSyncKey(
-            sessionID: sid,
-            taskID: session?.taskId,
-            trashed: session?.effectiveLifecycleState == .trash,
-            roomy: taskSidebarRoomy
-        )
     }
 
     /// The wiki chat open as a column beside the Wiki's page — the inspector, not a phone's sheet.
@@ -302,6 +280,48 @@ struct MainView: View {
         #else
         SectionSidebar(isAdmin: model.user?.role == "ADMIN")
         #endif
+    }
+}
+
+/// Observes the active conversation's session record in its own zero-layout view so `MainView.body`
+/// does not subscribe to `model.sessions` and re-evaluate the entire window shell on every poll.
+private struct TaskSidebarSyncObserver: View {
+    @Environment(AppModel.self) private var model
+    let roomy: Bool
+
+    private struct Key: Equatable {
+        let sessionID: String?
+        let taskID: String?
+        let trashed: Bool
+        let roomy: Bool
+    }
+
+    private var activeConversationSessionID: String? {
+        guard model.selectedSection == .agents,
+              !model.composingAgentSession,
+              model.guestSessionID == nil,
+              model.machineDraftRunnerID == nil else { return nil }
+        return model.selectedAgentSessionID
+    }
+
+    private var syncKey: Key {
+        let sid = activeConversationSessionID
+        let session = sid.flatMap { model.session(id: $0) }
+        return Key(
+            sessionID: sid,
+            taskID: session?.taskId,
+            trashed: session?.effectiveLifecycleState == .trash,
+            roomy: roomy
+        )
+    }
+
+    var body: some View {
+        Color.clear
+            .onChange(of: syncKey, initial: true) { old, now in
+                guard model.selectedSection == .agents else { return }
+                let sessionChanged = old.sessionID.map(PublicID.storageKey) != now.sessionID.map(PublicID.storageKey)
+                model.syncTaskRunSidebar(sessionID: now.sessionID, roomy: now.roomy, sessionChanged: sessionChanged)
+            }
     }
 }
 
@@ -1198,8 +1218,9 @@ struct MacPagePanel: View {
     var showsCollapsedRail: Bool = false
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
-    /// Measured total width available to the main panel and an optional docked right sidebar.
-    @State private var panelWidth: CGFloat = 0
+    /// Docked task-sidebar width derived from panel geometry (clamped or `nil`), so resizing across
+    /// narrow or wide windows does not re-evaluate `MacPagePanel.body` on every pixel.
+    @State private var dockedSidebarWidth: Double? = nil
 
     var body: some View {
         let detail = showsDetail
@@ -1213,8 +1234,6 @@ struct MacPagePanel: View {
             && model.guestSessionID == nil
             && model.machineDraftRunnerID == nil
             && model.selectedAgentSessionID != nil
-        let availableDetailWidth = Double(panelWidth - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
-        let dockedSidebarWidth = TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: availableDetailWidth)
         let dockedTask = activeConversation && dockedSidebarWidth != nil && model.taskOverPageID != nil
         HStack(spacing: OrbitTokens.Space.panelGap) {
             HStack(spacing: 0) {
@@ -1273,9 +1292,17 @@ struct MacPagePanel: View {
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .orbitDetailTopChrome()
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
-        .onChange(of: dockedSidebarWidth != nil, initial: true) { _, roomy in
-            taskSidebarRoomy = roomy
+        .onGeometryChange(for: Double?.self) { proxy in
+            let available = Double(proxy.size.width - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+            return TaskRunSidebarLayout.macSidebarWidth(availableDetailWidth: available)?.rounded()
+        } action: { nextWidth in
+            if dockedSidebarWidth != nextWidth {
+                dockedSidebarWidth = nextWidth
+            }
+            let roomy = nextWidth != nil
+            if taskSidebarRoomy != roomy {
+                taskSidebarRoomy = roomy
+            }
         }
     }
 

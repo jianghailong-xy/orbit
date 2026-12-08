@@ -100,11 +100,57 @@ public enum RelativeTime {
         (fractionalSeconds ? iso8601Fractional : iso8601Whole).string(from: date)
     }
 
+    /// Formats `date` using a cached `DateFormatter` keyed by `(format, locale, calendar, timeZone)`
+    /// so hot list rows do not allocate a fresh ICU formatter per call while still respecting
+    /// injectable `Calendar` / `TimeZone` parameters.
+    static func formatDate(_ date: Date, format: String, locale: String? = nil,
+                           calendar: Calendar? = nil, timeZone: TimeZone) -> String {
+        formatters.string(from: date, format: format, locale: locale, calendar: calendar, timeZone: timeZone)
+    }
+
     // The same few thousand timestamps come back on every snapshot, and the list's grouping, its
     // rows and the drawer each read them again per render — an ICU parse every time. A string
     // parses to one instant forever, so the answer is kept; the bound only stops a long session
     // from growing it without end. Locked: `parse` is called off the main actor too.
     private static let parsed = ParseCache()
+    private static let formatters = DateFormatterCache()
+
+    private final class DateFormatterCache: @unchecked Sendable {
+        private struct Key: Hashable {
+            let format: String
+            let locale: String?
+            let calendar: Calendar.Identifier?
+            let timeZoneID: String
+            let timeZoneOffset: Int
+        }
+
+        private let lock = NSLock()
+        private var cache: [Key: DateFormatter] = [:]
+
+        func string(from date: Date, format: String, locale: String?,
+                    calendar: Calendar?, timeZone: TimeZone) -> String {
+            let key = Key(
+                format: format,
+                locale: locale,
+                calendar: calendar?.identifier,
+                timeZoneID: timeZone.identifier,
+                timeZoneOffset: timeZone.secondsFromGMT()
+            )
+            lock.lock()
+            defer { lock.unlock() }
+            if let existing = cache[key] {
+                return existing.string(from: date)
+            }
+            if cache.count >= 64 { cache.removeAll(keepingCapacity: true) }
+            let formatter = DateFormatter()
+            if let locale { formatter.locale = Locale(identifier: locale) }
+            if let calendar { formatter.calendar = calendar }
+            formatter.timeZone = timeZone
+            formatter.dateFormat = format
+            cache[key] = formatter
+            return formatter.string(from: date)
+        }
+    }
 
     private final class ParseCache: @unchecked Sendable {
         private let lock = NSLock()

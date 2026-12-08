@@ -2073,7 +2073,7 @@ struct TranscriptView: View {
     /// this client holds, and which tasks a task waits on, off the project's dependency graph — read
     /// only once a group is opened (`ConsoleModel.wantExchangeTree`).
     private var exchangeTreeLookup: ExchangeTreeLookup {
-        let graph = OrbitExchangeFold.upstream(from: console.exchangeGraph)
+        let graph = console.exchangeUpstream
         var taskBySession: [String: String] = [:]
         for session in app.sessions {
             if let taskId = session.taskId, !taskId.isEmpty { taskBySession[PublicID.storageKey(session.id)] = taskId }
@@ -2207,7 +2207,7 @@ struct TranscriptView: View {
             // No `AnchorRow`, for the steps line's reason: a fold over turns Orbit opened is no
             // "Your question". Opened, it draws each turn's rows through this same function.
             OrbitExchangeFoldView(
-                exchanges: turns, reveal: console.revealedItemID, lookup: exchangeTreeLookup,
+                exchanges: turns, reveal: console.revealedItemID, lookup: { exchangeTreeLookup },
                 want: { console.wantExchangeTree(projectID: app.session(id: console.sessionID)?.projectId) },
                 render: { AnyView(transcriptRow($0)) })
         case .statusCard(let card):
