@@ -1190,6 +1190,79 @@ class ComposerDeviceTest {
         appClick("Done")
     }
 
+    /** Full iOS-parity attachment preview walk on a real Android device: linked Kotlin file (title preserved, unwrapped, wrapped, Find, Share menu), Markdown Preview/Source, and binary no-preview card. */
+    @Test fun a07cAttachmentPreviewParityWalk() = journey("a07c-attachment-parity") {
+        val ktId = "01a250bb-7334-7343-8bab-3aa592e61eff"
+        val mdId = "11111111-1111-4111-8111-111111111111"
+        val zipId = "33333333-3333-4333-8333-333333333333"
+        val ktText = buildString {
+            appendLine("package io.orbitd.android.composer")
+            appendLine()
+            appendLine("import android.graphics.Bitmap")
+            appendLine("import androidx.compose.ui.test.*")
+            appendLine("import io.orbitd.android.core.auth.AuthState")
+            appendLine("import io.orbitd.android.core.net.ApiResponse")
+            appendLine("import org.junit.Assert.assertTrue")
+            appendLine("import org.junit.Test")
+            appendLine()
+            appendLine("/** Verifies the composer input card uses its full height budget so multi-line drafts display all lines cleanly. */")
+            appendLine("class ComposerMultilineInputTest : ComposerShellTest() {")
+            for (i in 12..107) {
+                appendLine("    fun testCase$i() = assertTrue(\"line $i stays readable even when it extends beyond the narrow phone viewport\", true)")
+            }
+            append("}")
+        }
+        val ktJson = kotlinx.serialization.json.JsonPrimitive(ktText).toString()
+        val zipBase64 = android.util.Base64.encodeToString(byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(2048), android.util.Base64.NO_WRAP)
+        login("""{"files":{
+              "$ktId":{"name":"ComposerMultilineInputTest.kt","mime":"text/x-kotlin","text":$ktJson},
+              "$mdId":{"name":"release-notes.md","mime":"text/markdown","text":"# Release notes\n\n- **Fixed** attachment viewer parity\n- Added line numbers, Wrap, Find, and scrub rail\n"},
+              "$zipId":{"name":"release-bundle.zip","mime":"application/zip","base64":"$zipBase64"}},
+            "rows":[
+              {"seq":1,"type":"assistant","payload":{"text":"Review [ComposerMultilineInputTest.kt](orbit-attachment:$ktId \"ComposerMultilineInputTest.kt\")"}},
+              {"seq":2,"type":"user","payload":{"text":"Files attached","attachments":[
+                {"id":"$mdId","name":"release-notes.md","mime":"text/markdown"},
+                {"id":"$zipId","name":"release-bundle.zip","mime":"application/zip"}]}}]}""")
+
+        awaitText("ComposerMultilineInputTest.kt")
+        appClick("ComposerMultilineInputTest.kt")
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("attachment-text").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("attachment-title").assertTextEquals("ComposerMultilineInputTest.kt")
+        awaitText("108 lines")
+        capture("01-kotlin-unwrapped")
+
+        compose.onNodeWithTag("attachment-wrap").performClick()
+        compose.waitForIdle()
+        capture("02-kotlin-wrapped")
+
+        compose.onNodeWithTag("attachment-find").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("attachment-find-input").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("attachment-find-input").performTextInput("testCase")
+        awaitText("1 / 96")
+        capture("03-kotlin-find")
+        compose.onNodeWithTag("attachment-find-close").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("attachment-share").performClick()
+        awaitText("Save to Files")
+        capture("04-share-menu")
+        shellBytes("input keyevent KEYCODE_BACK")
+        compose.waitForIdle()
+        appClick("Done")
+
+        appClick("release-notes.md")
+        awaitText("4 lines"); awaitText("Release notes")
+        capture("05-markdown-preview")
+        appClick("Source"); awaitText("# Release notes")
+        capture("06-markdown-source")
+        appClick("Done")
+
+        appClick("release-bundle.zip")
+        awaitText("No preview available")
+        capture("07-binary-fallback")
+        appClick("Done")
+    }
+
     private fun imageSignature(image:Bitmap):String {
         val colors=listOf(1 to 1,3 to 1,1 to 3,3 to 3).joinToString("") { (x,y) ->
             val pixel=image.getPixel(image.width*x/4,image.height*y/4)
