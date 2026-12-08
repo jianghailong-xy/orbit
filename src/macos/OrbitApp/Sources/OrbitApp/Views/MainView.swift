@@ -327,19 +327,31 @@ struct MainView: View {
     /// by hand stays hidden.
     private func refold(animated: Bool = true) {
         let wantsFold = wikiChatColumn || portrait || taskSidebarColumn
+        #if os(macOS)
+        let willChange = (wantsFold && columnVisibility == .all) || (!wantsFold && folded && columnVisibility != .all)
+        if animated && willChange {
+            macSidebarPeekTask?.cancel()
+            macSidebarPeekTask = nil
+            macSidebarAnimating = true
+            withAnimation(macSidebarToggleAnimation) {
+                if !wantsFold, folded { macSidebarPeek = false }
+                applyRefold(wantsFold: wantsFold)
+            } completion: {
+                macSidebarAnimating = false
+            }
+            return
+        }
+        if !wantsFold, folded { macSidebarPeek = false }
+        #endif
+        applyRefold(wantsFold: wantsFold)
+    }
+
+    private func applyRefold(wantsFold: Bool) {
         if wantsFold, columnVisibility == .all {
             folded = true
-            #if os(macOS)
-            setMacColumnVisibility(.doubleColumn, animated: animated)
-            #else
             columnVisibility = .doubleColumn
-            #endif
         } else if !wantsFold, folded {
-            #if os(macOS)
-            setMacColumnVisibility(.all, animated: animated)
-            #else
             columnVisibility = .all
-            #endif
         }
     }
 
@@ -645,14 +657,14 @@ struct SectionSidebar: View {
         } message: {
             Text(leaveFailure ?? "")
         }
-        .task { if model.agents?.items.isEmpty ?? true { await model.loadAgentsThenLand() } }
+        .task { await model.loadAgentsThenLand() }
         // Whether the Wiki row is drawn at all is the spaces read's answer (WIKI_DISABLED, `WikiLogic.shown`) —
         // and it reaches the rail as data, in the snapshot's section rows.
-        .task { if model.wiki?.spaces.isEmpty ?? true { await model.wiki?.loadSpaces() } }
+        .task { await model.wiki?.loadSpaces() }
         // The Projects row counts the projects waiting on you, and the last group lists the open ones.
-        .task { if model.projects?.projects.isEmpty ?? true { await model.projects?.load() } }
+        .task { await model.projects?.load() }
         // Whether the Drive row is drawn is the capabilities read's answer (`DriveLogic.shown`).
-        .task { if model.drive?.shown != true { await model.drive?.loadCapabilities() } }
+        .task { await model.drive?.loadCapabilities() }
         // Scheduled's number — the schedules failing or held — read with the rail like the others.
         .task { await model.scheduled?.load() }
         .task { await model.followSharedWithMe() }
