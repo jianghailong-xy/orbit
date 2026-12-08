@@ -4450,8 +4450,9 @@ export class RunnerApiController {
       return { ok: true, applied: count > 0 };
     }
     if (!this.sessions) throw new HttpException('sessions are not available', 503);
+    const defaultMoved = body.now ? Boolean(body.now.accountAccountUuid) : true;
     const applied = await this.sessions.applyClaudeAccountSwap(
-      runner.id, body.account, attempt, formerDefaultEmail(body.now?.accountEmail),
+      runner.id, body.account, attempt, formerDefaultEmail(body.now?.accountEmail), defaultMoved,
     );
     if (applied) {
       this.queue.notifySessionQueued(runner.id);

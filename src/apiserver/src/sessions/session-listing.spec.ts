@@ -29,7 +29,7 @@ const FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-listi
     folders: Array<{ id: string; name: string }>;
     sessions: FixtureSession[];
     reads: Array<{
-      view: 'open' | 'completed';
+      view: 'open' | 'completed' | 'all';
       folderId: string | null;
       expected: { folders: unknown[] | null; entries: Array<Record<string, unknown>> };
     }>;
@@ -37,6 +37,8 @@ const FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-listi
 };
 
 const date = (iso: string | undefined) => (iso ? new Date(iso) : null);
+/** All is Open and Completed together. */
+const inView = (lifecycle: string, view: string) => (view === 'all' ? lifecycle !== 'trash' : lifecycle === view);
 
 for (const c of FIXTURE.cases) {
   for (const read of c.reads) {
@@ -51,7 +53,7 @@ for (const c of FIXTURE.cases) {
       const coordinators = new Map<string, ListingCoordinator | null>(c.sessions
         .filter((s) => s.role === 'COORDINATOR')
         .map((s) => [s.project!, { ...session(s), workspaceId: s.workspace ?? 'here' }]));
-      const scoped = c.sessions.filter((s) => (s.workspace ?? 'here') === 'here' && (s.lifecycle ?? 'open') === read.view);
+      const scoped = c.sessions.filter((s) => (s.workspace ?? 'here') === 'here' && inView(s.lifecycle ?? 'open', read.view));
       const having = (activity: string) => new Set(scoped.filter((s) => s.activity === activity).map((s) => s.id));
       const built = buildSessionListing({
         view: read.view,

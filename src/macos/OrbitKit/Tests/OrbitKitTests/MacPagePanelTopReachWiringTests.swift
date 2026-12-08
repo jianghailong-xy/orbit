@@ -105,4 +105,53 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "ProjectDetailPane must supply its own top padding instead of relying on the toolbar safe area"
         )
     }
+
+    func testSidebarBrandRowUsesVectorWebMarkAndAdaptsToFullScreen() throws {
+        let main = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
+        let brandRow = try slice(main, from: "private struct SidebarBrandRow: View {", to: "private struct SidebarToggleButton: View {")
+
+        XCTAssertTrue(
+            brandRow.contains("OrbitBrandMark(size: OrbitTokens.TypeSize.brandLogo)"),
+            "SidebarBrandRow must render the unboxed web vector mark instead of downscaling the raster app icon"
+        )
+        XCTAssertFalse(
+            brandRow.contains("NSApp.applicationIconImage"),
+            "SidebarBrandRow must not draw NSApp.applicationIconImage at 22pt"
+        )
+        XCTAssertTrue(
+            brandRow.contains("@Environment(\\.macWindowFullScreen)"),
+            "SidebarBrandRow must adapt between windowed (two-row) and fullscreen (one-row) headers"
+        )
+        XCTAssertFalse(
+            brandRow.contains("Spacer().frame(width: Self.trafficLightsWidth"),
+            "SidebarBrandRow must not indent the brand beside traffic lights with a hardcoded spacer"
+        )
+        XCTAssertTrue(
+            brandRow.contains("windowedChromeBandHeight") && brandRow.contains("windowedBrandRowHeight"),
+            "Windowed mode keeps traffic lights + trailing controls on Row 1 and left-aligned brand on Row 2"
+        )
+        XCTAssertTrue(
+            brandRow.contains("SidebarSearchButton { model.searchOpen = true }"),
+            "SidebarBrandRow places the session-search button beside the sidebar toggle"
+        )
+
+        let login = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/LoginView.swift")
+        XCTAssertTrue(
+            login.contains("struct OrbitBrandMark: View"),
+            "OrbitBrandMark must be defined as a SwiftUI vector view so macOS and iOS compile without an asset catalog"
+        )
+
+        let platform = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Platform.swift")
+        XCTAssertTrue(platform.contains("NSWindow.willEnterFullScreenNotification"))
+        XCTAssertTrue(platform.contains("NSWindow.didEnterFullScreenNotification"))
+        XCTAssertTrue(platform.contains("NSWindow.willExitFullScreenNotification"))
+        XCTAssertTrue(platform.contains("NSWindow.didExitFullScreenNotification"))
+        XCTAssertTrue(platform.contains("var macWindowFullScreen: Bool"))
+
+        let settings = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
+        XCTAssertTrue(
+            settings.contains("@Environment(\\.macWindowFullScreen)"),
+            "SettingsMacSidebar must collapse its top traffic-light clearance in fullscreen"
+        )
+    }
 }

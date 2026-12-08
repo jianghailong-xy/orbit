@@ -245,4 +245,57 @@ final class ChatTypographyShotsTests: XCTestCase {
         try write("chat-typography-light", view, width: 1100, scheme: .light)
         try write("chat-typography-dark", view, width: 1100, scheme: .dark)
     }
+
+    func testRenderPureChineseChatTypographyLightAndDark() throws {
+        let pureZh = """
+        巡检与修复完成。总结如下 (数据日期 2026-12-06, region=sg)：
+
+        ### 结果总览
+
+        - **初始：**199 个 APP / 208 行未就绪 (10:07 扫描)
+        - 修复后复扫 (11:25)：**74 个 APP / 83 行**，其中 33 个实例运行中、26 个已跑完等导入落账、1 个排队、2 个失败、12 个无实例/任务
+        - 任务清单：[importer not-ready sg 2026-12-06](https://example.com/tasks/sg-2026-12-06) —— 201 个任务，**127 已完成 / 74 保留**
+
+        ### 根因与修复
+
+        1. **真正卡点：**`dm_tea_ml_app_launch_event_daily_topbuzz_v2` (task **305580960**, owner 你) 12-06 实例连续 4 次失败 → 下游 `dm_tea_ml_app_launch_event_daily_alisg_to_va` (304137295, owner zhouqinglong.cheer) 一直「等待上游依赖完成」→ 大量 app 的 tea-cli 导入实例停在 pending。授权后重跑，**10:55 成功**，304137295 随即成功。
+        2. **已提交重跑 20 个 app** 的失败实例 (含 canary 318，已成功；其余 19 个等待产出)。
+        3. **110 个 attach 的 pending** 实例随上游解锁自动开跑；**57 个 app** 在 batch 期间复核已就绪；复扫时共 125 个已不在缺数列表，已自动关单。
+        4. **就绪日 (5c)：**本机 consul 不可达，改走 `auto-ready --dry-run` + serve 转发核对；1091 个达阈值 app **全部已 ≥20261206，补打 0**。低于阈值 7 个，其中 302504/302975/303502/30305413 不在 not-ready 报告，需人工核对。
+
+        ### 需人工 (13 项，已进【需人工】段并 @ 值班)
+
+        - **270：**producer tea-cli 任务 307070466 已关闭，重跑被拒
+        - **682：**无 `DATA-数据平台-rangers-SG` 项目权限 (matcha 308471248)，需申请权限
+        - **38038442：**tea-cli 308430053 实例 03:17 失败 (近 7 天 6 次失败)，需下一轮重跑
+        - **55000004：**No matcha task registered，需确认生产链路
+        - **ANOMALY 3 个** (55/543/270000004)、**纯 AB 5 个** (302138/302388/302396/302507/303498)、**301133 AB 腿：**按规则只诊断未重跑
+
+        ### 工具修复 (已提交)
+
+        bytedcli `dorado task rerun` 新增 `--yes` 确认门，tea-cli 从不透传，导致 `importer debug` 的自动重跑全部在提交阶段失败。已加 `importer debug --yes` 透传 (默认关闭，需人工确认)——commit `40a5bd51`，45 个相关单测通过。
+
+        群消息 (含 @龚永嘉) 已发送到 `tea_batch_monitor`；199 个任务均刷新了四段式修复评论。剩余 74 项会随运行中的实例继续下降，下一轮复扫可继续关单。
+        """
+
+        let payload: [String: Any] = [
+            "id": "zh1",
+            "text": pureZh,
+            "streamingText": "",
+            "seq": 30,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        let bubble = try JSONDecoder().decode(AssistantBubble.self, from: data)
+        let ended = ISO8601DateFormatter().string(from: Date())
+
+        let view = VStack(alignment: .leading, spacing: 0) {
+            AssistantBubbleView(bubble: bubble)
+        }
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.vertical, 16)
+        .environment(\.turnFeet, ["zh1": ended])
+
+        try write("chat-chinese-light", view, width: 1100, scheme: .light)
+        try write("chat-chinese-dark", view, width: 1100, scheme: .dark)
+    }
 }

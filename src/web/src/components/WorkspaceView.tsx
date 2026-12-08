@@ -681,6 +681,7 @@ import {
   sessionIsStarting,
   sessionLifecycleLabel,
   sessionLifecycleStateOf,
+  drawnAsOpen,
   sessionReadingState,
   sessionRetryPending,
   sessionRunStateOf,
@@ -1234,9 +1235,11 @@ const PICKED_COPY = {
 type PickedAction = 'complete' | 'delete' | 'restore' | 'purge';
 
 // The slices of the session list, in menu order. Open is the overwhelmingly common
-// one, so the other two live in the header's scope menu rather than a permanent tab row.
+// one, so the others live in the header's scope menu rather than a permanent tab row. All, the widest,
+// leads (docs/mocks/session-scope-all): Open and Completed together, never Trash.
 type SessionView = SessionListView;
 const SESSION_VIEWS: { value: SessionView; label: string }[] = [
+  { value: 'all', label: 'All' },
   { value: 'open', label: 'Open' },
   { value: 'completed', label: 'Completed' },
   { value: 'trash', label: 'Trash' },
@@ -1263,6 +1266,16 @@ const PROJECT_COLUMN_COPY = { label: 'Project sessions', close: 'Hide project se
 // Whether the user folded the project column by hand (owner 2026-11-11, board 4): kept per browser, and
 // it stays folded until the title bar's Project sessions button is pressed again.
 const PROJECT_COLUMN_FOLDED_KEY = 'orbit.projectColumnFolded';
+/** The list's view when the owner last chose All or Open: All is kept (docs/mocks/session-scope-all ④), Open is
+ *  the default. Completed and Trash are visits, so they are not. */
+const SESSION_LIST_VIEW_KEY = 'orbit.sessionListView';
+const storedSessionView = (): SessionView => {
+  try {
+    return localStorage.getItem(SESSION_LIST_VIEW_KEY) === 'all' ? 'all' : 'open';
+  } catch {
+    return 'open';
+  }
+};
 // Narrower than this, the conversation does not take the column beside it: the column folds by itself,
 // and unfolds again once the window is wide enough (owner 2026-11-11, board 4).
 const PROJECT_COLUMN_MIN_CONVERSATION = 480;
@@ -1781,18 +1794,29 @@ export const SESSION_GUESTS_TIP = 'People you invited can reply';
 /** What the globe beside a row's time says: a public link opens this session right now. */
 export const SESSION_SHARED_TIP = 'Shared · anyone with the link';
 
+/** What a Completed session's row says in All, which lists Open and Completed together (docs/mocks/session-scope-all). */
+export const SESSION_COMPLETED_MARK = 'Completed';
+
 /** The title is the only flexible item: time, merge state, and coordinator relation stay visible
- * while a long title ellipsizes into whatever width remains. */
+ * while a long title ellipsizes into whatever width remains. `completed` marks a Completed session in a
+ * list that mixes lifecycles (All): its title steps back and a mark says so. */
 export function SessionTitleRow({
   session: s,
   hoverTipOpen = false,
   icons = [],
-}: { session: any; hoverTipOpen?: boolean; icons?: readonly SessionRowIcon[] }) {
+  completed = false,
+}: { session: any; hoverTipOpen?: boolean; icons?: readonly SessionRowIcon[]; completed?: boolean }) {
   return (
     <div className="session-title-row">
-      <div className="session-title">{s.title}</div>
+      <div className={`session-title${completed ? ' is-completed' : ''}`}>{s.title}</div>
       {s.chatOrigin === 'SCHEDULE_CHAT' && (
         <span className="session-origin-tag" data-origin="SCHEDULE_CHAT">{sessionOriginTag(s.chatOrigin)}</span>
+      )}
+      {completed && (
+        <span className="session-completed-mark">
+          <CheckOutlined aria-hidden />
+          {SESSION_COMPLETED_MARK}
+        </span>
       )}
       {(s.mergeStatus === 'error' || s.mergeStatus === 'conflict') && (
         <Tooltip
@@ -2161,7 +2185,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // A clone frame moves the percentage on the row of a session held by its clone (sessionLine): that row
   // listens for it, and no other.
   useCloneHeard(actionSession.queuedReason === 'WORKSPACE_CLONING' ? actionSession.workspace?.id : null);
-  const memberView: SessionView = page ? sessionLifecycleStateOf(actionSession).toLowerCase() as SessionView : listView;
+  const memberView: SessionView = page || listView === 'all'
+    ? sessionLifecycleStateOf(actionSession).toLowerCase() as SessionView : listView;
   // A member whose project has no row here is a row of its own, filed by its own folder
   // (owner 2026-11-07).
   const mark = s.projectMark;
@@ -2300,7 +2325,12 @@ const SessionEntryRow = memo(function SessionEntryRow({
           />
         ) : (
           <>
-            <SessionTitleRow session={s} hoverTipOpen={hoverTipOpen} icons={sessionRowIcons(actionSession)} />
+            <SessionTitleRow
+              session={s}
+              hoverTipOpen={hoverTipOpen}
+              icons={sessionRowIcons(actionSession)}
+              completed={listView === 'all' && memberView === 'completed'}
+            />
             {/* One line under the title, and all of it is what the session is doing
                 or waiting on, else its recap (sessionLine). Tags are filed and
                 filtered by, not drawn on the row (the owner, 2026-10-22). */}
@@ -2393,7 +2423,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const projectMenu = (close: () => void): MenuItem[] => picked > 1 ? pickedMenu(close) : [
     // A finished project's row can leave Open: Complete moves its coordinator and
     // the members still open to Completed (§4.3; board 2026-11-07, part ④).
-    ...(view === 'open' && (s.status === 'DONE' || s.status === 'CANCELLED') ? [
+    ...(stateAction === 'complete' ? [
       { key: 'complete', icon: <CheckOutlined />, label: SESSION_PROJECT_COPY.complete,
         onSelect: () => {
           close();
@@ -3518,7 +3548,7 @@ export function WorkspaceView({
   // per-session, and off is what a session that never asked for it runs with.
   const [fastMode, setFastMode] = useState(false);
   // Which product lifecycle slice of the session list to show.
-  const [view, setView] = useState<SessionView>('open');
+  const [view, setView] = useState<SessionView>(storedSessionView);
   // Optional narrowing/sectioning of the list by tag, mirroring the iOS drawer's filter menu.
   // Both are view-local UI state (not persisted) — the same as the native list.
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -3765,9 +3795,9 @@ export function WorkspaceView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null); // the left session-list column, for arrow-key scrolling
 
-  // Project pages mix Open and Completed; their rows use each session's lifecycle.
+  // Project pages and All mix Open and Completed; their rows use each session's lifecycle.
   const rowView = projectView ?? view;
-  const sessionRowView = useCallback((session: SessionListItem, onPage = !!listProjectId): SessionView => onPage
+  const sessionRowView = useCallback((session: SessionListItem, onPage = !!listProjectId): SessionView => onPage || rowView === 'all'
     ? sessionLifecycleStateOf(session).toLowerCase() as SessionView : rowView, [listProjectId, rowView]);
   // A row's touch: a sideways drag swipes its actions out, a held press opens its menu where the finger
   // is (SessionListRow). `swipe` is the row's own action set, which sizes the strip and names what a
@@ -3996,9 +4026,9 @@ export function WorkspaceView({
     localStorage.setItem(PROJECT_COLUMN_FOLDED_KEY, folded ? '1' : '0');
   };
 
-  // The list is scoped by `view`. Keep Completed loaded while one of its transcripts is
+  // The list is scoped by `view`. Keep Completed (or All) loaded while one of its transcripts is
   // open; every other open session resolves from Open, where live sessions live.
-  const effectiveView = projectView ?? (selectedId ? (view === 'completed' ? 'completed' : 'open') : view);
+  const effectiveView = projectView ?? (selectedId ? (view === 'completed' || view === 'all' ? view : 'open') : view);
   // The workspace whose conversation list this column is. The route names it on /workspaces/<id>;
   // a /sessions/<id> deep link doesn't, so it's latched from the open session once that
   // resolves (see the effect below) — the query itself is scoped by it, so it can't be
@@ -4079,7 +4109,7 @@ export function WorkspaceView({
   // Open list. Trash and a tag's list keep the flat `GET /sessions` read.
   const listingRead = !!scopeWorkspaceId && !listProjectId && !listByTag &&
     effectiveView !== 'trash' && (foldersShown || projectsShown || onFolderPage);
-  const listingView: 'open' | 'completed' = effectiveView === 'completed' ? 'completed' : 'open';
+  const listingView: 'open' | 'completed' | 'all' = effectiveView === 'trash' ? 'open' : effectiveView;
   const listingFolderId = onFolderPage ? (routeId(folderParam) ?? null) : null;
   // One factory call drives both the list query and the optimistic-update key below, so
   // they can never drift apart; it's also the exact key the BootGate splash pre-warms.
@@ -4191,8 +4221,8 @@ export function WorkspaceView({
     // Complete reconciles via refetch, so the server order holds. Trust it verbatim.
     if (effectiveView === 'completed') return rows;
     return rows.sort((a, b) => {
-      // Pinned sessions float to the top of Open; among themselves they keep time order. Trash ignores the pin.
-      if (effectiveView === 'open' && !!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
+      // Pinned sessions float to the top of Open (and All); among themselves they keep time order. Trash ignores the pin.
+      if (drawnAsOpen(effectiveView) && !!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
       // listedAt, never lastTurnAt: streamed activity must not move a row (contracts/session-list-order.fixtures.json).
       return compareListed(a, b);
     });
@@ -4322,7 +4352,7 @@ export function WorkspaceView({
   const selectedLifecycleState = selectedSession
     ? sessionLifecycleStateOf(
         selectedSession,
-        { listView: selectedFromList ? effectiveView : undefined },
+        { listView: selectedFromList && effectiveView !== 'all' ? effectiveView : undefined },
       )
     : null;
   const selectedTrashed = selectedLifecycleState === 'TRASH';
@@ -5234,7 +5264,7 @@ export function WorkspaceView({
   // when the Open list is empty (the first-run empty state).
   const composing =
     !selectedId && !landingsProjectId &&
-    (composingRoute || view !== 'open' || (sessionsQ.isSuccess && listedSessions.length === 0));
+    (composingRoute || !drawnAsOpen(view) || (sessionsQ.isSuccess && listedSessions.length === 0));
   // The Projects CTA lands on the ordinary New Session route with one piece of transient framing:
   // this turn is meant to create a project. Keeping it in the URL makes refresh/back truthful and
   // lets dismissing it return to the byte-for-byte ordinary compose without a second screen/state.
@@ -5274,7 +5304,7 @@ export function WorkspaceView({
   useEffect(() => {
     // On mobile the list is its own full screen — auto-opening would trap the back
     // button (it returns here, which would immediately redirect into a session again).
-    if (openProjectId || landingsProjectId || isMobile || selectedId || composingRoute || view !== 'open' || !sessionsQ.isSuccess)
+    if (openProjectId || landingsProjectId || isMobile || selectedId || composingRoute || !drawnAsOpen(view) || !sessionsQ.isSuccess)
       return;
     // Not before the folders are known: the session opened is one the list shows, and until then a
     // session filed in a folder could be picked from under it. A server without folders answers
@@ -7890,7 +7920,7 @@ export function WorkspaceView({
           setComposerRefs({});
           setImages([]);
         }
-        setView('open');
+        setView((current) => (current === 'all' ? current : 'open'));
         refreshSessionLists();
         navigate(`/sessions/${encodeId(routedToSessionId)}`);
         return;
@@ -7947,7 +7977,7 @@ export function WorkspaceView({
         previews.forEach((im) => im.previewUrl && URL.revokeObjectURL(im.previewUrl));
       }
       if (!vars.held && !pending) setImages([]);
-      setView('open'); // a new/continued session lives in Open
+      setView((current) => (current === 'all' ? current : 'open')); // a new/continued session lives in Open, which All lists too
       if (queuedItem)
         setQueued((current) =>
           current.some((turn) => turn.turnId === queuedItem.turnId)
@@ -8205,7 +8235,7 @@ export function WorkspaceView({
   const restoreMut = useMutation({
     mutationFn: (session: SessionToastTarget & { notify: boolean }) => restoreSession(session.id),
     onSuccess: (_d, session) => {
-      setView('open');
+      setView((current) => (current === 'all' ? current : 'open'));
       refreshProjectSession(session.id, session.projectId);
       refreshSessionLists();
       qc.invalidateQueries({ queryKey: ['session', session.id] });
@@ -8294,8 +8324,11 @@ export function WorkspaceView({
         ? completeSession(session.id, { withdrawPendingQuestions: true })
         : completeSession(session.id)),
     onSuccess: (_d, session) => {
-      leaveIfOpen(session.id);
-      dropFromLists(session.id, session.projectId);
+      // All lists Completed too: the row stays where it is and reads Completed once the list is read again.
+      if (effectiveView !== 'all') {
+        leaveIfOpen(session.id);
+        dropFromLists(session.id, session.projectId);
+      }
       refreshSessionLists();
       showUndo(session, 'complete');
     },
@@ -8314,9 +8347,11 @@ export function WorkspaceView({
   const completeProjectMut = useMutation({
     mutationFn: ({ projectId }: { projectId: string; memberIds: string[] }) => completeProjectSessions(projectId),
     onSuccess: (_d, { projectId, memberIds }) => {
-      if (selectedId && memberIds.includes(selectedId)) leaveIfOpen(selectedId);
-      memberIds.forEach((id) => dropFromLists(id, projectId));
-      dropProjectFromListings(qc, projectId);
+      if (effectiveView !== 'all') {
+        if (selectedId && memberIds.includes(selectedId)) leaveIfOpen(selectedId);
+        memberIds.forEach((id) => dropFromLists(id, projectId));
+        dropProjectFromListings(qc, projectId);
+      }
       qc.invalidateQueries({ queryKey: ['sessions'] });
     },
     onError: (e: Error) => message.error("Couldn't complete the project's sessions", e.message),
@@ -8578,7 +8613,15 @@ export function WorkspaceView({
   // Each picked row goes through the route one row's action uses, side by side; the rows leave the list
   // at once, and one toast reports them all. A row whose request failed comes back with the next read.
   const pickedRows = (): any[] => pickedIds.map((id) => orderedSessions.find((s: any) => s.id === id)).filter(Boolean);
-  const leavePicked = (ids: readonly string[]): void => {
+  // In All the picked rows can be in either lifecycle: Complete takes the Open ones, Move to Open the Completed ones.
+  const pickedIn = (state: 'OPEN' | 'COMPLETED'): any[] => pickedRows().filter((s: any) =>
+    effectiveView !== 'all' || sessionLifecycleStateOf(s.id === selectedSession?.id ? selectedSession : s) === state);
+  // Complete and Move to Open keep their rows in All, which lists both: only the picking ends.
+  const leavePicked = (ids: readonly string[], stays = false): void => {
+    if (stays) {
+      clearPicked();
+      return;
+    }
     // The open conversation among them: on to the nearest row that stays, as leaveIfOpen does for one.
     if (selectedId && ids.includes(selectedId)) {
       const idx = orderedSessions.findIndex((s: any) => s.id === selectedId);
@@ -8643,14 +8686,14 @@ export function WorkspaceView({
   // Complete, Gmail's Archive: the everyday way to clear several rows, with one Undo for them all. A row that
   // can't be completed stays picked out of it; questions still waiting on the owner are said once, as for one row.
   const completePicked = (): void => {
-    const all = pickedRows();
+    const all = pickedIn('OPEN');
     const rows = all.filter((s) => sessionCapabilityOf(s.id === selectedSession?.id ? selectedSession : s, 'canComplete', true));
     if (all.length > rows.length) message.info(PICKED_COPY.cannotComplete(all.length - rows.length));
     if (!rows.length) return;
     const requests = qc.getQueryData(ownerRequestsQuery('open').queryKey)?.requests ?? [];
     const asking = new Set(rows.filter((s) => questionsCompleteEnds(requests, s.id, Date.now()).length > 0).map((s) => s.id));
     const go = async (): Promise<void> => {
-      leavePicked(rows.map((s) => s.id));
+      leavePicked(rows.map((s) => s.id), effectiveView === 'all');
       const { done, failed, error } = await settlePicked(rows, (id) =>
         completeSession(id, asking.has(id) ? { withdrawPendingQuestions: true } : {}));
       if (failed) message.error(`Couldn't complete ${failed} of ${rows.length}`, error);
@@ -8682,9 +8725,9 @@ export function WorkspaceView({
     });
   };
   const restorePicked = async (): Promise<void> => {
-    const rows = pickedRows();
+    const rows = pickedIn('COMPLETED');
     if (!rows.length) return;
-    leavePicked(rows.map((s) => s.id));
+    leavePicked(rows.map((s) => s.id), effectiveView === 'all');
     const { done, failed, error } = await settlePicked(rows, restoreSession);
     if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Open`, error);
     if (done.length) message.sessionsNotice({ event: 'restore', headline: `${PICKED_COPY.sessions(done.length)} moved to Open`, tone: 'success', icon: 'check' });
@@ -8706,6 +8749,7 @@ export function WorkspaceView({
       },
     });
   };
+  const pickedHas = (state: 'OPEN' | 'COMPLETED'): boolean => pickedIn(state).length > 0;
   const runPicked = (action: PickedAction): void => {
     setMenuOpenId(null);
     if (action === 'complete') completePicked();
@@ -11170,6 +11214,14 @@ export function WorkspaceView({
   const switchView = (next: SessionView): void => {
     setMenuOpenId(null);
     setView(next);
+    if (next === 'all' || next === 'open') {
+      try {
+        if (next === 'all') localStorage.setItem(SESSION_LIST_VIEW_KEY, 'all');
+        else localStorage.removeItem(SESSION_LIST_VIEW_KEY);
+      } catch {
+        // Private mode: the choice lasts this page.
+      }
+    }
     // A folder's page (or Scheduled runs) stays open across Open and Completed; Trash has no folders, so
     // it is the workspace's Trash.
     const keepPage = !!folderParam && next !== 'trash';
@@ -12729,7 +12781,12 @@ export function WorkspaceView({
               </>
             ) : (
               <>
-                {effectiveView === 'completed'
+                {effectiveView === 'all' ? (
+                  <>
+                    {pickedHas('OPEN') && <Button size="small" onClick={() => runPicked('complete')}>Complete</Button>}
+                    {pickedHas('COMPLETED') && <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>}
+                  </>
+                ) : effectiveView === 'completed'
                   ? <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
                   : <Button size="small" onClick={() => runPicked('complete')}>Complete</Button>}
                 <Button size="small" variant="primary" danger onClick={() => runPicked('delete')}>Move to Trash</Button>
@@ -12823,7 +12880,7 @@ export function WorkspaceView({
                       <div className="chat-note">
                         {tagFilter
                           ? 'No sessions with this tag.'
-                          : view === 'open'
+                          : drawnAsOpen(view)
                             ? 'No sessions yet.'
                             : view === 'completed'
                               ? 'No completed sessions.'

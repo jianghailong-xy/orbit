@@ -242,12 +242,13 @@ final class AgentsStackWiringTests: XCTestCase {
         XCTAssertFalse(console.contains("SwipeBackGestureToggle"))
     }
 
-    /// An iPad's detail column is always on screen, so the Agents stack's root needs a page of its own
-    /// there: the new-session draft, as web's right pane composes when nothing is selected. It is the
-    /// detail view's reading of an empty stack, not a `.compose` frame the model pushes — both shells
-    /// share the stack, and a frame pushed for the wide one would open the phone's on a draft instead
-    /// of its list once the window narrows. Drawn unasked it takes no focus (a keyboard raised on every
-    /// launch and workspace switch covers half the screen); ✎ focuses that same view in place.
+    /// Both wide shells (iPad and macOS) keep the detail column beside the session list, so the Agents
+    /// stack's root needs a page of its own there: the new-session draft, as web's right pane composes
+    /// when nothing is selected. It is the detail view's reading of an empty stack, not a `.compose`
+    /// frame the model pushes — both iOS shells share the stack, and a frame pushed for the wide one
+    /// would open the phone's on a draft instead of its list once the window narrows. Drawn unasked it
+    /// takes no focus (a keyboard raised on every launch and workspace switch covers half the screen);
+    /// ✎ / New session focuses that same view in place.
     func testTheWideDetailOpensTheStacksRootOnAnUnfocusedDraft() throws {
         let views = try appSource("Views/AgentsView.swift")
         let shows = code(try slice(views, from: "private var showsDraft: Bool {", to: "\n    }"))
@@ -255,7 +256,17 @@ final class AgentsStackWiringTests: XCTestCase {
         let mac = try slice(shows, from: "#else", to: "#endif")
         XCTAssertTrue(ios.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
                       "on iOS the pane's root is the draft too — an empty stack, or only the column's folder")
-        XCTAssertFalse(mac.contains("sectionAtRoot"), "macOS keeps its placeholder")
+        XCTAssertTrue(mac.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
+                      "on macOS the pane's root and open folder with no session selected show the draft too, matching web")
+        XCTAssertTrue(mac.contains("app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil"),
+                      "on macOS folding a project column with no session open also falls back to the draft")
+
+        let main = code(try appSource("Views/MainView.swift"))
+        let panelDetail = try slice(main, from: "private var showsDetail: Bool {", to: "case .projects:")
+        XCTAssertTrue(panelDetail.contains("let hasWorkspace = model.consoleRegistry != nil"),
+                      "MacPagePanel keeps the detail pane beside the session list whenever a workspace is loaded")
+        XCTAssertTrue(panelDetail.contains("|| hasWorkspace"),
+                      "so no-session-selected renders NewSessionView on the right instead of stretching the list")
 
         let detail = code(try slice(views, from: "struct AgentConsoleDetail: View {",
                                     to: "struct NewSessionView: View {"))
@@ -284,15 +295,19 @@ final class AgentsStackWiringTests: XCTestCase {
 
     /// A wide shell's session column draws a folder as the frame at the bottom of the stack (§3.3), so
     /// a folder open with nothing selected is the pane's root as well. The draft there is the one the
-    /// folder page's ✎ opens — filed in that folder, under the same identity, so ✎ focuses it rather
-    /// than starting over — and the session it creates is selected as a row's is: pushed over the
-    /// folder, which stays the column's page, where replacing the top would have closed it.
+    /// folder page's ✎ / New session opens — filed in that folder, under the same identity, so pressing
+    /// it focuses the draft rather than starting over — and the session it creates is selected as a
+    /// row's is: pushed over the folder, which stays the column's page, where replacing the top would
+    /// have closed it.
     func testAFolderWithNothingOpenIsTheWidePanesRootToo() throws {
         let views = try appSource("Views/AgentsView.swift")
         let folder = code(try slice(views, from: "private var draftFolderID: String? {", to: "\n    }"))
-        let ios = try slice(folder, from: "#if os(iOS)", to: "#endif")
-        XCTAssertTrue(ios.contains("if !app.composingAgentSession { return app.folderPage?.folderID }"),
-                      "the root's draft files in the folder the column shows")
+        XCTAssertTrue(folder.contains("if !app.composingAgentSession {"),
+                      "the root's draft files in the folder the column shows on both iOS and macOS")
+        XCTAssertTrue(folder.contains("return app.folderPage?.folderID ?? app.folderColumn?.folderID"),
+                      "on macOS the frameless draft files in the open folder even after a project column is folded")
+        XCTAssertTrue(folder.contains("return app.folderPage?.folderID"),
+                      "on iOS the frameless draft files in the open folder")
         XCTAssertTrue(folder.contains("return app.composingFolderID"),
                       "a draft with a frame files where its frame says")
 

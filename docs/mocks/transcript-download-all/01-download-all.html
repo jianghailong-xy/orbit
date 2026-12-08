@@ -1,0 +1,95 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+:root{--bg-raised:#fff;--bg-hover:#f5f6f7;--border:#dee0e3;--border-subtle:#eceef1;--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--brand:#3370ff;--brand-tint:#eaf1ff;--brand-border:#adc6ff;--error:#d83931;--fill-muted:#f2f3f5}
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font:14px/1.6 Inter,NotoSC,sans-serif;color:var(--text-1);width:1500px;padding:28px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--text-2);margin:0 0 20px;font-size:13px}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-bottom:18px}
+.panel{background:#fff;border-radius:12px;border:1px solid var(--border);overflow:hidden}
+.ph{padding:10px 16px;border-bottom:1px solid var(--border-subtle);font-weight:600;font-size:14px;display:flex;gap:8px;align-items:center}
+.tag{font-size:11px;font-weight:600;padding:1px 8px;border-radius:10px;background:var(--fill-muted);color:var(--text-2)}
+.tag.rec{background:#e8f7ee;color:#1f8a4c}
+.pb{padding:16px 18px 8px}
+.cap{padding:10px 16px 14px;font-size:12.5px;color:var(--text-2);border-top:1px dashed var(--border-subtle);font-family:NotoSC,Inter}
+.chat-assistant{padding:0 12px;font-size:14px}
+.chat-assistant p{margin:0 0 4px}.orig{color:var(--text-1)}.tr{color:var(--text-3)}
+ul{margin:4px 0;padding-left:22px}li{margin:6px 0}
+.chat-file{display:inline-flex;align-items:center;gap:6px;max-width:240px;padding:5px 10px;border:1px solid var(--border-subtle);border-radius:8px;background:var(--bg-raised);color:var(--text-1);font-size:12px}
+.chat-file+.chat-file{margin-top:6px}
+.pair{display:inline-flex;flex-direction:column;align-items:flex-start;vertical-align:top}
+.trmeta{font-size:12px;color:var(--text-3);margin-left:8px}.trmeta u{color:var(--text-2)}
+svg{width:13px;height:13px;flex:none}
+.chat-turn-foot{display:flex;align-items:center;gap:6px;height:18px;margin:12px 0 8px;padding:0 12px;color:var(--text-3);font-size:12px}
+.chat-copy{display:inline-flex;align-items:center;justify-content:center;width:20px;height:18px;margin-left:-4px;color:var(--text-3)}
+.chat-save-all{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 4px;border-radius:5px;color:var(--text-3);font-size:12px}
+.chat-save-all.hover{background:var(--bg-hover);color:var(--text-1)}
+.chat-save-all.busy{color:var(--brand)}.chat-save-all.part{color:var(--text-2)}
+.new{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
+.chat-files-all{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px dashed var(--border);border-radius:8px;color:var(--text-2);font-size:12px;margin:6px 0 0 22px}
+.tip{position:relative;display:inline-block}
+.tip b{position:absolute;bottom:26px;left:-6px;white-space:nowrap;background:#1f2329;color:#fff;font-weight:500;font-size:12px;padding:5px 10px;border-radius:6px}
+.dec{background:#fff;border-radius:12px;border:1px solid var(--border);padding:16px 22px;font-family:NotoSC,Inter;font-size:13.5px}
+.dec h2{font-size:15px;margin:0 0 8px}.dec ol{margin:0;padding-left:20px}.dec li{margin:7px 0}
+.dec em{font-style:normal;color:#1f8a4c;font-weight:600}.dec code{font-family:Inter;background:var(--fill-muted);padding:0 5px;border-radius:4px}
+</style></head><body>
+<svg style="display:none"><defs>
+<symbol id="clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 16V5a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="dl" viewBox="0 0 24 24"><path d="M12 3v12m-5-5l5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="spin" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 1-9 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+</defs></svg>
+
+<h1>Download all · 对话里一条回复的全部文件一次下载</h1>
+<p class="sub">手绘板：外壳为示意；文件 chip、脚栏用真实类名与 index.css 浅色 token（<code>.chat-file</code> / <code>.chat-turn-foot</code> / <code>.chat-copy</code> / <code>.chat-time</code>）。新增元素以蓝框标出。示例即截图中的那条已翻译回复：3 个文件，每个显示原文+译文两个 chip。</p>
+
+<template id="msg"><div class="chat-assistant">
+<p class="orig">文件：</p><p class="tr">Files:</p>
+<ul>
+<li><span class="pair"><span class="chat-file"><svg><use href="#clip"/></svg>清单</span><span class="chat-file"><svg><use href="#clip"/></svg>Inventory</span></span></li>
+<li><span class="pair"><span class="chat-file"><svg><use href="#clip"/></svg>变更前后截图</span><span class="chat-file"><svg><use href="#clip"/></svg>Before/after screenshots</span></span></li>
+<li><span class="pair"><span class="chat-file"><svg><use href="#clip"/></svg>带控制台日志的线上截图</span><span class="chat-file"><svg><use href="#clip"/></svg>Live screenshots with console log</span></span><span class="trmeta">Translated · <u>Hide original</u></span></li>
+</ul></div></template>
+
+<div class="row">
+ <div class="panel"><div class="ph">现状 <span class="tag">Today</span></div><div class="pb"><div class="m"></div>
+  <div class="chat-turn-foot"><span class="chat-copy"><svg><use href="#copy"/></svg></span><span class="chat-time">10:29 AM</span></div></div>
+  <div class="cap">只能逐个点 chip 下载；翻译后同一文件出现两次，容易重复点。</div></div>
+
+ <div class="panel"><div class="ph">A · 放在回复脚栏 <span class="tag rec">推荐</span></div><div class="pb"><div class="m"></div>
+  <div class="chat-turn-foot"><span class="chat-copy"><svg><use href="#copy"/></svg></span>
+   <span class="chat-save-all new"><svg><use href="#dl"/></svg>Download all · 3</span><span class="chat-time">10:29 AM</span></div></div>
+  <div class="cap">紧挨 Copy reply，属于“对整条回复的操作”。无论 chip 散落在几个段落都在同一位置；计数按文件去重（3，不是 6）。</div></div>
+
+ <div class="panel"><div class="ph">B · 放在文件列表后 <span class="tag">备选</span></div><div class="pb"><div class="m"></div>
+  <span class="chat-files-all new"><svg><use href="#dl"/></svg>Download all 3 files</span>
+  <div class="chat-turn-foot"><span class="chat-copy"><svg><use href="#copy"/></svg></span><span class="chat-time">10:29 AM</span></div></div>
+  <div class="cap">更显眼，但文件不总在一个列表里（散在多段、或夹在表格中），“列表后”常常没有明确位置；还会插进 agent 写的正文。</div></div>
+</div>
+
+<div class="row">
+ <div class="panel"><div class="ph">A · 悬停</div><div class="pb" style="padding-top:40px">
+  <div class="chat-turn-foot"><span class="chat-copy"><svg><use href="#copy"/></svg></span>
+   <span class="tip"><b>Download 3 files as one .zip</b><span class="chat-save-all hover"><svg><use href="#dl"/></svg>Download all · 3</span></span><span class="chat-time">10:29 AM</span></div></div>
+  <div class="cap">Tooltip 说清是打成一个 zip。只有 ≥2 个不同文件时才出现；1 个文件不显示。</div></div>
+ <div class="panel"><div class="ph">A · 打包中</div><div class="pb" style="padding-top:40px">
+  <div class="chat-turn-foot"><span class="chat-copy"><svg><use href="#copy"/></svg></span>
+   <span class="chat-save-all busy"><svg><use href="#spin"/></svg>Zipping 2 of 3…</span><span class="chat-time">10:29 AM</span></div></div>
+  <div class="cap">逐个读取文件（附件 + runner 上的产物路径），读完在浏览器里打包后保存一次。期间再点无效。</div></div>
+ <div class="panel"><div class="ph">A · 部分文件取不到</div><div class="pb" style="padding-top:40px">
+  <div class="chat-turn-foot"><span class="chat-copy"><svg><use href="#copy"/></svg></span>
+   <span class="tip"><b>Inventory has expired · Runner offline: Live screenshots…</b><span class="chat-save-all part"><svg><use href="#dl"/></svg>Saved 1 of 3</span></span><span class="chat-time">10:29 AM</span></div></div>
+  <div class="cap">能取到的照样打包保存；没取到的在 tooltip 里逐个说明原因，对应 chip 同时变成已过期/重试状态。几秒后恢复成 Download all · 3。</div></div>
+</div>
+
+<div class="dec"><h2>待定（每项附建议）</h2><ol>
+<li><b>位置</b>：A 回复脚栏 / B 文件列表后。<em>建议 A</em>——与 Copy reply 同一行，位置稳定，不改动 agent 正文。</li>
+<li><b>形式</b>：一个 zip / 逐个保存多个文件。<em>建议 zip</em>——逐个保存会触发浏览器“允许下载多个文件”的询问，且文件散落在下载目录。zip 名为 <code>&lt;会话标题&gt; 10-29.zip</code>，内含原文件名；需要加一个小型 zip 库（fflate，约 8 KB gzip）。</li>
+<li><b>计数与去重</b>：按文件去重，翻译视图下原文与译文 chip 指向同一文件只算一次；HTML 文件也算在内；图片（内联显示的）<em>建议也算</em>，“全部”就是全部。</li>
+<li><b>范围</b>：只做 web；iOS/Android 后续跟进（另开任务）。</li>
+</ol></div>
+
+<script>
+document.querySelectorAll('.m').forEach(m=>m.replaceWith(document.getElementById('msg').content.cloneNode(true)));
+</script>
+</body></html>

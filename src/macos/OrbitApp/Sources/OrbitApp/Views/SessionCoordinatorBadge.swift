@@ -8,6 +8,19 @@ struct SessionCoordinatorBadge: View {
 
     @ViewBuilder var body: some View {
         if session.projectId != nil {
+            #if os(macOS)
+            Text("Coordinator")
+                .font(.orbitTargetKind.weight(.semibold))
+                .foregroundStyle(OrbitTokens.Palette.brand)
+                .padding(.horizontal, 6)
+                .frame(height: 18)
+                .background(OrbitTokens.Palette.brandTint, in: Capsule())
+                .overlay(Capsule().strokeBorder(OrbitTokens.Palette.brandBorder, lineWidth: 1))
+                .fixedSize(horizontal: true, vertical: false)
+                .help(session.projectTitle.map { "Coordinates \($0)" }
+                    ?? "Coordinates a project")
+                .accessibilityLabel("Project coordinator")
+            #else
             Text("Coordinator")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.primary)
@@ -18,6 +31,7 @@ struct SessionCoordinatorBadge: View {
                 .help(session.projectTitle.map { "Coordinates \($0)" }
                     ?? "Coordinates a project")
                 .accessibilityLabel("Project coordinator")
+            #endif
         }
     }
 }

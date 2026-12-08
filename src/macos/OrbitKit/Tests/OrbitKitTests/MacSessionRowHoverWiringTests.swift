@@ -44,6 +44,10 @@ final class MacSessionRowHoverWiringTests: XCTestCase {
                       "selected rows must deepen to --brand-tint-hover on hover, matching web .session-row.active:hover")
         XCTAssertTrue(bgModifier.contains("hovered ? OrbitTokens.Palette.bgHover : Color.clear"),
                       "unselected rows must take --bg-hover on hover, matching web .session-row:hover")
+        XCTAssertTrue(bgModifier.contains(".background(\n                RoundedRectangle("),
+                      "row hover/selection pill must be drawn in .background(...) so macOS NSTableView rows repaint on @State hover changes")
+        XCTAssertTrue(bgModifier.contains(".listRowBackground(Color.clear)"),
+                      "NSTableRowView's listRowBackground must stay a static Color.clear")
 
         let hoverModifier = try slice(platform, from: "private struct OrbitListRowHoverModifier: ViewModifier {",
                                       to: "private struct OrbitListRowBackgroundModifier")

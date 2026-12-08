@@ -5,6 +5,7 @@ import { sessionTimeSections } from './sessionGrouping';
 import { sessionListingView } from './sessionListing';
 import type { SessionListingEntry, SessionListingPage } from './sessionListingData';
 import { sessionProjectListing, type SessionProjectEntry } from './sessionProjects';
+import { drawnAsOpen, listedInView, sessionLifecycleStateOf } from './sessionState';
 
 // The list drawn from GET /sessions/listing against the list drawn from the whole Open list, case by case
 // over contracts/session-listing.fixtures.json: the server's answer (`expected`, which its pg spec reads
@@ -67,7 +68,7 @@ const row = (s: FixtureSession): Row => ({
 const at = (iso: string | null | undefined) => Date.parse(iso ?? '');
 /** GET /sessions's own order, as the fixture's web spec reads it. */
 const serverOrder = (view: string) => (a: Row, b: Row) =>
-  (view === 'open'
+  (drawnAsOpen(view)
     ? Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || at(b.listedAt ?? b.createdAt) - at(a.listedAt ?? a.createdAt)
     : at(b.completedAt ?? b.archivedAt) - at(a.completedAt ?? a.archivedAt))
   || at(b.createdAt) - at(a.createdAt)
@@ -119,11 +120,11 @@ describe('the list drawn from GET /sessions/listing (contracts/session-listing.f
         it(`${c.name} — ${read.view}${read.folderId ? ` in ${read.folderId}` : ''}, ${size === 1 ? 'a page per entry' : 'one page'}`, () => {
           const all = c.sessions.map(row);
           const listed = all
-            .filter((s) => s.workspace?.id === 'here' && sessionView(s) === read.view)
+            .filter((s) => s.workspace?.id === 'here' && listedInView(sessionLifecycleStateOf(s), read.view))
             .sort(serverOrder(read.view));
           const coordinators = all.filter((s) => s.projectMembership?.role === 'COORDINATOR');
           // What GET /sessions/project-placement hands both: each project's coordinator, and its members waiting on you.
-          const contentSessions = all.filter((s) => s.activity === 'needsYou' && sessionView(s) === read.view);
+          const contentSessions = all.filter((s) => s.activity === 'needsYou' && listedInView(sessionLifecycleStateOf(s), read.view));
           const folders: SessionFolder[] = c.folders.map((f) => ({ ...f, workspaceId: 'here' }));
           const opts = { view: read.view, folderId: read.folderId, workspaceId: 'here', coordinators, contentSessions, ...readings };
           const whole = sessionProjectListing(listed, folders, [], { ...opts, byTag: false });
@@ -134,12 +135,12 @@ describe('the list drawn from GET /sessions/listing (contracts/session-listing.f
           expect(folderRows(paged.folders)).toEqual(folderRows(whole.folders));
           // In Open the column draws the sections below, each sorted as compareListed sorts it, so the flat order is
           // the drawn one only in Completed; in Open it is the same entries, and the sections are compared next.
-          const flat = (entries: readonly SessionProjectEntry<Row>[]) => read.view === 'open'
+          const flat = (entries: readonly SessionProjectEntry<Row>[]) => drawnAsOpen(read.view)
             ? shape(entries).sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))
             : shape(entries);
           expect(flat(paged.entries)).toEqual(flat(whole.entries));
           const sections = (entries: readonly SessionProjectEntry<Row>[]) =>
-            sessionTimeSections(entries, { pinnedFirst: read.view === 'open', attention: read.view === 'open' })
+            sessionTimeSections(entries, { pinnedFirst: drawnAsOpen(read.view), attention: drawnAsOpen(read.view) })
               .map((s) => ({ title: s.title, ids: s.sessions.map((entry) => entry.id) }));
           expect(sections(paged.entries)).toEqual(sections(whole.entries));
         });
@@ -147,10 +148,6 @@ describe('the list drawn from GET /sessions/listing (contracts/session-listing.f
     }
   }
 });
-
-function sessionView(s: Row): 'open' | 'completed' {
-  return s.lifecycleState === 'COMPLETED' ? 'completed' : 'open';
-}
 
 describe('sessionListingView', () => {
   const base = { id: 's', title: 's', workspace: { id: 'here', name: 'here' }, createdAt: '2026-11-20T00:00:00.000Z' };
