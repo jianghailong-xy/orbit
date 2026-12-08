@@ -353,6 +353,32 @@ extension View {
         #endif
     }
 
+    /// macOS: handles `⌘↑` / `⌘↓` in the hosting window to step between workspaces in sidebar order,
+    /// yielding to editable text fields while the caret can still move in that direction. No-op on iOS.
+    @ViewBuilder func onMacWorkspaceArrowStep(
+        isEnabled: @escaping () -> Bool,
+        onStep: @escaping (StepDirection) -> Bool
+    ) -> some View {
+        #if os(macOS)
+        self.background(MacArrowKeyHook(mode: .workspace, isEnabled: isEnabled, onStep: onStep))
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: handles bare `↑` / `↓` in the hosting window to step through the mounted session list,
+    /// yielding to editable text fields, native arrow controls, and other tables. No-op on iOS.
+    @ViewBuilder func onMacSessionListArrowStep(
+        isEnabled: @escaping () -> Bool,
+        onStep: @escaping (StepDirection) -> Bool
+    ) -> some View {
+        #if os(macOS)
+        self.background(MacArrowKeyHook(mode: .sessionList, isEnabled: isEnabled, onStep: onStep))
+        #else
+        self
+        #endif
+    }
+
     /// Pin a `Menu`'s label to a neutral tint on iOS. Because `borderlessMenuStyle()` is a no-op there
     /// (iOS has no borderless menu style), the fallback tints the whole label with the accent color
     /// like a button — which turned the composer's footer pickers and the `+` into a patchwork of
@@ -742,6 +768,246 @@ private struct OrbitListRowBackgroundModifier: ViewModifier {
             return hovered ? OrbitTokens.Palette.brandTintHover : OrbitTokens.Palette.brandTint
         }
         return hovered ? OrbitTokens.Palette.bgHover : Color.clear
+    }
+}
+#endif
+
+#if os(macOS)
+/// Window-scoped AppKit key-event rules for macOS workspace (`⌘↑` / `⌘↓`) and session-list
+/// (`↑` / `↓`) stepping. Exposed internally so `OrbitAppTests` can verify real `NSEvent` and
+/// `NSTextView` interactions directly.
+enum MacArrowKeyHandling {
+    /// Virtual key codes for hardware arrow keys (`kVK_UpArrow` / `kVK_DownArrow`).
+    static let upArrowKeyCode: UInt16 = 126
+    static let downArrowKeyCode: UInt16 = 125
+
+    /// Modifiers considered when matching arrow shortcuts, masking out `.numericPad` and `.function`
+    /// which AppKit always sets on arrow-key events.
+    static let relevantModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+
+    /// Extracts the step direction from a `keyDown` event whose relevant modifiers equal `requiredModifiers`.
+    static func direction(
+        for event: NSEvent,
+        requiredModifiers: NSEvent.ModifierFlags
+    ) -> StepDirection? {
+        guard event.type == .keyDown else { return nil }
+        let mods = event.modifierFlags.intersection(relevantModifiers)
+        guard mods == requiredModifiers else { return nil }
+        switch event.keyCode {
+        case upArrowKeyCode:   return .previous
+        case downArrowKeyCode: return .next
+        default:               return nil
+        }
+    }
+
+    /// Snapshot of the focused editable text input's caret, or `nil` when `firstResponder` is not
+    /// an editable text control (read-only selectable transcript text views return `nil`).
+    @MainActor
+    static func editableCaret(for firstResponder: NSResponder?) -> EditableTextCaret? {
+        if let textView = firstResponder as? NSTextView, textView.isEditable {
+            let range = textView.selectedRange()
+            return EditableTextCaret(
+                textLength: (textView.string as NSString).length,
+                selectionLocation: range.location,
+                selectionLength: range.length,
+                hasMarkedText: textView.hasMarkedText()
+            )
+        }
+        if let text = firstResponder as? NSText, text.isEditable {
+            let range = text.selectedRange
+            return EditableTextCaret(
+                textLength: (text.string as NSString).length,
+                selectionLocation: range.location,
+                selectionLength: range.length,
+                hasMarkedText: false
+            )
+        }
+        return nil
+    }
+
+    /// Whether bare `↑` / `↓` belongs to `firstResponder` instead of the session list: true for
+    /// editable text inputs, native controls that consume arrows, and any other `NSTableView`
+    /// (such as the right-hand project sessions column when the user explicitly clicked inside it).
+    @MainActor
+    static func shouldDeferSessionArrow(
+        firstResponder: NSResponder?,
+        ownTableView: NSTableView?
+    ) -> Bool {
+        if editableCaret(for: firstResponder) != nil { return true }
+        if firstResponder is NSPopUpButton
+            || firstResponder is NSSlider
+            || firstResponder is NSStepper
+            || firstResponder is NSDatePicker {
+            return true
+        }
+        if let table = firstResponder as? NSTableView,
+           let ownTableView,
+           table !== ownTableView {
+            return true
+        }
+        return false
+    }
+
+    /// Handles one `keyDown` event for `⌘↑` / `⌘↓` workspace stepping in `window`.
+    @MainActor
+    static func handleWorkspaceArrow(
+        _ event: NSEvent,
+        in window: NSWindow,
+        isEnabled: () -> Bool,
+        onStep: (StepDirection) -> Bool
+    ) -> Bool {
+        guard let direction = direction(for: event, requiredModifiers: .command) else { return false }
+        guard event.window === window,
+              window.attachedSheet == nil,
+              NSApp?.modalWindow == nil,
+              isEnabled() else { return false }
+        if let caret = editableCaret(for: window.firstResponder) {
+            guard KeyboardStepLogic.allowsWorkspaceStepInTextField(direction: direction, caret: caret) else {
+                return false
+            }
+        }
+        return onStep(direction)
+    }
+
+    /// Handles one `keyDown` event for bare `↑` / `↓` session-list stepping in `window`.
+    @MainActor
+    static func handleSessionListArrow(
+        _ event: NSEvent,
+        in window: NSWindow,
+        ownTableView: NSTableView?,
+        isEnabled: () -> Bool,
+        onStep: (StepDirection) -> Bool
+    ) -> Bool {
+        guard let direction = direction(for: event, requiredModifiers: []) else { return false }
+        guard event.window === window,
+              window.attachedSheet == nil,
+              NSApp?.modalWindow == nil,
+              isEnabled() else { return false }
+        guard !shouldDeferSessionArrow(firstResponder: window.firstResponder, ownTableView: ownTableView) else {
+            return false
+        }
+        return onStep(direction)
+    }
+}
+
+/// Installs a local `keyDown` monitor scoped to the hosting `NSWindow`, cleaning it up when the
+/// view leaves the window or is dismantled.
+private struct MacArrowKeyHook: NSViewRepresentable {
+    enum Mode {
+        case workspace
+        case sessionList
+    }
+
+    let mode: Mode
+    let isEnabled: () -> Bool
+    let onStep: (StepDirection) -> Bool
+
+    func makeNSView(context: Context) -> HookView {
+        HookView(mode: mode, isEnabled: isEnabled, onStep: onStep)
+    }
+
+    func updateNSView(_ nsView: HookView, context: Context) {
+        nsView.mode = mode
+        nsView.isEnabled = isEnabled
+        nsView.onStep = onStep
+        nsView.ensureInstalled()
+    }
+
+    static func dismantleNSView(_ nsView: HookView, coordinator: ()) {
+        nsView.removeMonitor()
+    }
+
+    final class HookView: NSView {
+        var mode: Mode
+        var isEnabled: () -> Bool
+        var onStep: (StepDirection) -> Bool
+        private var monitor: Any?
+        private weak var cachedTable: NSTableView?
+
+        init(mode: Mode, isEnabled: @escaping () -> Bool, onStep: @escaping (StepDirection) -> Bool) {
+            self.mode = mode
+            self.isEnabled = isEnabled
+            self.onStep = onStep
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                removeMonitor()
+                cachedTable = nil
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            ensureInstalled()
+        }
+
+        func ensureInstalled() {
+            guard window != nil, monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let window = self.window else { return event }
+                    let handled: Bool
+                    switch self.mode {
+                    case .workspace:
+                        handled = MacArrowKeyHandling.handleWorkspaceArrow(
+                            event,
+                            in: window,
+                            isEnabled: self.isEnabled,
+                            onStep: self.onStep
+                        )
+                    case .sessionList:
+                        handled = MacArrowKeyHandling.handleSessionListArrow(
+                            event,
+                            in: window,
+                            ownTableView: self.resolveOwnTable(),
+                            isEnabled: self.isEnabled,
+                            onStep: self.onStep
+                        )
+                    }
+                    return handled ? nil : event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+
+        private func resolveOwnTable() -> NSTableView? {
+            if let cachedTable, cachedTable.window === window { return cachedTable }
+            var ancestor = superview
+            while let view = ancestor {
+                if let table = Self.firstTable(in: view) {
+                    cachedTable = table
+                    return table
+                }
+                ancestor = view.superview
+            }
+            return nil
+        }
+
+        private static func firstTable(in view: NSView) -> NSTableView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let table = next as? NSTableView { return table }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
+        }
     }
 }
 #endif

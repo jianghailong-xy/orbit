@@ -507,6 +507,7 @@ struct AgentPanes: View {
         let timeSections = grouping.timeSections
         let projectRows = grouping.projectRows
         let projectMarks = grouping.projectListing.marks
+        ScrollViewReader { scrollProxy in
         List(selection: listSelection) {
             #if os(macOS)
             // The Mac has no capsule, so the waiting terminals are a Needs you section at the top
@@ -568,6 +569,19 @@ struct AgentPanes: View {
         #if os(macOS)
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.paneGutter)
         .modifier(TerminalRequestsCurrent(now: $terminalNow))
+        // ↑ / ↓: step through the visible session list from anywhere outside editable text inputs,
+        // modals, and other tables — matching web's WorkspaceView.stepSession.
+        .onMacSessionListArrowStep(
+            isEnabled: {
+                rowNavigation == .selection
+                    && !app.searchOpen
+                    && !app.settingsPresented
+                    && app.selectedSection == .agents
+                    && app.guestSessionID == nil
+                    && app.machineDraftRunnerID == nil
+            },
+            onStep: { stepSession($0, proxy: scrollProxy) }
+        )
         #endif
         .overlay {
             if isSearching {
@@ -816,6 +830,7 @@ struct AgentPanes: View {
         .task {
             await app.loadSessionTags()
             await app.loadSessionFolders()
+        }
         }
     }
 
@@ -1141,6 +1156,46 @@ struct AgentPanes: View {
                     }
                 }
             })
+    }
+
+    /// ↑ / ↓: step the open session up or down the visible session list (respecting folded Pinned
+    /// and Needs you sections and the open folder), scrolling the new selection into view. Mirrors
+    /// web's `WorkspaceView.stepSession`.
+    private func stepSession(_ direction: StepDirection, proxy: ScrollViewProxy) -> Bool {
+        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        let orderedIDs = KeyboardStepLogic.visibleSessionIDs(
+            sections: grouping.timeSections,
+            pinnedCollapsed: pinnedCollapsed,
+            needsYouCollapsed: needsYouCollapsed
+        )
+        let coordinatorsByProject: [String: String] = Dictionary(
+            grouping.projectRows.compactMap { projectID, row in
+                row.coordinator.map { (projectID, $0.id) }
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let currentRowID = KeyboardStepLogic.currentSessionRowID(
+            selectedSessionID: selectedSessionID,
+            orderedIDs: orderedIDs,
+            selectedProjectID: selectedSessionID.flatMap { app.session(id: $0)?.projectMembership?.projectId },
+            projectCoordinatorIDsByProject: coordinatorsByProject
+        )
+        guard let targetID = KeyboardStepLogic.nextSessionID(
+            orderedIDs: orderedIDs,
+            currentID: currentRowID,
+            direction: direction,
+            view: view
+        ) else {
+            return !orderedIDs.isEmpty && (currentRowID != nil || view != .trash)
+        }
+        picked = []
+        if let project = grouping.projectRows[targetID] {
+            app.openMacProjectRowBySelection(project, agentID: agent.id, view: view)
+        } else {
+            selectedSessionID = targetID
+        }
+        proxy.scrollTo(targetID)
+        return true
     }
 
     /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row

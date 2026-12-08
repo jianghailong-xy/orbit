@@ -144,6 +144,12 @@ struct MainView: View {
                 toggleMacSidebar()
             }
             .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 })
+            // ⌘↑ / ⌘↓: step to the workspace above or below the open one in sidebar order, matching
+            // web's TasksSidePanel (stays active even when the sidebar rail is collapsed).
+            .onMacWorkspaceArrowStep(
+                isEnabled: { !model.searchOpen && !model.settingsPresented },
+                onStep: { model.stepWorkspace($0) }
+            )
             // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
             .environment(\.liveRowCues, model.windowVisible)
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
@@ -480,8 +486,14 @@ struct SectionSidebar: View {
             .focused($railFocused)
             .focusEffectDisabled()
             .simultaneousGesture(TapGesture().onEnded { railFocused = true })
-            .onKeyPress(.downArrow) { step(1, through: keyboardOrder, proxy: proxy) }
-            .onKeyPress(.upArrow) { step(-1, through: keyboardOrder, proxy: proxy) }
+            .onKeyPress(keys: [.downArrow, .upArrow]) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                return step(press.key == .downArrow ? 1 : -1, through: keyboardOrder, proxy: proxy)
+            }
+            .onChange(of: modelSelection) { _, now in
+                // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen.
+                proxy.scrollTo(now)
+            }
             }
         }
         // The brand row adapts to macOS windowed vs. fullscreen: windowed reserves Row 1 for the traffic lights and
