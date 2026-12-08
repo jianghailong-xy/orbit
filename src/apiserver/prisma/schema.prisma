@@ -11780,6 +11780,7 @@ model DriveSync {
 enum ManagedSandboxKind {
   LINUX
   ANDROID
+  WINDOWS
 
   @@map("managed_sandbox_kind")
 }
@@ -11926,6 +11927,7 @@ model ManagedSandbox {
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
   kind                  ManagedSandboxKind         @default(LINUX)
   androidProfile        String?                    @map("android_profile")
+  windowsProfile        String?                    @map("windows_profile")
   pvcName               String?                    @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int

@@ -3924,7 +3924,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // six CHECK constraints, verifies pg_depend/pg_proc are clear, and drops the twelve retired
       // columns. Only catalog changes on task/project_codebase plus backfill on project_landing_policy;
       // no task row is written and no preserved relation, trigger, function, or DONE fence is named.
-      '2255_retire_v1_landing_checks'],
+      '2255_retire_v1_landing_checks',
+      // 2261 adds the WINDOWS value to managed_sandbox_kind; 2262 adds the nullable managed_sandbox.windows_profile and
+      // replaces managed_sandbox_kind_shape with a Windows branch. Only managed_sandbox's catalog changes; no row is
+      // written, and no preserved relation, trigger, function or DONE fence is named.
+      '2261_managed_sandbox_kind_windows',
+      '2262_managed_sandbox_windows_profile'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

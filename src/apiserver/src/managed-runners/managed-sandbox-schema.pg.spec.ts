@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215, 2223 and 2224; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215, 2223, 2224, 2227, 2261 and 2262; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -30,7 +30,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind', '2261_managed_sandbox_kind_windows', '2262_managed_sandbox_windows_profile']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -56,7 +56,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
         WHERE table_name IN ('managed_sandbox', 'managed_sandbox_exec', 'managed_sandbox_event', 'managed_sandbox_run', 'managed_sandbox_queue')`)).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_sandbox'), [
-      'kind', 'android_profile', 'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
+      'kind', 'android_profile', 'windows_profile', 'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
       'disk_used_bytes', 'failure', 'has_run', 'id', 'image_digest', 'image_env', 'image_ref', 'image_size_bytes', 'image_working_dir', 'last_active_at',
       'last_exec_at', 'memory_mib', 'network_breach_at', 'pod_name', 'purge_at', 'purge_reason', 'purged_at', 'purpose', 'pvc_name', 'reserved_attachments',
       'reserved_cpu', 'reserved_disk_gib',
@@ -87,6 +87,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(labels('managed_sandbox_event_kind'), ['CREATED', 'STOPPED', 'WOKEN', 'FAILED', 'PURGED', 'QUEUED', 'QUEUE_ENDED']);
     assert.deepEqual(labels('managed_sandbox_queue_outcome'), ['STARTED', 'TIMED_OUT', 'CANCELLED', 'CANNOT_FIT']);
     assert.deepEqual(labels('managed_sandbox_queue_cause'), ['QUOTA', 'SCHEDULER', 'BEHIND']);
+    assert.deepEqual(labels('managed_sandbox_kind'), ['LINUX', 'ANDROID', 'WINDOWS']);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED', 'RECYCLED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
       'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED', 'QUEUED',
@@ -98,6 +99,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     const made = await db.managedSandbox.create({ data: sandboxData(accountId, { diskUsedBytes: 5_000_000_000n, imageEnv: { PATH: '/usr/bin' } }) });
     assert.equal(made.kind, 'LINUX');
     assert.equal(made.androidProfile, null);
+    assert.equal(made.windowsProfile, null);
     assert.equal(made.state, 'RESOLVING');
     assert.equal(made.hasRun, false);
     assert.equal(made.reservedCpu, 0);
@@ -124,9 +126,43 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     const data = { ...sandboxData(accountId), kind: 'ANDROID' as const, diskGiB: 0, pvcName: null, androidProfile: 'api36-phone' };
     await db.managedSandbox.create({ data });
     for (const invalid of [{ androidProfile: null }, { androidProfile: 'other' }, { pvcName: 'disk' }, { diskGiB: 1 },
-      { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { seedRequested: true }, { kind: 'LINUX' as const }]) {
+      { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { seedRequested: true }, { kind: 'LINUX' as const }, { windowsProfile: 'win2025-dev' },
+      { kind: 'WINDOWS' as const }]) {
       await assert.rejects(db.managedSandbox.create({ data: { ...data, ...invalid } }), /managed_sandbox_kind_shape/);
     }
+  });
+
+  await t.test('2262: Windows rows are ephemeral, take a curated profile and may be seeded', async () => {
+    const accountId = await makeUser('windows');
+    const data = { ...sandboxData(accountId), kind: 'WINDOWS' as const, diskGiB: 0, pvcName: null, windowsProfile: 'win2025-dev' };
+    const made = await db.managedSandbox.create({ data });
+    assert.deepEqual([made.kind, made.windowsProfile, made.androidProfile, made.pvcName], ['WINDOWS', 'win2025-dev', null, null]);
+    await db.managedSandbox.create({ data: { ...data, windowsProfile: 'win11-dev', seedRequested: true, reservedCpu: 2000, reservedMemoryMiB: 8192, reservedEphemeralMiB: 16384, reservedPods: 1 } });
+    for (const invalid of [{ windowsProfile: null }, { windowsProfile: 'win2022-dev' }, { windowsProfile: 'api36-phone' }, { androidProfile: 'api36-phone' },
+      { pvcName: 'disk' }, { diskGiB: 1 }, { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { kind: 'LINUX' as const }, { kind: 'ANDROID' as const }]) {
+      await assert.rejects(db.managedSandbox.create({ data: { ...data, ...invalid } }), /managed_sandbox_kind_shape/, JSON.stringify(invalid));
+    }
+    // A Linux row cannot carry a Windows profile either.
+    await assert.rejects(db.managedSandbox.create({ data: sandboxData(accountId, { windowsProfile: 'win2025-dev' }) }), /managed_sandbox_kind_shape/);
+  });
+
+  await t.test('2262 leaves the Linux and Android rows written before it as they were', async () => {
+    const accountId = await makeUser('kinds-before');
+    const linux = await db.managedSandbox.create({ data: sandboxData(accountId, { state: 'STOPPED', hasRun: true, reservedDiskGiB: 20 }) });
+    const android = await db.managedSandbox.create({ data: { ...sandboxData(accountId), kind: 'ANDROID', diskGiB: 0, pvcName: null, androidProfile: 'api36-tablet' } });
+    const read = () => db.managedSandbox.findMany({ where: { id: { in: [linux.id, android.id] } }, orderBy: { createdAt: 'asc' } });
+    const before = await read();
+    // As on a database that had them before 2262: no Windows profile column, and 2227's two-branch CHECK.
+    await sql.query('ALTER TABLE managed_sandbox DROP CONSTRAINT managed_sandbox_kind_shape');
+    await sql.query('ALTER TABLE managed_sandbox DROP COLUMN windows_profile');
+    await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2227_'))!, 'utf8'));
+    await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2262_'))!, 'utf8'));
+    assert.deepEqual(await read(), before);
+    const check = (await sql.query<{ def: string; validated: boolean }>(
+      `SELECT pg_get_constraintdef(oid) AS def, convalidated AS validated FROM pg_constraint WHERE conname = 'managed_sandbox_kind_shape'`)).rows;
+    assert.equal(check.length, 1);
+    assert.ok(check[0].validated, 'the CHECK is validated over the rows already there');
+    assert.match(check[0].def, /'WINDOWS'/);
   });
 
   await t.test('(3) a deployment\'s PVC name is one row, and a command goes with its sandbox', async () => {
