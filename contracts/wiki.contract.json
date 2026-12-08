@@ -2781,6 +2781,11 @@
     "readCapability": "wiki-repo-op-read/v1",
     "folderCapability": "wiki-repo-op-folder/v1",
     "probeCapability": "wiki-repo-op-probe/v1",
+    "indexVersion": {
+      "current": 1,
+      "migration": "src/apiserver/prisma/migrations/2253_wiki_snapshot_index_version/migration.sql",
+      "rule": "What built a snapshot's index. A runner reports the version its indexer is at (1: the eight languages' symbols) as indexVersion in a built snapshot's result, inline or beside its fragments, and the server keeps it on the space's snapshot (wiki_repo_snapshot.index_version). A snapshot written before the column, or by a runner that reports none, is version 0, unknown. Every job that asks for a snapshot names the commit the space holds as skipSha only when that snapshot's version is current or later (wikiRepoSnapshotSkipSha): an older one is not held for skipping, so the runner builds the same commit again and the new index replaces it. A runner skips a skipSha that is the commit it resolved, whatever version built it, so an unchanged branch at the current version costs nothing. An older runner reports no version: each snapshot it builds is kept as 0, and each job asks it for a full snapshot again until it is upgraded."
+    },
     "table": "wiki_repo_op",
     "migration": "src/apiserver/prisma/migrations/0402_wiki_repo_op/migration.sql",
     "fileMigration": "src/apiserver/prisma/migrations/0406_wiki_repo_file/migration.sql",
