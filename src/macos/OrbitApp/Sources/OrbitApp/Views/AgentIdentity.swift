@@ -205,7 +205,7 @@ private struct EnginePopoverRow: View {
                         .foregroundStyle(engine.unavailable == nil || greyed ? AnyShapeStyle(.secondary)
                                                                              : AnyShapeStyle(Color.accentColor))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .truncationMode(.tail)
                 }
                 if selected {
                     Image(systemName: "checkmark")
@@ -414,7 +414,7 @@ struct EngineSwitchSheet: View {
                     .foregroundStyle(engine.unavailable == nil || greyed ? AnyShapeStyle(.secondary)
                                                                          : AnyShapeStyle(Color.accentColor))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .truncationMode(.tail)
                 if engine.slug == current.slug {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
