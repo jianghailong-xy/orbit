@@ -103,9 +103,8 @@ export interface SettingsWorkspace {
   runner?: { id: string; name?: string; displayName?: string | null } | null;
   enabled?: boolean;
   enableWorktree?: boolean;
-  /** SubAgents (docs/subagent-design.md §7): on by default, 4 of one session's at once. */
+  /** SubAgents (docs/subagent-design.md §7): on by default; concurrency follows the runner's Max Concurrent. */
   subagentsEnabled?: boolean;
-  subagentsMaxRunning?: number;
   /** Workflows (docs/subagent-workflow-design.md §6): on by default; it takes SubAgents on as well. */
   workflowsEnabled?: boolean;
   effort?: string | null;
@@ -138,7 +137,6 @@ type WorkspacePatch = Partial<
     | 'landingMode'
     | 'enableWorktree'
     | 'subagentsEnabled'
-    | 'subagentsMaxRunning'
     | 'workflowsEnabled'
     | 'env'
     | 'appendSystemPrompt'
@@ -636,8 +634,6 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
         onEnabledChange={(subagentsEnabled) => save({ subagentsEnabled })}
         workflowsEnabled={workspace.workflowsEnabled ?? true}
         onWorkflowsEnabledChange={(workflowsEnabled) => save({ workflowsEnabled })}
-        maxRunning={workspace.subagentsMaxRunning ?? 4}
-        onMaxRunningChange={(subagentsMaxRunning) => save({ subagentsMaxRunning })}
       />
 
       <SettingsSection title="Agent environment" className="workspace-section-environment">

@@ -1373,6 +1373,9 @@ model RunnerPresence {
   /// named them (migration 0780, RunnerHeartbeatRequest.backgroundJobSessionIds): replaced on every beat, empty for a
   /// beat that names none. The runners list counts them as running while the runner is online.
   backgroundJobSessionIds String[] @default([]) @map("background_job_session_ids") @db.Uuid
+  /// How many runner slots executing SubAgents (local non-exempt and remote hosted on this runner) currently hold
+  /// beyond active session turns, as its last beat reported (migration 2254, RunnerHeartbeatRequest.subagentSlots).
+  subagentSlots           Int      @default(0) @map("subagent_slots")
 
   @@map("runner_presence")
 }
@@ -1588,6 +1591,8 @@ model Workspace {
   // SubAgents (docs/subagent-design.md §6.2): whether this Agent's sessions may delegate, and how
   // many of one session's SubAgents may run at once. On by default (§9 B).
   subagentsEnabled    Boolean   @default(true) @map("subagents_enabled")
+  // Unused: per-session SubAgent cap retired in favor of the runner's shared maxConcurrent pool.
+  // Kept so an apiserver still reading it keeps working while a deploy rolls over.
   subagentsMaxRunning Int       @default(8) @map("subagents_max_running")
   // Workflows (docs/subagent-workflow-design.md §6, §9 D2): whether this Agent's sessions may start a workflow, whose
   // every call is a SubAgent, so it takes SubAgents on as well (workflowsOn). On by default, as SubAgents is.

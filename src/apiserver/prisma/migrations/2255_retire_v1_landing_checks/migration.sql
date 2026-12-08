@@ -1,5 +1,5 @@
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
--- 2254: Retire legacy v1 landing check columns (docs/design/agent-first-landing.md §10.4, §12 Phase 3).
+-- 2255: Retire legacy v1 landing check columns (docs/design/agent-first-landing.md §10.4, §12 Phase 3).
 --
 -- WHAT IT DOES
 -- ------------
@@ -49,7 +49,7 @@
 --
 -- NUMBERING
 -- ---------
--- 2254: checked free across main and all project/* / orbit/* refs (highest existing: 2253).
+-- 2255: checked free across main and all project/* / orbit/* refs (highest existing: 2254_runner_presence_subagent_slots).
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 
 DO $retire_v1_landing$

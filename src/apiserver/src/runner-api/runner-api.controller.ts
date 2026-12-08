@@ -657,7 +657,7 @@ import {
   runnerPresentAt,
 } from '../runners/runner-presence';
 import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runner-resources';
-import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds } from '../runners/runner-background-holders';
+import { ownBackgroundJobSessionIds, sanitizeBackgroundJobSessionIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
   CHECK_ONLY_REFUSED_MESSAGE,
@@ -2252,6 +2252,7 @@ export class RunnerApiController {
         planUsageDigest: digests.facts.planUsage ?? null,
         resources: sanitizeRunnerResources(dto?.resources),
         backgroundJobSessionIds: sanitizeBackgroundJobSessionIds(dto?.backgroundJobSessionIds),
+        subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
       });
     } catch (error) {
       // Nothing recorded this beat: the reaper must not read the silence it leaves as the runner's.
@@ -2583,6 +2584,7 @@ export class RunnerApiController {
         gatewayId: link?.gatewayId ?? null,
         linkState: link ? 'LINK' : 'HTTP',
         backgroundJobSessionIds,
+        subagentSlots: sanitizeSubagentSlots(dto?.subagentSlots),
         at: beatAt,
       }).catch(beatLost);
       await this.recordExecuting(runner.id, heartbeatLeaseOwner, dto);
@@ -7946,10 +7948,12 @@ export class RunnerApiController {
           poolKeyId: true,
           poolCodexAccountId: true,
           model: true,
-          // Which of the runner's Codex, Kimi or Cursor CLI accounts a turn its usage limit ended ran on,
+          // Which of the runner's Codex, Antigravity, Kimi or Cursor CLI accounts a turn its usage limit ended ran on,
           // and whether it was picked by hand — see `usageLimit` below.
           codexAccount: true,
           codexAccountPinned: true,
+          antigravityAccount: true,
+          antigravityAccountPinned: true,
           kimiAccount: true,
           kimiAccountPinned: true,
           cursorAccount: true,
@@ -8498,17 +8502,26 @@ export class RunnerApiController {
         && (recordedEngine(current.engine) ?? current.provider) === current.provider;
       const usageLimitEngine = runsOnLogin && current.provider === AgentProvider.CODEX
         ? 'codex' as const
-        : runsOnLogin && current.provider === AgentProvider.KIMI
-          ? 'kimi' as const
-          : runsOnLogin && current.provider === AgentProvider.CURSOR ? 'cursor' as const : null;
-      const usageLimit =
+        : runsOnLogin && current.provider === AgentProvider.ANTIGRAVITY
+          ? 'antigravity' as const
+          : runsOnLogin && current.provider === AgentProvider.KIMI
+            ? 'kimi' as const
+            : runsOnLogin && current.provider === AgentProvider.CURSOR ? 'cursor' as const : null;
+      const isUsageLimitFailure =
         failSession
         && completedTurn?.kind === 'message'
         && current.retryAt == null
-        && usageLimitEngine
-        && runFailureIs({ failureKind: dto.failure?.kind, error: failureText }, [RunFailureKind.USAGE_LIMIT])
-          ? await this.usageLimitRetry(tx, runner.id, usageLimitEngine, current, failureText!)
-          : null;
+        && runFailureIs({ failureKind: dto.failure?.kind, error: failureText }, [RunFailureKind.USAGE_LIMIT]);
+      const usageLimit: { retryAt: Date; move?: { to: string; notice: string; unpin?: boolean } } | null = isUsageLimitFailure
+        ? usageLimitEngine
+          ? await this.usageLimitRetry(tx, runner.id, usageLimitEngine, current, failureText!, dto.failure?.until)
+          : !keyRetryAt
+            ? await (async () => {
+                const retryAt = await this.quotaRetryAt(tx, runner.id, current, failureText!, null, null, dto.failure?.until);
+                return retryAt ? { retryAt } : null;
+              })()
+            : null
+        : null;
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
       const retryArmAt = filed ? null : keyRetryAt
         ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
@@ -11136,7 +11149,7 @@ export class RunnerApiController {
       // A completed or trashed session is out of the auto-retry sweep: an arm written now could never fire.
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
       const quotaRetryAt = filed ? null : quotaSpent
-        ? await this.quotaRetryAt(tx, runner.id, current, dto.error!, workspace)
+        ? await this.quotaRetryAt(tx, runner.id, current, dto.error!, workspace, null, dto.failure?.until)
         : keyRetryAt
           ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
           : null;
@@ -12714,10 +12727,13 @@ export class RunnerApiController {
       select: {
         ownerId: true,
         provider: true,
+        model: true,
         retryAttempts: true,
         codexAccount: true,
         claudeAccount: true,
         claudeAccountPinned: true,
+        antigravityAccount: true,
+        antigravityAccountPinned: true,
         // The Kimi or Cursor CLI account the run spent, whose quota alone says when it frees up (quotaRetryAt).
         kimiAccount: true,
         cursorAccount: true,
@@ -12728,7 +12744,7 @@ export class RunnerApiController {
         completedAt: true,
         archivedAt: true,
         deletedAt: true,
-        workspace: { select: { env: true, codexAccount: true, claudeAccount: true, kimiAccount: true, cursorAccount: true } },
+        workspace: { select: { env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true } },
       },
     });
     if (!session) return {};
@@ -12884,12 +12900,15 @@ export class RunnerApiController {
   private async usageLimitRetry(
     tx: UsageLimitTransaction,
     runnerId: string,
-    engine: 'codex' | 'kimi' | 'cursor',
+    engine: 'codex' | 'antigravity' | 'kimi' | 'cursor',
     session: {
       ownerId: string;
       provider: string;
+      model?: string | null;
       codexAccount: string | null;
       codexAccountPinned: boolean;
+      antigravityAccount: string | null;
+      antigravityAccountPinned: boolean;
       kimiAccount: string | null;
       kimiAccountPinned: boolean;
       cursorAccount: string | null;
@@ -12897,6 +12916,7 @@ export class RunnerApiController {
       workspaceId: string | null;
     },
     text: string,
+    failureUntil?: string | null,
   ): Promise<{ retryAt: Date; move?: { to: string; notice: string; unpin?: boolean } } | null> {
     const now = new Date();
     const row = await tx.runner.findUnique({
@@ -12906,7 +12926,7 @@ export class RunnerApiController {
     const workspace = session.workspaceId
       ? await tx.workspace.findUnique({
           where: { id: session.workspaceId },
-          select: { env: true, codexAccount: true, claudeAccount: true, kimiAccount: true, cursorAccount: true },
+          select: { env: true, codexAccount: true, claudeAccount: true, antigravityAccount: true, kimiAccount: true, cursorAccount: true },
         })
       : null;
     const own = { account: session[ACCOUNT_CHOICE[engine]], pinned: session[ACCOUNT_PINNED[engine]] };
@@ -12914,7 +12934,7 @@ export class RunnerApiController {
     // As for a Claude session (retryPlanFor), an account past its share of the runner's sessions takes no more.
     const runner = row && carries ? await withActiveSessions(tx, runnerId, row, now) : row;
     const move = carries
-      ? accountAfterUsageLimit(engine, own, workspace, runner, now)
+      ? accountAfterUsageLimit(engine, own, workspace, runner, now, session.model)
       : null;
     if (move && runner) {
       // Off a Default its owner removed from Orbit, a session pinned there is pinned nowhere.
@@ -12924,9 +12944,9 @@ export class RunnerApiController {
       };
     }
     const elsewhere = carries
-      ? accountAfterUsageLimitAt(engine, own, workspace, runner, now)
+      ? accountAfterUsageLimitAt(engine, own, workspace, runner, now, session.model)
       : null;
-    const at = await this.quotaRetryAt(tx, runnerId, session, text, workspace, elsewhere);
+    const at = await this.quotaRetryAt(tx, runnerId, session, text, workspace, elsewhere, failureUntil);
     return at ? { retryAt: at } : null;
   }
 
@@ -12982,6 +13002,7 @@ export class RunnerApiController {
     text: string,
     workspace: ({ env: unknown } & WorkspaceAccountChoices) | null | undefined,
     elsewhere: Date | null = null,
+    failureUntil: string | null = null,
   ): Promise<Date | null> {
     const now = new Date();
     const runner = await tx.runner.findUnique({
@@ -12998,8 +13019,11 @@ export class RunnerApiController {
     // The runner's report is about its own sign-ins: it says when a session on one of them can run
     // again, and nothing about a key, whose quota is the key's (docs/provider-engine-contract.md §4.5).
     const onRunnerLogin = builtin && isAccountEngine(session.provider);
+    const parsedUntil = failureUntil ? new Date(failureUntil) : null;
+    const runnerUntil = parsedUntil && !Number.isNaN(parsedUntil.getTime()) && parsedUntil > now ? parsedUntil : null;
     const own =
       pool ??
+      runnerUntil ??
       parseQuotaResetAt(text, now) ??
       (!onRunnerLogin ? null : usageLimitResetsAt(
         withEnginePlanUsage(runner?.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner?.engines)),

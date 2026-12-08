@@ -189,8 +189,6 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public let enableWorktree: Bool?
     /// Whether this Agent's sessions may hand work to SubAgents (docs/subagent-design.md §7). Nil reads as on.
     public var subagentsEnabled: Bool? = nil
-    /// How many of one session's SubAgents run at once. Nil reads as 4 (`SubagentSettings.maxRunning`).
-    public var subagentsMaxRunning: Int? = nil
     /// Whether this Agent's sessions may start a workflow (docs/subagent-workflow-design.md §6). Nil reads as on.
     public var workflowsEnabled: Bool? = nil
     public let workDirExists: Bool?
@@ -217,7 +215,7 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         case maxTurns, maxBudgetUsd, targetRunnerId, targetLabels, runnerId, env, enabled
         case antigravityKeyAvailableByRunner
         case autoInitGit, codexAccount, claudeAccount, antigravityAccount, kimiAccount, cursorAccount
-        case enableWorktree, subagentsEnabled, subagentsMaxRunning, workflowsEnabled
+        case enableWorktree, subagentsEnabled, workflowsEnabled
         case workDirExists, workDirIsGit
         case workDirFreeBytes, workDirTotalBytes, repoHealth, repoCleanup, mainCheckoutActions
         case landingMode, landing
@@ -259,7 +257,6 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         cursorAccount = try c.decodeIfPresent(String.self, forKey: .cursorAccount)
         enableWorktree = try c.decodeIfPresent(Bool.self, forKey: .enableWorktree)
         subagentsEnabled = try c.decodeIfPresent(Bool.self, forKey: .subagentsEnabled)
-        subagentsMaxRunning = try c.decodeIfPresent(Int.self, forKey: .subagentsMaxRunning)
         workflowsEnabled = try c.decodeIfPresent(Bool.self, forKey: .workflowsEnabled)
         workDirExists = try c.decodeIfPresent(Bool.self, forKey: .workDirExists)
         workDirIsGit = try c.decodeIfPresent(Bool.self, forKey: .workDirIsGit)
@@ -2780,6 +2777,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
     public let taskId: String?
     public let taskTitle: String?
     public let lastTurnAt: String?
+    public let listedAt: String?
     public let createdAt: String?
     /// Lifecycle timestamps used when `lifecycleState` is absent. Completed / Trash badges explain why a
     /// hit isn't in Open instead of leaving it looking like a ghost.
@@ -2817,6 +2815,12 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
         return .open
     }
 
+    /// The activity timestamp shown at the trailing edge of a search row: matches the server's
+    /// recency order (`listedAt`, falling back to `lastTurnAt` and `createdAt` for older servers).
+    public var activityTimestamp: String? {
+        listedAt ?? lastTurnAt ?? createdAt
+    }
+
     private enum LegacyCodingKeys: String, CodingKey { case filingState, archivedAt }
 
     /// Unknown `matchField` values decode to `.message` rather than failing the whole response: a
@@ -2837,6 +2841,7 @@ public struct SessionSearchHit: Codable, Equatable, Sendable, Identifiable {
         taskId = try c.decodeIfPresent(String.self, forKey: .taskId)
         taskTitle = try c.decodeIfPresent(String.self, forKey: .taskTitle)
         lastTurnAt = try c.decodeIfPresent(String.self, forKey: .lastTurnAt)
+        listedAt = try c.decodeIfPresent(String.self, forKey: .listedAt)
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
         completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt)
             ?? legacy.decodeIfPresent(String.self, forKey: .archivedAt)

@@ -265,6 +265,85 @@
           "original": "```\nunclosed"
         }
       ]
+    },
+    {
+      "name": "images under list items stay once and keep the heading paired",
+      "translation": "- **iOS 模拟器（iPhone 17 Pro）：**\n  ![ios-chinese-light.png](orbit-attachment:aaa)\n  ![ios-chinese-dark.png](orbit-attachment:bbb)\n\n- **Android 模拟器（Pixel 10 Pro）：**\n  ![android-chinese-light.png](orbit-attachment:ccc)",
+      "original": "- **iOS Simulator (iPhone 17 Pro):**\n  ![ios-chinese-light.png](orbit-attachment:aaa)\n  ![ios-chinese-dark.png](orbit-attachment:bbb)\n\n- **Android Emulator (Pixel 10 Pro):**\n  ![android-chinese-light.png](orbit-attachment:ccc)",
+      "pairs": [
+        {
+          "kind": "item",
+          "depth": 0,
+          "text": "**iOS 模拟器（iPhone 17 Pro）：**",
+          "marker": "-",
+          "original": "**iOS Simulator (iPhone 17 Pro):**"
+        },
+        {
+          "kind": "other",
+          "depth": 1,
+          "text": "![ios-chinese-light.png](orbit-attachment:aaa)\n![ios-chinese-dark.png](orbit-attachment:bbb)"
+        },
+        {
+          "kind": "item",
+          "depth": 0,
+          "text": "**Android 模拟器（Pixel 10 Pro）：**",
+          "marker": "-",
+          "original": "**Android Emulator (Pixel 10 Pro):**"
+        },
+        {
+          "kind": "other",
+          "depth": 1,
+          "text": "![android-chinese-light.png](orbit-attachment:ccc)"
+        }
+      ]
+    },
+    {
+      "name": "images beside prose, in bullets, and inline never leak into the original",
+      "translation": "截图：\n![a.png](orbit-attachment:a)\n看起来正常。\n\n- ![b.png](orbit-attachment:b)\n- 浅色模式：![c.png](orbit-attachment:c)\n\n用 `![alt](url)` 放图片。\n\n> ![d.png](orbit-attachment:d)\n> 说明文字。",
+      "original": "Screenshot:\n![a.png](orbit-attachment:a)\nLooks right.\n\n- ![b.png](orbit-attachment:b)\n- Light mode: ![c.png](orbit-attachment:c)\n\nUse `![alt](url)` for pictures.\n\n> ![d.png](orbit-attachment:d)\n> Caption here.",
+      "pairs": [
+        {
+          "kind": "paragraph",
+          "depth": 0,
+          "text": "截图：",
+          "original": "Screenshot:"
+        },
+        {
+          "kind": "other",
+          "depth": 0,
+          "text": "![a.png](orbit-attachment:a)"
+        },
+        {
+          "kind": "paragraph",
+          "depth": 0,
+          "text": "看起来正常。",
+          "original": "Looks right."
+        },
+        {
+          "kind": "other",
+          "depth": 0,
+          "text": "![b.png](orbit-attachment:b)"
+        },
+        {
+          "kind": "item",
+          "depth": 0,
+          "text": "浅色模式：![c.png](orbit-attachment:c)",
+          "marker": "-",
+          "original": "Light mode:"
+        },
+        {
+          "kind": "paragraph",
+          "depth": 0,
+          "text": "用 `![alt](url)` 放图片。",
+          "original": "Use `![alt](url)` for pictures."
+        },
+        {
+          "kind": "quote",
+          "depth": 0,
+          "text": "![d.png](orbit-attachment:d)\n说明文字。",
+          "original": "Caption here."
+        }
+      ]
     }
   ]
 }

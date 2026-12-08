@@ -1,10 +1,12 @@
 import '../../pages/DrivePage.css';
+import { useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { FileOutlined, FolderOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { driveEntryQuery, formatSize } from '../../lib/drive';
 import { ApiError } from '../../api';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
+import { DriveViewer, isViewableDriveEntry, viewerOriginOf, type ViewerOrigin } from './DriveViewer';
 
 export const DRIVE_LINK_PREFIX = 'orbit-drive:';
 /** The scheme while Drive was called Drive, which stored transcripts carry and which still draws the same card. */
@@ -26,11 +28,15 @@ function folderTrail(path: string | undefined): string {
 }
 
 /**
- * A reply's `orbit-drive:<id>` (or `orbit-document:<id>`) link drawn as that drive file (board 02-web frame 8): name, folder and size, read live so a
- * later overwrite shows, and a click opens it on the Files page. A file that went to Trash or is gone says so instead.
+ * A reply's `orbit-drive:<id>` (or `orbit-document:<id>`) link drawn as that drive file (board 02-web frame 8): name,
+ * folder and size, read live so a later overwrite shows. A previewable file opens in the viewer right over the session
+ * so closing it returns to the session instead of leaving for Drive; folders, non-previewable files, and modifier
+ * clicks open on the Drive page. A file that went to Trash or is gone says so instead.
  */
 export function DriveFileCard({ id, label }: { id: string; label?: string }) {
   const entry = useQuery(driveEntryQuery(id));
+  const navigate = useNavigate();
+  const [viewer, setViewer] = useState<{ origin: ViewerOrigin } | null>(null);
   if (entry.isPending) {
     return <span className="drive-file-card loading">{label || 'Loading file…'}</span>;
   }
@@ -51,18 +57,41 @@ export function DriveFileCard({ id, label }: { id: string; label?: string }) {
   }
   // A folder (what drive_sync's summary links) opens itself and has no size of its own.
   const folder = file.kind === 'FOLDER';
+  const previewable = isViewableDriveEntry(file);
+  const folderTo = file.parentId ? `/drive?${new URLSearchParams({ folder: file.parentId })}` : '/drive';
   const to = folder
     ? `/drive?${new URLSearchParams({ folder: file.id })}`
     : `/drive?${new URLSearchParams({ ...(file.parentId ? { folder: file.parentId } : {}), file: file.id })}`;
+  const onClick = (event: ReactMouseEvent<HTMLAnchorElement>) => {
+    if (!previewable || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    setViewer({ origin: viewerOriginOf(event.currentTarget) });
+  };
   return (
-    <Link className="drive-file-card" to={to}>
-      {folder ? <FolderOutlined aria-hidden="true" /> : <FileOutlined aria-hidden="true" />}
-      <span className="drive-file-text">
-        <span className="drive-file-name">{file.name}</span>
-        <span className="drive-file-sub">
-          {folder ? folderTrail(file.path) : `${folderTrail(file.path)} · ${formatSize(file.sizeBytes)}`}
+    <>
+      <Link className="drive-file-card" to={to} onClick={onClick}>
+        {folder ? <FolderOutlined aria-hidden="true" /> : <FileOutlined aria-hidden="true" />}
+        <span className="drive-file-text">
+          <span className="drive-file-name">{file.name}</span>
+          <span className="drive-file-sub">
+            {folder ? folderTrail(file.path) : `${folderTrail(file.path)} · ${formatSize(file.sizeBytes)}`}
+          </span>
         </span>
-      </span>
-    </Link>
+      </Link>
+      {viewer && (
+        <DriveViewer
+          files={[file]}
+          file={file}
+          origin={viewer.origin}
+          onClose={() => setViewer(null)}
+          onShowInDrive={() => {
+            setViewer(null);
+            navigate(folderTo);
+          }}
+        />
+      )}
+    </>
   );
 }

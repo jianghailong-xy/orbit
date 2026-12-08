@@ -924,6 +924,8 @@ type AutoRetryNode = {
   // The message a retry would re-send is the bubble directly above this card, so the card
   // needn't quote it back.
   afterUserMsg?: boolean;
+  /** Event timestamp (ISO), used to anchor relative reset durations like "Resets in 40m27s." */
+  ts?: string;
 };
 /** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
  *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
@@ -1380,6 +1382,7 @@ function buildTranscript(
     seq: number,
     message: string,
     variant: AutoRetryVariant,
+    ts?: string,
   ) => {
     armTaskStartRetry(parentId);
     if (liveRetry) liveRetry.stale = true;
@@ -1390,7 +1393,7 @@ function buildTranscript(
     // `lastUserMessageText` would re-send, so it doesn't count as the message being above.
     const prev = list[list.length - 1];
     const afterUserMsg = prev?.kind === 'user' && !!prev.text.trim();
-    liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg };
+    liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg, ...(ts ? { ts } : {}) };
     list.push(liveRetry);
   };
   // The latest free-model failure still offering the next model.
@@ -1758,8 +1761,8 @@ function buildTranscript(
           // being unable to answer right now. Those two fix themselves: their card carries the
           // pending auto-retry rather than an action for the user. Everything else keeps the
           // bare error line — an API error we cannot place is one a re-send would reproduce.
-          else if (isUsageLimitErrorText(text)) autoRetry(parent, ev.seq, text, 'quota');
-          else if (isRetryableApiErrorText(text)) autoRetry(parent, ev.seq, text, 'apiError');
+          else if (isUsageLimitErrorText(text)) autoRetry(parent, ev.seq, text, 'quota', ev.ts);
+          else if (isRetryableApiErrorText(text)) autoRetry(parent, ev.seq, text, 'apiError', ev.ts);
           else if (isApiErrorText(text)) into(parent).push({ kind: 'error', seq: ev.seq, message: text });
           else {
             const siblings = into(parent);
@@ -1939,10 +1942,10 @@ function buildTranscript(
         else if (isAuthErrorText(msg)) authError(parent, ev.seq, msg);
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry.
-        else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota');
+        else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota', ev.ts);
         // A provider too busy to answer is the same pause here as in a reply (Codex reports it as
         // the turn's error): the server has armed the re-send, so it earns the card that says so.
-        else if (isRetryableApiErrorText(msg)) autoRetry(parent, ev.seq, msg, 'apiError');
+        else if (isRetryableApiErrorText(msg)) autoRetry(parent, ev.seq, msg, 'apiError', ev.ts);
         else into(parent).push({ kind: 'error', seq: ev.seq, message: msg });
         break;
       }
@@ -3256,6 +3259,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           message={node.message}
           seq={node.seq}
           stale={node.stale}
+          ts={node.ts}
           variant={node.variant}
         />
       );
@@ -3642,12 +3646,14 @@ function AutoRetryCard({
   message,
   seq,
   stale,
+  ts,
   variant,
 }: {
   afterUserMsg?: boolean;
   message: string;
   seq?: number;
   stale?: boolean;
+  ts?: string;
   variant: AutoRetryVariant;
 }) {
   const help = useContext(AutoRetryCtx);
@@ -3694,8 +3700,14 @@ function AutoRetryCard({
   // when it armed the first one: the reply's own "resets 8:20pm" (quota) or the next step of the
   // backoff ladder (provider error). Null when the runtime named no time — Codex quota messages
   // don't — and then the switch is not offered rather than offered dead.
-  const rearmAt = (): Date | null =>
-    quota ? parseQuotaResetAt(message, new Date()) : apiErrorRetryAt(help?.attempts ?? 0, new Date());
+  const rearmAt = (): Date | null => {
+    if (!quota) return apiErrorRetryAt(help?.attempts ?? 0, new Date());
+    const current = new Date();
+    const parsedTs = ts ? new Date(ts) : null;
+    const anchor = parsedTs && !Number.isNaN(parsedTs.getTime()) ? parsedTs : current;
+    const at = parseQuotaResetAt(message, anchor);
+    return at && at.getTime() > current.getTime() ? at : null;
+  };
   // Off, but flippable: the row stays so the click has a visible result, and so the state the
   // user just chose is legible instead of vanishing with the control that set it.
   const canArm = live && !armed && !firing && !gaveUp && !!help?.onArmAuto && !!rearmAt();

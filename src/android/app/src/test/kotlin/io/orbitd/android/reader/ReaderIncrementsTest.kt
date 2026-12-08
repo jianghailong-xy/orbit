@@ -114,6 +114,7 @@ class ReaderIncrementsTest : ComposerShellTest() {
         val list = bounds("transcript-list")
         val last = compose.onNodeWithText("Message 30", useUnmergedTree = true).fetchSemanticsNode().let { Rect(it.positionInRoot, it.size.toSize()) }
         assertTrue("at rest nothing is in the fade: ${last.bottom} against ${list.bottom}", last.bottom <= list.bottom - dp(20f))
+        assertEquals("no extra gap sits between the last row and the 21 dp tail fade", dp(21f), list.bottom - last.bottom, dp(2f))
         compose.onNodeWithTag("transcript-list").performTouchInput { swipeDown() }
         await { jumpShown() }
         compose.waitForIdle()
@@ -121,6 +122,27 @@ class ReaderIncrementsTest : ComposerShellTest() {
         val jump = bounds("transcript-jump")
         assertEquals("the disc sits 6 dp above the fade", list.bottom - dp(26f), jump.bottom, 1f)
         assertEquals("the disc is centred", list.center.x, jump.center.x, 1f)
+    }
+
+    @Test fun theRecapRestsDirectlyAboveTheParkingBarWithoutPhantomEmptyItems() {
+        ComposerShell.events = (1L..30L).map { said(it, if (it % 2 == 1L) "user" else "assistant", "Message $it") } +
+            event(31, "turn_end", """{"subtype":"success"}""") +
+            event(32, "prompt_suggestion", """{"text":"file a task for the frames test gloss timeout","source":"engine"}""")
+        ComposerShell.session = ComposerShell.session + ComposerShell.fields("""{
+            "recapText":"Client CI still red on a pre-existing Navigation gate.",
+            "recapAt":"2026-11-16T07:18:00.000Z",
+            "isolationStatus":"worktree","branch":"orbit/prompt-fix","mergeTarget":"main","worktreeDirty":false,
+            "changedFiles":[{"path":"TranscriptRows.kt","additions":4,"deletions":3,"status":"M"}]
+        }""")
+        signIn(); openSession()
+        await { has(hasTestTag("recap-card")) && has(hasTestTag("worktree-bar")) }
+        compose.waitForIdle()
+        val recap = bounds("recap-card")
+        val bar = bounds("worktree-bar")
+        // Only the 21 dp fade-clearance tail sits between Recap and the parking bar (no extra row spacing or empty items).
+        assertEquals("recap sits directly above the tail fade and parking bar", dp(21f), bar.top - recap.bottom, dp(2f))
+        assertTrue("empty interaction-cards anchor remains for device tests", has(hasTestTag("interaction-cards"), unmerged = true))
+        assertFalse("prompt_suggestion draws no transcript row", has(hasTestTag("event:32"), unmerged = true))
     }
 
     private fun jumpShown() = compose.onAllNodes(hasContentDescription("Jump to latest")).fetchSemanticsNodes().isNotEmpty()

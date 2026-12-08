@@ -244,7 +244,7 @@ test('Agent-First Landing Phase 1: HUMAN_ONLY policy doors, legacy compat, J1/J4
       remoteName: 'origin',
     },
   });
-  // Unsealed policy row with backfilled hard guardrail (as migration 2254 leaves unmigrated v1 projects).
+  // Unsealed policy row with backfilled hard guardrail (as migration 2255 leaves unmigrated v1 projects).
   await prisma.projectLandingPolicy.create({
     data: {
       projectId: legacyProjectId,

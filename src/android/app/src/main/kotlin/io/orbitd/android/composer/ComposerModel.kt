@@ -29,6 +29,7 @@ import java.util.UUID
 class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessionId: String,
     parent: CoroutineScope, val target: DraftTarget? = null,
     private val seedImage: suspend (remoteId: String, loadBytes: suspend () -> ByteArray?) -> Unit = { _, _ -> },
+    private val onCatalogLoaded: (ComposerCatalog) -> Unit = {},
     private val refresh: () -> Unit = {}) {
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
@@ -44,6 +45,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     /** The newest seq of the conversation this composer sends into, as its page last read it: a message sent now is recognised by
      * its echo after it ([PendingSend.afterSeq]). Null until the page has read one. */
     @Volatile var seenSeq: Long? = null
+    /** Whether this composer has started its own server catalog fetch (distinct from a synchronous warm seed). */
+    @Volatile var catalogFetched: Boolean = false
+
+    /** Seeds an already-known runner catalog synchronously so opening the model menu renders immediately without a spinner. */
+    fun seedCatalog(catalog: ComposerCatalog) {
+        mutable.update { if (it.catalog != null) it else it.copy(catalog = catalog, catalogError = null) }
+    }
 
     init { restore() }
     fun restore() {
@@ -614,11 +622,20 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
 
     fun loadCatalog() {
         if (state.value.catalogLoading) return
-        mutable.update { it.copy(catalogLoading = true, catalogError = null, catalog = null) }
+        catalogFetched = true
+        // Preserve any already-loaded catalog while refreshing in the background so tapping the model chip never flashes a spinner.
+        mutable.update { it.copy(catalogLoading = true, catalogError = null) }
         launch {
-            try { val catalog = threeTries { api.catalog(api.detail()) }; mutable.update { it.copy(catalog = catalog) } }
-            catch (e: Exception) { if (e is CancellationException) throw e; mutable.update { it.copy(catalogError = directoryError(e)) } }
-            finally { mutable.update { it.copy(catalogLoading = false) } }
+            try {
+                val catalog = threeTries { api.catalog(api.detail()) }
+                mutable.update { it.copy(catalog = catalog, catalogError = null) }
+                onCatalogLoaded(catalog)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                mutable.update { if (it.catalog != null) it else it.copy(catalogError = directoryError(e)) }
+            } finally {
+                mutable.update { it.copy(catalogLoading = false) }
+            }
         }
     }
     /** The session's runner row again, once a minute while the session streams and on each reconnect (A07-18, iOS bc790273c
@@ -632,10 +649,13 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         try {
             if (shown != null) {
                 val runner = api.runner(shown.runner.text("id")) ?: return
-                mutable.update { if (it.catalog !== shown) it else it.copy(catalog = shown.copy(runner = runner)) }
+                val updated = shown.copy(runner = runner)
+                mutable.update { if (it.catalog !== shown) it else it.copy(catalog = updated) }
+                onCatalogLoaded(updated)
             } else if (now.catalogError != null) {
                 val catalog = api.catalog(api.detail())
                 mutable.update { if (it.catalogLoading || it.catalog != null) it else it.copy(catalog = catalog, catalogError = null) }
+                onCatalogLoaded(catalog)
             }
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
     }

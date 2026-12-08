@@ -29,7 +29,7 @@ import { DEFAULT_UPSTREAM_REF } from './project-integration-line';
  *   - `authority` defaults to `'ASK_OWNER'` until sealed at Start (or confirmed by owner edit).
  *   - `hardGuardrails` defaults to `[]` (D1) when sealed. Any unmigrated legacy v1
  *     `ProjectCodebase.merge_check_command` rows were backfilled into `hardGuardrails` in
- *     migration 2254 before the legacy columns were dropped.
+ *     migration 2255 before the legacy columns were dropped.
  *   - Every direct edit (`PATCH /projects/:id/landing-policy`) is strictly HUMAN_ONLY: any
  *     request carrying `X-Orbit-Session-Id` is refused `403 LANDING_POLICY_OWNER_CHANNEL_ONLY`
  *     before anything is read (covering standing USER coordinators as well as one-shot sessions).

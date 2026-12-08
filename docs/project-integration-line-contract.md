@@ -2,7 +2,7 @@
 
 > **修订（2026-12-05，项目「Every project is Automatic」）**：项目不再有 Automatic 开关，每个项目都由协调会话运行（迁移 2210 把所有项目的 `coordinator_enabled` 置为真）。下文凡以「Automatic 开着/关着」「非 Automatic」为条件的分支，一律只剩「开着」这一支；`INTEGRATION_RETRY_NOT_AUTOMATIC`、`COORDINATOR_DISABLED`、`AUTOMATIC_OFF` 不再产生。旧客户端想关掉它，得到 409 `PROJECT_ALWAYS_AUTOMATIC`。历史修订记录按当时的写法保留。
 >
-> **归档与替代声明（2026-12-08，Agent-First Landing Phase 3e，迁移 `2254_retire_v1_landing_checks`）**：本契约中的 **§11（K1–K7：双层硬编码检查、`.orbit/landing-check-exempt` 路径免检、基线归属与固定晋升时机）** 及 **§12 第二部分（P-C1、P-C2、P-R1：协调者无卡写落地检查、单任务免落地检查与 `ProjectSettingChange` 回退门）** 已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 正式替代并归档；相关 `project_codebase` / `task` 旧列、`.orbit/landing-check-exempt` 读取器及 `POST /projects/:id/setting-changes/:changeId/revert` 均已退役。**核心平台物理不变量继续有效**：**J1**（目标串行写）、**J2**（落地的树等于验过的树）、**M7**（合入 `main` 的 owner 授权门）、**O2**（平台观测回执）、**§12.1–§12.10（W1–W8：单任务失败优先回原任务会话修复）** 以及受保护分支传输（[`docs/design/protected-branch-landing.md`](./design/protected-branch-landing.md)）。
+> **归档与替代声明（2026-12-08，Agent-First Landing Phase 3e，迁移 `2255_retire_v1_landing_checks`）**：本契约中的 **§11（K1–K7：双层硬编码检查、`.orbit/landing-check-exempt` 路径免检、基线归属与固定晋升时机）** 及 **§12 第二部分（P-C1、P-C2、P-R1：协调者无卡写落地检查、单任务免落地检查与 `ProjectSettingChange` 回退门）** 已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 正式替代并归档；相关 `project_codebase` / `task` 旧列、`.orbit/landing-check-exempt` 读取器及 `POST /projects/:id/setting-changes/:changeId/revert` 均已退役。**核心平台物理不变量继续有效**：**J1**（目标串行写）、**J2**（落地的树等于验过的树）、**M7**（合入 `main` 的 owner 授权门）、**O2**（平台观测回执）、**§12.1–§12.10（W1–W8：单任务失败优先回原任务会话修复）** 以及受保护分支传输（[`docs/design/protected-branch-landing.md`](./design/protected-branch-landing.md)）。
 
 **状态**：草案，待 owner 裁决（任务 `34OEE93Dr7CqInQGexkHe`，项目 `34ODoUKJGEsfbgcJDGS4q`）。裁决通过后冻结为 v1。本项目的实现任务按本文实现，不另造表、状态、错误码或事件名；实现需要偏离本文时，先改本文并写修订记录（附录 B），再改代码。
 
@@ -2367,7 +2367,7 @@ O-L2、O-L5、O-L6 的读法（R29-8）：
 
 ## 11. 落地检查分两层与基线红（修订 36）
 
-> **已归档 / 被替代（Superseded, 2026-12-08）**：本节（条款 **K1–K7**）已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 替代。硬编码双层检查列（`landing_check_*`、`merge_check_*`）已在迁移 `2254_retire_v1_landing_checks` 中回填至 `project_landing_policy.hard_guardrails` 并删除；`.orbit/landing-check-exempt`（K2）读取逻辑已从 `runner-go` 移除；任务完成后改为无检查快速暂存（`STAGE_TASK`），合入 `main` 前由独立 Policy Agent（`POLICY_GATE`）基于 `ProjectLandingPolicy` 与已验证 Repo Wiki 规划并裁决混合检查。下文作为历史设计档案保留。
+> **已归档 / 被替代（Superseded, 2026-12-08）**：本节（条款 **K1–K7**）已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 替代。硬编码双层检查列（`landing_check_*`、`merge_check_*`）已在迁移 `2255_retire_v1_landing_checks` 中回填至 `project_landing_policy.hard_guardrails` 并删除；`.orbit/landing-check-exempt`（K2）读取逻辑已从 `runner-go` 移除；任务完成后改为无检查快速暂存（`STAGE_TASK`），合入 `main` 前由独立 Policy Agent（`POLICY_GATE`）基于 `ProjectLandingPolicy` 与已验证 Repo Wiki 规划并裁决混合检查。下文作为历史设计档案保留。
 
 **状态（历史）**：第一期已实现。实现提交：K1（`f0b2a40172`、`dc9d91a1e8`）、K2（`7df7758a6e`）、K3（`b33723907a`、`1f598e0d5e`、`c6c789970e`）、K7（`9b8d7d7266`、`f833a1517c`）；K4/K5（`823d856948`、`91ac85a954`）、服务端时间线（`fd88dcf63a`）和三端（`dbe9af12f9`、`95b36a09e8`、`ac25420a8c`、`b5fa3de2ab`）。K6 按 Q29 留第二期；owner 在途跳过落地检查见修订 39。设计图：`docs/mocks/landing-two-tier/`（`board.html` 与三张 PNG）。
 
@@ -2525,7 +2525,7 @@ M-F4、M7、M-T11 不变：(a) 或 (b) 成立时，项目分支照样自动合�
 
 > **活性与归档边界（2026-12-08）**：
 > - **第一部分（§12.1–§12.10，条款 W1–W8）继续有效**：单任务失败优先回原任务会话修复的规则已延展至 Agent-First Landing 候选失败路由（[`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) §8.1）。
-> - **第二部分（§12.11–§12.19 中的 P-C1、P-C2、P-R1）已归档 / 被替代**：协调者无卡写 `landing_check_*`（P-C1）、`task.landing_check_exempt*`（P-C2）及 `ProjectSettingChange` 回退门 `POST /projects/:id/setting-changes/:changeId/revert`（P-R1）已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 替代，并于迁移 `2254_retire_v1_landing_checks` 中退役。无提交判定（P-M1）仍在无检查快速暂存（`STAGE_TASK`）中保留。
+> - **第二部分（§12.11–§12.19 中的 P-C1、P-C2、P-R1）已归档 / 被替代**：协调者无卡写 `landing_check_*`（P-C1）、`task.landing_check_exempt*`（P-C2）及 `ProjectSettingChange` 回退门 `POST /projects/:id/setting-changes/:changeId/revert`（P-R1）已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 替代，并于迁移 `2255_retire_v1_landing_checks` 中退役。无提交判定（P-M1）仍在无检查快速暂存（`STAGE_TASK`）中保留。
 
 **状态**：第一部分（§12.1–§12.10，条款 W）：**有效 / 已实现**（2026-11-24；提交：S1 `c48e8f9ec5`、`c75e892b45`；S2 `9e1e52614e`（合入项目分支）；S3 `df64fed8a7`、`e65bfe5c57`；S4 `750d4d049a`、`edac064297`；S5 `73339787db`（合入项目分支）；读取与修补：最后一句话的读取（服务端 `1da672ce28`、web `6bb26e5e00`）、W4 之后的 spec 修复（`9363420138`）；三端：web `c07f2fa611`、Apple `354e15fc48`、Android `c576b50a46`；随后的修正 W4 `8c817c277e`、基线归属 `86176471df`；以项目分支上的这些提交为准）。第二部分（§12.11–§12.18，条款 P-C1 / P-C2 / P-R1）：**已被 `docs/design/agent-first-landing.md` 替代并归档**（历史实现记录见 §12.19）。
 
@@ -2697,7 +2697,7 @@ The full record: landing <landingSessionId>.
 
 ### 12.11 第二部分的缘由：项目怎么运行
 
-> **已归档 / 被替代（Superseded, 2026-12-08）**：本部分中的 **P-C1、P-C2、P-R1**（以及 §12.14 新增的 `task.landing_check_exempt*` 与 `project_codebase.landing_check_set_by*` 列）已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 替代，并于迁移 `2254_retire_v1_landing_checks` 中退役。下文仅作历史记录保留。
+> **已归档 / 被替代（Superseded, 2026-12-08）**：本部分中的 **P-C1、P-C2、P-R1**（以及 §12.14 新增的 `task.landing_check_exempt*` 与 `project_codebase.landing_check_set_by*` 列）已被 [`docs/design/agent-first-landing.md`](./design/agent-first-landing.md) 替代，并于迁移 `2255_retire_v1_landing_checks` 中退役。下文仅作历史记录保留。
 
 owner 2026-11-20：落地前要不要跑检查、项目运行期间怎么执行，应当在创建项目时更多地交给 agent 决定；例如运维类项目，任务图可以很复杂，却不改代码，也不涉及落地。随后（同日，看过本节初稿）：agent-first 的平台不该用「no-code」给项目贴标签。
 

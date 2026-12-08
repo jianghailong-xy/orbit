@@ -17,7 +17,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const SCHEMA_PATH = path.join(REPO_ROOT, 'src/apiserver/prisma/schema.prisma');
 const MIGRATION_PATH = path.join(
   REPO_ROOT,
-  'src/apiserver/prisma/migrations/2254_retire_v1_landing_checks/migration.sql',
+  'src/apiserver/prisma/migrations/2255_retire_v1_landing_checks/migration.sql',
 );
 const DOWN_PATH = path.join(REPO_ROOT, 'scripts/retire-v1-landing-checks-down.sql');
 
@@ -62,7 +62,7 @@ test('schema.prisma has zero references to retired v1 landing check columns', ()
   }
 });
 
-test('2254_retire_v1_landing_checks backfills merge_check_command into hard_guardrails, drops columns, and is idempotent',
+test('2255_retire_v1_landing_checks backfills merge_check_command into hard_guardrails, drops columns, and is idempotent',
   { skip, timeout: 120_000 }, async () => {
     assertCoordinatorPgUrlIsIsolated(URL);
     const client = new Client({ connectionString: URL, connectionTimeoutMillis: 2_000 });
@@ -85,7 +85,7 @@ test('2254_retire_v1_landing_checks backfills merge_check_command into hard_guar
       `, [[...RETIRED_CODEBASE_COLUMNS], [...RETIRED_TASK_COLUMNS]]);
       assert.deepEqual(existing.rows, [], 'migrated DB must have none of the 12 retired columns');
 
-      // Re-run 2254 inside a rolled-back transaction after restoring the legacy columns via the down script
+      // Re-run 2255 inside a rolled-back transaction after restoring the legacy columns via the down script
       // to verify backfill behavior (insert, unsealed append, sealed untouched, idempotency) and clean drop.
       await client.query('BEGIN');
       try {
@@ -146,7 +146,7 @@ test('2254_retire_v1_landing_checks backfills merge_check_command into hard_guar
           [randomUUID(), pUnsealed, ownerId, randomUUID(), pSealed],
         );
 
-        // Execute 2254 once, then a second time to verify idempotency.
+        // Execute 2255 once, then a second time to verify idempotency.
         await client.query(migrationSql);
         await client.query(migrationSql);
 

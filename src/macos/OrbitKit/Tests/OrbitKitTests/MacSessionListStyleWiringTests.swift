@@ -55,8 +55,14 @@ final class MacSessionListStyleWiringTests: XCTestCase {
                       "macOS section headers use --text-4")
         XCTAssertTrue(mac.contains(".padding(.horizontal, OrbitTokens.Space.paneGutter + 2)"),
                       "macOS section headers align with paneGutter + 2pt like web")
-        XCTAssertTrue(mac.contains(".listSectionSeparator(.hidden)"),
-                      "macOS section headers draw no AppKit separator line")
+        XCTAssertFalse(mac.contains("Section {"),
+                       "macOS TitledListSection must not wrap in Section, which emits an implicit floating AppKit group row in List(.plain)")
+        XCTAssertFalse(mac.contains("header:"),
+                       "macOS section titles draw as rows so Pinned and date headings scroll away like web")
+        XCTAssertTrue(mac.contains(".selectionDisabled()"),
+                      "macOS section title rows are not selectable")
+        XCTAssertTrue(mac.contains(".listRowSeparator(.hidden)"),
+                      "macOS section title rows draw no row separator")
     }
 
     func testMacSessionRowChromeDrawsWebHoverFillAndFullWidthFaintHairline() throws {
@@ -164,5 +170,43 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         let macFirstLine = try slice(row, from: "HStack(spacing: 8) {", to: "HStack(spacing: 7) {")
         XCTAssertTrue(macFirstLine.contains("SessionCoordinatorBadge(session: session)"),
                       "macOS Coordinator badge sits on the first line beside the timestamp, matching web")
+    }
+
+    func testMacFolderRowsMatchWebMetricsAndQuietIndicators() throws {
+        let folderPage = code(try appSource("Views/SessionFolderPage.swift"))
+        let rowStruct = try slice(folderPage, from: "struct SessionFolderRowView: View {", to: "struct SessionFolderDeletion:")
+        let macRow = try slice(rowStruct, from: "#if os(macOS)", to: "#else")
+        XCTAssertTrue(macRow.contains("OrbitTokens.Palette.folderIcon"),
+                      "macOS folder glyph uses web's Move indigo instead of accent blue")
+        XCTAssertTrue(macRow.contains(".frame(width: 16, height: 16)"),
+                      "macOS folder glyph uses a 16pt box so folder names align with session titles")
+        XCTAssertTrue(macRow.contains("OrbitTokens.Palette.brand"),
+                      "macOS folder running cue is the web's brand dot on the folder icon")
+        XCTAssertFalse(macRow.contains("SpinnerGlyph"),
+                       "macOS folder rows put the running dot on the icon rather than a trailing spinner")
+        XCTAssertFalse(macRow.contains("Text(\"\\(sessionCount)\")"),
+                       "macOS folder rows omit the raw session count like web")
+        XCTAssertTrue(macRow.contains("OrbitTokens.Palette.text1"), "folder name uses --text-1")
+        XCTAssertTrue(macRow.contains("OrbitTokens.Palette.text4"), "folder chevron uses --text-4")
+        XCTAssertTrue(macRow.contains(".font(.system(size: 10, weight: .semibold))"),
+                      "folder chevron matches web's 10px chevron")
+        XCTAssertTrue(macRow.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"),
+                      "folder rows carry the same 8pt horizontal inset as session rows")
+        XCTAssertTrue(macRow.contains("OrbitTokens.ListRow.folderHeight"),
+                      "folder rows match web's 44pt height")
+
+        let highlight = try slice(folderPage, from: "private struct MacFolderRowHighlight: ViewModifier {", to: "#endif")
+        XCTAssertTrue(highlight.contains("if showsDivider && !hovering"),
+                      "folder row hairline hides on hover and on the last folder row")
+        XCTAssertTrue(highlight.contains(".environment(\\.orbitListRowHorizontalInset, 0)"),
+                      "folder hover pill aligns flush with paneGutter")
+
+        let agents = code(try appSource("Views/AgentsView.swift"))
+        let listRow = try slice(agents, from: "private func folderListRow(", to: "private func timeSection(")
+        XCTAssertTrue(listRow.contains(".environment(\\.folderRowShowsDivider, !last)"),
+                      "the last folder row drops its bottom divider above Pinned / Today")
+        let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
+        XCTAssertTrue(macHeader.contains(".padding(.bottom, 8)"),
+                      "macListHeader keeps web's 8pt gap under the search field")
     }
 }

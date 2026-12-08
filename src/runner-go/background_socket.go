@@ -101,6 +101,9 @@ type bgJobService struct {
 	// The session's claim, which a SubAgent's child engine is launched from (subagent.go), and the SubAgents it
 	// hosts. A nil job hosts none.
 	job *ClaimedSession
+	// The runner's shared concurrency pool (session_pool.go), which SubAgents draw slots from. Nil in unit tests
+	// that run without a pool (admits immediately).
+	pool *sessionPool
 	// claimMu guards env and job, which the session's next claim replaces while this service serves (adoptClaim).
 	claimMu   sync.RWMutex
 	subagents subagentRegistry
@@ -556,7 +559,11 @@ func bgJobDirs(job *ClaimedSession, execDir string) (string, []string) {
 	return execDir, append([]string{uploadsDir(job.SessionID)}, driveGrantRoots()...)
 }
 
-func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, job *ClaimedSession, execDir, scratchDir string) (func(), error) {
+func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, job *ClaimedSession, execDir, scratchDir string, pools ...*sessionPool) (func(), error) {
+	var pool *sessionPool
+	if len(pools) > 0 {
+		pool = pools[0]
+	}
 	token, err := newBgSessionToken()
 	if err != nil {
 		return nil, err
@@ -581,6 +588,7 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 		allowOrchestration: job.AllowOrchestration,
 		secrets:            runnerSecrets(),
 		job:                job,
+		pool:               pool,
 	}
 	stop, err := startBgJobService(ctx, svc, bgSocketPath(job.SessionID), bgTokenPath(job.SessionID))
 	if err != nil {

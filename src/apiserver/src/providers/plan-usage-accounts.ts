@@ -300,6 +300,7 @@ export function accountBeforeDispatch(
   workspace: AccountWorkspace | null | undefined,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): AccountMove | null {
   const removed = removedDefaultMove(engine, session.account, workspace, runner, now);
   if (removed) return removed;
@@ -311,9 +312,9 @@ export function accountBeforeDispatch(
   const paused = runnerAccountPausedUntil(runner?.accountPauses, engine, from, now) !== null;
   const signedOut = accounts?.find((account) => account.id === from)?.auth === 'no';
   const block = accountBlockOn(engine, runner, from, now);
-  if (!paused && !signedOut && !block && !planUsageBlockedUntil(usage, engine, now, from)) return null;
+  if (!paused && !signedOut && !block && !planUsageBlockedUntil(usage, engine, now, from, model)) return null;
   // A turn is on its way, and on this account it would only fail: an account past its share still beats that.
-  const to = accountToMoveTo(engine, accounts, usage, now, from, { beyondShare: true });
+  const to = accountToMoveTo(engine, accounts, usage, now, from, { beyondShare: true, model });
   if (!to) return null;
   return { from, to, ...(paused ? { paused: true } : signedOut ? { signedOut: true } : block ? { blocked: block.reason } : {}) };
 }
@@ -324,6 +325,7 @@ export function accountAfterUsageLimit(
   workspace: AccountWorkspace | null | undefined,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): AccountMove | null {
   const removed = removedDefaultMove(engine, session.account, workspace, runner, now);
   if (removed) return removed;
@@ -331,7 +333,7 @@ export function accountAfterUsageLimit(
   const from = runAccount(engine, workspace?.env, { [ACCOUNT_CHOICE[engine]]: session.account }, runner, now);
   if (!from) return null;
   const usage = weighedPlanUsage(runner?.planUsage, runner?.engines);
-  const to = accountToMoveTo(engine, accountsOn(engine, runner, now), usage, now, from);
+  const to = accountToMoveTo(engine, accountsOn(engine, runner, now), usage, now, from, { model });
   return to ? { from, to } : null;
 }
 
@@ -367,12 +369,13 @@ export function accountAfterUsageLimitAt(
   workspace: AccountWorkspace | null | undefined,
   runner: AccountRunner | null | undefined,
   now: Date,
+  model?: string | null,
 ): Date | null {
   if (session.pinned || !workspaceLeavesAccountToOrbit(engine, workspace, runner)) return null;
   const from = runAccount(engine, workspace?.env, { [ACCOUNT_CHOICE[engine]]: session.account }, runner, now);
   if (!from) return null;
   const usage = weighedPlanUsage(runner?.planUsage, runner?.engines);
-  return accountToMoveToAt(engine, accountsOn(engine, runner, now), usage, now, from);
+  return accountToMoveToAt(engine, accountsOn(engine, runner, now), usage, now, from, model);
 }
 
 /** The longest a Claude session its usage limit stopped sits out its own account's reset rather than move. */

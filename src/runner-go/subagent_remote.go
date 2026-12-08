@@ -212,8 +212,12 @@ func (h *remoteSubagentHost) releaseTree(tree string) {
 }
 
 // onHeartbeat acts on what one heartbeat said of the remote runs this runner is the target of: claims the new
-// ones (not while draining) and stops the ones whose parent stopped them or ended.
-func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, draining bool) {
+// ones (not while draining) once a slot in pool is free, and stops the ones whose parent stopped them or ended.
+func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, draining bool, pools ...*sessionPool) {
+	var pool *sessionPool
+	if len(pools) > 0 {
+		pool = pools[0]
+	}
 	stopping := map[string]bool{}
 	for _, id := range stop {
 		stopping[id] = true
@@ -243,7 +247,7 @@ func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, dra
 					cancel()
 					close(task.done)
 				}()
-				runRemoteSubagent(ctx, t, task)
+				runRemoteSubagent(ctx, t, pool, task)
 			}()
 		}
 		h.mu.Unlock()
@@ -271,8 +275,11 @@ func (h *remoteSubagentHost) stop(runID, reason string) bool {
 	logln("stopping remote SubAgent", runID, "("+reason+")")
 	if cmd != nil {
 		_ = interruptSessionProcessGroup(cmd)
+		time.AfterFunc(subagentStopGrace, task.cancel)
+	} else {
+		// Queued waiting for a runner slot or before child spawn: unblock immediately.
+		task.cancel()
 	}
-	time.AfterFunc(subagentStopGrace, task.cancel)
 	return true
 }
 
@@ -356,8 +363,19 @@ func recoverRemoteSubagents(t *Transport) {
 	gcRemoteSubagentConversations(time.Now())
 }
 
-// runRemoteSubagent claims one remote run and runs it to its reported end.
-func runRemoteSubagent(ctx context.Context, t *Transport, task *remoteSubagentTask) {
+// runRemoteSubagent waits for a concurrency slot in pool, claims one remote run, and runs it to its reported end.
+func runRemoteSubagent(ctx context.Context, t *Transport, pool *sessionPool, task *remoteSubagentTask) {
+	if err := pool.acquireSubagentSlot(ctx, task.runID, "", false); err != nil {
+		remoteSubagents.mu.Lock()
+		stopReason := task.stopReason
+		remoteSubagents.mu.Unlock()
+		if stopReason == subagentStopParent {
+			reportRemoteSubagentEnd(t, task.runID, subagentStatusStopped,
+				"The SubAgent was stopped before it started on the workspace it was handed to.", nil, 0)
+		}
+		return
+	}
+	defer pool.releaseSubagentSlot(task.runID)
 	var claim remoteSubagentClaim
 	if err := t.do(ctx, "POST", "/runner/subagent-runs/"+url.PathEscape(task.runID)+"/claim", map[string]interface{}{}, &claim, 30*time.Second); err != nil {
 		// A 409 is the server ending it (stopped, or the workspace cannot run it); anything else is tried again at

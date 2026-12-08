@@ -994,6 +994,23 @@ struct ComposerView: View {
         #endif
     }
 
+    /// Stop's mark — what Send turns into while a turn runs. On the Mac the same 32pt brand disc as
+    /// Send (web `.composer-send` with `StopSquareIcon`), with a white rounded square; on iOS the
+    /// filled stop-circle glyph.
+    @ViewBuilder private var stopGlyph: some View {
+        #if os(macOS)
+        RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+            .fill(.white)
+            .frame(width: 10, height: 10)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(OrbitTokens.Palette.brand))
+        #else
+        Image(systemName: "stop.circle.fill")
+            .font(sendGlyphFont)
+            .foregroundStyle(Color.accentColor)
+        #endif
+    }
+
     /// Send, or Stop while a turn runs — the toolbar's right end, in a 32pt frame so its centre sits
     /// on the card's corner centre whatever size the glyph is on this platform.
     @ViewBuilder
@@ -1008,14 +1025,13 @@ struct ComposerView: View {
         // used to never appear.
         if showsInterrupt {
             Button { Task { await console.interrupt() } } label: {
-                Image(systemName: "stop.circle.fill")
-                    .font(sendGlyphFont)
-                    .foregroundStyle(Color.accentColor)
+                stopGlyph
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Stop the current turn")
+            .accessibilityLabel("Stop")
         } else {
             // With something typed while a turn generates, Send steers — the message joins
             // the turn that is running. "Stop this and do THIS instead" is the other intent
@@ -1027,7 +1043,7 @@ struct ComposerView: View {
             // Send. There, Send is the only button while a turn runs — and its meaning is
             // steer/queue into THAT turn, not stop it; Stop stays the empty-draft morph
             // (`showsInterrupt`).
-            #if !os(iOS)
+            #if os(macOS)
             if ComposerLogic.offersInterruptAndSend(
                 session: app.session(id: console.sessionID),
                 stream: console.state.status,
@@ -1037,10 +1053,11 @@ struct ComposerView: View {
                 replying: console.replyContext != nil,
                 busy: console.sending) {
                 Button { Task { await console.interruptAndSend() } } label: {
-                    Image(systemName: "stop.circle")
-                        .font(sendGlyphFont)
-                        .foregroundStyle(Color.secondary)
+                    RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+                        .fill(OrbitTokens.Palette.text2)
+                        .frame(width: 10, height: 10)
                         .frame(width: 32, height: 32)
+                        .overlay(Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -1480,6 +1497,7 @@ struct ComposerView: View {
             + Text(chipEffortLabel.isEmpty ? "" : " ")
             + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
+            .truncationMode(.tail)
         #endif
     }
 
@@ -2134,17 +2152,23 @@ struct ComposerAttachmentsView: View {
     /// Chips drawn first in the row, the composer's own files after them (`ComposerView.leadingAttachments`).
     var leading: AnyView? = nil
     @Namespace private var previewNS
-    /// Tapped staged image → full-screen pager (iOS). Unused on macOS, where chips aren't tappable.
+    /// Clicked/tapped staged image → image viewer (full-screen pager on iOS, dark preview sheet on macOS).
     @State private var previewTarget: ImagePreviewTarget?
 
-    /// The staged images, in chip order, at the best resolution on hand: the full-size bytes the
-    /// finished upload seeded into the shared store, else the downsampled thumbnail. Non-image
-    /// attachments drop out, so a position here counts image chips alone.
+    /// The staged images, in chip order, at the best resolution on hand: the full-size bytes from
+    /// the in-flight upload or the shared attachment store, falling back to a store fetch if evicted
+    /// or the downsampled thumbnail otherwise. Non-image attachments drop out, so a position here
+    /// counts image chips alone.
     private var previewImages: [PreviewImage] {
         console.pendingAttachments.compactMap { att in
             guard let data = att.previewImageData, let thumb = PlatformImage(data: data) else { return nil }
-            let full = att.remoteID.flatMap { console.attachments.image(for: $0) }
-            return PreviewImage.inline(id: att.id, image: full ?? thumb)
+            if let full = console.stagedPreviewImage(for: att) {
+                return PreviewImage.inline(id: att.id, image: full, title: att.filename)
+            }
+            if let remoteID = att.remoteID {
+                return PreviewImage.attachment(id: att.id, attachmentID: remoteID, title: att.filename)
+            }
+            return PreviewImage.inline(id: att.id, image: thumb, title: att.filename)
         }
     }
 
@@ -2160,58 +2184,22 @@ struct ComposerAttachmentsView: View {
             // row owns no gap beneath it.
             .padding(.horizontal, 12)
             .padding(.top, 12)
-            // The staged images are one group: tapping any of them opens a pager over all of them,
-            // the same way this turn's attachments will page together once the message lands.
-            .imagePreview($previewTarget, images: previews, ns: previewNS)
+            // The staged images are one group: clicking/tapping any of them opens a viewer over all
+            // of them, the same way this turn's attachments will page together once the message lands.
+            .imagePreview($previewTarget, images: previews, ns: previewNS, store: console.attachments)
         }
     }
 
     @ViewBuilder
     private func attachmentChip(_ att: PendingAttachment, previews: [PreviewImage]) -> some View {
         if let data = att.previewImageData, let image = PlatformImage(data: data) {
-            // Inline image: a 48×48 thumbnail with a corner remove button (web's .composer-attach).
-            Image(platformImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
-                // While the background upload runs, dim the thumbnail and show a spinner (web
-                // parity: the `composer-attach-spin` badge). It clears the instant the id lands.
-                .overlay {
-                    if att.isUploading {
-                        RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
-                        ProgressView().controlSize(.small).tint(.white)
-                    }
-                }
-                // iOS: tap the staged thumbnail to open the full-screen viewer before sending
-                // (the tiny 48² chip is hard to read otherwise), expanding out of the chip like every
-                // other console image. The remove button is overlaid *after* this, so it stays on top
-                // and its taps aren't captured by the preview.
-                .imageTap(tapAction(att, in: previews), sourceID: att.id, ns: previewNS)
-                .overlay(alignment: .topTrailing) {
-                    Button { console.removeAttachment(att) } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(removeGlyphFont)
-                            .foregroundStyle(.white, .black.opacity(0.55))
-                            #if os(iOS)
-                            // A .plain button's hit area is only its glyph, so the 11pt caption2 ✕ gave
-                            // a ~13pt target — under a third of HIG's 44pt and the composer's hardest
-                            // control to tap. Enlarge the *touchable* area to 30pt (glyph stays a small
-                            // corner badge) and nudge it up/right so that area reaches into empty space
-                            // past the 48pt thumb instead of blanketing the image — a full 44pt box would
-                            // cover it and steal its tap-to-preview. macOS (pointer) keeps the tight badge.
-                            .frame(width: 30, height: 30)
-                            .contentShape(Rectangle())
-                            .offset(x: 7, y: -7)
-                            #endif
-                    }
-                    .buttonStyle(.plain)
-                    #if os(macOS)
-                    .padding(2)
-                    #endif
-                    .help("Remove image")
-                }
+            ComposerImageChip(
+                att: att,
+                image: image,
+                previewNS: previewNS,
+                onPreview: tapAction(att, in: previews),
+                onRemove: { console.removeAttachment(att) }
+            )
         } else {
             // Other file: a name + size chip (web's .composer-file). The leading icon spins while
             // the upload is in flight, then settles to a paperclip (web parity).
@@ -2246,6 +2234,84 @@ struct ComposerAttachmentsView: View {
 
     private func byteString(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}
+
+/// One staged inline image chip in the composer: a 48×48 thumbnail with upload spinner, hover
+/// preview affordance on macOS (web parity: `.composer-attach-eye`), click/tap-to-preview, and a
+/// corner remove button. Isolated so pointer hover only re-evaluates this chip.
+private struct ComposerImageChip: View {
+    let att: PendingAttachment
+    let image: PlatformImage
+    let previewNS: Namespace.ID
+    let onPreview: () -> Void
+    let onRemove: () -> Void
+    #if os(macOS)
+    @State private var hovering = false
+    #endif
+
+    var body: some View {
+        Image(platformImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
+            // While the background upload runs, dim the thumbnail and show a spinner (web
+            // parity: the `composer-attach-spin` badge). It clears the instant the id lands.
+            .overlay {
+                if att.isUploading {
+                    RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    #if os(macOS)
+                    if hovering {
+                        RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.30))
+                        Image(systemName: "eye")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    #endif
+                }
+            }
+            // Click/tap the staged thumbnail to open the viewer before sending (the tiny 48² chip
+            // is hard to read otherwise). The remove button is overlaid *after* this, so it stays
+            // on top and its clicks aren't captured by the preview.
+            .imageTap({
+                #if os(macOS)
+                hovering = false
+                #endif
+                onPreview()
+            }, sourceID: att.id, ns: previewNS)
+            #if os(macOS)
+            .onHover { hovering = $0 }
+            .help("Preview image")
+            #endif
+            .accessibilityLabel("Preview \(att.filename)")
+            .accessibilityAddTraits(.isButton)
+            .overlay(alignment: .topTrailing) {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(removeGlyphFont)
+                        .foregroundStyle(.white, .black.opacity(0.55))
+                        #if os(iOS)
+                        // A .plain button's hit area is only its glyph, so the 11pt caption2 ✕ gave
+                        // a ~13pt target — under a third of HIG's 44pt and the composer's hardest
+                        // control to tap. Enlarge the *touchable* area to 30pt (glyph stays a small
+                        // corner badge) and nudge it up/right so that area reaches into empty space
+                        // past the 48pt thumb instead of blanketing the image — a full 44pt box would
+                        // cover it and steal its tap-to-preview. macOS (pointer) keeps the tight badge.
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                        .offset(x: 7, y: -7)
+                        #endif
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .padding(2)
+                #endif
+                .help("Remove image")
+            }
     }
 }
 
@@ -3027,12 +3093,10 @@ private struct UsageRing: View {
     }
 }
 
+#if !os(macOS)
 // The send/stop glyph is the composer's primary action, so on iOS it's sized up to read as the CTA
-// against the smaller, secondary `+`. macOS keeps the tighter `.title2` — the desktop bar stays compact.
-#if os(iOS)
+// against the smaller, secondary `+`. On macOS both states draw the web's 32pt disc directly.
 private let sendGlyphFont: Font = .title
-#else
-private let sendGlyphFont: Font = .title2
 #endif
 
 // The `+` add-menu glyph. On iOS it's bumped up from the 15pt row-scale `.orbitGlyph` to `.title3`
@@ -3365,9 +3429,10 @@ extension View {
     /// macOS: a menu whose label is drawn as the SwiftUI view it is, in its own colours and weights, rather than as
     /// AppKit's borderless pop-up title, which tinted the composer's `+` and permission mode in the accent colour while
     /// the web draws them in its greys (board docs/mocks/macos-web-alignment, session row "Composer"). No-op on iOS.
-    @ViewBuilder func macPlainMenu() -> some View {
+    @ViewBuilder func macPlainMenu(truncates: Bool = false) -> some View {
         #if os(macOS)
-        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .fixedSize(horizontal: !truncates, vertical: true)
         #else
         self
         #endif

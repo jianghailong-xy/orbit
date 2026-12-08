@@ -1,9 +1,9 @@
--- Undo migration 2254: re-add the legacy v1 landing/merge check columns on `project_codebase`
+-- Undo migration 2255: re-add the legacy v1 landing/merge check columns on `project_codebase`
 -- and exemption columns on `task` with their defaults and CHECK constraints so an older release
--- that still selects them can serve a database 2254 has run on. Run BEFORE the older release starts.
+-- that still selects them can serve a database 2255 has run on. Run BEFORE the older release starts.
 --
 --   psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/retire-v1-landing-checks-down.sql
---   DELETE FROM _prisma_migrations WHERE migration_name = '2254_retire_v1_landing_checks';
+--   DELETE FROM _prisma_migrations WHERE migration_name = '2255_retire_v1_landing_checks';
 --
 -- LOCKS & IDEMPOTENCY: One transaction locking `"task"` (rank 50) then `"project_codebase"`
 -- (rank 55) in ACCESS EXCLUSIVE mode via the 1711 2 s retry loop (45 tries). Safe to run twice.

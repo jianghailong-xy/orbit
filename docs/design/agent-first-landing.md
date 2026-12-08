@@ -1,6 +1,6 @@
 # Agent-First Landing: Policy-Governed Verification Over Thin Platform Primitives
 
-> Status: **implemented** (Revision 2, owner rulings R1–R6 and D1–D6 locked on 2026-12-07; Phases 1–3 shipped on 2026-12-08 including migrations `2230`–`2231`, `2235`–`2236`, and `2254_retire_v1_landing_checks`, three-client UI parity, and archival of superseded v1 contract sections).
+> Status: **implemented** (Revision 2, owner rulings R1–R6 and D1–D6 locked on 2026-12-07; Phases 1–3 shipped on 2026-12-08 including migrations `2230`–`2231`, `2235`–`2236`, and `2255_retire_v1_landing_checks`, three-client UI parity, and archival of superseded v1 contract sections).
 > Date: 2026-12-07.
 > Previews (attachments from design session): Settings before/after (`35AOgHpEPO8uit0tUn1DN`), Start Card (`35AOgI7YgHfibr3rHMxZA`), Landings live & receipt (`35AOgIP0QpGDnYZ3Byc1E`), Failure & escalation (`35AOgIdpDaehx6jV32wnz`), Coordinator chat inline live card (`35ASIkB105PSmCgytKV7f`).
 > Builds on:

@@ -178,7 +178,7 @@ const SUBAGENT_PARENT_SELECT = {
   scheduleRun: { select: { accessLevel: true, trigger: true, schedule: { select: { accessLevel: true } } } },
   workspace: {
     select: {
-      subagentsEnabled: true, subagentsMaxRunning: true, effort: true, permissionRules: true,
+      subagentsEnabled: true, effort: true, permissionRules: true,
       disallowedTools: true,
     },
   },
@@ -415,9 +415,9 @@ export class RunnerSubagentsController {
 
   /**
    * A parent session's `mcp__orbit__delegate` call opens a SubAgent run (docs/subagent-design.md §5.1 step 2).
-   * Refused when the session's Agent has SubAgents turned off (403 SUBAGENTS_DISABLED) or already runs as many
-   * as it allows at once (409 SUBAGENT_LIMIT_REACHED), counted under the parent row's lock so two calls cannot
-   * both take the last place. The router's decision (routeSubagent, §4.1, §4.2) applies (§8 P3): the answer runs
+   * Refused when the session's Agent has SubAgents turned off (403 SUBAGENTS_DISABLED). Concurrency is governed
+   * by the execution runner's shared `maxConcurrent` pool (where excess SubAgents queue until a slot frees). The
+   * router's decision (routeSubagent, §4.1, §4.2) applies (§8 P3): the answer runs
    * the child on the engine, credential, model and effort it picked, in the shape a claim hands the runner — or,
    * when the pick cannot be started on this runner, on the first of the tier's next candidates that can, the
    * pick recorded as removed with its reason. A pool with nothing in it, or nothing that can start, is refused
@@ -488,14 +488,6 @@ export class RunnerSubagentsController {
       if (!opened) {
         assertSubagentsEnabled(session.workspace);
         await assertWorkflowRunning(tx, sessionId, dto.workflowRunId);
-        const limit = session.workspace?.subagentsMaxRunning ?? 8;
-        const running = await tx.subagentRun.count({ where: { sessionId, status: 'RUNNING' } });
-        if (running >= limit) {
-          throw new ConflictException({
-            code: 'SUBAGENT_LIMIT_REACHED',
-            message: `This session already has ${running} SubAgents running, the most its agent allows at once (${limit}). Wait for one to finish.`,
-          });
-        }
       }
       // The parent's own engine, credential, model and effort: what the router weighs the pick against, and what
       // a candidate that IS the parent's runs on, exactly as the parent does.
@@ -738,9 +730,9 @@ export class RunnerSubagentsController {
    * §10.3): a named model as named, or refused now with what the workspace can run (409 SUBAGENT_TARGET_CANNOT_RUN);
    * otherwise the workspace's own default engine and model while that engine is installed, signed in and under its
    * quota there (a default on an API key only when no subscription of that runner can run it), else the routed
-   * candidate the target runner can run, the default skipped with its reason (none: 409 NO_SUBAGENT_PROVIDER). The
-   * parent's limits count it like any other of its SubAgents. The target runner is
-   * hinted once this commits; its heartbeat lists the run until it claims it.
+   * candidate the target runner can run, the default skipped with its reason (none: 409 NO_SUBAGENT_PROVIDER).
+   * Concurrency is governed by the target runner's shared `maxConcurrent` pool, where excess runs queue until a slot
+   * frees. The target runner is hinted once this commits; its heartbeat lists the run until it claims it.
    */
   private async openRemoteSubagentRun(
     sessionId: string,
@@ -762,14 +754,6 @@ export class RunnerSubagentsController {
       if (opened) return this.remoteAnswer(opened);
       assertSubagentsEnabled(session.workspace);
       await assertWorkflowRunning(tx, sessionId, dto.workflowRunId);
-      const limit = session.workspace?.subagentsMaxRunning ?? 8;
-      const running = await tx.subagentRun.count({ where: { sessionId, status: 'RUNNING' } });
-      if (running >= limit) {
-        throw new ConflictException({
-          code: 'SUBAGENT_LIMIT_REACHED',
-          message: `This session already has ${running} SubAgents running, the most its agent allows at once (${limit}). Wait for one to finish.`,
-        });
-      }
       const facts: SubagentRemoteFacts = {
         prompt,
         ...(dto.readonly ? { readonly: true } : {}),

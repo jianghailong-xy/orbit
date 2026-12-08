@@ -319,6 +319,32 @@ describe('spent quota card', () => {
     expect(html).not.toContain('chat-error');
   });
 
+  it('renders Antigravity individual quota reached as a quota card and anchors relative re-arm to event timestamp', () => {
+    const msg =
+      'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.';
+    const tenMinAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    const htmlActive = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'HPC', onArmAuto: () => {} }}>
+        <Transcript events={[{ seq: 1, type: 'error', ts: tenMinAgo, payload: { message: msg } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(htmlActive).toContain('chat-quota');
+    expect(htmlActive).toContain('Usage limit reached');
+    expect(htmlActive).toContain('The quota for Antigravity CLI on “HPC” is used up.');
+    expect(htmlActive).toContain('Auto-retry when the quota resets');
+    expect(htmlActive).not.toContain('chat-error');
+
+    // Once the anchored reset has passed, the re-arm switch disappears rather than drifting forward.
+    const hourAgo = new Date(Date.now() - 60 * 60_000).toISOString();
+    const htmlExpired = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'HPC', onArmAuto: () => {} }}>
+        <Transcript events={[{ seq: 1, type: 'error', ts: hourAgo, payload: { message: msg } }]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(htmlExpired).toContain('Usage limit reached');
+    expect(htmlExpired).not.toContain('Auto-retry when the quota resets');
+  });
+
   const render = (text: string) =>
     renderToStaticMarkup(
       <AutoRetryCtx.Provider value={{ provider: 'claude', runnerName: 'wikova' }}>

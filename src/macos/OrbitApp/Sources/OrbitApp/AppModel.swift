@@ -3078,6 +3078,32 @@ final class AppModel {
         openAgent(all[index].id)
     }
 
+    /// The workspace currently open in the Agents section — what ⌘↑ / ⌘↓ step from. Nil outside a
+    /// workspace (other sections, a machine draft, or a guest session) so the chord stays with the
+    /// page when no workspace is open, matching web's `TasksSidePanel`.
+    var activeWorkspaceIDForStep: String? {
+        guard selectedSection == .agents,
+              guestSessionID == nil,
+              machineDraftRunnerID == nil else { return nil }
+        return folderColumn?.agentID ?? selectedAgentID
+    }
+
+    /// ⌘↑ / ⌘↓: step to the workspace above or below the open one in sidebar order (`orderedAgents`),
+    /// stopping at the ends. Returns true whenever a workspace is active so the chord is consumed
+    /// even at the first or last row instead of jumping the conversation to its top or bottom.
+    @discardableResult
+    func stepWorkspace(_ direction: StepDirection) -> Bool {
+        guard let currentID = activeWorkspaceIDForStep else { return false }
+        if let targetID = KeyboardStepLogic.nextWorkspaceID(
+            orderedIDs: orderedAgents.map(\.id),
+            currentID: currentID,
+            direction: direction
+        ) {
+            openAgent(targetID)
+        }
+        return true
+    }
+
     /// The session whose console fills the detail pane right now — the ⌘D ("Complete Session")
     /// target. In Agents it's the selected agent session (nil while drafting a new one, since a
     /// draft's frame is not a console). nil in every other section, which disables the command.

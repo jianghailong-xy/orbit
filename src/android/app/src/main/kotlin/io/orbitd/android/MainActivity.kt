@@ -443,7 +443,11 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         // drawer stays composed behind the page, where a spinner would redraw every frame.
         val drawerLive by remember { derivedStateOf { drawer.progress > 0f } }
         val fullscreen = PageBar.fullscreen(route)
-        OrbitDrawerShell(drawer, gesturesEnabled = !fullscreen,
+        // Like iOS `CompactShell` (`atDestinationRoot`), the drawer gesture belongs only to a destination's root so pushed pages
+        // (such as Session details) keep the full left edge for system Back and horizontal drags for their own content.
+        val drawerGestures = !fullscreen && !navigation.canGoBack
+        LaunchedEffect(drawerGestures) { if (!drawerGestures && (drawer.isOpen || drawer.offset > 0f)) drawer.close() }
+        OrbitDrawerShell(drawer, gesturesEnabled = drawerGestures,
             drawer = {
                 val projects = rememberDrawerProjects(app, signedIn.handle, api)
                 DrawerPanel(

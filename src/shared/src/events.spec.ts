@@ -368,6 +368,26 @@ describe('isUsageLimitErrorText', () => {
       true,
     );
   });
+  it('flags Antigravity individual quota and Gemini API-key 429 quota limits, not mid-paragraph quotes', () => {
+    const individual =
+      'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 40m27s.';
+    const apiKey429 =
+      'agent executor error: generating and executing: Error 429, Message: You exceeded your current quota, ' +
+      'Status: RESOURCE_EXHAUSTED, Details: [map[@type:type.googleapis.com/google.rpc.RetryInfo retryDelay:40s]]';
+    expect(isUsageLimitErrorText(individual)).toBe(true);
+    expect(isUsageLimitErrorText('⚠ ' + individual)).toBe(true);
+    expect(isUsageLimitErrorText(apiKey429)).toBe(true);
+    expect(
+      isUsageLimitErrorText(
+        'The previous run hit Google quota limits and printed this exact warning line: "' + individual + '"',
+      ),
+    ).toBe(false);
+    expect(
+      isUsageLimitErrorText(
+        'The previous run hit Google quota limits and printed this exact warning line: "' + apiKey429 + '"',
+      ),
+    ).toBe(false);
+  });
 });
 
 // Verbatim from a Claude Code session on 2026-12-04: a limit on one model, not on the account.

@@ -106,13 +106,15 @@ struct MainView: View {
                         }
                     } else if !inSettings {
                         CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
+                            .frame(width: OrbitTokens.Sidebar.collapsedWidth)
                     }
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
                                  taskSidebarRoomy: $macTaskSidebarRoomy,
                                  sidebarVisible: columnVisibility == .all,
                                  showsCollapsedRail: columnVisibility != .all && !inSettings)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 if columnVisibility != .all {
                     // When the rail is folded, keep the reopen button beside the traffic lights above the panel
                     // in windowed mode, and shift it onto the leading edge in fullscreen once traffic lights hide.
@@ -143,6 +145,12 @@ struct MainView: View {
                 toggleMacSidebar()
             }
             .orbitWebWindowChrome(onFullScreenChange: { macWindowFullScreen = $0 })
+            // ⌘↑ / ⌘↓: step to the workspace above or below the open one in sidebar order, matching
+            // web's TasksSidePanel (stays active even when the sidebar rail is collapsed).
+            .onMacWorkspaceArrowStep(
+                isEnabled: { !model.searchOpen && !model.settingsPresented },
+                onStep: { model.stepWorkspace($0) }
+            )
             // Pause 30Hz row spinners/badges when the Mac window is hidden, minimized, or occluded.
             .environment(\.liveRowCues, model.windowVisible)
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
@@ -479,8 +487,14 @@ struct SectionSidebar: View {
             .focused($railFocused)
             .focusEffectDisabled()
             .simultaneousGesture(TapGesture().onEnded { railFocused = true })
-            .onKeyPress(.downArrow) { step(1, through: keyboardOrder, proxy: proxy) }
-            .onKeyPress(.upArrow) { step(-1, through: keyboardOrder, proxy: proxy) }
+            .onKeyPress(keys: [.downArrow, .upArrow]) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                return step(press.key == .downArrow ? 1 : -1, through: keyboardOrder, proxy: proxy)
+            }
+            .onChange(of: modelSelection) { _, now in
+                // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen.
+                proxy.scrollTo(now)
+            }
             }
         }
         // The brand row adapts to macOS windowed vs. fullscreen: windowed reserves Row 1 for the traffic lights and
@@ -1227,16 +1241,15 @@ struct AccountFooter: View {
                 }
             } label: {
                 // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
-                HStack(spacing: 10) {
-                    if collapsed { Spacer(minLength: 0) }
+                HStack(spacing: collapsed ? 0 : 10) {
                     AccountAvatar(name: display)
                     if !collapsed {
                         Text(display ?? "Account")
                             .font(.orbitSidebarLabel.weight(.medium))
                             .lineLimit(1)
                             .foregroundStyle(OrbitTokens.Palette.text1)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, collapsed ? 0 : OrbitTokens.Space.sidebarRowPadding)
                 .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight,
@@ -1336,7 +1349,8 @@ struct MacPagePanel: View {
                         }
                     }
                     .frame(width: detail && fixedDetail == nil ? width : nil)
-                    .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
+                    .frame(minWidth: detail && fixedDetail == nil ? nil : 0,
+                           maxWidth: detail && fixedDetail == nil ? nil : .infinity)
                 }
                 if detail {
                     if let fixedDetail {
@@ -1355,15 +1369,19 @@ struct MacPagePanel: View {
                         if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
                     }
                     .frame(width: fixedDetail, alignment: .leading)
-                    .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
+                    .frame(minWidth: fixedDetail == nil ? 0 : nil,
+                           maxWidth: fixedDetail == nil ? .infinity : nil,
+                           maxHeight: .infinity)
                     .clipped()
                 }
             }
+            // Clamp the panel's minimum width to 0 before clipping/measuring so wide children (or a docked
+            // right column while shrinking from fullscreen) never push the outer HStack past the window edge.
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             // Content and column dividers clip cleanly inside all four corners of the panel, including the top corners
             // now that the whole panel extends into the top titlebar band to 8pt below the window's top.
             .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
             .background { panelSurface }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if dockedTask, let dockedSidebarWidth {
                 Spacer().frame(width: OrbitTokens.Space.panelGap)
@@ -1384,6 +1402,10 @@ struct MacPagePanel: View {
                     .background { panelSurface }
             }
         }
+        // Keep the panel container bound to the window's proposed width so `onGeometryChange` always
+        // measures actual available space rather than an overflowing child sum, allowing right-hand
+        // docked columns to auto-fold immediately when shrinking from fullscreen.
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .overlay(alignment: .trailing) {
             if let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -1398,9 +1420,11 @@ struct MacPagePanel: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
-            max(0, proxy.size.width - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+            section == .agents
+                ? max(0, proxy.size.width - (pageOnly ? 0 : width) - OrbitTokens.Space.panelGap)
+                : -1
         } action: { detailWidth in
-            guard section == .agents else { return }
+            guard section == .agents, detailWidth >= 0 else { return }
             model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
                                                columnWidth: Double(projectColWidthBinding.wrappedValue))
             if model.macProjectColumnOverlay {

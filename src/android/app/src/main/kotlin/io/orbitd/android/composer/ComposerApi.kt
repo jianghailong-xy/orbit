@@ -7,6 +7,8 @@ import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -80,13 +82,15 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
     suspend fun catalog(detail: JsonObject): ComposerCatalog {
         val runnerId = detail.text("assignedRunnerId") ?: detail.text("runnerId")
             ?: (detail["agent"] as? JsonObject)?.text("runnerId") ?: error("Runner is not assigned.")
-        // Every runner of the account, which says whether Cursor CLI is drawn at all (ComposerCatalog.fleet).
-        val runners = read(listOf("runners")).jsonArray.filterIsInstance<JsonObject>()
+        // Fetch runner, provider, and pool lists in parallel instead of serially so cold catalog load finishes in one RTT.
+        val (runners, providers, pools, shared) = coroutineScope {
+            val runnersDeferred = async { read(listOf("runners")).jsonArray.filterIsInstance<JsonObject>() }
+            val providersDeferred = async { read(listOf("providers")).jsonArray.filterIsInstance<JsonObject>() }
+            val poolsDeferred = async { read(listOf("providers", "pools")).jsonArray.filterIsInstance<JsonObject>() }
+            val sharedDeferred = async { read(listOf("providers", "shared-pools")).jsonArray.filterIsInstance<JsonObject>() }
+            listOf(runnersDeferred.await(), providersDeferred.await(), poolsDeferred.await(), sharedDeferred.await())
+        }
         val runner = runners.firstOrNull { ObjectId.same(it.text("id"), runnerId) } ?: error("Runner is unavailable.")
-        // Each key with the engines it runs on (`engines`, the server's answer: only it can tell a Claude subscription token).
-        val providers = read(listOf("providers")).jsonArray.filterIsInstance<JsonObject>()
-        val pools = read(listOf("providers", "pools")).jsonArray.filterIsInstance<JsonObject>()
-        val shared = read(listOf("providers", "shared-pools")).jsonArray.filterIsInstance<JsonObject>()
         val rows = (providers + pools.map { ProviderEngines.poolRow(it, ProviderEngines.CLAUDE) } +
             shared.map { ProviderEngines.poolRow(it, ProviderEngines.CODEX, shared = true) }).distinctBy { it.text("slug") }
         // A session whose key the list no longer has: the account's own keys, turned-off ones included, say whether it was turned

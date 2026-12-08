@@ -1341,12 +1341,12 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         if EngineErrors.isUsageLimitErrorText(settled) {
             dropOpenAssistant()
-            appendAutoRetry(settled, variant: .quota, seq: seq)
+            appendAutoRetry(settled, variant: .quota, seq: seq, ts: ts)
             return
         }
         if EngineErrors.isRetryableApiErrorText(settled) {
             dropOpenAssistant()
-            appendAutoRetry(settled, variant: .apiError, seq: seq)
+            appendAutoRetry(settled, variant: .apiError, seq: seq, ts: ts)
             return
         }
         if EngineErrors.isApiErrorText(settled) {
@@ -2101,13 +2101,13 @@ public struct TranscriptReducer: Sendable, Codable {
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry (web parity).
         if EngineErrors.isUsageLimitErrorText(msg) {
-            appendAutoRetry(msg, variant: .quota, seq: ev.seq)
+            appendAutoRetry(msg, variant: .quota, seq: ev.seq, ts: ev.ts)
             return
         }
         // A provider too busy to answer is the same pause here as in a reply (Codex reports it as
         // the turn's error): the server has armed the re-send, so it earns the card that says so.
         if EngineErrors.isRetryableApiErrorText(msg) {
-            appendAutoRetry(msg, variant: .apiError, seq: ev.seq)
+            appendAutoRetry(msg, variant: .apiError, seq: ev.seq, ts: ev.ts)
             return
         }
         state.items.append(.error(id: nextID(), message: msg))
@@ -2203,7 +2203,7 @@ public struct TranscriptReducer: Sendable, Codable {
     /// A failure that fixes itself, raised as a card carrying the pending retry rather than a bare
     /// error line: nothing is being asked of the reader, and the message will go out again on its
     /// own (web parity: `autoRetry`).
-    private mutating func appendAutoRetry(_ message: String, variant: AutoRetryNotice.Variant, seq: Int) {
+    private mutating func appendAutoRetry(_ message: String, variant: AutoRetryNotice.Variant, seq: Int, ts: String? = nil) {
         markOutageOver()
         // A quota is usually spent on the message that just went out, which puts that bubble
         // directly above the card — quoting it there is the same sentence twice, and it is the
@@ -2215,7 +2215,8 @@ public struct TranscriptReducer: Sendable, Codable {
             afterUserMsg = true
         }
         state.items.append(.autoRetry(AutoRetryNotice(id: nextID(), message: message, variant: variant,
-                                                      seq: seq, afterUserMsg: afterUserMsg)))
+                                                      seq: seq, afterUserMsg: afterUserMsg,
+                                                      ts: ts.flatMap(RelativeTime.parse))))
     }
 
     /// The outage the newest card describes is over — decided by the next user message, whoever

@@ -789,7 +789,7 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
             'claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'cursor', 'grok'
           ))`);
         // 2235/2236 widen project_integration_job constraints for STAGE_TASK and candidate jobs, and
-        // 2254 retires the twelve v1 landing/merge check columns on project_codebase and task.
+        // 2255 retires the twelve v1 landing/merge check columns on project_codebase and task.
         await sql.query(`ALTER TABLE "project_integration_job"
           DROP CONSTRAINT IF EXISTS "project_integration_job_kind_chk",
           ADD CONSTRAINT "project_integration_job_kind_chk" CHECK ("kind" IN (
@@ -798,7 +798,7 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
           ))`);
         await sql.query(readFileSync(path.join(MIGRATIONS, '2236_stage_task_constraints', 'migration.sql'), 'utf8')
           .replace(/ALTER TABLE "project_integration_job_event"[\s\S]*?;\n/m, ''));
-        await sql.query(readFileSync(path.join(MIGRATIONS, '2254_retire_v1_landing_checks', 'migration.sql'), 'utf8'));
+        await sql.query(readFileSync(path.join(MIGRATIONS, '2255_retire_v1_landing_checks', 'migration.sql'), 'utf8'));
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,
         // so 1060 cannot be replayed here alone: its four objects, by name, are left out of the empty side instead.

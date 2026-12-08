@@ -63,6 +63,9 @@ type HeartbeatRequest struct {
 	// runs, yet the runner takes no work in their place. The control plane counts them as running.
 	// Omitted when there are none; an older runner never sends it, and is counted by turns alone.
 	BackgroundJobSessionIDs []string `json:"backgroundJobSessionIds,omitempty"`
+	// SubagentSlots is how many runner slots executing SubAgents (local non-exempt and remote
+	// hosted on this runner) currently consume beyond active session turns (sessionPool.subagentSlots).
+	SubagentSlots int `json:"subagentSlots,omitempty"`
 	// Executing states, for each session this process supervises, what is executing in it now, whole
 	// (session_executing.go): the control plane replaces its inferred sets with it. An older control
 	// plane ignores the member. Omitted when no session run has installed its probe.

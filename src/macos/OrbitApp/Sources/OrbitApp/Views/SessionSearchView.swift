@@ -43,6 +43,16 @@ private func scopeBadge(_ hit: SessionSearchHit) -> String? {
     }
 }
 
+/// The snippet with every occurrence of the query marked, built from the OrbitKit splitter so
+/// macOS, iOS and web all mark the same runs.
+private func highlightedSnippet(_ snippet: String, query: String) -> Text {
+    SessionSearchHighlight.split(snippet, query: query).reduce(Text("")) { acc, seg in
+        acc + (seg.match
+               ? Text(seg.text).foregroundColor(.accentColor).fontWeight(.semibold)
+               : Text(seg.text).foregroundColor(.secondary))
+    }
+}
+
 struct SessionSearchView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -58,7 +68,164 @@ struct SessionSearchView: View {
     /// against, so highlighting can't run ahead of the results while typing.
     @State private var shownQuery = ""
 
+    #if os(macOS)
+    @FocusState private var searchFocused: Bool
+    @State private var highlightedIndex: Int?
+    @State private var hoveredID: String?
+    @State private var hoveringClose = false
+    #endif
+
     var body: some View {
+        #if os(macOS)
+        macBody
+            .frame(width: 600, height: 540)
+            .presentationBackground(.regularMaterial)
+            .onExitCommand { dismiss() }
+            .task {
+                await Task.yield()
+                searchFocused = true
+            }
+            // Fires on open (empty query -> recents) and again on every keystroke, cancelling the
+            // previous run — which is what makes the debounce inside `runSearch` work.
+            .task(id: query) { await runSearch() }
+        #else
+        iosBody
+            // Fires on open (empty query -> recents) and again on every keystroke, cancelling the
+            // previous run — which is what makes the debounce inside `runSearch` work.
+            .task(id: query) { await runSearch() }
+        #endif
+    }
+
+    #if os(macOS)
+    /// Borderless frosted palette: one search field + top-right close button, a quiet top section
+    /// label ("Recent" / search status), and dividerless single-line rows with trailing timestamps.
+    private var macBody: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            macSearchBar
+            macSectionHeader
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
+                            let highlighted = highlightedIndex == index || hoveredID == hit.id
+                            Button { open(hit) } label: {
+                                MacSessionSearchRow(hit: hit, query: shownQuery, highlighted: highlighted)
+                            }
+                            .buttonStyle(.plain)
+                            .id(hit.id)
+                            .onHover { inside in
+                                if inside {
+                                    hoveredID = hit.id
+                                } else if hoveredID == hit.id {
+                                    hoveredID = nil
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 12)
+                }
+                .onChange(of: highlightedIndex) { _, idx in
+                    guard let idx, hits.indices.contains(idx) else { return }
+                    proxy.scrollTo(hits[idx].id)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { emptyState }
+        }
+    }
+
+    private var macSearchBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.orbitSidebarIcon)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search sessions", text: $query)
+                .textFieldStyle(.plain)
+                .font(.orbitComposer)
+                .foregroundStyle(.primary)
+                .focused($searchFocused)
+                .onSubmit { openHighlighted() }
+                .onKeyPress(.downArrow) { stepSelection(1) }
+                .onKeyPress(.upArrow) { stepSelection(-1) }
+            if loading {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.orbitListTitle)
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+                .accessibilityLabel("Clear search")
+            }
+            Button { dismiss() } label: {
+                Image(systemName: "xmark")
+                    .font(.orbitBarGlyph)
+                    .foregroundStyle(Color.primary.opacity(0.75))
+                    .frame(width: 28, height: 28)
+                    .background(
+                        Circle().fill(hoveringClose ? Color.primary.opacity(0.08) : Color.clear)
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hoveringClose = $0 }
+            .keyboardShortcut(.cancelAction)
+            .help("Close (Esc)")
+            .accessibilityLabel("Close")
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 14)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder
+    private var macSectionHeader: some View {
+        if !contentSearched && !shownQuery.isEmpty {
+            Label("Matching names only — type more to search message text.",
+                  systemImage: "exclamationmark.triangle")
+                .font(.orbitLabel)
+                .foregroundStyle(OrbitTokens.Palette.warningSolid)
+                .padding(.horizontal, 20)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
+        } else if !hits.isEmpty {
+            Text(macSectionTitle)
+                .font(.orbitLabel.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
+        }
+    }
+
+    private var macSectionTitle: String {
+        if shownQuery.isEmpty { return "Recent" }
+        if total > hits.count { return "Top \(hits.count) of \(total) matching sessions" }
+        return hits.count == 1 ? "1 result" : "\(hits.count) results"
+    }
+
+    private func stepSelection(_ delta: Int) -> KeyPress.Result {
+        guard let next = SessionSearchSelection.step(current: highlightedIndex, delta: delta, count: hits.count) else {
+            return .ignored
+        }
+        hoveredID = nil
+        highlightedIndex = next
+        return .handled
+    }
+
+    private func openHighlighted() {
+        guard let idx = SessionSearchSelection.openIndex(current: highlightedIndex, count: hits.count) else { return }
+        open(hits[idx])
+    }
+    #else
+    private var iosBody: some View {
         // NavigationStack so `.searchable` has a bar to live in — without one the field never
         // renders and the palette opens with no way to type into it.
         NavigationStack {
@@ -69,16 +236,7 @@ struct SessionSearchView: View {
                             .buttonStyle(.plain)
                     }
                 }
-                .overlay {
-                    if hits.isEmpty && !loading {
-                        ContentUnavailableView(
-                            shownQuery.isEmpty ? "No sessions yet" : "No matches",
-                            systemImage: "magnifyingglass",
-                            description: Text(shownQuery.isEmpty
-                                              ? "Recent sessions will appear here."
-                                              : "Nothing matches \u{201C}\(shownQuery)\u{201D}."))
-                    }
-                }
+                .overlay { emptyState }
                 footer
             }
             .searchable(text: $query, prompt: "Search sessions")
@@ -86,21 +244,13 @@ struct SessionSearchView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     // `.cancelAction` is what binds Esc — the placement above only decides where the
-                    // button sits. Without it a sheet swallows Esc, and on macOS the search field
-                    // would eat the key to clear itself instead of closing the palette.
+                    // button sits. Without it a sheet swallows Esc, and on hardware keyboards the
+                    // search field would eat the key to clear itself instead of closing the palette.
                     Button("Done") { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
             }
         }
-        // Sized for macOS, where a sheet has no intrinsic size. On iOS the sheet fills the screen
-        // and this is ignored.
-        #if os(macOS)
-        .frame(minWidth: 560, minHeight: 460)
-        #endif
-        // Fires on open (empty query -> recents) and again on every keystroke, cancelling the
-        // previous run — which is what makes the debounce inside `runSearch` work.
-        .task(id: query) { await runSearch() }
     }
 
     private var footer: some View {
@@ -124,6 +274,19 @@ struct SessionSearchView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
+    #endif
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if hits.isEmpty && !loading {
+            ContentUnavailableView(
+                shownQuery.isEmpty ? "No sessions yet" : "No matches",
+                systemImage: "magnifyingglass",
+                description: Text(shownQuery.isEmpty
+                                  ? "Recent sessions will appear here."
+                                  : "Nothing matches \u{201C}\(shownQuery)\u{201D}."))
+        }
+    }
 
     /// Debounced search. `.task(id:)` already cancels the previous run on a new keystroke, so the
     /// sleep is the debounce: a cancelled task never reaches the request.
@@ -141,6 +304,12 @@ struct SessionSearchView: View {
         contentSearched = res.contentSearched
         total = res.effectiveTotal
         shownQuery = res.q
+        #if os(macOS)
+        highlightedIndex = nil
+        if let hovered = hoveredID, !hits.contains(where: { $0.id == hovered }) {
+            hoveredID = nil
+        }
+        #endif
     }
 
     private func open(_ hit: SessionSearchHit) {
@@ -149,8 +318,103 @@ struct SessionSearchView: View {
     }
 }
 
+#if os(macOS)
+/// One macOS palette row: leading status glyph, single-line title (+ scope badge / marks),
+/// quiet trailing workspace + relative timestamp, and an optional second line only when a search
+/// query matched content or a non-title field.
+private struct MacSessionSearchRow: View {
+    let hit: SessionSearchHit
+    let query: String
+    let highlighted: Bool
+
+    var body: some View {
+        let glyph = SessionDisplay.state(hit.displayFacts)?.glyph ?? SessionStatusGlyph.make(runState: hit.effectiveRunState)
+        let marks = SessionDisplay.marks(hit.displayFacts) ?? []
+        let workspace: String? = hit.agent?.name.flatMap { $0.isEmpty ? nil : $0 }
+        let time = hit.activityTimestamp.flatMap { RelativeTime.format($0) }
+        let hasSnippet = hit.snippet != nil && hit.matchField != .title && hit.matchField != .recent
+        let match = matchLabel(hit.matchField)
+
+        HStack(alignment: .top, spacing: 12) {
+            StatusGlyphView(glyph: glyph)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(hit.title)
+                        .font(.orbitListTitle)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let badge = scopeBadge(hit) {
+                        Text(badge)
+                            .font(.orbitBadge)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
+                            .fixedSize()
+                    }
+                    if !marks.isEmpty {
+                        SessionMarkPills(marks: marks)
+                    }
+                    Spacer(minLength: 12)
+                    if let workspace {
+                        Text(workspace)
+                            .font(.orbitMeta)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    if workspace != nil && time != nil {
+                        Text("·")
+                            .font(.orbitMeta)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize()
+                    }
+                    if let time {
+                        Text(time)
+                            .font(.orbitMeta)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(1)
+                    }
+                }
+                if let snippet = hit.snippet, hasSnippet {
+                    HStack(spacing: 4) {
+                        if let match {
+                            Text("in \(match):")
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        highlightedSnippet(snippet, query: query)
+                    }
+                    .font(.orbitMeta)
+                    .lineLimit(1)
+                } else if let match {
+                    Text("in \(match)")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(highlighted ? Color.primary.opacity(0.06) : Color.clear)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(glyph.label)
+    }
+}
+#endif
+
 /// One result row: status glyph, title (+ scope badge), agent · status · what matched, and the
-/// snippet with the query marked. Mirrors the web palette's row.
+/// snippet with the query marked. Mirrors the web palette's row (used on iOS and inline search).
 struct SessionSearchRow: View {
     let hit: SessionSearchHit
     let query: String
@@ -184,22 +448,12 @@ struct SessionSearchRow: View {
                 .lineLimit(1)
 
                 if let snippet = hit.snippet, hit.matchField != .title, hit.matchField != .recent {
-                    highlighted(snippet).font(.orbitListSubtitle).lineLimit(1)
+                    highlightedSnippet(snippet, query: query).font(.orbitListSubtitle).lineLimit(1)
                 }
             }
         }
         .padding(.vertical, 3)
         .contentShape(Rectangle())
-    }
-
-    /// The snippet with every occurrence of the query marked, built from the OrbitKit splitter so
-    /// macOS, iOS and web all mark the same runs.
-    private func highlighted(_ snippet: String) -> Text {
-        SessionSearchHighlight.split(snippet, query: query).reduce(Text("")) { acc, seg in
-            acc + (seg.match
-                   ? Text(seg.text).foregroundColor(.accentColor).fontWeight(.semibold)
-                   : Text(seg.text).foregroundColor(.secondary))
-        }
     }
 }
 

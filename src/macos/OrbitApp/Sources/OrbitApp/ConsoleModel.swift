@@ -358,6 +358,12 @@ final class ConsoleModel {
         api.baseURL.appendingPathComponent("providers")
     }
 
+    /// The web app's Connect a provider page, opened from the new-session engine picker's trailing action
+    /// row (web's `NewSessionProviderHero` "+ Connect a provider…").
+    func webConnectProviderURL() -> URL {
+        api.baseURL.appendingPathComponent("settings/providers/new")
+    }
+
     /// A key's own page in the web app, where it is changed or turned back on.
     func webKeyURL(_ providerID: String) -> URL {
         api.baseURL.appendingPathComponent("providers/\(providerID)")
@@ -669,6 +675,10 @@ final class ConsoleModel {
     /// the bytes are still going up can wait for them instead of leaving them behind. Each upload
     /// clears its own entry when it resolves.
     private var uploadTasks: [String: Task<Void, Never>] = [:]
+    /// Full-resolution images held only while their upload is in flight, so clicking a staged chip
+    /// immediately opens the full-size image instead of the 96px thumbnail. Cleared once the upload
+    /// resolves (when `attachments.seed` takes over) or the chip is removed.
+    @ObservationIgnored private var stagedUploadingImages: [String: PlatformImage] = [:]
     /// True while a send is holding for the staged attachments to finish uploading (see `send`).
     /// Keeps the composer's contents put and the send button spinning until the ids land.
     private(set) var waitingForUploads = false
@@ -5186,11 +5196,17 @@ final class ConsoleModel {
         // Inline images carry a downsampled thumbnail for the composer chip; other files show as a
         // name + size chip instead (web parity). Downsampled once here, not on every body pass.
         let preview = isImage ? composerThumbnail(from: data) : nil
+        if isImage, let fullImage = PlatformImage(data: data) {
+            stagedUploadingImages[uid] = fullImage
+        }
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename,
                                                     mimeType: mimeType, byteCount: data.count,
                                                     previewImageData: preview))
         uploadTasks[uid] = Task {
-            defer { uploadTasks[uid] = nil }
+            defer {
+                uploadTasks[uid] = nil
+                stagedUploadingImages[uid] = nil
+            }
             do {
                 // A draft has no session yet — upload session-less; createSession links the ids later.
                 let id = try await api.uploadAttachment(sessionID: isDraft ? nil : sessionID,
@@ -5219,6 +5235,16 @@ final class ConsoleModel {
 
     func removeAttachment(_ att: PendingAttachment) {
         pendingAttachments.removeAll { $0.id == att.id }
+        stagedUploadingImages[att.id] = nil
+    }
+
+    /// Best full-resolution image currently in memory for a staged attachment: the seeded/cached
+    /// upload image once `remoteID` has landed, or the in-flight upload's full image before then.
+    func stagedPreviewImage(for att: PendingAttachment) -> PlatformImage? {
+        if let id = att.remoteID, let cached = attachments.image(for: id) {
+            return cached
+        }
+        return stagedUploadingImages[att.id]
     }
 
     /// A draft refiled from its place pill is a new draft: the chips staged in the one left (`other`)
@@ -5227,9 +5253,15 @@ final class ConsoleModel {
     func adoptStagedAttachments(from other: ConsoleModel) {
         for chip in other.pendingAttachments where !pendingAttachments.contains(where: { $0.id == chip.id }) {
             pendingAttachments.append(chip)
+            if let full = other.stagedUploadingImages[chip.id] {
+                stagedUploadingImages[chip.id] = full
+            }
             guard chip.remoteID == nil, let upload = other.uploadTasks[chip.id] else { continue }
             uploadTasks[chip.id] = Task {
-                defer { uploadTasks[chip.id] = nil }
+                defer {
+                    uploadTasks[chip.id] = nil
+                    stagedUploadingImages[chip.id] = nil
+                }
                 await upload.value
                 guard let idx = pendingAttachments.firstIndex(where: { $0.id == chip.id }) else { return }
                 if let id = other.pendingAttachments.first(where: { $0.id == chip.id })?.remoteID {
