@@ -147,6 +147,8 @@ enum OrbitTokens {
         static let brandHeight: CGFloat = 52
         /// `.tp-user-trigger` `height`.
         static let accountHeight: CGFloat = 44
+        /// `.app-nav.collapsed` `width`: the collapsed icon rail's width.
+        static let collapsedWidth: CGFloat = 56
         /// `.tp-rail-item` `width`: a collapsed rail icon button.
         static let railItemSize: CGFloat = 40
         /// `.tp-rail-avatar` `width`: a collapsed rail workspace monogram circle.
@@ -206,9 +208,6 @@ extension OrbitTokens.Sidebar {
     /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
     static let minWidth: CGFloat = 220
     static let maxWidth: CGFloat = 360
-    /// The collapsed icon rail's width on Mac. The web's `.app-nav.collapsed` is 56; the Mac draws 78 so
-    /// the three traffic lights (to x≈72) sit cleanly on the rail's canvas without straddling the white panel.
-    static let collapsedWidth: CGFloat = 78
     /// The avatar in `.tp-user-trigger`: no web rule sets the avatar's size.
     static let avatar: CGFloat = 32
 }

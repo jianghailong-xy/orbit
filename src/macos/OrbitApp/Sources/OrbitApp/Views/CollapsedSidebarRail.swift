@@ -102,18 +102,14 @@ struct CollapsedSidebarRail: View {
                 .padding(.vertical, 8)
             }
             .scrollIndicators(.never)
+            .frame(maxHeight: .infinity)
+            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+            AccountFooter(isAdmin: isAdmin, collapsed: true)
         }
-        .ignoresSafeArea(.container, edges: .top)
         .frame(width: OrbitTokens.Sidebar.collapsedWidth)
         .frame(maxHeight: .infinity)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
-                AccountFooter(isAdmin: isAdmin, collapsed: true)
-            }
-            .background(OrbitTokens.Palette.canvas)
-        }
+        .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $editingWorkspace) { agent in
             if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
         }

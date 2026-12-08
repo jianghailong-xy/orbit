@@ -121,6 +121,7 @@ const SCALARS = [
   ['Sidebar', 'groupHeadHeight', '.tp-group-head', 'height', 0, '`.tp-group-head`.'],
   ['Sidebar', 'brandHeight', '.tp-brand', 'height', 0, '`.tp-brand`.'],
   ['Sidebar', 'accountHeight', '.tp-user-trigger', 'height', 0, '`.tp-user-trigger`.'],
+  ['Sidebar', 'collapsedWidth', '.app-nav.collapsed', 'width', 0, '`.app-nav.collapsed`: the collapsed icon rail\'s width.'],
   ['Sidebar', 'railItemSize', '.tp-rail-item', 'width', 0, '`.tp-rail-item`: a collapsed rail icon button.'],
   ['Sidebar', 'railAvatarSize', '.tp-rail-avatar', 'width', 0, '`.tp-rail-avatar`: a collapsed rail workspace monogram circle.'],
   ['Sidebar', 'railDividerWidth', '.tp-rail-divider', 'width', 0, '`.tp-rail-divider`: the line between nav icons and workspaces.'],

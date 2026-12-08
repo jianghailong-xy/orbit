@@ -106,6 +106,7 @@ struct MainView: View {
                         }
                     } else if !inSettings {
                         CollapsedSidebarRail(isAdmin: model.user?.role == "ADMIN")
+                            .frame(width: OrbitTokens.Sidebar.collapsedWidth)
                     }
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
                                  taskSidebarRoomy: $macTaskSidebarRoomy,
@@ -1227,16 +1228,15 @@ struct AccountFooter: View {
                 }
             } label: {
                 // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium (avatar alone when collapsed).
-                HStack(spacing: 10) {
-                    if collapsed { Spacer(minLength: 0) }
+                HStack(spacing: collapsed ? 0 : 10) {
                     AccountAvatar(name: display)
                     if !collapsed {
                         Text(display ?? "Account")
                             .font(.orbitSidebarLabel.weight(.medium))
                             .lineLimit(1)
                             .foregroundStyle(OrbitTokens.Palette.text1)
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, collapsed ? 0 : OrbitTokens.Space.sidebarRowPadding)
                 .frame(maxWidth: .infinity, minHeight: OrbitTokens.Sidebar.accountHeight,
