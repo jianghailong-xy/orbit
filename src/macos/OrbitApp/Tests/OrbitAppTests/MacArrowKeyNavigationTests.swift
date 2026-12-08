@@ -5,6 +5,10 @@ import OrbitKit
 
 @MainActor
 final class MacArrowKeyNavigationTests: XCTestCase {
+    private final class FocusableTableView: NSTableView {
+        override var acceptsFirstResponder: Bool { true }
+    }
+
     private func makeWindow() -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
@@ -107,8 +111,8 @@ final class MacArrowKeyNavigationTests: XCTestCase {
 
     func testSessionListArrowHandlesBareArrowsAndDefersToEditableTextAndOtherTables() throws {
         let window = makeWindow()
-        let ownTable = NSTableView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
-        let otherTable = NSTableView(frame: NSRect(x: 200, y: 0, width: 200, height: 200))
+        let ownTable = FocusableTableView(frame: NSRect(x: 0, y: 0, width: 200, height: 200))
+        let otherTable = FocusableTableView(frame: NSRect(x: 200, y: 0, width: 200, height: 200))
         let editable = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
         editable.isEditable = true
         let readOnly = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 60))
@@ -127,21 +131,21 @@ final class MacArrowKeyNavigationTests: XCTestCase {
         var stepped: [StepDirection] = []
 
         // Own table focused: bare ↑/↓ handled; Shift+↓ and ⌘↓ ignored.
-        window.makeFirstResponder(ownTable)
+        XCTAssertTrue(window.makeFirstResponder(ownTable))
         XCTAssertTrue(MacArrowKeyHandling.handleSessionListArrow(down, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(shiftDown, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(cmdDown, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
 
         // Read-only transcript text focused: bare ↑/↓ still steps session list.
-        window.makeFirstResponder(readOnly)
+        XCTAssertTrue(window.makeFirstResponder(readOnly))
         XCTAssertTrue(MacArrowKeyHandling.handleSessionListArrow(up, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
 
         // Editable composer focused: deferred so typing/caret/slash menu keeps arrows.
-        window.makeFirstResponder(editable)
+        XCTAssertTrue(window.makeFirstResponder(editable))
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(down, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
 
         // Another table (e.g. right-hand project sessions column) focused: deferred.
-        window.makeFirstResponder(otherTable)
+        XCTAssertTrue(window.makeFirstResponder(otherTable))
         XCTAssertFalse(MacArrowKeyHandling.handleSessionListArrow(down, in: window, ownTableView: ownTable, isEnabled: { true }) { stepped.append($0); return true })
 
         XCTAssertEqual(stepped, [.next, .previous])
