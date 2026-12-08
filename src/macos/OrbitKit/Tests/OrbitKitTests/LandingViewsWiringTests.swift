@@ -388,7 +388,8 @@ final class LandingViewsWiringTests: XCTestCase {
         let row = String(page[start.upperBound..<end.lowerBound])
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         XCTAssertTrue(row.contains("Spacer(minLength: 8)"))
-        XCTAssertTrue(row.contains(".lineLimit(2) } } .contentShape(Rectangle()) } .buttonStyle(.plain)"),
+        XCTAssertTrue(row.contains(".padding(.vertical, 8) .contentShape(Rectangle()) #else")
+                      && row.contains(".lineLimit(2) } } .contentShape(Rectangle()) #endif } .buttonStyle(.plain)"),
                       "the label's shape, not only what it draws, takes the press")
         XCTAssertTrue(row.contains("Text(summary.line)"))
         XCTAssertTrue(page.contains("SessionProjectLandings.rowSummary(landingRows, merges: merge?.merged ?? [],"))

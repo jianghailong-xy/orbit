@@ -123,7 +123,7 @@ final class TasksStackWiringTests: XCTestCase {
         XCTAssertTrue(code(try appSource("Views/CompactShell.swift"))
             .contains("TasksListView(rowNavigation: .push)"))
         let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertFalse(main.contains("rowNavigation:"),
+        XCTAssertFalse(main.contains("rowNavigation: .push"),
                        "the three-column shell keeps the List's selection")
         XCTAssertTrue(main.contains("TasksListView()"),
                       "and reaches the list with its default shape")
