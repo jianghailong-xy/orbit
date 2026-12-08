@@ -237,10 +237,10 @@ final class CreatedTasksWiringTests: XCTestCase {
                       "on a phone, on top of the conversation it was opened from")
         let console = code(try source("Views/Console/ConsoleView.swift"))
         XCTAssertTrue(console.contains("@Environment(\\.opensPagesOverConsole) private var opensPagesOverConsole"))
-        let menu = try slice(console, from: "private func sessionMenu(",
-                             to: "Label(\"Open Project\", systemImage: \"arrow.up.right\")")
+        let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
         XCTAssertTrue(menu.contains("} else if let projectID = session.projectId {"),
                       "a coordinator conversation's menu is a door to its project…")
+        XCTAssertTrue(menu.contains("OrbitMenuAction(\"Open Project\", systemImage: \"arrow.up.right\")"))
         XCTAssertTrue(menu.contains("appModel.openProjectFromConversation(projectID, overConsole: opensPagesOverConsole)"),
                       "…through the same door a project link takes")
 

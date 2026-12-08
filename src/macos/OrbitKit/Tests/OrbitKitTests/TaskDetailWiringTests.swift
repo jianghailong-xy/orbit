@@ -123,10 +123,10 @@ final class TaskDetailWiringTests: XCTestCase {
 
         let menu = try section(view, from: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {",
                                to: ".accessibilityLabel(\"Task actions\")")
-        let order = try positions(["Label(TaskReopenCopy.actionLabel,", "Label(TaskDetailCopy.runAgain,",
-                                   "Label(TaskDetailCopy.followTask,", "Label(TaskDetailCopy.addPrerequisite,",
-                                   "Label(SharePanelCopy.copyAsMarkdown,", "Label(\"Mark done\"",
-                                   "Label(\"Delete task\""], in: menu)
+        let order = try positions(["OrbitMenuAction(TaskReopenCopy.actionLabel,", "OrbitMenuAction(TaskDetailCopy.runAgain,",
+                                   "OrbitMenuAction(TaskDetailCopy.followTask,", "OrbitMenuAction(TaskDetailCopy.addPrerequisite,",
+                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,", "OrbitMenuAction(\"Mark done\"",
+                                   "OrbitMenuAction(\"Delete task\""], in: menu)
         XCTAssertEqual(order, order.sorted(),
                        "Reopen / Run again / Follow / Add prerequisite … Copy as Markdown / Mark done / Delete task")
         XCTAssertTrue(view.contains(".orbitConfirmation(TaskReopenCopy.modalTitle, isPresented: $confirmingReopen) {"),
@@ -257,7 +257,6 @@ final class TaskDetailWiringTests: XCTestCase {
                                    "ForEach(modelMenuItems)", "Button(TaskDetailCopy.openTask) {"],
                                   in: menu)
         XCTAssertEqual(order, order.sorted(), "why first, the models, then Open task last — the web menu's order")
-        XCTAssertTrue(menu.contains("ComposerLogic.menuLines("), "a Mac menu item does not wrap")
         XCTAssertTrue(menu.contains("ComposerLogic.sentences(TaskDetailCopy.modelChangeAppliesToThisRun)"),
                       "an iOS menu item stops at three lines")
         // On the phone the task opens over the conversation, so back returns to the run; on a

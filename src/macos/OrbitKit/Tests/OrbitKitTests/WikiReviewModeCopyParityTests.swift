@@ -796,7 +796,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         // A row's Toggle and Add workspace's menu both say which workspace, and whether it is to be in the wiki.
         let members = try slice(nativePage, from: "private func workspaceRow(", to: "private func fallbackBanner(")
         assertOrder(members, ["actions.setWorkspace(row.id, $0)", "Text(WikiModeCopy.workspaceLeftOut)",
-                              "Section(WikiModeCopy.addWorkspaceGroup)", "actions.setWorkspace(row.id, true)", "Text(WikiModeCopy.addWorkspace)"],
+                              "OrbitMenuSection(WikiModeCopy.addWorkspaceGroup)", "actions.setWorkspace(row.id, true)", "Text(WikiModeCopy.addWorkspace)"],
                     "the native section writes each row and each addition")
         assertOrder(arms, ["case .reviewMode:", "ForEach(WikiModeLogic.modes, id: \\.self)", "Text(WikiModeCopy.spotCheck)",
                            "Text(WikiModeCopy.spotCheckNote)", ".disabled(mode != .automatic)", "Text(WikiModeCopy.floorsLead)",

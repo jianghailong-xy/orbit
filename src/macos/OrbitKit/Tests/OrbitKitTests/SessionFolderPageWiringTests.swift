@@ -464,9 +464,9 @@ final class SessionFolderPageWiringTests: XCTestCase {
         let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
         XCTAssertTrue(macMenu.contains("if folder == nil {"),
                       "workspace-level menu items stay at the workspace root")
-        XCTAssertTrue(macMenu.contains("if view != .trash {\n                    Button { namingFolder = true } label: {"),
+        XCTAssertTrue(macMenu.contains("if view != .trash {\n                        OrbitMenuAction(SessionFolderCopy.newFolder, systemImage: \"folder.badge.plus\") {\n                            namingFolder = true"),
                       "no folder row is drawn in Trash, so no New Folder… there")
-        XCTAssertTrue(macMenu.contains("Button { showSettings = true }"))
+        XCTAssertTrue(macMenu.contains("OrbitMenuAction(\"Workspace Settings…\", systemImage: \"gearshape\") {\n                        showSettings = true"))
         XCTAssertFalse(agents.contains("ForEach(agents.agentSessions) { s in"),
                        "the Mac's flat list is gone: it draws the folder rows and sections")
 
