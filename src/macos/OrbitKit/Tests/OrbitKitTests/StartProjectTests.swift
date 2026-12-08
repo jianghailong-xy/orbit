@@ -252,14 +252,9 @@ final class StartProjectTests: XCTestCase {
                        RunSettings.automaticOnUnchecked)
         XCTAssertEqual(RunSettings.automaticSays(line: .main, hasMergeCheck: true),
                        RunSettings.automaticOnMain)
-        // How it runs after the start keeps its own sentence and its amber row.
+        // How it runs after the start keeps its own sentence.
         XCTAssertEqual(RunSettings.automaticHint(.projectBranch), RunSettings.automaticHintProjectBranch)
         XCTAssertEqual(RunSettings.automaticHint(.main), RunSettings.automaticHintMain)
-        XCTAssertTrue(RunSettings.mergeCheckMissing(line: .projectBranch, mergeCheckCommand: "   "))
-        XCTAssertFalse(RunSettings.mergeCheckMissing(line: .projectBranch, mergeCheckCommand: "npm test"))
-        XCTAssertFalse(RunSettings.mergeCheckMissing(line: .main, mergeCheckCommand: nil))
-        XCTAssertFalse(RunSettings.mergeCheckMissing(onLine: nil, mergeCheckCommand: nil),
-                       "nothing merges off a line nobody has decided")
         XCTAssertEqual(RunSettings.tasksAtATime(1), "task at a time")
         XCTAssertEqual(RunSettings.tasksAtATime(3), "tasks at a time")
         // An empty merge check is a setting like any other on the start card.

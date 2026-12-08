@@ -362,6 +362,53 @@ export function forkReason(sessionTitle: string | null, sha: string, includesUnc
   return `${from} at ${sha.slice(0, 7)}${includesUncommitted ? ' (includes uncommitted changes)' : ''}`;
 }
 
+/** Holding ref prefix for immutable landing candidates (docs/design/agent-first-landing.md §7.1, §10.2). */
+export const CANDIDATE_HOLDING_REF_PREFIX = 'refs/heads/orbit/candidate/';
+
+/** Full holding ref on origin where `prepare_candidate` pushes `candidateCommitSha`. */
+export function candidateHoldingRef(candidateId: string): string {
+  const id = candidateId.trim();
+  if (!id || /[\s~^:?*[\]\\]/.test(id)) {
+    throw new SourceResolutionRefusal(
+      'CODEBASE_AUTHORITY_INVALID',
+      { field: 'candidateId', value: candidateId },
+      `candidateId cannot form a git holding ref: "${candidateId}"`,
+    );
+  }
+  return `${CANDIDATE_HOLDING_REF_PREFIX}${id}`;
+}
+
+/**
+ * Agent-First Landing §10.2: build a `CANDIDATE_COMMIT` selector pinned to both the holding ref
+ * (`refs/heads/orbit/candidate/<candidateId>`) and the exact `candidateCommitSha` so any runner can
+ * fetch the holding ref and check out the exact immutable candidate commit.
+ */
+export function candidateCommitSelector(input: {
+  codebase: SourceCodebaseInput;
+  candidateId: string;
+  candidateCommitSha: string;
+}): SourceSelector {
+  const sha = input.candidateCommitSha.trim().toLowerCase();
+  if (!FULL_SHA.test(sha)) {
+    throw new SourceResolutionRefusal(
+      'BASE_SHA_UNAVAILABLE',
+      { sourceKind: 'CANDIDATE_COMMIT', candidateId: input.candidateId, sha: input.candidateCommitSha },
+      `candidate commit is not a full 40-hex commit SHA: "${input.candidateCommitSha}"`,
+    );
+  }
+  return {
+    kind: 'CANDIDATE_COMMIT',
+    codebaseId: input.codebase.id,
+    repoUrl: input.codebase.canonicalRepoUrl,
+    rootCommitSha: input.codebase.rootCommitSha,
+    ref: candidateHoldingRef(input.candidateId),
+    revisionSha: sha,
+    configRevision: input.codebase.configRevision,
+    refAuthority: input.codebase.refAuthority,
+    requiredContains: [],
+  };
+}
+
 /**
  * The prerequisite commits this task's baseline must contain.
  *

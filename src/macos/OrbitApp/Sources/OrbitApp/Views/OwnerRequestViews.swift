@@ -236,6 +236,10 @@ struct OwnerRequestCard: View {
             if let spec = request.changeSpec { changeSetting(spec) }
         case .gitIdentity:
             if let facts = GitIdentityRequest(request) { gitIdentity(facts) }
+        case .landingPolicyChange:
+            if let change = LandingPolicyChangePayload.parse(request.payload) {
+                OwnerRequestLandingPolicyDiffView(payload: change)
+            }
         case .browserSignIn:
             VStack(alignment: .leading, spacing: 6) {
                 if let from = BrowserSignInCopy.fromSessionLine(request) {
@@ -629,6 +633,10 @@ struct OwnerRequestCard: View {
             run { try await model.applyChange(request, maxConcurrent: value) }
             return
         }
+        if request.kind == .landingPolicyChange {
+            run { try await model.applyLandingPolicy(request) }
+            return
+        }
         if request.kind == .secret {
             guard let body = draft.body else { return }
             // Emptied before the request goes out: nothing typed outlives the press.
@@ -713,6 +721,55 @@ struct OwnerRequestKindTag: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.secondary.opacity(0.4)))
+    }
+}
+
+/// Diff preview inside a `LANDING_POLICY_CHANGE` owner request card (§9.3, §10.3).
+private struct OwnerRequestLandingPolicyDiffView: View {
+    let payload: LandingPolicyChangePayload
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !payload.previousPolicyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(LandingPolicyChangeCopy.currentPolicy)
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(payload.previousPolicyText)
+                        .font(.orbitSubtext)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(LandingPolicyChangeCopy.proposedPolicy)
+                    .font(.orbitMeta.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text(payload.proposedPolicyText)
+                    .font(.orbitSubtext)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1))
+            }
+            if let authority = payload.proposedAuthority {
+                HStack(spacing: 6) {
+                    Text(LandingPolicyChangeCopy.proposedAuthority)
+                        .font(.orbitMeta.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(authority == .automatic ? LandingSettingsCopy.authorityAutomatic : LandingSettingsCopy.authorityAskMe)
+                        .font(.orbitMeta.weight(.semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("landing-policy-change-diff")
     }
 }
 

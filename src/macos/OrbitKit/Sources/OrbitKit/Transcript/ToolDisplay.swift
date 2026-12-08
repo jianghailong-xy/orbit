@@ -193,6 +193,17 @@ public struct ToolDisplay: Equatable, Sendable {
                                summary: input["description"]?.stringValue, summaryMono: false,
                                path: nil, meta: nil, body: .none, autoOpen: false)
 
+        case "mcp__orbit__landing_submit_candidate", "orbit__landing_submit_candidate", "landing_submit_candidate":
+            let count: Int = {
+                if case .array(let arr)? = input["taskIds"] { return arr.count }
+                if case .array(let arr)? = input["commits"] { return arr.count }
+                return 0
+            }()
+            return ToolDisplay(label: InlineLandingCopy.landingSubmitTitle, symbol: "arrow.triangle.merge",
+                               tone: .agent,
+                               summary: count > 0 ? InlineLandingCopy.taskCountLabel(count) : nil,
+                               summaryMono: false, path: nil, meta: nil, body: .none, autoOpen: false)
+
         case "Workflow":
             // A team of agents the runtime runs in the background. Named here by its script's own
             // meta; the card prefers the launch receipt's summary once that lands (a resumed run

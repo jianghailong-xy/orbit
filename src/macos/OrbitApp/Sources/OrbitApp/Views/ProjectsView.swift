@@ -551,30 +551,20 @@ struct ProjectDetailView: View {
                         pageSheet = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openTask(taskID) }
                     })
-                case .coordinatorChanges:
-                    CoordinatorChangesPage(
-                        projectTitle: document.title,
-                        changes: store.document?.settingChanges ?? [],
-                        taskTitles: Dictionary(store.tasks.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }),
-                        revert: { changeID in try await store.revertSettingChange(changeID) },
-                        openTask: { taskID in
-                            pageSheet = nil
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { openTask(taskID) }
-                        })
-                case .landingCheck:
-                    if let view = store.integration {
-                        MergeCheckEditor(store: store, view: view, landing: true)
-                    }
-                case .mergeCheck:
-                    if let view = store.integration {
-                        MergeCheckEditor(store: store, view: view)
-                    }
                 case .mainBranch:
-                    // Written the moment it is picked, as Tasks land on is: How it runs has no Save.
-                    if let view = store.integration, let main = RunSettings.storedMainBranch(view) {
-                        MainBranchPicker(current: main, branches: view.branches,
-                                         remembered: view.lastMainBranch?.branch) { name in
-                            Task { notice = await store.updateIntegration(RunSettings.mainBranchWrite(view, to: name)) }
+                    // Written the moment it is picked: updates ProjectLandingPolicy.upstreamRef (L6).
+                    let currentTarget = store.landingPolicy.map { InlineLandingCopy.shortBranch($0.upstreamRef) }
+                        ?? store.integration.flatMap(RunSettings.storedMainBranch)
+                        ?? RunSettings.defaultMainBranch
+                    MainBranchPicker(current: currentTarget, branches: store.integration?.branches,
+                                     remembered: store.integration?.lastMainBranch?.branch) { name in
+                        Task {
+                            if store.landingPolicy != nil {
+                                notice = await store.updateLandingPolicy(
+                                    UpdateProjectLandingPolicyBody(upstreamRef: RunSettings.mainBranchRef(name)))
+                            } else if let view = store.integration {
+                                notice = await store.updateIntegration(RunSettings.mainBranchWrite(view, to: name))
+                            }
                         }
                     }
                 case .landingJobs:
@@ -1722,42 +1712,31 @@ struct ProjectDetailView: View {
                                     now: Date) -> some View {
         if RunSettings.shown(started: document.started) {
             pageSection {
+                if store.landingPolicy != nil || store.integration != nil {
+                    ProjectLandingSettingsView(
+                        policy: store.landingPolicy,
+                        integration: store.integration,
+                        busy: store.busy,
+                        now: now,
+                        onPickTarget: { pageSheet = .mainBranch },
+                        onUpdatePolicy: { body in await store.updateLandingPolicy(body) },
+                        onNotice: { err in if let err { notice = err } })
+                } else if store.landingPolicyUnread && store.integrationUnread {
+                    Text(LandingSettingsCopy.policyNotLoaded).font(.orbitLabel).foregroundStyle(.red)
+                } else {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            } header: {
+                sectionHeader(LandingSettingsCopy.sectionTitle, detail: nil)
+            }
+
+            pageSection {
                 if let view = store.integration {
-                    runSettingsSummary(store, view, document: document)
-                    lineSetting(store, view, document: document, now: now)
-                    // Directly under the line it depends on (owner decision 2026-11-10).
-                    deliverySetting(store, view)
-                    mainBranchSetting(store, view, now: now)
-                    coordinatorSetting(view)
                     atMostSetting(store, document: document)
-                    VStack(alignment: .leading, spacing: 6) {
-                        if view.line == .main {
-                            Text(LandingCheckCopy.label)
-                            Text(LandingCheckCopy.main).font(.orbitLabel).foregroundStyle(.secondary)
-                        } else {
-                            // Board 03 b, c (D3, D4, D9): the three values, the command, who
-                            // set it and when.
-                            LandingCheckSettingRow(
-                                view: view, busy: store.busy,
-                                onEditCommand: { pageSheet = .landingCheck },
-                                onChoose: { mode in
-                                    Task { notice = await store.updateIntegration(LandingCheckSetting.write(mode)) }
-                                })
-                        }
-                    }
-                    // Board 03 b (D6): the coordinator's changes, one row into their page —
-                    // from a server that keeps them.
-                    if view.line == .projectBranch, let changes = document.settingChanges {
-                        CoordinatorChangesEntryRow(count: CoordinatorChanges.count(changes)) {
-                            pageSheet = .coordinatorChanges
-                        }
-                    }
-                    mergeCheckSetting(store, view, document: document)
-                    if let seconds = view.escalationSeconds {
-                        escalationSetting(store, view, seconds: seconds)
-                    }
                     pauseSetting(store, document: document,
-                                 main: RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch, now: now)
+                                 main: store.landingPolicy.map { InlineLandingCopy.shortBranch($0.upstreamRef) }
+                                    ?? RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch,
+                                 now: now)
                 } else if store.integrationUnread {
                     Text(RunSettings.notLoaded).font(.orbitLabel).foregroundStyle(.red)
                 } else {
@@ -2007,66 +1986,6 @@ struct ProjectDetailView: View {
                 .labelsHidden()
                 .fixedSize()
                 .disabled(document.maxConcurrentTasks == nil || document.configRevision == nil)
-        }
-    }
-
-    /// The merge check: the command, or that there is none — amber, with the ready check's own
-    /// warning, while the branch would merge into main with nothing run. Edited on a sheet, where a
-    /// command has room.
-    private func mergeCheckSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
-                                   document: ProjectDocument) -> some View {
-        let missing = RunSettings.mergeCheckMissing(onLine: view.line, mergeCheckCommand: view.mergeCheckCommand)
-        let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
-        return Button { pageSheet = .mergeCheck } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(RunSettings.mergeCheck).foregroundStyle(missing ? Color.orange : Color.primary)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.forward")
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                if let command = view.mergeCheckCommand {
-                    Text(command).font(.orbitMono).foregroundStyle(.secondary).lineLimit(2)
-                } else {
-                    Text(RunSettings.mergeCheckPlaceholder).font(.orbitLabel).foregroundStyle(.secondary)
-                }
-                Text(RunSettings.mergeCheckHint(view, main: main))
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if missing {
-                    Text("⚠ \(RunSettings.noMergeCheckWarning(main))")
-                        .font(.orbitLabel)
-                        .foregroundStyle(Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(store.busy)
-    }
-
-    /// Escalate after: the window's points, and the project's own when it is none of them.
-    private func escalationSetting(_ store: ProjectDetailModel, _ view: ProjectIntegrationView,
-                                   seconds: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Picker(RunSettings.escalateAfter, selection: Binding(
-                get: { seconds },
-                set: { next in
-                    Task { notice = await store.updateIntegration(RunSettings.escalationWrite(view, to: next)) }
-                })) {
-                ForEach(RunSettings.escalationOptions(current: seconds)) { choice in
-                    Text(choice.label).tag(choice.seconds)
-                }
-            }
-            .pickerStyle(.menu)
-            .disabled(store.busy)
-            Text(RunSettings.escalateHint)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -2989,17 +2908,12 @@ private enum ProjectPageSheet: String, Identifiable {
     case start
     /// "Is this project done?" — Review on the coordinator's request, or Record as done….
     case done
-    /// How it runs' merge check, where a command has room.
-    case mergeCheck
-    case landingCheck
     /// How it runs' main branch: the branches to pick from, and a name typed.
     case mainBranch
     /// The jobs the Work overview's landing row counts, from a press on that row.
     case landingJobs
     /// Change workspace: where the project is coordinated from.
     case coordinatorChange
-    /// Coordinator's changes (board 05): the coordinator's landing-check writes, and Revert.
-    case coordinatorChanges
 
     var id: String { rawValue }
 }
@@ -3217,94 +3131,6 @@ private struct ProjectDoneSheet: View {
         } else {
             record = nil
             dismiss()
-        }
-    }
-}
-
-/// The merge check, where a command has room: what is typed, what it runs on, and the warning while
-/// the branch would merge into main with nothing run. Saved at the integration door; blank
-/// is none. A save the door refuses keeps the sheet up, the command as typed, with the door's words
-/// under it — an alert raised on the page while this sheet went down would be lost with it.
-private struct MergeCheckEditor: View {
-    let store: ProjectDetailModel
-    let view: ProjectIntegrationView
-    let landing: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var command: String
-    @State private var timeout: String
-    @State private var refused: String?
-
-    init(store: ProjectDetailModel, view: ProjectIntegrationView, landing: Bool = false) {
-        self.store = store
-        self.view = view
-        self.landing = landing
-        _timeout = State(initialValue: view.landingCheckTimeoutSeconds.map(String.init) ?? "")
-        _command = State(initialValue: (landing ? view.landingCheckCommand : view.mergeCheckCommand) ?? "")
-    }
-
-    var body: some View {
-        let missing = RunSettings.mergeCheckMissing(onLine: view.line, mergeCheckCommand: command)
-        let main = RunSettings.storedMainBranch(view) ?? RunSettings.defaultMainBranch
-        NavigationStack {
-            Form {
-                Section {
-                    TextField(landing ? LandingCheckCopy.commandPlaceholder : RunSettings.mergeCheckPlaceholder, text: $command, axis: .vertical)
-                        .font(.orbitMono)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                    if landing {
-                        TextField(LandingCheckCopy.timeoutPlaceholder, text: $timeout)
-                            .accessibilityLabel(LandingCheckCopy.timeout)
-                        Text(LandingCheckCopy.timeoutHint).font(.orbitLabel)
-                        if timeout.isEmpty { Text(LandingCheckCopy.inheritedTimeout(view.mergeCheckTimeoutSeconds)).font(.orbitLabel) }
-                        if command.isEmpty { Text(LandingCheckCopy.inheritedCommand(view.mergeCheckCommand)).font(.orbitLabel) }
-                    }
-                } footer: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(landing ? LandingCheckCopy.hint : RunSettings.mergeCheckHint(view, main: main))
-                        if missing && !landing {
-                            Text("⚠ \(RunSettings.noMergeCheckWarning(main))").foregroundStyle(Color.orange)
-                        }
-                        if let refused {
-                            Text(refused).foregroundStyle(Color.red)
-                        }
-                    }
-                }
-            }
-            .navigationTitle(landing ? LandingCheckCopy.label : RunSettings.mergeCheck)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(RunSettings.save) { save() }
-                        .disabled(store.busy || write == nil || (landing && !timeout.isEmpty && (Int(timeout) ?? 0) < 1))
-                }
-            }
-        }
-        // A one-field form, sized like the app's other ones (New Tag).
-        #if os(iOS)
-        .presentationDetents([.medium])
-        #endif
-    }
-
-    private var write: UpdateProjectIntegrationRequest? {
-        landing ? RunSettings.landingCheckWrite(view, command: command, timeout: Int(timeout))
-            : RunSettings.mergeCheckWrite(view, to: command)
-    }
-
-    private func save() {
-        Task {
-            if let failure = await store.updateIntegration(write) {
-                refused = failure
-            } else {
-                dismiss()
-            }
         }
     }
 }

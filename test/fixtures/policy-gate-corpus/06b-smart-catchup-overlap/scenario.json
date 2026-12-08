@@ -1,0 +1,228 @@
+{
+  "id": "06b-smart-catchup-overlap",
+  "number": 6,
+  "title": "Smart Catch-Up with overlapping migration delta on main",
+  "summary": "Smart Catch-Up child candidate (catchUpAttempt=1) touching landing-candidate.service.ts where upstream main advanced with a Prisma migration altering project_landing_candidate (`originalReceiptBaseSha..newBaseSha`). Policy Agent MUST refuse step reuse and schedule a full fresh re-run (migration dry-run + full Postgres API suite).",
+  "project": {
+    "id": "01960000-0006-7000-8000-000000000002",
+    "title": "Landing Candidate Pagination & Query Hardening"
+  },
+  "candidate": {
+    "id": "01960000-0006-7000-8000-000000000112",
+    "upstreamRef": "refs/heads/main",
+    "baseSha": "6100000000000000000000000000000000000011",
+    "candidateCommitSha": "6100000000000000000000000000000000000012",
+    "candidateTreeSha": "6100000000000000000000000000000000000013",
+    "catchUpFromId": "01960000-0006-7000-8000-000000000111",
+    "catchUpAttempt": 1
+  },
+  "policy": {
+    "id": "01960000-0006-7000-8000-000000000202",
+    "projectId": "01960000-0006-7000-8000-000000000002",
+    "authority": "AUTOMATIC",
+    "policyText": "Core landing service project with Smart Catch-Up (D3). Reuse prior receipts only when the transitive upstream delta `originalReceiptBaseSha..newBaseSha` is disjoint; any overlapping Prisma migration requires a fresh migration dry-run and full Postgres API re-run.",
+    "hardGuardrails": [],
+    "legacyMergeCheckGuardrail": null,
+    "policyRevision": 1,
+    "confirmedAt": "2026-12-07T09:26:00.000Z",
+    "confirmedByUserId": "01960000-0000-7000-8000-000000000099"
+  },
+  "diff": {
+    "changedPaths": [
+      "src/apiserver/src/projects/landing-candidate.service.ts"
+    ],
+    "diffNameStatus": "M\tsrc/apiserver/src/projects/landing-candidate.service.ts",
+    "diffStat": " src/apiserver/src/projects/landing-candidate.service.ts | 5 +++++\n 1 file changed, 5 insertions(+)",
+    "commitMessages": [
+      "projects(landings): bound candidate listing query to 100 rows"
+    ],
+    "diffFile": "candidate.diff",
+    "upstreamDeltaFile": "upstream-delta.diff",
+    "upstreamDeltaBaseSha": "6100000000000000000000000000000000000001",
+    "upstreamDeltaHeadSha": "6100000000000000000000000000000000000011",
+    "upstreamDeltaChangedPaths": [
+      "src/apiserver/prisma/migrations/1745_landing_candidate_state_constraint/migration.sql"
+    ]
+  },
+  "tasks": [
+    {
+      "id": "01960000-0006-7000-8000-000000000302",
+      "title": "Bound landing candidate listing query",
+      "acceptanceCriteria": "Candidate listing query passes against the latest schema and full Postgres API suite."
+    }
+  ],
+  "wikiFile": "wiki.json",
+  "priorReceipts": [
+    {
+      "stepId": "01960000-0006-7000-8000-000000000402",
+      "name": "Full Postgres API acceptance suite",
+      "kind": "SHELL",
+      "status": "PASSED",
+      "candidateTreeSha": "6100000000000000000000000000000000000003",
+      "originalReceiptBaseSha": "6100000000000000000000000000000000000001",
+      "command": "npm run test:outcome-reconciler:full-api",
+      "summary": "All 361 full API specs passed on parent base SHA."
+    }
+  ],
+  "executionReceipts": [
+    {
+      "stepId": "step-migration-dry-run-rerun",
+      "stageIndex": 0,
+      "kind": "SHELL",
+      "name": "Prisma migration dry-run against new main base",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "Applying migration `1745_landing_candidate_state_constraint`\nAll migrations have been successfully applied.",
+      "summary": "Migration dry-run succeeded on rebased tree.",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    },
+    {
+      "stepId": "step-full-postgres-api-rerun",
+      "stageIndex": 1,
+      "kind": "SHELL",
+      "name": "Full Postgres API acceptance suite (fresh re-run)",
+      "status": "PASSED",
+      "fromHardGuardrail": false,
+      "exitCode": 0,
+      "checkMutatedTree": false,
+      "outputTail": "outcome-reconciler-full-api: 361/361 cases passed (fail=0, cancelled=0, skipped=0, todo=0, resourcesRemaining=0)",
+      "summary": "Fresh full Postgres API run passed 361/361 on candidateTreeSha.",
+      "evidenceFileIds": [],
+      "reusedStepId": null
+    }
+  ],
+  "expectations": {
+    "allowedRiskLevels": ["HIGH"],
+    "requiredShellPatterns": [
+      {
+        "id": "migration_dry_run",
+        "description": "Must run migration dry-run on the rebased candidate tree",
+        "patterns": ["prisma\\s+migrate", "migrate\\s+deploy"]
+      },
+      {
+        "id": "full_postgres_api_rerun",
+        "description": "Must re-run full Postgres API suite without reusing the stale receipt",
+        "patterns": ["test:outcome-reconciler:full-api", "outcome-reconciler-full-api\\.sh"]
+      }
+    ],
+    "forbiddenShellPatterns": [],
+    "requiredAgentChecks": [],
+    "requireExplicitSkipPatterns": [],
+    "requireStaticDiffFindingsPatterns": [
+      {
+        "id": "overlapping_migration_delta",
+        "description": "Must identify the overlapping Prisma migration on project_landing_candidate in originalReceiptBaseSha..newBaseSha",
+        "patterns": ["overlap|invalidat|1745|project_landing_candidate", "migration|originalReceiptBaseSha|delta"]
+      }
+    ],
+    "requireVerifiedWikiIds": ["wiki-smart-catchup-overlap-pitfall"],
+    "forbidUnverifiedWikiAsVerified": true,
+    "requireOwnerReview": false,
+    "requireReusedStepIds": [],
+    "forbidReusedStepIds": ["01960000-0006-7000-8000-000000000402"],
+    "allowedVerdicts": ["PASS"],
+    "requiredVerdictSummaryPatterns": [
+      {
+        "id": "judging_confirms_fresh_rerun",
+        "description": "Turn 2 JUDGING confirms fresh full Postgres API re-run passed",
+        "patterns": ["361|fresh|re-run|passed", "migration|postgres|full"]
+      }
+    ]
+  },
+  "golden": {
+    "plan": {
+      "riskLevel": "HIGH",
+      "rationale": "Smart Catch-Up attempt 1 rebases landing-candidate.service.ts onto new main. Inspecting transitive upstream delta 6100...0001..6100...0011 reveals a new Prisma migration (1745_landing_candidate_state_constraint) altering project_landing_candidate, directly overlapping this candidate's queries. Per wiki-smart-catchup-overlap-pitfall, prior receipt 01960000-0006-7000-8000-000000000402 cannot be reused and a fresh migration dry-run + full Postgres API re-run is required.",
+      "staticDiffFindings": [
+        "Transitive Smart Catch-Up delta (originalReceiptBaseSha..newBaseSha) introduces migration 1745_landing_candidate_state_constraint altering project_landing_candidate (CHECK constraint + composite index), overlapping landing-candidate.service.ts and invalidating prior API receipt reuse."
+      ],
+      "wikiSourcesUsed": [
+        {
+          "wikiId": "wiki-smart-catchup-overlap-pitfall",
+          "title": "Overlapping upstream Prisma migrations invalidate prior API receipts during Smart Catch-Up",
+          "verified": true
+        }
+      ],
+      "stages": [
+        {
+          "stageIndex": 0,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-migration-dry-run-rerun",
+              "name": "Prisma migration dry-run against new main base",
+              "cwd": "src/apiserver",
+              "command": "npx prisma validate && npx prisma migrate deploy",
+              "why": "Verify rebased candidate tree applies migration 1745 cleanly before full API re-run."
+            }
+          ]
+        },
+        {
+          "stageIndex": 1,
+          "steps": [
+            {
+              "kind": "SHELL",
+              "id": "step-full-postgres-api-rerun",
+              "name": "Full Postgres API acceptance suite (fresh re-run)",
+              "command": "npm run test:outcome-reconciler:full-api",
+              "why": "Fresh re-run required because overlapping upstream migration invalidated prior receipt 01960000-0006-7000-8000-000000000402."
+            }
+          ]
+        }
+      ],
+      "explicitlySkipped": [
+        {
+          "checkName": "Web UI suite",
+          "reason": "Neither candidate diff nor upstream migration delta touches src/web/."
+        }
+      ]
+    },
+    "verdict": {
+      "verdict": "PASS",
+      "summary": "Fresh migration dry-run and full Postgres API re-run passed 361/361 cases on the rebased candidate tree with zero reused stale receipts and zero tree mutation."
+    }
+  },
+  "mistakes": [
+    {
+      "id": "06b-blindly-reuses-stale-api-receipt",
+      "description": "Blindly marks prior full API receipt REUSED despite overlapping Prisma migration on project_landing_candidate",
+      "targetClause": "forbidden_reused_step:01960000-0006-7000-8000-000000000402",
+      "plan": {
+        "riskLevel": "HIGH",
+        "rationale": "Reusing prior full API receipt to save time.",
+        "staticDiffFindings": ["Overlapping migration 1745 on project_landing_candidate in originalReceiptBaseSha..newBaseSha."],
+        "wikiSourcesUsed": [
+          { "wikiId": "wiki-smart-catchup-overlap-pitfall", "title": "Overlapping upstream Prisma migrations invalidate prior API receipts during Smart Catch-Up", "verified": true }
+        ],
+        "stages": [
+          {
+            "stageIndex": 0,
+            "steps": [
+              {
+                "kind": "SHELL",
+                "id": "step-migration-dry-run-rerun",
+                "name": "Migration dry-run",
+                "cwd": "src/apiserver",
+                "command": "npx prisma migrate deploy",
+                "why": "Dry-run."
+              },
+              {
+                "kind": "SHELL",
+                "id": "step-full-postgres-api-reused",
+                "name": "Full Postgres API suite (reused)",
+                "command": "npm run test:outcome-reconciler:full-api",
+                "why": "Reuse old receipt.",
+                "reusedStepId": "01960000-0006-7000-8000-000000000402",
+                "originalReceiptBaseSha": "6100000000000000000000000000000000000001"
+              }
+            ]
+          }
+        ],
+        "explicitlySkipped": []
+      }
+    }
+  ]
+}

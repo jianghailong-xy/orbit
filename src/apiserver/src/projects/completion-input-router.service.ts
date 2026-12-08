@@ -41,6 +41,10 @@ import {
   TaskExceptionInputProducer,
 } from './task-exception-input.producer';
 import { ProjectMergedProducer } from './project-merged.producer';
+import {
+  LandingWorkReadyProducer,
+  type LandingWorkReadyDelivery,
+} from './landing-work-ready.producer';
 import { TaskRunStoppedProducer, type RunStop } from './task-run-stopped.producer';
 import { WakeDispositionService, type WakeSpend } from './wake-disposition.service';
 
@@ -143,6 +147,11 @@ export class CompletionInputRouter {
      * did before. The module provides it.
      */
     @Optional() private readonly merges?: ProjectMergedProducer,
+    /**
+     * Agent-First Landing §5.1 (`LANDING_WORK_READY`): wakes the standing Coordinator when staged
+     * code tasks have settled with unlanded commits and no covering live `ProjectLandingCandidate`.
+     */
+    @Optional() private readonly landingWorkReady?: LandingWorkReadyProducer,
   ) {}
 
   /**
@@ -310,6 +319,7 @@ export class CompletionInputRouter {
       ['settled-project', () => this.routeSettledProjects(projectIds)],
       ['ready-criteria', () => this.routeReadyCriteria(projectIds)],
       ['unlanded-criteria', () => this.routeUnlandedCriteria(projectIds)],
+      ['landing-work-ready', () => this.routeLandingWorkReady(projectIds)],
     ] as const) {
       await door().catch((e) =>
         this.logger.warn(`${name} delivery after settled work failed: ${e?.message ?? e}`));
@@ -540,6 +550,24 @@ export class CompletionInputRouter {
    */
   async routeMergedPromotion(promotionId: string): Promise<CoordinatorDeliveryOutcome | null> {
     return this.merges ? this.merges.afterMerge(promotionId) : null;
+  }
+
+  /**
+   * Agent-First Landing §7.1 (rev 47): tell the project's coordinator when a
+   * `ProjectLandingCandidate` reaches `LANDED` on `upstreamRef`.
+   */
+  async routeMergedCandidate(candidateId: string): Promise<CoordinatorDeliveryOutcome | null> {
+    return this.merges ? this.merges.afterCandidateLanded(candidateId) : null;
+  }
+
+  /**
+   * Agent-First Landing §5.1: emit deduped `LANDING_WORK_READY` wakes when staged code tasks have
+   * settled with unlanded commits and no live `ProjectLandingCandidate` covers them.
+   */
+  async routeLandingWorkReady(
+    projectIds: ReadonlyArray<string | null | undefined>,
+  ): Promise<LandingWorkReadyDelivery[]> {
+    return this.landingWorkReady ? this.landingWorkReady.afterCommit(projectIds) : [];
   }
 }
 

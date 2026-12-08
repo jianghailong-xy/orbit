@@ -57,6 +57,45 @@ export class ProjectMergedProducer {
     return fact ? this.deliveries.deliver(fact, this.authorize) : null;
   }
 
+  /**
+   * `PROJECT_MERGED_INTO_UPSTREAM` for an Agent-First Landing `ProjectLandingCandidate` that
+   * settled as `LANDED` (agent-first-landing.md §7.1, rev 47). Re-reads the committed candidate
+   * row so a candidate that is not `LANDED` justifies nothing.
+   */
+  async factForCandidate(candidateId: string): Promise<WakeFact | null> {
+    const candidate = await this.prisma.projectLandingCandidate.findUnique({
+      where: { id: candidateId },
+      select: {
+        id: true,
+        projectId: true,
+        state: true,
+        upstreamRef: true,
+        landedSha: true,
+        sourceTaskIds: true,
+        landingId: true,
+      },
+    });
+    if (!candidate || candidate.state !== 'LANDED' || !candidate.landedSha) return null;
+    const landJob = await this.prisma.projectIntegrationJob.findFirst({
+      where: { landingId: candidate.landingId, kind: 'LAND_CANDIDATE' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { confirmedAutomatically: true },
+    });
+    return projectMergedIntoUpstreamFact({
+      projectId: candidate.projectId,
+      promotionId: candidate.id,
+      upstreamRef: candidate.upstreamRef,
+      mergedSha: candidate.landedSha,
+      taskCount: candidate.sourceTaskIds.length,
+      automatic: landJob?.confirmedAutomatically === true,
+    });
+  }
+
+  async afterCandidateLanded(candidateId: string): Promise<CoordinatorDeliveryOutcome | null> {
+    const fact = await this.factForCandidate(candidateId);
+    return fact ? this.deliveries.deliver(fact, this.authorize) : null;
+  }
+
   readonly authorize: WakeAuthorizer = async (fact, claim): Promise<WakeAuthorization> => {
     const project = await this.prisma.project.findUnique({
       where: { id: fact.projectId },

@@ -42,10 +42,13 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.cards.LandingPolicyChangeCard
 import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.cards.ProjectReopenCard
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.landing.LandingPolicyCopy
+import io.orbitd.android.core.landing.ProjectLandingPolicy
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.navigation.*
 import io.orbitd.android.cards.CardFocus
@@ -235,6 +238,7 @@ internal class ProjectPageState {
     var integration by mutableStateOf<JsonObject?>(null)
     var integrationReadAt by mutableStateOf<Instant?>(null)
     var integrationReadFailed by mutableStateOf(false)
+    var landingPolicy by mutableStateOf<ProjectLandingPolicy?>(null)
     var openItems by mutableStateOf<JsonObject?>(null)
     /** A failed first read must not leave the Open items sheet spinning or claim there are none. */
     var openItemsUnread by mutableStateOf(false)
@@ -272,7 +276,6 @@ private sealed interface ProjectDialog {
     data class Resolve(val blocker: JsonObject) : ProjectDialog
     data class ResumeList(val item: JsonObject) : ProjectDialog
     data object Start : ProjectDialog
-    data object MergeCheck : ProjectDialog
     data object Share : ProjectDialog
     data object Done : ProjectDialog
     data object OpenItems : ProjectDialog
@@ -312,6 +315,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 val document = async { runCatching { api.document(id) } }
                 val panorama = async { runCatching { api.panorama(id) }.getOrNull() }
                 val integration = async { runCatching { api.integration(id) }.getOrNull() }
+                val landingPolicy = async { runCatching { api.landingPolicy(id) }.getOrNull() }
                 val openItems = async { runCatching { api.openItems(id) }.getOrNull() }
                 val coordinator = async { runCatching { api.coordinator(id) }.getOrNull() }
                 val graph = async { if (refreshGraph) runCatching { api.graph(id) }.getOrNull() else null }
@@ -332,6 +336,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                         app.landingJobs.remember(handle, id, it)
                     } else state.integrationReadFailed = true
                 }
+                landingPolicy.await()?.let { state.landingPolicy = it }
                 openItems.await().let { if (it != null) { state.openItems = it; state.openItemsUnread = false } else state.openItemsUnread = state.openItems == null }
                 coordinator.await()?.let { state.coordinator = it }
                 graph.await()?.let { state.graph = it }
@@ -484,6 +489,10 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     val asked by ownerRequests.state.collectAsState()
     LaunchedEffect(ownerRequests, id) { ownerRequests.load(OwnerRequestStore.OPEN) }
     val reopenAsks = if (status == "OPEN") emptyList() else ProjectReopenFacts.pending(asked.open, id)
+    val policyChangeAsks = asked.open.filter {
+        it.kind == OwnerRequests.LANDING_POLICY_CHANGE && it.pending &&
+            it.projectId?.let { pid -> ObjectId.same(pid, id) } == true
+    }
     // A row that arrives above the header would leave the page scrolled past it (the list keeps the header where it was): a reader at
     // the top is taken back to the top, where the row is.
     LaunchedEffect(reopenAsks.size) {
@@ -492,6 +501,9 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     LazyColumn(Modifier.fillMaxSize().testTag("project-detail"), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         items(reopenAsks, key = { "reopen:${it.id}" }) { ask ->
             Box(Modifier.padding(top = 8.dp)) { ProjectReopenCard(ask, ownerRequests, onProjectPage = true, reopened = { scope.launch { load() } }) }
+        }
+        items(policyChangeAsks, key = { "landing-policy-change:${it.id}" }) { ask ->
+            Box(Modifier.padding(top = 8.dp)) { LandingPolicyChangeCard(ask, ownerRequests, onApplied = { scope.launch { load() } }) }
         }
         item(key = "header") { Header(state, doc, now, connected, menu = {
             OpenItemsEntry(ProjectPage.openItemsSummary(doc, state.openItems), state.openItemsUnread) { dialog = ProjectDialog.OpenItems }
@@ -526,7 +538,7 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
         coordinatorSection(state, doc, now, enabled, openCoordinator = { openCoordinator() }, replace = { finished ->
             if (finished) replaceCoordinator() else dialog = ProjectDialog.Replace }, change = { dialog = ProjectDialog.Change })
         if (started != false) item(key = "runs") {
-            RunSettingsSection(state, doc, now, enabled, editMergeCheck = { dialog = ProjectDialog.MergeCheck },
+            RunSettingsSection(state, doc, now, enabled,
                 integration = { body -> if (body != null && body.isNotEmpty()) write("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) } },
                 stepConcurrency = { stepConcurrency(it) },
                 pause = { next -> write("${if (next) RunSettings.notPaused else RunSettings.notResumed} — ") { api.pause(id, next, revision(doc)) } },
@@ -534,9 +546,11 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
                 mergeLive = {
                     try { RunSettings.mergeLive(api.currentPromotion(id)) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { true }
                 },
-                // The owner's Revert on the coordinator's changes list; the page reads the project again whichever way it went.
-                revertChange = { change -> attempt("${LandingMeasuredCopy.notReverted} — ") { api.revertSettingChange(id, change.id) } },
-                openTask = openTask)
+                updateLandingPolicy = { body ->
+                    attempt("${LandingPolicyCopy.notSaved} — ") {
+                        state.landingPolicy = api.updateLandingPolicy(id, body, revision(doc) + body.toJson())
+                    }
+                })
         }
         doc.text("goal")?.trim()?.takeIf { it.isNotEmpty() }?.let { goal -> item(key = "goal") { SectionHead("Goal"); Folded(goal, 132, link) } }
         state.graph?.takeIf { it.objects("marks").isNotEmpty() }?.let { graph -> item(key = "graph") {
@@ -657,11 +671,6 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
             dialog = null
             scope.launch { delay(300); listState.animateScrollToItem(maxOf(0, listState.layoutInfo.totalItemsCount - tasksTail(state))) }
         }, close = { dialog = null }) { body -> attempt("${StartProjectCopy.notRecorded} — ") { api.start(id, body) } }
-        ProjectDialog.MergeCheck -> state.integration?.let { view ->
-            MergeCheckEditor(view, enabled, close = { dialog = null }) { body ->
-                if (body == null || body.isEmpty()) null else attempt("${RunSettings.notSaved} — ") { api.updateIntegration(id, body, revision(doc) + body) }
-            }
-        } ?: run { dialog = null }
         ProjectDialog.Share -> ShareSheet(app, handle, ShareRootKind.PROJECT, id, close = { dialog = null }) { state.share = it }
         ProjectDialog.Done -> ProjectDoneSheet(api, id, state, now, enabled, close = { dialog = null }, actions = criteriaActions) { refusal, body -> attempt(refusal, body) }
         // The jobs the landing card counts, read off the page's own integration read, which its polls keep current. Retry answers the

@@ -192,6 +192,7 @@ import {
   type TaskRunsWith,
 } from '../workspaces/start-anchor';
 import {
+  LANDING_INTERNAL_OPENED_BY,
   lastProviderByWorkspace,
   SESSION_OPENED_BY_PERSON,
   type AgentProviderSeed,
@@ -262,6 +263,7 @@ import {
   sessionWaitingKind,
 } from '../projects/owner-decision-signal';
 import {
+  candidateCommitSourceColumns,
   chatSourceColumns,
   decideSessionSource,
   forkSourceLine,
@@ -269,6 +271,7 @@ import {
   type SessionSourceDecision,
   type SessionSourceTaskRow,
 } from '../projects/session-source';
+import type { SourceCodebaseInput } from '../projects/source-selector';
 import { SourceResolutionRefusal } from '../projects/source-selector';
 import { forkRefusalBody } from '../tasks/task-fork';
 import { isCodelessTaskRun } from './codeless-checkout';
@@ -277,6 +280,10 @@ import { readSchedulePageChatContext, sameSchedulePageChatContext } from '../sch
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { chatFiledItsOpening, sessionChatOrigin } from './chat-opening';
+import {
+  LANDING_FIX_TURN_KEY_PREFIX,
+  deterministicTurnAttachmentCopyId,
+} from './landing-fix-turn-key';
 import { branchName } from '../projects/project-criterion-landing';
 import { settleDeliveredIdentityAfterFinish } from '../projects/project-integration-job';
 import { INTEGRATION_ITEM_KINDS, openItemInWorkSessionHands, openItemOwed, openItemVisible } from '../projects/project-open-item';
@@ -779,11 +786,7 @@ function resumeRequestFingerprint(dto: SessionResumeDto): string {
  * re-send read as a different payload.
  */
 function resentAttachmentId(sessionId: string, clientTurnId: string, sourceId: string): string {
-  const b = createHash('sha256').update(`resend:${sessionId}:${clientTurnId}:${sourceId}`).digest();
-  b[6] = (b[6] & 0x0f) | 0x80; // RFC 9562 version 8, "custom"
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const h = b.subarray(0, 16).toString('hex');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  return deterministicTurnAttachmentCopyId(sessionId, clientTurnId, sourceId);
 }
 
 /** The ids a turn written for this request holds, sorted: each one it named, except that a file an
@@ -1526,6 +1529,16 @@ export class SessionsService {
        */
       changeSchedule?: { scheduleId: string; opening: unknown };
       /**
+       * Agent-First Landing §10.2: read-only `POLICY_GATE` or `LANDING_VERIFIER` session pinned to
+       * `refs/heads/orbit/candidate/<candidateId>` at `candidateCommitSha` (`SourceKind = CANDIDATE_COMMIT`).
+       * Written in the session's own INSERT so no claim sees an unbound selector. Internal.
+       */
+      candidateCommit?: {
+        codebase: SourceCodebaseInput;
+        candidateId: string;
+        candidateCommitSha: string;
+      };
+      /**
        * This session is the Scheduled page's chat (docs/scheduled-chat-design.md §4.3). Internal: set only by its door
        * (schedules/schedule-page-chat.ts). `session.schedule_chat_at` is written in the row's own INSERT, and 2246's
        * guard refuses every later write of it; the session is otherwise an ordinary MANUAL one.
@@ -1852,9 +1865,11 @@ export class SessionsService {
     //
     // A wiki chat is the one session that executes no task and still freezes a selector: origin/main,
     // by a constant rule rather than the table (SR54).
-    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = wikiChat
-      ? { columns: chatSourceColumns(wikiChat.repository) }
-      : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
+    const source: Pick<SessionSourceDecision, 'columns' | 'forkRunnerId'> = opts?.candidateCommit
+      ? { columns: candidateCommitSourceColumns(opts.candidateCommit) }
+      : wikiChat
+        ? { columns: chatSourceColumns(wikiChat.repository) }
+        : await decideSessionSource(this.prisma, sourceTask).catch((error: unknown) => {
           // SR55's resolution-time refusal (a binding added to the project after the fork was filed),
           // answered in the shape the task's create door answers it in, rather than as a bare error.
           if (error instanceof SourceResolutionRefusal && error.code === 'FORK_IN_BOUND_PROJECT') {
@@ -1915,7 +1930,8 @@ export class SessionsService {
       sourceKind: source.columns.sourceKind ?? null,
       task: sourceTask,
     });
-    let branch = (enableWorktree && !codelessRun) || source.columns.sourceKind === 'SESSION_FORK'
+    let branch = (enableWorktree && !codelessRun && source.columns.sourceKind !== 'CANDIDATE_COMMIT')
+      || source.columns.sourceKind === 'SESSION_FORK'
       ? makeBranchName(title)
       : null;
     // Refuse now if the machine this is bound for cannot start it at all, rather than creating a
@@ -3646,6 +3662,9 @@ export class SessionsService {
         // conversations. Landing containers are reached by their link, or through the project
         // grouping's `includeLanding` (a later task), never here.
         sessionKind: SESSION_KIND_CONVERSATION,
+        // Agent-First Landing §10.2: internal POLICY_GATE and LANDING_VERIFIER sessions belong to
+        // their landing candidate record, never flat conversation lists.
+        openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] },
         // A scheduled task's run is reached by id (session_get), not listed (scheduled-tasks-design.md §7.4).
         runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
         // The rows the projector gives that word (plan §6), a held row not yet backfilled by its stored word.
@@ -4399,6 +4418,8 @@ export class SessionsService {
       // LS6: a landing in flight is not a conversation waiting on anybody, and its AWAITING_INPUT
       // means only that its subject is open. It counts in no workspace tally.
       sessionKind: SESSION_KIND_CONVERSATION,
+      // Agent-First Landing §10.2: internal POLICY_GATE and LANDING_VERIFIER sessions count in no flat tally.
+      openedBy: { notIn: [...LANDING_INTERNAL_OPENED_BY] as string[] },
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
@@ -4725,17 +4746,17 @@ export class SessionsService {
     const includeLanding = filters.includeLanding === true && filters.projectId !== undefined;
     const kindAllowed = includeLanding && view !== 'trash' && view !== 'system'
       ? Prisma.sql`(s.kind = 'CONVERSATION' OR s.kind = 'LANDING')`
-      : Prisma.sql`s.kind = 'CONVERSATION'`;
+      : Prisma.sql`s.kind = 'CONVERSATION' AND s.opened_by NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`;
     const visibility: Prisma.Sql =
       view === 'trash'
-        ? Prisma.sql`s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION'`
+        ? Prisma.sql`s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.opened_by NOT IN ('POLICY_GATE', 'LANDING_VERIFIER')`
         : view === 'system'
           ? Prisma.sql`FALSE`
           : view === 'completed'
-            ? Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NOT NULL AND s.deleted_at IS NULL AND ${kindAllowed}`
+            ? Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NOT NULL AND s.deleted_at IS NULL AND (${kindAllowed})`
             : view === 'all'
-              ? Prisma.sql`s.deleted_at IS NULL AND ${kindAllowed}`
-              : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND ${kindAllowed}`;
+              ? Prisma.sql`s.deleted_at IS NULL AND (${kindAllowed})`
+              : Prisma.sql`COALESCE(s.completed_at, s.archived_at) IS NULL AND s.deleted_at IS NULL AND (${kindAllowed})`;
     const runnerFilter = filters.runnerId
       ? Prisma.sql`AND s.assigned_runner_id = ${filters.runnerId}::uuid`
       : Prisma.empty;
@@ -8351,25 +8372,64 @@ export class SessionsService {
       where: { id: { in: ids }, ownerId, sessionId, expiredAt: null },
       select: { id: true, turnId: true },
     });
-    if (found.length !== ids.length) {
+    const foundById = new Map(found.map((a) => [a.id, a]));
+    const missingIds = ids.filter((id) => !foundById.has(id));
+
+    // Agent-First Landing §8.1 (W7 verifier evidence handoff): a `landing-fix:v1:` turn may attach
+    // owner-scoped `LANDING_VERIFIER` evidence files (screenshots/reports uploaded in the verifier's
+    // own session). Copy each into `sessionId` under deterministic `resentAttachmentId` so the author
+    // session can read them (`readableInSession`) while keeping the verifier's receipts immutable and
+    // G6 replay byte-for-byte identical.
+    const verifierSourceIds = new Set<string>();
+    if (missingIds.length > 0 && clientTurnId.startsWith(LANDING_FIX_TURN_KEY_PREFIX)) {
+      const verifierAttachments = await tx.attachment.findMany({
+        where: {
+          id: { in: missingIds },
+          ownerId,
+          expiredAt: null,
+          OR: [
+            { session: { openedBy: 'LANDING_VERIFIER' } },
+            { sessionId: null, taskId: null },
+          ],
+        },
+        select: { id: true },
+      });
+      for (const a of verifierAttachments) verifierSourceIds.add(a.id);
+    }
+
+    if (found.length + verifierSourceIds.size !== ids.length) {
       throw new BadRequestException('one or more attachments are unknown or not yours');
     }
-    const copyOf = new Map(
+    const sameSessionCopyOf = new Map(
       found
         .filter((a) => a.turnId != null)
         .map((a) => [a.id, resentAttachmentId(sessionId, clientTurnId, a.id)] as const),
     );
-    if (copyOf.size === 0) return ids;
+    const verifierCopyOf = new Map(
+      [...verifierSourceIds].map((sourceId) => [sourceId, resentAttachmentId(sessionId, clientTurnId, sourceId)] as const),
+    );
+    if (sameSessionCopyOf.size === 0 && verifierCopyOf.size === 0) return ids;
     // In the database, so the bytes are not carried through this process under the session lock. The
     // copy names the same stored bytes (sha256) as the row it copies, or carries `data` for a row from
     // before Drive.
-    await tx.$executeRaw`
-      INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
-      SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
-        FROM unnest(ARRAY[${Prisma.join([...copyOf.keys()])}]::uuid[],
-                    ARRAY[${Prisma.join([...copyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
-        JOIN "attachment" a ON a.id = c.source_id`;
-    return ids.map((id) => copyOf.get(id) ?? id);
+    if (sameSessionCopyOf.size > 0) {
+      await tx.$executeRaw`
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, sha256, data)
+        SELECT c.copy_id, a.owner_id, a.session_id, a.mime_type, a.size_bytes, a.file_name, a.sha256, a.data
+          FROM unnest(ARRAY[${Prisma.join([...sameSessionCopyOf.keys()])}]::uuid[],
+                      ARRAY[${Prisma.join([...sameSessionCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
+          JOIN "attachment" a ON a.id = c.source_id`;
+    }
+    if (verifierCopyOf.size > 0) {
+      await tx.$executeRaw`
+        INSERT INTO "attachment" (id, owner_id, session_id, mime_type, size_bytes, file_name, label, sha256, data)
+        SELECT c.copy_id, a.owner_id, ${sessionId}::uuid, a.mime_type, a.size_bytes, a.file_name, a.label, a.sha256, a.data
+          FROM unnest(ARRAY[${Prisma.join([...verifierCopyOf.keys()])}]::uuid[],
+                      ARRAY[${Prisma.join([...verifierCopyOf.values()])}]::uuid[]) AS c(source_id, copy_id)
+          JOIN "attachment" a ON a.id = c.source_id
+        ON CONFLICT (id) DO NOTHING`;
+    }
+    return ids.map((id) => sameSessionCopyOf.get(id) ?? verifierCopyOf.get(id) ?? id);
   }
 
   /**

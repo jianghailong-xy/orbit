@@ -163,7 +163,6 @@ export type SettlementQuestion = 'START' | 'CRITERIA_CHANGE' | 'CONFIRMATION';
 
 export const RUN_TASKS_LAND_ON = 'Tasks land on';
 export const RUN_EXECUTION = 'Execution';
-export const RUN_INTEGRATION = 'Integration';
 export const RUN_LINE_PROJECT_BRANCH = 'A project branch';
 export const RUN_LINE_PROJECT_BRANCH_HINT =
   'Recommended when tasks depend on each other: they land here first and are checked together.';
@@ -295,36 +294,6 @@ export const RUN_AUTOMATIC_HINT_MAIN =
   + 'failed checks. Merging into main always asks you — to skip that card, choose “The agent pushes '
   + 'it” under Delivery. The criteria and anything irreversible stay yours.';
 export const RUN_AT_MOST = 'At most';
-export const RUN_MERGE_CHECK = 'Merge check';
-export const RUN_MERGE_CHECK_HINT =
-  'Runs before merging into main.';
-export function runMergeCheckHint(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Runs before merging into ${main}.`;
-}
-/** The merge check while the agent pushes its own work: Orbit runs nothing, the agent runs it. */
-export function runMergeCheckHintAgentPush(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Run by the agent before it pushes, on its work rebased onto ${main}. Orbit doesn’t run it.`;
-}
-export const RUN_MERGE_CHECK_PLACEHOLDER = 'No check — work lands once it rebases cleanly';
-/** The check's budget, under the command: the seconds it may run before the landing is stopped. An
- *  empty box is the one-hour default the platform runs a check with no budget on. */
-export const RUN_MERGE_CHECK_TIMEOUT = 'Times out after';
-export const RUN_MERGE_CHECK_TIMEOUT_UNIT = 'seconds';
-export const RUN_MERGE_CHECK_TIMEOUT_HINT =
-  'How long the check may run on the combined tree before the landing is stopped. '
-  + 'One hour unless set — leave the box empty for that.';
-/** The merge check's row on the start card, folded to its value, and what an empty one means. */
-export const RUN_MERGE_CHECK_SET = 'Set';
-export const RUN_MERGE_CHECK_NONE = 'None';
-/** The landing check row's value on a main line, which has no landing step; its editor says why. */
-export const RUN_LANDING_CHECK_NOT_USED = 'Not used';
-export const RUN_MERGE_CHECK_NONE_SAYS = 'Work lands once it rebases cleanly.';
-/** Said under an empty merge check on a project branch, which merges into main by itself unchecked. */
-export const RUN_NO_MERGE_CHECK_WARNING =
-  'No merge check: the branch merges into main with nothing run on the combined tree.';
-export function runNoMergeCheckWarning(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `No merge check: the branch merges into ${main} with nothing run on the combined tree.`;
-}
 
 /** The coordinator's sentence for the line chosen: the merge half follows the line, and names the
  *  project's main branch — the two constants above, for a project on main. */
@@ -483,14 +452,6 @@ export function runTasksAtATime(count: number | null): string {
   return `${count === 1 ? 'task' : 'tasks'} at a time`;
 }
 
-/** Whether the merge check row is the amber one: a project branch with nothing to run on the
- *  combined tree before the branch merges into main — the ready check's own warning. */
-export function runMergeCheckMissing(
-  settings: Pick<ProjectStartSettings, 'line' | 'mergeCheckCommand'>,
-): boolean {
-  return settings.line === 'PROJECT_BRANCH' && !settings.mergeCheckCommand?.trim();
-}
-
 // ── The words: the project page ──────────────────────────────────────────────────────────────
 
 /**
@@ -539,8 +500,6 @@ export const RUN_LINE_SUGGESTED = 'the coordinator suggests';
 
 /** "How it runs", once the project is started: the settings the start card set, in one block. */
 export const RUN_APPLIES_FROM_NEXT_TASK = 'applies from the next task';
-export const RUN_ESCALATE_AFTER = 'Escalate after';
-export const RUN_ESCALATE_HINT = 'Items the coordinator hasn’t handled by then come to you.';
 export const RUN_SAVE = 'Save';
 /** What a Save the doors did not take says, over the door's own message. */
 export const RUN_NOT_SAVED = 'These settings were not saved';

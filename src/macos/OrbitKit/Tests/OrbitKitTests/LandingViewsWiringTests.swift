@@ -294,9 +294,9 @@ final class LandingViewsWiringTests: XCTestCase {
     func testTheTaskPageDrawsItsLandingSection() throws {
         let tasks = code(try appSource("Views/TasksView.swift"))
         XCTAssertTrue(tasks.contains("let landing = TaskLandingLogic.status(task.integration, taskStatus: task.status.rawValue)"))
-        // Drawn for a landing, or for a task exempt from the landing check (board 04 b, D5).
-        XCTAssertTrue(tasks.contains("private func landingSection(_ landing: TaskLandingStatus?, exemption: TaskLandingCheckExemption?,"))
-        XCTAssertTrue(tasks.contains("TaskExemptionRow(exemption: exemption"))
+        XCTAssertTrue(tasks.contains("private func landingSection(_ status: TaskLandingStatus,"))
+        XCTAssertFalse(tasks.contains("TaskExemptionRow"), "dead v1 task exemption control is removed")
+        XCTAssertFalse(tasks.contains("landingCheckExempt"), "dead v1 landingCheckExempt control is removed")
         XCTAssertTrue(tasks.contains("LandingEntryLink(entry: .link(sessionID), compact: false)"))
         XCTAssertTrue(tasks.contains("TaskLandingCopy.refetchInterval(tasks.detail?.integration)"))
         XCTAssertTrue(tasks.contains("private func pollLanding() async {"))
@@ -388,7 +388,8 @@ final class LandingViewsWiringTests: XCTestCase {
         let row = String(page[start.upperBound..<end.lowerBound])
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         XCTAssertTrue(row.contains("Spacer(minLength: 8)"))
-        XCTAssertTrue(row.contains(".lineLimit(2) } } .contentShape(Rectangle()) } .buttonStyle(.plain)"),
+        XCTAssertTrue(row.contains(".padding(.vertical, 8) .contentShape(Rectangle()) #else")
+                      && row.contains(".lineLimit(2) } } .contentShape(Rectangle()) #endif } .buttonStyle(.plain)"),
                       "the label's shape, not only what it draws, takes the press")
         XCTAssertTrue(row.contains("Text(summary.line)"))
         XCTAssertTrue(page.contains("SessionProjectLandings.rowSummary(landingRows, merges: merge?.merged ?? [],"))

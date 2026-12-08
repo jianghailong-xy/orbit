@@ -1,0 +1,359 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func sortedMCPToolNames(tools []map[string]interface{}) []string {
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		if name, _ := tool["name"].(string); name != "" {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+func callMCPJSONRPC(srv *mcpServer, method string, params interface{}) rpcResponse {
+	raw, _ := json.Marshal(params)
+	resp, _ := srv.handle(&rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage(`1`),
+		Method:  method,
+		Params:  raw,
+	})
+	return resp
+}
+
+// TestMCPPolicyGateAllowlistEnforced verifies that POLICY_GATE sessions ONLY list and execute
+// wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, and policy_gate_record_verdict, and
+// that read-only git credentials refuse push attempts.
+func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
+	var hits atomic.Int32
+	var lastMethod, lastPath, lastSession string
+	var lastBody map[string]interface{}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		lastMethod = r.Method
+		lastPath = r.URL.Path
+		lastSession = r.Header.Get("X-Orbit-Session-Id")
+		lastBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&lastBody)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer api.Close()
+
+	t.Setenv(envSessionRole, openedByPolicyGate)
+	t.Setenv("ORBIT_SESSION_ID", "sess-policy-gate-1")
+	t.Setenv(envMCPOrchestration, "1")
+	t.Setenv(envBrowser, "on")
+	t.Setenv(envSandbox, "on")
+	t.Setenv(envWiki, "on")
+
+	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
+	listed := sortedMCPToolNames(srv.listedToolDescriptors())
+	want := []string{"policy_gate_record_verdict", "policy_gate_submit_plan", "wiki_get", "wiki_read", "wiki_search"}
+	if strings.Join(listed, ",") != strings.Join(want, ",") {
+		t.Fatalf("POLICY_GATE tools/list = %v, want %v", listed, want)
+	}
+
+	// Disallowed tools must be refused locally with ZERO control-plane requests.
+	for _, disallowed := range []string{
+		"session_send", "task_create", "wiki_propose", "merge_receipt",
+		"delegate", "subagent_send", "bg_run", "file_upload",
+		"browser_open", "sandbox_create", "verifier_report_step_result",
+		"landing_submit_candidate", "landing_policy_propose_change",
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name":      disallowed,
+			"arguments": map[string]interface{}{},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if res["isError"] != true {
+			t.Errorf("POLICY_GATE allowed %q: %+v", disallowed, res)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("disallowed POLICY_GATE tool calls reached the server %d times", hits.Load())
+	}
+
+	// Allowed: policy_gate_submit_plan.
+	planResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+		"name": policyGateSubmitPlanTool,
+		"arguments": map[string]interface{}{
+			"projectId":   "proj-1",
+			"candidateId": "cand-123",
+			"riskLevel":   "LOW",
+			"rationale":   "Docs only diff; fast check sufficient.",
+			"stages": []interface{}{
+				map[string]interface{}{"stageIndex": 0, "steps": []interface{}{}},
+			},
+		},
+	})
+	planRes, _ := planResp.Result.(map[string]interface{})
+	if planRes["isError"] == true {
+		t.Fatalf("policy_gate_submit_plan failed: %+v", planRes)
+	}
+	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-123/policy-gate/plan" || lastSession != "sess-policy-gate-1" {
+		t.Fatalf("submit plan hit %s %s (session=%q)", lastMethod, lastPath, lastSession)
+	}
+
+	// Allowed: policy_gate_record_verdict.
+	verdictResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+		"name": policyGateRecordVerdictTool,
+		"arguments": map[string]interface{}{
+			"projectId":   "proj-1",
+			"candidateId": "cand-123",
+			"verdict":     "PASS",
+			"summary":     "All steps passed cleanly.",
+		},
+	})
+	verdictRes, _ := verdictResp.Result.(map[string]interface{})
+	if verdictRes["isError"] == true {
+		t.Fatalf("policy_gate_record_verdict failed: %+v", verdictRes)
+	}
+	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-123/policy-gate/verdict" || lastBody["verdict"] != "PASS" {
+		t.Fatalf("record verdict hit %s %s body=%+v", lastMethod, lastPath, lastBody)
+	}
+}
+
+// TestMCPPolicyGateAllowlistGitReadOnlyCredentials verifies read-only git credential isolation
+// for POLICY_GATE and LANDING_VERIFIER sessions (agent-first-landing.md §9.2).
+func TestMCPPolicyGateAllowlistGitReadOnlyCredentials(t *testing.T) {
+	// 1. networkGitReadOnly refuses push/send-pack before spawning git.
+	if _, err := networkGitReadOnly(t.TempDir(), 5*time.Second, "push", "origin", "HEAD:main"); !errors.Is(err, errGitPushForbiddenInReadOnlySession) {
+		t.Fatalf("networkGitReadOnly(push) = %v, want errGitPushForbiddenInReadOnlySession", err)
+	}
+	if _, err := networkGitReadOnly(t.TempDir(), 5*time.Second, "-c", "foo=bar", "push", "origin", "main"); !errors.Is(err, errGitPushForbiddenInReadOnlySession) {
+		t.Fatalf("networkGitReadOnly(-c ... push) = %v, want errGitPushForbiddenInReadOnlySession", err)
+	}
+
+	// 2. askOrbitGitCredentialWith refuses write/PUSH_AS_ME credentials for POLICY_GATE & LANDING_VERIFIER.
+	for _, role := range []string{openedByPolicyGate, openedByLandingVerifier} {
+		t.Run("credential_refusal_"+role, func(t *testing.T) {
+			t.Setenv(envSessionRole, role)
+			if _, err := askOrbitGitCredentialWith(RunnerGitCredentialRequest{
+				WorkspaceID: "ws-1", Host: "github.com", Path: "org/repo", Purpose: pushAsMePurpose,
+			}); !errors.Is(err, errGitPushForbiddenInReadOnlySession) {
+				t.Fatalf("role %s PUSH_AS_ME credential = %v, want errGitPushForbiddenInReadOnlySession", role, err)
+			}
+			if _, err := askOrbitGitCredentialWith(RunnerGitCredentialRequest{
+				WorkspaceID: "ws-1", Host: "github.com", Path: "org/repo",
+			}); !errors.Is(err, errGitPushForbiddenInReadOnlySession) {
+				t.Fatalf("role %s default write credential = %v, want errGitPushForbiddenInReadOnlySession", role, err)
+			}
+		})
+	}
+
+	// 3. readOnlySessionGitEnv allows git log/diff/status while blocking git push.
+	origin := t.TempDir()
+	mustGit(t, origin, "init", "--bare", "-b", "main")
+	work := t.TempDir()
+	mustGit(t, work, "clone", origin, ".")
+	mustGit(t, work, "config", "user.email", "test@orbit.local")
+	mustGit(t, work, "config", "user.name", "Test")
+	if err := os.WriteFile(filepath.Join(work, "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, work, "add", ".")
+	mustGit(t, work, "commit", "-m", "one")
+	mustGit(t, work, "push", "-u", "origin", "main")
+	if err := os.WriteFile(filepath.Join(work, "f.txt"), []byte("two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, work, "add", ".")
+	mustGit(t, work, "commit", "-m", "two")
+
+	env := append(withoutOrbitGitCredential(os.Environ()), readOnlySessionGitEnv()...)
+	logCmd := exec.Command("git", "-C", work, "log", "-n", "1", "--oneline")
+	logCmd.Env = env
+	if out, err := logCmd.CombinedOutput(); err != nil {
+		t.Fatalf("git log failed under readOnlySessionGitEnv: %v (%s)", err, string(out))
+	}
+	pushCmd := exec.Command("git", "-C", work, "push", "origin", "HEAD:main")
+	pushCmd.Env = env
+	if out, err := pushCmd.CombinedOutput(); err == nil {
+		t.Fatalf("git push unexpectedly succeeded under readOnlySessionGitEnv: %s", string(out))
+	}
+
+	// 4. sessionContextEnvKey strips ORBIT_SESSION_ROLE so agent env cannot spoof a role.
+	if !sessionContextEnvKey(envSessionRole) {
+		t.Fatalf("sessionContextEnvKey(%q) = false, want true", envSessionRole)
+	}
+}
+
+// TestMCPLandingVerifierAllowlistEnforced verifies that LANDING_VERIFIER sessions ONLY list and
+// execute file_upload, browser_*, sandbox_*, bg_*, and verifier_report_step_result, and that
+// ordinary sessions see coordinator/read tools without internal gate/verifier tools.
+func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
+	var hits atomic.Int32
+	var lastMethod, lastPath, lastSession string
+	var lastBody map[string]interface{}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		lastMethod = r.Method
+		lastPath = r.URL.Path
+		lastSession = r.Header.Get("X-Orbit-Session-Id")
+		lastBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&lastBody)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer api.Close()
+
+	t.Setenv(envSessionRole, openedByLandingVerifier)
+	t.Setenv("ORBIT_SESSION_ID", "sess-verifier-1")
+	t.Setenv(envMCPOrchestration, "1")
+	t.Setenv(envBrowser, "on")
+	t.Setenv(envSandbox, "on")
+	t.Setenv(envWiki, "on")
+
+	srv := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
+	listed := sortedMCPToolNames(srv.listedToolDescriptors())
+	for _, name := range listed {
+		allowed := name == "file_upload" || name == "file_list" || name == "file_fetch" ||
+			name == verifierReportStepResultTool ||
+			(strings.HasPrefix(name, "browser_") && name != "browser_request_sign_in") ||
+			strings.HasPrefix(name, "sandbox_") ||
+			strings.HasPrefix(name, "bg_")
+		if !allowed {
+			t.Errorf("LANDING_VERIFIER listed disallowed tool %q (all: %v)", name, listed)
+		}
+	}
+	listedSet := map[string]bool{}
+	for _, name := range listed {
+		listedSet[name] = true
+	}
+	for _, required := range []string{
+		"file_upload", "file_list", "file_fetch",
+		"browser_open", "browser_status", "browser_clear_logins",
+		"sandbox_create", "sandbox_stop", "bg_run", "bg_output", "bg_kill", "bg_list",
+		verifierReportStepResultTool,
+	} {
+		if !listedSet[required] {
+			t.Errorf("LANDING_VERIFIER missing required tool %q (listed: %v)", required, listed)
+		}
+	}
+
+	// Disallowed tools must be refused locally with ZERO HTTP hits.
+	for _, disallowed := range []string{
+		"session_send", "task_create", "merge_receipt", "wiki_propose", "wiki_search",
+		"browser_request_sign_in",
+		"policy_gate_submit_plan", "policy_gate_record_verdict",
+		"delegate", "subagent_send", "landing_submit_candidate", "landing_policy_propose_change",
+	} {
+		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+			"name":      disallowed,
+			"arguments": map[string]interface{}{},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if res["isError"] != true {
+			t.Errorf("LANDING_VERIFIER allowed %q: %+v", disallowed, res)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("disallowed LANDING_VERIFIER calls reached server %d times", hits.Load())
+	}
+
+	// Allowed: verifier_report_step_result.
+	verResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+		"name": verifierReportStepResultTool,
+		"arguments": map[string]interface{}{
+			"projectId":       "proj-1",
+			"candidateId":     "cand-9",
+			"stepId":          "step-4",
+			"result":          "PASS",
+			"summary":         "Settings and Start Card rendered cleanly.",
+			"evidenceFileIds": []interface{}{"file-1", "file-2"},
+		},
+	})
+	verRes, _ := verResp.Result.(map[string]interface{})
+	if verRes["isError"] == true {
+		t.Fatalf("verifier_report_step_result failed: %+v", verRes)
+	}
+	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-9/steps/step-4/verifier-result" || lastSession != "sess-verifier-1" || lastBody["result"] != "PASS" {
+		t.Fatalf("verifier report hit %s %s (session=%q, body=%+v)", lastMethod, lastPath, lastSession, lastBody)
+	}
+
+	// Ordinary session: sees landing_policy_propose_change, landing_submit_candidate, project_landing_get;
+	// does NOT see or execute internal POLICY_GATE / LANDING_VERIFIER tools.
+	t.Setenv(envSessionRole, "")
+	t.Setenv("ORBIT_SESSION_ID", "sess-coordinator-1")
+	ordinary := mcpServerFromEnv(NewTransport(api.URL, "runner-token"))
+	ordSet := map[string]bool{}
+	for _, name := range sortedMCPToolNames(ordinary.listedToolDescriptors()) {
+		ordSet[name] = true
+	}
+	for _, expected := range []string{landingPolicyProposeChangeTool, landingSubmitCandidateTool, projectLandingGetTool} {
+		if !ordSet[expected] {
+			t.Errorf("ordinary session missing %q", expected)
+		}
+	}
+	for _, hidden := range []string{policyGateSubmitPlanTool, policyGateRecordVerdictTool, verifierReportStepResultTool} {
+		if ordSet[hidden] {
+			t.Errorf("ordinary session should not list internal tool %q", hidden)
+		}
+		resp := callMCPJSONRPC(ordinary, "tools/call", map[string]interface{}{
+			"name": hidden, "arguments": map[string]interface{}{},
+		})
+		res, _ := resp.Result.(map[string]interface{})
+		if res["isError"] != true {
+			t.Errorf("ordinary session was allowed to call internal tool %q", hidden)
+		}
+	}
+
+	// Verify coordinator/read tools route to expected runner HTTP endpoints.
+	for _, tc := range []struct {
+		tool       string
+		args       map[string]interface{}
+		wantMethod string
+		wantPath   string
+	}{
+		{
+			tool: landingPolicyProposeChangeTool,
+			args: map[string]interface{}{
+				"projectId":  "proj-1",
+				"policyText": "Run targeted web tests and browser smoke.",
+				"reason":     "Tighten UI coverage.",
+			},
+			wantMethod: http.MethodPost,
+			wantPath:   "/api/runner/projects/proj-1/landing-policy/propose-change",
+		},
+		{
+			tool: landingSubmitCandidateTool,
+			args: map[string]interface{}{
+				"projectId": "proj-1",
+				"taskIds":   []interface{}{"task-a", "task-b"},
+				"note":      "Milestone 1 batch",
+			},
+			wantMethod: http.MethodPost,
+			wantPath:   "/api/runner/projects/proj-1/landings/candidates",
+		},
+		{
+			tool:       projectLandingGetTool,
+			args:       map[string]interface{}{"projectId": "proj-1", "candidateId": "cand-7"},
+			wantMethod: http.MethodGet,
+			wantPath:   "/api/runner/projects/proj-1/landings/cand-7",
+		},
+	} {
+		resp := callMCPJSONRPC(ordinary, "tools/call", map[string]interface{}{"name": tc.tool, "arguments": tc.args})
+		res, _ := resp.Result.(map[string]interface{})
+		if res["isError"] == true {
+			t.Fatalf("%s failed: %+v", tc.tool, res)
+		}
+		if lastMethod != tc.wantMethod || lastPath != tc.wantPath {
+			t.Fatalf("%s hit %s %s, want %s %s", tc.tool, lastMethod, lastPath, tc.wantMethod, tc.wantPath)
+		}
+	}
+}

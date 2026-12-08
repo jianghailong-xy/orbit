@@ -259,7 +259,7 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertTrue(page.contains("'\(AccountSandboxes.emptyHistory)'"))
         XCTAssertTrue(page.contains("title=\"\(AccountSandboxes.stopTitle)\""))
         XCTAssertTrue(page.contains("\"\(AccountSandboxes.stopDescription)\""))
-        XCTAssertTrue(page.contains(AccountSandboxes.historyLoadFailed))
+        XCTAssertTrue(page.contains(AccountSandboxes.couldNotLoad))
         XCTAssertTrue(rows.contains("title: 'Turn sandboxes off?'"))
     }
 

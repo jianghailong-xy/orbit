@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { LandingPullRequest } from './LandingPullRequest';
+import { CandidateReceiptCard } from './CandidateReceiptCard';
+import { isCandidateTerminal } from '../lib/landingPolicy';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -27,7 +29,6 @@ import {
   UnorderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { TASK_EXEMPT_COPY, exemptCheckReason } from '../lib/landingCheck';
 import type {
   IntegrationJobKind,
   IntegrationTimelineEntry,
@@ -741,6 +742,24 @@ function LandingWindowRow({
       {landing?.pullRequest ? <LandingPullRequest pullRequest={landing.pullRequest} main={row.promotion ? mainBranchName(row.promotion.upstreamRef) : 'main'} /> : null}
       {expanded ? (
         <div className="landings-window-record">
+          {landing?.subject === 'CANDIDATE' && landing.candidate ? (
+            <>
+              <CandidateReceiptCard
+                candidate={landing.candidate}
+                projectId={projectId}
+                variant="window"
+                onOpenSession={onOpenSession}
+                onOpenLog={(jobId) => setLog((prev) => (prev?.jobId === jobId ? null : { jobId }))}
+              />
+              {log && row.sessionId ? (
+                <LandingCheckLog
+                  key={`${log.jobId}-${log.claim ?? 0}-${log.round ?? 0}-${log.check ?? 0}`}
+                  sessionId={row.sessionId}
+                  selectors={log}
+                />
+              ) : null}
+            </>
+          ) : null}
           {merge ? <LandingReceiptBlock receipt={landingMergeReceipt(row.promotion, landing)} /> : null}
           {refusal ? <div className="landing-page-error" role="alert">{refusal}</div> : null}
           {row.sessionId == null ? null : landing ? (
@@ -857,6 +876,9 @@ function LandingWindowCard({
     ...sessionQuery(sessionId),
     refetchInterval: (query) => {
       const view = (query.state.data as SessionDetail | undefined)?.landing;
+      if (view?.subject === 'CANDIDATE' && view.candidate) {
+        return isCandidateTerminal(view.candidate.state) ? false : 4_000;
+      }
       return view ? landingRefetchMs(view) : 15_000;
     },
   });
@@ -1033,10 +1055,32 @@ function LandingWindowCard({
         </div>
       ) : null}
       <LandingReply parts={sentence} open={stepsOpen} onToggle={onToggle} />
-      {landing?.pullRequest ? <LandingPullRequest pullRequest={landing.pullRequest} main={main} /> : null}
+      {landing?.subject === 'CANDIDATE' && landing.candidate ? (
+        <div className="landings-window-candidate">
+          <CandidateReceiptCard
+            candidate={landing.candidate}
+            projectId={projectId}
+            variant="window"
+            onOpenSession={onOpenSession}
+            onOpenLog={(jobId) => setLog((prev) => (prev?.jobId === jobId ? null : { jobId }))}
+            onSettled={onSettled}
+            now={now}
+          />
+          {log ? (
+            <LandingCheckLog
+              key={`${log.jobId}-${log.claim ?? 0}-${log.round ?? 0}-${log.check ?? 0}`}
+              sessionId={sessionId}
+              selectors={log}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {landing?.pullRequest && !(landing.subject === 'CANDIDATE' && landing.candidate) ? (
+        <LandingPullRequest pullRequest={landing.pullRequest} main={main} />
+      ) : null}
       {/* What a landing in hand still carries — what stopped it, its clock, who decides and the doors — on the chat's own
           status card, under its steps. */}
-      {running ? null : (
+      {running || (landing?.subject === 'CANDIDATE' && landing.candidate) ? null : (
         <section
           className={`chat-status-card landings-window-card${failedHead ? ' is-failed' : ''}${fixing ? ' is-fixing' : ''}${timedOut ? ' is-timed-out' : ''}${settledAt ? ' is-settled' : ''}`}
           data-state={card?.state ?? outcome?.title ?? ''}
@@ -1426,10 +1470,8 @@ function LandingStepRow({
         onClick={() => setManual(!open)}>
         <span className="chat-tool-caret">{open ? <DownOutlined /> : <RightOutlined />}</span>
         <span className="chat-tool-icon">{STEP_ICON[step.key]}</span>
-        <span className="chat-tool-name">{status === 'skipped' ? `${step.name} · ${TASK_EXEMPT_COPY.SKIPPED}` : step.name}</span>
-        <span className="chat-tool-summary">{status === 'skipped'
-          ? exemptCheckReason(landingCheckTaskExempt(step.summary)?.reason ?? '')
-          : landingTimelineText(step.summary)}</span>
+        <span className="chat-tool-name">{status === 'skipped' ? `${step.name} · Skipped` : step.name}</span>
+        <span className="chat-tool-summary">{landingTimelineText(step.summary)}</span>
         {status === 'skipped' ? <ArrowRightOutlined className="chat-tool-status skipped" />
           : status === 'failed' ? <CloseCircleFilled className="chat-tool-status err" />
           : status === 'running' ? <LoadingOutlined className="chat-tool-status running" spin />

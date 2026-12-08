@@ -1028,6 +1028,7 @@ public enum TranscriptRows {
                  DriveSyncCard.toolName:
                 return false
             default:
+                if LandingCandidateCall.isToolName(name) { return false }
                 // A Drive transfer is its run's card (`groupTransfers`).
                 return DriveTransfer.kind(name) == nil
             }
@@ -1036,7 +1037,8 @@ public enum TranscriptRows {
         // Task/Agent/Workflow: Claude Code's names for a sub-agent and a team of them (the 08-14
         // Agent→Workspace rename had rewritten "Agent" here). Their cards carry work of their own —
         // a nested transcript, progress — and must never fold into a run.
-        case "AskUserQuestion", "ExitPlanMode", "Task", "Agent", "Workflow":
+        case "AskUserQuestion", "ExitPlanMode", "Task", "Agent", "Workflow",
+             "orbit__landing_submit_candidate", "landing_submit_candidate":
             return false
         default:
             return true

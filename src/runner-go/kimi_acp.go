@@ -624,6 +624,10 @@ func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDi
 		// Kimi's own deadline for a call of `orbit mcp` (kimiMCPConfigRecord): a wait ends inside it.
 		envMCPCallTimeout+"="+strconv.Itoa(int(kimiOrbitMCPToolTimeout/time.Second)),
 	)
+	if isLandingReadOnlySession(job) {
+		cmd.Env = append(withoutOrbitGitCredential(cmd.Env), envSessionRole+"="+job.OpenedBy)
+		cmd.Env = append(cmd.Env, readOnlySessionGitEnv()...)
+	}
 	// Runner-hosted background jobs (mcp__orbit__bg_run). Kimi's `orbit` MCP server
 	// is configured with an empty env block on purpose and inherits this process's
 	// environment (kimiMCPConfigRecord), so setting them here is what reaches it.

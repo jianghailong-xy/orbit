@@ -122,6 +122,10 @@ func startKimiServer(ctx context.Context, job *ClaimedSession, execDir, kimiHome
 		envSpawnDepth+"="+strconv.Itoa(job.SpawnDepth),
 		envMCPCallTimeout+"="+strconv.Itoa(int(kimiOrbitMCPToolTimeout/time.Second)),
 	)
+	if isLandingReadOnlySession(job) {
+		cmd.Env = append(withoutOrbitGitCredential(cmd.Env), envSessionRole+"="+job.OpenedBy)
+		cmd.Env = append(cmd.Env, readOnlySessionGitEnv()...)
+	}
 	cmd.Env = append(cmd.Env, bgJobEnvPairs(job.SessionID)...)
 	cmd.Env = envWithValue(cmd.Env, "KIMI_CODE_HOME", kimiHome)
 	cmd.Env = browserOpenerEnv(cmd.Env, job.BrowserEnabled)

@@ -135,8 +135,13 @@ internal fun StartProjectCard(
                 }
             }
             // A record's press is made: no Start, no Chat about this, nothing about what pressing would do.
+            val footerCaption = if (draft.landingPolicy != null) {
+                StartLandingPolicy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest))
+            } else {
+                StartProjectCopy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest))
+            }
             if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && criteria.isNotEmpty(), tag, startTag,
-                StartProjectCopy.barCaption(!hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest)))
+                footerCaption)
         }
     }
 }
@@ -247,7 +252,11 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
         Text(StartProjectCopy.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)),
             Modifier.padding(12.dp).testTag("$tag-settings"), style = MaterialTheme.typography.bodySmall, color = muted)
     } else {
-        StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
+        if (draft.landingPolicy != null) {
+            StartLandingPolicySettings(draft.landingPolicy, plan, hasCoordinator, draft, onDraft, editable, tag, branches, lastChoice)
+        } else {
+            StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
+        }
         Text(StartProjectCopy.howItRunsNote(asked), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
     }
@@ -308,35 +317,6 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                                 }
                                 if (lastChoice != null && main == lastChoice.branch) Hint(RunSettings.lastChoiceFor(lastChoice.repository), "$tag-main-branch-last")
                             }
-                            StartProjectCopy.SettingRow.LANDING_CHECK -> if (draft.line == "MAIN") Hint(LandingCheckCopy.main) else {
-                                OutlinedTextField(draft.landingCheckCommand, { onDraft(draft.copy(landingCheckCommand = it)) }, Modifier.fillMaxWidth()
-                                    .testTag("$tag-landing-check-command"), enabled = editable, placeholder = { Text(LandingCheckCopy.commandPlaceholder) },
-                                    label = { Text(LandingCheckCopy.command) }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
-                                Hint(LandingCheckCopy.hint)
-                                if (draft.landingCheckCommand.isBlank()) Hint(LandingCheckCopy.inheritedCommand(draft.mergeCheckCommand.takeIf { it.isNotBlank() }))
-                                OutlinedTextField(draft.landingCheckTimeoutSeconds?.toString().orEmpty(),
-                                    { if (it.isEmpty() || (it.toIntOrNull() ?: 0) > 0) onDraft(draft.copy(landingCheckTimeoutSeconds = it.toIntOrNull())) },
-                                    Modifier.fillMaxWidth().testTag("$tag-landing-check-timeout"), enabled = editable,
-                                    placeholder = { Text(LandingCheckCopy.timeoutPlaceholder) }, label = { Text(LandingCheckCopy.timeout) }, singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                Hint(LandingCheckCopy.timeoutHint)
-                                if (draft.landingCheckTimeoutSeconds == null) Hint(LandingCheckCopy.inheritedTimeout(draft.mergeCheckTimeoutSeconds))
-                            }
-                            StartProjectCopy.SettingRow.MERGE_CHECK -> {
-                                OutlinedTextField(draft.mergeCheckCommand, { onDraft(draft.copy(mergeCheckCommand = it)) }, Modifier.fillMaxWidth()
-                                    .testTag("$tag-merge-check-command"), enabled = editable, placeholder = { Text(RunSettings.mergeCheckPlaceholder) },
-                                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
-                                Hint(if (draft.agentPushes) RunSettings.mergeCheckHintAgentPush(main) else RunSettings.mergeCheckHint(main))
-                                if (!draft.hasMergeCheck) Hint(RunSettings.mergeCheckNoneSays)
-                                OutlinedTextField(draft.mergeCheckTimeoutSeconds?.toString().orEmpty(),
-                                    { if (it.isEmpty() || (it.toIntOrNull() ?: 0) > 0) onDraft(draft.copy(mergeCheckTimeoutSeconds = it.toIntOrNull())) },
-                                    Modifier.fillMaxWidth().testTag("$tag-merge-check-timeout"), enabled = editable,
-                                    placeholder = { Text(RunSettings.mergeCheckTimeoutPlaceholder) }, label = { Text(RunSettings.mergeCheckTimeout) }, singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                                Hint(RunSettings.mergeCheckTimeoutHint)
-                            }
                             StartProjectCopy.SettingRow.AT_MOST -> Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}", Modifier.weight(1f), color = muted)
                                 Stepper(draft.maxConcurrentTasks, 1..StartProjectCopy.maxConcurrentTasks, editable, "$tag-at-most") { onDraft(draft.copy(maxConcurrentTasks = it)) }
@@ -352,8 +332,7 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
 
 /** Each row's tag after the card's: what a test and the device journeys press. */
 private val rowTags = mapOf(StartProjectCopy.SettingRow.LINE to "line", StartProjectCopy.SettingRow.DELIVERY to "delivery",
-    StartProjectCopy.SettingRow.MAIN_BRANCH to "main-branch", StartProjectCopy.SettingRow.LANDING_CHECK to "landing-check",
-    StartProjectCopy.SettingRow.MERGE_CHECK to "merge-check", StartProjectCopy.SettingRow.AT_MOST to "at-most-row")
+    StartProjectCopy.SettingRow.MAIN_BRANCH to "main-branch", StartProjectCopy.SettingRow.AT_MOST to "at-most-row")
 
 /** One setting: its name at the left, its value and › at the right — ⌄ while its editor is open under it, where the row is. */
 @Composable
@@ -476,7 +455,8 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
     // reads resolve them.
     var edited by rememberSaveable(card.key, card.binding, stateSaver = draftSaver) { mutableStateOf<StartProjectCopy.Draft?>(null) }
     val draft = recorded?.settings?.let { pressed -> StartProjectCopy.Draft(pressed.line, pressed.maxConcurrentTasks,
-        pressed.mergeCheckCommand.orEmpty(), pressed.upstreamRef?.let(RunSettings::mainBranchName), pressed.deliveryMode) }
+        pressed.mergeCheckCommand.orEmpty(), pressed.upstreamRef?.let(RunSettings::mainBranchName), pressed.deliveryMode,
+        landingPolicy = pressed.landingPolicy?.let { lp -> LandingPolicyDraft(lp.authority ?: io.orbitd.android.core.landing.LandingAuthorities.ASK_OWNER, lp.policyText, lp.policyText, lp.hardGuardrails.orEmpty()) }) }
         ?: edited ?: request?.let { StartProjectCopy.Draft.of(it.settings, integration) } ?: StartProjectCopy.Draft("PROJECT_BRANCH", 1)
     Column(Modifier.fillMaxSize()) {
         if (request == null) {
@@ -508,7 +488,7 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
                 tag = card.key, startTag = "${card.key}:${CardVerb.START.name}",
                 onStart = { submit(CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.maxConcurrentTasks,
                     draft.mergeCheckCommand, request.settings.projectBranchName, draft.upstream?.let(RunSettings::mainBranchRef), draft.deliveryMode, draft.landingCheckCommand.takeIf { it.isNotBlank() },
-                    draft.landingCheckTimeoutSeconds, draft.mergeCheckTimeoutSeconds))) },
+                    draft.landingCheckTimeoutSeconds, draft.mergeCheckTimeoutSeconds, draft.landingPolicy?.toInput(draft.upstream)))) },
                 // The tasks the plan names, on the project's page (the browser's link when there is no list to open).
                 onViewTasks = { card.projectId?.let { open("orbit-project:$it") } },
                 onChatAbout = chat, chatEnabled = fresh && !result.busy,
@@ -537,8 +517,17 @@ fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen:
 
 /** An edited draft across recreation; none saved while nothing has been edited. */
 private val draftSaver = Saver<StartProjectCopy.Draft?, List<Any?>>(
-    save = { draft -> draft?.let { listOf(it.line, it.maxConcurrentTasks, it.mergeCheckCommand, it.upstream, it.deliveryMode) } },
-    restore = { StartProjectCopy.Draft(it[0] as String?, it[1] as Int, it[2] as String, it[3] as String?, it[4] as String?) })
+    save = { draft -> draft?.let { listOf(it.line, it.maxConcurrentTasks, it.mergeCheckCommand, it.upstream, it.deliveryMode,
+        it.landingPolicy?.authority, it.landingPolicy?.policyText, it.landingPolicy?.proposedPolicyText, it.landingPolicy?.verifiedWikiCount) } },
+    restore = {
+        val policy = if (it.size >= 9 && it[5] != null) LandingPolicyDraft(
+            authority = it[5] as String,
+            policyText = (it[6] as? String).orEmpty(),
+            proposedPolicyText = (it[7] as? String).orEmpty(),
+            verifiedWikiCount = (it[8] as? Int) ?: 0,
+        ) else null
+        StartProjectCopy.Draft(it[0] as String?, it[1] as Int, it[2] as String, it[3] as String?, it[4] as String?, landingPolicy = policy)
+    })
 
 /** What still comes to the owner once the project starts with these settings, on one tint. */
 @Composable
@@ -560,7 +549,7 @@ private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String
 
 /** How it runs on a request with no line: the one sentence, on the tint the board gives it, and nothing to press. */
 @Composable
-private fun NoLineRow(tag: String) = Text(LandingMeasuredCopy.landsWhenATaskCommits, Modifier.fillMaxWidth()
+private fun NoLineRow(tag: String) = Text(StartProjectCopy.landsWhenATaskCommits, Modifier.fillMaxWidth()
     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)).padding(horizontal = 12.dp, vertical = 12.dp).testTag("$tag-no-line"))
 
 /** A main branch as a row shows it: the name, monospaced, and the › that opens the picker. */

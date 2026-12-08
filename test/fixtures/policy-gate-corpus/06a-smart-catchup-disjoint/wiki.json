@@ -1,0 +1,20 @@
+[
+  {
+    "id": "wiki-web-fast-gate",
+    "kind": "recipe",
+    "status": "active",
+    "trust": "owner",
+    "title": "Web UI verification and English copy gate",
+    "summary": "For src/web/ changes, run `cd src/web && npx tsc --noEmit`, affected vitest specs, and `src/copyLanguage.test.ts`. Under Smart Catch-Up, prior PASSED receipts on the same web change may be marked REUSED citing reusedStepId and originalReceiptBaseSha when `git diff originalReceiptBaseSha..newBaseSha` is completely disjoint from src/web/ and src/shared/.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "src/web/src" }
+    ],
+    "fields": {
+      "triggerPaths": ["src/web/src/components/"]
+    }
+  }
+]

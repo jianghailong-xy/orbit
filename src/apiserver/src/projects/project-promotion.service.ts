@@ -171,6 +171,14 @@ export class ProjectPromotionService {
     tx: Prisma.TransactionClient,
     projectId: string,
   ): Promise<{ promotionId: string } | null> {
+    // Agent-First Landing §5.1 (Phase 2): projects with a sealed ProjectLandingPolicy land via
+    // Coordinator-submitted ProjectLandingCandidate rows rather than legacy v1 ProjectPromotion.
+    const sealedPolicy = await tx.projectLandingPolicy.findFirst({
+      where: { projectId, confirmedAt: { not: null } },
+      select: { id: true },
+    });
+    if (sealedPolicy) return null;
+
     const codebase = await tx.projectCodebase.findFirst({
       where: { projectId, slot: 'primary' },
       select: {

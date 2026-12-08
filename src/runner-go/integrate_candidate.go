@@ -1,0 +1,857 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Layer 3 Agent-First Landing primitives on ProjectIntegrationJob
+// (docs/design/agent-first-landing.md §6.4, §7.1, §7.3, §7.5):
+//
+//   - PREPARE_CANDIDATE: fetches upstreamRef (baseSha) and all sourceCommits[] (refs/heads/project/<slug>
+//     or refs/heads/orbit/task/<id>), merges/rebases cleanly in a scratch worktree, computes
+//     candidateCommitSha + candidateTreeSha, pushes candidateCommitSha to
+//     refs/heads/orbit/candidate/<candidateId>, or reports CONFLICT with conflicting paths and task attribution.
+//   - LANDING_STEP_SHELL: fetches refs/heads/orbit/candidate/<candidateId>, checks out candidateCommitSha,
+//     runs scripts/worktree-overlay.sh, executes the step command in optional cwd, streams redacted logs to
+//     ProjectIntegrationJobLog + 30s outputMovedAt heartbeats, enforces the deterministic 30m zero-output
+//     process-group kill (STEP_OUTPUT_STALLED) + 3h hard wall-clock ceiling, and enforces post-exit
+//     CHECK_MUTATED_TREE.
+//   - LAND_CANDIDATE: fetches the holding ref, asserts candidateCommitSha^{tree} == candidateTreeSha (J2),
+//     runs secretPushRefusalOf, executes synchronous phase = PUSH + direct push / PUSH_AS_ME (retiring the
+//     owner token right after the attempt) / GH006/GH013 or requireGithubPr fallback to
+//     refs/heads/orbit/land/<landingId> (PULL_REQUEST), and cleans up holding refs on settlement.
+
+const (
+	// Operational constants for LANDING_STEP_SHELL (agent-first-landing.md §7.3): never a project form field.
+	landingStepIdleOutputTimeout = 30 * time.Minute
+	landingStepHardWallCeiling   = 3 * time.Hour
+
+	stepOutputStalledCode = "STEP_OUTPUT_STALLED"
+	stepWallTimeoutCode   = "STEP_WALL_TIMEOUT"
+
+	taskHoldingRefPrefix = "refs/heads/orbit/task/"
+)
+
+// candidateHoldingRefFor returns the holding ref `refs/heads/orbit/candidate/<candidateId>` named by cmd.
+func candidateHoldingRefFor(cmd IntegrationJobCommand) string {
+	if ref := strings.TrimSpace(cmd.CandidateRef); ref != "" {
+		return ref
+	}
+	if id := strings.TrimSpace(cmd.CandidateID); id != "" {
+		return candidateHoldingRefPrefix + id
+	}
+	return ""
+}
+
+func isValidCandidateHoldingRef(ref string) bool {
+	return strings.HasPrefix(ref, candidateHoldingRefPrefix) && len(ref) > len(candidateHoldingRefPrefix)
+}
+
+// prepareCandidateOnce executes one PREPARE_CANDIDATE job (agent-first-landing.md §7.1).
+func prepareCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, report integrationReporter, progress *integrationProgress) integrationResult {
+	remote := cmd.RemoteName
+	if remote == "" {
+		remote = "origin"
+	}
+	local := cmd.RefAuthority == "RUNNER_LOCAL"
+	upstreamRef := firstNonEmpty(strings.TrimSpace(cmd.UpstreamRef), strings.TrimSpace(cmd.TargetRef))
+	candidateRef := candidateHoldingRefFor(cmd)
+	if !isValidCandidateHoldingRef(candidateRef) {
+		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
+			"candidateId":  cmd.CandidateID,
+			"candidateRef": candidateRef,
+			"detail":       "PREPARE_CANDIDATE requires a holding ref under refs/heads/orbit/candidate/",
+		})
+	}
+	if upstreamRef == "" {
+		return errorResult("FETCH", "BASE_REF_NOT_FOUND", map[string]any{
+			"detail": "PREPARE_CANDIDATE requires upstreamRef",
+		})
+	}
+
+	sources := cmd.CandidateSourceCommits
+	if len(sources) == 0 && (strings.TrimSpace(cmd.SourceSha) != "" || strings.TrimSpace(cmd.SourceRef) != "") {
+		sources = []IntegrationCandidateSourceCommit{{
+			Sha: strings.TrimSpace(cmd.SourceSha),
+			Ref: strings.TrimSpace(cmd.SourceRef),
+		}}
+	}
+	if len(sources) == 0 {
+		return errorResult("FETCH", "SOURCE_BRANCH_MISSING", map[string]any{
+			"detail": "PREPARE_CANDIDATE requires at least one source commit or ref",
+		})
+	}
+
+	// ── FETCH ────────────────────────────────────────────────────────────────────────────────
+	report("FETCH", nil)
+	if !local {
+		if err := integrationFetch(repoRoot, remote, upstreamRef); err != nil {
+			return fetchRefFailure("FETCH", repoRoot, remote, upstreamRef, err, "BASE_REF_NOT_FOUND")
+		}
+	}
+	baseSha, err := integrationTip(repoRoot, remote, upstreamRef, local)
+	if err != nil || !fullSha.MatchString(strings.ToLower(strings.TrimSpace(baseSha))) {
+		return errorResult("FETCH", "BASE_REF_NOT_FOUND", map[string]any{
+			"ref": upstreamRef, "detail": errText(err),
+		})
+	}
+	baseSha = strings.ToLower(strings.TrimSpace(baseSha))
+
+	type resolvedSource struct {
+		taskID string
+		sha    string
+		ref    string
+	}
+	fetchedRefs := map[string]bool{}
+	resolved := make([]resolvedSource, 0, len(sources))
+	for _, src := range sources {
+		ref := strings.TrimSpace(src.Ref)
+		sha := strings.ToLower(strings.TrimSpace(src.Sha))
+		if !local && ref != "" && !fetchedRefs[ref] {
+			if err := integrationFetch(repoRoot, remote, ref); err != nil {
+				return fetchRefFailure("FETCH", repoRoot, remote, ref, err, "SOURCE_BRANCH_MISSING")
+			}
+			fetchedRefs[ref] = true
+		}
+		if sha != "" {
+			if !fullSha.MatchString(sha) {
+				return errorResult("FETCH", "WORK_COMMIT_MISSING", map[string]any{
+					"sha": src.Sha, "ref": ref, "taskId": src.TaskID,
+					"detail": fmt.Sprintf("source commit %q is not a 40-hex commit SHA", src.Sha),
+				})
+			}
+			if _, probe := git(repoRoot, "rev-parse", "--verify", "--quiet", sha+"^{commit}"); probe != nil {
+				return errorResult("FETCH", "WORK_COMMIT_MISSING", map[string]any{
+					"sha": sha, "ref": ref, "taskId": src.TaskID,
+					"detail": "source commit " + sha + " is not in this runner's repository",
+				})
+			}
+		} else {
+			if ref == "" {
+				return errorResult("FETCH", "SOURCE_BRANCH_MISSING", map[string]any{
+					"taskId": src.TaskID,
+					"detail": "source entry has neither sha nor ref",
+				})
+			}
+			tip, tipErr := integrationTip(repoRoot, remote, ref, local)
+			if tipErr != nil || !fullSha.MatchString(strings.ToLower(strings.TrimSpace(tip))) {
+				return errorResult("FETCH", "SOURCE_BRANCH_MISSING", map[string]any{
+					"ref": ref, "taskId": src.TaskID, "detail": errText(tipErr),
+				})
+			}
+			sha = strings.ToLower(strings.TrimSpace(tip))
+		}
+		resolved = append(resolved, resolvedSource{taskID: src.TaskID, sha: sha, ref: ref})
+	}
+
+	result := integrationResult{
+		SourceSha:       resolved[len(resolved)-1].sha,
+		TargetShaBefore: baseSha,
+		UpstreamSha:     baseSha,
+	}
+
+	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, baseSha); err != nil {
+		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
+			"detail": "could not stage a candidate scratch worktree: " + gitStderr(err),
+		})
+	}
+
+	// ── MERGE / REBASE ───────────────────────────────────────────────────────────────────────
+	current := baseSha
+	appliedAny := false
+	for _, src := range resolved {
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "MERGE")
+		}
+		if isAncestor(scratch, src.sha, current) {
+			continue
+		}
+		fork, _ := git(scratch, "merge-base", src.sha, current)
+		merges, _ := git(scratch, "rev-list", "--merges", fork+".."+src.sha)
+		useRebase := len(resolved) == 1 && !strings.HasPrefix(src.ref, "refs/heads/project/") && strings.TrimSpace(merges) == "" && fork != ""
+		if useRebase {
+			report("REBASE", nil)
+			rebased, conflicts, rebaseErr := integrationRebase(scratch, current, fork, src.sha)
+			if rebaseErr != nil {
+				result.State, result.Phase, result.Conflicts = "CONFLICT", "REBASE", conflicts
+				result.ErrorDetail = candidateConflictDetail(src.taskID, src.sha, src.ref, conflicts)
+				return result
+			}
+			if rebased != current {
+				current = strings.ToLower(strings.TrimSpace(rebased))
+				appliedAny = true
+			}
+		} else {
+			report("MERGE", nil)
+			label := firstNonEmpty(src.ref, shortSha(src.sha))
+			merged, conflicts, mergeErr := integrationMerge(scratch, src.sha,
+				fmt.Sprintf("Prepare candidate %s: merge %s", firstNonEmpty(cmd.CandidateID, cmd.JobID), label))
+			if mergeErr != nil {
+				result.State, result.Phase, result.Conflicts = "CONFLICT", "MERGE", conflicts
+				result.ErrorDetail = candidateConflictDetail(src.taskID, src.sha, src.ref, conflicts)
+				return result
+			}
+			current = strings.ToLower(strings.TrimSpace(merged))
+			appliedAny = true
+		}
+	}
+
+	if !appliedAny || current == baseSha {
+		result.State, result.Phase = "ALREADY_LANDED", "MERGE"
+		return result
+	}
+
+	treeSha, err := git(scratch, "rev-parse", current+"^{tree}")
+	if err != nil || !fullSha.MatchString(strings.ToLower(strings.TrimSpace(treeSha))) {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "MERGE", "CHECK_MUTATED_TREE"
+		result.ErrorDetail = map[string]any{"detail": "could not read candidate tree: " + errText(err)}
+		return result
+	}
+	treeSha = strings.ToLower(strings.TrimSpace(treeSha))
+	result.TestedSha = current
+	result.TestedTreeSha = treeSha
+	if ahead, err := git(scratch, "rev-list", "--count", baseSha+".."+current); err == nil {
+		if n, convErr := strconv.Atoi(strings.TrimSpace(ahead)); convErr == nil {
+			result.AheadOfUpstream = &n
+		}
+	}
+	if files, err := git(scratch, "diff", "--name-only", baseSha, current); err == nil {
+		n := len(strings.Fields(files))
+		result.FilesChanged = &n
+	}
+
+	// ── PUSH holding ref `refs/heads/orbit/candidate/<candidateId>` ──────────────────────────
+	report("PUSH", nil)
+	if stopped, ok := askBeforePush(stop, progress, integrationPushFacts{
+		TestedSha: current, TestedTreeSha: treeSha,
+		SourceSha: result.SourceSha, TargetShaBefore: baseSha,
+	}); !ok {
+		return stopped
+	}
+	if local {
+		if _, err := git(repoRoot, "update-ref", candidateRef, current); err != nil {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
+			result.ErrorDetail = map[string]any{"candidateRef": candidateRef, "detail": clip(gitStderr(err), 2000)}
+			return result
+		}
+	} else {
+		if _, err := networkGit(scratch, networkGitTimeout, "push", remote, current+":"+candidateRef); err != nil {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
+			result.ErrorDetail = map[string]any{"candidateRef": candidateRef, "detail": clip(gitStderr(err), 2000)}
+			return result
+		}
+	}
+
+	// ── VERIFY holding ref read-back ─────────────────────────────────────────────────────────
+	report("VERIFY", nil)
+	var readBack string
+	if local {
+		readBack, err = git(repoRoot, "rev-parse", "--verify", "--quiet", candidateRef+"^{commit}")
+	} else {
+		readBack, err = remoteRefSha(scratch, remote, candidateRef)
+	}
+	readBack = strings.ToLower(strings.TrimSpace(readBack))
+	if err != nil || readBack != current {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+		result.ErrorDetail = map[string]any{
+			"candidateRef": candidateRef,
+			"expectedSha":  current,
+			"actualSha":    readBack,
+			"detail":       errText(err),
+		}
+		return result
+	}
+	result.State, result.Phase = "READY", "VERIFY"
+	return result
+}
+
+func candidateConflictDetail(taskID, sha, ref string, conflicts []string) map[string]any {
+	detail := map[string]any{
+		"conflictSha": sha,
+		"conflicts":   conflicts,
+	}
+	if ref != "" {
+		detail["conflictRef"] = ref
+	}
+	if taskID != "" {
+		detail["taskId"] = taskID
+		detail["conflictTaskId"] = taskID
+	}
+	return detail
+}
+
+// landingStepShellOnce executes one LANDING_STEP_SHELL job (agent-first-landing.md §6.4, §7.1, §7.3).
+func landingStepShellOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, report integrationReporter, progress *integrationProgress) integrationResult {
+	remote := cmd.RemoteName
+	if remote == "" {
+		remote = "origin"
+	}
+	local := cmd.RefAuthority == "RUNNER_LOCAL"
+	candidateRef := candidateHoldingRefFor(cmd)
+	candidateCommitSha := strings.ToLower(strings.TrimSpace(cmd.CandidateCommitSha))
+	if !fullSha.MatchString(candidateCommitSha) {
+		return errorResult("FETCH", "WORK_COMMIT_MISSING", map[string]any{
+			"candidateCommitSha": cmd.CandidateCommitSha,
+			"detail":             "LANDING_STEP_SHELL requires an exact 40-hex candidateCommitSha",
+		})
+	}
+	if cmd.ShellStep == nil || strings.TrimSpace(cmd.ShellStep.Command) == "" {
+		return errorResult("CHECK", "CHECK_TREE_UNPREPARED", map[string]any{
+			"planStepId": cmd.PlanStepID,
+			"detail":     "LANDING_STEP_SHELL requires a non-empty shellStep.command",
+		})
+	}
+
+	// ── FETCH ────────────────────────────────────────────────────────────────────────────────
+	report("FETCH", nil)
+	if candidateRef != "" && !local {
+		if err := integrationFetch(repoRoot, remote, candidateRef); err != nil {
+			return fetchRefFailure("FETCH", repoRoot, remote, candidateRef, err, "BASE_REF_NOT_FOUND")
+		}
+	}
+	if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", candidateCommitSha+"^{commit}"); err != nil {
+		return errorResult("FETCH", "WORK_COMMIT_MISSING", map[string]any{
+			"candidateRef":       candidateRef,
+			"candidateCommitSha": candidateCommitSha,
+			"detail":             "candidate commit " + candidateCommitSha + " is not in this runner's repository",
+		})
+	}
+	actualTreeSha, err := git(repoRoot, "rev-parse", candidateCommitSha+"^{tree}")
+	if err != nil || !fullSha.MatchString(strings.ToLower(strings.TrimSpace(actualTreeSha))) {
+		return errorResult("FETCH", "LANDED_TREE_MISMATCH", map[string]any{
+			"candidateCommitSha": candidateCommitSha,
+			"detail":             "could not read candidate tree: " + errText(err),
+		})
+	}
+	actualTreeSha = strings.ToLower(strings.TrimSpace(actualTreeSha))
+	if expectedTree := strings.ToLower(strings.TrimSpace(cmd.CandidateTreeSha)); expectedTree != "" && actualTreeSha != expectedTree {
+		return errorResult("FETCH", "LANDED_TREE_MISMATCH", map[string]any{
+			"candidateCommitSha": candidateCommitSha,
+			"expectedTree":       expectedTree,
+			"actualTree":         actualTreeSha,
+		})
+	}
+
+	result := integrationResult{
+		SourceSha:     candidateCommitSha,
+		TestedSha:     candidateCommitSha,
+		TestedTreeSha: actualTreeSha,
+	}
+
+	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, candidateCommitSha); err != nil {
+		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
+			"detail": "could not stage candidate step worktree: " + gitStderr(err),
+		})
+	}
+
+	// ── CHECK: worktree-overlay.sh + step command ────────────────────────────────────────────
+	report("CHECK", nil)
+	if err := prepareIntegrationTree(stop, scratch, progress); err != nil {
+		if stopped, ok := integrationStopResult(err, "CHECK"); ok {
+			return stopped
+		}
+		markUnprepared(&result, err)
+		return result
+	}
+
+	execDir, err := resolveCandidateStepCwd(scratch, cmd.ShellStep.Cwd)
+	if err != nil {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "CHECK", "CHECK_TREE_UNPREPARED"
+		result.ErrorDetail = map[string]any{
+			"planStepId": cmd.PlanStepID,
+			"cwd":        cmd.ShellStep.Cwd,
+			"detail":     err.Error(),
+		}
+		return result
+	}
+
+	expectedExit := 0
+	if cmd.ShellStep.ExpectedExitCode != nil {
+		expectedExit = *cmd.ShellStep.ExpectedExitCode
+	}
+	idleLimit := cmd.idleOutputTimeout
+	if idleLimit <= 0 {
+		idleLimit = landingStepIdleOutputTimeout
+	}
+	hardCeiling := cmd.hardWallCeiling
+	if hardCeiling <= 0 {
+		hardCeiling = landingStepHardWallCeiling
+	}
+
+	started := time.Now()
+	const wireCheckName = "LANDING_CHECK"
+	currentCheck := &IntegrationJobCurrentCheck{
+		Name:          wireCheckName,
+		Index:         1,
+		Count:         1,
+		BudgetSeconds: int(hardCeiling / time.Second),
+		StartedAt:     started.UTC().Format(time.RFC3339Nano),
+	}
+	output, runErr, stopErr, limitCause := runIntegrationCommandWithIdleLimit(
+		stop, execDir, cmd.ShellStep.Command, idleLimit, hardCeiling,
+		func(out *integrationOutput) {
+			if progress != nil {
+				progress.beginStep("CHECK", "", currentCheck, out)
+				progress.uploadOutput(out, IntegrationJobOutputCheck{Name: wireCheckName, Index: 1})
+			}
+		},
+	)
+	if progress != nil {
+		progress.endStep()
+	}
+
+	outcome := IntegrationCheckResult{
+		Name:             wireCheckName,
+		Command:          cmd.ShellStep.Command,
+		ExpectedExitCode: expectedExit,
+		DurationMs:       time.Since(started).Milliseconds(),
+		OutputTail:       output.text(progress.redactor()),
+	}
+	if stopErr != nil {
+		return integrationStepEnded(stopErr, "CHECK")
+	}
+
+	switch {
+	case errors.Is(limitCause, errStepOutputStalled):
+		outcome.TimedOut = true
+		addFailureLines(&outcome, output, 1, progress)
+		result.Checks = []IntegrationCheckResult{outcome}
+		result.State, result.Phase, result.ErrorCode = "CHECK_FAILED", "CHECK", stepOutputStalledCode
+		result.ErrorDetail = map[string]any{
+			"planStepId":         cmd.PlanStepID,
+			"stepName":           cmd.ShellStep.Name,
+			"idleTimeoutSeconds": int(idleLimit / time.Second),
+			"idleTimeoutMs":      idleLimit.Milliseconds(),
+			"outputTail":         outcome.OutputTail,
+			"detail":             fmt.Sprintf("step produced zero stdout/stderr bytes for %s; process group killed", idleLimit),
+		}
+		return result
+	case errors.Is(limitCause, errStepHardCeiling):
+		outcome.TimedOut = true
+		addFailureLines(&outcome, output, 1, progress)
+		result.Checks = []IntegrationCheckResult{outcome}
+		result.State, result.Phase, result.ErrorCode = "CHECK_FAILED", "CHECK", stepWallTimeoutCode
+		result.ErrorDetail = map[string]any{
+			"planStepId":         cmd.PlanStepID,
+			"stepName":           cmd.ShellStep.Name,
+			"wallCeilingSeconds": int(hardCeiling / time.Second),
+			"outputTail":         outcome.OutputTail,
+			"detail":             fmt.Sprintf("step exceeded %s hard wall-clock ceiling; process group killed", hardCeiling),
+		}
+		return result
+	}
+
+	var exitErr *exec.ExitError
+	switch {
+	case runErr == nil:
+		zero := 0
+		outcome.ExitCode = &zero
+	case errors.As(runErr, &exitErr):
+		code := exitErr.ExitCode()
+		if code >= 0 {
+			outcome.ExitCode = &code
+		}
+	default:
+		outcome.OutputTail = tailOf(outcome.OutputTail+"\n"+runErr.Error(), integrationOutputTail)
+	}
+	addFailureLines(&outcome, output, 1, progress)
+	result.Checks = []IntegrationCheckResult{outcome}
+
+	// Post-exit CHECK_MUTATED_TREE (agent-first-landing.md §6.4, §9.2): verify HEAD and tracked tree
+	// are completely untouched by the shell step before accepting a pass (or even a failure).
+	head, _ := git(scratch, "rev-parse", "HEAD")
+	head = strings.ToLower(strings.TrimSpace(head))
+	dirty, _ := git(scratch, "status", "--porcelain", "--untracked-files=no")
+	if head != candidateCommitSha || strings.TrimSpace(dirty) != "" {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "CHECK", checkMutatedTreeCode
+		result.ErrorDetail = map[string]any{
+			"planStepId": cmd.PlanStepID,
+			"head":       head,
+			"expected":   candidateCommitSha,
+			"dirty":      clip(dirty, 2000),
+		}
+		return result
+	}
+
+	if outcome.ExitCode == nil || *outcome.ExitCode != expectedExit {
+		result.State, result.Phase = "CHECK_FAILED", "CHECK"
+		return result
+	}
+	result.State, result.Phase = "READY", "CHECK"
+	return result
+}
+
+// resolveCandidateStepCwd resolves optional shellStep.cwd relative to the candidate scratch worktree,
+// rejecting paths that escape the scratch root or do not exist as directories.
+func resolveCandidateStepCwd(scratch, cwd string) (string, error) {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" || cwd == "." {
+		return scratch, nil
+	}
+	if filepath.IsAbs(cwd) {
+		return "", fmt.Errorf("shellStep.cwd must be relative to the repository root, got %q", cwd)
+	}
+	absScratch, err := filepath.Abs(scratch)
+	if err != nil {
+		return "", err
+	}
+	joined := filepath.Join(absScratch, filepath.FromSlash(cwd))
+	rel, err := filepath.Rel(absScratch, joined)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("shellStep.cwd %q escapes the candidate worktree", cwd)
+	}
+	info, err := os.Stat(joined)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("shellStep.cwd %q is not an existing directory in the candidate worktree", cwd)
+	}
+	return joined, nil
+}
+
+// runIntegrationCommandWithIdleLimit runs a shell step command with deterministic zero-output
+// process-group kill (idleLimit) and an absolute wall-clock ceiling (hardCeiling). Every byte
+// written to stdout or stderr resets the idle timer; silence for idleLimit or total duration past
+// hardCeiling cancels the step context and kills the entire process group.
+func runIntegrationCommandWithIdleLimit(
+	stop context.Context,
+	dir, command string,
+	idleLimit, hardCeiling time.Duration,
+	onStart func(*integrationOutput),
+) (*integrationOutput, error, error, error) {
+	stepCtx, cancelStep := context.WithCancelCause(stop)
+	defer cancelStep(nil)
+
+	if hardCeiling > 0 {
+		hardTimer := time.AfterFunc(hardCeiling, func() {
+			cancelStep(errStepHardCeiling)
+		})
+		defer hardTimer.Stop()
+	}
+
+	doneWatch := make(chan struct{})
+	var watchDone chan struct{}
+	output, runErr, stopErr := runIntegrationCommand(stepCtx, dir, command, func(out *integrationOutput) {
+		if onStart != nil {
+			onStart(out)
+		}
+		if idleLimit > 0 {
+			watchDone = make(chan struct{})
+			go func() {
+				defer close(watchDone)
+				timer := time.NewTimer(idleLimit)
+				defer timer.Stop()
+				for {
+					select {
+					case <-doneWatch:
+						return
+					case <-stepCtx.Done():
+						return
+					case <-out.writeNotify:
+						if !timer.Stop() {
+							select {
+							case <-timer.C:
+							default:
+							}
+						}
+						timer.Reset(idleLimit)
+					case <-timer.C:
+						cancelStep(errStepOutputStalled)
+						return
+					}
+				}
+			}()
+		}
+	})
+	close(doneWatch)
+	if watchDone != nil {
+		<-watchDone
+	}
+	cause := context.Cause(stepCtx)
+	if errors.Is(cause, errStepOutputStalled) || errors.Is(cause, errStepHardCeiling) {
+		return output, runErr, stopErr, cause
+	}
+	return output, runErr, stopErr, nil
+}
+
+// landCandidateOnce executes one LAND_CANDIDATE job (agent-first-landing.md §7.1, §7.5).
+func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, report integrationReporter, progress *integrationProgress) integrationResult {
+	remote := cmd.RemoteName
+	if remote == "" {
+		remote = "origin"
+	}
+	local := cmd.RefAuthority == "RUNNER_LOCAL"
+	upstreamRef := firstNonEmpty(strings.TrimSpace(cmd.UpstreamRef), strings.TrimSpace(cmd.TargetRef))
+	candidateRef := candidateHoldingRefFor(cmd)
+	candidateCommitSha := strings.ToLower(strings.TrimSpace(cmd.CandidateCommitSha))
+	candidateTreeSha := strings.ToLower(strings.TrimSpace(cmd.CandidateTreeSha))
+
+	if !isValidCandidateHoldingRef(candidateRef) {
+		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
+			"candidateId":  cmd.CandidateID,
+			"candidateRef": candidateRef,
+			"detail":       "LAND_CANDIDATE requires a holding ref under refs/heads/orbit/candidate/",
+		})
+	}
+	if upstreamRef == "" {
+		return errorResult("FETCH", "BASE_REF_NOT_FOUND", map[string]any{
+			"detail": "LAND_CANDIDATE requires upstreamRef",
+		})
+	}
+	if !fullSha.MatchString(candidateCommitSha) || !fullSha.MatchString(candidateTreeSha) {
+		return errorResult("FETCH", "LANDED_TREE_MISMATCH", map[string]any{
+			"candidateCommitSha": cmd.CandidateCommitSha,
+			"candidateTreeSha":   cmd.CandidateTreeSha,
+			"detail":             "LAND_CANDIDATE requires exact 40-hex candidateCommitSha and candidateTreeSha",
+		})
+	}
+
+	// ── FETCH ────────────────────────────────────────────────────────────────────────────────
+	report("FETCH", nil)
+	if !local {
+		if err := integrationFetch(repoRoot, remote, upstreamRef); err != nil {
+			return fetchRefFailure("FETCH", repoRoot, remote, upstreamRef, err, "BASE_REF_NOT_FOUND")
+		}
+		if err := integrationFetch(repoRoot, remote, candidateRef); err != nil {
+			return fetchRefFailure("FETCH", repoRoot, remote, candidateRef, err, "SOURCE_BRANCH_MISSING")
+		}
+	}
+	upstreamSha, err := integrationTip(repoRoot, remote, upstreamRef, local)
+	if err != nil || !fullSha.MatchString(strings.ToLower(strings.TrimSpace(upstreamSha))) {
+		return errorResult("FETCH", "BASE_REF_NOT_FOUND", map[string]any{
+			"ref": upstreamRef, "detail": errText(err),
+		})
+	}
+	upstreamSha = strings.ToLower(strings.TrimSpace(upstreamSha))
+
+	holdingTip, err := integrationTip(repoRoot, remote, candidateRef, local)
+	if err != nil || !fullSha.MatchString(strings.ToLower(strings.TrimSpace(holdingTip))) {
+		return errorResult("FETCH", "SOURCE_BRANCH_MISSING", map[string]any{
+			"ref": candidateRef, "detail": errText(err),
+		})
+	}
+	holdingTip = strings.ToLower(strings.TrimSpace(holdingTip))
+	if holdingTip != candidateCommitSha {
+		return errorResult("FETCH", "LANDED_TREE_MISMATCH", map[string]any{
+			"candidateRef": candidateRef,
+			"expectedSha":  candidateCommitSha,
+			"actualSha":    holdingTip,
+			"detail":       "holding ref does not point to the verified candidateCommitSha",
+		})
+	}
+
+	result := integrationResult{
+		SourceSha:       candidateCommitSha,
+		TargetShaBefore: upstreamSha,
+		UpstreamSha:     upstreamSha,
+		TestedSha:       candidateCommitSha,
+	}
+	result.UnknownPushes = checkUnknownPushes(repoRoot, upstreamSha, cmd.UnknownPushes)
+
+	if _, err := git(repoRoot, "worktree", "add", "--detach", scratch, candidateCommitSha); err != nil {
+		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
+			"detail": "could not stage candidate land worktree: " + gitStderr(err),
+		})
+	}
+
+	// ── J2: verified tree == landed tree ─────────────────────────────────────────────────────
+	actualTreeSha, err := git(scratch, "rev-parse", candidateCommitSha+"^{tree}")
+	actualTreeSha = strings.ToLower(strings.TrimSpace(actualTreeSha))
+	if err != nil || actualTreeSha != candidateTreeSha {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+		result.ErrorDetail = map[string]any{
+			"candidateCommitSha": candidateCommitSha,
+			"expectedTree":       candidateTreeSha,
+			"actualTree":         actualTreeSha,
+		}
+		return result
+	}
+	result.TestedTreeSha = candidateTreeSha
+
+	// Already on upstream: settle without pushing and clean up holding refs.
+	if isAncestor(scratch, candidateCommitSha, upstreamSha) {
+		cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef, cmd.CandidateSourceCommits, local)
+		result.State, result.Phase = "ALREADY_LANDED", "VERIFY"
+		return result
+	}
+
+	// Upstream moved out from under candidateCommitSha before push: report TARGET_MOVED so
+	// Smart Catch-Up (D3) creates a child candidate on the new upstream tip.
+	if !isAncestor(scratch, upstreamSha, candidateCommitSha) {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "TARGET_MOVED"
+		fromSha := strings.TrimSpace(cmd.UpstreamShaChecked)
+		if fromSha == "" {
+			fromSha, _ = git(scratch, "merge-base", candidateCommitSha, upstreamSha)
+			fromSha = strings.TrimSpace(fromSha)
+		}
+		if fromSha != "" && fromSha != upstreamSha {
+			result.UpstreamMovedCommits = movedCommits(repoRoot, fromSha, upstreamSha)
+		}
+		result.ErrorDetail = map[string]any{
+			"detail": fmt.Sprintf("%s moved to %s and is no longer an ancestor of candidate %s",
+				upstreamRef, shortSha(upstreamSha), shortSha(candidateCommitSha)),
+		}
+		return result
+	}
+
+	// ── Synchronous PUSH boundary ────────────────────────────────────────────────────────────
+	report("PUSH", nil)
+	if stopped, ok := askBeforePush(stop, progress, integrationPushFacts{
+		TestedSha: candidateCommitSha, TestedTreeSha: candidateTreeSha,
+		SourceSha: candidateCommitSha, TargetShaBefore: upstreamSha,
+	}); !ok {
+		return stopped
+	}
+
+	// Secret scan before any push (direct or PR branch).
+	if refusal := secretPushRefusalOf(repoRoot, []string{candidateCommitSha}, upstreamSha); refusal != "" {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
+		result.ErrorDetail = map[string]any{"detail": refusal}
+		return result
+	}
+
+	viaPullRequest := landsCandidateThroughPullRequest(cmd, local)
+	// Hard guardrail requireGithubPr (§7.5) or already-open Orbit PR goes straight to landingRef.
+	if cmd.RequireGithubPr && !local {
+		if strings.TrimSpace(cmd.LandingRef) == "" {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_PROTECTED"
+			result.ErrorDetail = map[string]any{
+				"detail": "requireGithubPr is enabled but no landingRef was provided",
+			}
+			return result
+		}
+		return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, "")
+	}
+	if viaPullRequest && cmd.PullRequestOpen {
+		return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, "")
+	}
+
+	// Direct push (or PUSH_AS_ME with immediate token retirement after the single push attempt).
+	owner, refusal := ownerCredentialForJob(cmd, scratch, remote, viaPullRequest, progress)
+	if refusal != "" {
+		return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, refusal)
+	}
+	usedOwner := owner != nil
+	mergeLock.Lock()
+	unlockCheckout := lockMainCheckout(repoRoot)
+	ownerSaid, pushErr := pushIntegrationTarget(owner, repoRoot, scratch, remote, upstreamRef, candidateCommitSha, upstreamSha, local)
+	if pushErr == nil {
+		advanceLocalRef(repoRoot, upstreamRef, candidateCommitSha)
+	}
+	unlockCheckout()
+	mergeLock.Unlock()
+	// Retire the owner's token immediately after the push attempt completes.
+	retireOwnerCredential(owner, progress)
+
+	if pushErr != nil && usedOwner {
+		if refusal, ok := ownerPushRefusal(ownerSaid, pushErr); ok {
+			return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, refusal)
+		}
+	}
+	if pushErr != nil {
+		stderr := gitStderr(pushErr)
+		if (cmd.LandVia != "" || viaPullRequest) && isProtectedRefusal(stderr) {
+			if viaPullRequest {
+				return toLandingBranch(result, cmd, scratch, remote, candidateCommitSha, candidateTreeSha, upstreamSha, githubRefusalWords(stderr))
+			}
+			return protectedPushResult(result, stderr)
+		}
+		result.State, result.Phase = "ERROR", "PUSH"
+		if isNonFastForward(stderr) {
+			result.ErrorCode = "TARGET_MOVED"
+			if movedTo := refreshedUpstreamTip(repoRoot, remote, upstreamRef, local); movedTo != "" && movedTo != upstreamSha {
+				result.UpstreamMovedCommits = movedCommits(repoRoot, upstreamSha, movedTo)
+			}
+		} else {
+			result.ErrorCode = "PUSH_REJECTED"
+		}
+		result.ErrorDetail = map[string]any{"detail": clip(stderr, 2000)}
+		return result
+	}
+
+	// ── VERIFY ───────────────────────────────────────────────────────────────────────────────
+	report("VERIFY", nil)
+	if !local {
+		if err := integrationFetch(repoRoot, remote, upstreamRef); err != nil {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+			result.ErrorDetail = map[string]any{"detail": "could not read the upstream back: " + gitStderr(err)}
+			return result
+		}
+	}
+	landed, _ := integrationTip(repoRoot, remote, upstreamRef, local)
+	landed = strings.ToLower(strings.TrimSpace(landed))
+	landedTree, _ := git(repoRoot, "rev-parse", landed+"^{tree}")
+	landedTree = strings.ToLower(strings.TrimSpace(landedTree))
+	if landed != candidateCommitSha || landedTree != candidateTreeSha {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+		result.ErrorDetail = map[string]any{
+			"expectedSha":  candidateCommitSha,
+			"actualSha":    landed,
+			"expectedTree": candidateTreeSha,
+			"actualTree":   landedTree,
+		}
+		return result
+	}
+
+	// Best-effort cleanup of holding refs on settlement (never fails an already-verified LANDED result).
+	cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef, cmd.CandidateSourceCommits, local)
+
+	result.LandedSha = landed
+	result.LandedTreeSha = landedTree
+	if usedOwner {
+		result.PushedAs, result.BypassedRules = pushedAsOwner, bypassedRulesOf(ownerSaid)
+	}
+	result.State, result.Phase = "LANDED", "VERIFY"
+	return result
+}
+
+// retireOwnerCredential scrubs the owner's Push-as-me token from memory immediately after its
+// single LAND_CANDIDATE push attempt so the secret cannot outlive the push boundary.
+func retireOwnerCredential(owner *orbitGitCredential, progress *integrationProgress) {
+	if owner != nil {
+		owner.Password = ""
+	}
+	if progress != nil {
+		if progress.owner != nil {
+			progress.owner.Password = ""
+		}
+		progress.owner = nil
+	}
+}
+
+// cleanupCandidateHoldingRefs removes refs/heads/orbit/candidate/<id> and any task holding refs
+// (refs/heads/orbit/task/<id>) once a candidate has settled. Never touches upstream or project refs.
+func cleanupCandidateHoldingRefs(repoRoot, scratch, remote, candidateRef string, sources []IntegrationCandidateSourceCommit, local bool) {
+	refs := make([]string, 0, 1+len(sources))
+	seen := map[string]bool{}
+	add := func(ref string) {
+		ref = strings.TrimSpace(ref)
+		if ref == "" || seen[ref] {
+			return
+		}
+		if !strings.HasPrefix(ref, candidateHoldingRefPrefix) && !strings.HasPrefix(ref, taskHoldingRefPrefix) {
+			return
+		}
+		seen[ref] = true
+		refs = append(refs, ref)
+	}
+	add(candidateRef)
+	for _, src := range sources {
+		add(src.Ref)
+	}
+	for _, ref := range refs {
+		if local {
+			_, _ = git(repoRoot, "update-ref", "-d", ref)
+			continue
+		}
+		_, _ = networkGit(scratch, networkGitTimeout, "push", remote, ":"+ref)
+		branch := strings.TrimPrefix(ref, "refs/heads/")
+		_, _ = git(repoRoot, "update-ref", "-d", "refs/remotes/"+remote+"/"+branch)
+	}
+}

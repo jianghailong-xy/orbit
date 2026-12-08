@@ -343,11 +343,10 @@ private fun IntegrationCheckBody(input: JsonObject) {
         listOf("landing", "merge").forEach { layer ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (layer == "landing") LandingCheckCopy.label else "Merge check", style = MaterialTheme.typography.titleSmall)
-                Text(if (layer == "landing") LandingCheckCopy.hint else "Runs before merging into main.")
                 listOf(false, true).forEach { after ->
                     Text(if (after) "after" else "now", style = MaterialTheme.typography.labelMedium)
                     CodeText(IntegrationCheckProposal.command(input, layer, after), "sh")
-                    Text("${LandingCheckCopy.timeout}: ${IntegrationCheckProposal.timeout(input, layer, after)}")
+                    IntegrationCheckProposal.timeout(input, layer, after)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }

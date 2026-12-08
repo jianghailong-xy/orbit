@@ -1,0 +1,13 @@
+diff --git a/src/apiserver/src/projects/policy-gate.service.ts b/src/apiserver/src/projects/policy-gate.service.ts
+index a14d22e190..66e9bc401f 100644
+--- a/src/apiserver/src/projects/policy-gate.service.ts
++++ b/src/apiserver/src/projects/policy-gate.service.ts
+@@ -495,7 +495,7 @@ export class PolicyGateService {
+       for (const step of allSteps.map((s) => s.step)) {
+         if (!step.reusedStepId) continue;
+         const prior = priorStepMap.get(step.reusedStepId);
+-        if (!prior) {
++        if (!prior || prior.status !== 'PASSED') {
+           throw new ConflictException({
+             code: 'INVALID_REUSED_STEP',
+             message: `REUSED step "${step.name}" references ${step.reusedStepId}, which is not a platform-executed PASSED ${step.kind} receipt in this project.`,

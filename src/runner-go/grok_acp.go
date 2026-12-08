@@ -133,6 +133,10 @@ func prepareGrokLaunch(job *ClaimedSession, execDir, exe string) (GrokLaunchSpec
 	if hasKey && strings.TrimSpace(envValue(cleanEnv, "GROK_HOME")) == "" && strings.TrimSpace(job.SessionID) != "" {
 		cleanEnv = append(cleanEnv, "GROK_HOME="+filepath.Join(runDir(job.SessionID), "grok", "home"))
 	}
+	if isLandingReadOnlySession(job) {
+		cleanEnv = append(withoutOrbitGitCredential(cleanEnv), envSessionRole+"="+job.OpenedBy)
+		cleanEnv = append(cleanEnv, readOnlySessionGitEnv()...)
+	}
 
 	args := []string{"--no-auto-update", "--permission-mode", policy.CLIMode, "agent"}
 	if policy.AlwaysApprove {

@@ -1,0 +1,523 @@
+package main
+
+import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"strings"
+)
+
+// Agent-First Landing MCP tools and session-role allowlists
+// (docs/design/agent-first-landing.md §6.1, §6.4, §9.2, §10.3).
+//
+// Six MCP tools are registered in the operation catalogue:
+//   - landing_policy_propose_change (Coordinator → dedicated LANDING_POLICY_CHANGE owner request)
+//   - landing_submit_candidate      (Coordinator → submit tasks/commits as a landing candidate)
+//   - project_landing_get           (Owner / Coordinator / Author → read landing candidates, plans & receipts)
+//   - policy_gate_submit_plan       (System POLICY_GATE session only → Turn 1 InspectionPlan)
+//   - policy_gate_record_verdict    (System POLICY_GATE session only → Turn 2 GateVerdict)
+//   - verifier_report_step_result   (System LANDING_VERIFIER session only → runtime AGENT_CHECK result)
+//
+// Runner-side MCP allowlists (enforced on BOTH tools/list and tools/call):
+//   - POLICY_GATE:      wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, policy_gate_record_verdict
+//   - LANDING_VERIFIER: file_upload, file_list, file_fetch, browser_* (excluding browser_request_sign_in),
+//     sandbox_*, bg_*, verifier_report_step_result
+//   - Ordinary sessions: cannot list or invoke policy_gate_submit_plan, policy_gate_record_verdict,
+//     or verifier_report_step_result.
+
+const (
+	// envSessionRole tells `orbit mcp` and the read-only git credential helper when they serve a
+	// restricted landing role (POLICY_GATE or LANDING_VERIFIER). Unset for all ordinary sessions.
+	envSessionRole = "ORBIT_SESSION_ROLE"
+
+	landingPolicyProposeChangeTool = "landing_policy_propose_change"
+	landingSubmitCandidateTool     = "landing_submit_candidate"
+	projectLandingGetTool          = "project_landing_get"
+	policyGateSubmitPlanTool       = "policy_gate_submit_plan"
+	policyGateRecordVerdictTool    = "policy_gate_record_verdict"
+	verifierReportStepResultTool   = "verifier_report_step_result"
+)
+
+// sessionRoleFromEnv reads ORBIT_SESSION_ROLE, returning POLICY_GATE, LANDING_VERIFIER, or "".
+func sessionRoleFromEnv() string {
+	switch strings.ToUpper(strings.TrimSpace(os.Getenv(envSessionRole))) {
+	case openedByPolicyGate:
+		return openedByPolicyGate
+	case openedByLandingVerifier:
+		return openedByLandingVerifier
+	default:
+		return ""
+	}
+}
+
+func isLandingInternalTool(name string) bool {
+	switch name {
+	case policyGateSubmitPlanTool, policyGateRecordVerdictTool, verifierReportStepResultTool:
+		return true
+	default:
+		return false
+	}
+}
+
+// landingRoleAllowsTool reports whether a session with role (POLICY_GATE, LANDING_VERIFIER, or "")
+// is allowed to list and invoke the Orbit MCP tool named by name.
+func landingRoleAllowsTool(role, name string) bool {
+	name = canonicalToolName(name)
+	switch role {
+	case openedByPolicyGate:
+		switch name {
+		case "wiki_search", "wiki_read", "wiki_get", policyGateSubmitPlanTool, policyGateRecordVerdictTool:
+			return true
+		default:
+			return false
+		}
+	case openedByLandingVerifier:
+		switch name {
+		case "file_upload", "file_list", "file_fetch", verifierReportStepResultTool:
+			return true
+		case "browser_request_sign_in":
+			return false
+		}
+		return strings.HasPrefix(name, "browser_") ||
+			strings.HasPrefix(name, "sandbox_") ||
+			strings.HasPrefix(name, "bg_")
+	default:
+		// Ordinary sessions must not see or invoke internal POLICY_GATE / LANDING_VERIFIER tools.
+		return !isLandingInternalTool(name)
+	}
+}
+
+// filterToolsForSessionRole projects the MCP tools/list payload for role.
+func filterToolsForSessionRole(tools []map[string]interface{}, role string) []map[string]interface{} {
+	kept := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		name, _ := tool["name"].(string)
+		if landingRoleAllowsTool(role, name) {
+			kept = append(kept, tool)
+		}
+	}
+	return kept
+}
+
+// landingRoleToolRefusal returns a runner-side refusal message when role may not call tool name,
+// or "" when allowed.
+func landingRoleToolRefusal(role, name string) string {
+	if landingRoleAllowsTool(role, name) {
+		return ""
+	}
+	switch role {
+	case openedByPolicyGate:
+		return name + " is not allowed in a POLICY_GATE session (allowed MCP tools: wiki_search, wiki_read, wiki_get, policy_gate_submit_plan, policy_gate_record_verdict)"
+	case openedByLandingVerifier:
+		return name + " is not allowed in a LANDING_VERIFIER session (allowed MCP tools: file_upload, file_list, file_fetch, browser_status, browser_open, browser_clear_logins, sandbox_*, bg_*, verifier_report_step_result)"
+	default:
+		switch name {
+		case policyGateSubmitPlanTool, policyGateRecordVerdictTool:
+			return name + " is reserved for system POLICY_GATE sessions"
+		case verifierReportStepResultTool:
+			return name + " is reserved for system LANDING_VERIFIER sessions"
+		default:
+			return name + " is not allowed in this session"
+		}
+	}
+}
+
+// landingToolDescriptors builds the operation catalogue MCP descriptors for the six Agent-First Landing tools.
+func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
+	str := func(description string) map[string]interface{} {
+		return map[string]interface{}{"type": "string", "description": description}
+	}
+	guardrailSchema := map[string]interface{}{
+		"type":        "object",
+		"description": "One hard guardrail: {kind: \"SHELL\", command, name} or {kind: \"REQUIRE_GITHUB_PR\"}.",
+		"properties": map[string]interface{}{
+			"kind":    map[string]interface{}{"type": "string", "enum": []string{"SHELL", "REQUIRE_GITHUB_PR"}},
+			"name":    str("Display name for a SHELL guardrail."),
+			"command": str("Shell command for a SHELL guardrail."),
+		},
+		"required": []string{"kind"},
+	}
+	return []map[string]interface{}{
+		{
+			"name": landingPolicyProposeChangeTool,
+			"description": "Propose an edit to this project's sealed landing policy as its coordinator session. " +
+				"Files a dedicated LANDING_POLICY_CHANGE owner request (never a generic Approval card); " +
+				"nothing changes on the project's policy until the account owner confirms it interactively.",
+			"inputSchema": obj(map[string]interface{}{
+				"projectId":  str("The project whose landing policy you are proposing to update."),
+				"policyText": str("The proposed replacement plain-English landing policy text."),
+				"reason":     str("Why the landing policy should be updated."),
+				"authority": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"AUTOMATIC", "ASK_OWNER"},
+					"description": "Optional proposed landing authority override (AUTOMATIC or ASK_OWNER).",
+				},
+				"hardGuardrails": map[string]interface{}{
+					"type":        "array",
+					"description": "Optional proposed hard guardrails list.",
+					"items":       guardrailSchema,
+				},
+			}, "projectId", "policyText", "reason"),
+		},
+		{
+			"name": landingSubmitCandidateTool,
+			"description": "Submit a set of completed tasks or commits as a Landing Candidate for upstream verification " +
+				"and landing as the project's coordinator session. Runs prepare_candidate -> POLICY_GATE (PLANNING) -> " +
+				"execute_plan -> POLICY_GATE (JUDGING) -> land_tree (or AWAITING_OWNER).",
+			"inputSchema": obj(map[string]interface{}{
+				"projectId": str("The project to submit the landing candidate for."),
+				"taskIds": map[string]interface{}{
+					"type":        "array",
+					"description": "Completed task IDs to include in this candidate.",
+					"items":       map[string]interface{}{"type": "string"},
+				},
+				"commits": map[string]interface{}{
+					"type":        "array",
+					"description": "Explicit source commits ({taskId?, sha, ref?}) to include in this candidate.",
+					"items": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"taskId": str("Optional task ID attributed to this commit."),
+							"sha":    str("40-hex commit SHA."),
+							"ref":    str("Optional ref where this commit is reachable."),
+						},
+						"required": []string{"sha"},
+					},
+				},
+				"note": str("Optional coordinator note explaining why this batch is ready to land."),
+			}, "projectId"),
+		},
+		{
+			"name": projectLandingGetTool,
+			"description": "Read a project's Landing Candidates, live Inspection Plans, step liveness, " +
+				"explicitlySkipped checks, evidence links, Policy Agent verdicts, and landing receipts.",
+			"annotations": map[string]interface{}{"readOnlyHint": true},
+			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project whose landings to read."),
+				"candidateId": str("Optional candidate ID to read one candidate in detail."),
+			}, "projectId"),
+		},
+		{
+			"name": policyGateSubmitPlanTool,
+			"description": "System POLICY_GATE Turn 1 tool: submit the structured InspectionPlan (riskLevel, rationale, " +
+				"staticDiffFindings, wikiSourcesUsed, stages of SHELL and AGENT_CHECK steps, explicitlySkipped, " +
+				"and optional requiresOwnerReview) for the candidate being evaluated.",
+			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project ID owning the candidate."),
+				"candidateId": str("The landing candidate ID being planned."),
+				"riskLevel": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"LOW", "MEDIUM", "HIGH"},
+					"description": "Assessed blast-radius risk level of the candidate diff.",
+				},
+				"rationale": str("2-3 sentences explaining the diff blast radius and chosen checks."),
+				"staticDiffFindings": map[string]interface{}{
+					"type":        "array",
+					"description": "Policy Agent's static code/SQL/auth/lock-safety review findings.",
+					"items":       map[string]interface{}{"type": "string"},
+				},
+				"wikiSourcesUsed": map[string]interface{}{
+					"type":        "array",
+					"description": "Verified Repo Wiki entries consulted when building this plan.",
+					"items": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"wikiId":   str("Wiki entry ID."),
+							"title":    str("Wiki entry title."),
+							"verified": map[string]interface{}{"type": "boolean"},
+						},
+						"required": []string{"wikiId", "title", "verified"},
+					},
+				},
+				"stages": map[string]interface{}{
+					"type":        "array",
+					"description": "Ordered verification stages (stage 0 fast checks before stage 1+ heavy/agentic checks).",
+					"items": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"stageIndex": map[string]interface{}{"type": "integer", "minimum": 0},
+							"steps": map[string]interface{}{
+								"type":  "array",
+								"items": map[string]interface{}{"type": "object"},
+							},
+						},
+						"required": []string{"stageIndex", "steps"},
+					},
+				},
+				"explicitlySkipped": map[string]interface{}{
+					"type":        "array",
+					"description": "Major repo checks intentionally omitted, with concrete diff-based reasons.",
+					"items": map[string]interface{}{
+						"type": "object",
+						"properties": map[string]interface{}{
+							"checkName": str("Name of the skipped check."),
+							"reason":    str("Concrete diff-based reason it was skipped."),
+						},
+						"required": []string{"checkName", "reason"},
+					},
+				},
+				"requiresOwnerReview": map[string]interface{}{
+					"type":        "object",
+					"description": "Optional escalation forcing AWAITING_OWNER even under authority=AUTOMATIC.",
+					"properties": map[string]interface{}{
+						"reason": str("Why owner review is required before landing."),
+					},
+					"required": []string{"reason"},
+				},
+			}, "projectId", "candidateId", "riskLevel", "rationale", "stages"),
+		},
+		{
+			"name": policyGateRecordVerdictTool,
+			"description": "System POLICY_GATE Turn 2 (JUDGING) tool: after reviewing every step's actual output, " +
+				"exit code, CHECK_MUTATED_TREE status, and verifier evidence, sign the final GateVerdict " +
+				"(PASS, FAIL, or NEEDS_OWNER) for the candidate.",
+			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project ID owning the candidate."),
+				"candidateId": str("The landing candidate ID being judged."),
+				"verdict": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"PASS", "FAIL", "NEEDS_OWNER"},
+					"description": "Final gate verdict: PASS, FAIL, or NEEDS_OWNER.",
+				},
+				"summary": str("Concise summary of the evidence reviewed and why this verdict was signed."),
+				"notes":   str("Optional additional notes for the owner or coordinator."),
+			}, "projectId", "candidateId", "verdict", "summary"),
+		},
+		{
+			"name": verifierReportStepResultTool,
+			"description": "System LANDING_VERIFIER tool: report the runtime AGENT_CHECK verification result " +
+				"(PASS, FAIL, or NEEDS_OWNER), summary, and uploaded evidenceFileIds for the assigned plan step.",
+			"inputSchema": obj(map[string]interface{}{
+				"projectId":   str("The project ID owning the candidate."),
+				"candidateId": str("The landing candidate ID being verified."),
+				"stepId":      str("The plan step ID assigned to this verifier session."),
+				"result": map[string]interface{}{
+					"type":        "string",
+					"enum":        []string{"PASS", "FAIL", "NEEDS_OWNER"},
+					"description": "Step verification result: PASS, FAIL, or NEEDS_OWNER.",
+				},
+				"summary": str("Concrete runtime findings observed during verification."),
+				"evidenceFileIds": map[string]interface{}{
+					"type":        "array",
+					"description": "Uploaded file IDs (screenshots, HTTP/CLI transcripts) proving the result.",
+					"items":       map[string]interface{}{"type": "string"},
+				},
+			}, "projectId", "candidateId", "stepId", "result", "summary"),
+		},
+	}
+}
+
+// runLandingTool handles the six Agent-First Landing MCP tools in mcpServer.runTool.
+func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (map[string]interface{}, bool) {
+	switch name {
+	case landingPolicyProposeChangeTool:
+		projectID := getString(args, "projectId")
+		policyText := getString(args, "policyText")
+		reason := getString(args, "reason")
+		if projectID == "" || policyText == "" || reason == "" {
+			return toolResult("projectId, policyText, and reason are required", true), true
+		}
+		if s.sessionID == "" {
+			return toolResult("landing_policy_propose_change requires an Orbit session context", true), true
+		}
+		body := map[string]interface{}{
+			"policyText": policyText,
+			"reason":     reason,
+		}
+		copyIfPresent(body, args, "authority", "hardGuardrails")
+		raw, err := s.t.proposeLandingPolicyChange(s.sessionID, projectID, body)
+		if err != nil {
+			return toolResult("landing_policy_propose_change failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+
+	case landingSubmitCandidateTool:
+		projectID := getString(args, "projectId")
+		if projectID == "" {
+			return toolResult("projectId is required", true), true
+		}
+		if s.sessionID == "" {
+			return toolResult("landing_submit_candidate requires an Orbit session context", true), true
+		}
+		body := map[string]interface{}{}
+		copyIfPresent(body, args, "taskIds", "commits", "note")
+		if len(body) == 0 || (body["taskIds"] == nil && body["commits"] == nil) {
+			return toolResult("taskIds or commits is required", true), true
+		}
+		raw, err := s.t.submitLandingCandidate(s.sessionID, projectID, body)
+		if err != nil {
+			return toolResult("landing_submit_candidate failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+
+	case projectLandingGetTool:
+		projectID := getString(args, "projectId")
+		if projectID == "" {
+			return toolResult("projectId is required", true), true
+		}
+		candidateID := getString(args, "candidateId")
+		raw, err := s.t.getProjectLandings(s.sessionID, projectID, candidateID)
+		if err != nil {
+			return toolResult("project_landing_get failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+
+	case policyGateSubmitPlanTool:
+		projectID := getString(args, "projectId")
+		candidateID := getString(args, "candidateId")
+		riskLevel := getString(args, "riskLevel")
+		rationale := getString(args, "rationale")
+		if projectID == "" || candidateID == "" || riskLevel == "" || rationale == "" {
+			return toolResult("projectId, candidateId, riskLevel, and rationale are required", true), true
+		}
+		if _, ok := args["stages"]; !ok {
+			return toolResult("stages is required", true), true
+		}
+		if s.sessionID == "" {
+			return toolResult("policy_gate_submit_plan requires a POLICY_GATE session context", true), true
+		}
+		body := map[string]interface{}{
+			"riskLevel": riskLevel,
+			"rationale": rationale,
+		}
+		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped", "requiresOwnerReview")
+		raw, err := s.t.policyGateSubmitPlan(s.sessionID, projectID, candidateID, body)
+		if err != nil {
+			return toolResult("policy_gate_submit_plan failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+
+	case policyGateRecordVerdictTool:
+		projectID := getString(args, "projectId")
+		candidateID := getString(args, "candidateId")
+		verdict := getString(args, "verdict")
+		summary := getString(args, "summary")
+		if projectID == "" || candidateID == "" || verdict == "" || summary == "" {
+			return toolResult("projectId, candidateId, verdict, and summary are required", true), true
+		}
+		if verdict != "PASS" && verdict != "FAIL" && verdict != "NEEDS_OWNER" {
+			return toolResult("verdict must be PASS, FAIL, or NEEDS_OWNER", true), true
+		}
+		if s.sessionID == "" {
+			return toolResult("policy_gate_record_verdict requires a POLICY_GATE session context", true), true
+		}
+		body := map[string]interface{}{
+			"verdict": verdict,
+			"summary": summary,
+		}
+		copyIfPresent(body, args, "notes")
+		raw, err := s.t.policyGateRecordVerdict(s.sessionID, projectID, candidateID, body)
+		if err != nil {
+			return toolResult("policy_gate_record_verdict failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+
+	case verifierReportStepResultTool:
+		projectID := getString(args, "projectId")
+		candidateID := getString(args, "candidateId")
+		stepID := getString(args, "stepId")
+		result := firstNonEmpty(getString(args, "result"), getString(args, "verdict"))
+		summary := getString(args, "summary")
+		if projectID == "" || candidateID == "" || stepID == "" || result == "" || summary == "" {
+			return toolResult("projectId, candidateId, stepId, result, and summary are required", true), true
+		}
+		if result != "PASS" && result != "FAIL" && result != "NEEDS_OWNER" {
+			return toolResult("result must be PASS, FAIL, or NEEDS_OWNER", true), true
+		}
+		if s.sessionID == "" {
+			return toolResult("verifier_report_step_result requires a LANDING_VERIFIER session context", true), true
+		}
+		body := map[string]interface{}{
+			"result":  result,
+			"summary": summary,
+		}
+		copyIfPresent(body, args, "evidenceFileIds", "checkMutatedTree")
+		raw, err := s.t.verifierReportStepResult(s.sessionID, projectID, candidateID, stepID, body)
+		if err != nil {
+			return toolResult("verifier_report_step_result failed: "+err.Error(), true), true
+		}
+		return toolResult(prettyJSON(raw), false), true
+	default:
+		return nil, false
+	}
+}
+
+// Transport doors for the six Agent-First Landing MCP tools.
+
+func (t *Transport) proposeLandingPolicyChange(sessionID, projectID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landing-policy/propose-change",
+		body, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+func (t *Transport) submitLandingCandidate(sessionID, projectID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/candidates",
+		body, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+func (t *Transport) getProjectLandings(sessionID, projectID, candidateID string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
+	path := "/runner/projects/" + url.PathEscape(projectID) + "/landings"
+	if candidateID != "" {
+		if err := validatePathSegmentID(candidateID); err != nil {
+			return nil, err
+		}
+		path += "/" + url.PathEscape(candidateID)
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "GET", path, nil, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+func (t *Transport) policyGateSubmitPlan(sessionID, projectID, candidateID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegmentID(candidateID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/policy-gate/plan",
+		body, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+func (t *Transport) policyGateRecordVerdict(sessionID, projectID, candidateID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegmentID(candidateID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/policy-gate/verdict",
+		body, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+func (t *Transport) verifierReportStepResult(sessionID, projectID, candidateID, stepID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(projectID); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegmentID(candidateID); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegmentID(stepID); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(projectID)+"/landings/"+url.PathEscape(candidateID)+"/steps/"+url.PathEscape(stepID)+"/verifier-result",
+		body, &out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}

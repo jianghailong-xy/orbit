@@ -32,8 +32,8 @@ import {
 
 /** The committed row whose arrival made the fuse read itself (§6.1 F5). */
 export interface FuseCrossingFact {
-  /** A tool call's fact is its tool_use event, a `run_event` row. */
-  table: 'run_event' | 'task';
+  /** A tool call's fact is its tool_use event, a `run_event` row; a submitted candidate names its row. */
+  table: 'run_event' | 'task' | 'project_landing_candidate';
   id: string;
 }
 
@@ -240,6 +240,14 @@ export class ProjectFuseService {
     if (!projectId) return;
     await this.guarded('afterSupersession', async () => {
       await this.evaluate(projectId, { table: 'task', id: taskId });
+    });
+  }
+
+  /** Agent-First Landing §9.4 (F1): a Coordinator submitted a `ProjectLandingCandidate`. */
+  async afterCandidateSubmitted(projectId: string | null | undefined, candidateId: string): Promise<void> {
+    if (!projectId) return;
+    await this.guarded('afterCandidateSubmitted', async () => {
+      await this.evaluate(projectId, { table: 'project_landing_candidate', id: candidateId });
     });
   }
 

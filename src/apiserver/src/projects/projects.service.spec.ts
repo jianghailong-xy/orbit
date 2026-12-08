@@ -1049,10 +1049,13 @@ function removableProject(tasks: number, calls: string[] = []) {
             updateMany: async () => assert.fail('deleting a project must not write to any task'),
             deleteMany: async () => assert.fail('deleting a project must not delete any task'),
           },
-          // The delete withdraws the project's waiting PROJECT_REOPEN cards in the same transaction.
+          // The delete withdraws the project's waiting PROJECT_REOPEN and LANDING_POLICY_CHANGE cards in the same transaction.
           ownerRequest: {
             updateManyAndReturn: async (args: any) => {
-              calls.push(`settleReopens:${args.data.state}`);
+              const label = args.where?.kind === 'LANDING_POLICY_CHANGE'
+                ? 'settleLandingPolicyChanges'
+                : 'settleReopens';
+              calls.push(`${label}:${args.data.state}`);
               return [];
             },
           },
@@ -1080,6 +1083,7 @@ test('an empty project is deleted, under the lock that makes the count binding',
     'lock',
     `count:{"projectId":"${PROJECT_ID}"}`,
     'settleReopens:WITHDRAWN',
+    'settleLandingPolicyChanges:WITHDRAWN',
     'deleteProject',
   ]);
 });

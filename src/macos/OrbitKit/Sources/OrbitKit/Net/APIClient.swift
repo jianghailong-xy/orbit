@@ -1206,6 +1206,12 @@ public final class APIClient: @unchecked Sendable {
         try await postEmpty("owner-requests/\(id)/reopen-project")
     }
 
+    /// A LANDING_POLICY_CHANGE card's Apply (docs/design/agent-first-landing.md §9.3, §10.3): applies the proposed
+    /// landing policy edit, bumps policyRevision, and settles the card DONE.
+    public func applyOwnerRequestLandingPolicy(_ id: String) async throws -> OwnerRequest {
+        try await postEmpty("owner-requests/\(id)/apply-landing-policy")
+    }
+
     /// Undo of a settings change (design §5.3): the owner's own preferences PATCH with each key's `from`.
     public func undoSettingsChange(_ values: [String: JSONValue]) async throws -> User {
         try await patch("users/me/preferences", body: values)
@@ -1542,6 +1548,56 @@ public final class APIClient: @unchecked Sendable {
     public func updateProjectIntegration(_ projectID: String,
                                          _ body: UpdateProjectIntegrationRequest) async throws -> ProjectIntegrationView {
         try await patch("projects/\(projectID)/integration", body: body)
+    }
+
+    // MARK: Agent-First Landing policy & candidates (§10.3)
+
+    /// Read this project's sealed landing policy (or legacy v1 compat view).
+    public func projectLandingPolicy(_ projectID: String) async throws -> ProjectLandingPolicy {
+        try await get("projects/\(projectID)/landing-policy")
+    }
+
+    /// Owner-interactive update to a project's landing policy (`PATCH /projects/:id/landing-policy`).
+    public func updateProjectLandingPolicy(_ projectID: String,
+                                           _ body: UpdateProjectLandingPolicyBody) async throws -> ProjectLandingPolicy {
+        try await patch("projects/\(projectID)/landing-policy", body: body)
+    }
+
+    /// Observe landing candidates for a project (`GET /projects/:id/landings`), including read-derived `quiet`/`quietSeconds`.
+    public func projectLandingCandidates(_ projectID: String,
+                                         candidateId: String? = nil,
+                                         state: String? = nil) async throws -> ProjectLandingsResponse {
+        var query: [URLQueryItem] = []
+        if let candidateId, !candidateId.isEmpty {
+            query.append(URLQueryItem(name: "candidateId", value: candidateId))
+        }
+        if let state, !state.isEmpty {
+            query.append(URLQueryItem(name: "state", value: state))
+        }
+        return try await get("projects/\(projectID)/landings", query: query)
+    }
+
+    /// Owner interactive approval of an `AWAITING_OWNER` landing candidate with strict `{ candidateTreeSha, policyRevision }` CAS.
+    public func approveLandingCandidate(projectID: String,
+                                        candidateID: String,
+                                        _ body: ApproveLandingCandidateBody) async throws -> ApproveLandingCandidateResponse {
+        try await post("projects/\(projectID)/landings/\(candidateID)/approve", body: body)
+    }
+
+    /// Owner interactive decline of an `AWAITING_OWNER` landing candidate.
+    public func declineLandingCandidate(projectID: String,
+                                        candidateID: String,
+                                        reason: String? = nil) async throws -> DeclineLandingCandidateResponse {
+        try await post("projects/\(projectID)/landings/\(candidateID)/decline",
+                       body: DeclineOrCancelLandingCandidateBody(reason: reason))
+    }
+
+    /// Owner interactive cancel of a non-terminal landing candidate before the synchronous `PUSH` boundary.
+    public func cancelLandingCandidate(projectID: String,
+                                       candidateID: String,
+                                       reason: String? = nil) async throws -> CancelLandingCandidateResponse {
+        try await post("projects/\(projectID)/landings/\(candidateID)/cancel",
+                       body: DeclineOrCancelLandingCandidateBody(reason: reason))
     }
 
     /// The owner's Revert on one of the coordinator's recorded landing-check changes (§12.15 P-R1):

@@ -56,12 +56,9 @@ class StartProjectCardCopyTest {
         listOf("tasksLandOn" to RunSettings.tasksLandOn, "lineProjectBranch" to RunSettings.lineProjectBranch, "lineProjectBranchHint" to RunSettings.lineProjectBranchHint,
             "lineMain" to RunSettings.lineMain, "lineMainHint" to RunSettings.lineMainHint,
             "automaticHintProjectBranch" to RunSettings.automaticHintProjectBranch, "automaticHintMain" to RunSettings.automaticHintMain,
-            "atMost" to RunSettings.atMost, "mergeCheck" to RunSettings.mergeCheck, "mergeCheckHint" to RunSettings.mergeCheckHint,
-            "mergeCheckPlaceholder" to RunSettings.mergeCheckPlaceholder, "noMergeCheckWarning" to RunSettings.noMergeCheckWarning,
+            "atMost" to RunSettings.atMost,
             "automaticOnChecked" to RunSettings.automaticOnChecked, "automaticOnUnchecked" to RunSettings.automaticOnUnchecked,
             "automaticOnMain" to RunSettings.automaticOnMain,
-            "mergeCheckSet" to RunSettings.mergeCheckSet, "mergeCheckNone" to RunSettings.mergeCheckNone, "mergeCheckNoneSays" to RunSettings.mergeCheckNoneSays,
-            "landingCheckNotUsed" to RunSettings.landingCheckNotUsed,
         ).forEach { (name, value) -> assertDeclares(start, name, value) }
         // The page's half: the start's row and the tag of a project nobody has started.
         listOf("notStarted" to StartProjectCopy.notStarted, "rowAsked" to StartProjectCopy.rowAsked, "rowOwn" to StartProjectCopy.rowOwn,
@@ -77,7 +74,7 @@ class StartProjectCardCopyTest {
      * OrbitKit's). */
     @Test fun theReviewsNewWordsAreTheWebsUnderTheirNames() {
         val words = File(root, "src/web/src/lib/projectStart.ts").readText()
-        listOf("START_OPEN_WHOLE_GRAPH" to StartProjectCopy.openWholeGraph, "RUN_LANDING_CHECK_NOT_USED" to RunSettings.landingCheckNotUsed,
+        listOf("START_OPEN_WHOLE_GRAPH" to StartProjectCopy.openWholeGraph,
             "START_VIEW_DETAILS_AND_ACT" to io.orbitd.android.core.cards.CardPreviews.viewDetailsAndAct,
             "START_VIEW_DETAILS" to io.orbitd.android.core.cards.CardPreviews.viewDetails).forEach { (name, value) ->
             assertTrue("$name drifted: projectStart.ts no longer declares it as \"$value\"", words.contains("export const $name = '$value';"))
@@ -86,7 +83,7 @@ class StartProjectCardCopyTest {
 
     @Test fun theNoLineRequestUsesTheWebsCopyAndRules() {
         val words = File(root, "src/web/src/lib/projectStart.ts").readText()
-        assertTrue(words.contains("export const START_NO_LINE = '${LandingMeasuredCopy.landsWhenATaskCommits}';"))
+        assertTrue(words.contains("export const START_NO_LINE = '${StartProjectCopy.landsWhenATaskCommits}';"))
         // Every project is Automatic: the one sentence for a request with no line names no branch.
         assertTrue(words.contains("export const RUN_AUTOMATIC_ON_NO_LINE = '${RunSettings.automaticSays(null, true)}';"))
         assertTrue(words.contains("if (line === null) return RUN_AUTOMATIC_ON_NO_LINE;"))
@@ -96,10 +93,11 @@ class StartProjectCardCopyTest {
         val card = File(root, "src/web/src/components/StartProjectCard.tsx").readText()
         listOf("line: settings.line ?? null,", "...(draft.line ? { line: draft.line } : {}),",
             "...(draft.line === 'PROJECT_BRANCH' ? {", "{draft.line === null ? (",
-            "{START_NO_LINE}", "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (",
-            "{draft.line !== null ? <div className=\"start-card-row\" data-landing-check=\"true\">").forEach {
+            "{START_NO_LINE}", "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (").forEach {
             assertTrue("StartProjectCard.tsx no longer says $it", card.contains(it))
         }
+        org.junit.Assert.assertFalse("StartProjectCard.tsx must not render dead v1 Landing check", card.contains("data-landing-check="))
+        org.junit.Assert.assertFalse("StartProjectCard.tsx must not render dead v1 Merge check", card.contains("RUN_MERGE_CHECK"))
     }
 
     @Test fun theSectionHeadsAndTheHeaderLineAreTheSwiftsWhole() {

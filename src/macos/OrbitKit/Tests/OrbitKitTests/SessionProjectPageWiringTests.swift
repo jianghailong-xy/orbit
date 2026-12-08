@@ -214,7 +214,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
                       "the same conversation boundary as the transcript, so earlier records stay hidden")
         XCTAssertTrue(follow.contains("SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)"))
         XCTAssertTrue(follow.contains("cardRequest = ScrollRequest(rowID: rowID, tick: scrollTick)"))
-        let publish = try slice(console, from: "private func publishStateNow() {", to: "\n    }")
+        let publish = try slice(console, from: "private func publishStateNow(deltaOnly: Bool = false) {", to: "\n    }")
         XCTAssertTrue(publish.contains("followPendingWaitingCard()"), "an approval read lands on its card")
         let ruler = try slice(console, from: "func refreshRulerQuestions(force: Bool = false) async {",
                               to: "lastRulerRead = Date()\n    }")

@@ -293,6 +293,8 @@ test('the owner channel refuses a personal access token door by door and field b
     },
     // The owner's Reopen on a PROJECT_REOPEN card; project-reopen-request.pg.spec.ts (5) presses it for real.
     { route: 'POST /owner-requests/:id/reopen-project', path: `/owner-requests/${nobody()}/reopen-project`, login: 404 },
+    // The owner's Confirm on a LANDING_POLICY_CHANGE card; project-landing-policy.pg.spec.ts presses it for real.
+    { route: 'POST /owner-requests/:id/apply-landing-policy', path: `/owner-requests/${nobody()}/apply-landing-policy`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {
@@ -461,6 +463,30 @@ test('the owner channel refuses a personal access token door by door and field b
       body: { exceptionEscalationSeconds: 900 },
       login: 200,
       observe: async () => (await projectRow(anyProject)).exceptionEscalationSeconds,
+    },
+    {
+      route: 'PATCH /projects/:id/landing-policy',
+      path: `/projects/${anyProject}/landing-policy`,
+      body: { authority: 'ASK_OWNER', policyText: 'Run targeted unit tests before landing.' },
+      login: 200,
+      observe: async () => db.projectLandingPolicy.findUnique({ where: { projectId: anyProject } }),
+    },
+    // Agent-First Landing §7.1, §9.3: owner-interactive landing candidate approve/decline/cancel doors.
+    {
+      route: 'POST /projects/:id/landings/:candidateId/approve',
+      path: `/projects/${anyProject}/landings/${nobody()}/approve`,
+      body: { candidateTreeSha: 'a'.repeat(40), policyRevision: 1 },
+      login: 404,
+    },
+    {
+      route: 'POST /projects/:id/landings/:candidateId/decline',
+      path: `/projects/${anyProject}/landings/${nobody()}/decline`,
+      login: 404,
+    },
+    {
+      route: 'POST /projects/:id/landings/:candidateId/cancel',
+      path: `/projects/${anyProject}/landings/${nobody()}/cancel`,
+      login: 404,
     },
     // The two doors that take work off the line without retrying it (§2.2 J-T8, J-T10). The ids
     // name nothing, so a login is answered not-found — the point held here is that the token is

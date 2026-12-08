@@ -105,7 +105,7 @@ class StartProjectCardTest {
         // None of the card's old lines: no meta line, no "asked by the coordinator", no order line, no ready check.
         texts().forEach { text ->
             assertFalse(text, text.contains("asked by the coordinator") || text.contains("starts now") || text.contains("start now") ||
-                text.contains("Orbit checked the plan") || text.contains(" · seal c2b4e16c4b59 ·") || text.contains(RunSettings.noMergeCheckWarning))
+                text.contains("Orbit checked the plan") || text.contains(" · seal c2b4e16c4b59 ·"))
         }
     }
 
@@ -146,20 +146,20 @@ class StartProjectCardTest {
     /** How it runs is one row per setting, nothing written under a row, and one editor open at a time (section 5). */
     @Test fun eachSettingIsOneRowAndOneEditorOpensAtATime() {
         card(request(check = null), asked = true)
-        val rows = listOf(RunSettings.tasksLandOn to RunSettings.lineProjectBranch, LandingCheckCopy.label to LandingCheckCopy.inherits,
-            RunSettings.mergeCheck to RunSettings.mergeCheckNone)
-        rows.forEach { (name, _) -> shows(name) }
+        shows(RunSettings.tasksLandOn)
         compose.onNodeWithTag("$tag-at-most", useUnmergedTree = true).performScrollTo().assertTextEquals("3 tasks at a time")
+        // Dead v1 Landing check and Merge check rows are retired from the start card.
+        compose.onNodeWithTag("$tag-landing-check").assertDoesNotExist()
+        compose.onNodeWithTag("$tag-merge-check").assertDoesNotExist()
         // The hints live in the editors: nothing under a closed row.
-        for (hint in listOf(RunSettings.mergeCheckNoneSays, RunSettings.mergeCheckHint, LandingCheckCopy.hint, RunSettings.lineProjectBranchHint))
-            compose.onAllNodes(hasText(hint, substring = true)).assertCountEquals(0)
-        compose.onNodeWithTag("$tag-merge-check").performScrollTo().performClick()
-        compose.onNodeWithTag("$tag-merge-check-editor").assertExists(); shows(RunSettings.mergeCheckHint)
-        compose.onNodeWithTag("$tag-landing-check").performScrollTo().performClick()
-        compose.onNodeWithTag("$tag-landing-check-editor").assertExists(); shows(LandingCheckCopy.hint)
-        compose.onNodeWithTag("$tag-merge-check-editor").assertDoesNotExist()
-        compose.onNodeWithTag("$tag-landing-check").performScrollTo().performClick()
-        compose.onNodeWithTag("$tag-landing-check-editor").assertDoesNotExist()
+        compose.onAllNodes(hasText(RunSettings.lineProjectBranchHint, substring = true)).assertCountEquals(0)
+        compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
+        compose.onNodeWithTag("$tag-line-editor").assertExists()
+        compose.onNodeWithTag("$tag-at-most-row").performScrollTo().performClick()
+        compose.onNodeWithTag("$tag-at-most-row-editor").assertExists()
+        compose.onNodeWithTag("$tag-line-editor").assertDoesNotExist()
+        compose.onNodeWithTag("$tag-at-most-row").performScrollTo().performClick()
+        compose.onNodeWithTag("$tag-at-most-row-editor").assertDoesNotExist()
     }
 
     private fun coordinatorRequest(extra: String) = StartProjectCopy.request(kotlinx.serialization.json.Json.parseToJsonElement(
@@ -183,17 +183,6 @@ class StartProjectCardTest {
             asked = false, hasCoordinator = false)
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
         compose.onNodeWithText("project/runner-ios-macos-web-34WvwUS8 — ${RunSettings.lineProjectBranchHint}").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun anEmptyMergeCheckIsNoneAndNothingIsWarnedAbout() {
-        card(request(check = null), asked = true)
-        compose.onNodeWithTag("$tag-merge-check-value", useUnmergedTree = true).performScrollTo().assertTextEquals(RunSettings.mergeCheckNone)
-        compose.onNodeWithText(RunSettings.noMergeCheckWarning).assertDoesNotExist()
-        compose.onNodeWithTag("$tag-merge-check").performScrollTo().performClick()
-        shows(RunSettings.mergeCheckNoneSays)
-        compose.onNodeWithTag("$tag-merge-check-command").performScrollTo().performTextInput("make check")
-        compose.onNodeWithTag("$tag-merge-check-value", useUnmergedTree = true).assertTextEquals(RunSettings.mergeCheckSet)
-        shows(RunSettings.mergeCheckHint)
     }
 
     @Test fun atMostIsBoundedWhereTheDoorBoundsIt() {
@@ -225,7 +214,7 @@ class StartProjectCardTest {
     @Test fun aRequestWithNoLineDrawsOneSentenceInPlaceOfTheLandingRows() {
         val request = request(check = null)
         card(request.copy(settings = request.settings.copy(line = null)), asked = true)
-        shows(LandingMeasuredCopy.landsWhenATaskCommits)
+        shows(StartProjectCopy.landsWhenATaskCommits)
         for (row in listOf(RunSettings.tasksLandOn, RunSettings.mainBranch, RunSettings.delivery, LandingCheckCopy.label)) {
             compose.onNodeWithText(row).assertDoesNotExist()
         }

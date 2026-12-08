@@ -3562,6 +3562,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       status: TaskStatus;
       supersededByTaskId: string | null;
       terminalReason: string | null;
+      waitForUpstream: boolean;
     };
     const byTask = new Map<string, ChainFact[]>();
     const statusOf = new Map<string, TaskStatus>();
@@ -3576,6 +3577,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         select: {
           taskId: true,
           dependsOnTaskId: true,
+          waitForUpstream: true,
           dependsOnTask: {
             select: { status: true, supersededByTaskId: true, terminalReason: true },
           },
@@ -3587,6 +3589,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           status: e.dependsOnTask.status as unknown as TaskStatus,
           supersededByTaskId: e.dependsOnTask.supersededByTaskId ?? null,
           terminalReason: e.dependsOnTask.terminalReason ?? null,
+          waitForUpstream: e.waitForUpstream === true,
         };
         statusOf.set(entry.id, entry.status);
         successorOf.set(entry.id, entry.supersededByTaskId);
@@ -3620,7 +3623,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    const resolvedByTask = new Map<string, Array<{ id: string; status: TaskStatus }>>();
+    const resolvedByTask = new Map<string, Array<{ id: string; status: TaskStatus; waitForUpstream: boolean }>>();
     for (const [taskId, entries] of byTask) {
       resolvedByTask.set(taskId, entries.map((entry) => {
         const walked = successorChain(entry.id, successorOf);
@@ -3629,9 +3632,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const deletedSuccessor = terminalReasonOf.get(tailId) === 'SUPERSEDED'
           && (successorOf.get(tailId) ?? null) === null;
         if (walked.truncated || tailStatus == null || deletedSuccessor) {
-          return { id: tailId, status: TaskStatus.OPEN };
+          return { id: tailId, status: TaskStatus.OPEN, waitForUpstream: entry.waitForUpstream };
         }
-        return { id: tailId, status: tailStatus };
+        return { id: tailId, status: tailStatus, waitForUpstream: entry.waitForUpstream };
       }));
     }
     const epochs = await loadVerificationEpochGates(
@@ -3667,7 +3670,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         verificationGateStalled: dependencyEpochStalled(entry.id, epochs, dependents.get(taskId)),
         // Absent — not `false` — for anything this read said nothing about, which is what the field
         // means: a prerequisite with no landing to do (`task-dependencies.ts`).
-        landed: landing.get(entry.id),
+        landed: (() => {
+          const result = landing.get(entry.id);
+          if (result === undefined) return undefined;
+          return entry.waitForUpstream ? result.onUpstream : result.onLine;
+        })(),
       }))]));
   }
 
@@ -3732,8 +3739,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async prerequisiteLandingOf(
     ownerId: string,
     taskIds: string[],
-  ): Promise<Map<string, boolean>> {
-    const landed = new Map<string, boolean>();
+  ): Promise<Map<string, { onLine: boolean; onUpstream: boolean }>> {
+    const landed = new Map<string, { onLine: boolean; onUpstream: boolean }>();
     const uniqueIds = [...new Set(taskIds)];
     for (let offset = 0; offset < uniqueIds.length; offset += TASK_ID_QUERY_CHUNK) {
       const rows = await this.prisma.task.findMany({
@@ -3777,7 +3784,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // read existed carries none of these, and indexing into an absent list would turn "this
         // fixture says nothing about landing" into a crash on the task page.
         const work = row.sessions?.[0];
-        landed.set(row.id, prerequisiteLanded({
+        const baseFacts = {
           projectId: row.projectId,
           codebase: row.project?.codebases?.[0] ?? null,
           work: work
@@ -3790,7 +3797,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           deliveredBaseSha: row.deliveredBaseSha,
           sessions: row.sessions,
           workStillMoving: (row.sessions ?? []).some((session) => session.finishedAt === null),
-        }));
+        };
+        landed.set(row.id, {
+          onLine: prerequisiteLanded({ ...baseFacts, waitForUpstream: false }),
+          onUpstream: prerequisiteLanded({ ...baseFacts, waitForUpstream: true }),
+        });
       }
     }
     return landed;
@@ -4777,6 +4788,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               data: dependsOnTaskIds.map((dependsOnTaskId) => ({
                 taskId: created.id,
                 dependsOnTaskId,
+                ...(dto.waitForUpstream !== undefined ? { waitForUpstream: dto.waitForUpstream } : {}),
               })),
             });
           }
@@ -6030,6 +6042,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             data: dependsOnTaskIds.map((dependsOnTaskId) => ({
               taskId: task.id,
               dependsOnTaskId,
+              ...(item.waitForUpstream !== undefined ? { waitForUpstream: item.waitForUpstream } : {}),
             })),
           });
         // §13.6 SU7 in a batch, and only for a task this call actually created: a re-delivered
@@ -11622,7 +11635,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
               await tx.taskDependency.deleteMany({ where: { taskId: id } });
               if (dependsOnTaskIds.length) {
                 await tx.taskDependency.createMany({
-                  data: dependsOnTaskIds.map((dependsOnTaskId) => ({ taskId: id, dependsOnTaskId })),
+                  data: dependsOnTaskIds.map((dependsOnTaskId) => ({
+                    taskId: id,
+                    dependsOnTaskId,
+                    ...(dto.waitForUpstream !== undefined ? { waitForUpstream: dto.waitForUpstream } : {}),
+                  })),
                 });
               }
             }
@@ -14189,7 +14206,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       // tool call, a re-delivered turn — settles instead of colliding on the unique key.
       if (additions.length > 0) {
         await tx.taskDependency.createMany({
-          data: additions.map((o) => ({ taskId: o.taskId, dependsOnTaskId: o.dependsOnTaskId })),
+          data: additions.map((o) => ({
+            taskId: o.taskId,
+            dependsOnTaskId: o.dependsOnTaskId,
+            ...(o.waitForUpstream !== undefined ? { waitForUpstream: o.waitForUpstream } : {}),
+          })),
           skipDuplicates: true,
         });
       }
@@ -14246,7 +14267,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Add a "task depends on dependsOnTaskId" edge; rejects self-deps and cycles. */
-  async addDependency(ownerId: string, taskId: string, dependsOnTaskId: string, actingSessionId?: string) {
+  async addDependency(
+    ownerId: string,
+    taskId: string,
+    dependsOnTaskId: string,
+    actingSessionId?: string,
+    waitForUpstream?: boolean,
+  ) {
     if (taskId === dependsOnTaskId) {
       throw new BadRequestException(codedRefusal(400, 'DEPENDENCY_SELF', 'A task cannot depend on itself', { taskId }));
     }
@@ -14274,7 +14301,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
             taskId, dependsOnTaskId,
           }));
         }
-        await tx.taskDependency.create({ data: { taskId, dependsOnTaskId } });
+        await tx.taskDependency.create({
+          data: {
+            taskId,
+            dependsOnTaskId,
+            ...(waitForUpstream !== undefined ? { waitForUpstream } : {}),
+          },
+        });
       }, this.transientWriteRetry('tasks.addDependency'));
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {

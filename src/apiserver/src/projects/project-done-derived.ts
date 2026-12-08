@@ -309,7 +309,7 @@ type DerivationClient = Pick<
   | 'projectIntegrationJob'
   // The sessions those landings were queued for, read by id beside them (0424).
   | 'session'
->;
+> & Partial<Pick<PrismaService, 'projectLandingCandidate'>>;
 
 export interface StoreDerivedProjectStatusOptions {
   /** Where the coordinator is told why the owner's DONE was reopened. An edge without one — the

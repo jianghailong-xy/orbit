@@ -44,7 +44,8 @@ data class OwnerAnswer(val key: String, val option: Int? = null, val text: Strin
 data class ProjectStartSettings(val line: String? = null, val maxConcurrentTasks: Int,
     val mergeCheckCommand: String?, val projectBranchName: String? = null, val upstreamRef: String? = null,
     val deliveryMode: String? = null, val landingCheckCommand: String? = null,
-    val landingCheckTimeoutSeconds: Int? = null, val mergeCheckTimeoutSeconds: Int? = null)
+    val landingCheckTimeoutSeconds: Int? = null, val mergeCheckTimeoutSeconds: Int? = null,
+    val landingPolicy: io.orbitd.android.core.landing.ProjectLandingPolicyInput? = null)
 
 enum class CardFamily {
     TOOL, QUESTION, PLAN, CREATE, BATCH, DAG, BLOCKER, PROVIDER, DELETE, WORKSPACE_WRITE,

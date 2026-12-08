@@ -1,0 +1,24 @@
+[
+  {
+    "id": "wiki-smart-catchup-overlap-pitfall",
+    "kind": "pitfall",
+    "status": "active",
+    "trust": "owner",
+    "title": "Overlapping upstream Prisma migrations invalidate prior API receipts during Smart Catch-Up",
+    "summary": "During Smart Catch-Up (D3), if `git diff originalReceiptBaseSha..newBaseSha` includes any Prisma migration under `src/apiserver/prisma/migrations/` touching tables read or written by the candidate, prior `PASSED` API receipts MUST NOT be marked REUSED; run a fresh migration dry-run and full Postgres API suite against the new candidateTreeSha.",
+    "anchorState": "verified",
+    "tainted": false,
+    "challenged": false,
+    "unsupported": false,
+    "anchors": [
+      { "path": "src/apiserver/prisma/migrations" },
+      { "path": "src/apiserver/src/projects/landing-candidate.service.ts" }
+    ],
+    "fields": {
+      "triggerPaths": [
+        "src/apiserver/prisma/migrations/",
+        "src/apiserver/src/projects/landing-candidate.service.ts"
+      ]
+    }
+  }
+]

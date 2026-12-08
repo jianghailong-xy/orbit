@@ -245,6 +245,11 @@ async function readOpenItems(
   narrowed: Prisma.Sql,
 ): Promise<OpenItemRow[]> {
   return prisma.$queryRaw<OpenItemRow[]>(Prisma.sql`
+    WITH scoped AS (
+      SELECT proj.id, proj.started_at, proj."status"
+        FROM project proj
+       WHERE proj.owner_id = ${ownerId}::uuid ${narrowed}
+    )
     SELECT item.project_id AS "projectId",
            item.kind::text AS "kind",
            item.assignee::text AS "assignee",
@@ -253,9 +258,8 @@ async function readOpenItems(
            min(item.waiting_since) AS "oldestWaitingSince",
            min(${escalatesAt('item')}) AS "nextEscalationAt"
       FROM project_open_item item
-      JOIN project proj ON proj.id = item.project_id
-                       AND proj.owner_id = ${ownerId}::uuid
-     WHERE item.state = 'OPEN' ${narrowed}
+      JOIN scoped proj ON proj.id = item.project_id
+     WHERE item.state = 'OPEN'
        AND (item.kind <> 'START_REQUEST' OR proj.started_at IS NULL)
        AND ${openItemOwed('item')}
        AND ${openItemVisible('item')}
@@ -264,5 +268,19 @@ async function readOpenItems(
        -- could take it.
        AND NOT ${openItemInWorkSessionHands('item')}
        AND (item.kind <> 'DONE_REQUEST' OR proj."status" = 'OPEN')
-     GROUP BY item.project_id, item.kind, item.assignee, item.assignee_reason`);
+     GROUP BY item.project_id, item.kind, item.assignee, item.assignee_reason
+    UNION ALL
+    -- Agent-First Landing §7.2, §12 Phase 1: candidates awaiting owner merge approval surface in
+    -- ownerItems alongside legacy PROMOTION_APPROVAL items without adding a third round-trip.
+    SELECT plc.project_id AS "projectId",
+           'PROMOTION_APPROVAL'::text AS "kind",
+           'OWNER'::text AS "assignee",
+           'DEFAULT'::text AS "assigneeReason",
+           (count(*))::int AS "count",
+           min(plc.created_at) AS "oldestWaitingSince",
+           NULL::timestamptz AS "nextEscalationAt"
+      FROM project_landing_candidate plc
+      JOIN scoped proj ON proj.id = plc.project_id
+     WHERE plc.state = 'AWAITING_OWNER'
+     GROUP BY plc.project_id`);
 }

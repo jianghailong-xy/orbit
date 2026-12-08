@@ -2,7 +2,6 @@
 
 package io.orbitd.android.reader
 
-import io.orbitd.android.projects.LandingMeasuredCopy
 import androidx.compose.ui.graphics.luminance
 
 import androidx.compose.foundation.background
@@ -690,7 +689,7 @@ private fun LandingStepRow(section: LandingSection, step: LandingStep, status: S
             // A task exempt from the landing check (board docs/mocks/landing-measured ④, D5): "Landing check · Skipped" in amber — the
             // name says how it stands, so no status word beside it — and why, whole, on its own line under it. The step did not fail.
             if (exempt != null) {
-                Text(LandingMeasuredCopy.skippedCheck(step.name), Modifier.weight(1f).testTag("landing:step-name"),
+                Text("${step.name} · Skipped", Modifier.weight(1f).testTag("landing:step-name"),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = skippedInk())
             } else {
@@ -702,14 +701,14 @@ private fun LandingStepRow(section: LandingSection, step: LandingStep, status: S
                     StepStatus.FAILED -> LandingStepWords.FAILED
                     StepStatus.RUNNING -> LandingStepWords.RUNNING
                     StepStatus.PENDING -> LandingStepWords.QUEUED
-                    StepStatus.SKIPPED -> LandingMeasuredCopy.skipped
+                    StepStatus.SKIPPED -> "Skipped"
                     StepStatus.OK -> LandingStepWords.COMPLETE
                 }, Modifier.testTag("landing:step-status"), style = MaterialTheme.typography.bodySmall,
                     color = if (status == StepStatus.FAILED) MaterialTheme.colorScheme.error else muted, maxLines = 1, softWrap = false)
             }
         }
         exempt?.let {
-            Text(LandingMeasuredCopy.exemptBecause(LandingSteps.exemptReason(it)), Modifier.fillMaxWidth().padding(start = 30.dp, end = 8.dp, bottom = 6.dp)
+            Text(LandingSessionModel.timelineText(step.summary), Modifier.fillMaxWidth().padding(start = 30.dp, end = 8.dp, bottom = 6.dp)
                 .testTag("landing:step-summary"), style = MaterialTheme.typography.bodySmall, color = muted)
         }
         if (open) Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),

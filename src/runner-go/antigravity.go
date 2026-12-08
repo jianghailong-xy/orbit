@@ -317,6 +317,10 @@ func antigravityEnv(job *ClaimedSession, execDir string) []string {
 	// agy's own run_command can also leave a command running past its call (WaitMsBeforeAsync); that
 	// one is agy's, and stops with agy.
 	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
+	if isLandingReadOnlySession(job) {
+		env = append(withoutOrbitGitCredential(env), envSessionRole+"="+job.OpenedBy)
+		env = append(env, readOnlySessionGitEnv()...)
+	}
 	return browserOpenerEnv(append(env, bgJobEnvPairs(job.SessionID)...), job.BrowserEnabled)
 }
 

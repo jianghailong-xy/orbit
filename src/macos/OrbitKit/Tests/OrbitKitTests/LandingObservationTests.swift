@@ -422,12 +422,6 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(draft.automaticSays,
                        "The coordinator decides when each task is done. The agent pushes each task’s work to main itself.")
         XCTAssertEqual(draft.deliveryHint, "No merge card. The agent pushes to main itself, and Orbit records each commit once it sees it there.")
-        // The merge check is the agent's to run while it pushes (owner decision 2026-11-10).
-        XCTAssertEqual(draft.mergeCheckHint,
-                       "Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.")
-        draft.deliveryMode = .platform
-        XCTAssertEqual(draft.mergeCheckHint, RunSettings.mergeCheckHint("main"))
-        draft.deliveryMode = .agentPush
 
         let merges = { (mode: DeliveryMode) in
             StartProject.comesToYou(line: .main, ownerConfirmed: [],
@@ -526,13 +520,6 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertEqual(RunSettings.automaticHint(standing(nil, line: .projectBranch), main: "main"),
                        RunSettings.automaticHint(.projectBranch))
 
-        // The merge check's hint follows the delivery.
-        XCTAssertEqual(RunSettings.mergeCheckHint(pushing, main: "main"),
-                       "Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.")
-        XCTAssertEqual(RunSettings.mergeCheckHint(standing(.platform), main: "main"), RunSettings.mergeCheckHint("main"))
-        XCTAssertEqual(RunSettings.mergeCheckHint(standing(.agentPush, line: .projectBranch), main: "main"),
-                       RunSettings.mergeCheckHint("main"), "off main the agent does not push")
-
         let encoded = try JSONEncoder().encode(UpdateProjectIntegrationRequest(line: .projectBranch, deliveryMode: .platform))
         let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: String])
         XCTAssertEqual(sent, ["line": "PROJECT_BRANCH", "deliveryMode": "PLATFORM"])
@@ -607,7 +594,6 @@ final class LandingObservationTests: XCTestCase {
         assertSays(web, "return `\(RunSettings.lineMainHintAgentPush(Self.main))`;", "Directly into main's hint")
         assertSays(web, RunSettings.automaticHintAgentPush(Self.main), "How it runs' Coordinator sentence")
         assertSays(web, RunSettings.automaticHintMainNoDelivery(Self.main), "the Coordinator sentence with no Delivery row")
-        assertSays(web, "return `\(RunSettings.mergeCheckHintAgentPush(Self.main))`;", "the merge check while the agent pushes")
         assertSays(web, "return `\(RunSettings.agentPushConfirmTitle(Self.main))`;", "the switch's question")
         assertSays(web, "return `\(RunSettings.agentPushConfirmBody(Self.main))`;", "what the switch leaves standing")
         assertSays(web, "export const RUN_AGENT_PUSH_CONFIRM = '\(RunSettings.agentPushConfirm)';", "the switch's press")

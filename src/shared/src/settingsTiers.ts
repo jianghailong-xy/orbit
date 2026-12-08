@@ -1,6 +1,13 @@
 import { PERSONAL_SETTINGS } from './settingsIndex';
 import { DEFAULT_AGENT_LANGUAGE, DEFAULT_TRANSLATION_LANGUAGE } from './translation';
 
+/** Default account/platform liveness window for the G3 Platform Dead-Man's Switch (2 hours). */
+export const DEFAULT_COORDINATOR_LIVENESS_WINDOW_SECONDS = 7_200;
+/** Shortest optional account-level coordinator liveness window (5 minutes). */
+export const MIN_COORDINATOR_LIVENESS_WINDOW_SECONDS = 300;
+/** Longest optional account-level coordinator liveness window (7 days). */
+export const MAX_COORDINATOR_LIVENESS_WINDOW_SECONDS = 604_800;
+
 /**
  * Settings from a conversation (docs/settings-from-conversation-design.md §3): every preference key an agent may
  * propose, in one of three tiers. The apiserver's filing route, the runner's tool descriptions and the clients read
@@ -22,6 +29,7 @@ export const SETTING_TIER_KEYS = {
     'translationBilingual',
     'notifySessionFinished',
     'notifyAgentMessage',
+    'coordinatorLivenessWindowSeconds',
     'recaps',
     'promptSuggestions',
     'promptOptimizer',
@@ -67,6 +75,7 @@ export const SETTING_DEFAULTS: Readonly<Record<TieredSettingKey, unknown>> = {
   translationBilingual: false,
   notifySessionFinished: true,
   notifyAgentMessage: true,
+  coordinatorLivenessWindowSeconds: DEFAULT_COORDINATOR_LIVENESS_WINDOW_SECONDS,
   recaps: true,
   promptSuggestions: true,
   promptOptimizer: true,
@@ -155,6 +164,7 @@ export const SETTING_ROWS: Readonly<Record<TieredSettingKey, SettingRow>> = {
   translationBilingual: row(PERSONAL_SETTINGS.translationBilingual),
   notifySessionFinished: row(PERSONAL_SETTINGS.notifySessionFinished),
   notifyAgentMessage: row(PERSONAL_SETTINGS.notifyAgentMessage),
+  coordinatorLivenessWindowSeconds: { title: 'Coordinator liveness window', path: null, anchor: null },
   recaps: row(PERSONAL_SETTINGS.recaps),
   promptSuggestions: row(PERSONAL_SETTINGS.promptSuggestions),
   promptOptimizer: row(PERSONAL_SETTINGS.promptOptimizer),

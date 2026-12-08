@@ -59,8 +59,6 @@ class MainBranchCopyTest {
         val main = "\${main}"
         assertTemplate(start, RunSettings.lineMain(b), b to main)
         assertTemplate(start, RunSettings.lineMainHint(b), b to main)
-        assertTemplate(start, RunSettings.mergeCheckHint(b), b to main)
-        assertTemplate(start, RunSettings.noMergeCheckWarning(b), b to main)
         assertTemplate(start, RunSettings.pauseHint(b), b to main)
         assertTemplate(start, RunSettings.automaticHint("PROJECT_BRANCH", b), b to main)
         assertTemplate(start, RunSettings.automaticHint("MAIN", b), b to main)
@@ -86,7 +84,8 @@ class MainBranchCopyTest {
             assertTrue("projectStart.ts no longer says $it", start.contains(it))
         }
         val card = web("components/StartProjectCard.tsx")
-        listOf("upstream: settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,",
+        listOf("? startMainBranch(lp.upstreamRef ?? settings.upstreamRef, standing)",
+            ": (settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null),",
             "...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),",
             "...(view.upstreamRef ? { upstreamRef: mainBranchRef(view.upstreamRef) } : {}),",
             "{lastMainBranch && draft.upstream === lastMainBranch.branch ? (").forEach {

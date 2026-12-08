@@ -715,7 +715,7 @@ test('(e) the database accepts exactly the live and retired events: those that w
       assert.deepEqual(
         [...COORDINATOR_WAKE_EVENTS],
         [...LIVE_BEFORE, 'DEPENDENT_READY', 'PROJECT_SETTLED_UNMERGED', 'PROJECT_BLOCKER_RAISED', 'TASK_RUN_STOPPED',
-          'PROJECT_MERGED_INTO_UPSTREAM'],
+          'PROJECT_MERGED_INTO_UPSTREAM', 'LANDING_WORK_READY'],
         'the live set is not the one it was plus the events added since');
 
       // The CHECK as the migrated database holds it — not the migration's text, which is what

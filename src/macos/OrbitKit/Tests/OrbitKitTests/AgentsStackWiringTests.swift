@@ -149,7 +149,7 @@ final class AgentsStackWiringTests: XCTestCase {
         XCTAssertTrue(code(try appSource("Views/CompactShell.swift"))
             .contains("AgentContentColumn(rowNavigation: .push)"))
         let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertFalse(main.contains("rowNavigation:"),
+        XCTAssertFalse(main.contains("rowNavigation: .push"),
                        "the three-column shell keeps the List's selection")
         XCTAssertTrue(main.contains("AgentContentColumn()"),
                       "and reaches the column with its default shape")

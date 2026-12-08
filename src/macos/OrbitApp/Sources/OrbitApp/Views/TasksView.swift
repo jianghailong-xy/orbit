@@ -1267,7 +1267,6 @@ private struct TaskDetailContent: View {
     @State private var importingInput = false
     /// The project's record of this task's exemption from the landing check: who marked it and when
     /// (board 04 b); nil until read.
-    @State private var exemptionMarked: ProjectSettingChange?
     @State private var inputToRemove: TaskInput?
     @State private var prerequisiteToRemove: TaskDependencyListRow?
     /// The reader's Graph/List choice; nil follows the component (`TaskDetailLogic.prefersGraph`).
@@ -1670,8 +1669,7 @@ private struct TaskDetailContent: View {
                 hasLiveRun: TaskDetailLogic.liveRun(task) != nil,
                 hasEvidence: tasks.evidence.last != nil,
                 hasLanding: TaskLandingLogic.status(task.integration,
-                                                    taskStatus: task.status.rawValue) != nil
-                    || task.landingCheckExempt == true,
+                                                    taskStatus: task.status.rawValue) != nil,
                 hasDependencies: TaskDetailLogic.hasDependencies(task),
                 hasInputs: !(task.attachments ?? []).isEmpty,
                 hasAttribution: tasks.attribution.map {
@@ -1709,10 +1707,8 @@ private struct TaskDetailContent: View {
         case .evidence:
             if let latest = tasks.evidence.last { evidenceSection(task, latest) }
         case .landing:
-            let landing = TaskLandingLogic.status(task.integration, taskStatus: task.status.rawValue)
-            let exemption = TaskLandingCheckExemption.of(task, marked: exemptionMarked)
-            if landing != nil || exemption != nil {
-                landingSection(landing, exemption: exemption, task: task)
+            if let landing = TaskLandingLogic.status(task.integration, taskStatus: task.status.rawValue) {
+                landingSection(landing, task: task)
             }
         case .acceptance:
             acceptanceSection(task)
@@ -1831,10 +1827,8 @@ private struct TaskDetailContent: View {
     /// The task's Landing section, in the web's `LandTaskStatus` words: the badge, the generation,
     /// the step it is on or stopped at, the reason, and the six facts — then the one way into the
     /// segment's landing session.
-    private func landingSection(_ landing: TaskLandingStatus?, exemption: TaskLandingCheckExemption?,
-                                task: TaskItem) -> some View {
+    private func landingSection(_ status: TaskLandingStatus, task: TaskItem) -> some View {
         Section(TaskLandingCopy.landingSection) {
-            if let status = landing {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     if let badge = status.badge {
@@ -1891,18 +1885,6 @@ private struct TaskDetailContent: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // Board 04 b (D5): exempt from the project's landing check, why, who and when, and the
-            // owner's Remove exemption.
-            if let exemption {
-                TaskExemptionRow(exemption: exemption, busy: tasks.mutatingTaskIDs.contains(task.id)) {
-                    Task { await tasks.removeLandingCheckExemption(task.id) }
-                }
-            }
-        }
-        .task(id: "\(task.id):\(task.landingCheckExempt == true):\(task.landingCheckExemptReason ?? ""):\(task.landingCheckExemptBySessionId ?? ""):\(task.landingCheckExemptOwnerSetAt ?? "")") {
-            guard task.landingCheckExempt == true, let projectID = task.projectId else { exemptionMarked = nil; return }
-            exemptionMarked = await tasks.exemptionMarked(projectID: projectID, taskID: task.id)
         }
     }
 
@@ -2867,43 +2849,7 @@ private struct TaskDetailContent: View {
         return Section {
             Text(TaskDetailCopy.inputsHint).font(.orbitSubtext).foregroundStyle(.secondary)
             ForEach(inputs) { input in
-                HStack(spacing: 10) {
-                    if input.isImage {
-                        HStack(spacing: 10) {
-                            TaskInputThumbnail(input: input)
-                                .imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) },
-                                          sourceID: input.id, ns: previewNS)
-                            inputMeta(input)
-                            Spacer(minLength: 8)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }
-                        .accessibilityAddTraits(.isButton)
-                    } else {
-                        TaskInputThumbnail(input: input)
-                        inputMeta(input)
-                        Spacer(minLength: 8)
-                    }
-                    Button { inputToRemove = input } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Remove input")
-                    .disabled(tasks.isMutating(task.id))
-                    // On the row's own button, so the panel opens against it rather than at the top
-                    // of the page.
-                    .orbitConfirmation({ _ in TaskDetailCopy.removeInputTitle },
-                                        isPresented: inputToRemovePresented,
-                                        presenting: inputToRemove) { input in
-                        Button(TaskDetailCopy.remove, role: .destructive) {
-                            Task { await tasks.removeInput(taskID, inputID: input.id) }
-                        }
-                        Button("Cancel", role: .cancel) { }
-                    } message: { _ in
-                        Text(TaskDetailCopy.removeInputDetail)
-                    }
-                }
+                inputListRow(input, task: task, inputs: inputs, inSheet: inSheet, previewNS: previewNS)
             }
             Button { addFile() } label: {
                 Label(TaskDetailCopy.addFile, systemImage: "paperclip")
@@ -2911,6 +2857,47 @@ private struct TaskDetailContent: View {
             .disabled(tasks.isMutating(task.id))
         } header: {
             sectionHeader(TaskDetailCopy.inputsHeading, detail: "\(inputs.count)")
+        }
+    }
+
+    private func inputListRow(_ input: TaskInput, task: TaskItem, inputs: [TaskInput],
+                              inSheet: Bool, previewNS: Namespace.ID) -> some View {
+        HStack(spacing: 10) {
+            if input.isImage {
+                HStack(spacing: 10) {
+                    TaskInputThumbnail(input: input)
+                        .imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) },
+                                  sourceID: input.id, ns: previewNS)
+                    inputMeta(input)
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }
+                .accessibilityAddTraits(.isButton)
+            } else {
+                TaskInputThumbnail(input: input)
+                inputMeta(input)
+                Spacer(minLength: 8)
+            }
+            Button { inputToRemove = input } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Remove input")
+            .disabled(tasks.isMutating(task.id))
+            // On the row's own button, so the panel opens against it rather than at the top
+            // of the page.
+            .orbitConfirmation({ _ in TaskDetailCopy.removeInputTitle },
+                                isPresented: inputToRemovePresented,
+                                presenting: inputToRemove) { input in
+                Button(TaskDetailCopy.remove, role: .destructive) {
+                    Task { await tasks.removeInput(taskID, inputID: input.id) }
+                }
+                Button("Cancel", role: .cancel) { }
+            } message: { _ in
+                Text(TaskDetailCopy.removeInputDetail)
+            }
         }
     }
 

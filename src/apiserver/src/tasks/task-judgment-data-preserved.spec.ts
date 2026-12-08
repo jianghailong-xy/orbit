@@ -3875,6 +3875,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2227_grok_engine',
       // 2227 adds the kind, profile and PVC shape constraint only to managed_sandbox.
       '2227_managed_sandbox_kind',
+      // 2230 adds Agent-First Landing Phase 1 tables (project_landing_policy, project_landing_candidate,
+      // project_landing_plan, project_landing_plan_step) with FK-free UUID history references, J1 partial unique index,
+      // J4 project_landing_candidate_terminal_guard trigger, and widens CHECK constraints on session (NOT VALID for
+      // POLICY_GATE, LANDING_VERIFIER, CANDIDATE_COMMIT), project_landing (CANDIDATE), project_integration_job
+      // (PREPARE_CANDIDATE, LANDING_STEP_SHELL, LAND_CANDIDATE), and owner_request (LANDING_POLICY_CHANGE + partial
+      // unique pending index). No task, preserved relation, trigger, function or DONE fence is named.
+      '2230_agent_first_landing_phase1',
+      // 2231 validates the four NOT VALID CHECK constraints added on session by 2230 outside ACCESS EXCLUSIVE.
+      // No row is written, and no task, preserved relation, trigger, function or DONE fence is named.
+      '2231_agent_first_landing_phase1_validate',
       // 2232 drops wiki_topic_category_chk, adds the nullable wiki_topic.category_title and wiki_topic.derived (BOOLEAN
       // NOT NULL DEFAULT false) with the CHECK pairing the title to the key, and writes category_title on the wiki_topic
       // rows filed under one of the six old keys. Only wiki_topic: no task, preserved relation, ledger table, trigger,
@@ -3883,6 +3893,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2233 adds only the default branch to wiki_repo_snapshot.
       '2233_wiki_snapshot_default_branch',
       '2234_wiki_isolation_withdrawal',
+      // 2235 relaxes 0270's project_codebase_integration_lock() for integration_ref while preserving
+      // repository identity, authority, integration_started_at non-clearing, and active-candidate
+      // upstream_ref protection; adds task_dependency.wait_for_upstream (BOOLEAN NOT NULL DEFAULT false);
+      // widens project_integration_job_kind_chk for STAGE_TASK and project_coordinator_wake_event_chk
+      // for LANDING_WORK_READY. No task row, preserved trigger/function, or DONE fence is named.
+      '2235_agent_first_landing_phase2',
+      // 2236 widens three LAND_TASK constraints/indexes for STAGE_TASK parity:
+      // project_integration_job_event_main_sync_held_chk (1582), project_integration_job_retry_kind_chk
+      // (0368), and project_integration_job_task_inflight_key (1527). No task row, preserved
+      // trigger/function, or DONE fence is named.
+      '2236_stage_task_constraints',
       // 2246 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
       // change of it; 2247 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
       // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered

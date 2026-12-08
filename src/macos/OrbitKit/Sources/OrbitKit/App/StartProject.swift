@@ -71,11 +71,13 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
     public let landingCheckTimeoutSeconds: Int?
     public let mergeCheckTimeoutSeconds: Int?
     public let mergeCheckCommand: String?
+    /// Proposed Agent-First Landing policy (§10.3, §11.2); nil for legacy v1 requests.
+    public let landingPolicy: ProjectLandingPolicyInput?
 
     public init(line: IntegrationLine?, projectBranchName: String? = nil, upstreamRef: String? = nil,
                 automatic: Bool? = nil, maxConcurrentTasks: Int, mergeCheckCommand: String? = nil,
                 landingCheckCommand: String? = nil, landingCheckTimeoutSeconds: Int? = nil,
-                mergeCheckTimeoutSeconds: Int? = nil) {
+                mergeCheckTimeoutSeconds: Int? = nil, landingPolicy: ProjectLandingPolicyInput? = nil) {
         self.line = line
         self.projectBranchName = projectBranchName
         self.upstreamRef = upstreamRef
@@ -85,6 +87,7 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
         self.landingCheckCommand = landingCheckCommand
         self.landingCheckTimeoutSeconds = landingCheckTimeoutSeconds
         self.mergeCheckTimeoutSeconds = mergeCheckTimeoutSeconds
+        self.landingPolicy = landingPolicy
     }
 
     /// Decoded by hand so that settings naming a line this build does not know are NOT settings:
@@ -110,6 +113,7 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
         landingCheckCommand = try c.decodeIfPresent(String.self, forKey: .landingCheckCommand)
         landingCheckTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .landingCheckTimeoutSeconds)
         mergeCheckTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .mergeCheckTimeoutSeconds)
+        landingPolicy = try? c.decodeIfPresent(ProjectLandingPolicyInput.self, forKey: .landingPolicy)
     }
 
     /// The same reading for a payload carried as JSON rather than decoded — the `projectStarted`
@@ -147,7 +151,8 @@ public struct ProjectStartSettings: Codable, Equatable, Sendable {
                                     mergeCheckCommand: check,
                                     landingCheckCommand: settings["landingCheckCommand"]?.stringValue,
                                     landingCheckTimeoutSeconds: settings["landingCheckTimeoutSeconds"]?.intValue,
-                                    mergeCheckTimeoutSeconds: settings["mergeCheckTimeoutSeconds"]?.intValue)
+                                    mergeCheckTimeoutSeconds: settings["mergeCheckTimeoutSeconds"]?.intValue,
+                                    landingPolicy: ProjectLandingPolicyInput.parse(settings["landingPolicy"]))
     }
 }
 
@@ -290,12 +295,15 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
     /// How the work reaches main (§10.5 O-L1): recorded as the owner's choice; left out, the project
     /// keeps the one it has.
     public let deliveryMode: DeliveryMode?
+    /// Owner-confirmed Agent-First Landing policy sealed at Start (§10.3, §11.2).
+    public let landingPolicy: ProjectLandingPolicyInput?
 
     public init(criteriaDigest: String, line: IntegrationLine?, projectBranchName: String? = nil,
                 upstreamRef: String? = nil, maxConcurrentTasks: Int,
                 mergeCheckCommand: String? = nil, requestId: String? = nil,
                 deliveryMode: DeliveryMode? = nil, landingCheckCommand: String? = nil,
-                landingCheckTimeoutSeconds: Int? = nil, mergeCheckTimeoutSeconds: Int? = nil) {
+                landingCheckTimeoutSeconds: Int? = nil, mergeCheckTimeoutSeconds: Int? = nil,
+                landingPolicy: ProjectLandingPolicyInput? = nil) {
         self.criteriaDigest = criteriaDigest
         self.line = line
         self.projectBranchName = projectBranchName
@@ -307,12 +315,13 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
         self.mergeCheckTimeoutSeconds = mergeCheckTimeoutSeconds
         self.requestId = requestId
         self.deliveryMode = deliveryMode
+        self.landingPolicy = landingPolicy
     }
 
     enum CodingKeys: String, CodingKey {
         case criteriaDigest, line, projectBranchName, upstreamRef, maxConcurrentTasks
         case landingCheckCommand, landingCheckTimeoutSeconds, mergeCheckTimeoutSeconds
-        case mergeCheckCommand, requestId, deliveryMode
+        case mergeCheckCommand, requestId, deliveryMode, landingPolicy
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -341,6 +350,7 @@ public struct StartProjectRequestBody: Encodable, Equatable, Sendable {
             try c.encodeNil(forKey: .requestId)
         }
         try c.encodeIfPresent(deliveryMode, forKey: .deliveryMode)
+        try c.encodeIfPresent(landingPolicy, forKey: .landingPolicy)
     }
 }
 
@@ -450,7 +460,11 @@ public enum StartProject {
     /// it confirms — "Starts P1a now · confirms these 7 criteria · seal 3f2a…". A start that opens the
     /// project's first coordinator says that first and leaves the seal out, so the line still fits.
     public static func barCaption(opensCoordinator: Bool, startsNow: [String], criteria: Int,
-                                  seal: String) -> String {
+                                  seal: String, sealsPolicy: Bool = false) -> String {
+        if sealsPolicy {
+            return StartPolicyCopy.barCaption(opensCoordinator: opensCoordinator, startsNow: startsNow,
+                                              criteria: criteria, seal: seal, sealsPolicy: true)
+        }
         var parts: [String] = []
         if opensCoordinator { parts.append("opens a coordinator") }
         if !startsNow.isEmpty { parts.append("starts \(joinAnd(startsNow)) now") }
@@ -815,6 +829,17 @@ public enum StartProject {
     /// Main branch only for a project with a branch to name; the landing check reads Not used
     /// directly on main, where it is not run, and its editor says why (web's `landingValue`).
     public static func settingRows(_ draft: StartSettingsDraft) -> [StartSettingRow] {
+        if draft.usesLandingPolicy {
+            return [
+                StartSettingRow(key: .mainBranch, name: StartPolicyCopy.landsInto, value: draft.main),
+                StartSettingRow(key: .intoMain, name: StartPolicyCopy.intoTarget(draft.main),
+                                value: StartPolicyCopy.authorityValue(draft.landingAuthority)),
+                StartSettingRow(key: .landingPolicy, name: StartPolicyCopy.landingPolicy,
+                                value: draft.landingPolicyRowValue),
+                StartSettingRow(key: .atMost, name: RunSettings.atMost,
+                                value: "\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))"),
+            ]
+        }
         var rows: [StartSettingRow] = []
         if !draft.linePending {
             rows.append(StartSettingRow(key: .line, name: RunSettings.tasksLandOn,
@@ -827,13 +852,7 @@ public enum StartProject {
             if let upstream = draft.upstream {
                 rows.append(StartSettingRow(key: .mainBranch, name: RunSettings.mainBranch, value: upstream))
             }
-            let command = draft.landingCheckCommand.trimmingCharacters(in: .whitespacesAndNewlines)
-            rows.append(StartSettingRow(key: .landingCheck, name: LandingCheckCopy.label,
-                                        value: draft.line == .main ? RunSettings.landingCheckNotUsed
-                                            : command.isEmpty ? LandingCheckCopy.inherits : RunSettings.mergeCheckSet))
         }
-        rows.append(StartSettingRow(key: .mergeCheck, name: RunSettings.mergeCheck,
-                                    value: draft.hasMergeCheck ? RunSettings.mergeCheckSet : RunSettings.mergeCheckNone))
         rows.append(StartSettingRow(key: .atMost, name: RunSettings.atMost,
                                     value: "\(draft.maxConcurrentTasks) \(RunSettings.tasksAtATime(draft.maxConcurrentTasks))"))
         return rows
@@ -853,6 +872,13 @@ public enum StartProject {
         let branch = request.settings.projectBranchName ?? ""
         let check = draft.mergeCheckCommand.trimmingCharacters(in: .whitespacesAndNewlines)
         let upstream = draft.upstream ?? ""
+        let policyInput: ProjectLandingPolicyInput? = draft.usesLandingPolicy
+            ? ProjectLandingPolicyInput(
+                upstreamRef: upstream.isEmpty ? nil : RunSettings.mainBranchRef(upstream),
+                authority: draft.landingAuthority,
+                policyText: draft.landingPolicyText.trimmingCharacters(in: .whitespacesAndNewlines),
+                hardGuardrails: draft.landingPolicyGuardrails)
+            : nil
         // A request that named no line is answered with none (P-M2): nothing about the line, its
         // main branch, its delivery or its landing check is sent, and the merge check rides as the
         // card shows it (board D8).
@@ -861,7 +887,8 @@ public enum StartProject {
                 criteriaDigest: request.criteriaDigest, line: nil,
                 maxConcurrentTasks: draft.maxConcurrentTasks,
                 mergeCheckCommand: check.isEmpty ? nil : check, requestId: requestId,
-                mergeCheckTimeoutSeconds: draft.mergeCheckTimeoutSeconds)
+                mergeCheckTimeoutSeconds: draft.mergeCheckTimeoutSeconds,
+                landingPolicy: policyInput)
         }
         return StartProjectRequestBody(
             criteriaDigest: request.criteriaDigest,
@@ -874,7 +901,8 @@ public enum StartProject {
             deliveryMode: draft.line == .main ? draft.deliveryMode : nil,
             landingCheckCommand: draft.landingCheckCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : draft.landingCheckCommand,
             landingCheckTimeoutSeconds: draft.landingCheckTimeoutSeconds,
-            mergeCheckTimeoutSeconds: draft.mergeCheckTimeoutSeconds)
+            mergeCheckTimeoutSeconds: draft.mergeCheckTimeoutSeconds,
+            landingPolicy: policyInput)
     }
 
     /// The main branch a start opens with, by name: the first of the one this project's owner
@@ -1062,7 +1090,7 @@ public enum StartPlanOutcome: Equatable, Sendable {
 /// press opens its editor in place.
 public struct StartSettingRow: Equatable, Sendable, Identifiable {
     public enum Key: String, Equatable, Sendable {
-        case line, delivery, mainBranch, landingCheck, mergeCheck, atMost
+        case line, delivery, mainBranch, intoMain, landingPolicy, atMost
     }
 
     public let key: Key
@@ -1097,10 +1125,39 @@ public struct StartSettingsDraft: Equatable, Sendable {
     /// How the work reaches main (§10.5 O-L1, A-Q21) — nil where the card offers no choice: a read
     /// that does not say, or a server that predates it. `agentPush` only while the line is main.
     public var deliveryMode: DeliveryMode?
+    /// Agent-First Landing Policy fields (§11.2, start-card-system.md §5).
+    public var landingPolicyText: String = ""
+    public var landingPolicyProposedText: String? = nil
+    public var landingAuthority: LandingAuthority = .askOwner
+    public var landingPolicyGuardrails: [HardGuardrailSpec] = []
+    public var verifiedWikiCount: Int = 0
+
+    public var usesLandingPolicy: Bool {
+        landingPolicyProposedText != nil
+            || !landingPolicyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var landingPolicyIsCustom: Bool {
+        guard let proposed = landingPolicyProposedText else {
+            return !landingPolicyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return landingPolicyText.trimmingCharacters(in: .whitespacesAndNewlines)
+            != proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var landingPolicyRowValue: String {
+        let trimmed = landingPolicyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return StartPolicyCopy.none }
+        return landingPolicyIsCustom ? StartPolicyCopy.custom : StartPolicyCopy.proposed
+    }
 
     public init(line: IntegrationLine, upstream: String? = nil, maxConcurrentTasks: Int,
                 mergeCheckCommand: String = "", deliveryMode: DeliveryMode? = nil,
-                landingCheckCommand: String = "", landingCheckTimeoutSeconds: Int? = nil, mergeCheckTimeoutSeconds: Int? = nil) {
+                landingCheckCommand: String = "", landingCheckTimeoutSeconds: Int? = nil, mergeCheckTimeoutSeconds: Int? = nil,
+                landingPolicyText: String = "", landingPolicyProposedText: String? = nil,
+                landingAuthority: LandingAuthority = .askOwner,
+                landingPolicyGuardrails: [HardGuardrailSpec] = [],
+                verifiedWikiCount: Int = 0) {
         self.line = line
         self.upstream = upstream
         self.maxConcurrentTasks = maxConcurrentTasks
@@ -1109,6 +1166,11 @@ public struct StartSettingsDraft: Equatable, Sendable {
         self.landingCheckTimeoutSeconds = landingCheckTimeoutSeconds
         self.mergeCheckTimeoutSeconds = mergeCheckTimeoutSeconds
         self.deliveryMode = deliveryMode
+        self.landingPolicyText = landingPolicyText
+        self.landingPolicyProposedText = landingPolicyProposedText
+        self.landingAuthority = landingAuthority
+        self.landingPolicyGuardrails = landingPolicyGuardrails
+        self.verifiedWikiCount = verifiedWikiCount
     }
 
     /// The card's draft of what a suggestion says. Every project is Automatic, so a suggestion's
@@ -1119,17 +1181,30 @@ public struct StartSettingsDraft: Equatable, Sendable {
     /// the agent's way on a line that stays main, and otherwise Orbit's — the default (A-Q21).
     public init(_ settings: ProjectStartSettings, standing: ProjectIntegrationView? = nil) {
         let repository = standing?.repository ?? ""
+        let policy = settings.landingPolicy
+        let resolvedUpstream: String?
+        if let policy {
+            resolvedUpstream = StartProject.mainBranch(suggested: policy.upstreamRef ?? settings.upstreamRef,
+                                                       standing: standing)
+        } else {
+            resolvedUpstream = repository.isEmpty || settings.line == nil ? nil
+                : StartProject.mainBranch(suggested: settings.upstreamRef, standing: standing)
+        }
         self.init(line: settings.line ?? .projectBranch,
-                  upstream: repository.isEmpty || settings.line == nil ? nil
-                      : StartProject.mainBranch(suggested: settings.upstreamRef, standing: standing),
+                  upstream: resolvedUpstream,
                   maxConcurrentTasks: settings.maxConcurrentTasks,
                   mergeCheckCommand: settings.mergeCheckCommand ?? "",
                   deliveryMode: standing?.deliveryMode == nil ? nil
                       : RunSettings.delivery(line: settings.line, mode: standing?.deliveryMode),
                   landingCheckCommand: settings.landingCheckCommand ?? "",
                   landingCheckTimeoutSeconds: settings.landingCheckTimeoutSeconds,
-                  mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds)
-        linePending = settings.line == nil
+                  mergeCheckTimeoutSeconds: settings.mergeCheckTimeoutSeconds,
+                  landingPolicyText: policy?.policyText ?? "",
+                  landingPolicyProposedText: policy?.policyText,
+                  landingAuthority: policy?.authority ?? .askOwner,
+                  landingPolicyGuardrails: policy?.hardGuardrails ?? [],
+                  verifiedWikiCount: policy?.verifiedWikiCount ?? 0)
+        linePending = settings.line == nil && policy == nil
         if linePending { deliveryMode = nil }
     }
 
@@ -1152,12 +1227,6 @@ public struct StartSettingsDraft: Equatable, Sendable {
         if linePending { return RunSettings.automaticSaysNoLine }
         return agentPushes ? RunSettings.automaticSaysAgentPush(main: main)
                     : RunSettings.automaticSays(line: line, hasMergeCheck: hasMergeCheck, main: main)
-    }
-
-    /// The merge check's hint for the delivery chosen: while the agent pushes, it runs the check
-    /// before it pushes, and Orbit runs none.
-    public var mergeCheckHint: String {
-        agentPushes ? RunSettings.mergeCheckHintAgentPush(main) : RunSettings.mergeCheckHint(main)
     }
 
     /// The line under Delivery: why the agent may not push here, or what the chosen way means.
@@ -1349,25 +1418,6 @@ public enum RunSettings {
         + "and failed checks. Merging into main always asks you — to skip that card, choose “The agent "
         + "pushes it” under Delivery. The criteria and anything irreversible stay yours."
     public static let atMost = "At most"
-    public static let mergeCheck = "Merge check"
-    public static let mergeCheckHint =
-        "Runs before merging into main."
-    public static func mergeCheckHint(_ main: String) -> String {
-        "Runs before merging into \(main)."
-    }
-    /// The merge check while the agent pushes its own work: Orbit runs nothing, the agent runs it
-    /// before it pushes (owner decision 2026-11-10).
-    public static func mergeCheckHintAgentPush(_ main: String = defaultMainBranch) -> String {
-        "Run by the agent before it pushes, on its work rebased onto \(main). Orbit doesn’t run it."
-    }
-    public static let mergeCheckPlaceholder = "No check — work lands once it rebases cleanly"
-    /// Said under an empty merge check on a project branch, which merges into main by itself
-    /// unchecked (docs/mocks/all-projects-automatic ④).
-    public static let noMergeCheckWarning =
-        "No merge check: the branch merges into main with nothing run on the combined tree."
-    public static func noMergeCheckWarning(_ main: String) -> String {
-        "No merge check: the branch merges into \(main) with nothing run on the combined tree."
-    }
 
     public static let summaryMergeCheckSet = "merge check set"
     public static let summaryNoMergeCheck = "no merge check"
@@ -1435,30 +1485,9 @@ public enum RunSettings {
             + "and anything irreversible stay yours."
     }
 
-    /// The merge check's row on the start card, folded to its value, and what an empty one means.
-    public static let mergeCheckSet = "Set"
-    /// The landing check row's value on a main line, which has no landing step; its editor says why.
-    public static let landingCheckNotUsed = "Not used"
-    public static let mergeCheckNone = "None"
-    public static let mergeCheckNoneSays = "Work lands once it rebases cleanly."
-    /// The check's budget, under the command: the seconds it may run before the landing is stopped.
-    /// An empty box is the one-hour default the platform runs a check with no budget on.
-    public static let mergeCheckTimeout = "Times out after"
-    public static let mergeCheckTimeoutUnit = "seconds"
-    public static let mergeCheckTimeoutHint =
-        "How long the check may run on the combined tree before the landing is stopped. "
-        + "One hour unless set — leave the box empty for that."
-
     /// The words after the number: "At most 3 tasks at a time".
     public static func tasksAtATime(_ count: Int?) -> String {
         "\(count == 1 ? "task" : "tasks") at a time"
-    }
-
-    /// Whether the merge check row is the amber one: a project branch with nothing to run on the
-    /// combined tree before the branch merges into main — the ready check's own warning.
-    public static func mergeCheckMissing(line: IntegrationLine, mergeCheckCommand: String?) -> Bool {
-        line == .projectBranch
-            && (mergeCheckCommand ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// A project branch as a line names it: without `refs/heads/`. Only the old bare-id form,

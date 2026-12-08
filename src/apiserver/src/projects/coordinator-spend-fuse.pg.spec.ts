@@ -667,6 +667,62 @@ test('(b) a successor chain retried past the limit pauses the coordinator; retri
     }
   });
 
+test('(c) landing_submit_candidate is metered in sessionsOpened alongside task_start and session_create',
+  { skip, timeout: 240_000 }, async () => {
+    const { db, convergence } = await connect();
+    try {
+      const f = await fixture(db, 'landing-submit-candidate');
+      const limit = 3;
+      await db.project.update({
+        where: { id: f.projectId },
+        data: { convergenceThresholds: { maxSessionsOpenedPerDay: limit } },
+      });
+      const now = new Date();
+      const call = (sessionId: string, name: string, extra: { isError?: boolean; finishedAt?: Date | null; startedAt?: Date } = {}) => ({
+        sessionId,
+        name,
+        toolUseId: randomUUID(),
+        input: {},
+        isError: extra.isError ?? false,
+        startedAt: extra.startedAt ?? now,
+        finishedAt: extra.finishedAt === undefined ? (extra.startedAt ?? now) : extra.finishedAt,
+      });
+
+      // Excluded: errored submit, unfinished submit, out-of-window submit, and read-only project_landing_get.
+      await seedToolCalls(db, [
+        call(f.coordinatorSessionId, 'mcp__orbit__landing_submit_candidate', { isError: true }),
+        call(f.coordinatorSessionId, 'mcp__orbit__landing_submit_candidate', { finishedAt: null }),
+        call(f.coordinatorSessionId, 'mcp__orbit__landing_submit_candidate', {
+          startedAt: new Date(now.getTime() - DAY_AND_AN_HOUR_MS),
+        }),
+        call(f.coordinatorSessionId, 'mcp__orbit__project_landing_get'),
+      ]);
+      const baseline = await assessSpend(convergence, f.projectId, new Date(now.getTime() + 1_000));
+      assert.equal(baseline.spend.sessionsOpened, 0);
+      assert.equal(baseline.paused, false);
+
+      // Both spellings (`mcp__orbit__landing_submit_candidate` and `orbit__landing_submit_candidate`) count up to limit.
+      await seedToolCalls(db, [
+        call(f.coordinatorSessionId, 'mcp__orbit__landing_submit_candidate'),
+        call(f.coordinatorSessionId, 'orbit__landing_submit_candidate'),
+        call(f.coordinatorSessionId, 'mcp__orbit__task_start'),
+      ]);
+      const atLimit = await assessSpend(convergence, f.projectId, new Date(now.getTime() + 1_000));
+      assert.equal(atLimit.spend.sessionsOpened, limit);
+      assert.equal(atLimit.paused, false, 'reaching the limit is not exceeding it');
+
+      // One more landing_submit_candidate trips the F1 spend fuse.
+      await seedToolCalls(db, call(f.coordinatorSessionId, 'mcp__orbit__landing_submit_candidate'));
+      const over = await assessSpend(convergence, f.projectId, new Date(now.getTime() + 1_000));
+      assert.equal(over.paused, true);
+      assert.equal(over.reason, 'SESSIONS_OPENED');
+      assert.equal(over.observed, limit + 1);
+      assert.equal(over.limit, limit);
+    } finally {
+      await db.$disconnect();
+    }
+  });
+
 test('the spend-fuse PostgreSQL target is explicitly disposable', { skip }, () => {
   assertCoordinatorPgUrlIsIsolated(URL);
 });

@@ -132,8 +132,6 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         assertDeclares(web, "START_VIEW_DETAILS", StartProject.viewDetails)
         // The foot of the one-column plan preview (section 4, rule 3).
         assertDeclares(web, "START_OPEN_WHOLE_GRAPH", StartProject.openWholeGraph)
-        // The landing check row on a main line (section 5).
-        assertDeclares(web, "RUN_LANDING_CHECK_NOT_USED", RunSettings.landingCheckNotUsed)
         assertSentence(web, StartProject.previewSummary(Self.title, criteria: Self.count, tasks: 24),
                        [(Self.title, "${title}"), ("\(Self.count) criteria", "${criteria} criteria"),
                         ("24 tasks", "${tasks} tasks")], "the preview's summary line")
@@ -169,10 +167,11 @@ final class StartProjectCardCopyParityTests: XCTestCase {
             "{draft.line === null ? (",
             "<div className=\"start-card-hint\">{START_NO_LINE}</div>",
             "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (",
-            "{draft.line !== null ? <div className=\"start-card-row\" data-landing-check=\"true\">",
         ] {
             XCTAssertTrue(card.contains(literal), "\(Self.card) no longer says \(literal)")
         }
+        XCTAssertFalse(card.contains("data-landing-check="), "\(Self.card) must not draw dead v1 Landing check row")
+        XCTAssertFalse(card.contains("RUN_MERGE_CHECK"), "\(Self.card) must not draw dead v1 Merge check row")
     }
 
     func testTheSectionHeadsAndTheHeaderLineMatchTheWebWhole() throws {
@@ -270,20 +269,10 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         assertDeclares(web, "RUN_AUTOMATIC_HINT_PROJECT_BRANCH", RunSettings.automaticHintProjectBranch)
         assertDeclares(web, "RUN_AUTOMATIC_HINT_MAIN", RunSettings.automaticHintMain)
         assertDeclares(web, "RUN_AT_MOST", RunSettings.atMost)
-        assertDeclares(web, "RUN_MERGE_CHECK", RunSettings.mergeCheck)
-        assertDeclares(web, "RUN_MERGE_CHECK_HINT", RunSettings.mergeCheckHint)
-        assertDeclares(web, "RUN_MERGE_CHECK_PLACEHOLDER", RunSettings.mergeCheckPlaceholder)
-        assertDeclares(web, "RUN_NO_MERGE_CHECK_WARNING", RunSettings.noMergeCheckWarning)
-        // The start card's own sentences, and its merge check's values.
+        // The start card's own sentences.
         assertDeclares(web, "RUN_AUTOMATIC_ON_CHECKED", RunSettings.automaticOnChecked)
         assertDeclares(web, "RUN_AUTOMATIC_ON_UNCHECKED", RunSettings.automaticOnUnchecked)
         assertDeclares(web, "RUN_AUTOMATIC_ON_MAIN", RunSettings.automaticOnMain)
-        assertDeclares(web, "RUN_MERGE_CHECK_SET", RunSettings.mergeCheckSet)
-        assertDeclares(web, "RUN_MERGE_CHECK_NONE", RunSettings.mergeCheckNone)
-        assertDeclares(web, "RUN_MERGE_CHECK_NONE_SAYS", RunSettings.mergeCheckNoneSays)
-        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT", RunSettings.mergeCheckTimeout)
-        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT_UNIT", RunSettings.mergeCheckTimeoutUnit)
-        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT_HINT", RunSettings.mergeCheckTimeoutHint)
         assertSentence(web, RunSettings.tasksAtATime(Self.count),
                        [("tasks", "${count === 1 ? 'task' : 'tasks'}")], "the words after the number")
         XCTAssertEqual(RunSettings.tasksAtATime(1), "task at a time")

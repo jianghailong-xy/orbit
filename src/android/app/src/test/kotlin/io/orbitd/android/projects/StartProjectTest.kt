@@ -213,13 +213,9 @@ class StartProjectTest {
         assertEquals(RunSettings.automaticOnUnchecked, RunSettings.automaticSays("PROJECT_BRANCH", false))
         assertEquals(RunSettings.automaticOnMain, RunSettings.automaticSays("MAIN", true))
         assertEquals(RunSettings.automaticOnMain, RunSettings.automaticSays("MAIN", false))
-        // How it runs after the start keeps its own sentence and its amber row.
+        // How it runs after the start keeps its own sentence.
         assertEquals(RunSettings.automaticHintProjectBranch, RunSettings.automaticHint("PROJECT_BRANCH"))
         assertEquals(RunSettings.automaticHintMain, RunSettings.automaticHint("MAIN"))
-        assertTrue(RunSettings.mergeCheckMissing("PROJECT_BRANCH", "   "))
-        assertTrue("every project branch merges by itself, so an empty check is amber on each", RunSettings.mergeCheckMissing("PROJECT_BRANCH", null))
-        assertFalse(RunSettings.mergeCheckMissing("PROJECT_BRANCH", "npm test"))
-        assertFalse(RunSettings.mergeCheckMissing("MAIN", null))
         assertEquals("task at a time", RunSettings.tasksAtATime(1))
         assertEquals("tasks at a time", RunSettings.tasksAtATime(3))
         // An empty merge check is a setting like any other on the start card.

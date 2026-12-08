@@ -218,6 +218,9 @@ func TestMCPExposesExactlyTheProjectTools(t *testing.T) {
 			// it records a fact and starts nothing, and the server checks the acting session against
 			// the project's own coordinator pointer and the quote against the turn's owner text.
 			"project_ruling_record",
+			// Agent-First Landing (§10.3): read-only view of live Landing Candidates, Inspection Plans,
+			// step liveness, explicitlySkipped checks, evidence links, and landing receipts.
+			"project_landing_get",
 		}
 		if tc.orchestration {
 			want = append(want, "project_ensure_coordinator", "project_send")

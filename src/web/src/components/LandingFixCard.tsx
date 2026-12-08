@@ -13,8 +13,11 @@ import {
   type LandingFixTurn,
 } from '../lib/landingFix';
 import { LandingLink } from './LandingLink';
+import { EvidenceThumbnailStrip } from './CandidateReceiptCard';
+import { INLINE_LANDING_COPY } from '../lib/landingPolicy';
 import { Glyph, LandingHead, landingOnto } from './ProjectPanoramaHeader';
 import { LANDING_PAGE_COPY } from '../lib/landingSession';
+import './LandingPolicy.css';
 
 /**
  * A failed landing, handed to the session that wrote the work (contract revision 42, §12.5 W6; owner ruling
@@ -36,14 +39,27 @@ export function LandingFixCard({
 }): JSX.Element {
   const failure = landingFixFailureWords(turn);
   const branch = landingFixBranchWords(turn.target);
+  const pillLabel = turn.state === 'CONFLICT'
+    ? LANDING_FIX_COPY.CONFLICT
+    : turn.state === 'AGENT_CHECK_FAILED'
+      ? LANDING_FIX_COPY.AGENT_CHECK_FAILED
+      : LANDING_FIX_COPY.CHECKS_FAILED;
+  const agentFailures = turn.agentFailures ?? [];
+  const evidenceFiles = turn.evidenceFiles ?? [];
+  const evidenceItems = evidenceFiles.map((file) => ({
+    fileId: file.fileId,
+    fileName: file.fileName,
+    caption: file.label
+      ? `${file.label} · ${file.stepName}`
+      : `Annotated failing element attached to fix turn · ${file.stepName}`,
+    failed: true,
+  }));
   return (
     <div className="landing-fix-card" data-seq={seq} data-landing-fix={turn.state}>
       <div className="landing-fix-card-eyebrow">
         <WarningFilled aria-hidden="true" />
         <span>{LANDING_FIX_COPY.FROM_ORBIT_LANDING}</span>
-        <span className="landing-fix-card-pill">
-          {turn.state === 'CONFLICT' ? LANDING_FIX_COPY.CONFLICT : LANDING_FIX_COPY.CHECKS_FAILED}
-        </span>
+        <span className="landing-fix-card-pill">{pillLabel}</span>
       </div>
       <div className="landing-fix-card-title">{`${LANDING_FIX_COPY.COULD_NOT_LAND_ON} ${turn.target}`}</div>
       <div className="landing-fix-card-line">
@@ -51,8 +67,22 @@ export function LandingFixCard({
         {failure.sha ? <code>{failure.sha}</code> : null}
         {failure.after}
         {' '}
-        <b>{LANDING_FIX_COPY.NOTHING_WAS_PUSHED}</b>
+        <b>{turn.candidateId ? LANDING_FIX_COPY.NOTHING_WAS_MERGED : LANDING_FIX_COPY.NOTHING_WAS_PUSHED}</b>
       </div>
+      {agentFailures.length > 0 ? (
+        <div className="landing-fix-agent-list" data-landing-fix-agent="true">
+          {agentFailures.map((step, idx) => (
+            <div key={idx} className="landing-fix-agent-row">
+              <span className="candidate-step-kind is-agent">{INLINE_LANDING_COPY.AGENT_BADGE}</span>
+              <div className="candidate-step-main">
+                <div className="candidate-step-name">{step.name}</div>
+                <div className="candidate-step-sub is-error">{step.summary}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
       {turn.lines.length > 0 ? (
         <pre className="landing-fix-card-files">{turn.lines.join('\n')}</pre>
       ) : null}

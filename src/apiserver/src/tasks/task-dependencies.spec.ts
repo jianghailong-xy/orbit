@@ -4,13 +4,21 @@ import { TaskStatus } from '@orbit/shared';
 import {
   canRun,
   computeDependencyState,
+  dependenciesSatisfiedSql,
   dependencyStateFromCounts,
+  prerequisiteLanded,
+  prerequisiteLandedSql,
   statusPrerequisites,
   wouldCreateCycle,
   wouldReplacementCreateCycle,
   type DependencyEdge,
   type DependencyPrerequisiteFact,
+  type PrerequisiteLandingFacts,
 } from './task-dependencies';
+import {
+  criterionLanding,
+  landingBranchesFor,
+} from '../projects/project-criterion-landing';
 import {
   VERIFICATION_EPOCH_GATES_NEEDING_A_HUMAN,
   type VerificationEpochGate,
@@ -232,4 +240,117 @@ test("replacing prerequisites ignores the task's outgoing edges being removed", 
   ];
   assert.equal(wouldReplacementCreateCycle(edges, 'A', ['C']), false);
   assert.equal(wouldReplacementCreateCycle(edges, 'A', []), false);
+});
+
+const STAGING_CODEBASE = {
+  upstreamRef: 'refs/heads/main',
+  integrationRef: 'refs/heads/project/demo-12345678',
+  integrationStartedAt: new Date('2026-12-07T00:00:00.000Z'),
+  canonicalRepoUrl: 'https://github.com/example/repo',
+};
+
+function baseCodePrerequisite(
+  overrides: Partial<PrerequisiteLandingFacts> = {},
+): PrerequisiteLandingFacts {
+  return {
+    projectId: '00000000-0000-7000-8000-0000000000a1',
+    codebase: STAGING_CODEBASE,
+    work: {
+      isolationStatus: 'worktree',
+      branch: 'orbit/task-1',
+      repoUrl: 'https://github.com/example/repo.git',
+    },
+    receipts: [],
+    status: 'DONE',
+    deliveredSha: 'a'.repeat(40),
+    deliveredBaseSha: 'b'.repeat(40),
+    ...overrides,
+  };
+}
+
+test('waitForUpstream=false accepts receipts on integration_ref or upstream_ref; waitForUpstream=true requires upstream_ref', () => {
+  const stagedOnly = baseCodePrerequisite({
+    receipts: [{ result: 'MERGED', targetBranch: 'project/demo-12345678' }],
+  });
+  const onMain = baseCodePrerequisite({
+    receipts: [{ result: 'MERGED', targetBranch: 'main' }],
+  });
+  const unlanded = baseCodePrerequisite({ receipts: [] });
+
+  assert.equal(prerequisiteLanded({ ...unlanded, waitForUpstream: false }), false);
+  assert.equal(prerequisiteLanded({ ...unlanded, waitForUpstream: true }), false);
+
+  // Staging on refs/heads/project/<slug> unblocks ordinary edges but holds waitForUpstream=true.
+  assert.equal(prerequisiteLanded({ ...stagedOnly, waitForUpstream: false }), true);
+  assert.equal(prerequisiteLanded({ ...stagedOnly }), true);
+  assert.equal(prerequisiteLanded({ ...stagedOnly, waitForUpstream: true }), false);
+
+  // Landing on upstream_ref (main) unblocks both.
+  assert.equal(prerequisiteLanded({ ...onMain, waitForUpstream: false }), true);
+  assert.equal(prerequisiteLanded({ ...onMain, waitForUpstream: true }), true);
+
+  // Even before integration_started_at is stamped, waitForUpstream=true holds while codebase exists.
+  const unstarted = baseCodePrerequisite({
+    codebase: { ...STAGING_CODEBASE, integrationStartedAt: null },
+    receipts: [],
+  });
+  assert.equal(prerequisiteLanded({ ...unstarted, waitForUpstream: false }), true);
+  assert.equal(prerequisiteLanded({ ...unstarted, waitForUpstream: true }), false);
+
+  // Zero-commit / P-M1 deliveries still unblock immediately regardless of waitForUpstream.
+  const noCommits = baseCodePrerequisite({
+    deliveredSha: 'a'.repeat(40),
+    deliveredBaseSha: 'a'.repeat(40),
+    sessions: [{
+      branchSha: 'a'.repeat(40),
+      baseSha: 'a'.repeat(40),
+      worktreeDirty: false,
+      changedFiles: [],
+      finishedAt: new Date('2026-12-07T00:05:00.000Z'),
+    }],
+    receipts: [],
+  });
+  assert.equal(prerequisiteLanded({ ...noCommits, waitForUpstream: true }), true);
+});
+
+test('prerequisiteLandedSql and dependenciesSatisfiedSql encode edge wait_for_upstream', () => {
+  const withEdge = dependenciesSatisfiedSql('t');
+  assert.match(withEdge, /COALESCE\(dep\."wait_for_upstream", false\)/);
+  assert.match(withEdge, /NOT COALESCE\(dep\."wait_for_upstream", false\)/);
+
+  const withoutEdge = prerequisiteLandedSql('t');
+  assert.doesNotMatch(withoutEdge, /wait_for_upstream/);
+});
+
+test('readDerivedProjectDone landing fold (criterionLanding) still requires receipts on upstream_ref (main)', () => {
+  const branches = landingBranchesFor(STAGING_CODEBASE);
+  const stagedOnly = criterionLanding(
+    [{
+      id: 'crit-1',
+      servingTasks: [{
+        status: 'DONE',
+        mergeReceipts: [{ result: 'MERGED', targetBranch: 'project/demo-12345678' }],
+        integrationJobs: [],
+        deliveredSha: 'a'.repeat(40),
+        deliveredBaseSha: 'b'.repeat(40),
+      }],
+    }],
+    branches,
+  );
+  assert.equal(stagedOnly[0]?.landing, 'ON_INTEGRATION_LINE');
+
+  const landedOnMain = criterionLanding(
+    [{
+      id: 'crit-1',
+      servingTasks: [{
+        status: 'DONE',
+        mergeReceipts: [{ result: 'MERGED', targetBranch: 'main' }],
+        integrationJobs: [],
+        deliveredSha: 'a'.repeat(40),
+        deliveredBaseSha: 'b'.repeat(40),
+      }],
+    }],
+    branches,
+  );
+  assert.equal(landedOnMain[0]?.landing, 'LANDED');
 });

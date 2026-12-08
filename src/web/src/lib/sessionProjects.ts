@@ -388,7 +388,7 @@ export const SESSION_LANDINGS_COPY = {
  * the field.
  */
 export interface LandingSessionSummary {
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   /** FIXING (revision 42, §12.7): a failure of it is in its task's own session's hands. */
   state: 'IN_FLIGHT' | 'AWAITING_DECISION' | 'FIXING' | 'SETTLED';
   settledAs: string | null;
@@ -413,7 +413,7 @@ export interface LandingsWindowRow {
   /** The LANDING session the row opens in place; null for a merge that has none, whose receipt is
    *  all there is to open. */
   sessionId: string | null;
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   title: string;
   detail: string;
   /** ✓ landed, ⇢ merged into main, ◌ nothing to land and every other quiet ending. */
@@ -429,7 +429,7 @@ export interface LandingsWindowRow {
 /** One landing that has not settled: a card at the bottom of the window. */
 export interface LandingsWindowCard {
   sessionId: string;
-  subject: 'TASK' | 'PROMOTION';
+  subject: 'TASK' | 'PROMOTION' | 'CANDIDATE';
   state: 'IN_FLIGHT' | 'AWAITING_DECISION' | 'FIXING';
   /** The task's name (a round's own title), the line the card adds under its head. */
   title: string;

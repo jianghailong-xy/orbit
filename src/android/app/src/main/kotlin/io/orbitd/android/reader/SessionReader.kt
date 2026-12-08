@@ -887,6 +887,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             workflowRuns = if (workflowSignature.isNotEmpty()) WorkflowRun.byCall(rows("workflows")) else emptyMap()
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
     }
+    val landingCandidateHost = rememberLandingCandidateHost(app, handle, route.id, state.window.events, sessionDetail)
     LaunchedEffect(cards, console.engine) { cards.engine = console.engine }
     val reviewStates = rememberSaveableStateHolder()
     val discussCard: ((String) -> Unit)? = if (!composerState.loaded) null else { context ->
@@ -976,7 +977,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
-        LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards) {
+        LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards,
+        LocalLandingCandidates provides landingCandidateHost) {
         SessionCardsReads(cards)
         val cardsEnv = rememberSessionCardsEnv(cards, orderedVisibleCards)
         BoxWithConstraints(Modifier.fillMaxSize()) {

@@ -574,12 +574,14 @@ func TestCatalogCoversTheContractBaselineGap(t *testing.T) {
 	wantMCPOnly := []string{
 		"ask_owner", "bg_kill", "bg_list", "bg_output", "bg_run", "condition_get", "criterion_check_report",
 		"criterion_check_start", "criterion_confirm", "criterion_confirmation_withdraw",
-		"integration_abandon", "integration_observe", "integration_retry", "model_tier_add", "model_tier_list",
+		"integration_abandon", "integration_observe", "integration_retry",
+		"landing_policy_propose_change", "landing_submit_candidate", "model_tier_add", "model_tier_list",
 		"open_item_hand_over",
-		"open_item_resolve", "permission_prompt", "project_ruling_record", "schedule_create",
+		"open_item_resolve", "permission_prompt", "policy_gate_record_verdict", "policy_gate_submit_plan",
+		"project_landing_get", "project_ruling_record", "schedule_create",
 		"schedule_delete", "schedule_end", "schedule_get", "schedule_list", "schedule_pause",
 		"schedule_resume", "schedule_run_now", "schedule_run_report", "schedule_run_stop",
-		"schedule_update", "schedule_wakeup", "session_turns", "withdraw_owner_request",
+		"schedule_update", "schedule_wakeup", "session_turns", "verifier_report_step_result", "withdraw_owner_request",
 	}
 	wantCLIOnly := []string{"api", "login", "logout", "session_import", "whoami", "wiki_import", "wiki_verify"}
 	sort.Strings(mcpOnly)

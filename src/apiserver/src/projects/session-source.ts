@@ -34,8 +34,10 @@ import { returnQueuedTurns } from './project-open-item';
 import type { RefusedRunSource } from '../tasks/task-dispatch-refusal';
 import { branchName, LANDED_RESULTS, receiptTargetBranches } from './project-criterion-landing';
 import {
+  candidateCommitSelector,
   forkReason,
   resolveSource,
+  SourceCodebaseInput,
   SourceReason,
   SourceResolution,
   SourceResolutionInput,
@@ -128,6 +130,30 @@ export function chatSourceColumns(repository: { repoUrl: string; rootCommitSha: 
     sourceConfigRevision: null,
     sourceRefAuthority: 'REMOTE',
     sourceRequiredContains: [],
+  };
+}
+
+/**
+ * Agent-First Landing §10.2: selector columns for a read-only `POLICY_GATE` or `LANDING_VERIFIER`
+ * session pinned to `refs/heads/orbit/candidate/<candidateId>` at `candidateCommitSha`.
+ */
+export function candidateCommitSourceColumns(input: {
+  codebase: SourceCodebaseInput;
+  candidateId: string;
+  candidateCommitSha: string;
+}): SessionSourceCreateColumns {
+  const selector = candidateCommitSelector(input);
+  return {
+    sourceState: 'SELECTED',
+    sourceKind: selector.kind,
+    sourceCodebaseId: selector.codebaseId,
+    sourceRepoUrl: selector.repoUrl,
+    sourceRootCommitSha: selector.rootCommitSha,
+    sourceRef: selector.ref,
+    sourceRevisionSha: selector.revisionSha,
+    sourceConfigRevision: selector.configRevision,
+    sourceRefAuthority: selector.refAuthority,
+    sourceRequiredContains: selector.requiredContains,
   };
 }
 

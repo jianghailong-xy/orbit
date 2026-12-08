@@ -43,6 +43,7 @@ import {
 } from '@orbit/shared';
 
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { validateLandingPolicyInput } from './project-landing-policy';
 import { recordProjectRuling, writeAutoRuling } from './project-ruling';
 import { refuseProjectStatusWrite } from './coordinator-authority';
 import { settleTaskSegmentAfterHandledItem } from './landing-session';
@@ -110,10 +111,20 @@ import {
   sessionHasEnded,
 } from './project-open-item';
 import { escalatesAt } from './open-item-escalation.service';
+import {
+  coordinatorLivenessWindowSecondsOf,
+  deadMansSwitchOf,
+  type CoordinatorHealthReason,
+  type DeadMansSwitchEscalation,
+} from './coordinator-health';
 import { COORDINATOR_PAUSE_SELECT, conversationIsPaused } from './coordinator-evidence-queue';
 import { canonicalJson } from './canonical-json';
 import { mainBranchOf, taskLandingSql } from './project-criterion-landing';
 import { landingFixMessage, landingFixTurnId, readLandingFixFacts } from './landing-fix-turn';
+import {
+  candidateFailurePayloadOf,
+  candidateLandingFixMessage,
+} from './landing-fix-handoff';
 import { platformTurnRevives } from '../sessions/platform-turn-revival';
 import {
   DELIVERED_IDENTITY_CLEARED,
@@ -411,6 +422,12 @@ export interface OpenItemRow {
    *  of "no one acted on this". False on a settled row: nothing is asked of one. Optional for
    *  rolling-version readers, which read its absence as false. */
   coordinatorUnreachable?: boolean;
+  /** Platform Dead-Man's Switch trigger metadata (§8.2, R6), when escalated by coordinator health. */
+  deadMansSwitch?: DeadMansSwitchEscalation<string> | null;
+  /** Coordinator health reason code recorded when the Platform Dead-Man's Switch triggered. */
+  coordinatorHealthReason?: CoordinatorHealthReason | null;
+  /** Human-readable coordinator health reason sentence for owner Needs-you surfaces and alerts. */
+  coordinatorHealthDetail?: string | null;
   /** The task's own work session the failure went to first (revision 42, §12.7), whether it still holds it or
    *  handed it back; null for an item never offered to one. */
   workSession: OpenItemWorkSession<Date> | null;
@@ -968,7 +985,8 @@ export class ProjectOpenItemService {
       },
     });
     if (!item || item.state !== 'OPEN' || !inWorkSessionHands(item)) return;
-    if (!item.workSessionId || !item.integrationJobId) return;
+    const candidatePayload = item.integrationJobId ? null : candidateFailurePayloadOf(item.payload);
+    if (!item.workSessionId || (!item.integrationJobId && !candidatePayload)) return;
     const sessionId = item.workSessionId;
     // W7: a task reopened, cancelled, replaced or moved to another project since is TASK_MOVED_ON, whichever door
     // moved it — the task-update transaction hands back what it sees, and this read is the backstop for the rest.
@@ -976,17 +994,36 @@ export class ProjectOpenItemService {
       await this.returnLandingFix(item.id, 'TASK_MOVED_ON');
       return;
     }
-    const clientTurnId = landingFixTurnId(item.integrationJobId);
+    const resolveJobTurnId = () => {
+      if (!item.integrationJobId) return null;
+      const clientTurnId = landingFixTurnId(item.integrationJobId);
+      return clientTurnId;
+    };
+    const clientTurnId = resolveJobTurnId() ?? landingFixTurnId(candidatePayload!.candidateId);
     const delivered = await this.prisma.conversationTurn.findUnique({
       where: { sessionId_clientTurnId: { sessionId, clientTurnId } },
       select: { id: true },
     });
     if (delivered) return;
-    const facts = await readLandingFixFacts(this.prisma, {
-      integrationJobId: item.integrationJobId, title: item.title, payload: item.payload,
-    });
-    if (!facts) return;
-    const content = landingFixMessage(facts);
+    let content: string;
+    let attachmentIds: string[] = [];
+    if (item.integrationJobId) {
+      const facts = await readLandingFixFacts(this.prisma, {
+        integrationJobId: item.integrationJobId, title: item.title, payload: item.payload,
+      });
+      if (!facts) return;
+      content = landingFixMessage(facts);
+    } else {
+      content = candidateLandingFixMessage({
+        payload: candidatePayload!,
+        authorSessionId: sessionId,
+        clientTurnId,
+      });
+      // Frozen verifier evidence attachment IDs: SessionsService.assertLinkableAttachments copies each
+      // owner-scoped LANDING_VERIFIER attachment into `sessionId` under deterministic copy UUIDs
+      // (`resentAttachmentId`), keeping the verifier's original receipts immutable for G6 replay.
+      attachmentIds = candidatePayload!.evidenceFiles.map((file) => file.sourceId);
+    }
 
     // The task is the work session's (W4 held it to the job's), which a MAIN line's candidate item names
     // only through its candidate.
@@ -1008,7 +1045,12 @@ export class ProjectOpenItemService {
       await this.returnLandingFix(item.id, 'SESSION_ENDED');
       return;
     }
-    const turn = { clientTurnId, content, intent: 'NEXT_TURN' as const };
+    const turn = {
+      clientTurnId,
+      content,
+      intent: 'NEXT_TURN' as const,
+      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+    };
     const participateSendTransaction = (tx: Prisma.TransactionClient) =>
       this.acceptLandingFix(tx, { itemId: item.id, sessionId, taskId, clientTurnId });
     try {
@@ -1355,7 +1397,7 @@ export class ProjectOpenItemService {
       where: { id: projectId, ownerId },
       select: {
         coordinatorSessionId: true,
-        exceptionEscalationSeconds: true,
+        owner: { select: { preferences: true } },
       },
     });
     if (!project) throw new NotFoundException('project not found');
@@ -1411,9 +1453,9 @@ export class ProjectOpenItemService {
           payload: question as unknown as Prisma.InputJsonValue,
           waitingSince: now,
           assignedAt: now,
-          // Nowhere to escalate to — it is already the owner's. The window becomes their one reminder.
+          // Nowhere to escalate to — it is already the owner's. The account liveness window becomes their one reminder.
           escalateAt: null,
-          remindAt: new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000),
+          remindAt: new Date(now.getTime() + coordinatorLivenessWindowSecondsOf(project.owner?.preferences) * 1_000),
         }],
         skipDuplicates: true,
         select: { id: true },
@@ -1536,6 +1578,9 @@ export class ProjectOpenItemService {
         'why is required: the sentence the owner reads on the card about why the plan is ready',
       );
     }
+    const landingPolicy = body.landingPolicy !== undefined
+      ? validateLandingPolicyInput(body.landingPolicy)
+      : undefined;
     const settings: ProjectStartSettings = {
       ...(body.line !== undefined ? { line: body.line } : {}),
       ...(body.projectBranchName != null ? { projectBranchName: body.projectBranchName } : {}),
@@ -1552,6 +1597,7 @@ export class ProjectOpenItemService {
       ...(body.mergeCheckTimeoutSeconds !== undefined
         ? { mergeCheckTimeoutSeconds: body.mergeCheckTimeoutSeconds }
         : {}),
+      ...(landingPolicy !== undefined ? { landingPolicy } : {}),
     };
     const asking = actingSessionId?.trim();
     const filed = await withTransactionRetry(this.prisma, async (tx): Promise<ProjectStartRequestFiled> => {
@@ -2132,21 +2178,22 @@ export class ProjectOpenItemService {
       });
     }
     const now = new Date();
-    // The new assignment has no deadline until its ITEM turn is taken.
+    // The new assignment waits under the G3 Platform Dead-Man's Switch without a legacy frozen deadline.
     const escalateAt = null;
-    const returned = await this.prisma.projectOpenItem.updateMany({
-      where: { id: itemId, state: 'OPEN', assignee: 'OWNER' },
-      data: {
-        assignee: 'COORDINATOR',
-        // Back where it started: nothing about it is anybody's exception now.
-        assigneeReason: 'DEFAULT',
-        assignedAt: now,
-        waitingSince: now,
-        escalateAt,
-        escalatedAt: null,
-      },
-    });
-    if (returned.count === 0) {
+    const returned = await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE "project_open_item"
+         SET "assignee" = 'COORDINATOR',
+             "assignee_reason" = 'DEFAULT',
+             "assigned_at" = ${now},
+             "waiting_since" = ${now},
+             "escalate_at" = NULL,
+             "escalated_at" = NULL,
+             "payload" = COALESCE("payload", '{}'::jsonb) - 'deadMansSwitch',
+             "updated_at" = now()
+       WHERE "id" = ${itemId}::uuid
+         AND "state" = 'OPEN'
+         AND "assignee" = 'OWNER'`);
+    if (returned === 0) {
       // The same item somebody else moved between the read and the write — the press answered a
       // state that had already changed, so it is told to read again rather than reporting a
       // hand-back it did not make.
@@ -4114,6 +4161,7 @@ export class ProjectOpenItemService {
         ? (row.payload as unknown as DoneRequest)
         : null;
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4218,11 +4266,17 @@ export class ProjectOpenItemService {
           coordinator,
         }),
         coordinatorUnreachable: unreachable,
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });
     const settledView = closed.map((row): OpenItemRow => {
       const title = row.taskId ? titles.get(row.taskId) : undefined;
+      const dms = deadMansSwitchOf(row.payload);
       return {
         itemId: row.id,
         kind: row.kind as OpenItemKind,
@@ -4286,6 +4340,11 @@ export class ProjectOpenItemService {
           resolution: row.resolution as OpenItemOutcome['resolution'],
           coordinator,
         }),
+        ...(dms ? {
+          deadMansSwitch: dms,
+          coordinatorHealthReason: dms.reason,
+          coordinatorHealthDetail: dms.detail,
+        } : {}),
         workSession: workSessions.get(row.id) ?? null,
       };
     });

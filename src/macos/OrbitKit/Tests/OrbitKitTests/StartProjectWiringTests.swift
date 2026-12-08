@@ -229,16 +229,10 @@ final class StartProjectWiringTests: XCTestCase {
                       && start.contains("update { $0.deliveryMode = .agentPush }"))
         XCTAssertTrue(start.contains("editorHint(draft.deliveryHint)"), "with what it means")
         XCTAssertTrue(start.contains("update { $0.chooseLine(line) }"))
-        XCTAssertTrue(start.contains("editorHint(draft.hasMergeCheck ? draft.mergeCheckHint : RunSettings.mergeCheckNoneSays)"),
-                      "the merge check's hint follows the delivery chosen, in its editor (`StartSettingsDraft.mergeCheckHint`)")
-        // The merge check's editor holds its budget too (section 5): a client without the field
-        // has a regression, and what is typed rides in the press (`StartProject.body`).
-        XCTAssertTrue(start.contains("Text(RunSettings.mergeCheckTimeout)")
-                      && start.contains("get: { draft.mergeCheckTimeoutSeconds },")
-                      && start.contains("set: { value in update { $0.mergeCheckTimeoutSeconds = value } }), format: .number)")
-                      && start.contains("Text(RunSettings.mergeCheckTimeoutUnit)")
-                      && start.contains("editorHint(RunSettings.mergeCheckTimeoutHint)"),
-                      "Times out after … seconds, in the Merge check editor")
+        // Dead v1 Landing check and Merge check rows/editors are retired from the start card.
+        XCTAssertFalse(start.contains("case .landingCheck:"), "dead v1 Landing check editor is removed")
+        XCTAssertFalse(start.contains("case .mergeCheck:"), "dead v1 Merge check editor is removed")
+        XCTAssertFalse(start.contains("mergeCheckTimeout"), "dead v1 Timeout (seconds) input is removed")
         // The Automatic sentence under the rows on every Apple platform (section 5), and the
         // COORDINATOR head over the quote box (section 2, zone B).
         let howItRuns = try section(start, from: "private func howItRunsSection(editable: Bool) -> some View {",

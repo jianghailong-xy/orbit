@@ -814,6 +814,16 @@ type IntegrationJobCommand struct {
 	// PullRequestOpen says the landing subject's pull request is open: the target is not tried, only the landing
 	// branch is pushed, and a commit already there with the tested tree on the same base is reused (§9 item 2).
 	PullRequestOpen bool `json:"pullRequestOpen,omitempty"`
+	// Agent-First Landing Phase 1 primitives (docs/design/agent-first-landing.md §7.1):
+	// PREPARE_CANDIDATE, LANDING_STEP_SHELL, and LAND_CANDIDATE.
+	CandidateID            string                             `json:"candidateId,omitempty"`
+	CandidateRef           string                             `json:"candidateRef,omitempty"`
+	CandidateSourceCommits []IntegrationCandidateSourceCommit `json:"candidateSourceCommits,omitempty"`
+	CandidateCommitSha     string                             `json:"candidateCommitSha,omitempty"`
+	CandidateTreeSha       string                             `json:"candidateTreeSha,omitempty"`
+	PlanStepID             string                             `json:"planStepId,omitempty"`
+	ShellStep              *IntegrationShellStepSpec          `json:"shellStep,omitempty"`
+	RequireGithubPr        bool                               `json:"requireGithubPr,omitempty"`
 	// scratchRoot is where this job stages its throwaway worktree; empty means the runner's
 	// worktreesDir. It is never on the wire and no control plane sets it: it exists so a test
 	// that runs in parallel — and so cannot set ORBIT_HOME for the whole process — can give each
@@ -824,6 +834,10 @@ type IntegrationJobCommand struct {
 	// are never on the wire.
 	progressEvery    time.Duration
 	pushReportBudget time.Duration
+	// idleOutputTimeout and hardWallCeiling shorten LANDING_STEP_SHELL's 30m idle-output kill
+	// and 3h hard wall-clock ceiling for a test; zero means the package's constants. Never on the wire.
+	idleOutputTimeout time.Duration
+	hardWallCeiling   time.Duration
 	// outputSender uploads one chunk of a check's output (contract §2.2 J-T4's output route). It is
 	// set for a v2 claim only, so a legacy claim uploads nothing and keeps the 16 KB result tail it
 	// always had. outputEvery and outputChunkBytes shorten the uploader's two timings for a test;
@@ -836,6 +850,23 @@ type IntegrationJobCommand struct {
 	// onInterrupted is told when the runner's stop has ended a job that staged a scratch worktree, before
 	// that worktree is removed (runIntegrationJobAndReport). Never on the wire.
 	onInterrupted func(phase string)
+}
+
+// IntegrationCandidateSourceCommit is one source commit/ref a PREPARE_CANDIDATE job merges or rebases
+// onto upstreamRef (docs/design/agent-first-landing.md §7.1).
+type IntegrationCandidateSourceCommit struct {
+	TaskID string `json:"taskId,omitempty"`
+	Sha    string `json:"sha"`
+	Ref    string `json:"ref,omitempty"`
+}
+
+// IntegrationShellStepSpec is the deterministic shell step specification a LANDING_STEP_SHELL job runs
+// on candidateCommitSha (docs/design/agent-first-landing.md §6.4, §7.1).
+type IntegrationShellStepSpec struct {
+	Name             string `json:"name"`
+	Command          string `json:"command"`
+	Cwd              string `json:"cwd,omitempty"`
+	ExpectedExitCode *int   `json:"expectedExitCode,omitempty"`
 }
 
 // IntegrationObserveTask is one task an OBSERVE_LANDING looks for (§10.6 O-S2): the commit its work
@@ -1727,6 +1758,11 @@ type ClaimedSession struct {
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// OpenedBy names the platform role that opened the session (e.g. POLICY_GATE, LANDING_VERIFIER,
+	// docs/design/agent-first-landing.md §6.1, §6.4, §9.2). When POLICY_GATE or LANDING_VERIFIER,
+	// the runner enforces strict MCP tool allowlists, read-only git credentials, and post-turn
+	// CHECK_MUTATED_TREE verification.
+	OpenedBy string `json:"openedBy,omitempty"`
 	// SpawnDepth is how many spawn links sit above this session (a root is 0), injected as
 	// ORBIT_SPAWN_DEPTH. `orbit mcp` halves its session_create(wait) budget per level so a
 	// nested wait always settles inside the wait that is waiting on it.
@@ -1995,6 +2031,8 @@ type ReclaimSession struct {
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// OpenedBy, cf. ClaimedSession.OpenedBy.
+	OpenedBy string `json:"openedBy,omitempty"`
 	// OrchestrationToken is freshly persisted for the reclaimed runtime, cf. ClaimedSession.
 	OrchestrationToken string `json:"orchestrationToken,omitempty"`
 	// Branch is the session's worktree branch, cf. ClaimedSession.Branch.

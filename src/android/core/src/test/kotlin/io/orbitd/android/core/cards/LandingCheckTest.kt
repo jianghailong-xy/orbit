@@ -10,21 +10,10 @@ class LandingCheckTest {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .firstOrNull { File(it, "src/web/src/lib/landingCheck.ts").isFile } ?: error("Missing web copy")
         val web = File(root, "src/web/src/lib/landingCheck.ts").readText()
-        // Web's landingCheck.ts holds five copy objects. This module's own is LANDING_CHECK_COPY; the other four are revision 42 part
-        // two's words, which the app module declares once (`LandingMeasuredCopy`) and LandingMeasuredCopyParityTest holds whole.
         val pairs = mapOf(
             "LABEL" to LandingCheckCopy.label,
             "CONFIRM_TITLE" to LandingCheckCopy.confirmTitle,
             "CONFIRM_ACTION" to LandingCheckCopy.confirmAction,
-            "COMMAND" to LandingCheckCopy.command,
-            "TIMEOUT" to LandingCheckCopy.timeout,
-            "HINT" to LandingCheckCopy.hint,
-            "INHERITS" to LandingCheckCopy.inherits,
-            "COMMAND_PLACEHOLDER" to LandingCheckCopy.commandPlaceholder,
-            "INHERITS_TIMEOUT" to LandingCheckCopy.inheritsTimeout,
-            "TIMEOUT_PLACEHOLDER" to LandingCheckCopy.timeoutPlaceholder,
-            "TIMEOUT_HINT" to LandingCheckCopy.timeoutHint,
-            "MAIN" to LandingCheckCopy.main,
             "APPLIES" to LandingCheckCopy.applies,
             "WAITING" to LandingCheckCopy.waiting,
             "RESUMES" to LandingCheckCopy.resumes,
@@ -43,17 +32,18 @@ class LandingCheckTest {
             val (key, value) = match.destructured
             assertEquals("LANDING_CHECK_COPY.$key", value, pairs[key])
         }
-        assertEquals("Uses merge check: make all", LandingCheckCopy.inheritedCommand("make all"))
-        assertEquals("Uses merge check timeout: 900 seconds", LandingCheckCopy.inheritedTimeout(900))
+        listOf("LANDING_MODE_COPY", "LANDING_CHECK_ORIGIN_COPY", "CHANGES_COPY", "TASK_EXEMPT_COPY").forEach { pruned ->
+            assertFalse("$pruned must be pruned from landingCheck.ts", web.contains(pruned))
+        }
     }
-    @Test fun confirmationShowsBothChecksAndIndependentInheritance() {
+    @Test fun confirmationShowsBothChecks() {
         val input = Json.parseToJsonElement("""{"currentLandingCheckCommand":"  make fast  ",
           "currentLandingCheckTimeoutSeconds":300,"currentMergeCheckCommand":"make all",
           "currentMergeCheckTimeoutSeconds":900,"landingCheckTimeoutSeconds":null}""").jsonObject
         assertEquals("  make fast  ", IntegrationCheckProposal.command(input, "landing", true))
         assertEquals("make all", IntegrationCheckProposal.command(input, "merge", true))
         assertEquals("300 seconds", IntegrationCheckProposal.timeout(input, "landing", false))
-        assertEquals("Uses merge check timeout: 900 seconds", IntegrationCheckProposal.timeout(input, "landing", true))
+        assertNull(IntegrationCheckProposal.timeout(input, "landing", true))
     }
     @Test fun baselineCardShowsMeasurementsAndHeldTaskCount() {
         val row = Json.parseToJsonElement("""{"kind":"INTEGRATION_CHECK_FAILED",

@@ -44,6 +44,7 @@ import {
 import type { PrismaService } from '../prisma/prisma.service';
 import { LANDING_FIX_TURN_KEY_PREFIX } from '../sessions/landing-fix-turn-key';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
+import { coordinatorLivenessWindowSecondsOf } from './coordinator-health';
 import { runLastWords } from './run-last-words';
 
 /** Nest token for the post-commit delivery edge, kept structural to avoid a service import cycle. */
@@ -1146,7 +1147,7 @@ export async function recordTaskFailure(
     where: { id: task.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1175,6 +1176,7 @@ export async function recordTaskFailure(
       limit: TASK_FAILURE_CHAIN_LIMIT,
     },
   };
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1191,7 +1193,7 @@ export async function recordTaskFailure(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -1362,7 +1364,7 @@ export interface LandingFixHandBack {
  */
 export async function landingFixHandBackOf(
   tx: Prisma.TransactionClient,
-  input: { sessionId: string; integrationJobId: string | null; landingId?: string | null },
+  input: { sessionId: string; integrationJobId: string | null; landingId?: string | null; candidateId?: string | null },
 ): Promise<LandingFixHandBack> {
   const failed = input.landingId === undefined && input.integrationJobId
     ? await tx.projectIntegrationJob.findUnique({ where: { id: input.integrationJobId }, select: { landingId: true } })
@@ -1371,11 +1373,12 @@ export async function landingFixHandBackOf(
   const rounds = await tx.projectIntegrationJob.count({
     where: { retryRequestedBySessionId: input.sessionId, ...(landingId ? { landingId } : {}) },
   });
-  const turn = input.integrationJobId
+  const turnKeySubject = input.integrationJobId ?? input.candidateId ?? null;
+  const turn = turnKeySubject
     ? await tx.conversationTurn.findUnique({
         where: {
           sessionId_clientTurnId: {
-            sessionId: input.sessionId, clientTurnId: `${LANDING_FIX_TURN_KEY_PREFIX}${input.integrationJobId}`,
+            sessionId: input.sessionId, clientTurnId: `${LANDING_FIX_TURN_KEY_PREFIX}${turnKeySubject}`,
           },
         },
         select: { session: { select: { lastAssistantText: true } } },
@@ -1403,17 +1406,22 @@ export async function handBackLandingFix(
     where: { id: input.itemId },
     select: {
       state: true, assignee: true, workSessionId: true, workSessionOfferedAt: true, workSessionReturnedAt: true,
-      integrationJobId: true, project: { select: { exceptionEscalationSeconds: true } },
+      integrationJobId: true, payload: true, project: { select: { owner: { select: { preferences: true } } } },
     },
   });
   if (!item || item.state !== 'OPEN' || !item.workSessionId || !item.workSessionOfferedAt
     || item.workSessionReturnedAt) return false;
+  const rawCandidateId = item.payload && typeof item.payload === 'object' && !Array.isArray(item.payload)
+    ? (item.payload as { candidateId?: unknown }).candidateId
+    : null;
+  const candidateId = typeof rawCandidateId === 'string' ? rawCandidateId : null;
   const handBack = await landingFixHandBackOf(tx, {
-    sessionId: item.workSessionId, integrationJobId: item.integrationJobId,
+    sessionId: item.workSessionId, integrationJobId: item.integrationJobId, candidateId,
   });
   const now = input.now ?? new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(item.project.owner?.preferences);
   const escalateAt = input.reason !== 'TASK_MOVED_ON' && item.assignee === 'COORDINATOR'
-    ? new Date(now.getTime() + item.project.exceptionEscalationSeconds * 1_000)
+    ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
     : null;
   const written = await tx.$executeRaw(Prisma.sql`
     UPDATE "project_open_item"
@@ -1508,7 +1516,7 @@ export async function recordIntegrationFailure(
     where: { id: failure.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1526,6 +1534,7 @@ export async function recordIntegrationFailure(
   const exhausted = workSessionId ? null : failure.roundsExhausted ?? null;
   const [holder, holderBecause]: [OpenItemAssignee, OpenItemAssigneeReason] =
     held ? ['OWNER', held.assigneeReason] : [assignee, assigneeReason];
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: failure.projectId,
@@ -1550,7 +1559,7 @@ export async function recordIntegrationFailure(
       escalatedAt: held?.escalatedAt ?? null,
       // W5: nobody owes an item the work session holds, so no clock runs for it.
       escalateAt: holder === 'COORDINATOR' && !workSessionId
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
       // W8: handed back the moment it opens, when the work session's rounds are used up.
       workSessionId: workSessionId ?? exhausted?.sessionId ?? null,
@@ -1764,7 +1773,7 @@ export async function recordDeliveryReview(
     where: { id: review.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1776,6 +1785,7 @@ export async function recordDeliveryReview(
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
         : ['COORDINATOR', 'DEFAULT'];
   const now = new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: review.projectId,
@@ -1798,7 +1808,7 @@ export async function recordDeliveryReview(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -1890,7 +1900,7 @@ export async function recordLandingUnobserved(
     where: { id: task.projectId },
     select: {
       coordinatorSessionId: true,
-      exceptionEscalationSeconds: true,
+      owner: { select: { preferences: true } },
       coordinatorSession: { select: SESSION_ENDING_SELECT },
     },
   });
@@ -1906,6 +1916,7 @@ export async function recordLandingUnobserved(
       : conversationIsOver(coordinator) ? ['OWNER', 'COORDINATOR_ENDED']
         : ['COORDINATOR', 'DEFAULT'];
   const now = new Date();
+  const livenessWindowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
   const [created] = await tx.projectOpenItem.createManyAndReturn({
     data: [{
       projectId: task.projectId,
@@ -1933,7 +1944,7 @@ export async function recordLandingUnobserved(
       waitingSince: now,
       assignedAt: now,
       escalateAt: assignee === 'COORDINATOR'
-        ? new Date(now.getTime() + project.exceptionEscalationSeconds * 1_000)
+        ? new Date(now.getTime() + livenessWindowSeconds * 1_000)
         : null,
     }],
     skipDuplicates: true,
@@ -3377,6 +3388,55 @@ function openItemBody(item: OpenItemMessageSource): string {
   }
   if (item.kind === 'INTEGRATION_CONFLICT' && !item.taskId && !item.promotionId && payload.phase === 'MAIN_SYNC') {
     return lineSyncMessage(item, projectId, payload, notice, doorNames);
+  }
+  if ((INTEGRATION_ITEM_KINDS as readonly string[]).includes(item.kind) && typeof (payload as { candidateId?: unknown }).candidateId === 'string') {
+    const candidatePayload = payload as {
+      candidateId: string;
+      failureCode?: string;
+      failureMode?: string;
+      detail?: string;
+      upstreamRef?: string;
+      sourceTaskIds?: string[];
+      conflicts?: string[];
+      stepReceipts?: Array<{
+        stageIndex?: number;
+        kind?: string;
+        name?: string;
+        status?: string;
+        exitCode?: number | null;
+        summary?: string | null;
+        outputTail?: string | null;
+        evidenceFileIds?: string[];
+      }>;
+    };
+    const receiptLines: string[] = [];
+    for (const step of candidatePayload.stepReceipts ?? []) {
+      const exitPart = step.exitCode != null ? `, exit ${step.exitCode}` : '';
+      const evPart = Array.isArray(step.evidenceFileIds) && step.evidenceFileIds.length > 0
+        ? `, evidence: ${step.evidenceFileIds.join(', ')}`
+        : '';
+      receiptLines.push(
+        `- Stage ${step.stageIndex ?? 0} [${step.kind ?? 'STEP'}] ${step.name ?? 'step'}: ${step.status ?? 'UNKNOWN'}${exitPart}${evPart}`
+        + (step.summary ? ` — ${step.summary}` : ''),
+      );
+      if (step.outputTail) {
+        receiptLines.push(`  Output tail: ${step.outputTail.slice(-600)}`);
+      }
+    }
+    const conflictLine = Array.isArray(candidatePayload.conflicts) && candidatePayload.conflicts.length > 0
+      ? `Conflicts: ${candidatePayload.conflicts.join(', ')}\n`
+      : '';
+    const tasksLine = Array.isArray(candidatePayload.sourceTaskIds) && candidatePayload.sourceTaskIds.length > 0
+      ? `Source tasks: ${candidatePayload.sourceTaskIds.map((id) => uuidToBase62(id)).join(', ')}\n`
+      : '';
+    return `From Orbit · exception item: ${item.title}\n\n`
+      + `Landing candidate ${uuidToBase62(candidatePayload.candidateId)} in project ${projectId} failed`
+      + `${candidatePayload.failureCode ? ` (${candidatePayload.failureCode})` : ''}.\n`
+      + (candidatePayload.detail ? `${candidatePayload.detail}\n` : '')
+      + tasksLine
+      + conflictLine
+      + (receiptLines.length > 0 ? `\nStep receipts:\n${receiptLines.join('\n')}\n` : '')
+      + `\nThis item is yours. Spawn a fix task, adjust the batch, or close it with ${doorNames.resolveMcp} once handled.\n\n${notice}`;
   }
   if ((INTEGRATION_ITEM_KINDS as readonly string[]).includes(item.kind)) {
     const taskId = item.taskId ? uuidToBase62(item.taskId) : null;
