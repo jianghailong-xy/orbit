@@ -57,7 +57,11 @@ struct MarkdownView: View, Equatable {
         // A card is the width of the column, so a bubble holding one hands the extra width back to
         // the words: their own inset (below) plus this gap is the block gap the rest of the renderer
         // uses, and a card then stands closer to the bubble's edge than the text beside it.
+        #if os(macOS)
+        let spacing: CGFloat = inBubble && hasCards ? 5 : 10
+        #else
         let spacing: CGFloat = inBubble && hasCards ? 5 : 8
+        #endif
         // The inset the words take back in that bubble, and nothing at all outside one.
         let inset = inBubble && hasCards
         #if os(iOS)
@@ -467,7 +471,12 @@ private struct MarkdownBlockView: View {
                 .frame(maxWidth: proseWidth, alignment: .leading)
 
         case .list(let items):
-            VStack(alignment: .leading, spacing: 6) {
+            #if os(macOS)
+            let itemSpacing: CGFloat = 8
+            #else
+            let itemSpacing: CGFloat = 6
+            #endif
+            VStack(alignment: .leading, spacing: itemSpacing) {
                 ForEach(items.indices, id: \.self) { i in
                     let rendered = inlineMarkdownRendered(items[i].text)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1312,6 +1321,22 @@ enum InlineMarkdownStyle: Hashable {
         }
     }
 
+    var boldCodeFont: Font {
+        switch self {
+        case .prose: return .orbitInlineCodeMedium
+        case .heading(let level): return .orbitHeadingInlineCode(level)
+        case .bilingual: return .orbitBilingualInlineCode
+        }
+    }
+
+    var strongFont: Font? {
+        switch self {
+        case .prose: return .orbitProseStrong
+        case .bilingual: return .orbitBilingualStrong
+        case .heading: return nil
+        }
+    }
+
     var fileFont: Font {
         switch self {
         case .bilingual: return .orbitBilingualFileChip
@@ -1398,13 +1423,30 @@ private struct InlineMarkdownCacheKey: Hashable {
         attributed[range].link = nil
     }
     #if os(macOS)
+    // Soften CommonMark `**bold**` (default 700 bold) to semibold in primary prose and medium in
+    // bilingual English originals so emphasis stays calm and readable like web's hierarchy.
+    if let strongFont = style.strongFont {
+        let strongRuns: [(range: Range<AttributedString.Index>, italic: Bool)] = attributed.runs.compactMap { run in
+            guard let intent = run.inlinePresentationIntent,
+                  intent.contains(.stronglyEmphasized),
+                  !intent.contains(.code),
+                  !fileRanges.contains(where: { $0.overlaps(run.range) }) else { return nil }
+            return (run.range, intent.contains(.emphasized))
+        }
+        for item in strongRuns {
+            attributed[item.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+            attributed[item.range].swiftUI.font = item.italic ? strongFont.italic() : strongFont
+        }
+    }
     // The Mac draws the web's chips: inline code, inline file references, and links to Orbit objects (`ProseChips`).
     let result = ProseChips.render(
         LinkDetection.linkifying(attributed),
         codeChips: codeBackground,
         codeFont: style.codeFont,
+        boldCodeFont: style.boldCodeFont,
         fileFont: style.fileFont,
-        fileRanges: fileRanges
+        fileRanges: fileRanges,
+        muted: style == .bilingual
     )
     #else
     let result = (Text(LinkDetection.linkifying(attributed)), false)

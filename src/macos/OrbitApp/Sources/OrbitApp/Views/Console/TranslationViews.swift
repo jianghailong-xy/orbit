@@ -143,7 +143,7 @@ struct InterleavedReplyView: View {
             guard app?.linkCards != nil, pair.kind == .item || pair.kind == .paragraph else { return nil }
             return OrbitLinkPlacement.loneTaskReference(pair.text)
         }
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Self.pairSpacing) {
             ForEach(Array(runs.enumerated()), id: \.offset) { i, run in
                 switch run {
                 case .tasks(let refs):
@@ -152,7 +152,7 @@ struct InterleavedReplyView: View {
                 case .item(let pair):
                     pairView(pair, last: i == runs.count - 1)
                         .padding(.leading, CGFloat(pair.depth) * Self.indentStep)
-                        .padding(.top, pair.kind == .heading ? 4 : 0)
+                        .padding(.top, pair.kind == .heading && i > 0 ? Self.headingExtraTop : 0)
                 }
             }
             // The reply ends in a task list, or in a pair with no original (code, a table).
@@ -171,8 +171,16 @@ struct InterleavedReplyView: View {
 
     #if os(macOS)
     private static let indentStep: CGFloat = 20
+    /// Compensates for SwiftUI's lack of CSS half-leading above/below blocks so bilingual pairs
+    /// separate into clear, scannable groups matching web's ~16px visual gap.
+    private static let pairSpacing: CGFloat = 12
+    private static let withinPairSpacing: CGFloat = 5
+    private static let headingExtraTop: CGFloat = 10
     #else
     private static let indentStep: CGFloat = 16
+    private static let pairSpacing: CGFloat = 8
+    private static let withinPairSpacing: CGFloat = 2
+    private static let headingExtraTop: CGFloat = 4
     #endif
 
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
@@ -198,7 +206,7 @@ struct InterleavedReplyView: View {
     }
 
     private func words(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Self.withinPairSpacing) {
             MarkdownView(source: pair.text)
             if let original = pair.original {
                 #if os(macOS)

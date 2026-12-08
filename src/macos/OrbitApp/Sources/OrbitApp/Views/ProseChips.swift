@@ -35,8 +35,10 @@ enum ProseChips {
         _ source: AttributedString,
         codeChips: Bool,
         codeFont: Font = .orbitInlineCode,
+        boldCodeFont: Font = .orbitInlineCodeMedium,
         fileFont: Font = .orbitFileChip,
-        fileRanges: [Range<AttributedString.Index>] = []
+        fileRanges: [Range<AttributedString.Index>] = [],
+        muted: Bool = false
     ) -> (text: Text, hasChips: Bool) {
         guard #available(macOS 15, *) else { return (Text(tinted(source, codeChips: codeChips)), false) }
         var attributed = source
@@ -57,7 +59,15 @@ enum ProseChips {
         for chip in chips {
             let pad = chip.kind.padding
             let gap = ProseChipKind.outerGap
-            if chip.kind == .code { attributed[chip.range].swiftUI.font = codeFont }
+            if chip.kind == .code {
+                let wasBold = attributed[chip.range].inlinePresentationIntent?.contains(.stronglyEmphasized) == true
+                if wasBold {
+                    attributed[chip.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+                    attributed[chip.range].swiftUI.font = boldCodeFont
+                } else {
+                    attributed[chip.range].swiftUI.font = codeFont
+                }
+            }
             // Room for the chip's padding plus a small outer breathing gap so chip borders never
             // touch adjacent punctuation like `(` or `)`. A chip at `startIndex` gets an inline
             // leading spacer below instead of overhanging past `x = 0`.
@@ -91,10 +101,10 @@ enum ProseChips {
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     + Text(verbatim: "\u{2009}")
                     + Text(label)
-                text = text + fileText.customAttribute(ProseChip(id: index, kind: .file))
+                text = text + fileText.customAttribute(ProseChip(id: index, kind: .file, muted: muted))
             case .code, .reference:
                 text = text + Text(AttributedString(attributed[chip.range]))
-                    .customAttribute(ProseChip(id: index, kind: chip.kind))
+                    .customAttribute(ProseChip(id: index, kind: chip.kind, muted: muted))
             }
             cursor = chip.range.upperBound
         }
@@ -154,19 +164,32 @@ enum ProseChipKind: Hashable {
         }
     }
 
-    var fill: Color {
+    private static let mutedCodeFill = Color(
+        light: Color(red: 0xF7 / 255, green: 0xF8 / 255, blue: 0xFA / 255).opacity(0.8),
+        dark: Color.white.opacity(0.04)
+    )
+    private static let mutedCodeRing = Color(
+        light: Color(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255).opacity(0.62),
+        dark: Color(red: 0x34 / 255, green: 0x34 / 255, blue: 0x37 / 255).opacity(0.75)
+    )
+    private static let mutedFileRing = Color(
+        light: Color(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255).opacity(0.65),
+        dark: Color(red: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255).opacity(0.75)
+    )
+
+    func fill(muted: Bool) -> Color {
         switch self {
-        case .code: return Self.codeFill
+        case .code: return muted ? Self.mutedCodeFill : Self.codeFill
         case .reference: return OrbitTokens.Palette.brand.opacity(0.10)
         case .file: return Self.fileFill
         }
     }
 
-    var ring: Color {
+    func ring(muted: Bool) -> Color {
         switch self {
-        case .code: return Self.codeRing
+        case .code: return muted ? Self.mutedCodeRing : Self.codeRing
         case .reference: return OrbitTokens.Palette.brand.opacity(0.30)
-        case .file: return Self.fileRing
+        case .file: return muted ? Self.mutedFileRing : Self.fileRing
         }
     }
 }
@@ -177,6 +200,8 @@ struct ProseChip: TextAttribute {
     /// own) are drawn as one chip.
     let id: Int
     let kind: ProseChipKind
+    /// Quieter contrast inside secondary bilingual English originals so chips don't overpower primary prose.
+    let muted: Bool
 }
 
 /// Draws each marked run's chip and nothing else: the underlay `proseChipped()` lays under the words. A text the reader
@@ -205,17 +230,22 @@ struct ProseChipUnderlay: TextRenderer {
         for (lineIndex, spans) in lineSpans.enumerated() {
             for span in spans {
                 let kind = span.chip.kind
+                let muted = span.chip.muted
                 // Out over the kerned room before the words; clamp to x >= 0 so a chip that wraps
                 // onto the start of a continuation line never clips past the leading edge.
+                // `typographicBounds.rect` already carries CJK-inflated line height, so trim 0.5pt
+                // top and bottom rather than expanding outward — keeps wrapped chip rows airy like web.
                 let leftPad = min(kind.padding, max(0, span.bounds.minX))
                 let isLastLine = lastLineForChip[span.chip.id] == lineIndex
                 let rightAdjust = isLastLine ? -ProseChipKind.outerGap : 2
-                let rect = CGRect(x: span.bounds.minX - leftPad, y: span.bounds.minY - 1.5,
-                                  width: span.bounds.width + leftPad + rightAdjust, height: span.bounds.height + 3)
+                let rect = CGRect(x: span.bounds.minX - leftPad, y: span.bounds.minY + 0.5,
+                                  width: span.bounds.width + leftPad + rightAdjust,
+                                  height: max(12, span.bounds.height - 1))
+                let strokeWidth: CGFloat = muted ? 0.75 : 1
                 let shape = RoundedRectangle(cornerRadius: kind.radius, style: .continuous)
-                    .path(in: rect.insetBy(dx: 0.5, dy: 0.5))
-                context.fill(shape, with: .color(kind.fill))
-                context.stroke(shape, with: .color(kind.ring), lineWidth: 1)
+                    .path(in: rect.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2))
+                context.fill(shape, with: .color(kind.fill(muted: muted)))
+                context.stroke(shape, with: .color(kind.ring(muted: muted)), lineWidth: strokeWidth)
             }
         }
     }

@@ -11,6 +11,13 @@ struct OrbitApp: App {
     @StateObject private var updater = UpdaterModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // Disable legacy CoreGraphics LCD stem-thickening (AppleFontSmoothing) on this app's domain
+        // so Retina PingFang SC / SF Pro strokes match Web's lighter grayscale antialiasing instead
+        // of inflating dense CJK glyphs toward Medium weight.
+        UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

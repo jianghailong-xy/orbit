@@ -84,6 +84,10 @@ extension Font {
     }
     #else
     static let orbitProse: Font = .system(size: 14)
+    /// Softened `**bold**` inside transcript prose (600 semibold instead of heavy 700 bold, matching web's calmer weight).
+    static let orbitProseStrong: Font = .system(size: 14, weight: .semibold)
+    /// Softened `**bold**` inside bilingual English originals (500 medium so secondary lines stay quiet under Chinese prose).
+    static let orbitBilingualStrong: Font = .system(size: 12.5, weight: .medium)
     static let orbitProseAside: Font = .system(size: 12)
     static let orbitTableCell: Font = .system(size: 13)
     static let orbitControl: Font = .system(size: 14)
@@ -101,6 +105,8 @@ extension Font {
     static let orbitComposer: Font = .system(size: OrbitTokens.TypeSize.composer)
     /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).
     static let orbitInlineCode: Font = .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
+    /// Inline `code` inside `**bold**` prose: medium mono rather than heavy SF Mono Bold.
+    static let orbitInlineCodeMedium: Font = .system(size: OrbitTokens.TypeSize.inlineCode, weight: .medium, design: .monospaced)
     /// Inline `code` inside a bilingual original (`.chat-bilingual-original .md code`): 0.88em of 12.5.
     static let orbitBilingualInlineCode: Font = .system(size: 11, design: .monospaced)
     /// Inline file reference chip in prose (`.chat-file`): 12 regular.
@@ -242,9 +248,9 @@ enum ProseLayout {
     static let bilingualLineSpacing: CGFloat = 5
     static let recapLineSpacing: CGFloat = 5
     #else
-    static let lineSpacing: CGFloat = 5
+    static let lineSpacing: CGFloat = 6
     /// Additive leading for 12.5pt bilingual originals toward web's `line-height: 1.55`.
-    static let bilingualLineSpacing: CGFloat = 4
+    static let bilingualLineSpacing: CGFloat = 5
     /// Additive leading for 13pt recap lines toward web's `line-height: 1.55`.
     static let recapLineSpacing: CGFloat = 4
     #endif

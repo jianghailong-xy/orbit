@@ -45,14 +45,37 @@ final class ChatTypographyShotsTests: XCTestCase {
     }
 
     private func write<V: View>(_ name: String, _ view: V, width: CGFloat, scheme: ColorScheme) throws {
+        // Mirror OrbitApp.init(): disable legacy CoreGraphics LCD stem-thickening on Retina so the
+        // rendered preview matches the live app's crisp grayscale antialiasing.
+        UserDefaults.standard.set(0, forKey: "AppleFontSmoothing")
         let content = view
             .frame(width: width, alignment: .topLeading)
             .background(OrbitTokens.Palette.bgBase)
             .environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: content)
         renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage, "ImageRenderer produced no image for \(name)")
-        let rep = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+        var renderedImage: CGImage?
+        renderer.render { size, draw in
+            let w = Int(ceil(size.width * renderer.scale))
+            let h = Int(ceil(size.height * renderer.scale))
+            guard w > 0, h > 0,
+                  let ctx = CGContext(
+                      data: nil,
+                      width: w,
+                      height: h,
+                      bitsPerComponent: 8,
+                      bytesPerRow: 0,
+                      space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else { return }
+            ctx.scaleBy(x: renderer.scale, y: renderer.scale)
+            ctx.setAllowsFontSmoothing(false)
+            ctx.setShouldSmoothFonts(false)
+            draw(ctx)
+            renderedImage = ctx.makeImage()
+        }
+        let cgImage = try XCTUnwrap(renderedImage, "ImageRenderer produced no image for \(name)")
+        let rep = NSBitmapImageRep(cgImage: cgImage)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         try png.write(to: evidenceDir.appendingPathComponent("\(name).png"))
         XCTAssertGreaterThan(png.count, 5_000, "\(name) looks empty")
