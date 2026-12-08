@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.management.LocalTranslation
+import io.orbitd.android.text.ChippedText
 import io.orbitd.android.text.LocalTaskLinkCards
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.text.markdownInlineOnly
@@ -181,18 +182,28 @@ fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> U
     // The tail ends the last pair's original; a reply ending in a task list or a pair with none (code, a table) has it on its own line.
     val lastPair = (runs.lastOrNull() as? TaskLinkPlacement.Run.Item)?.item?.takeIf { it.original != null }
     val markerColor = LocalOrbitColors.current.transcriptInk.copy(alpha = 0.72f)
-    Column(modifier.fillMaxWidth().testTag("translation-interleaved"), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(modifier.fillMaxWidth().testTag("translation-interleaved")) {
         runs.forEachIndexed { index, run ->
+            val prevWasHeading = (runs.getOrNull(index - 1) as? TaskLinkPlacement.Run.Item)?.item?.kind == Translation.BlockKind.HEADING
+            val isHeading = (run as? TaskLinkPlacement.Run.Item)?.item?.kind == Translation.BlockKind.HEADING
+            // Mirror iOS InterleavedReplyView: 20dp above a heading, 8dp below a heading, 14dp between ordinary pairs.
+            val topGap = when {
+                index == 0 -> 0.dp
+                isHeading -> 20.dp
+                prevWasHeading -> 8.dp
+                else -> 14.dp
+            }
             val pair = when (run) {
                 is TaskLinkPlacement.Run.Item -> run.item
-                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 24).dp)); return@forEachIndexed }
-                is TaskLinkPlacement.Run.Group -> { TaskLinkList(run.refs, open); return@forEachIndexed }
+                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 24).dp, top = topGap)); return@forEachIndexed }
+                is TaskLinkPlacement.Run.Group -> { Column(Modifier.padding(top = topGap)) { TaskLinkList(run.refs, open) }; return@forEachIndexed }
             }
-            val indent = Modifier.padding(start = (pair.depth * 24).dp, top = if (pair.kind == Translation.BlockKind.HEADING && index > 0) 6.dp else 0.dp)
+            val indent = Modifier.padding(start = (pair.depth * 24).dp, top = topGap)
             when (pair.kind) {
                 // The marker drawn here, as MarkdownText draws a list's, so the original sits under the item's words.
                 Translation.BlockKind.ITEM -> Row(indent) {
-                    Text(pair.number?.let { "$it. " } ?: "• ", Modifier.widthIn(min = 24.dp), style = MaterialTheme.typography.bodyLarge, color = markerColor)
+                    val markerWidth = if (pair.number != null) 24.dp else 16.dp
+                    Text(pair.number?.let { "$it. " } ?: "• ", Modifier.widthIn(min = markerWidth), style = MaterialTheme.typography.bodyLarge, color = markerColor)
                     InterleavedWords(pair, open, Modifier.weight(1f), tail?.takeIf { pair === lastPair })
                 }
                 Translation.BlockKind.QUOTE -> Row(indent.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
@@ -201,7 +212,7 @@ fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> U
                 else -> InterleavedWords(pair, open, indent, tail?.takeIf { pair === lastPair })
             }
         }
-        if (lastPair == null) tail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (lastPair == null) tail?.let { Text(it, Modifier.padding(top = if (runs.isEmpty()) 0.dp else 14.dp), style = MaterialTheme.typography.bodySmall) }
     }
 }
 
@@ -213,8 +224,8 @@ private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> 
         MarkdownText(pair.text, open = open)
         pair.original?.let { original ->
             val words = markdownInlineOnly(original, open, bilingual = true)
-            Text(if (tail != null) words + tail else words, Modifier.testTag("translation-original"),
-                color = muted, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp))
+            ChippedText(if (tail != null) words + tail else words, Modifier.testTag("translation-original"),
+                color = muted, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.5.sp))
         }
     }
 }
@@ -239,12 +250,12 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
         }
         val words = markdownInlineOnly(english, open, bilingual = true)
         // A reply's tail ends the English's last line; while that line is out of sight, it follows "Show English · N lines".
-        Text(if (tail != null && !collapsed) words + tail else words, Modifier.testTag(if (collapsed) "translation-english-collapsed" else "translation-english-text")
+        ChippedText(if (tail != null && !collapsed) words + tail else words, Modifier.testTag(if (collapsed) "translation-english-collapsed" else "translation-english-text")
             .then(if (collapsed) Modifier.graphicsLayer { alpha = 0.99f }.drawWithContent {
                 drawContent()
                 drawRect(Brush.verticalGradient(0.4f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
             } else Modifier),
-            color = muted, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp), maxLines = if (collapsed) 2 else Int.MAX_VALUE)
+            color = muted, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.5.sp), maxLines = if (collapsed) 2 else Int.MAX_VALUE)
         if (collapsed) Row(verticalAlignment = Alignment.CenterVertically) {
             FootAction(TranslationCopy.showEnglishLabel(lines, agentLanguage), muted) { expanded = true }
             tail?.let { Text(it, style = MaterialTheme.typography.labelSmall) }

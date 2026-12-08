@@ -18,8 +18,12 @@ data class OrbitColors(
     val drawer: Color,
     val transcriptInk: Color = Color(0xFF1F2329),
     val bilingualInk: Color = Color(0xFF8F959E),
-    val codeChipBg: Color = Color(0xFFEDF0F5),
-    val bilingualCodeBg: Color = Color(0xB3EDF0F5),
+    val codeChipBg: Color = Color(0xFFF7F8FA),
+    val codeChipBorder: Color = Color(0xFFDEE0E3),
+    val bilingualCodeBg: Color = Color(0xD1F7F8FA),
+    val bilingualCodeBorder: Color = Color(0xADDEE0E3),
+    val fileChipBg: Color = Color(0xFFFFFFFF),
+    val fileChipBorder: Color = Color(0xFFDEE0E3),
 )
 val LocalOrbitColors = staticCompositionLocalOf { OrbitColors(Color(0xFF985900), Color(0xFF0067C0), Color(0xFF247344), Color(0xFFF2F3F5)) }
 
@@ -45,8 +49,8 @@ private val typography = Typography(
     headlineMedium = TextStyle(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold),
     titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold),
     titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 25.5.sp, fontFamily = FontFamily.SansSerif),
-    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.5.sp),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 27.sp, fontFamily = FontFamily.SansSerif),
+    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 23.sp),
     bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
     labelLarge = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
     labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
@@ -63,7 +67,11 @@ fun OrbitTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable 
         transcriptInk = Color(0xFFC9CED5),
         bilingualInk = Color(0xFF9A9FA8),
         codeChipBg = Color(0x12FFFFFF),
+        codeChipBorder = Color(0xFF343438),
         bilingualCodeBg = Color(0x0BFFFFFF),
+        bilingualCodeBorder = Color(0xCC3A3A40),
+        fileChipBg = Color(0x0EFFFFFF),
+        fileChipBorder = Color(0xFF3C3C42),
     ) else LocalOrbitColors.current
     CompositionLocalProvider(LocalOrbitColors provides semantic) {
         MaterialTheme(colorScheme = if (darkTheme) dark else light, typography = typography, content = content)

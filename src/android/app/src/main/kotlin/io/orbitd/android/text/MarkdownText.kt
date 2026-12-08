@@ -12,7 +12,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -26,6 +31,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.ui.LocalOrbitColors
@@ -94,15 +100,25 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -
     val resolvedStyle = if (bodyStyle.color == Color.Unspecified) bodyStyle.copy(color = LocalOrbitColors.current.transcriptInk) else bodyStyle
     CompositionLocalProvider(LocalMarkdownImages provides docImages) {
         SelectionContainer(modifier) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
                 blocks.forEachIndexed { index, block ->
-                    when (block) {
-                        is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode }, resolvedStyle, isFirst = index == 0)
-                        is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
-                        is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
+                    val isHeading = (block as? TaskLinkPlacement.Run.Item)?.item is Heading
+                    val prevWasHeading = (blocks.getOrNull(index - 1) as? TaskLinkPlacement.Run.Item)?.item is Heading
+                    val topGap = when {
+                        index == 0 -> 0.dp
+                        isHeading -> 16.dp
+                        prevWasHeading -> 6.dp
+                        else -> 10.dp
+                    }
+                    Box(Modifier.padding(top = topGap)) {
+                        when (block) {
+                            is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode }, resolvedStyle)
+                            is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
+                            is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
+                        }
                     }
                 }
-                if (tailNode == null) tail?.let { Text(it, style = resolvedStyle) }
+                if (tailNode == null) tail?.let { Text(it, Modifier.padding(top = if (blocks.isEmpty()) 0.dp else 10.dp), style = resolvedStyle) }
             }
         }
     }
@@ -117,29 +133,30 @@ private fun takesTail(node: Node): Boolean = when (node) {
 
 @Composable
 private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedString? = null,
-    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge, isFirst: Boolean = false) {
+    bodyStyle: TextStyle = MaterialTheme.typography.bodyLarge) {
     when (node) {
-        is Heading -> Text(if (tail != null) inline(node, open) + tail else inline(node, open), style = when (node.level) {
+        is Heading -> ChippedText(if (tail != null) inline(node, open) + tail else inline(node, open), style = when (node.level) {
             1 -> MaterialTheme.typography.headlineMedium
             2 -> MaterialTheme.typography.titleLarge
             else -> MaterialTheme.typography.titleMedium
         }.let { if (bodyStyle.color != Color.Unspecified) it.copy(color = bodyStyle.color) else it },
-            modifier = Modifier.padding(top = if (isFirst) 0.dp else 6.dp).semantics { heading() })
+            modifier = Modifier.semantics { heading() })
         is FencedCodeBlock -> CodeText(node.literal.trimEnd('\n'), node.info.substringBefore(' '))
         is IndentedCodeBlock -> CodeText(node.literal.trimEnd('\n'))
         is ThematicBreak -> HorizontalDivider()
         is BlockQuote -> Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open, bodyStyle = bodyStyle, isFirst = true) } }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { node.children().forEach { MarkdownNode(it, open, bodyStyle = bodyStyle) } }
         }
         is BulletList, is OrderedList -> {
             val markerColor = LocalOrbitColors.current.transcriptInk.copy(alpha = 0.72f)
+            val markerWidth = if (node is OrderedList) 24.dp else 16.dp
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 node.children().forEachIndexed { index, child ->
                     Row {
-                        Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = 24.dp), style = bodyStyle, color = markerColor)
+                        Text(if (node is OrderedList) "${node.startNumber + index}. " else "• ", Modifier.widthIn(min = markerWidth), style = bodyStyle, color = markerColor)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val items = node.children()
-                            child.children().forEach { MarkdownNode(it, open, tail?.takeIf { _ -> child === items.last() && it === child.lastChild }, bodyStyle, isFirst = true) }
+                            child.children().forEach { MarkdownNode(it, open, tail?.takeIf { _ -> child === items.last() && it === child.lastChild }, bodyStyle) }
                         }
                     }
                 }
@@ -185,8 +202,8 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
                 }
                 else if (attachment != null) AttachmentLinkRow(attachment, open)
                 else if (file != null) ImageFileRow(file, open)
-                else if (tail != null && endsInText && index == chunks.lastIndex) Text(inlineNodes(chunk, open) + tail, style = bodyStyle)
-                else Text(inlineNodes(chunk, open), style = bodyStyle)
+                else if (tail != null && endsInText && index == chunks.lastIndex) ChippedText(inlineNodes(chunk, open) + tail, style = bodyStyle)
+                else ChippedText(inlineNodes(chunk, open), style = bodyStyle)
             }
             // A paragraph that ends in an image or a file row: the tail under it.
             if (tail != null && !endsInText) Text(tail, style = bodyStyle)
@@ -227,20 +244,126 @@ private fun inline(node: Node, open: (String) -> Unit): AnnotatedString {
     return inlineNodes(listOf(node), open)
 }
 
+private const val CODE_CHIP_TAG = "orbit_code_chip"
+private const val FILE_CHIP_TAG = "orbit_file_chip"
+
+private fun isSourceFileLink(dest: String): Boolean {
+    if (dest.startsWith("orbit-attachment:") || dest.startsWith("file://")) return true
+    if (dest.contains("://") || dest.startsWith("orbit-") || dest.startsWith("mailto:")) return false
+    val leaf = dest.substringBefore('#').substringBefore('?').substringAfterLast('/')
+    val ext = leaf.substringAfterLast('.', "").lowercase()
+    return ext.isNotEmpty() && ext.length <= 8 && ext.all { it.isLetterOrDigit() }
+}
+
+/**
+ * Text wrapper that draws baseline-anchored rounded bordered chips behind inline `code` and
+ * source-file spans (`ChipLayoutManager` parity on iOS / `ProseChips` on macOS) without altering
+ * the underlying characters, so selection, copy, and test semantics remain untouched.
+ */
+@Composable
+internal fun ChippedText(
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    style: TextStyle = LocalTextStyle.current,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    val orbitColors = LocalOrbitColors.current
+    var layout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val hasChips = remember(text) {
+        text.getStringAnnotations(CODE_CHIP_TAG, 0, text.length).isNotEmpty() ||
+            text.getStringAnnotations(FILE_CHIP_TAG, 0, text.length).isNotEmpty()
+    }
+    val chipModifier = if (!hasChips) modifier else modifier.drawBehind {
+        val l = layout ?: return@drawBehind
+        val fontSp = if (style.fontSize.isSp) style.fontSize else 16.sp
+        val chipFontPx = fontSp.toPx() * 0.88f
+        val strokePx = 0.75.dp.toPx()
+        val vPad = 1.5.dp.toPx()
+        val lineInset = 1.dp.toPx()
+
+        fun drawSpans(
+            tag: String,
+            radiusPx: Float,
+            hPadPx: Float,
+            primaryFill: Color,
+            primaryBorder: Color,
+            mutedFill: Color,
+            mutedBorder: Color,
+        ) {
+            val annotations = text.getStringAnnotations(tag, 0, text.length)
+            for (ann in annotations) {
+                val start = ann.start.coerceIn(0, text.length)
+                val end = ann.end.coerceIn(start, text.length)
+                if (start >= end || l.lineCount <= 0) continue
+                val muted = ann.item == "muted"
+                val fill = if (muted) mutedFill else primaryFill
+                val border = if (muted) mutedBorder else primaryBorder
+                val firstLine = l.getLineForOffset(start)
+                val lastLine = minOf(l.getLineForOffset(end - 1), l.lineCount - 1)
+                for (line in firstLine..lastLine) {
+                    val segStart = maxOf(start, l.getLineStart(line))
+                    val segEnd = minOf(end, l.getLineEnd(line, visibleEnd = true))
+                    if (segStart >= segEnd) continue
+                    val startBox = l.getBoundingBox(segStart)
+                    val endBox = l.getBoundingBox(segEnd - 1)
+                    val left = (minOf(startBox.left, endBox.left) - hPadPx).coerceAtLeast(0f)
+                    val right = (maxOf(startBox.right, endBox.right) + hPadPx).coerceAtMost(size.width)
+                    if (right <= left) continue
+                    val baseline = l.getLineBaseline(line)
+                    val lineTop = l.getLineTop(line) + lineInset
+                    val lineBottom = l.getLineBottom(line) - lineInset
+                    val top = (baseline - chipFontPx * 0.92f - vPad).coerceAtLeast(lineTop)
+                    val bottom = (baseline + chipFontPx * 0.24f + vPad)
+                        .coerceAtMost(lineBottom)
+                        .coerceAtLeast(top + 8.dp.toPx())
+                    val half = strokePx / 2f
+                    val topLeft = Offset(left + half, top + half)
+                    val chipSize = Size((right - left - strokePx).coerceAtLeast(1f), (bottom - top - strokePx).coerceAtLeast(1f))
+                    val corner = CornerRadius(radiusPx, radiusPx)
+                    drawRoundRect(color = fill, topLeft = topLeft, size = chipSize, cornerRadius = corner)
+                    drawRoundRect(color = border, topLeft = topLeft, size = chipSize, cornerRadius = corner, style = Stroke(strokePx))
+                }
+            }
+        }
+
+        drawSpans(
+            tag = CODE_CHIP_TAG,
+            radiusPx = 4.dp.toPx(),
+            hPadPx = 2.dp.toPx(),
+            primaryFill = orbitColors.codeChipBg,
+            primaryBorder = orbitColors.codeChipBorder,
+            mutedFill = orbitColors.bilingualCodeBg,
+            mutedBorder = orbitColors.bilingualCodeBorder,
+        )
+        drawSpans(
+            tag = FILE_CHIP_TAG,
+            radiusPx = 6.dp.toPx(),
+            hPadPx = 3.dp.toPx(),
+            primaryFill = orbitColors.fileChipBg,
+            primaryBorder = orbitColors.fileChipBorder,
+            mutedFill = orbitColors.fileChipBg,
+            mutedBorder = orbitColors.fileChipBorder,
+        )
+    }
+    Text(
+        text = text,
+        modifier = chipModifier,
+        color = color,
+        style = style,
+        maxLines = maxLines,
+        onTextLayout = { layout = it },
+    )
+}
+
 @Composable
 private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Boolean = false): AnnotatedString {
     val color = MaterialTheme.colorScheme.primary
     val orbitColors = LocalOrbitColors.current
-    val background = if (bilingual) orbitColors.bilingualCodeBg else orbitColors.codeChipBg
     val strongWeight = if (bilingual) FontWeight.Medium else FontWeight.SemiBold
     val resources = LocalReaderResources.current
     val findHighlight = LocalFindHighlight.current
-    val base = remember(nodes, color, background, strongWeight, bilingual, open, resources) { buildAnnotatedString {
-        fun isQuietBilingualFileLink(dest: String): Boolean {
-            if (!bilingual) return false
-            if (dest.startsWith("orbit-attachment:") || dest.startsWith("file://")) return true
-            return !dest.contains("://") && !dest.startsWith("orbit-") && !dest.startsWith("mailto:")
-        }
+    val base = remember(nodes, color, orbitColors, strongWeight, bilingual, open, resources) { buildAnnotatedString {
         fun appendNode(n: Node) {
             fun children() { n.children().forEach { appendNode(it) } }
             when (n) {
@@ -249,17 +372,30 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit, bilingual: Bo
                 is StrongEmphasis -> withStyle(SpanStyle(fontWeight = strongWeight)) { children() }
                 is Emphasis -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { children() }
                 is Strikethrough -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { children() }
-                is Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.88.em, background = background)) { append(n.literal) }
-                is Link -> if (isQuietBilingualFileLink(n.destination)) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { children() }
-                } else {
+                is Code -> {
+                    pushStringAnnotation(CODE_CHIP_TAG, if (bilingual) "muted" else "primary")
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 0.88.em)) { append(n.literal) }
+                    pop()
+                }
+                is Link -> {
                     val dest = n.destination
                     val linkName = if (dest.startsWith("orbit-attachment:")) n.title?.ifEmpty { null } ?: plain(n).trim().ifEmpty { null } else null
-                    withLink(LinkAnnotation.Clickable(dest,
-                        TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) {
+                    val click: () -> Unit = {
                         if (linkName != null) resources?.rememberFileMetadata(dest, linkName)
                         open(dest)
-                    }) { children() }
+                    }
+                    when {
+                        bilingual && isSourceFileLink(dest) ->
+                            withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { children() }
+                        !bilingual && isSourceFileLink(dest) -> {
+                            pushStringAnnotation(FILE_CHIP_TAG, "primary")
+                            withLink(LinkAnnotation.Clickable(dest,
+                                TextLinkStyles(SpanStyle(color = orbitColors.transcriptInk, fontSize = 0.88.em, fontWeight = FontWeight.Medium))) { click() }) { children() }
+                            pop()
+                        }
+                        else -> withLink(LinkAnnotation.Clickable(dest,
+                            TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) { click() }) { children() }
+                    }
                 }
                 is Image -> append(plain(n))
                 is HtmlInline -> append(n.literal)
