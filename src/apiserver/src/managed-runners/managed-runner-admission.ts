@@ -335,7 +335,7 @@ export function admissionReviewResponse(uid: string, decision: PodAdmissionDecis
 
 /** What the sandbox decision reads of the row a Pod's name points at. */
 export interface SandboxAdmissionRow extends SandboxPodRow {
-  kind?: 'ANDROID' | 'LINUX';
+  kind?: 'ANDROID' | 'LINUX' | 'WINDOWS';
   androidProfile?: string | null;
   reservedDiskGiB?: number;
   reservedAttachments?: number;

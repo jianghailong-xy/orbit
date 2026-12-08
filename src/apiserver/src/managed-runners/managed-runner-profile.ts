@@ -1,4 +1,5 @@
 import { parseAndroidSection, type AndroidSection } from './android-sandbox-profile';
+import { parseWindowsSection, type WindowsSection } from './windows-sandbox-profile';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
@@ -162,6 +163,7 @@ export const SANDBOX_STORAGE_CLASS = 'sandbox-data-xfs';
 /** What the sandbox manager acts on (docs/sandbox-design.md §4.1, §4.4, §5). */
 export interface ManagedRunnerSandboxProfile {
   android?: AndroidSection;
+  windows?: WindowsSection;
   /** The second context: the cluster's kubeconfig and context, API server, namespace and the identity of its manager. */
   context: {
     kubeconfig: string;
@@ -570,6 +572,7 @@ function sandboxOf(
   };
   const sandbox: ManagedRunnerSandboxProfile = {
     ...(at('sandbox.android') === undefined ? {} : { android: parseAndroidSection(at('sandbox.android')) }),
+    ...(at('sandbox.windows') === undefined ? {} : { windows: parseWindowsSection(at('sandbox.windows')) }),
     context: {
       kubeconfig,
       context: text('sandbox.context.context'),
