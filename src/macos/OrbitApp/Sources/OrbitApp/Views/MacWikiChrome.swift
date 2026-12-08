@@ -207,15 +207,17 @@ struct MacWikiLiveShareButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: "globe")
                     .font(.orbitSubtext)
                 Text(title)
                     .font(.orbitSubtext.weight(.medium))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .foregroundStyle(OrbitTokens.Palette.successSolid)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
             .background(OrbitTokens.Palette.successSolid.opacity(hovering ? 0.16 : 0.10),
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             .overlay(
@@ -238,16 +240,18 @@ struct MacWikiFootButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: glyph)
                     .font(.orbitSubtext)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                 Text(title)
                     .font(.orbitSubtext)
                     .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 32)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
             .background(hovering ? OrbitTokens.Palette.bgHover : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             .overlay(

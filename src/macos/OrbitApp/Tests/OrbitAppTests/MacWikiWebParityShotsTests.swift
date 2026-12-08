@@ -73,14 +73,14 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "What tea-cli is and does",
                   "question": "What does tea-cli build, deploy, and operate?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-08T10:15:00Z",
                   "lead": "This repository is the source for `tea-cli`, a command-line tool that runs `app-build` to compile and publish Tea applications and operates the **local preview server**.",
                   "sections": [
-                    { "key": "overview", "number": 1, "title": "Overview", "kind": "prose", "written": true },
-                    { "key": "what-it-builds", "number": 2, "title": "What it builds", "kind": "prose", "written": true },
-                    { "key": "cli-surfaces", "number": 3, "title": "CLI command surfaces", "kind": "reference", "written": true },
-                    { "key": "release-cycle", "number": 4, "title": "Release and preview cycle", "kind": "prose", "written": true }
+                    { "key": "overview", "number": 1, "title": "Overview", "kind": "overview", "written": true },
+                    { "key": "what-it-builds", "number": 2, "title": "What it builds", "kind": "concepts", "written": true },
+                    { "key": "cli-surfaces", "number": 3, "title": "CLI command surfaces", "kind": "interface", "written": true },
+                    { "key": "release-cycle", "number": 4, "title": "Release and preview cycle", "kind": "flow", "written": true }
                   ]
                 },
                 {
@@ -89,12 +89,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "First run and local setup",
                   "question": "How do I install dependencies and authenticate locally?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-07T16:30:00Z",
                   "lead": "To run `tea-cli` locally, install Node 20, run `pnpm install`, and sign in with `tea login --app_id` before executing any workspace command.",
                   "sections": [
-                    { "key": "prerequisites", "number": 1, "title": "Prerequisites", "kind": "prose", "written": true },
-                    { "key": "authentication", "number": 2, "title": "Authentication and tokens", "kind": "prose", "written": true }
+                    { "key": "prerequisites", "number": 1, "title": "Prerequisites", "kind": "ops", "written": true },
+                    { "key": "authentication", "number": 2, "title": "Authentication and tokens", "kind": "flow", "written": true }
                   ]
                 },
                 {
@@ -103,12 +103,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "Project layout and entry points",
                   "question": "Where do commands, plugins, and build pipelines live?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-06T12:00:00Z",
                   "lead": "Every command registers through `src/commands/index.ts`, which dispatches to isolated task runners under `packages/builder` and `packages/runtime`.",
                   "sections": [
-                    { "key": "directory-map", "number": 1, "title": "Directory map", "kind": "reference", "written": true },
-                    { "key": "command-dispatch", "number": 2, "title": "Command dispatch lifecycle", "kind": "prose", "written": true }
+                    { "key": "directory-map", "number": 1, "title": "Directory map", "kind": "concepts", "written": true },
+                    { "key": "command-dispatch", "number": 2, "title": "Command dispatch lifecycle", "kind": "flow", "written": true }
                   ]
                 }
               ]
@@ -125,12 +125,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "Config file, CLI flags, and precedence",
                   "question": "Which settings win when flags, env vars, and tea.config.json disagree?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-08T09:00:00Z",
                   "lead": "The CLI resolves configuration in strict order: **CLI flags** (`--app_id`, `--env`) override environment variables, which override `tea.config.json`.",
                   "sections": [
-                    { "key": "precedence", "number": 1, "title": "Resolution precedence", "kind": "prose", "written": true },
-                    { "key": "schema", "number": 2, "title": "tea.config.json schema", "kind": "reference", "written": true }
+                    { "key": "precedence", "number": 1, "title": "Resolution precedence", "kind": "conventions", "written": true },
+                    { "key": "schema", "number": 2, "title": "tea.config.json schema", "kind": "data", "written": true }
                   ]
                 },
                 {
@@ -139,12 +139,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "Auth and session profiles",
                   "question": "How credentials are cached and rotated across accounts?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-05T19:00:00Z",
                   "lead": "Profiles live in `~/.tea/profiles.json` with 0600 permissions; expired tokens refresh silently unless `--no-refresh` is passed.",
                   "sections": [
-                    { "key": "storage", "number": 1, "title": "Credential storage", "kind": "prose", "written": true },
-                    { "key": "rotation", "number": 2, "title": "Token rotation", "kind": "prose", "written": true }
+                    { "key": "storage", "number": 1, "title": "Credential storage", "kind": "data", "written": true },
+                    { "key": "rotation", "number": 2, "title": "Token rotation", "kind": "flow", "written": true }
                   ]
                 }
               ]
@@ -161,12 +161,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "The app-build pipeline",
                   "question": "What stages run during tea app-build?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-08T14:20:00Z",
                   "lead": "Running `tea app-build` executes manifest validation, asset bundling, sourcemaps stripping, and deterministic archive hashing before upload.",
                   "sections": [
-                    { "key": "stages", "number": 1, "title": "Build stages", "kind": "prose", "written": true },
-                    { "key": "caching", "number": 2, "title": "Incremental cache keys", "kind": "prose", "written": true }
+                    { "key": "stages", "number": 1, "title": "Build stages", "kind": "flow", "written": true },
+                    { "key": "caching", "number": 2, "title": "Incremental cache keys", "kind": "ops", "written": true }
                   ]
                 },
                 {
@@ -175,12 +175,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "Release channels and rollback",
                   "question": "How canary promotions and rollbacks work?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-07T11:10:00Z",
                   "lead": "Releases promote through `beta` and `stable` channels using immutable artifact digests so rollbacks swap pointers without rebuilding.",
                   "sections": [
-                    { "key": "channels", "number": 1, "title": "Channel promotion", "kind": "prose", "written": true },
-                    { "key": "rollback", "number": 2, "title": "Instant rollback", "kind": "prose", "written": true }
+                    { "key": "channels", "number": 1, "title": "Channel promotion", "kind": "flow", "written": true },
+                    { "key": "rollback", "number": 2, "title": "Instant rollback", "kind": "ops", "written": true }
                   ]
                 }
               ]
@@ -197,12 +197,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "title": "Local preview and hot reload",
                   "question": "How does tea dev serve and reload local changes?",
                   "written": true,
-                  "status": "fresh",
+                  "status": "ok",
                   "updatedAt": "2026-12-08T07:45:00Z",
                   "lead": "The preview server binds localhost on a dynamic port, proxies `/api` requests to the selected environment, and pushes incremental module updates over WebSocket.",
                   "sections": [
-                    { "key": "proxy", "number": 1, "title": "API proxy rules", "kind": "prose", "written": true },
-                    { "key": "hmr", "number": 2, "title": "Hot module updates", "kind": "prose", "written": true }
+                    { "key": "proxy", "number": 1, "title": "API proxy rules", "kind": "interface", "written": true },
+                    { "key": "hmr", "number": 2, "title": "Hot module updates", "kind": "flow", "written": true }
                   ]
                 }
               ]
@@ -234,14 +234,14 @@ final class MacWikiWebParityShotsTests: XCTestCase {
           "category": { "key": "getting-started", "number": 1, "title": "Getting started" },
           "planVersion": 3,
           "written": true,
-          "status": "fresh",
+          "status": "ok",
           "updatedAt": "2026-12-08T10:15:00Z",
           "sections": [
             {
               "key": "overview",
               "number": 1,
               "title": "Overview",
-              "kind": "prose",
+              "kind": "overview",
               "written": true,
               "blocks": [
                 {
@@ -249,10 +249,12 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "sentences": [
                     {
                       "text": "This repository is the source for `tea-cli`, the single command-line entry point used to develop, bundle, and publish Tea applications.",
+                      "status": "sourced",
                       "notes": [1]
                     },
                     {
                       "text": "Both local engineers and CI pipelines invoke the same deterministic build commands so local verification matches production releases.",
+                      "status": "sourced",
                       "notes": [2]
                     }
                   ]
@@ -263,7 +265,7 @@ final class MacWikiWebParityShotsTests: XCTestCase {
               "key": "what-it-builds",
               "number": 2,
               "title": "What it builds",
-              "kind": "prose",
+              "kind": "concepts",
               "written": true,
               "blocks": [
                 {
@@ -271,6 +273,7 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                   "sentences": [
                     {
                       "text": "Running `tea app-build` validates `tea.config.json`, compiles TypeScript bundles, strips private sourcemaps, and produces a signed `.tea.tgz` package.",
+                      "status": "sourced",
                       "notes": [1, 2]
                     }
                   ]
@@ -295,7 +298,7 @@ final class MacWikiWebParityShotsTests: XCTestCase {
             },
             {
               "n": 2,
-              "kind": "doc",
+              "kind": "design_doc",
               "path": "docs/build-pipeline.md",
               "ref": "a1b2c3d4",
               "quote": "Every archive is hashed before upload so beta and stable share identical digests.",
@@ -373,7 +376,7 @@ final class MacWikiWebParityShotsTests: XCTestCase {
         let timeline = try decode([WikiTimelineItem].self, """
         [
           {
-            "id": "tl-1",
+            "opId": "tl-1",
             "op": "add",
             "entryId": "entry-1",
             "title": "Always pass --app_id when building outside a linked checkout",
@@ -383,7 +386,7 @@ final class MacWikiWebParityShotsTests: XCTestCase {
             "at": "2026-12-08T14:10:00Z"
           },
           {
-            "id": "tl-2",
+            "opId": "tl-2",
             "op": "amend",
             "entryId": "entry-dec-1",
             "title": "Promote releases by immutable archive digest instead of rebuilding",
@@ -503,7 +506,7 @@ final class MacWikiWebParityShotsTests: XCTestCase {
 
                 VStack(spacing: 0) {
                     Divider().overlay(OrbitTokens.Palette.borderSubtle)
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         MacWikiFootButton(title: WikiModeCopy.settings, glyph: "gearshape") {}
                         if shareLive {
                             MacWikiLiveShareButton(title: "Shared · Live") {}
@@ -512,7 +515,7 @@ final class MacWikiWebParityShotsTests: XCTestCase {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 10)
                 }
                 .background(OrbitTokens.Palette.bgBase)

@@ -173,7 +173,7 @@ struct WikiContentsColumn: View {
     private var macFoot: some View {
         VStack(spacing: 0) {
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 MacWikiFootButton(title: WikiModeCopy.settings, glyph: "gearshape") { open(.wikiSettings) }
                 if shareLive {
                     MacWikiLiveShareButton(title: "Shared · Live") { sharing = true }
@@ -182,7 +182,7 @@ struct WikiContentsColumn: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 10)
         }
         .background(OrbitTokens.Palette.bgBase)
