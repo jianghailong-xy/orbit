@@ -200,6 +200,7 @@ const headerKeys = (projectUuid: string) => {
     // Shared by the overview's manual-start summary and the Run queue; still one cache entry.
     ['project', id, 'panorama', 'ready', 5],
     ['project', id, 'coordinator', 'status'],
+    ['project-landing-policy', id],
     ['project', id, 'panorama', 'blocking', 5],
   ];
 };
@@ -2328,12 +2329,12 @@ describe('ProjectDetailPage — integration', () => {
     expect(out).toContain('Tasks land on');
     expect(out).toContain('A project branch');
     expect(out).toContain('Directly into main');
-    expect(out).toContain('Merge check');
-    expect(out).toContain('cd src/runner-go &amp;&amp; go test -count=1 ./...');
-    expect(out).toContain('Escalate after');
-    expect(out).toContain('2 hours');
+    expect(out).toContain('LANDING');
+    expect(out).toContain('Landing policy');
+    expect(out).toContain('Hard guardrails');
+    expect(out).not.toContain('Merge check');
+    expect(out).not.toContain('Escalate after');
     expect(out).toContain('Coordinator');
-    expect(out).not.toContain('Automatic');
     // The line is locked, so the choice cannot be re-made — and the card says why rather than
     // presenting a control that would be refused 409 INTEGRATION_LINE_LOCKED (L4).
     expect(out).toContain('started integrating');

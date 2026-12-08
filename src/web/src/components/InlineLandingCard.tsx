@@ -74,11 +74,11 @@ export function InlineLandingCard({
               className="candidate-link-btn"
               onClick={() => onOpenSession(effectiveSessionId)}
             >
-              {COPY.OPEN_LANDINGS}
+              {`${COPY.OPEN_LANDINGS} ›`}
             </button>
           ) : (
             <AppLink className="candidate-link-btn" to={landingsHref}>
-              {COPY.OPEN_LANDINGS}
+              {`${COPY.OPEN_LANDINGS} ›`}
             </AppLink>
           )
         ) : null}

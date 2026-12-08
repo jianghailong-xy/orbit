@@ -638,7 +638,7 @@ describe('a landing in the window', () => {
     await openSteps();
     const step = page().querySelector<HTMLElement>('section[data-job="job-1"] [data-step="check:LANDING_CHECK"]')!;
     expect(step.querySelector('.chat-tool-name')?.textContent).toBe('Landing check · Skipped');
-    expect(step.querySelector('.chat-tool-summary')?.textContent).toBe(`Exempt: ${reason}`);
+    expect(step.querySelector('.chat-tool-summary')?.textContent).toBe(`Landing check skipped · this task is exempt: ${reason}`);
     expect(step.querySelector('.chat-tool-status.err')).toBeNull();
     expect(step.querySelector('.chat-tool-status.skipped')).not.toBeNull();
     // Task acceptance beside it still passed.

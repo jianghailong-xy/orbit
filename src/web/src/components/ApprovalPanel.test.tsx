@@ -631,7 +631,6 @@ describe('merge check change approval', () => {
     // An empty line under "after" reads as a card that failed to load rather than as "no check".
     const html = render(change({ input: { mergeCheckCommand: null } }));
 
-    expect(html).toContain('Uses merge check');
     expect(html).toContain('no check configured');
   });
 
@@ -644,7 +643,7 @@ describe('merge check change approval', () => {
     }))).toContain('900 seconds');
   });
 
-  it('shows two check columns, preserves omitted values and treats explicit null as inheritance', () => {
+  it('shows two check columns and preserves omitted values without dead timeout inheritance hints', () => {
     const html = render(change({ input: {
       currentLandingCheckCommand: '  make fast  ', currentLandingCheckTimeoutSeconds: 300,
       currentMergeCheckCommand: 'make all', currentMergeCheckTimeoutSeconds: 900,
@@ -655,7 +654,8 @@ describe('merge check change approval', () => {
     expect(html.match(/  make fast  /g)).toHaveLength(2);
     expect(html.match(/make all/g)).toHaveLength(2);
     expect(html).toContain('300 seconds');
-    expect(html).toContain('Uses merge check timeout: 900 seconds');
+    expect(html).not.toContain('Uses merge check timeout');
+    expect(html).not.toContain('Timeout (seconds)');
     expect(html).toContain('Applies to the next claimed landing job.');
   });
 

@@ -21,15 +21,15 @@ import { DEFAULT_MAIN_BRANCH, mainBranchName } from './projectStart';
  * Agent-First Landing UI copy constants, query helpers, and pure view derivations
  * (docs/design/agent-first-landing.md §11.1–11.4).
  *
- * Legacy v1 landing-check exports stay untouched in `src/web/src/lib/landingCheck.ts`
- * so OrbitKitTests and Android parity suites stay green while P3b/P3c run in parallel;
- * P3d prunes dead v1 copy in one pass.
+ * Canonical English copy source of truth: OrbitKit (`LandingCopyParityTests.swift`)
+ * and Android (`LandingSessionCopyParityTest.kt` / `LandingPolicyCopyParityTest.kt`)
+ * pin these exact strings byte for byte.
  */
 
 // ── Copy constants: Project Settings → LANDING (§11.1) ────────────────────────────────────────
 
 export const LANDING_POLICY_SETTINGS_COPY = {
-  SECTION: 'Landing',
+  SECTION: 'LANDING',
   TARGET: 'Target',
   TARGET_HINT: 'Staging topology is fluid — the coordinator may batch tasks, use a staging branch, or land directly.',
   TRANSPORT_DIRECT_PR: 'Direct push · PR fallback',
@@ -100,7 +100,7 @@ export const LANDING_POLICY_CHANGE_COPY = {
   NO_PREVIOUS_POLICY: 'No policy sealed yet.',
   FOOT: 'Only you can edit a project’s sealed landing policy. Confirming bumps the policy revision and applies to future candidates.',
   STALE: 'The landing policy changed since this proposal was filed.',
-  APPLIED: '✓ Updated landing policy',
+  APPLIED: 'Landing policy updated',
   DECLINED: 'Declined landing policy change',
 } as const;
 
@@ -108,19 +108,19 @@ export const LANDING_POLICY_CHANGE_COPY = {
 
 export const INLINE_LANDING_COPY = {
   TOOL_LABEL: 'landing_submit_candidate',
-  OPEN_LANDINGS: 'Open Landings ›',
-  LANDINGS: 'Landings ›',
-  EXPAND: 'Expand ⌄',
-  COLLAPSE: 'Collapse ⌃',
-  TRANSCRIPT: 'Transcript ›',
-  LOG: 'Log ›',
-  WATCH: 'Watch ›',
-  REPORT: 'Report ›',
-  NOTES: 'Notes ›',
-  SCREENSHOT: 'Screenshot ›',
-  PR: 'PR ›',
-  VIEW_DIFF: 'View diff ›',
-  OPEN_TASK_SESSION: 'Open task session ›',
+  OPEN_LANDINGS: 'Open Landings',
+  LANDINGS: 'Landings',
+  EXPAND: 'Expand',
+  COLLAPSE: 'Collapse',
+  TRANSCRIPT: 'Transcript',
+  LOG: 'Log',
+  WATCH: 'Watch',
+  REPORT: 'Report',
+  NOTES: 'Notes',
+  SCREENSHOT: 'Screenshot',
+  PR: 'PR',
+  VIEW_DIFF: 'View diff',
+  OPEN_TASK_SESSION: 'Open task session',
   CANCEL: 'Cancel',
   CANCEL_LANDING: 'Cancel landing',
   NOT_NOW: 'Not now',

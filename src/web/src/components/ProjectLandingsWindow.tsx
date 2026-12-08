@@ -29,7 +29,6 @@ import {
   UnorderedListOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { TASK_EXEMPT_COPY, exemptCheckReason } from '../lib/landingCheck';
 import type {
   IntegrationJobKind,
   IntegrationTimelineEntry,
@@ -1471,10 +1470,8 @@ function LandingStepRow({
         onClick={() => setManual(!open)}>
         <span className="chat-tool-caret">{open ? <DownOutlined /> : <RightOutlined />}</span>
         <span className="chat-tool-icon">{STEP_ICON[step.key]}</span>
-        <span className="chat-tool-name">{status === 'skipped' ? `${step.name} · ${TASK_EXEMPT_COPY.SKIPPED}` : step.name}</span>
-        <span className="chat-tool-summary">{status === 'skipped'
-          ? exemptCheckReason(landingCheckTaskExempt(step.summary)?.reason ?? '')
-          : landingTimelineText(step.summary)}</span>
+        <span className="chat-tool-name">{status === 'skipped' ? `${step.name} · Skipped` : step.name}</span>
+        <span className="chat-tool-summary">{landingTimelineText(step.summary)}</span>
         {status === 'skipped' ? <ArrowRightOutlined className="chat-tool-status skipped" />
           : status === 'failed' ? <CloseCircleFilled className="chat-tool-status err" />
           : status === 'running' ? <LoadingOutlined className="chat-tool-status running" spin />

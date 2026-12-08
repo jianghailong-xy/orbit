@@ -9,8 +9,6 @@ import {
   RUN_LINE_MAIN,
   RUN_LINE_MAIN_HINT,
   RUN_MAIN_BRANCH,
-  RUN_MERGE_CHECK_HINT,
-  RUN_NO_MERGE_CHECK_WARNING,
   RUN_PAUSE_HINT,
   START_EACH_MERGE_INTO_MAIN,
   mainBranchName,
@@ -24,7 +22,6 @@ import {
   runAutomaticSays,
   runDeliveryAgentPushHint,
   runDeliveryPlatformHint,
-  runMergeCheckHintAgentPush,
   runLastChoiceFor,
   runLineInSentence,
   runLineLocked,
@@ -32,8 +29,6 @@ import {
   runLineMainHint,
   runMainBranchLocked,
   runMainBranchRemembers,
-  runMergeCheckHint,
-  runNoMergeCheckWarning,
   runPauseHint,
   runSettingsLine,
   runSettingsParts,
@@ -65,11 +60,6 @@ const SENTENCES: Array<[string, (main?: string) => string, string]> = [
     // Owner decision 2026-11-10: the second half now points to Delivery, the way not to be asked.
     + 'failed checks. Merging into main always asks you — to skip that card, choose “The agent pushes it” '
     + 'under Delivery. The criteria and anything irreversible stay yours.'],
-  ['the merge check', runMergeCheckHint,
-    'Runs before merging into main.'],
-  // The approved board's wording (docs/mocks/all-projects-automatic ④): every project is Automatic.
-  ['no merge check', runNoMergeCheckWarning,
-    'No merge check: the branch merges into main with nothing run on the combined tree.'],
   ['Automatic on, checked', (main) => runAutomaticSays('PROJECT_BRANCH', true, main),
     'The coordinator decides when each task is done and merges into main once the merge check passes '
     + '— with a receipt you can revert.'],
@@ -87,8 +77,8 @@ const SENTENCES: Array<[string, (main?: string) => string, string]> = [
 ];
 
 describe('the main branch, in the words of the settings band', () => {
-  it('says each of the 13 sentences word for word as before for a project on main', () => {
-    expect(SENTENCES).toHaveLength(13);
+  it('says each of the 11 sentences word for word as before for a project on main', () => {
+    expect(SENTENCES).toHaveLength(11);
     for (const [what, say, before] of SENTENCES) {
       const now = what === 'why the line is locked'
         ? before.replace('the line it lands on can', 'the line it lands on and its main branch can')
@@ -99,9 +89,9 @@ describe('the main branch, in the words of the settings band', () => {
     // The constants still say them of main, word for word, for the native copy-parity tests.
     expect([
       RUN_LINE_MAIN, RUN_LINE_MAIN_HINT, RUN_AUTOMATIC_HINT_PROJECT_BRANCH, RUN_AUTOMATIC_HINT_MAIN,
-      RUN_MERGE_CHECK_HINT, RUN_NO_MERGE_CHECK_WARNING, RUN_AUTOMATIC_ON_CHECKED, RUN_AUTOMATIC_ON_UNCHECKED,
+      RUN_AUTOMATIC_ON_CHECKED, RUN_AUTOMATIC_ON_UNCHECKED,
       RUN_AUTOMATIC_ON_MAIN, START_EACH_MERGE_INTO_MAIN, RUN_PAUSE_HINT,
-    ]).toEqual(SENTENCES.slice(0, 10).map(([, say]) => say()).concat(SENTENCES[11]![1]()));
+    ]).toEqual(SENTENCES.slice(0, 8).map(([, say]) => say()).concat(SENTENCES[9]![1]()));
   });
 
   it('names master wherever it said main, and nowhere else, for a project on master', () => {
@@ -206,11 +196,6 @@ describe('the agent pushing, in the owner-approved words (2026-11-10)', () => {
       'No merge card. The agent pushes to feature/v1.1.1 itself, and Orbit records each commit once it sees it there.');
     expect(runDeliveryAgentPushHint()).toBe(
       'No merge card. The agent pushes to main itself, and Orbit records each commit once it sees it there.');
-  });
-
-  it('says who runs the merge check while the agent pushes', () => {
-    expect(runMergeCheckHintAgentPush('develop')).toBe(
-      'Run by the agent before it pushes, on its work rebased onto develop. Orbit doesn’t run it.');
   });
 
   it('keeps the older Automatic sentence for a server with no Delivery row', () => {

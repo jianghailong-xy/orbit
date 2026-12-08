@@ -21,7 +21,6 @@ import { MentionDeliveryNotes } from './MentionDeliveryNotes';
 import { GaugeIcon } from './ScheduleCards';
 import { WaitingOnYouTaskBadge } from './OwnerRequestCard';
 import { TaskInputs } from './TaskInputs';
-import { TaskLandingExempt } from './TaskLandingExempt';
 import { LandTaskStatus, landingBadge, landingIsLive } from './LandTaskStatus';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
@@ -2863,11 +2862,10 @@ export function TaskDetailPanel({
               </div>
             </section>
           )}
-          {landing || q.data?.landingCheckExempt === true ? (
+          {landing ? (
             <section className="tdp-section" aria-label="Task landing">
               <div className="tdp-section-title">Landing</div>
-              {landing ? <LandTaskStatus integration={q.data.integration} taskStatus={q.data.status} main={mainBranch} /> : null}
-              <TaskLandingExempt task={q.data} />
+              <LandTaskStatus integration={q.data.integration} taskStatus={q.data.status} main={mainBranch} />
               {landingSessionId ? (
                 <div className="tdp-landing-open">
                   <LandingLink className="tdp-landing-link" sessionId={landingSessionId} />

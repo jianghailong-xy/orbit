@@ -1,4 +1,3 @@
-import { LANDING_CHECK_COPY, LANDING_MODE_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
 import {
   createContext,
   lazy,
@@ -46,18 +45,9 @@ import {
   RUN_DELIVERY,
   RUN_DELIVERY_AGENT_PUSH,
   RUN_DELIVERY_PLATFORM,
-  RUN_LANDING_CHECK_NOT_USED,
   RUN_LINE_PROJECT_BRANCH,
   RUN_LINE_PROJECT_BRANCH_HINT,
   RUN_MAIN_BRANCH,
-  RUN_MERGE_CHECK,
-  RUN_MERGE_CHECK_NONE,
-  RUN_MERGE_CHECK_NONE_SAYS,
-  RUN_MERGE_CHECK_PLACEHOLDER,
-  RUN_MERGE_CHECK_SET,
-  RUN_MERGE_CHECK_TIMEOUT,
-  RUN_MERGE_CHECK_TIMEOUT_HINT,
-  RUN_MERGE_CHECK_TIMEOUT_UNIT,
   RUN_TASKS_LAND_ON,
   START_COMES_TO_YOU,
   START_COORDINATOR,
@@ -89,8 +79,6 @@ import {
   runLastChoiceFor,
   runLineMain,
   runLineMainHint,
-  runMergeCheckHint,
-  runMergeCheckHintAgentPush,
   runTasksAtATime,
   startAskedLine,
   startBarCaption,
@@ -428,7 +416,7 @@ export function StartProjectCard({
   const [whyOpen, setWhyOpen] = useState(false);
   // The setting whose editor stands open under its row: one at a time. The two choices made in a menu
   // (Tasks land on, Delivery) are their rows' own menus, and opening one closes the editor.
-  const [editing, setEditing] = useState<'upstream' | 'landing' | 'merge' | 'policy' | 'count' | null>(null);
+  const [editing, setEditing] = useState<'upstream' | 'policy' | 'count' | null>(null);
   const [graphDrawn, setGraphDrawn] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -495,12 +483,6 @@ export function StartProjectCard({
       hint: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER_HINT,
     },
   ];
-  // The landing check's value: its command is set, switched off, or the merge check's stands in for it.
-  const landingValue = draft.line === 'MAIN'
-    ? RUN_LANDING_CHECK_NOT_USED
-    : draft.landingCheckCommand === 'NONE'
-      ? LANDING_MODE_COPY.NONE
-      : draft.landingCheckCommand?.trim() ? RUN_MERGE_CHECK_SET : LANDING_CHECK_COPY.INHERITS;
   // One setting's row: its name, its current value, and the chevron a press turns.
   const rowHead = (name: ReactNode, value: ReactNode, open = false) => (
     <>
@@ -849,67 +831,6 @@ export function StartProjectCard({
               ) : null}
             </div>
           ) : null}
-          {draft.line !== null ? <div className="start-card-row" data-landing-check="true">
-            {editorRow('landing', <span>{LANDING_CHECK_COPY.LABEL}</span>, landingValue)}
-            {editing === 'landing' ? (
-              <div className="start-card-editor">
-                {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
-                  <Textarea className="start-card-mono" value={draft.landingCheckCommand ?? ''} disabled={!editable}
-                    aria-label={LANDING_CHECK_COPY.LABEL} placeholder={LANDING_CHECK_COPY.COMMAND_PLACEHOLDER}
-                    autoSize={{ minRows: 1, maxRows: 6 }}
-                    onChange={(event) => set({ landingCheckCommand: event.target.value })} />
-                  <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
-                  {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
-                  <div className="start-card-budget">
-                    <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
-                      aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
-                      placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
-                      onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
-                  </div>
-                  <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
-                  {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
-                </>}
-              </div>
-            ) : null}
-          </div> : null}
-          <div className="start-card-row">
-            {editorRow('merge', <span>{RUN_MERGE_CHECK}</span>, hasMergeCheck ? RUN_MERGE_CHECK_SET : RUN_MERGE_CHECK_NONE)}
-            {editing === 'merge' ? (
-              <div className="start-card-editor">
-                <Textarea
-                  className="start-card-mono"
-                  value={draft.mergeCheckCommand}
-                  placeholder={RUN_MERGE_CHECK_PLACEHOLDER}
-                  disabled={!editable}
-                  aria-label={RUN_MERGE_CHECK}
-                  autoSize={{ minRows: 1, maxRows: 6 }}
-                  onChange={(event) => set({ mergeCheckCommand: event.target.value })}
-                />
-                {!hasMergeCheck ? <div className="start-card-hint">{RUN_MERGE_CHECK_NONE_SAYS}</div> : null}
-                {agentPushes ? (
-                  <div className="start-card-hint">{runMergeCheckHintAgentPush(main)}</div>
-                ) : (
-                  <div className="start-card-hint">{runMergeCheckHint(main)}</div>
-                )}
-                <div className="start-card-row-head start-card-budget">
-                  <span>{RUN_MERGE_CHECK_TIMEOUT}</span>
-                  <span className="start-card-inline">
-                    <NumberInput
-                      className="project-check-timeout"
-                      min={1}
-                      precision={0}
-                      value={draft.mergeCheckTimeoutSeconds}
-                      disabled={!editable}
-                      aria-label={RUN_MERGE_CHECK_TIMEOUT}
-                      onValueChange={(value) => set({ mergeCheckTimeoutSeconds: value })}
-                    />
-                    <span>{RUN_MERGE_CHECK_TIMEOUT_UNIT}</span>
-                  </span>
-                </div>
-                <div className="start-card-hint">{RUN_MERGE_CHECK_TIMEOUT_HINT}</div>
-              </div>
-            ) : null}
-          </div>
           <div className="start-card-row">
             {editorRow('count', <span>{RUN_AT_MOST}</span>,
               `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}

@@ -345,7 +345,7 @@ export function CandidateReceiptCard({
           ) : null}
           <span className="candidate-actions">
             <button type="button" className="candidate-link-btn" onClick={() => setExpanded(true)}>
-              {COPY.EXPAND}
+              {`${COPY.EXPAND} ⌄`}
             </button>
             {candidate.landingSessionId && onOpenSession ? (
               <button
@@ -353,11 +353,11 @@ export function CandidateReceiptCard({
                 className="candidate-link-btn"
                 onClick={() => onOpenSession(candidate.landingSessionId!)}
               >
-                {COPY.LANDINGS}
+                {`${COPY.LANDINGS} ›`}
               </button>
             ) : (
               <AppLink className="candidate-link-btn" to={landingsHref}>
-                {COPY.LANDINGS}
+                {`${COPY.LANDINGS} ›`}
               </AppLink>
             )}
           </span>
@@ -485,7 +485,7 @@ export function CandidateReceiptCard({
               {candidate.policySessionId ? (
                 <SessionLinkAction
                   sessionId={candidate.policySessionId}
-                  label={COPY.TRANSCRIPT}
+                  label={`${COPY.TRANSCRIPT} ›`}
                   onOpenSession={onOpenSession}
                 />
               ) : null}
@@ -509,7 +509,7 @@ export function CandidateReceiptCard({
             {candidate.policySessionId ? (
               <SessionLinkAction
                 sessionId={candidate.policySessionId}
-                label={COPY.TRANSCRIPT}
+                label={`${COPY.TRANSCRIPT} ›`}
                 onOpenSession={onOpenSession}
               />
             ) : null}
@@ -565,12 +565,12 @@ export function CandidateReceiptCard({
                         className="candidate-link-btn"
                         onClick={() => onOpenLog(step.integrationJobId!)}
                       >
-                        {COPY.LOG}
+                        {`${COPY.LOG} ›`}
                       </button>
                     ) : candidate.landingSessionId ? (
                       <SessionLinkAction
                         sessionId={candidate.landingSessionId}
-                        label={COPY.LOG}
+                        label={`${COPY.LOG} ›`}
                         onOpenSession={onOpenSession}
                       />
                     ) : null
@@ -578,7 +578,7 @@ export function CandidateReceiptCard({
                   {step.kind === 'AGENT_CHECK' && step.verifierSessionId ? (
                     <SessionLinkAction
                       sessionId={step.verifierSessionId}
-                      label={step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT}
+                      label={`${step.status === 'RUNNING' ? COPY.WATCH : stepFailed ? COPY.SCREENSHOT : COPY.REPORT} ›`}
                       onOpenSession={onOpenSession}
                     />
                   ) : null}
@@ -603,7 +603,7 @@ export function CandidateReceiptCard({
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {COPY.PR}
+                    {`${COPY.PR} ›`}
                   </a>
                 ) : null}
               </div>
@@ -639,12 +639,12 @@ export function CandidateReceiptCard({
             <span className="candidate-actions">
               {variant === 'inline' ? (
                 <button type="button" className="candidate-link-btn" onClick={() => setExpanded(false)}>
-                  {COPY.COLLAPSE}
+                  {`${COPY.COLLAPSE} ⌃`}
                 </button>
               ) : null}
               {variant === 'inline' ? (
                 <AppLink className="candidate-link-btn" to={landingsHref}>
-                  {COPY.LANDINGS}
+                  {`${COPY.LANDINGS} ›`}
                 </AppLink>
               ) : null}
             </span>
@@ -705,7 +705,7 @@ export function CandidateReceiptCard({
             <span>{treeSha7 ? `candidate tree ${treeSha7} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch)}</span>
             {variant === 'inline' ? (
               <AppLink className="candidate-link-btn" to={landingsHref}>
-                {COPY.OPEN_LANDINGS}
+                {`${COPY.OPEN_LANDINGS} ›`}
               </AppLink>
             ) : null}
           </>

@@ -1,4 +1,4 @@
-import { LANDING_CHECK_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
+import { LANDING_CHECK_COPY } from '../lib/landingCheck';
 import { useRef, useState, type JSX } from 'react';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
@@ -1194,16 +1194,12 @@ function MergeCheckChangeBody({ input }: { input: MergeCheckChangeInput }): JSX.
         {(['landing', 'merge'] as const).map((layer) => (
           <section key={layer}>
             <h4>{layer === 'landing' ? LANDING_CHECK_COPY.LABEL : 'Merge check'}</h4>
-            <p className="dag-approval-caption">{layer === 'landing' ? LANDING_CHECK_COPY.HINT : 'Runs before merging into main.'}</p>
             {[false, true].map((after) => {
               const check = command(value(`${layer}CheckCommand`, after));
               const timeout = seconds(value(`${layer}CheckTimeoutSeconds`, after));
               return <div key={String(after)}>
-                <Command label={after ? 'after' : 'now'} command={check ?? (layer === 'landing'
-                  ? inheritedLandingCommand(command(value('mergeCheckCommand', after))) : 'no check configured')} />
-                <p className="dag-approval-caption">{LANDING_CHECK_COPY.TIMEOUT}: {timeout === null
-                  ? layer === 'landing' ? inheritedLandingTimeout(seconds(value('mergeCheckTimeoutSeconds', after))) : '3600 seconds'
-                  : `${timeout} seconds`}</p>
+                <Command label={after ? 'after' : 'now'} command={check ?? 'no check configured'} />
+                {timeout !== null ? <p className="dag-approval-caption">{`${timeout} seconds`}</p> : null}
               </div>;
             })}
           </section>
