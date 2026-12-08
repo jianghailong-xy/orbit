@@ -179,6 +179,8 @@ data class RealtimeState(
     /** This device's copy has been read, whether or not there was one: until then no rows says nothing yet. */
     val directoryRestored: Boolean = false,
     val directoryError: RealtimeError? = null,
+    /** Whether the Open list on screen is known to be the server's (iOS `AppModel.openListStatus`). */
+    val openListStatus: OpenListFreshness.Status? = null,
     val session: SessionState? = null,
     val controlConnection: ConnectionState = ConnectionState.STOPPED,
     val controlError: RealtimeError? = null,

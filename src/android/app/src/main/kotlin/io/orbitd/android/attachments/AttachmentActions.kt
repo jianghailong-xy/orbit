@@ -4,68 +4,50 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import io.orbitd.android.cards.ExpiredAttachmentFace
-import io.orbitd.android.core.cards.EvidenceFiles
-import io.orbitd.android.text.ExpiredRead
-import io.orbitd.android.text.MarkdownText
-import java.text.NumberFormat
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
-import kotlinx.coroutines.*
+import androidx.core.view.WindowCompat
+import io.orbitd.android.R
+import io.orbitd.android.cards.ExpiredAttachmentFace
+import io.orbitd.android.core.cards.EvidenceFiles
+import io.orbitd.android.reader.FileKind
+import io.orbitd.android.reader.FileKindIcon
+import io.orbitd.android.text.ExpiredRead
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
+import io.orbitd.android.ui.OrbitMenuItem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
-
-/**
- * iOS `MonospaceOutputViewer` for a file (b8d661967): how many lines it has, its text — and for Markdown a Preview / Source choice,
- * the preview rendered as the transcript renders Markdown, its images opening above the reader. Long files stay smooth: the source
- * is laid out a line at a time.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TextReader(preview: TextFilePreview, open: (String) -> Unit, modifier: Modifier) {
-    var source by rememberSaveable(preview) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${NumberFormat.getIntegerInstance().format(preview.lineCount)} ${if (preview.lineCount == 1) "line" else "lines"}",
-                Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (preview.isMarkdown) SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 220.dp)) {
-                listOf(false to "Preview", true to "Source").forEachIndexed { index, (isSource, label) ->
-                    SegmentedButton(selected = source == isSource, onClick = { source = isSource },
-                        shape = SegmentedButtonDefaults.itemShape(index, 2)) { Text(label) }
-                }
-            }
-        }
-        HorizontalDivider()
-        if (preview.isMarkdown && !source) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)
-            .testTag("attachment-markdown")) { MarkdownText(preview.text, open = open) }
-        else {
-            val lines = remember(preview) { preview.text.lines() }
-            SelectionContainer {
-                LazyColumn(Modifier.fillMaxSize().testTag("attachment-text"), contentPadding = PaddingValues(vertical = 8.dp)) {
-                    items(lines.size) { index -> Text(lines[index], fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-        }
-    }
-}
 
 /** Only these private handoff files are exposed, through expiring Android URI grants. */
 class AttachmentProvider : FileProvider()
@@ -102,74 +84,480 @@ internal suspend fun handOffFile(context: Context, name: String, mime: String, d
     }
 }
 
+private sealed interface AttachmentLoadState {
+    data object Loading : AttachmentLoadState
+    data class Text(val preview: TextFilePreview, val data: ByteArray) : AttachmentLoadState
+    data class Binary(val data: ByteArray) : AttachmentLoadState
+    data class Expired(val at: String?) : AttachmentLoadState
+    data class Failed(val message: String) : AttachmentLoadState
+}
+
 /** [open]: where a link inside a previewed Markdown file goes. Images open in the full-screen [ImageViewer]. */
 @Composable
-fun AttachmentActions(name: String, mime: String, bytes: suspend () -> ByteArray, closeLabel: String = "Close attachment",
-    contentKey: String = name, open: (String) -> Unit = {}, close: () -> Unit) {
+fun AttachmentActions(
+    name: String,
+    mime: String,
+    bytes: suspend () -> ByteArray,
+    closeLabel: String = "Done",
+    contentKey: String = name,
+    open: (String) -> Unit = {},
+    close: () -> Unit,
+) {
     if (mime.startsWith("image/")) {
         ImageViewer(listOf(ImageViewerPage(contentKey, name, mime, bytes)), startIndex = 0, close = close)
         return
     }
-    Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val view = LocalView.current
+        val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        DisposableEffect(view, dark) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            if (window != null) {
+                window.setDimAmount(0f)
+                window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+            }
+            if (controller != null) {
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
+            }
+            onDispose { }
+        }
         key(contentKey) { AttachmentContent(name, mime, bytes, closeLabel, open, close) }
     }
 }
 
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
-private fun AttachmentContent(name: String, mime: String, bytes: suspend () -> ByteArray, closeLabel: String,
-    open: (String) -> Unit, close: () -> Unit) {
+private fun AttachmentContent(
+    name: String,
+    mime: String,
+    bytes: suspend () -> ByteArray,
+    closeLabel: String,
+    open: (String) -> Unit,
+    close: () -> Unit,
+) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var error by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+
     var retry by remember { mutableIntStateOf(0) }
-    // Told its bytes have gone, nothing here can be tried again or handed on: what is left of it is the placeholder.
-    var expired by remember { mutableStateOf<ExpiredRead?>(null) }
-    fun failedRead(failure: Exception, words: String) {
-        if (EvidenceFiles.isExpiredRead(failure)) expired = ExpiredRead(EvidenceFiles.expiredAtOf(failure)) else error = words
+    var busy by remember { mutableStateOf(false) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    var shareMenuOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_800L)
+            copied = false
+        }
     }
-    // A07-1: a file that is text opens in the reader right here (iOS b8d661967) — an empty one too; anything else keeps the
-    // hand-offs below.
-    val text by produceState<TextFilePreview?>(null, retry) {
-        try {
-            val data = bytes()
-            value = withContext(Dispatchers.Default) { TextFilePreview.of(data, name) }
-        } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { failedRead(failure, "Couldn't open that file. Retry or open it in another app.") }
+
+    val loadState by produceState<AttachmentLoadState>(AttachmentLoadState.Loading, retry) {
+        val producer = this
+        // Dispatch through Main.immediate so snapshot notifications never fire on a worker thread under Compose tests.
+        withContext(Dispatchers.Main.immediate) {
+            producer.value = AttachmentLoadState.Loading
+            producer.value = try {
+                val data = bytes()
+                val preview = withContext(Dispatchers.Default) { TextFilePreview.of(data, name) }
+                if (preview != null) AttachmentLoadState.Text(preview, data)
+                else AttachmentLoadState.Binary(data)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (failure: Exception) {
+                if (EvidenceFiles.isExpiredRead(failure)) {
+                    AttachmentLoadState.Expired(EvidenceFiles.expiredAtOf(failure))
+                } else {
+                    AttachmentLoadState.Failed("Couldn't open that file. Retry or open it in another app.")
+                }
+            }
+        }
     }
-    fun run(success: String? = null, action: suspend (ByteArray) -> Unit) {
+
+    val loadedData: ByteArray? = when (val s = loadState) {
+        is AttachmentLoadState.Text -> s.data
+        is AttachmentLoadState.Binary -> s.data
+        else -> null
+    }
+    val textPreview: TextFilePreview? = (loadState as? AttachmentLoadState.Text)?.preview
+    val isExpired = loadState is AttachmentLoadState.Expired
+
+    fun runHandoff(action: suspend (ByteArray) -> Unit) {
         if (busy) return
-        busy = true; error = null
+        busy = true
+        actionError = null
         scope.launch {
-            try { action(bytes()); notice = success }
-            catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) { error = "Couldn't open or save this file. Check access and try again." }
-            finally { busy = false }
+            try {
+                val data = loadedData ?: bytes()
+                action(data)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                actionError = "Couldn't open or save this file. Check access and try again."
+            } finally {
+                busy = false
+            }
         }
     }
+
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
-        if (uri != null) run("Saved file") { data -> withContext(Dispatchers.IO) {
-            context.contentResolver.openOutputStream(uri)?.use { it.write(data) } ?: error("Unavailable destination")
-        } }
+        if (uri != null) {
+            runHandoff { data ->
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(data) }
+                        ?: error("Unavailable destination")
+                }
+            }
+        }
     }
-    suspend fun handoff(data: ByteArray, action: String) = handOffFile(context, name, mime, data, action)
-    Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Column(Modifier.padding(12.dp)) {
-        TextButton(onClick = close) { Text(closeLabel) }
-        Text(name, style = MaterialTheme.typography.titleMedium)
-        expired?.let { gone ->
-            ExpiredAttachmentFace(gone.at, Modifier.padding(top = 12.dp).size(120.dp, 90.dp).testTag("attachment-expired"))
-            return@Column
+
+    Surface(
+        Modifier
+            .fillMaxSize()
+            .testTag("attachment-viewer"),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .imePadding(),
+        ) {
+            AttachmentTopBar(
+                title = name,
+                closeLabel = closeLabel,
+                showCopy = textPreview != null,
+                copied = copied,
+                showShare = !isExpired && loadState !is AttachmentLoadState.Loading && loadState !is AttachmentLoadState.Failed,
+                busy = busy,
+                shareMenuOpen = shareMenuOpen,
+                onShareMenuOpenChange = { shareMenuOpen = it },
+                onCopyText = {
+                    val text = textPreview?.text ?: return@AttachmentTopBar
+                    context.getSystemService(ClipboardManager::class.java)
+                        .setPrimaryClip(ClipData.newPlainText(name, text))
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    copied = true
+                },
+                onShare = {
+                    shareMenuOpen = false
+                    runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_SEND) }
+                },
+                onSave = {
+                    shareMenuOpen = false
+                    save.launch(name)
+                },
+                onOpenInApp = {
+                    shareMenuOpen = false
+                    runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_VIEW) }
+                },
+                onCopyFile = {
+                    shareMenuOpen = false
+                    runHandoff {
+                        handOffFile(context, name, mime, it, "copy")
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        copied = true
+                    }
+                },
+                onClose = close,
+            )
+
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            actionError?.let { message ->
+                Text(
+                    message,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            when (val state = loadState) {
+                AttachmentLoadState.Loading -> {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            "Loading file…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                is AttachmentLoadState.Text -> {
+                    MonospaceFileViewerBody(
+                        preview = state.preview,
+                        open = open,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
+                is AttachmentLoadState.Binary -> {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    BinaryFileFallback(
+                        name = name,
+                        mime = mime,
+                        byteCount = state.data.size,
+                        busy = busy,
+                        onSave = { save.launch(name) },
+                        onOpen = { runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_VIEW) } },
+                        onShare = { runHandoff { handOffFile(context, name, mime, it, Intent.ACTION_SEND) } },
+                        modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+                    )
+                }
+                is AttachmentLoadState.Expired -> {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val gone = ExpiredRead(state.at)
+                        ExpiredAttachmentFace(
+                            gone.at,
+                            Modifier.size(120.dp, 90.dp).testTag("attachment-expired"),
+                        )
+                    }
+                }
+                is AttachmentLoadState.Failed -> {
+                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(28.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            state.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        OutlinedButton(onClick = { retry++ }) {
+                            Text("Retry")
+                        }
+                    }
+                }
+            }
         }
-        notice?.let { Text(it) }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = { error = null; retry++ }) { Text("Retry") } }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            TextButton(enabled = !busy, onClick = { save.launch(name) }) { Text("Download") }
-            TextButton(enabled = !busy, onClick = { run { handoff(it, Intent.ACTION_VIEW) } }) { Text("Open") }
-            TextButton(enabled = !busy, onClick = { run { handoff(it, Intent.ACTION_SEND) } }) { Text("Share") }
-            TextButton(enabled = !busy, onClick = { run("Copied file") { handoff(it, "copy") } }) { Text("Copy") }
+    }
+}
+
+/**
+ * Single-row inline navigation bar matching iOS `MonospaceOutputViewer`:
+ * leading Copy + Share icon buttons, centered inline title (shrinking cleanly when long without overlapping
+ * either side), and trailing `Done` confirmation button.
+ */
+@Composable
+private fun AttachmentTopBar(
+    title: String,
+    closeLabel: String,
+    showCopy: Boolean,
+    copied: Boolean,
+    showShare: Boolean,
+    busy: Boolean,
+    shareMenuOpen: Boolean,
+    onShareMenuOpenChange: (Boolean) -> Unit,
+    onCopyText: () -> Unit,
+    onShare: () -> Unit,
+    onSave: () -> Unit,
+    onOpenInApp: () -> Unit,
+    onCopyFile: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    Layout(
+        contents = listOf<@Composable () -> Unit>(
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showCopy) {
+                        IconButton(
+                            onClick = onCopyText,
+                            modifier = Modifier.size(40.dp).testTag("attachment-copy"),
+                        ) {
+                            Icon(
+                                painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy),
+                                contentDescription = if (copied) "Copied" else "Copy all",
+                                modifier = Modifier.size(18.dp),
+                                tint = if (copied) primary else onSurface,
+                            )
+                        }
+                    }
+                    if (showShare) {
+                        Box {
+                            IconButton(
+                                onClick = { onShareMenuOpenChange(true) },
+                                enabled = !busy,
+                                modifier = Modifier.size(40.dp).testTag("attachment-share"),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_share),
+                                    contentDescription = "Share…",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = if (busy) onSurface.copy(alpha = 0.38f) else onSurface,
+                                )
+                            }
+                            OrbitDropdownMenu(
+                                expanded = shareMenuOpen,
+                                onDismissRequest = { onShareMenuOpenChange(false) },
+                            ) {
+                                OrbitMenuItem(
+                                    label = "Share",
+                                    icon = R.drawable.ic_share,
+                                    enabled = !busy,
+                                    onClick = onShare,
+                                )
+                                OrbitMenuItem(
+                                    label = "Save to Files",
+                                    icon = R.drawable.ic_download,
+                                    enabled = !busy,
+                                    onClick = onSave,
+                                )
+                                OrbitMenuItem(
+                                    label = "Open in another app",
+                                    icon = R.drawable.ic_arrow_up_right,
+                                    enabled = !busy,
+                                    onClick = onOpenInApp,
+                                )
+                                OrbitMenuDivider()
+                                OrbitMenuItem(
+                                    label = "Copy file",
+                                    icon = R.drawable.ic_doc,
+                                    enabled = !busy,
+                                    onClick = onCopyFile,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                Text(
+                    title,
+                    modifier = Modifier.testTag("attachment-title"),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            },
+            {
+                TextButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("attachment-done"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        closeLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = primary,
+                        maxLines = 1,
+                    )
+                }
+            },
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .padding(horizontal = 6.dp),
+        measurePolicy = MultiContentMeasurePolicy { (leadingMeasurables, titleMeasurables, trailingMeasurables), constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val gap = 8.dp.roundToPx()
+            val leading = leadingMeasurables.firstOrNull()?.measure(loose)
+            val trailing = trailingMeasurables.firstOrNull()?.measure(loose)
+            val leadingW = leading?.width ?: 0
+            val trailingW = trailing?.width ?: 0
+            val availableTitleW = (constraints.maxWidth - leadingW - trailingW - gap * 2).coerceAtLeast(0)
+            val titlePlaceable = titleMeasurables.firstOrNull()?.measure(
+                loose.copy(maxWidth = availableTitleW),
+            )
+            val height = constraints.maxHeight
+            layout(constraints.maxWidth, height) {
+                leading?.placeRelative(0, (height - leading.height) / 2)
+                trailing?.placeRelative(constraints.maxWidth - trailingW, (height - trailing.height) / 2)
+                if (titlePlaceable != null) {
+                    val centeredX = (constraints.maxWidth - titlePlaceable.width) / 2
+                    val minX = leadingW + gap
+                    val maxX = (constraints.maxWidth - trailingW - gap - titlePlaceable.width).coerceAtLeast(minX)
+                    val titleX = centeredX.coerceIn(minX, maxX)
+                    titlePlaceable.placeRelative(titleX, (height - titlePlaceable.height) / 2)
+                }
+            }
+        },
+    )
+}
+
+/** Centered fallback for non-text binary attachments (matching iOS `WorktreeFilePreview` empty state). */
+@Composable
+private fun BinaryFileFallback(
+    name: String,
+    mime: String,
+    byteCount: Int,
+    busy: Boolean,
+    onSave: () -> Unit,
+    onOpen: () -> Unit,
+    onShare: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val kind = remember(name, mime) { FileKind.of(name, mime) }
+    val sizeText = remember(byteCount) { Formatter.formatShortFileSize(context, byteCount.toLong()) }
+    Column(
+        modifier.padding(horizontal = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        FileKindIcon(kind)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "No preview available",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                "${kind.kind} · $sizeText",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
-        text?.let { TextReader(it, open, Modifier.weight(1f)) }
-    } }
+        Text(
+            "This file can’t be previewed here.\nSave it to Files or open it in another app.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
+        Button(
+            onClick = onSave,
+            enabled = !busy,
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+        ) {
+            Text("Save to Files")
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = onOpen, enabled = !busy, shape = CircleShape) {
+                Text("Open")
+            }
+            OutlinedButton(onClick = onShare, enabled = !busy, shape = CircleShape) {
+                Text("Share")
+            }
+        }
+    }
 }

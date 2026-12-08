@@ -16,7 +16,6 @@ import { answerRefusedUntranslated } from '../lib/translation';
 import { copyText } from '../lib/clipboard';
 import { rehypeCodeWords } from '../lib/codeWords';
 import { decisionReceiptAnchor } from '../lib/decisionReceipt';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import {
   BROWSER_SIGN_IN_COPY,
   CHANGE_COPY,
@@ -57,7 +56,7 @@ import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { NOTE_PROMPT, OWN_ANSWER_PROMPT, YOUR_ANSWER, QuestionOptions, optionIndex, type Choice } from './CoordinatorQuestionCard';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import Markdown from './Markdown';
-import type { TranscriptInsert } from './Transcript';
+import { MarkdownImage, MarkdownLink, transcriptUrlTransform, type TranscriptInsert } from './Transcript';
 import { RefusedAnswerFoot, useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Checkbox } from './ui/Checkbox';
@@ -624,8 +623,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             <Markdown
               remarkPlugins={[remarkGfm]}
               rehypePlugins={[rehypeCodeWords]}
-              urlTransform={referenceUrlTransform}
-              components={{ a: ReferenceLink }}
+              urlTransform={transcriptUrlTransform}
+              components={{ a: MarkdownLink, img: MarkdownImage }}
             >
               {request.why}
             </Markdown>

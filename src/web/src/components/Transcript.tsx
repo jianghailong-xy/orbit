@@ -4639,7 +4639,7 @@ function attachmentIdFromSrc(src: unknown): string | null {
 // those through untouched and defer every other URL to referenceUrlTransform,
 // which keeps `#`-references and hands the rest to the default (XSS-safe)
 // transform so javascript:/data: links stay neutralized.
-function transcriptUrlTransform(url: string): string {
+export function transcriptUrlTransform(url: string): string {
   const trimmed = url.trim();
   if (trimmed.startsWith(ORBIT_ATTACHMENT_PREFIX)) return trimmed;
   if (driveIdFromHref(trimmed)) return trimmed;
@@ -4721,7 +4721,7 @@ function fileLabel(src: string): string {
   }
 }
 
-function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
+export function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(src) : null;
   if (driveId) return <DriveFileCard id={driveId} label={typeof alt === 'string' ? alt : undefined} />;
@@ -4949,7 +4949,7 @@ function nodeText(node: ReactNode): string {
   return '';
 }
 
-function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
+export function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
   const exp = useContext(ExportCtx);
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(href) : null;

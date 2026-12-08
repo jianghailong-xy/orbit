@@ -10,7 +10,7 @@ import { useIsMobile } from '../lib/useMediaQuery';
 import { ENTER_HINT, SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { buildBatchGraph, describeShape, validBatchTasks } from '../lib/batchGraph';
 import { rehypeCodeWords } from '../lib/codeWords';
-import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
+import { MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
 import { markdownToPlainLines } from '../lib/markdownText';
 import { mainBranchName } from '../lib/projectStart';
 import { RUNNER_OFFLINE, RUNNER_ONLINE, runnerOfflineLastSeen } from '../lib/runnerCopy';
@@ -924,8 +924,8 @@ export function ApprovalPanel({
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeCodeWords]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={transcriptUrlTransform}
+            components={{ a: MarkdownLink, img: MarkdownImage }}
           >
             {plan}
           </Markdown>
@@ -1046,8 +1046,8 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords]}
-        urlTransform={referenceUrlTransform}
-        components={{ a: ReferenceLink }}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
       >
         {input.requiredAction}
       </Markdown>
@@ -1055,8 +1055,8 @@ function BlockerResolveBody({ input }: { input: BlockerResolveInput }): JSX.Elem
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords]}
-        urlTransform={referenceUrlTransform}
-        components={{ a: ReferenceLink }}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
       >
         {input.reason}
       </Markdown>
@@ -1088,8 +1088,8 @@ function SkipMergeCheckBody({ input }: { input: SkipMergeCheckInput }): JSX.Elem
       <Markdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeCodeWords]}
-        urlTransform={referenceUrlTransform}
-        components={{ a: ReferenceLink }}
+        urlTransform={transcriptUrlTransform}
+        components={{ a: MarkdownLink, img: MarkdownImage }}
       >
         {input.reason}
       </Markdown>
@@ -1308,8 +1308,8 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
           <Markdown
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeCodeWords]}
-            urlTransform={referenceUrlTransform}
-            components={{ a: ReferenceLink }}
+            urlTransform={transcriptUrlTransform}
+            components={{ a: MarkdownLink, img: MarkdownImage }}
           >
             {input.prose}
           </Markdown>
@@ -1323,8 +1323,8 @@ function CreateBody({ input }: { input: CreateInput }): JSX.Element {
               <Markdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={[rehypeCodeWords]}
-                urlTransform={referenceUrlTransform}
-                components={{ a: ReferenceLink }}
+                urlTransform={transcriptUrlTransform}
+                components={{ a: MarkdownLink, img: MarkdownImage }}
               >
                 {input.criteria}
               </Markdown>

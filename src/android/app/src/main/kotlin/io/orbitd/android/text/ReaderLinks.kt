@@ -158,6 +158,18 @@ class ReaderResources(val auth: AuthSession, val handle: SessionHandle, val sess
     private val folderReads = ConcurrentHashMap<String, Deferred<FolderAnswer?>>()
     private val folderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private class FolderAnswer(val folder: AttachmentFolder?)
+    /** Link-supplied display names / MIME types recorded by file rows, folder cards, and sent file cards. */
+    private val rememberedFiles = ConcurrentHashMap<String, Pair<String, String?>>()
+
+    fun rememberFileMetadata(source: String, name: String?, mime: String? = null) {
+        val clean = name?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        rememberedFiles[source] = clean to mime?.takeIf { it.isNotBlank() }
+    }
+
+    internal fun fileMetadata(source: String): Pair<String, String?>? {
+        metadata(source)?.let { return it.first to it.second }
+        return rememberedFiles[source]
+    }
 
     private fun isCurrent(): Boolean = (auth.state.value as? AuthState.SignedIn)?.handle === handle && available()
 
@@ -274,9 +286,9 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
         }
     } }
     file?.takeIf { resources.available() }?.let { source ->
-        val info = resources.metadata(source)
+        val info = resources.fileMetadata(source)
         val name = info?.first ?: source.substringAfterLast('/').substringAfter(':').ifBlank { "orbit-file" }
-        val mime = info?.second ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "")) ?: "application/octet-stream"
+        val mime = info?.second ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
         AttachmentActions(name, mime, { resources.bytes(source) }, contentKey = source, open = handler) { file = null }
     }
     message?.let { AlertDialog(onDismissRequest = { message = null }, text = { Text(it) }, confirmButton = {
