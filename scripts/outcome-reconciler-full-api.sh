@@ -89,7 +89,7 @@ for PORT_OFFSET in $(seq 0 255); do
   if docker run -d --name "$CONTAINER" \
     -p "127.0.0.1:$PORT_CANDIDATE:5432" \
     -e "POSTGRES_USER=$ADMIN" -e "POSTGRES_PASSWORD=$PASSWORD" -e POSTGRES_DB=postgres \
-    "$IMAGE" -c max_connections=400 > /dev/null 2>"$DOCKER_RUN_ERROR"; then
+    "$IMAGE" -c max_connections=400 -c fsync=off -c full_page_writes=off -c max_wal_size=4GB -c checkpoint_timeout=30min > /dev/null 2>"$DOCKER_RUN_ERROR"; then
     PG_PORT="$PORT_CANDIDATE"
     break
   fi
@@ -190,7 +190,7 @@ SERIAL_INPUT=()
 INDEX=0
 for SPEC in "${SPECS[@]}"; do
   INDEX=$((INDEX + 1))
-  if [[ "$SPEC" =~ (task-(dispatch-epoch-aba|run-winner-recovery|completion-evidence)|judgment-delivery)\.pg\.spec\.js$ ]]; then
+  if [[ "$SPEC" =~ (task-(dispatch-epoch-aba|run-winner-recovery|completion-evidence)|judgment-delivery|runner-link-merged-notify-lock)\.pg\.spec\.js$ ]]; then
     SERIAL_INPUT+=("$INDEX" "$SPEC")
   else
     PARALLEL_INPUT+=("$INDEX" "$SPEC")
