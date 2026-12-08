@@ -69,7 +69,7 @@ final class ShareEntriesWiringTests: XCTestCase {
 
     func testTheProjectMenuCopiesTheSignedInAddressInsteadOfSharingIt() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
-        let menu = try slice(view, from: "private func menu(", to: "Image(systemName: \"ellipsis.circle\")")
+        let menu = try slice(view, from: "private func menu(", to: "} label: {")
         let item = try slice(menu, from: "if let url = model.projectWebURL(document.id) {",
                              to: "model.showToast(SharePanelCopy.linkCopied)")
         XCTAssertTrue(item.contains("OrbitMenuAction(SharePanelCopy.copyLink, systemImage: \"link\")"), "Copy Link is a plain menu action")
