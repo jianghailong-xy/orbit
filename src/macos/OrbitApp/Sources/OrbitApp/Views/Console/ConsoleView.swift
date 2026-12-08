@@ -270,11 +270,11 @@ struct ConsoleView: View {
                 }
             }
         }
-        // Level with the list head's name beside it; the window's own band above holds the traffic lights.
+        // Level with the list head's name beside it (`AgentsView.macListHeader`) inside the full-height panel.
         .frame(height: 24)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
-        .padding(.top, 2)
+        .padding(.top, 20)
         .padding(.bottom, 10)
     }
 

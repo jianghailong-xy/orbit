@@ -86,7 +86,7 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.horizontal, 44)
-            .padding(.top, 14)
+            .padding(.top, 24)
             .padding(.bottom, 28)
         }
         .task {

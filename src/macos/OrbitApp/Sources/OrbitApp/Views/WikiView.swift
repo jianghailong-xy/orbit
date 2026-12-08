@@ -132,6 +132,9 @@ struct WikiHomePage: View {
             }
         }
         .wikiHomeListStyle()
+        #if os(macOS)
+        .padding(.top, besideContents ? 12 : 0)
+        #endif
         // The line sits right under the title and the search under it (mock 30 ③): no 44 pt floor under a row.
         .environment(\.defaultMinListRowHeight, 0)
         .navigationTitle(besideContents || headerOnScreen ? "" : spaceName)

@@ -1000,7 +1000,7 @@ struct AgentPanes: View {
             trashLine
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 2)
+        .padding(.top, 20)
         .background(OrbitTokens.Palette.bgBase)
     }
 
