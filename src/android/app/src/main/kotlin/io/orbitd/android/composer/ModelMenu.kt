@@ -134,7 +134,7 @@ internal fun ModelMenu(
                     OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
                 }
 
-                if (state.catalogLoading) {
+                if (state.catalogLoading && catalog == null) {
                     Box(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).testTag("composer-model-loading"),
                         contentAlignment = Alignment.Center,

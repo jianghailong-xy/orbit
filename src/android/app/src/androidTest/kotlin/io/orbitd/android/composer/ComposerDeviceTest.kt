@@ -848,14 +848,28 @@ class ComposerDeviceTest {
     @Test fun a07cModelMenuEnginesAccountsAndKeys() = journey("a07c-model-menu") {
         login("""{"runnerExtra":{"capabilities":["codex-account-move/v1"],
             "antigravity":{"supported":true,"installed":true,"version":"1.2.16","envKeyAvailable":true,"authSource":"google","googleLogin":"available"},
+            "modelCatalog":{
+              "codex":[{"value":"fixture-model","label":"Fixture One","reasoningLevels":["low","high"],"serviceTiers":["priority"],"permissionModes":["default","plan"]},{"value":"fixture-model-2","label":"Fixture Two"}],
+              "claude":[{"value":"claude-model","label":"Claude model"}],
+              "antigravity":[
+              {"value":"gemini-4-neon","label":"Gemini 4 Neon","reasoningLevels":["low","medium","high"],"defaultReasoningLevel":"medium"},
+              {"value":"gemini-4-carbon","label":"Gemini 4 Carbon","reasoningLevels":["low","medium","high"]},
+              {"value":"gemini-4-hydrogen","label":"Gemini 4 Hydrogen","reasoningLevels":["low","medium","high"]},
+              {"value":"orchestrator-neon","label":"Orchestrator (Neon)","reasoningLevels":["low","medium","high"]},
+              {"value":"orchestrator-carbon","label":"Orchestrator (Carbon)","reasoningLevels":["low","medium","high"]},
+              {"value":"orchestrator-argon","label":"Orchestrator (Argon)","reasoningLevels":["low","medium","high"]},
+              {"value":"claude-opus-5-5","label":"Claude Opus 5.5","reasoningLevels":["low","medium","high","max"]},
+              {"value":"claude-sonnet-5-5","label":"Claude Sonnet 5.5","reasoningLevels":["low","medium","high"]}
+            ]},
             "engines":[{"engine":"kimi","installed":true,"auth":"yes"},{"engine":"opencode","installed":true},
               {"engine":"codex","installed":true,"auth":"yes","accounts":[{"id":"default","name":"Default","auth":"yes"},{"id":"1a2b3c4d","name":"Second account","auth":"yes"},{"id":"deadbeef","name":"Expired account","auth":"no"}]},
               {"engine":"antigravity","installed":true,"auth":"yes","authSource":"google"},
               {"engine":"claude","installed":true,"auth":"yes","accounts":[{"id":"default","name":"Default","auth":"yes"},{"id":"abcd1234","name":"Claude account","auth":"yes"}]}]},
             "providers":[{"slug":"custom-codex","label":"Custom account","runtime":"codex","models":[{"value":"custom-model","label":"Custom model"}]},
               {"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek","runsOnOpenCode":true,"models":[{"value":"deepseek-chat","label":"DeepSeek Chat"}]}]}""")
-        modelChip(); compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-engine-title").fetchSemanticsNodes().isNotEmpty() }
+        modelChip(); compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-list").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
+        capture("a07c-session-model-root")
         compose.onNodeWithTag("composer-provider").performClick()
         compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-submenu-back").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Automatic: starts on the Codex account whose quota resets soonest, and switches when it hits its limit").assertExists()
@@ -867,6 +881,7 @@ class ComposerDeviceTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.startNewSession()
         fun engineList(): List<String> {
+            compose.waitUntil(15000) { compose.onAllNodesWithTag("new-session-engine").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("new-session-engine").performClick()
             compose.waitUntil(15000) { compose.onAllNodesWithTag("engine:claude").fetchSemanticsNodes().isNotEmpty() }
             return dialogTexts()
@@ -879,9 +894,12 @@ class ComposerDeviceTest {
         capture("a07c-draft-engine-list")
         compose.onNodeWithTag("engine:antigravity").performClick(); awaitEngine("Antigravity CLI")
         compose.onNodeWithTag("composer-model").performClick()
-        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-engine-title").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-list").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Antigravity CLI")
         capture("a07c-draft-antigravity-sign-in")
+        compose.onNodeWithTag("composer-effort").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-effort:high").fetchSemanticsNodes().isNotEmpty() }
+        capture("a07c-draft-antigravity-effort")
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
         engineList(); compose.onNodeWithTag("engine:opencode").performClick(); awaitEngine("OpenCode")
         // The Provider row says "Own sign-in" for OpenCode's own configuration since A07-19 (d) (A07e, d66ddbc8e); the row under
@@ -898,8 +916,9 @@ class ComposerDeviceTest {
         capture("a07c-draft-opencode-keys")
         compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
         compose.onNodeWithTag("composer-model").performClick()
-        awaitText("DeepSeek Chat")
+        compose.waitUntil(15000) { compose.onAllNodes(hasText("DeepSeek Chat") and hasAnyAncestor(isPopup())).fetchSemanticsNodes().isNotEmpty() }
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-model-menu").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("composer-input").performTextInput("A07-6 on OpenCode with the DeepSeek key")
         clickSendWhenEnabled(); awaitCreatedSession()
         val created = stats()["creations"]!!.jsonArray.single().jsonObject
