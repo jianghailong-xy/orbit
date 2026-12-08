@@ -1304,14 +1304,17 @@ final class ConsoleModel {
     let createdTasks: CreatedTasksModel
 
     /// The session's SubAgent runs by `delegate` call (GET /sessions/:id/subagents), which the
-    /// transcript's SubAgent block draws its tier, model, duration and Why from. Re-read when one
-    /// starts or ends (`SubagentRuns.signature`); empty for a session that never delegated.
+    /// transcript's SubAgent block and the composer band's Agents row draw from. Read on focus so
+    /// runs whose calls sit above the loaded tail window still populate the band, and re-read when a
+    /// `delegate` call, wake turn, running count or workflow moves (`SubagentRuns.signature`).
     private(set) var subagentRuns: [String: SubagentRunView] = [:]
     /// The session's Orbit workflows by `mcp__orbit__workflow` call (GET /sessions/:id/workflows), re-read
     /// with the runs whenever a workflow, or one of its calls, moves (`WorkflowRuns.signature`); its calls'
     /// runs are in `subagentRuns`, under `<workflow call>#<callIndex>`.
     private(set) var workflowRuns: [String: WorkflowRunView] = [:]
     private var subagentRunsSignature = ""
+    private var subagentRunsLoaded = false
+    private var lastRunningSubagentCount: Int?
     /// Settings › Translation (3A) after the answer: the owner-language text of the session's question
     /// cards, by the call's tool_use id, so an answered question's record shows what its card showed.
     /// A card leaves `pendingApprovals` once decided, so its translation is kept as it passes; the
@@ -1614,6 +1617,7 @@ final class ConsoleModel {
         streamTask = Task { [weak self] in await self?.run() }
         worktreePollTask = Task { [weak self] in await self?.worktree.startPolling() }
         createdTasksPollTask = Task { [weak self] in await self?.createdTasks.startPolling() }
+        refreshSubagentRunsOnFocus()
         runnerPollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
@@ -1645,6 +1649,8 @@ final class ConsoleModel {
         worktreePollTask = nil
         createdTasksPollTask?.cancel()
         createdTasksPollTask = nil
+        subagentRunsFetch?.cancel()
+        subagentRunsFetch = nil
         runnerPollTask?.cancel()
         runnerPollTask = nil
         evidencePollTask?.cancel()
@@ -1754,6 +1760,9 @@ final class ConsoleModel {
                 // And the row, if the one read of it this console opened with never came back: it is
                 // what names the project and the task, and so what any of the reads above are for.
                 Task { [weak self] in await self?.loadContextIfUnread() }
+                // And the band's Agents and Tasks rows if an initial read failed or runs moved while asleep.
+                Task { [weak self] in await self?.refreshSubagentRunsOnReconnect() }
+                Task { [weak self] in await self?.refreshCreatedTasksOnReconnect() }
             }
             isReconnect = true
             // Close a large gap BEFORE the stream opens. A restored window reads its gap in one
@@ -2085,33 +2094,63 @@ final class ConsoleModel {
         }
     }
 
-    /// Read the session's SubAgent runs whenever a `delegate` call starts or ends (web parity:
-    /// `useSubagentRuns`). The signature makes this a no-op on the many publishes that move nothing
-    /// about a SubAgent; a failed read is not retried until the transcript moves again.
+    /// Read the session's SubAgent runs when the console opens (and any visible workflow runs): a long
+    /// session's `delegate` calls can sit above the loaded tail page, so the Agents band cannot wait
+    /// for a delegate call to appear in `state.items` before asking `GET /sessions/:id/subagents`.
+    private func refreshSubagentRunsOnFocus() {
+        let delegates = SubagentRuns.signature(items: state.items, background: state.background)
+        let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
+                                               background: state.background)
+        subagentRunsSignature = delegates + "|" + workflows
+        scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+    }
+
+    private func refreshSubagentRunsOnReconnect() async {
+        if owedWhileHidden("subagent-runs", { await $0.refreshSubagentRunsOnReconnect() }) { return }
+        let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
+                                               background: state.background)
+        scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+    }
+
+    private func refreshCreatedTasksOnReconnect() async {
+        if owedWhileHidden("created-tasks", { await $0.refreshCreatedTasksOnReconnect() }) { return }
+        await createdTasks.loadIfMissingOrFailed()
+    }
+
+    /// Read the session's SubAgent runs whenever a `delegate` call, wake turn or workflow moves in
+    /// the loaded window (web parity: `useSubagentRuns`). The focus read above covers runs whose calls
+    /// sit above the loaded tail page, so an empty window signature never wipes `subagentRuns` — only
+    /// the server's answer does.
     private func refreshSubagentRunsIfNeeded() {
         let delegates = SubagentRuns.signature(items: state.items, background: state.background)
         let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
                                                background: state.background)
         let signature = delegates + "|" + workflows
+        if workflows.isEmpty, !workflowRuns.isEmpty { workflowRuns = [:] }
         guard signature != subagentRunsSignature else { return }
         subagentRunsSignature = signature
-        guard !delegates.isEmpty || !workflows.isEmpty else {
-            subagentRuns = [:]
-            workflowRuns = [:]
-            return
-        }
+        guard !delegates.isEmpty || !workflows.isEmpty || !subagentRunsLoaded else { return }
+        scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+    }
+
+    private func scheduleSubagentRunsFetch(includeWorkflows: Bool) {
+        guard !sessionID.isEmpty else { return }
+        if owedWhileHidden("subagent-runs", { $0.scheduleSubagentRunsFetch(includeWorkflows: includeWorkflows) }) { return }
         subagentRunsFetch?.cancel()
         subagentRunsFetch = Task { [weak self] in
             guard let self else { return }
             let sessionID = self.sessionID
             async let runs = self.api.sessionSubagents(sessionID: sessionID)
-            async let flows: [WorkflowRunView]? = workflows.isEmpty ? [] : try? await self.api.sessionWorkflows(sessionID: sessionID)
+            async let flows: [WorkflowRunView]? = includeWorkflows ? (try? await self.api.sessionWorkflows(sessionID: sessionID)) : nil
             guard let rows = try? await runs else { return }
             let workflowRows = await flows
             guard !Task.isCancelled else { return }
-            self.subagentRuns = Dictionary(rows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+            self.subagentRunsLoaded = true
+            let nextRuns = Dictionary(rows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+            if nextRuns != self.subagentRuns { self.subagentRuns = nextRuns }
             if let workflowRows {
-                self.workflowRuns = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+                let nextFlows = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+                if nextFlows != self.workflowRuns { self.workflowRuns = nextFlows }
             }
         }
     }
@@ -3057,6 +3096,14 @@ final class ConsoleModel {
             // the detail says which: re-read it when the run moves, so the account the status bar
             // names follows the claim.
             if currentPool != nil { Task { [weak self] in _ = await self?.refreshServerStatus() } }
+        }
+        if let running = session.runningSubagentCount {
+            if let prev = lastRunningSubagentCount, prev != running {
+                let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
+                                                       background: state.background)
+                scheduleSubagentRunsFetch(includeWorkflows: !workflows.isEmpty)
+            }
+            lastRunningSubagentCount = running
         }
         // The final SSE notification is intentionally live-only and can be missed while this app
         // is disconnected. REST is authoritative too: once it observes an idle/terminal run, drop

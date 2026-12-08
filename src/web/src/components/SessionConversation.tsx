@@ -108,7 +108,7 @@ export function SessionConversation({
   jobWhere?: string | null;
 }) {
   const navigate = useNavigate();
-  const ownRuns = useSubagentRuns(sessionId, givenRuns ? NO_EVENTS : stream.transcriptEvents);
+  const ownRuns = useSubagentRuns(givenRuns ? '' : sessionId, givenRuns ? NO_EVENTS : stream.transcriptEvents);
   const subagentRuns = givenRuns ?? ownRuns;
   const workflowRuns = useWorkflowRuns(sessionId, stream.transcriptEvents);
   const hasSandboxNotice = useMemo(

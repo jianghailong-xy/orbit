@@ -40,27 +40,60 @@ struct CreatedTasksCard: View {
     }
 
     var body: some View {
-        // The unchecked reminder is relative to now: redraw between fetches so it doesn't freeze.
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            let summary = app.watches?.summary(for: console.sessionID)
-            let watched = summary?.watchedTasks(now: context.date) { app.tasks?.item($0.targetResourceId)?.title }
-            if let card = SessionTaskCard(created: console.createdTasks.snapshot, watched: watched ?? []) {
-                VStack(spacing: 0) {
-                    header(card)
-                    if open {
-                        Divider().opacity(0.5)
-                        list(card, staleLines: summary?.taskStaleLines(now: context.date) ?? [])
-                    }
+        // Read the observable state directly in `body` (outside `TimelineView`) so SwiftUI's
+        // Observation invalidates immediately when `createdTasks.snapshot`, watches, or task
+        // titles arrive instead of waiting for a 30s timeline tick. Only mount `TimelineView`
+        // when this session actually has live watches whose "Not checked for" line ages with time.
+        let _ = console.createdTasks.snapshot
+        let summary = app.watches?.summary(for: console.sessionID)
+        Group {
+            if let summary {
+                let titles = watchedTaskTitles(for: summary)
+                // The unchecked reminder is relative to now: redraw between fetches so it doesn't freeze.
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    cardBody(summary: summary, watchedTitles: titles, now: context.date)
                 }
-                // The tray's floating-card language, so the stack above the composer reads as one
-                // system (`BackgroundTrayView`).
-                .composerBandCard()
-                .padding(.bottom, .composerBandGap)
+            } else {
+                cardBody(summary: nil, watchedTitles: [:], now: Date())
             }
         }
         // Opened from elsewhere in the conversation: the start card's "View tasks ›" names
         // the plan's tasks, and this is the list they are in (web's `openRequest`).
         .onChange(of: console.createdTasksOpenTick) { _, _ in open = true }
+    }
+
+    @ViewBuilder
+    private func cardBody(summary: WatchSessionSummary?, watchedTitles: [String: String], now: Date) -> some View {
+        let watched = summary?.watchedTasks(now: now) { watchedTitles[$0.targetResourceId] }
+        if let card = SessionTaskCard(created: console.createdTasks.snapshot, watched: watched ?? []) {
+            VStack(spacing: 0) {
+                header(card)
+                if open {
+                    Divider().opacity(0.5)
+                    list(card, staleLines: summary?.taskStaleLines(now: now) ?? [])
+                }
+            }
+            // The tray's floating-card language, so the stack above the composer reads as one
+            // system (`BackgroundTrayView`).
+            .composerBandCard()
+            .padding(.bottom, .composerBandGap)
+        }
+    }
+
+    /// Resolve watched task titles in `body` so Observation tracks `app.tasks` outside `TimelineView`.
+    private func watchedTaskTitles(for summary: WatchSessionSummary) -> [String: String] {
+        var titles: [String: String] = [:]
+        for watch in summary.watches {
+            for target in watch.targets where target.state != .gone {
+                let waited = target.waitedOn
+                guard waited.targetKind == .task else { continue }
+                let id = waited.targetResourceId
+                if titles[id] == nil, let title = app.tasks?.item(id)?.title {
+                    titles[id] = title
+                }
+            }
+        }
+        return titles
     }
 
     // MARK: - the line

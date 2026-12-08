@@ -154,7 +154,7 @@ export function indexSubagentRuns(
   rows: readonly SubagentRunView[],
   events: readonly RunEvent[],
 ): ReadonlyMap<string, SubagentRunView> {
-  if (rows.length === 0) return NO_RUNS;
+  if (!Array.isArray(rows) || rows.length === 0) return NO_RUNS;
   const calls = new Set<string>();
   const callByRun = new Map<string, string>();
   for (const event of events) {
@@ -180,7 +180,11 @@ export function indexSubagentRuns(
   return out;
 }
 
-/** The session's SubAgent runs by delegate call, re-read whenever one starts or ends in the transcript. */
+/**
+ * The session's SubAgent runs by delegate call: read once when the session opens so long sessions
+ * whose `delegate` calls scrolled above the loaded tail page still render `SessionAgentsStrip`, and
+ * re-read whenever one starts or ends in the loaded transcript.
+ */
 export function useSubagentRuns(sessionId: string, events: readonly RunEvent[]): ReadonlyMap<string, SubagentRunView> {
   const signature = delegateRunsSignature(events);
   const [state, setState] = useState<{ sessionId: string; rows: readonly SubagentRunView[] }>({
@@ -188,11 +192,11 @@ export function useSubagentRuns(sessionId: string, events: readonly RunEvent[]):
     rows: EMPTY_ROWS,
   });
   useEffect(() => {
-    if (!signature) return;
+    if (!sessionId) return;
     let closed = false;
     readSessionSubagents(sessionId)
       .then((rows) => {
-        if (!closed) setState({ sessionId, rows });
+        if (!closed) setState({ sessionId, rows: Array.isArray(rows) ? rows : EMPTY_ROWS });
       })
       .catch(() => undefined);
     return () => {
