@@ -856,11 +856,14 @@ class ComposerDeviceTest {
               {"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek","runsOnOpenCode":true,"models":[{"value":"deepseek-chat","label":"DeepSeek Chat"}]}]}""")
         modelChip(); compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-engine-title").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
-        awaitText("Switches to soonest reset")
+        compose.onNodeWithTag("composer-provider").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-submenu-back").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Automatic: starts on the Codex account whose quota resets soonest, and switches when it hits its limit").assertExists()
-        File(evidence,"a07c-session-menu.txt").writeText(dialogTexts().joinToString("\n"))
+        fun popupTexts() = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasText("", substring = true)).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString(" | ") { t -> t.text } }
+        File(evidence,"a07c-session-menu.txt").writeText(popupTexts().joinToString("\n"))
         capture("a07c-session-model-menu")
-        compose.onNodeWithText("Close").performClick()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.startNewSession()
         fun engineList(): List<String> {
@@ -875,23 +878,28 @@ class ComposerDeviceTest {
             engines.map { it.substringBefore(" | ").removeSuffix(" | ✓") }.filter { it in order })
         capture("a07c-draft-engine-list")
         compose.onNodeWithTag("engine:antigravity").performClick(); awaitEngine("Antigravity CLI")
-        compose.onNodeWithTag("composer-model").performClick(); awaitText("Google account")
+        compose.onNodeWithTag("composer-model").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-engine-title").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Antigravity CLI")
         capture("a07c-draft-antigravity-sign-in")
-        compose.onNodeWithText("Close").performClick()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
         engineList(); compose.onNodeWithTag("engine:opencode").performClick(); awaitEngine("OpenCode")
         // The Provider row says "Own sign-in" for OpenCode's own configuration since A07-19 (d) (A07e, d66ddbc8e); the row under
         // "On Fixture runner" keeps the full name.
         compose.onNodeWithTag("composer-model").performClick(); awaitText("Own sign-in")
-        val all = dialogTexts()
+        compose.onNodeWithTag("composer-provider").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-submenu-back").fetchSemanticsNodes().isNotEmpty() }
+        val all = popupTexts()
         File(evidence,"a07c-draft-menu.txt").writeText(all.joinToString("\n"))
         // OpenCode's Provider section: its own sign-in, then the keys it runs — the DeepSeek key, by its own name.
-        val rows = all.drop(all.indexOf("Provider") + 2)
-        assertEquals(listOf("On Fixture runner", "✓ OpenCode's own sign-in | opencode auth", "API keys", "DeepSeek"), rows.filter { it != "Close" })
-        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isDialog())).performScrollTo()
+        val rows = all.drop(1)
+        assertEquals(listOf("On Fixture runner", "OpenCode's own sign-in | Current · opencode auth", "API keys", "DeepSeek"), rows)
+        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isPopup())).performScrollTo()
         capture("a07c-draft-opencode-keys")
-        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
-        awaitText("✓ DeepSeek Chat")
-        compose.onNodeWithText("Close").performClick()
+        compose.onNode(hasText("DeepSeek") and hasClickAction() and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithTag("composer-model").performClick()
+        awaitText("DeepSeek Chat")
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); compose.waitForIdle()
         compose.onNodeWithTag("composer-input").performTextInput("A07-6 on OpenCode with the DeepSeek key")
         clickSendWhenEnabled(); awaitCreatedSession()
         val created = stats()["creations"]!!.jsonArray.single().jsonObject
