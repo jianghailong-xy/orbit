@@ -209,6 +209,45 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertEqual(OrbitEvent.writtenTone("handoff note"), .neutral)
     }
 
+    func testWrittenNoticeReconcilesStoppedAndroidAndLinuxSandboxes() {
+        let androidText = "Sandbox 75CHP4WrmhsOyviO4Mp58v is running, 10.66.0.3:30500/orbit-android-api36-phone@sha256:495b (sha256:495b), until 2026-12-08T09:21:00.000Z."
+
+        let stoppedAndroid = OrbitEvent.parseWrittenNotice(androidText) { _ in
+            SessionSandbox(id: "75CHP4WrmhsOyviO4Mp58v", state: "PURGED", kind: "ANDROID", stopReason: "AGENT")
+        }
+        XCTAssertEqual(stoppedAndroid?.title, "Sandbox stopped")
+        XCTAssertEqual(stoppedAndroid?.tone, .neutral)
+        XCTAssertEqual(stoppedAndroid?.summary, "orbit-android-api36-phone · stopped by an agent")
+        XCTAssertEqual(stoppedAndroid?.facts.first, OrbitEventFact(label: "Status", value: "Stopped: stopped by an agent · device discarded"))
+
+        let stillRunning = OrbitEvent.parseWrittenNotice(androidText) { _ in
+            SessionSandbox(id: "75CHP4WrmhsOyviO4Mp58v", state: "RUNNING", kind: "ANDROID")
+        }
+        XCTAssertEqual(stillRunning?.title, "Sandbox running")
+        XCTAssertEqual(stillRunning?.tone, .ok)
+
+        let stoppedLinux = OrbitEvent.parseWrittenNotice(Self.sandbox) { _ in
+            SessionSandbox(id: "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state: "STOPPED", kind: "LINUX", stopReason: "IDLE")
+        }
+        XCTAssertEqual(stoppedLinux?.title, "Sandbox stopped")
+        XCTAssertEqual(stoppedLinux?.tone, .neutral)
+        XCTAssertEqual(stoppedLinux?.summary, "orbit-sandbox · idle for 15 minutes")
+
+        let deletedLinux = OrbitEvent.parseWrittenNotice(Self.sandbox) { _ in
+            SessionSandbox(id: "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state: "PURGED", kind: "LINUX")
+        }
+        XCTAssertEqual(deletedLinux?.title, "Sandbox deleted")
+        XCTAssertEqual(deletedLinux?.tone, .neutral)
+        XCTAssertEqual(deletedLinux?.summary, "orbit-sandbox")
+
+        let failedSandbox = OrbitEvent.parseWrittenNotice(Self.sandbox) { _ in
+            SessionSandbox(id: "a0c354d6-fe4a-4421-a843-d7f60b9054d5", state: "FAILED", kind: "LINUX", failure: "STARTING: pod evicted.")
+        }
+        XCTAssertEqual(failedSandbox?.title, "Sandbox failed")
+        XCTAssertEqual(failedSandbox?.tone, .error)
+        XCTAssertEqual(failedSandbox?.summary, "orbit-sandbox · pod evicted")
+    }
+
     func testTheRowAsksTheWrittenLineAfterTheGenericOneAndBeforeTheBubble() throws {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         var code: String?

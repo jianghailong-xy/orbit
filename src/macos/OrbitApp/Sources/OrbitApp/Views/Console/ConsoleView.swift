@@ -535,7 +535,9 @@ struct ConsoleView: View {
                 // Every Agent this session started: one line that opens their list.
                 AgentsBandRow(console: console)
                 SessionSandboxesBand(sessionID: console.sessionID, api: console.api,
-                                     paused: foldsChrome(console) || foldsBand(console))
+                                     paused: foldsChrome(console) || foldsBand(console)) { rows in
+                    console.updateSessionSandboxes(rows)
+                }
                     .id(ObjectIdentifier(console))
                 WorktreeBar(console: console)
                 // Where a forked task's run took its checkout from (SR18), beside the branch the
@@ -3154,7 +3156,9 @@ struct TranscriptItemView: View {
         case .user(let b):
             // Which card a user turn is — or the owner's bubble — is decided in one place, for the
             // transcript and the queued tail alike (`UserTurnRow`).
-            UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b), revealItemCard: { console?.revealOpenItemCard($0) ?? false })
+            UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b),
+                        revealItemCard: { console?.revealOpenItemCard($0) ?? false },
+                        sandboxLookup: { console?.sessionSandbox(id: $0) })
         case .assistant(let b): AssistantBubbleView(bubble: assistantTextFilter?(b) ?? b)
         case .thinking(let b):  ThinkingView(block: b)
         case .toolCall(let c) where c.name == WorkflowBlock.toolName:

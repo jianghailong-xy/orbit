@@ -41,6 +41,8 @@ data class SessionSandbox(
      *  absent from an apiserver that predates the queue. Since S35 it waits until room frees: no time it stops waiting. */
     val queuePosition: Int? = null,
     val queuedAt: String? = null,
+    val kind: String? = null,
+    val failure: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
@@ -141,6 +143,8 @@ data class SessionSandbox(
             diskGiB = (row["diskGiB"] as? JsonPrimitive)?.intOrNull ?: 0,
             queuePosition = (row["queuePosition"] as? JsonPrimitive)?.intOrNull,
             queuedAt = row.text("queuedAt"),
+            kind = row.text("kind"),
+            failure = row.text("failure"),
         )
 
         /** The session's own rows (an apiserver from before the query answers the whole account's), in the panel's order:
@@ -227,6 +231,8 @@ data class SessionSandbox(
             "PURGED" to "Deleted",
             "QUEUED" to "Queued",
         )
+
+        fun stopReasonWord(reason: String): String = STOP_WORDS[reason] ?: reason
 
         private val STOP_WORDS = mapOf(
             "AGENT" to "stopped by an agent",

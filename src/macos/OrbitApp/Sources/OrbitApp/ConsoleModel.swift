@@ -202,6 +202,23 @@ final class ConsoleModel {
     private(set) var runnerAgentFix: RunnerAgentFix?
     /// A sandbox Fix with an agent press is on its way; its button holds until the runner is read again.
     private(set) var sandboxFixStarting = false
+    /// Live sandboxes for this session keyed by canonical id, populated by `SessionSandboxesBand` so
+    /// transcript "Sandbox running" cards reflect when a sandbox stops without extra polling.
+    private(set) var sessionSandboxesByID: [String: SessionSandbox] = [:]
+
+    func updateSessionSandboxes(_ rows: [SessionSandbox]) {
+        var next: [String: SessionSandbox] = [:]
+        next.reserveCapacity(rows.count)
+        for row in rows {
+            next[PublicID.storageKey(row.id)] = row
+        }
+        guard next != sessionSandboxesByID else { return }
+        sessionSandboxesByID = next
+    }
+
+    func sessionSandbox(id: String) -> SessionSandbox? {
+        sessionSandboxesByID[PublicID.storageKey(id)]
+    }
 
     var canInstallAntigravity: Bool {
         runnerID != nil && runnerOnline == true && runnerAntigravity?.supported == true

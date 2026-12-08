@@ -56,6 +56,8 @@ struct UserTurnRow: View {
     /// Scrolls a delivery card to the item's own card in this conversation; nil where there is no
     /// console to scroll (board card-ui-polish ②).
     var revealItemCard: ((String) -> Bool)? = nil
+    /// Live sandbox status by id so a "Sandbox running" notice reflects when the sandbox stops.
+    var sandboxLookup: ((String) -> SessionSandbox?)? = nil
     /// The item a record link or a search hit asked for: this turn's long message opens if it is that one.
     @Environment(\.revealedItemID) private var revealedItemID
 
@@ -324,7 +326,7 @@ struct UserTurnRow: View {
             // Orbit wrote it in words of its own (a sandbox's state, a reply's unreachable files, a
             // platform notice) and no line above knew it: still nobody's message (owner 2026-12-05), so
             // the same system strip, parsing known notices into clean summaries (web parity: `orbitWrittenTurn`).
-            let parsed = OrbitEvent.parseWrittenNotice(b.text)
+            let parsed = OrbitEvent.parseWrittenNotice(b.text, sandboxLookup: sandboxLookup)
             let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text) : nil
             OrbitEventLineView(note: told(b),
                                title: parsed?.title,

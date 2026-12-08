@@ -9,6 +9,8 @@ import { OrbitLinkCardsProvider } from './OrbitLinkCard';
 import { BgJobHostCtx, JobQueuedWakesCtx } from './JobCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
 import { SubagentQueuedWakesCtx } from './SubagentCardEnd';
+import { isSandboxRunningNoticeText } from '../lib/orbitWrittenNotice';
+import { useSessionSandboxes } from './SessionSandboxesStrip';
 import { WikiDraftCardCtx, type WikiDraftCardHost } from './WikiDraftCard';
 import {
   AuthErrorCtx,
@@ -19,6 +21,7 @@ import {
   PendingSendCtx,
   SandboxFixCtx,
   SessionNavCtx,
+  SessionSandboxesCtx,
   SteerWithdrawCtx,
   StreamingDraftsCtx,
   SubagentRunsCtx,
@@ -108,6 +111,21 @@ export function SessionConversation({
   const ownRuns = useSubagentRuns(sessionId, givenRuns ? NO_EVENTS : stream.transcriptEvents);
   const subagentRuns = givenRuns ?? ownRuns;
   const workflowRuns = useWorkflowRuns(sessionId, stream.transcriptEvents);
+  const hasSandboxNotice = useMemo(
+    () =>
+      stream.transcriptEvents.some((ev) => {
+        if (ev.type !== 'user') return false;
+        const p = ev.payload as { authoredByOrbit?: unknown; text?: unknown } | undefined;
+        return p?.authoredByOrbit === true && typeof p.text === 'string' && isSandboxRunningNoticeText(p.text);
+      }),
+    [stream.transcriptEvents],
+  );
+  const sandboxesQuery = useSessionSandboxes(sessionId, hasSandboxNotice);
+  const sessionSandboxes = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof sandboxesQuery.data>[number]>();
+    for (const row of sandboxesQuery.data ?? []) map.set(row.id, row);
+    return map;
+  }, [sandboxesQuery.data]);
   // Where a bg_run job's card reads its tail and asks to stop it, and the list that says whether it can be.
   const jobHost = useMemo(
     () => ({ sessionId, serverShells: stream.serverBgShells, where: jobWhere }),
@@ -138,16 +156,18 @@ export function SessionConversation({
                         <AnsweredQuestionsCtx.Provider value={answeredQuestions}>
                           <WikiDraftCardCtx.Provider value={wikiChat}>
                             <SandboxFixCtx.Provider value={sandboxFixHelp}>
-                              <FreeModelCtx.Provider value={freeModelHelp}>
-                                <Transcript
-                                  events={stream.transcriptEvents}
-                                  live={live}
-                                  turnImages={turnImages}
-                                  artifactSessionId={sessionId}
-                                  streamingAfterSeq={stream.streamingAfterSeq}
-                                  inserts={inserts}
-                                />
-                              </FreeModelCtx.Provider>
+                              <SessionSandboxesCtx.Provider value={sessionSandboxes}>
+                                <FreeModelCtx.Provider value={freeModelHelp}>
+                                  <Transcript
+                                    events={stream.transcriptEvents}
+                                    live={live}
+                                    turnImages={turnImages}
+                                    artifactSessionId={sessionId}
+                                    streamingAfterSeq={stream.streamingAfterSeq}
+                                    inserts={inserts}
+                                  />
+                                </FreeModelCtx.Provider>
+                              </SessionSandboxesCtx.Provider>
                             </SandboxFixCtx.Provider>
                           </WikiDraftCardCtx.Provider>
                         </AnsweredQuestionsCtx.Provider>

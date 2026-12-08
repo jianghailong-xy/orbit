@@ -25,7 +25,7 @@ const STATE_WORDS: Record<SandboxView['state'], string> = {
   QUEUED: 'Queued',
 };
 
-const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
+export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
   AGENT: 'stopped by an agent',
   OWNER: 'stopped by you',
   ADMIN: 'stopped by an administrator',
