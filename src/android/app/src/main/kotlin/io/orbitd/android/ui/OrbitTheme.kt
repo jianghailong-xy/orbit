@@ -18,8 +18,8 @@ data class OrbitColors(
     val drawer: Color,
     val transcriptInk: Color = Color(0xFF1F2329),
     val bilingualInk: Color = Color(0xFF8F959E),
-    val codeChipBg: Color = Color(0xFFF7F8FA),
-    val bilingualCodeBg: Color = Color(0xCCF7F8FA),
+    val codeChipBg: Color = Color(0xFFEDF0F5),
+    val bilingualCodeBg: Color = Color(0xB3EDF0F5),
 )
 val LocalOrbitColors = staticCompositionLocalOf { OrbitColors(Color(0xFF985900), Color(0xFF0067C0), Color(0xFF247344), Color(0xFFF2F3F5)) }
 
