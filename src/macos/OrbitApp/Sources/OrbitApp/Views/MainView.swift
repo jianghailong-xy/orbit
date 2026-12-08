@@ -108,7 +108,6 @@ struct MainView: View {
                         if sidebarOpen {
                             macSidebarContent
                                 .frame(width: macSidebarWidth)
-                                .ignoresSafeArea(.container, edges: .top)
                                 .overlay(alignment: .trailing) {
                                     SidebarResizeHandle(width: $macSidebarWidth,
                                                         range: OrbitTokens.Sidebar.minWidth...OrbitTokens.Sidebar.maxWidth)
@@ -117,6 +116,7 @@ struct MainView: View {
                         }
                     }
                     .frame(width: sidebarContainerWidth, alignment: .leading)
+                    .ignoresSafeArea(.container, edges: .top)
                     .clipped()
 
                     MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil,
