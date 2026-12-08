@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,6 +215,74 @@ func (c *dshSteerClient) awaitClaim(ctx context.Context, sessionID, messageID st
 		return out.Status, nil
 	}
 	return "", fmt.Errorf("dsh steer await failed (http=%d code=%s)", status, out.Code)
+}
+
+// subscribeCompaction streams normalized compaction updates bridged by the `orbit-steer`
+// Cordis plugin (`GET /events?sessionId=...`) until the returned stop function is called or
+// ctx expires. Safe to call on a nil receiver (returns a no-op).
+func (c *dshSteerClient) subscribeCompaction(ctx context.Context, sessionID string, onUpdate func(map[string]interface{})) func() {
+	if c == nil || sessionID == "" || onUpdate == nil {
+		return func() {}
+	}
+	subCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for subCtx.Err() == nil {
+			origin, err := c.resolveOrigin(subCtx)
+			if err != nil {
+				return
+			}
+			req, err := http.NewRequestWithContext(subCtx, http.MethodGet, origin+"/events?sessionId="+url.QueryEscape(sessionID), nil)
+			if err != nil {
+				return
+			}
+			req.Header.Set("Authorization", "Bearer "+c.token)
+			resp, err := c.http.Do(req)
+			if err != nil {
+				if subCtx.Err() != nil {
+					return
+				}
+				select {
+				case <-subCtx.Done():
+					return
+				case <-time.After(200 * time.Millisecond):
+				}
+				continue
+			}
+			if resp.StatusCode != http.StatusOK {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+				return
+			}
+			sc := bufio.NewScanner(resp.Body)
+			sc.Buffer(make([]byte, 32*1024), 4*1024*1024)
+			for sc.Scan() {
+				line := bytes.TrimSpace(sc.Bytes())
+				if len(line) == 0 {
+					continue
+				}
+				var upd map[string]interface{}
+				if json.Unmarshal(line, &upd) == nil && upd != nil {
+					onUpdate(upd)
+				}
+			}
+			_ = resp.Body.Close()
+			if subCtx.Err() != nil {
+				return
+			}
+			select {
+			case <-subCtx.Done():
+				return
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		wg.Wait()
+	}
 }
 
 type dshSteerState struct {

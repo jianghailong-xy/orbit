@@ -287,6 +287,9 @@ final class AppModel {
             if let id = newValue {
                 focusConsoleOnOwnerItem(id)
                 nav.selectConsole(.console(sessionID: id, origin: .list))
+                #if os(macOS)
+                syncMacProjectColumn(for: id)
+                #endif
             } else if case .console = nav.path.last {
                 nav.pop()
             }
@@ -325,6 +328,9 @@ final class AppModel {
         }
     }
     var menuSummary: MenuBarSummary = .empty
+    /// Menu-bar badge count tracked separately from `menuSummary` so `MenuBarExtra`'s label only
+    /// invalidates when the badge string changes, not on every `menuSummary.items` update.
+    var menuBarBadge: String? = nil
     /// Bumped to ask the visible session list (Open or an agent's scoped list) to
     /// take keyboard focus so ↑/↓ resume switching sessions. The composer raises this on Escape,
     /// handing arrow-key control back to the list without the user having to click it first.
@@ -344,7 +350,6 @@ final class AppModel {
         _ = sessions.isEmpty
         if let hit = sessionsByID[id] { return hit }
         return sessionDetails.resolve(id, preferring: agents?.agentSessions ?? [])
-            ?? agents?.scheduledRunSession(id: id)
     }
 
     /// The Open sessions blocked on an approval, and agentID → how many of them each agent holds —
@@ -1136,6 +1141,7 @@ final class AppModel {
         redrawOpenListStatus()
         eventWrittenRows = []
         menuSummary = .empty
+        if menuBarBadge != nil { menuBarBadge = nil }
         updateDockBadge(nil)
         // Clear the write-skip trackers so the next sign-in's first snapshot always reconciles the
         // badge and delivered notifications, whatever the previous account left behind.
@@ -1338,12 +1344,12 @@ final class AppModel {
         scheduled?.inspectedID = id
     }
 
-    /// Open the session in its workspace, with the list on the Scheduled runs folder.
+    /// Open the scheduled run's session in its workspace.
     func openScheduleRun(sessionID: String) {
         scheduled?.inspectedID = nil
         scheduled?.draftPanel = nil
         scheduled?.changeDraft = nil
-        route(to: .session(sessionID), inScheduledRuns: true)
+        route(to: .session(sessionID))
     }
 
     /// `orbit://terminal-login/<id>`, a terminal's push, and the needs-you line: Settings › Machines
@@ -2183,6 +2189,7 @@ final class AppModel {
         scheduleReviewDueRefresh(list)
         let summary = MenuBar.summary(from: list)
         if summary != menuSummary { menuSummary = summary }
+        if menuBarBadge != summary.badge { menuBarBadge = summary.badge }
         if !didWriteBadge || lastBadge != summary.badge {
             didWriteBadge = true
             lastBadge = summary.badge
@@ -2278,6 +2285,7 @@ final class AppModel {
             scheduleReviewDueRefresh(sessions)
         }
         if derived.menu != menuSummary { menuSummary = derived.menu }
+        if menuBarBadge != derived.menu.badge { menuBarBadge = derived.menu.badge }
         if lastBadge != derived.menu.badge {
             lastBadge = derived.menu.badge
             updateDockBadge(derived.menu.badge)
@@ -2299,6 +2307,7 @@ final class AppModel {
         derived.reorder(list)
         if derived.needsYou != needsYouSessions { needsYouSessions = derived.needsYou }
         if derived.menu != menuSummary { menuSummary = derived.menu }
+        if menuBarBadge != derived.menu.badge { menuBarBadge = derived.menu.badge }
         agents?.applyOpenSnapshot(list)
     }
 
@@ -2307,11 +2316,16 @@ final class AppModel {
     /// previous run's list without announcing anything from it.
     private func adoptOpenList(_ list: [Session]) {
         sessions = list
-        needsYouSessions = SessionGrouping.group(list).needsYou
-        agentNeedsYou = NeedsYouLogic.byAgent(list)
-        runningWorkspaceIDs = WorkspaceActivityLogic.runningWorkspaceIDs(list)
-        diskHeldWorkspaceIDs = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
-        projectCoordinators = ProjectAttention.coordinatorPulses(list)
+        let nextNeedsYou = SessionGrouping.group(list).needsYou
+        let nextAgentNeedsYou = NeedsYouLogic.byAgent(list)
+        let nextRunning = WorkspaceActivityLogic.runningWorkspaceIDs(list)
+        let nextDiskHeld = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
+        let nextCoordinators = ProjectAttention.coordinatorPulses(list)
+        if nextNeedsYou != needsYouSessions { needsYouSessions = nextNeedsYou }
+        if nextAgentNeedsYou != agentNeedsYou { agentNeedsYou = nextAgentNeedsYou }
+        if nextRunning != runningWorkspaceIDs { runningWorkspaceIDs = nextRunning }
+        if nextDiskHeld != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = nextDiskHeld }
+        if nextCoordinators != projectCoordinators { projectCoordinators = nextCoordinators }
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
         agents?.applyOpenSnapshot(list)
@@ -2336,6 +2350,9 @@ final class AppModel {
         }
         guard let newest = SessionFilter.forAgent(sessions, agentID: agentID, view: .open).first else { return }
         landsOnNewestSession = false
+        if newest.projectMembership?.role == .coordinator, let projectID = newest.projectMembership?.projectId {
+            nav.enterProjectSessions(SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open))
+        }
         selectedAgentSessionID = newest.id
     }
     #endif
@@ -2433,12 +2450,22 @@ final class AppModel {
 
     /// ⌘N, File ▸ New Session and the drawer's New session: open the draft composer for
     /// `currentAgentID`, navigating into the Agents section. Mirrors the "New session" button in
-    /// `AgentPanes`. With no workspace, the first online machine's new session page, else Machines &
+    /// `AgentPanes`, filing into the open user folder when one is showing for that workspace.
+    /// With no workspace, the first online machine's new session page, else Machines &
     /// models (board rule 11). A machine's new session page is a new session already.
     func newSessionInCurrentAgent() {
         guard machineDraftRunnerID == nil else { return }
         guard let id = currentAgentID else { return newSessionWithNoWorkspace() }
-        show(.compose(agentID: id, folderID: nil), agent: id)
+        let folder = activeComposeFolder(for: id)
+        show(.compose(agentID: id, folderID: folder?.folderID), agent: id, folder: folder)
+    }
+
+    /// The open user folder for `agentID` when the Agents section is showing it (never while a
+    /// project's sessions page is over the column).
+    private func activeComposeFolder(for agentID: String) -> SessionFolderAddress? {
+        guard selectedSection == .agents, projectSessionsColumn == nil,
+              let folder = folderColumn, folder.agentID == agentID else { return nil }
+        return folder
     }
 
     /// A schedule's Change… (§8.2, board 03-change): the schedule's open change conversation if it has one,
@@ -2988,7 +3015,7 @@ final class AppModel {
     /// (`openSessionRow`, and the selection setter the three-column shells write) have already
     /// decided which frame goes up.
     private func focusConsoleOnOwnerItem(_ sessionID: String) {
-        guard let session = sessions.first(where: { $0.id == sessionID }) ?? agents?.scheduledRunSession(id: sessionID),
+        guard let session = sessions.first(where: { $0.id == sessionID }),
               let item = NeedsYouLogic.oldestOwnerItem([session])?.item else { return }
         consoleRegistry?.model(for: sessionID, agentID: session.agent?.id ?? session.agentId)
             .focus(ownerItem: item)
@@ -3221,9 +3248,6 @@ final class AppModel {
         await agents?.reloadCurrentSessions()
         sessionDetails.reconcile(with: agents?.agentSessions ?? [])
         if let address = nav.projectSessionsColumn { await loadProjectSessions(address) }
-        if let address = nav.folderColumn, address.isScheduledRuns {
-            await agents?.loadScheduledRuns(address)
-        }
     }
 
     /// Float a result as a toast. What it asks of you decides how long it stays (`ToastItem.dwell`),
@@ -4023,6 +4047,17 @@ final class AppModel {
             nav.popToRoot()
         }
         let address = SessionProjectAddress(projectID: projectID, agentID: agentID, view: .open)
+        #if os(macOS)
+        if inColumn {
+            nav.enterProjectSessions(address)
+            if let coordinator {
+                openProjectMember(coordinator, push: false)
+            } else {
+                openMacProjectDefaultSession(address)
+            }
+            return
+        }
+        #endif
         if inColumn {
             nav.enterProjectSessions(address, asDestination: true)
         } else {
@@ -4309,6 +4344,210 @@ final class AppModel {
         }
     }
 
+    #if os(macOS)
+    private static let projectColumnFoldedKey = "orbit.projectColumnFolded"
+
+    /// Whether the Mac's right-hand Project Sessions column was folded by hand (web
+    /// `orbit.projectColumnFolded`). Stays folded across session and project switches until the
+    /// conversation header's Project sessions button unfolds it, or the open conversation is promoted
+    /// to a project's coordinator.
+    private(set) var macProjectColumnFolded: Bool = UserDefaults.standard.bool(forKey: "orbit.projectColumnFolded")
+    /// Last measured width of the Mac detail pane and column, for board 4's narrow-window auto-fold.
+    /// Kept `@ObservationIgnored` so window-resize pixels never trigger `@Observable` invalidations
+    /// unless the boolean `macProjectColumnCrowds` threshold actually flips.
+    @ObservationIgnored private var macProjectColumnDetailWidth: Double?
+    @ObservationIgnored private var macProjectColumnWidth: Double = 320
+    private var macProjectColumnCrowds = false
+    /// Unfolded on demand by the header button while the window is too narrow for four columns
+    /// (docs/mocks/project-sessions-column, board 4): floats over the conversation's right edge
+    /// until folded or the window widens.
+    private(set) var macProjectColumnOnDemand = false
+
+    /// Latest measured detail width (untracked), read when opening the narrow overlay or dragging
+    /// the column divider without forcing `@State` resize churn on `AgentConsoleDetail`.
+    var macProjectColumnLastDetailWidth: Double? { macProjectColumnDetailWidth }
+
+    func updateMacProjectColumnLayout(detailWidth: Double, columnWidth: Double) {
+        let nextDetail: Double? = detailWidth > 0 ? detailWidth : nil
+        macProjectColumnDetailWidth = nextDetail
+        macProjectColumnWidth = columnWidth
+        let nextCrowds = SessionProjectSheet.desktopColumnVisibility(
+            hasProject: true,
+            handFolded: false,
+            detailWidth: nextDetail,
+            columnWidth: columnWidth,
+            onDemand: false
+        ).crowds
+        if macProjectColumnCrowds != nextCrowds {
+            macProjectColumnCrowds = nextCrowds
+        }
+        if (!nextCrowds || nav.projectSessionsColumn == nil) && macProjectColumnOnDemand {
+            macProjectColumnOnDemand = false
+        }
+    }
+
+    func setMacProjectColumnFolded(_ folded: Bool) {
+        if macProjectColumnFolded != folded {
+            macProjectColumnFolded = folded
+        }
+        let nextOnDemand = !folded && macProjectColumnVisibility.crowds
+        if macProjectColumnOnDemand != nextOnDemand {
+            macProjectColumnOnDemand = nextOnDemand
+        }
+        UserDefaults.standard.set(folded, forKey: Self.projectColumnFoldedKey)
+    }
+
+    var macProjectColumnVisibility: SessionProjectSheet.DesktopColumnVisibility {
+        _ = macProjectColumnCrowds
+        let hasProject = nav.projectSessionsColumn != nil && !composingAgentSession
+            && guestSessionID == nil && machineDraftRunnerID == nil
+        return SessionProjectSheet.desktopColumnVisibility(
+            hasProject: hasProject,
+            handFolded: macProjectColumnFolded,
+            detailWidth: macProjectColumnDetailWidth,
+            columnWidth: macProjectColumnWidth,
+            onDemand: macProjectColumnOnDemand)
+    }
+
+    /// Whether the currently open Mac right-hand project column is floating as an overlay over the
+    /// conversation because the window is too narrow to dock all four columns (board 4).
+    var macProjectColumnOverlay: Bool { macProjectColumnVisibility.overlay }
+
+    /// The project sessions column currently visible on the right of the Mac's conversation pane, or
+    /// nil while folded (by hand or auto-folded for narrow windows), composing a new session,
+    /// viewing a guest session, or setting up a machine.
+    var macProjectColumnAddress: SessionProjectAddress? {
+        guard macProjectColumnVisibility.open else { return nil }
+        return nav.projectSessionsColumn
+    }
+
+    func isMacProjectColumnShowing(_ projectID: String) -> Bool {
+        guard let shown = macProjectColumnAddress else { return false }
+        return PublicID.storageKey(shown.projectID) == PublicID.storageKey(projectID)
+    }
+
+    /// The address the Mac's conversation header button reads and toggles for `projectID`.
+    func macProjectButtonAddress(for projectID: String, session: Session?) -> SessionProjectAddress {
+        SessionProjectSheet.address(projectID: projectID, shown: projectSessionsAddress,
+                                    agentID: session?.agent?.id ?? session?.agentId ?? selectedAgentID ?? "")
+    }
+
+    /// The Mac conversation header's Project sessions button: folds/unfolds the column of the open
+    /// conversation's project (floating on demand when narrow), or opens it if another (or no)
+    /// project column is attached.
+    func toggleMacProjectColumn(projectID: String, session: Session?) {
+        if let current = nav.projectSessionsColumn,
+           PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {
+            setMacProjectColumnFolded(macProjectColumnVisibility.open)
+        } else {
+            nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
+            setMacProjectColumnFolded(false)
+        }
+    }
+
+    /// Clicking a project row in the Mac's session list: keeps the workspace list in place, opens
+    /// the waiting session (at its waiting card) or the coordinator, and attaches the project's
+    /// right-hand column. A hand fold stays folded, matching web desktop.
+    func openMacProjectRow(_ row: SessionProjectRow, address: SessionProjectAddress) {
+        let held = sessions + (agents?.allSessions ?? [])
+        switch SessionProjectSheet.desktopRowTap(row, held: held) {
+        case .waiting(let session):
+            openWaitingMember(session, project: address, push: false)
+        case .coordinator(let coordinator):
+            nav.enterProjectSessions(address)
+            openProjectMember(coordinator, push: false)
+        case .columnOnly:
+            nav.enterProjectSessions(address)
+            openMacProjectDefaultSession(address)
+        }
+    }
+
+    /// Stepping onto a project row via ↑/↓ in the Mac's session list: opens its coordinator beside
+    /// the project's right-hand column.
+    func openMacProjectRowBySelection(_ row: SessionProjectRow, agentID: String, view: SessionView) {
+        let address = SessionProjectAddress(projectID: row.projectId, agentID: agentID, view: view)
+        nav.enterProjectSessions(address)
+        if let coordinator = row.coordinator {
+            openProjectMember(coordinator, push: false)
+        } else {
+            openMacProjectDefaultSession(address)
+        }
+    }
+
+    /// Opening a project's sessions from a row's context menu on the Mac: attaches and unfolds the
+    /// right-hand column, opening `opening` (or the coordinator / first member) if needed.
+    func openMacProjectSessions(_ address: SessionProjectAddress, opening target: Session? = nil) {
+        setMacProjectColumnFolded(false)
+        nav.enterProjectSessions(address)
+        if let target {
+            openProjectMember(target, push: false)
+            return
+        }
+        let key = PublicID.storageKey(address.projectID)
+        if let selectedID = selectedAgentSessionID,
+           let currentProject = session(id: selectedID)?.projectMembership?.projectId,
+           PublicID.storageKey(currentProject) == key {
+            return
+        }
+        if let coordinator = heldCoordinator(for: address.projectID) {
+            openProjectMember(coordinator, push: false)
+        } else {
+            openMacProjectDefaultSession(address)
+        }
+    }
+
+    /// The open conversation was promoted to a project's coordinator while open (`project_create`):
+    /// unfold and attach that project's right-hand column, matching web desktop.
+    func promoteOpenSessionToCoordinator(projectID: String, session: Session) {
+        setMacProjectColumnFolded(false)
+        nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
+    }
+
+    /// Keep the Mac's right-hand project column aligned with the newly selected conversation: a
+    /// session in no project closes it; a member of another project switches it; a member of the
+    /// same project keeps it.
+    private func syncMacProjectColumn(for sessionID: String) {
+        guard let current = nav.projectSessionsColumn else { return }
+        let view = selectedAgentID.map { sessionListView(for: $0) } ?? .open
+        let next = SessionProjectSheet.columnFollowingSelection(
+            current: current,
+            session: session(id: sessionID),
+            fallbackAgentID: selectedAgentID ?? "",
+            view: view)
+        if let next {
+            if next != current { nav.enterProjectSessions(next) }
+        } else {
+            nav.leaveProjectSessions()
+        }
+    }
+
+    private func heldCoordinator(for projectID: String) -> Session? {
+        let key = PublicID.storageKey(projectID)
+        return (sessions + (agents?.allSessions ?? [])).first {
+            $0.projectMembership?.role == .coordinator
+                && $0.projectMembership.map { PublicID.storageKey($0.projectId) } == key
+        }
+    }
+
+    private func openMacProjectDefaultSession(_ address: SessionProjectAddress) {
+        Task {
+            await loadProjectSessions(address)
+            guard nav.projectSessionsColumn == address else { return }
+            let key = PublicID.storageKey(address.projectID)
+            if let selectedID = selectedAgentSessionID,
+               let currentProject = session(id: selectedID)?.projectMembership?.projectId,
+               PublicID.storageKey(currentProject) == key {
+                return
+            }
+            let members = projectSessions.filter { !$0.isLanding }
+            guard let target = members.first(where: { $0.projectMembership?.role == .coordinator }) ?? members.first else {
+                return
+            }
+            openProjectMember(target, push: false)
+        }
+    }
+    #endif
+
     #if os(iOS)
     /// A member picked in the project sessions sheet over a phone's conversation (board 5): its
     /// conversation takes the place of the one the sheet was opened over (`NavState.switchConsole`).
@@ -4337,7 +4576,6 @@ final class AppModel {
         // workspace's list (§3.3 — the folder is gone, so there is no page to be on). Only an
         // answer that landed can say that; a failed read leaves the library as it stands.
         if let open = nav.folderPage ?? nav.folderColumn,
-           !open.isScheduledRuns,
            !folders.contains(where: { $0.id == open.folderID }) {
             nav.leaveFolder(open.folderID)
         }
@@ -4355,15 +4593,6 @@ final class AppModel {
     /// the page on top on a phone and the list's page in a wide shell's column.
     func openFolder(_ address: SessionFolderAddress) {
         nav.enterFolder(address)
-    }
-
-    func pollScheduledRuns(_ address: SessionFolderAddress) async {
-        guard let agents else { return }
-        await agents.loadScheduledRuns(address)
-        // Run creation isn't pushed on the session stream, even when it's connected.
-        await ViewPoll.run(self, every: 30, inFlight: { 30 }) {
-            await agents.loadScheduledRuns(address)
-        }
     }
 
     /// Back out of a folder's page — the wide shell's column back button. A phone's system back
@@ -4705,7 +4934,7 @@ final class AppModel {
     /// menu bar. In-app affordances (a list row, the drawer's Recents and Workspace rows, the
     /// needs-you banner, ⌘N, ⌘1…⌘9) call their entry point directly instead: a `Route` carries
     /// neither an origin nor an agent, and a frame pushed for a drawer row has to say both.
-    func route(to route: Route, inScheduledRuns: Bool = false) {
+    func route(to route: Route) {
         // A terminal's push or link opens Settings › Machines & models on its Needs you section,
         // which is neither a section of its own nor a page the stack can reach by being selected.
         if case .terminalLogin(let id) = route { return openTerminalRequests(id) }
@@ -4719,7 +4948,7 @@ final class AppModel {
         // public-id rewrite), while every list row and detail record spells it base62 — and the
         // console finds its record by `==`. A UUID frame found none, so its header fell back to the
         // agent's name. The frame takes the lists' spelling here, once, for everything downstream.
-        case .session(let id): openSession(PublicID.toPublic(id), inScheduledRuns: inScheduledRuns)
+        case .session(let id): openSession(PublicID.toPublic(id))
         case .task(let id):
             // A deep link or dependency jump may target a task outside the currently selected
             // named list. Aggregate scope guarantees the row and detail can resolve together.
@@ -4802,16 +5031,14 @@ final class AppModel {
     /// the id right away lets the console paint while the agent + lifecycle context resolve in the
     /// background; retaining that response is what lets Completed / Trash headers and composers
     /// render correctly on a cold launch.
-    private func openSession(_ id: String, inScheduledRuns: Bool) {
+    private func openSession(_ id: String) {
         // A route replaces what the detail pane / stack top is showing (a draft included) — the same
         // "select this session" act as a list row, so the three-column shells land exactly where
         // they did when this was a selection write.
         beginOpen(id)
-        let folder = inScheduledRuns
-            ? session(id: id).flatMap(SessionFolderAddress.scheduledRuns(for:))
-            : folderForOpening(id)
+        let folder = folderForOpening(id)
         show(.console(sessionID: id, origin: .deepLink), agent: agentID(for: id), folder: folder)
-        refreshUnlistedSession(id, adoptingAgent: true, inScheduledRuns: inScheduledRuns, opening: true)
+        refreshUnlistedSession(id, adoptingAgent: true, opening: true)
     }
 
     /// Another session's conversation over the one on screen — a link in a conversation, on a phone —
@@ -4880,6 +5107,10 @@ final class AppModel {
     /// link was pressed in — never a section switch, so closing it is the page as it was. The Tasks
     /// detail store follows it, because that one slot is what every detail read loads into.
     func openTaskOverPage(_ id: String) {
+        if selectedSection == .agents, let sid = selectedAgentSessionID,
+           session(id: sid)?.taskId.map(PublicID.storageKey) == PublicID.storageKey(id) {
+            TaskRunSidebarMemory.remember(sessionID: sid, closed: false)
+        }
         taskOverPageID = id
         tasks?.setSelectedDetailID(id)
     }
@@ -4899,6 +5130,70 @@ final class AppModel {
             || taskOverPageID.map(PublicID.storageKey) == PublicID.storageKey(id)
     }
 
+    /// Whether the right sidebar is currently open on `session`'s own task.
+    func isOwnTaskSidebarOpen(for session: Session) -> Bool {
+        guard let taskID = session.taskId, let openID = taskOverPageID else { return false }
+        return PublicID.storageKey(openID) == PublicID.storageKey(taskID)
+    }
+
+    /// Toggle the task right sidebar for `session`'s own task, remembering the choice for this
+    /// conversation (`TaskRunSidebarMemory`, D2 = B).
+    func toggleTaskSidebar(for session: Session) {
+        guard let taskID = session.taskId else { return }
+        if isOwnTaskSidebarOpen(for: session) {
+            TaskRunSidebarMemory.remember(sessionID: session.id, closed: true)
+            closeTaskOverPage()
+        } else {
+            TaskRunSidebarMemory.remember(sessionID: session.id, closed: false)
+            openTaskOverPage(PublicID.toPublic(taskID))
+        }
+    }
+
+    /// Close the task panel when the reader presses `✕` (or dismisses the inspector): if the closed
+    /// task is the active conversation's own run, remember that choice for this conversation so it
+    /// stays closed until opened again.
+    func closeTaskOverPageFromUser(inSessionID sessionID: String?) {
+        if let sessionID, let openID = taskOverPageID {
+            let openKey = PublicID.storageKey(openID)
+            let sessionKey = PublicID.storageKey(sessionID)
+            let matchesSession = session(id: sessionID)?.taskId.map(PublicID.storageKey) == openKey
+            let matchesRuns = (tasks?.detail?.sessions ?? []).contains { PublicID.storageKey($0.id) == sessionKey }
+                && tasks?.detail.map { PublicID.storageKey($0.id) == openKey } == true
+            if matchesSession || matchesRuns {
+                TaskRunSidebarMemory.remember(sessionID: sessionID, closed: true)
+            }
+        }
+        closeTaskOverPage()
+    }
+
+    /// Keep the docked task right sidebar in step with the active conversation on wide shells
+    /// (`docs/task-run-sidebar-design.md`, D2 = B):
+    /// - When switching conversations (`sessionChanged == true`), close any task from the previous
+    ///   conversation and auto-open the new conversation's own task when roomy and not remembered closed.
+    /// - When the conversation stays the same (`sessionChanged == false`, e.g. `taskId` arrived or the
+    ///   window became roomy), auto-open only while nothing else is open in the slot.
+    func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {
+        let resolved = sessionID.flatMap { session(id: $0) }
+        let trashed = resolved?.effectiveLifecycleState == .trash
+        let closed = sessionID.map { TaskRunSidebarMemory.isClosed(sessionID: $0) } ?? false
+        let autoTask = TaskRunSidebarLogic.autoOpenTaskID(
+            sessionID: sessionID,
+            taskID: resolved?.taskId,
+            trashed: trashed,
+            roomy: roomy,
+            closed: closed
+        )
+        if sessionChanged {
+            if let taskID = autoTask {
+                openTaskOverPage(PublicID.toPublic(taskID))
+            } else {
+                closeTaskOverPage()
+            }
+        } else if taskOverPageID == nil, let taskID = autoTask {
+            openTaskOverPage(PublicID.toPublic(taskID))
+        }
+    }
+
     /// The exact refresh a session opened from outside its list gets. The Open snapshot is already
     /// control-plane refreshed; everything else (including an old detail-cache hit) is read again so
     /// repeated search/deep-link navigation cannot resurrect stale lifecycle or capability state.
@@ -4907,8 +5202,7 @@ final class AppModel {
     /// filed session's folder page is put up from the detail that just arrived; a refresh driven by
     /// the session stream or a conversation link's push is not, and leaves the stack where the
     /// reader put it.
-    private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, inScheduledRuns: Bool = false,
-                                        opening: Bool = false) {
+    private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, opening: Bool = false) {
         guard !sessions.contains(where: { $0.id == id }), let api else { return }
         let openingPath = nav.path
         // Capture this instance synchronously. Reading `self.api` only after the Task starts could
@@ -4930,12 +5224,7 @@ final class AppModel {
                 // A cold open learns its folder from the detail. Keep any navigation made while it
                 // loaded, and leave it alone when this was a refresh, not an open.
                 guard opening, self.nav.path == openingPath else { return }
-                if inScheduledRuns {
-                    if let folder = SessionFolderAddress.scheduledRuns(for: resolved),
-                       self.nav.folderColumn != folder {
-                        self.nav.path = [.folder(folder)] + openingPath.suffix(1)
-                    }
-                } else if let folder = self.folderForOpening(resolved) {
+                if let folder = self.folderForOpening(resolved) {
                     self.nav.path = [.folder(folder)] + openingPath.suffix(1)
                 }
             } catch APIError.http(let status, _) where status == 404 {

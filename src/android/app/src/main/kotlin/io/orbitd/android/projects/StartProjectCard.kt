@@ -541,7 +541,7 @@ fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen:
     val started = ProjectDoc.started(card.context)
     val gone = started != true && (request == null || StartProjectCopy.standing(card.objectId, request, reads["openItems"] as? JsonObject,
         reads["acceptanceConfirmation"] as? JsonObject, started) == StartProjectCopy.Standing.GONE)
-    CardPreviewView(card, if (gone) preview.copy(dimmed = true) else preview, reason = if (gone) StartProjectCopy.requestGone else null, mark = "▶",
+    CardPreviewView(card, if (gone) preview.copy(dimmed = true) else preview, reason = if (gone) StartProjectCopy.requestGone else null,
         onOpen = onOpen)
 }
 

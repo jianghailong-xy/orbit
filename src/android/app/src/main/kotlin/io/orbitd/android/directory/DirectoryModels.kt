@@ -251,19 +251,6 @@ internal fun List<DirectorySession>.needsYouCount() = count(DirectorySession::co
 
 internal fun List<DirectorySession>.folderNeedsYouCount() = needsYouCount()
 
-internal object ScheduledRunsFolder {
-    const val ID = "scheduled"
-    const val POLL_INTERVAL_MS = 30_000L
-
-    fun sessions(rows: List<DirectorySession>, workspace: String) =
-        rows.filter { it.isScheduledRun && ObjectId.same(it.workspace, workspace) }
-
-    fun row(sessions: List<DirectorySession>, showFolders: Boolean): FolderRowSummary? =
-        if (showFolders && sessions.isNotEmpty())
-            FolderRowSummary(sessions.size, sessions.folderNeedsYouCount(), sessions.any { it.status == "RUNNING" })
-        else null
-}
-
 /** Where the list places a row: its `listedAt`, or `createdAt` from an older server. */
 internal fun DirectorySession.listedInstant(): Instant? = runCatching { Instant.parse(listedAt ?: createdAt) }.getOrNull()
 

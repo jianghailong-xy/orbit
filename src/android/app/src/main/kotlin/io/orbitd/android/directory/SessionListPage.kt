@@ -95,9 +95,8 @@ internal object SessionListCopy {
     fun startSessionIn(folder: String) = "Start a new session in $folder"
     fun noSessions(view: SessionView) = "No ${view.label.lowercase()} sessions"
     fun folderSessions(count: Int) = "$count sessions"
-    /** A folder page's ≡ (iOS `SessionFolderPage.folderMenu`), and Scheduled runs', which holds the view alone. */
+    /** A folder page's ≡ (iOS `SessionFolderPage.folderMenu`). */
     fun folderMenu(view: SessionView) = "Folder view, filters and actions, ${view.label}"
-    fun scheduledMenu(view: SessionView) = "Session view, ${view.label}"
     /** What an empty folder page says: the folder, and the view or tag that emptied it (iOS `SessionFolderPage.emptyTitle`). */
     fun folderEmpty(view: SessionView, tag: String?): String {
         val kind = if (view == SessionView.OPEN) "" else "${view.label.lowercase()} "
@@ -107,11 +106,6 @@ internal object SessionListCopy {
             else -> "No ${kind}sessions in this folder"
         }
     }
-}
-
-internal object ScheduledRunsFolderCopy {
-    const val TITLE = "Scheduled runs"
-    const val EMPTY = "No scheduled runs here."
 }
 
 /** The time on a row's first line (OrbitKit `SessionListTime`): how long the turn has run while its working spinner shows, nothing if
@@ -230,13 +224,8 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
 @Composable
 internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val scheduled = id == ScheduledRunsFolder.ID
     val (count, waiting, running) = summary
-    val words = if (scheduled) listOfNotNull(
-        SessionListCopy.folderSessions(count),
-        DrawerCopy.waitingForYou(waiting).takeIf { waiting > 0 },
-        SessionListCopy.FOLDER_RUNNING.takeIf { running },
-    ).joinToString(". ") else when {
+    val words = when {
         waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}"
         running -> SessionListCopy.FOLDER_RUNNING
         else -> SessionListCopy.folderSessions(count)
@@ -247,15 +236,13 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
     Row(Modifier.fillMaxWidth()
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
         .padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(painterResource(if (scheduled) R.drawable.ic_clock else R.drawable.ic_folder), null,
+        Icon(painterResource(R.drawable.ic_folder), null,
             Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
         Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
         when {
             waiting > 0 -> NeedsYouCount(waiting)
-            running && !scheduled -> RowSpinner()
+            running -> RowSpinner()
         }
-        if (scheduled && running) Box(Modifier.size(6.dp)
-            .background(MaterialTheme.colorScheme.primary, CircleShape).testTag("scheduled-folder-running"))
         // One number on the row (owner 2026-11-19, as on the web): who waits on you takes the total's place, which `words` still reads.
         if (waiting == 0) Text("$count", style = MaterialTheme.typography.labelMedium, color = muted, modifier = Modifier.clearAndSetSemantics {})
         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = muted.copy(alpha = 0.6f))
@@ -348,8 +335,8 @@ internal fun BottomSearch(list: LazyListState, query: String, onQuery: (String) 
 }
 
 /** A folder page's own end of [SessionOptionsMenu] (iOS `SessionFolderPage.folderMenu`, docs/mocks/ios-folder-page-scope option A):
- * Rename… and Delete Folder… where the list has New Folder… and Settings. [scheduled]: Scheduled runs, whose menu is the view alone. */
-internal class FolderMenu(val scheduled: Boolean, val onRename: () -> Unit, val onDelete: () -> Unit)
+ * Rename… and Delete Folder… where the list has New Folder… and Settings. */
+internal class FolderMenu(val onRename: () -> Unit, val onDelete: () -> Unit)
 
 /** iOS `sessionOptionsMenu`, the bar's ≡ on a phone: the scope, the tag filter and grouping when the account has tags, a new folder (not
  * in Trash, where no folder row is drawn) and the workspace's settings. The filled glyph keeps an active tag filter, or a view other
@@ -360,11 +347,7 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
     folder: FolderMenu? = null) {
     var open by remember { mutableStateOf(false) }
     var choosingTag by remember { mutableStateOf(false) }
-    val label = when {
-        folder == null -> SessionListCopy.scope(view)
-        folder.scheduled -> SessionListCopy.scheduledMenu(view)
-        else -> SessionListCopy.folderMenu(view)
-    }
+    val label = if (folder == null) SessionListCopy.scope(view) else SessionListCopy.folderMenu(view)
     Box {
         IconButton(onClick = { open = true; choosingTag = false }) {
             Icon(painterResource(if (tag == null && view == SessionView.OPEN) R.drawable.ic_filter else R.drawable.ic_filter_on), label)
@@ -393,29 +376,27 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
                     val note = if (folder != null && option == SessionView.TRASH) SessionListCopy.FOLDER_TRASH_LEAVES else null
                     Choice(option.label, view == option, note = note) { onView(option) }
                 }
-                if (folder?.scheduled != true) {
+                OrbitMenuDivider()
+                if (tags.isNotEmpty()) {
+                    val active = tags.firstOrNull { ObjectId.same(tag, it.id) }
+                    OrbitMenuItem(
+                        label = SessionListCopy.FILTER_BY_TAG,
+                        icon = R.drawable.ic_tag,
+                        note = active?.name,
+                        trailing = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = orbitMenuIconTint()) },
+                        onClick = { choosingTag = true },
+                    )
+                    Choice(SessionListCopy.GROUP_BY_TAG, byTag) { onByTag(!byTag) }
                     OrbitMenuDivider()
-                    if (tags.isNotEmpty()) {
-                        val active = tags.firstOrNull { ObjectId.same(tag, it.id) }
-                        OrbitMenuItem(
-                            label = SessionListCopy.FILTER_BY_TAG,
-                            icon = R.drawable.ic_tag,
-                            note = active?.name,
-                            trailing = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = orbitMenuIconTint()) },
-                            onClick = { choosingTag = true },
-                        )
-                        Choice(SessionListCopy.GROUP_BY_TAG, byTag) { onByTag(!byTag) }
-                        OrbitMenuDivider()
+                }
+                if (folder != null) {
+                    OrbitMenuItem(SessionListCopy.FOLDER_RENAME, icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
+                    OrbitMenuItem(SessionListCopy.FOLDER_DELETE, icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
+                } else {
+                    if (view != SessionView.TRASH) {
+                        OrbitMenuItem(SessionListCopy.NEW_FOLDER, icon = R.drawable.ic_folder_plus, onClick = { onNewFolder(); open = false })
                     }
-                    if (folder != null) {
-                        OrbitMenuItem(SessionListCopy.FOLDER_RENAME, icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
-                        OrbitMenuItem(SessionListCopy.FOLDER_DELETE, icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
-                    } else {
-                        if (view != SessionView.TRASH) {
-                            OrbitMenuItem(SessionListCopy.NEW_FOLDER, icon = R.drawable.ic_folder_plus, onClick = { onNewFolder(); open = false })
-                        }
-                        OrbitMenuItem(SessionListCopy.SETTINGS, icon = R.drawable.ic_settings, onClick = { onSettings(); open = false })
-                    }
+                    OrbitMenuItem(SessionListCopy.SETTINGS, icon = R.drawable.ic_settings, onClick = { onSettings(); open = false })
                 }
             }
         }
@@ -427,10 +408,9 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
  * the account's list, as iOS reads it (`AgentsModel.loadSessions`), because a project's row is worded by a coordinator that may be
  * filed in another workspace. iOS reads it again every 4 s; here it is read when the scope is chosen, on a pull and behind a change
  * this phone asked for ([show]'s `asks`), and held meanwhile, so a session opened over the list comes back to its rows.
- * Scheduled runs use their own instance, scoped to a workspace even when the view is Open.
  */
 @Stable
-internal class SessionScopeList(private val api: DirectoryApi, private val scheduledWorkspace: String? = null) {
+internal class SessionScopeList(private val api: DirectoryApi) {
     private class Read(val view: SessionView, val asks: Long, val rows: List<DirectorySession>)
     private var held by mutableStateOf<Read?>(null)
     private var failed by mutableStateOf<Pair<SessionView, String>?>(null)
@@ -453,8 +433,7 @@ internal class SessionScopeList(private val api: DirectoryApi, private val sched
         failed = null
         try {
             val rows = withContext(Dispatchers.Default) {
-                if (scheduledWorkspace != null) api.scheduledSessions(scheduledWorkspace, view)
-                else api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view.query))
+                api.read(listOf("sessions"), ListSerializer(DirectorySession.serializer()), listOf("view" to view.query))
             }
             held = Read(view, asks, rows)
         } catch (cancel: CancellationException) { throw cancel }

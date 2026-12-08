@@ -300,34 +300,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             if (navigation.current != next) LastPageMarks.opened(next)
             navigation = navigation.replaceTop(next)
         }
-        fun openScheduledRun(id: String) = open(OrbitRoute(Destination.SESSION, id, folderId = ScheduledRunsFolder.ID))
-        if (route.destination == Destination.SESSION && route.folderId == ScheduledRunsFolder.ID &&
-            navigation.frames.getOrNull(navigation.frames.lastIndex - 1)?.let {
-                it.destination == Destination.FOLDER && it.id == ScheduledRunsFolder.ID
-            } != true) {
-            // Use the session's own workspace and lifecycle when its normal reader gets the detail.
-            // A schedule may have moved since this run, and an unavailable session can still go Back to its source.
-            val target by remember(app, signedIn.handle, route.id) {
-                app.realtime.state.map { state ->
-                    state.session?.takeIf { state.handle === signedIn.handle && ObjectId.same(it.id, route.id) }
-                        ?.snapshot?.detail?.let { detail ->
-                            val workspace = sequenceOf(detail.text("workspaceId"), detail.obj("workspace")?.text("id"),
-                                detail.text("agentId"), detail.obj("agent")?.text("id")).firstOrNull { !it.isNullOrEmpty() }
-                            workspace?.let { it to detail.text("lifecycleState").lowercase() }
-                        }
-                }.distinctUntilChanged()
-            }.collectAsState(null)
-            LaunchedEffect(route, target, data.workspaces) {
-                val (workspace, lifecycle) = target ?: return@LaunchedEffect
-                val id = data.workspaces.firstOrNull { ObjectId.same(it.id, workspace) }?.id ?: return@LaunchedEffect
-                val view = SessionView.entries.firstOrNull { it.query == lifecycle } ?: SessionView.OPEN
-                if (navigation.current == route) {
-                    navigation = navigation.land(id, OrbitRoute(Destination.WORKSPACE, id, id))
-                        .push(OrbitRoute(Destination.FOLDER, ScheduledRunsFolder.ID, id, sessionView = view.query))
-                        .push(route)
-                }
-            }
-        }
+        fun openScheduledRun(id: String) = open(OrbitRoute(Destination.SESSION, id, origin = Origin.LIST))
         // A filed session opened from outside the app (a link, a push, a share) lands with its folder's page under it, so Back
         // reaches its row: the workspace's list hides a filed session behind its folder. A link inside the app opens over the page
         // it was on, which Back returns to. Its folder is the directory row's, else the detail's once read. Once per open, and
@@ -376,7 +349,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         fun select(key: String, root: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             navigation = navigation.select(key, root) { id ->
-                id == ScheduledRunsFolder.ID || data.folders.any { ObjectId.same(it.id, id) }
+                data.folders.any { ObjectId.same(it.id, id) }
             }
             scope.launch { drawer.close() }
         }
@@ -741,8 +714,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
 private fun routeTitle(route: OrbitRoute, data: DirectoryData): String = when (route.destination) {
     Destination.WORKSPACES -> ""
     Destination.WORKSPACE -> data.workspaces.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Workspace"
-    Destination.FOLDER -> if (route.id == ScheduledRunsFolder.ID) ScheduledRunsFolderCopy.TITLE
-        else data.folders.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Folder unavailable"
+    Destination.FOLDER -> data.folders.firstOrNull { ObjectId.same(it.id, route.id) }?.name ?: "Folder unavailable"
     Destination.SEARCH -> "Search sessions"
     // The workspace the draft will run in names the page, as iOS's bar does (`WorkspaceTitle`); a machine's setup card has none yet.
     Destination.DRAFT -> route.workspaceId?.let { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.name } ?: "New session"

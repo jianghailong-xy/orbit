@@ -288,18 +288,22 @@ extension View {
     }
 
     /// macOS: a list row as the web draws one (board docs/mocks/macos-web-alignment, Shared foundation: List rows):
-    /// the 14pt title, at least `minHeight` tall, and a selected row filled with the brand tint on a 6pt radius,
-    /// inset from the list's edges. No-op on iOS, whose rows keep the system's look.
+    /// the 14pt title, at least `minHeight` tall, filled with `--brand-tint` when selected (`--brand-tint-hover`
+    /// when selected and hovered) and `--bg-hover` under the pointer, on a 6pt radius inset from the list's edges.
+    /// No-op on iOS, whose rows keep the system's look.
     @ViewBuilder func orbitListRow(selected: Bool, minHeight: CGFloat = 0) -> some View {
         #if os(macOS)
-        self.font(.orbitListTitle)
-            .frame(minHeight: minHeight)
-            .listRowBackground(
-                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                    .fill(selected ? OrbitTokens.Palette.brandTint : Color.clear)
-                    .padding(.horizontal, OrbitTokens.Space.listInset)
-                    .padding(.vertical, 1)
-            )
+        self.modifier(OrbitListRowHoverModifier(selected: selected, minHeight: minHeight))
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: same web row background as `orbitListRow(selected:minHeight:)`, driven by a caller that already
+    /// tracks hover for its own hover-revealed controls (avoiding a second `.onHover` on the same row).
+    @ViewBuilder func orbitListRow(selected: Bool, hovered: Bool, minHeight: CGFloat = 0) -> some View {
+        #if os(macOS)
+        self.modifier(OrbitListRowBackgroundModifier(selected: selected, hovered: hovered, minHeight: minHeight))
         #else
         self
         #endif
@@ -311,8 +315,20 @@ extension View {
     @ViewBuilder func orbitWebWindowChrome() -> some View {
         #if os(macOS)
         self.background(WebWindowChrome())
-            .toolbarBackground(.hidden, for: .windowToolbar)
+            .modifier(WindowToolbarHidden())
+            .modifier(WindowContainerCanvas())
             .modifier(WindowTitleRemoved())
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: keeps the detail column free of a system toolbar backdrop or top scroll-edge pocket so the inset panel
+    /// extends cleanly up to 8pt below the window's top on both macOS 15 and macOS 26+. No-op on iOS.
+    @ViewBuilder func orbitDetailTopChrome() -> some View {
+        #if os(macOS)
+        self.modifier(WindowToolbarHidden())
+            .modifier(DetailTopScrollEdgeHidden())
         #else
         self
         #endif
@@ -426,6 +442,7 @@ private struct WebWindowChrome: NSViewRepresentable {
 
         func apply() {
             guard let window else { return }
+            if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
             if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
@@ -464,6 +481,46 @@ enum SplitDividerHiding {
     static func apply(to split: NSSplitView) {
         for view in split.subviews where NSStringFromClass(type(of: view)).hasSuffix("SplitDividerView") {
             if view.alphaValue != 0 { view.alphaValue = 0 }
+        }
+        if let controller = split.delegate as? NSSplitViewController {
+            for item in controller.splitViewItems where item.titlebarSeparatorStyle != .none {
+                item.titlebarSeparatorStyle = .none
+            }
+        }
+    }
+}
+
+/// Hides the window toolbar's own background so the panel and canvas run seamlessly behind it.
+private struct WindowToolbarHidden: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content.toolbarBackground(.hidden, for: .windowToolbar)
+        }
+    }
+}
+
+/// Paints the window's SwiftUI container backdrop with the canvas grey so no default white titlebar strip shows
+/// behind the inset panel on macOS 15+.
+private struct WindowContainerCanvas: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.containerBackground(OrbitTokens.Palette.canvas, for: .window)
+        } else {
+            content
+        }
+    }
+}
+
+/// Suppresses macOS 26's top scroll-edge pocket over the detail column so scrolling content inside the panel
+/// does not trigger a translucent/white band across the top of the right half.
+private struct DetailTopScrollEdgeHidden: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
         }
     }
 }
@@ -524,6 +581,63 @@ private struct TableHighlightRemover: NSViewRepresentable {
             }
             return nil
         }
+    }
+}
+
+/// Tracks hover on a macOS list row and delegates to `OrbitListRowBackgroundModifier` so unselected
+/// rows take `--bg-hover` and selected rows take `--brand-tint-hover` under the pointer, matching web.
+private struct OrbitListRowHoverModifier: ViewModifier {
+    let selected: Bool
+    let minHeight: CGFloat
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(OrbitListRowBackgroundModifier(selected: selected, hovered: hovering, minHeight: minHeight))
+            .onHover { hovering = $0 }
+    }
+}
+
+/// Horizontal inset of the macOS `orbitListRow` background pill from the list's edges.
+/// Defaults to `OrbitTokens.Space.listInset` (8pt); the session list sets `OrbitTokens.Space.paneGutter` (20pt)
+/// so its row pills align flush with its header controls.
+private struct OrbitListRowInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = OrbitTokens.Space.listInset
+}
+
+extension EnvironmentValues {
+    var orbitListRowHorizontalInset: CGFloat {
+        get { self[OrbitListRowInsetKey.self] }
+        set { self[OrbitListRowInsetKey.self] = newValue }
+    }
+}
+
+/// Draws the web list row's selection and hover background pill (`--brand-tint`, `--brand-tint-hover`,
+/// `--bg-hover`) on macOS.
+private struct OrbitListRowBackgroundModifier: ViewModifier {
+    @Environment(\.orbitListRowHorizontalInset) private var horizontalInset
+    let selected: Bool
+    let hovered: Bool
+    let minHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .font(.orbitListTitle)
+            .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
+            .contentShape(Rectangle())
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(Self.fill(selected: selected, hovered: hovered))
+                    .padding(.horizontal, horizontalInset)
+                    .padding(.vertical, 1)
+            )
+    }
+
+    private static func fill(selected: Bool, hovered: Bool) -> Color {
+        if selected {
+            return hovered ? OrbitTokens.Palette.brandTintHover : OrbitTokens.Palette.brandTint
+        }
+        return hovered ? OrbitTokens.Palette.bgHover : Color.clear
     }
 }
 #endif

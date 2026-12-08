@@ -7,7 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandbox, ManagedSandboxEvent } from '@prisma/client';
+import type { ManagedSandbox, ManagedSandboxEvent, Prisma } from '@prisma/client';
 import { PermissionMode, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
@@ -28,6 +28,13 @@ import {
   parseAccountSandboxPageQuery,
   SANDBOX_HISTORY_GROUPS,
 } from './sandbox-account-page';
+import {
+  fetchRunnerSandboxPage,
+  parseRunnerSandboxPageQuery,
+  runnerSandboxBucketWhere,
+  runnerSandboxQueryWhere,
+  runnerSandboxStateWhere,
+} from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
 import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
@@ -199,6 +206,13 @@ export interface AccountSandboxView extends SandboxView {
 /** One page of an account's sandboxes (`GET /sandboxes/account/page`, §9). */
 export interface AccountSandboxPage {
   items: AccountSandboxView[];
+  nextCursor: string | null;
+  total: number;
+}
+
+/** One page of kept sandboxes for agents and the CLI (`GET /runner/sandboxes/page`). */
+export interface RunnerSandboxPage {
+  items: SandboxView[];
   nextCursor: string | null;
   total: number;
 }
@@ -422,6 +436,84 @@ export class SandboxControl {
       ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
     }));
+  }
+
+  /**
+   * Paginated, filterable list of the account's kept sandboxes (`GET /runner/sandboxes/page`):
+   * calling session's first, then other active/queued, then other stopped (wakeable), then other failed,
+   * newest first within each bucket. Mounts and queue positions are read only for the page returned.
+   */
+  async listPage(
+    caller: SandboxCaller,
+    query: { cursor?: string; limit?: string; query?: string; state?: string; mine?: string },
+  ): Promise<RunnerSandboxPage> {
+    const lifecycle = this.lifecycle();
+    const session = await this.callingSession(caller);
+    const parsed = parseRunnerSandboxPageQuery(query);
+    const sessionId = session?.id ?? null;
+
+    const commonClauses: Prisma.ManagedSandboxWhereInput[] = [
+      { accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
+    ];
+    const queryWhere = runnerSandboxQueryWhere(parsed.query, parsed.queryIdMatch);
+    if (queryWhere) commonClauses.push(queryWhere);
+
+    const countWhere: Prisma.ManagedSandboxWhereInput = {
+      AND: [
+        ...commonClauses,
+        runnerSandboxStateWhere(parsed.state),
+        ...(parsed.mine ? [{ runsForSessionId: sessionId }] : []),
+      ],
+    };
+
+    const [total, page] = await Promise.all([
+      this.prisma.managedSandbox.count({ where: countWhere }),
+      fetchRunnerSandboxPage(
+        async ({ bucket, after, take }) => {
+          const bucketWhere = runnerSandboxBucketWhere(bucket, sessionId, parsed.mine, parsed.state);
+          if (!bucketWhere) return [];
+          const and: Prisma.ManagedSandboxWhereInput[] = [...commonClauses, bucketWhere];
+          if (after) {
+            and.push({
+              OR: [
+                { createdAt: { lt: after.createdAt } },
+                { createdAt: after.createdAt, id: { lt: after.id } },
+              ],
+            });
+          }
+          return this.prisma.managedSandbox.findMany({
+            where: { AND: and },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take,
+          });
+        },
+        {
+          cursor: parsed.cursor,
+          limit: parsed.limit,
+          sessionId,
+          mine: parsed.mine,
+        },
+      ),
+    ]);
+
+    const rows = page.rows;
+    const [mounts, views] = await Promise.all([
+      sandboxMountViews(
+        this.prisma,
+        rows.filter((row) => (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)).map((row) => row.id),
+        new Date(),
+      ),
+      Promise.all(rows.map((row) => this.view(row))),
+    ]);
+
+    return {
+      items: rows.map((row, index) => ({
+        ...views[index],
+        ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
+      })),
+      nextCursor: page.nextCursor,
+      total,
+    };
   }
 
   /** The titles of the account's own sessions among `ids`; one that is gone, or another account's, has none. */

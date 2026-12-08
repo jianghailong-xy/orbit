@@ -196,18 +196,22 @@ struct ConsoleView: View {
                                         bandOpened: $bandOpened, showsStatusBar: showsStatusBar)
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            transcript
-                // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
-                // the transcript runs on clear behind the band and the folded pill, and only their
-                // glass softens it. Left to the system, the edge turned hard — a white band the
-                // screen's width behind the folded pill (beta.116) — and the soft style's
-                // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
-                .scrollEdgeEffectHidden(true, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
-                }
+            VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
+                transcript
+                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                    // the transcript runs on clear behind the band and the folded pill, and only their
+                    // glass softens it. Left to the system, the edge turned hard — a white band the
+                    // screen's width behind the folded pill (beta.116) — and the soft style's
+                    // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
+                    .scrollEdgeEffectHidden(true, for: .bottom)
+                    .safeAreaBar(edge: .bottom, spacing: 0) {
+                        AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
+                    }
+            }
         } else {
             VStack(spacing: 0) {
+                if opensTasksOverPage { iPadHeader }
                 transcript
                 AnyView(composerBand(console))
             }
@@ -236,9 +240,16 @@ struct ConsoleView: View {
                 .truncationMode(.tail)
                 .accessibilityAddTraits(.isHeader)
             if let session { SessionCoordinatorBadge(session: session) }
+            if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
+                macTaskBadge(session)
+            }
             Spacer(minLength: 8)
             if let session {
                 HStack(spacing: 6) {
+                    if session.effectiveLifecycleState != .trash,
+                       let projectID = SessionProjectSheet.projectID(of: session) {
+                        macProjectSessionsButton(projectID, session: session)
+                    }
                     sessionMenu(session)
                         .macPlainMenu()
                         .help("More actions")
@@ -259,12 +270,41 @@ struct ConsoleView: View {
                 }
             }
         }
-        // Level with the list head's name beside it; the window's own band above holds the traffic lights.
+        // Level with the list head's name beside it (`AgentsView.macListHeader`) inside the full-height panel.
         .frame(height: 24)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
-        .padding(.top, 2)
+        .padding(.top, 20)
         .padding(.bottom, 10)
+    }
+
+    /// The `Task ›` pill beside a task run's title on macOS (mirroring web's `.coordinator-badge-link`
+    /// in `WorkspaceView.tsx`): toggles the docked Task right sidebar open or closed.
+    private func macTaskBadge(_ session: Session) -> some View {
+        let isOpen = appModel.isOwnTaskSidebarOpen(for: session)
+        return Button {
+            appModel.toggleTaskSidebar(for: session)
+        } label: {
+            HStack(spacing: 3) {
+                Text(TaskRunCardCopy.kicker)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(isOpen ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(isOpen ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.fillMuted, in: Capsule())
+            .overlay(Capsule().strokeBorder(isOpen ? OrbitTokens.Palette.brandBorder : Color.clear, lineWidth: 1))
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(isOpen ? "Close task sidebar" : "Open task sidebar")
+        .accessibilityLabel("Task")
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityAddTraits(isOpen ? [.isSelected] : [])
+        .accessibilityIdentifier("session-task-sidebar-button")
     }
     #endif
 
@@ -708,24 +748,29 @@ struct ConsoleView: View {
         // or task a session belongs to are in the menu; whether it runs, the composer's stop button
         // says.
         .toolbar {
-            // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
-            // every member's (owner 2026-11-11, docs/mocks/project-sessions-column board 5). Only a
-            // phone's stack: the iPad and the Mac keep the project's page in their own column.
-            if opensPagesOverConsole,
-               let projectID = SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) {
-                ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                // A landing session is platform work (LS6): its page carries the ⋯ menu the design
-                // gives it, and none of the conversation's own actions — no rename, share, pin,
-                // move or complete. The frame still shows Back, which is how a reader leaves.
-                if appModel.session(id: sessionID)?.isLanding != true {
-                    if let session = appModel.session(id: sessionID) {
-                        sessionMenu(session)
-                    } else {
-                        Button {} label: { Image(systemName: "ellipsis") }
-                            .disabled(true)
-                            .accessibilityLabel("Session actions")
+            // On iPad (`opensTasksOverPage`), `iPadHeader` draws the conversation header (title,
+            // `Task ›`, `⋯`) strictly inside the conversation column so it stays clear of the
+            // docked Task right sidebar; iPhone keeps the system navigation bar items here.
+            if !opensTasksOverPage {
+                // The project's sessions, left of the ⋯ menu, on the coordinator's conversation and on
+                // every member's (owner 2026-11-11, docs/mocks/project-sessions-column board 5). Only a
+                // phone's stack: the iPad and the Mac keep the project's page in their own column.
+                if opensPagesOverConsole,
+                   let projectID = SessionProjectSheet.projectID(of: appModel.session(id: sessionID)) {
+                    ToolbarItem(placement: .topBarTrailing) { projectSessionsButton(projectID) }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    // A landing session is platform work (LS6): its page carries the ⋯ menu the design
+                    // gives it, and none of the conversation's own actions — no rename, share, pin,
+                    // move or complete. The frame still shows Back, which is how a reader leaves.
+                    if appModel.session(id: sessionID)?.isLanding != true {
+                        if let session = appModel.session(id: sessionID) {
+                            sessionMenu(session)
+                        } else {
+                            Button {} label: { Image(systemName: "ellipsis") }
+                                .disabled(true)
+                                .accessibilityLabel("Session actions")
+                        }
                     }
                 }
             }
@@ -786,6 +831,33 @@ struct ConsoleView: View {
         // phone's nav-bar menu does, and Share is the button beside it. The window toolbar keeps none of
         // the session's actions (board docs/mocks/macos-web-alignment, session row "Header").
         .sessionRenameAlert(isPresented: $renaming, draft: $renameDraft, sessionID: sessionID)
+        // Keep the conversation header's Project sessions count and spinner current while the
+        // right-hand project column is closed (open, SessionProjectPage polls these itself).
+        .task(id: macProjectButtonReadAddress) {
+            if let address = macProjectButtonReadAddress { await appModel.loadProjectSessions(address) }
+            guard let address = macProjectButtonReadAddress else { return }
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { @MainActor in
+                    await ViewPoll.run(appModel, every: 4, inFlight: { 4 }) {
+                        await appModel.pollProjectSessions(address)
+                    }
+                }
+                group.addTask { @MainActor in
+                    await appModel.loadProjectIntegration(address)
+                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                       inFlight: { appModel.projectSessionsLandingRunning ? 4 : nil }) {
+                        await appModel.loadProjectIntegration(address)
+                    }
+                }
+                group.addTask { @MainActor in
+                    await appModel.loadProjectMerge(address)
+                    await ViewPoll.run(appModel, every: 15, hints: { appModel.projectHints },
+                                       inFlight: { appModel.projectSessionsMergeRunning ? 4 : nil }) {
+                        await appModel.loadProjectMerge(address)
+                    }
+                }
+            }
+        }
         .sheet(item: $taggingSession) { session in
             SessionTagSheet(session: session)
                 .environment(appModel)
@@ -890,6 +962,95 @@ struct ConsoleView: View {
         .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("project-sessions-button")
+    }
+
+    /// The conversation's own header bar on iPad (`opensTasksOverPage`), matching `macHeader` and
+    /// aligned horizontally with the docked Task right sidebar's `dockedTopBar` (`52pt` + hairline).
+    @ViewBuilder
+    private var iPadHeader: some View {
+        let session = appModel.session(id: sessionID)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityAddTraits(.isHeader)
+                if let session { SessionCoordinatorBadge(session: session) }
+                if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
+                    iPadTaskBadge(session)
+                }
+                Spacer(minLength: 8)
+                if session?.isLanding != true {
+                    if let session {
+                        sessionMenu(session)
+                            .tint(.primary)
+                            .frame(width: 32, height: 32)
+                    } else {
+                        Button {} label: { Image(systemName: "ellipsis") }
+                            .disabled(true)
+                            .frame(width: 32, height: 32)
+                            .accessibilityLabel("Session actions")
+                    }
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: 52)
+            Divider()
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    /// The `Task ›` pill beside a task run's title on iPad (mirroring `macTaskBadge` and web).
+    private func iPadTaskBadge(_ session: Session) -> some View {
+        let isOpen = appModel.isOwnTaskSidebarOpen(for: session)
+        return Button {
+            appModel.toggleTaskSidebar(for: session)
+        } label: {
+            HStack(spacing: 3) {
+                Text(TaskRunCardCopy.kicker)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(isOpen ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(isOpen ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
+            .overlay(Capsule().strokeBorder(isOpen ? Color.accentColor.opacity(0.35) : Color.clear, lineWidth: 1))
+            .fixedSize(horizontal: true, vertical: false)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Task")
+        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityAddTraits(isOpen ? [.isSelected] : [])
+        .accessibilityIdentifier("session-task-sidebar-button")
+    }
+    #else
+    /// What the Mac conversation reads for its Project sessions header button while the right-hand
+    /// column is folded or showing another project.
+    private var macProjectButtonReadAddress: SessionProjectAddress? {
+        guard let session = appModel.session(id: sessionID),
+              session.effectiveLifecycleState != .trash,
+              let projectID = SessionProjectSheet.projectID(of: session),
+              !appModel.isMacProjectColumnShowing(projectID) else { return nil }
+        return appModel.macProjectButtonAddress(for: projectID, session: session)
+    }
+
+    /// The Mac conversation header's Project sessions button (web `.workspace-header-project`, left
+    /// of ⋯ and Share, docs/mocks/project-sessions-column boards 2–4): shows the project glyph (or
+    /// brand spinner while active) and the session count, tinted brand blue while open and muted
+    /// grey while folded.
+    private func macProjectSessionsButton(_ projectID: String, session: Session) -> some View {
+        let count = appModel.projectSessionCount(projectID)
+        let active = appModel.projectActive(projectID)
+        let shown = appModel.isMacProjectColumnShowing(projectID)
+        return MacProjectSessionsHeaderButton(count: count, active: active, shown: shown) {
+            appModel.toggleMacProjectColumn(projectID: projectID, session: session)
+        }
     }
     #endif
 
@@ -1912,7 +2073,7 @@ struct TranscriptView: View {
     /// this client holds, and which tasks a task waits on, off the project's dependency graph — read
     /// only once a group is opened (`ConsoleModel.wantExchangeTree`).
     private var exchangeTreeLookup: ExchangeTreeLookup {
-        let graph = OrbitExchangeFold.upstream(from: console.exchangeGraph)
+        let graph = console.exchangeUpstream
         var taskBySession: [String: String] = [:]
         for session in app.sessions {
             if let taskId = session.taskId, !taskId.isEmpty { taskBySession[PublicID.storageKey(session.id)] = taskId }
@@ -2046,7 +2207,7 @@ struct TranscriptView: View {
             // No `AnchorRow`, for the steps line's reason: a fold over turns Orbit opened is no
             // "Your question". Opened, it draws each turn's rows through this same function.
             OrbitExchangeFoldView(
-                exchanges: turns, reveal: console.revealedItemID, lookup: exchangeTreeLookup,
+                exchanges: turns, reveal: console.revealedItemID, lookup: { exchangeTreeLookup },
                 want: { console.wantExchangeTree(projectID: app.session(id: console.sessionID)?.projectId) },
                 render: { AnyView(transcriptRow($0)) })
         case .statusCard(let card):
@@ -3207,3 +3368,50 @@ extension TranscriptView {
         self.hidesStickyQuestion = true
     }
 }
+
+#if os(macOS)
+/// The conversation header's Project sessions button (web `.workspace-header-project`,
+/// docs/mocks/project-sessions-column boards 2–4): brand-tinted while open, muted grey while folded,
+/// with subtle hover fill.
+private struct MacProjectSessionsHeaderButton: View {
+    let count: Int?
+    let active: Bool
+    let shown: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if active {
+                    SpinnerGlyph(color: OrbitTokens.Palette.brand).frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: SessionProjectSheet.glyph)
+                        .font(.orbitGlyph)
+                }
+                if let count {
+                    Text("\(count)")
+                        .font(.orbitMeta.weight(.medium))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(shown ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(shown ? OrbitTokens.Palette.brandTint
+                          : hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(SessionProjectSheet.buttonLabel)
+        .accessibilityLabel(SessionProjectSheet.buttonLabel)
+        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("project-sessions-button")
+    }
+}
+#endif

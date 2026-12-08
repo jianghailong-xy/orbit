@@ -3903,7 +3903,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // project_integration_job_event_main_sync_held_chk (1582), project_integration_job_retry_kind_chk
       // (0368), and project_integration_job_task_inflight_key (1527). No task row, preserved
       // trigger/function, or DONE fence is named.
-      '2236_stage_task_constraints'],
+      '2236_stage_task_constraints',
+      // 2246 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
+      // change of it; 2247 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
+      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
+      // from 1890-1891 above main's 2227 and every other branch's 2234 when main took 1900-2227.
+      '2246_session_schedule_chat',
+      '2247_session_schedule_chat_index',
+      // 2248 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
+      // preserved relation, trigger, function or DONE fence changes. Renumbered from 1892 with 2246.
+      '2248_conversation_turn_schedule_context'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

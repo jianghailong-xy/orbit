@@ -923,7 +923,7 @@ class TasksProjectsDeviceTest {
         capture("a11c-merge-pushing")
         http("/__control", """{"promotionExecution":{"state":"QUEUED","startedAt":"2026-10-05T00:00:00.000Z"}}""")
         tap("card-review:close"); awaitGone("card-review")
-        compose.onNodeWithText("Check status").performScrollTo().performClick()
+        compose.runOnIdle { app.realtime.refreshSession() }
         awaitText("Merge into main queued")
         awaitScrollTo("transcript-list", hasTestTag("promotion:promotion1:preview")); tap("promotion:promotion1:preview"); awaitTag("card-review")
         awaitText("confirmed — queued to merge into main")

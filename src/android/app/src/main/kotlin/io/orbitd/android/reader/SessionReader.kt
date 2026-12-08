@@ -100,14 +100,23 @@ import io.orbitd.android.cards.LocalRevealItemCard
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.cards.NeedsYouLogic
+import io.orbitd.android.cards.SessionCardItem
 import io.orbitd.android.cards.SessionCardsReads
+import io.orbitd.android.cards.SessionDoneCardItem
+import io.orbitd.android.cards.SessionPromotionReceiptItem
 import io.orbitd.android.cards.rememberSessionCards
+import io.orbitd.android.cards.rememberSessionCardsEnv
 import io.orbitd.android.core.cards.BackgroundRow
 import io.orbitd.android.core.cards.CardFamily
 import io.orbitd.android.core.cards.CardPreviews
+import io.orbitd.android.core.cards.CoordinatorCleanStart
+import io.orbitd.android.core.cards.PromotionCards
+import io.orbitd.android.core.cards.SessionCardPlacement
 import io.orbitd.android.cards.ReaderSide
 import io.orbitd.android.cards.SessionCards
 import io.orbitd.android.cards.SessionRunStartCard
+import io.orbitd.android.projects.ProjectDoc
+import io.orbitd.android.projects.ProjectDone
 import io.orbitd.android.schedule.ScheduleConversationInsert
 import io.orbitd.android.schedule.ScheduleInsert
 import io.orbitd.android.schedule.ScheduleRunStatusCard
@@ -263,9 +272,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // The record a jump landed on, held there like the opened card: the line's seq and the offset it was placed at.
     var recordHeld by remember(model) { mutableStateOf<Pair<Long, Int>?>(null) }
     val recordAt = remember(model) { LongArray(1) }
-    // Rows start after the items the list draws ahead of them ("loading", "older", "handoff-note", "created-workspace"); the list's
-    // builder writes it, so a jump counts what is there.
+    // Rows start after the items the list draws ahead of them ("loading", "head-cards", "older", "handoff-note", "created-workspace");
+    // the list's builder writes each anchor index so jumps, focus and readerSide always count what is actually emitted.
+    val headCardsIndex = remember(model) { IntArray(1) { 0 } }
+    val olderItemIndex = remember(model) { IntArray(1) { 0 } }
     val rowsStart = remember(model) { IntArray(1) { 1 } }
+    val tailCardsIndex = remember(model) { IntArray(1) { 0 } }
     val releaseHolds = {
         CardFocus.release(route.id!!); recordHeld = null
         if (CardFocus.pending(route.id!!) == CardFocus.WAITING) CardFocus.spend(route.id!!)
@@ -555,10 +567,58 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     var placedAtCards by remember(model) { mutableStateOf(false) }
     var listHeight by remember { mutableIntStateOf(0) }
     var cardsSize by remember { mutableIntStateOf(0) }
+    // The questions whose answers the turns on screen hand to the coordinator — the window's, and at the live tail the accepted head and
+    // the queue — are drawn by those turns, from the rail's records, and not again in the rail (`AnsweredQuestions`).
+    val answeredQuestions = remember(state.session?.snapshot, state.session?.fresh, cards.answered, cards.previous, rows, accepted, queued, liveTail) {
+        val tail = if (liveTail) accepted + queued.map { it.event } else emptyList()
+        AnsweredQuestions(state.session?.let(cards::shown).orEmpty(), rows.map { it.event } + tail)
+    }
+    // Decision/request cards placed inline by their moment (receipts, closed questions, merge receipts, blocked merges, exceptions,
+    // reviewer returns, recorded project-done receipts) or at the tail (live questions, pending approvals), matching iOS `TranscriptRows`.
+    val sessionCreatedAt = state.session?.snapshot?.detail?.text("createdAt")
+    val rowTimes = remember(shownRows) { shownRows.map { it.event.ts } }
+    val visibleCards = remember(state.session?.snapshot, state.session?.fresh, cards.answered, cards.previous, cards.merged, cards.graph, answeredQuestions) {
+        state.session?.let(cards::shown).orEmpty().filterNot { answeredQuestions.leftToItsTurn(it) }
+    }
+    val placedCards = remember(sessionCreatedAt, rowTimes, visibleCards) {
+        SessionCardPlacement.place(sessionCreatedAt, rowTimes, visibleCards)
+    }
+    val orderedVisibleCards = remember(placedCards) {
+        placedCards.head + placedCards.after.entries.sortedBy { it.key }.flatMap { it.value } + placedCards.tail
+    }
+    val placedMerges = remember(sessionCreatedAt, rowTimes, cards.merged) {
+        SessionCardPlacement.placeMerges(sessionCreatedAt, rowTimes, PromotionCards.receipts(cards.merged))
+    }
+    val donePlacement = remember(sessionCreatedAt, rowTimes, state.session?.snapshot) {
+        val snap = state.session?.snapshot ?: return@remember null
+        if (snap.detail.text("projectId") == null) return@remember null
+        val doc = snap.standing["project"] as? JsonObject ?: return@remember null
+        val live = ProjectDone.live(snap.standing["openItems"] as? JsonObject, ProjectDoc.status(doc))
+        if (live != null || !ProjectDone.recorded(doc, null)) return@remember null
+        SessionCardPlacement.placeDoneReceipt(sessionCreatedAt, rowTimes, doc.text("doneAt"))
+    }
+    val doneAtHead = donePlacement == CoordinatorCleanStart.Placement.Head
+    val doneAfterIndex = (donePlacement as? CoordinatorCleanStart.Placement.After)?.index
+    val doneInTail = donePlacement == null
+    val hasHeadDecisionCards = placedCards.head.isNotEmpty() || placedMerges.head.isNotEmpty() || doneAtHead
+    // The list item an inline owner request or inline/head decision card is drawn in; null for tail cards.
+    val cardHostIndex: (String) -> Int? = { row ->
+        if (row.startsWith(NeedsYouLogic.ownerRequestPrefix)) {
+            val id = row.removePrefix(NeedsYouLogic.ownerRequestPrefix)
+            ownerPlacedAll.entries.firstOrNull { e -> e.value.any { it.id == id } }
+                ?.let { if (it.key < 0) olderItemIndex[0] else rowsStart[0] + it.key }
+        } else {
+            when (val slot = placedCards.slotOf(row)) {
+                -1 -> headCardsIndex[0]
+                null -> null
+                else -> rowsStart[0] + slot
+            }
+        }
+    }
     // Held in place (web `landingRef`): the opened card, or a jumped-to record, is put back whenever the conversation changes around
     // it, until the reader takes the scroller, goes to the tail, or nothing has changed for HOLD_QUIET_MS.
     val heldCard = CardFocus.held(route.id!!)
-    LaunchedEffect(heldCard?.key, state.window.events, cardsSize, state.session?.let(cards::shown)?.size) {
+    LaunchedEffect(heldCard?.key, state.window.events, cardsSize, placedCards.head.size, placedCards.after.size, placedCards.tail.size) {
         val held = heldCard ?: return@LaunchedEffect
         if (!CardFocus.reapply(route.id!!)) return@LaunchedEffect
         // Once the change has been laid out: how far the card stands from where it was brought to, and back by that much.
@@ -589,7 +649,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     LaunchedEffect(placed) {
         if (!placed || !ontoWaitingCard || placedAtCards || route.recordId != null) return@LaunchedEffect
         positioning = true
-        list.scrollToItem((list.layoutInfo.totalItemsCount - 2 - queuedShown).coerceAtLeast(0))
+        val targetHost = CardFocus.resolve(CardFocus.WAITING, orderedVisibleCards)?.let(cardHostIndex)
+        list.scrollToItem(targetHost ?: tailCardsIndex[0].coerceAtLeast(0))
         placedAtCards = true
         positioning = false
     }
@@ -608,22 +669,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         if (!olderVisible || !state.window.hasOlder || state.loading || state.denied) return@LaunchedEffect
         model.older()
     }
-    // The questions whose answers the turns on screen hand to the coordinator — the window's, and at the live tail the accepted head and
-    // the queue — are drawn by those turns, from the rail's records, and not again in the rail (`AnsweredQuestions`).
-    val answeredQuestions = remember(state.session?.snapshot, state.session?.fresh, cards.answered, cards.previous, rows, accepted, queued, liveTail) {
-        val tail = if (liveTail) accepted + queued.map { it.event } else emptyList()
-        AnsweredQuestions(state.session?.let(cards::shown).orEmpty(), rows.map { it.event } + tail)
-    }
-    // The list item an inline owner request is drawn in: its host row's, or the "older" item ahead of every row (-1).
-    val ownerHostIndex: (String) -> Int? = { row ->
-        val id = row.removePrefix(NeedsYouLogic.ownerRequestPrefix)
-        ownerPlacedAll.entries.firstOrNull { e -> e.value.any { it.id == id } }?.let { rowsStart[0] + it.key }
-    }
-    // A state the side reads, so a request that arrives after the first composition steers it too.
-    val firstOwnerHost by rememberUpdatedState(belowRows.firstOrNull()?.rowId
-        ?.takeIf { it.startsWith(NeedsYouLogic.ownerRequestPrefix) }?.let(ownerHostIndex))
+    // A state the side reads, so a request or inline exception that arrives after the first composition steers it too.
+    val firstBelowHost by rememberUpdatedState(belowRows.firstOrNull()?.rowId?.let(cardHostIndex))
     val readerSide by remember(list) { derivedStateOf {
-        val host = firstOwnerHost
+        val host = firstBelowHost
         val topItem = list.layoutInfo.visibleItemsInfo.lastOrNull { it.offset <= list.layoutInfo.viewportStartOffset }
         if (host != null && topItem != null) return@derivedStateOf if (host <= topItem.index) ReaderSide.ABOVE else ReaderSide.BELOW
         when (val top = topLineItem(list.layoutInfo.visibleItemsInfo, list.layoutInfo.viewportStartOffset)) {
@@ -633,15 +682,23 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         }
     } }
     val scope = rememberCoroutineScope()
-    // A press on what waits in this conversation: unpin the reader and show the waiting card, which the card rail brings into
+    // A press on what waits in this conversation: unpin the reader and show the waiting card, which the card brings into
     // view; a card answered in a review opens it, over the card it scrolled to (A08-3, iOS 419fa780b).
     val showWaiting: (String) -> Unit = { row ->
         follow = false
         scope.launch {
-            val host = if (row.startsWith(NeedsYouLogic.ownerRequestPrefix)) ownerHostIndex(row) else null
-            if (host != null) { list.scrollToItem(host); return@launch }
-            // The rail is the item before the queue and the tail; a card in it is brought into view once it is drawn.
-            list.scrollToItem((list.layoutInfo.totalItemsCount - 2 - queuedShown).coerceAtLeast(0))
+            val host = cardHostIndex(row)
+            if (host != null) {
+                list.scrollToItem(host)
+                if (!row.startsWith(NeedsYouLogic.ownerRequestPrefix)) {
+                    CardFocus.request(route.id!!, row)
+                    state.session?.let { live -> cards.shown(live).firstOrNull { it.key == row } }
+                        ?.takeIf { CardPreviews.preview(it) != null }?.let { cards.open(it.key) }
+                }
+                return@launch
+            }
+            // Tail cards live in `interaction-cards`; a card there is brought into view once it is drawn.
+            list.scrollToItem(tailCardsIndex[0].coerceAtLeast(0))
             CardFocus.request(route.id!!, row)
             state.session?.let { live -> cards.shown(live).firstOrNull { it.key == row } }
                 ?.takeIf { CardPreviews.preview(it) != null }?.let { cards.open(it.key) }
@@ -942,6 +999,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards,
         LocalLandingCandidates provides landingCandidateHost) {
         SessionCardsReads(cards)
+        val cardsEnv = rememberSessionCardsEnv(cards, orderedVisibleCards)
         BoxWithConstraints(Modifier.fillMaxSize()) {
         val view = LocalView.current
         val composerHeight = ComposerFold.height(maxHeight, WindowInsets.ime.getBottom(LocalDensity.current), ComposerFold.windowIme(view), composerFocused)
@@ -1039,7 +1097,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         ScheduleRunStatusCard(scheduledRun, scheduleRunStatus, scheduleStatusKind, scheduled, route.id!!, runner,
                             engine?.let(ProviderEngines::cliName) ?: "The engine",
                             openSchedule = { open(OrbitRoute(Destination.SCHEDULED, it, origin = Origin.LINK)) },
-                            openRun = { open(OrbitRoute(Destination.SESSION, it, folderId = ScheduledRunsFolder.ID)) })
+                            openRun = { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) })
                     }
                 }
             } else {
@@ -1065,9 +1123,17 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     val index = ownerPlaced.entries.firstOrNull { (_, asked) -> asked.any { CardFocus.ownerRequest(it.id) == ownerFocus } }?.key
                         ?: return@LaunchedEffect
                     follow = false
-                    // Ahead of the rows: the loading line until the window is seeded, the older-messages item, and the created-workspace line.
-                    val lead = (if (displayedWindow.seeded || hasLocalTail) 0 else 1) + 1 + (if (createdWorkspaceLine != null && !displayedWindow.hasOlder) 1 else 0)
-                    list.scrollToItem(if (index < 0) 0 else index + lead)
+                    list.scrollToItem(if (index < 0) olderItemIndex[0] else rowsStart[0] + index)
+                }
+                // A project item / push / notification opened this conversation onto a decision card placed at the head or inline:
+                // scroll to its host item once placed so the card composes and runs its bring-into-view.
+                val inlineCardFocus = CardFocus.pending(route.id!!)?.takeUnless { it.startsWith(CardFocus.OWNER_REQUEST) || it == CardFocus.WAITING }
+                LaunchedEffect(inlineCardFocus, placedCards, placed) {
+                    if (inlineCardFocus == null || !placed) return@LaunchedEffect
+                    val target = orderedVisibleCards.firstOrNull { CardFocus.matches(inlineCardFocus, it.key) } ?: return@LaunchedEffect
+                    val host = cardHostIndex(target.key) ?: return@LaunchedEffect
+                    follow = false
+                    list.scrollToItem(host)
                 }
                 val schedulePlaced = remember(displayedRows, scheduleInserts) { ScheduleInsert.place(displayedRows.map { it.event.ts }, scheduleInserts) }
                 // A page chat's cards, each after the last row of its turn (web `useDriveChatCards`); the rest go under the conversation.
@@ -1107,7 +1173,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 } else 12.dp
                 val listTopPaddingPx = with(LocalDensity.current) { listTopPadding.roundToPx() }
                 val dismissKeyboard = rememberDismissKeyboard()
+                // Only opens without a record jump run the initial card focus; provide the capsule-cleared viewport to head, inline and tail cards.
+                val cardViewport = if (ontoWaitingCard && !placedAtCards && route.recordId == null) 0 else (listHeight - listTopPaddingPx).coerceAtLeast(0)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
+                CompositionLocalProvider(LocalCardViewport provides cardViewport) {
                 LazyColumn(Modifier.fillMaxSize().fadesIntoComposerBand().onSizeChanged {
                     listHeight = it.height
                     if (viewport.resized(it.height, placed && follow && state.window.newerAfter == null)) repin++
@@ -1119,7 +1188,23 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     // No room under the rows but the tail row's own: every follow and jump lands on it (iOS 9d3751ec2).
                     // iOS `rowInsets`: 16 at the sides, 6 above and below every row, so 12 between two.
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = listTopPadding), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (!displayedWindow.seeded && !hasLocalTail) item(key = "loading") { LoadingMessage("Loading messages…") }
+                    var itemIdx = 0
+                    if (!displayedWindow.seeded && !hasLocalTail) { item(key = "loading") { LoadingMessage("Loading messages…") }; itemIdx++ }
+                    // Records since conversation creation that predate the loaded window lead at the HEAD, above `loadOlder` (iOS `TranscriptRows`).
+                    headCardsIndex[0] = itemIdx
+                    if (hasHeadDecisionCards) {
+                        item(key = "head-cards") {
+                            Column(Modifier.fillMaxWidth().testTag("head-decision-cards"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                cardsEnv?.let { env ->
+                                    placedCards.head.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
+                                    if (doneAtHead) SessionDoneCardItem(cards, env, openLink)
+                                }
+                                placedMerges.head.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
+                            }
+                        }
+                        itemIdx++
+                    }
+                    olderItemIndex[0] = itemIdx
                     item(key = "older") {
                         if (displayedWindow.hasOlder) Box(
                             Modifier.fillMaxWidth().padding(vertical = 8.dp)
@@ -1140,14 +1225,16 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             crossingPlaced[-1]?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { crossingStore.open(it.id) } } } }
                         }
                     }
+                    itemIdx++
                     // Board 02 ③: a successor opens with the note its predecessor wrote, and the waits that moved here.
                     val receivedHandoff = CoordinatorHandoff.received(detail)
-                    rowsStart[0] = (if (!displayedWindow.seeded && !hasLocalTail) 1 else 0) + 1 + (if (receivedHandoff != null && displayedWindow.seeded && !displayedWindow.hasOlder) 1 else 0) +
-                        (if (createdWorkspaceLine != null && !displayedWindow.hasOlder) 1 else 0)
-                    if (receivedHandoff != null && displayedWindow.seeded && !displayedWindow.hasOlder) item(key = "handoff-note") { Box(Modifier.conversationCard()) {
-                        HandoffNoteCard(receivedHandoff, io.orbitd.android.core.cards.CoordinatorCleanStart.history(
-                            detail?.text("createdAt"), session?.snapshot?.standing.orEmpty(), cards.merged)) { open(OrbitRoute(Destination.SESSION, it)) }
-                    } }
+                    if (receivedHandoff != null && displayedWindow.seeded && !displayedWindow.hasOlder) {
+                        item(key = "handoff-note") { Box(Modifier.conversationCard()) {
+                            HandoffNoteCard(receivedHandoff, io.orbitd.android.core.cards.CoordinatorCleanStart.history(
+                                detail?.text("createdAt"), session?.snapshot?.standing.orEmpty(), cards.merged)) { open(OrbitRoute(Destination.SESSION, it)) }
+                        } }
+                        itemIdx++
+                    }
                     if (createdWorkspaceLine != null && !displayedWindow.hasOlder) {
                         item(key = "created-workspace") { Box(Modifier.conversationCard()) {
                             // A workspace cloned from GitHub: where its clone stands, from the detail (read at `madeReadAt`) and the stream.
@@ -1190,13 +1277,18 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 },
                             )
                         } }
+                        itemIdx++
                     }
+                    rowsStart[0] = itemIdx
                     itemsIndexed(displayedRows, key = { _, it -> it.key }, contentType = { _, it -> if (it.steps.isNotEmpty()) "steps" else it.event.type }) { index, row ->
                         val asked = ownerPlaced[index]
                         val crossings = crossingPlaced[index]
                         val scheduleThings = schedulePlaced[index]
                         val modeChanges = modePlaced[index]
                         val chatThings = chatPlaced[index]
+                        val decisionThings = placedCards.after[index]
+                        val mergeThings = placedMerges.after[index]
+                        val doneHere = doneAfterIndex == index
                         // The turn's head row sits in its message's item, like the owner's requests, so no list index moves.
                         val head = turnHeads[row.event.seq]?.takeIf { row.event.type == "user" && row.steps.isEmpty() }
                         val held = runnerUpdatingGate?.takeIf { heldSeq != null && row.event.seq == heldSeq }
@@ -1210,38 +1302,55 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 head?.let { TurnHeadLine(it, ticking = sessionLive && row.event.seq == newestHead) }
                             }
                         }
-                        if (asked == null && crossings == null && scheduleThings == null && modeChanges == null && chatThings == null) drawRow()
-                        else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (asked == null && crossings == null && scheduleThings == null && modeChanges == null && chatThings == null &&
+                            decisionThings == null && mergeThings == null && !doneHere) drawRow()
+                        else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             drawRow()
                             modeChanges?.forEach { key(it.key) { PermissionModeLineView(it) } }
                             chatThings?.forEach { key(it.key) { it.content() } }
                             scheduleThings?.forEach { drawSchedule(it) }
                             asked?.forEach { key(it.id) { Box(Modifier.conversationCard()) { OwnerRequestInConversation(it, ownerStore, ownerRunner, openLink, route.id, discussCard) } } }
                             crossings?.forEach { key(it.id) { Box(Modifier.conversationCard()) { CrossingCardView(it, crossingState) { crossingStore.open(it.id) } } } }
+                            cardsEnv?.let { env ->
+                                decisionThings?.forEach { card -> key(cards.handle, card.key, card.binding) { SessionCardItem(card, cards, env, openLink, discussCard) } }
+                                if (doneHere) SessionDoneCardItem(cards, env, openLink)
+                            }
+                            mergeThings?.forEach { receipt -> key(receipt.id) { SessionPromotionReceiptItem(cards, receipt) } }
                         }
                     }
+                    itemIdx += displayedRows.size
                     // Held by its runner's update with no message of the reader's to put the foot row under: the queued page's
                     // explanation, centred on an empty conversation (web `RunnerUpdatingQueued`).
                     val runnerUpdatingPage = runnerUpdatingGate?.takeIf { RunnerUpdating.isRunnerUpdating(it) && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty() }
                     val cloneCard = cloneHeld != null && displayedWindow.seeded && live != null && heldSeq == null && !tailHeld && accepted.isEmpty()
-                    if (cloneCard) item(key = "clone-wait") {
-                        if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CloneWaitNotice(cloneWait, QueuedClone.isFailed(cloneHeld), runnerUpdatingMachine, compact = false)
-                        } else CloneWaitNotice(cloneWait, QueuedClone.isFailed(cloneHeld), runnerUpdatingMachine, compact = true)
+                    if (cloneCard) {
+                        item(key = "clone-wait") {
+                            if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                CloneWaitNotice(cloneWait, QueuedClone.isFailed(cloneHeld), runnerUpdatingMachine, compact = false)
+                            } else CloneWaitNotice(cloneWait, QueuedClone.isFailed(cloneHeld), runnerUpdatingMachine, compact = true)
+                        }
+                        itemIdx++
                     }
-                    else if (runnerUpdatingPage != null) item(key = "runner-updating") {
-                        val openTurn: (String) -> Unit = { open(OrbitRoute(Destination.SESSION, it)) }
-                        if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
-                        } else RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
+                    else if (runnerUpdatingPage != null) {
+                        item(key = "runner-updating") {
+                            val openTurn: (String) -> Unit = { open(OrbitRoute(Destination.SESSION, it)) }
+                            if (displayedRows.isEmpty()) Box(Modifier.fillParentMaxHeight(0.8f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
+                            } else RunnerUpdatingQueued(runnerUpdatingPage, runnerUpdatingMachine, openTurn, later = runnerUpdatingLater)
+                        }
+                        itemIdx++
                     }
                     if (live != null) {
-                        items(live.thinkingDrafts.entries.toList(), key = { "thinking:${it.key}" }) { entry ->
+                        val thinkingDrafts = live.thinkingDrafts.entries.toList()
+                        items(thinkingDrafts, key = { "thinking:${it.key}" }) { entry ->
                             LiveMessage("Thinking", entry.key, entry.value, live.thinkingStartedTs[entry.key], openLink)
                         }
-                        items(live.textDrafts.entries.toList(), key = { "assistant:${it.key}" }) { entry ->
+                        itemIdx += thinkingDrafts.size
+                        val textDrafts = live.textDrafts.entries.toList()
+                        items(textDrafts, key = { "assistant:${it.key}" }) { entry ->
                             LiveMessage("Assistant", entry.key, entry.value, open = openLink)
                         }
+                        itemIdx += textDrafts.size
                         // A07-14: the accepted head at the history's end, ahead of the decisions and the queue, as the transcript draws
                         // a person's turn — no dashes, no "Queued", no Cancel: the runner has it.
                         items(accepted, key = { "accepted:${it.turnId}" }) { head ->
@@ -1257,31 +1366,36 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 gate?.let { RunnerUpdatingFoot(it, runnerUpdatingMachine, Modifier.align(Alignment.End), later = runnerUpdatingLater, cancel = withdraw, runNow = runNow) }
                             }
                         }
+                        itemIdx += accepted.size
                     }
                     if (displayedWindow.newerAfter == null) {
                         // The reader's own message the server has not drawn yet (docs/mocks/composer-sending-bubble): taken, as the
                         // ordinary bubble until the queue or its echo does; on its way, or not sent, as the outbox's bubble.
-                        sentShown?.let { sent -> item(key = "sent:${sent.turnId.ifEmpty { "opening" }}") { SentBubble(sent.words, sent.attachments, openLink) } }
+                        sentShown?.let { sent -> item(key = "sent:${sent.turnId.ifEmpty { "opening" }}") { SentBubble(sent.words, sent.attachments, openLink) }; itemIdx++ }
                         pendingShown?.let { pending -> item(key = "pending-send:${pending.clientTurnId}") {
                             val ready = composerState.loaded && !composerState.sending && !composerState.busy
                             PendingSendBubble(pending.words, pending.attachments, composerState.sending, composerState.notSentReason,
                                 retry = if (ready && !state.denied) composer::retrySend else null,
                                 putBack = if (ready) composer::putBackUnsent else null, open = openLink)
-                        } }
+                        }; itemIdx++ }
                     }
                     // At the live tail, under everything the conversation said and above the cards that ask the owner something.
                     if (live != null && displayedRows.isNotEmpty()) recapCard?.let { card ->
                         item(key = "recap") { RecapCardView(card, hideRecap) }
+                        itemIdx++
                     }
-                    if (chatRest.isNotEmpty()) item(key = "chat-cards") {
-                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { chatRest.forEach { key(it.key) { it.content() } } }
+                    if (chatRest.isNotEmpty()) {
+                        item(key = "chat-cards") {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { chatRest.forEach { key(it.key) { it.content() } } }
+                        }
+                        itemIdx++
                     }
                     item(key = "newer") { if (displayedWindow.newerAfter != null) TextButton(enabled = !displayedLoading, onClick = model::newer) { Text("Load newer messages") } }
+                    itemIdx++
+                    tailCardsIndex[0] = itemIdx
                     item(key = "interaction-cards") {
                         Box(Modifier.onSizeChanged { cardsSize = it.height; if (rail.grew(it.height) && placed && follow && state.window.newerAfter == null) repin++ }) {
-                            // Only opens without a record jump run the rail's initial scroll.
-                            val viewport = if (ontoWaitingCard && !placedAtCards && route.recordId == null) 0 else (listHeight - listTopPaddingPx).coerceAtLeast(0)
-                            CompositionLocalProvider(LocalCardViewport provides viewport) { SessionCards(cards, openLink, discuss = discussCard) }
+                            SessionCards(cards, openLink, discuss = discussCard, tailCards = placedCards.tail, includeDone = doneInTail, includeMerges = false, env = cardsEnv)
                         }
                     }
                     if (showWorkingIndicator) item(key = "working") { WorkingIndicator() }
@@ -1306,6 +1420,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // out of view. "Your question" is the capsule over the list, as on iOS, so there is no "Last question" here.
                 if (showJumpToLatest)
                     JumpToLatestDisc(Modifier.align(Alignment.BottomCenter).padding(bottom = COMPOSER_BAND_FADE + 6.dp)) { follow = true; model.latest() }
+                }
                 }
                 // iOS `ConsoleView` shows no connection/reconnecting bar under the transcript: the saved messages appear at once and
                 // the stream connects quietly in the background without shifting the composer band.

@@ -39,6 +39,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // cursorStretch is the text or thinking an agent is in the middle of, not yet closed into its block.
@@ -109,11 +110,20 @@ type cursorEventMapper struct {
 	// onMode hears the mode Cursor reports after a session/set_mode (current_mode_update), without the
 	// lock. It may not block.
 	onMode func(modeID string)
+
+	activeTurn atomic.Value
+	compaction *acpCompactionTracker
 }
 
 func newCursorEventMapper(emitFor emitTurnFn) *cursorEventMapper {
-	return &cursorEventMapper{emitFor: emitFor, settled: map[string]bool{}, retired: map[string]bool{},
+	m := &cursorEventMapper{emitFor: emitFor, settled: map[string]bool{}, retired: map[string]bool{},
 		subagents: map[string]string{}}
+	m.activeTurn.Store("")
+	m.compaction = newACPUpdateCompactionTracker(func(eventType string, payload map[string]interface{}) {
+		turnID, _ := m.activeTurn.Load().(string)
+		m.emitFor(turnID, eventType, payload)
+	})
+	return m
 }
 
 // bind names the session this mapper's updates belong to: session/new's answer, applied by the
@@ -150,6 +160,7 @@ func (m *cursorEventMapper) begin(turnID string) error {
 		return fmt.Errorf("cursor turn %s has already settled", turnID)
 	}
 	m.active = &cursorTurn{id: turnID, tools: map[string]*cursorTool{}, agents: map[string]*cursorStretch{}, asked: map[string]bool{}}
+	m.activeTurn.Store(turnID)
 	return nil
 }
 
@@ -201,6 +212,17 @@ func (m *cursorEventMapper) update(params map[string]interface{}) {
 		m.mu.Unlock()
 		if mode := firstString(update, "currentModeId"); own && report != nil && mode != "" {
 			report(mode)
+		}
+		return
+	}
+	if isACPCompactionUpdate(kind) {
+		if own && m.active != nil {
+			m.release(m.active)
+			m.flushMain(m.active)
+		}
+		m.mu.Unlock()
+		if own {
+			m.compaction.handleACPUpdate(kind, update)
 		}
 		return
 	}
@@ -466,6 +488,7 @@ func (m *cursorEventMapper) settle(turnID string, result map[string]interface{},
 	failure := classified.Text
 	m.release(turn)
 	m.flushMain(turn)
+	m.compaction.clearIfActive()
 	for _, session := range turn.spawned {
 		m.flushAgent(turn, session)
 	}
@@ -516,6 +539,7 @@ func (m *cursorEventMapper) settle(turnID string, result map[string]interface{},
 	}
 	m.emitFor(turnID, evTurnEnd, end)
 	m.active = nil
+	m.activeTurn.Store("")
 	m.settled[turnID] = true
 	m.subagents = map[string]string{}
 	return request, true
@@ -533,7 +557,9 @@ func (m *cursorEventMapper) abandon(turnID string) {
 	for _, id := range turn.order {
 		m.retired[id] = true
 	}
+	m.compaction.clearIfActive()
 	m.active = nil
+	m.activeTurn.Store("")
 	m.settled[turnID] = true
 	m.subagents = map[string]string{}
 }

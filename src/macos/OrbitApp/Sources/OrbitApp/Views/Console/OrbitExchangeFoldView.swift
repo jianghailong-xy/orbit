@@ -22,7 +22,9 @@ struct OrbitExchangeFoldView: View {
     let exchanges: [OrbitExchange]
     /// The item a record link or a search hit asked for; the fold holding it opens the way to it.
     let reveal: String?
-    let lookup: ExchangeTreeLookup
+    /// Lazy tree lookup — evaluated only while an exchange group is expanded so collapsed folds
+    /// never read `app.sessions` or rebuild the session→task index on every transcript render.
+    let lookup: () -> ExchangeTreeLookup
     /// Asked once a group opens: the project's dependency graph is read only then.
     let want: () -> Void
     let render: (TranscriptRow) -> AnyView
@@ -152,7 +154,7 @@ private struct ExchangeRowView: View {
 private struct ExchangeGroupView: View {
     let exchanges: [OrbitExchange]
     let reveal: String?
-    let lookup: ExchangeTreeLookup
+    let lookup: () -> ExchangeTreeLookup
     let want: () -> Void
     let render: (TranscriptRow) -> AnyView
     @State private var expanded = false
@@ -166,7 +168,7 @@ private struct ExchangeGroupView: View {
                      expanded: expanded) { expanded.toggle() }
             if expanded {
                 FoldBody {
-                    if let tree = OrbitExchangeFold.tree(exchanges, lookup: lookup) {
+                    if let tree = OrbitExchangeFold.tree(exchanges, lookup: lookup()) {
                         ForEach(tree) { branch in
                             TaskBranchView(branch: branch, reveal: reveal, render: render)
                         }
