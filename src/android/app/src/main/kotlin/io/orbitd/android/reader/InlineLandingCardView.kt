@@ -20,11 +20,96 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.OrbitApplication
+import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.projects.ProjectApi
+import io.orbitd.android.projects.failureReason
+import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.ui.LocalOrbitColors
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+
+/**
+ * Polls live landing candidates for a Coordinator session that has invoked `landing_submit_candidate`
+ * and builds the [LandingCandidateHost] provided via [LocalLandingCandidates]. Extracted from
+ * [SessionReader] to keep that composable's bytecode compact.
+ */
+@Composable
+internal fun rememberLandingCandidateHost(
+    app: OrbitApplication,
+    handle: SessionHandle,
+    sessionId: String?,
+    events: List<RunEvent>,
+    sessionDetail: JsonObject?,
+): LandingCandidateHost {
+    val signature = remember(events) { InlineLandingCalls.signature(events) }
+    var candidates by remember(handle, sessionId) { mutableStateOf<Map<String, ProjectLandingCandidate>>(emptyMap()) }
+    val projectId = sessionDetail?.string("projectId")
+        ?: (sessionDetail?.get("project") as? JsonObject)?.string("id")
+        ?: (sessionDetail?.get("projectMembership") as? JsonObject)?.string("projectId")
+    val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
+    LaunchedEffect(handle, projectId, signature) {
+        if (signature.isEmpty() || projectId.isNullOrBlank()) {
+            candidates = emptyMap()
+            return@LaunchedEffect
+        }
+        while (true) {
+            try {
+                val res = projectApi.landings(projectId)
+                candidates = res.candidates.associateBy { it.id }
+                if (res.candidates.isNotEmpty() && res.candidates.all { it.isTerminal }) break
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { break }
+            delay(4_000)
+        }
+    }
+    return remember(candidates, projectId, projectApi) {
+        LandingCandidateHost(
+            candidates = candidates,
+            projectId = projectId,
+            onApprove = projectId?.let { pid ->
+                { candidate ->
+                    try {
+                        val updated = projectApi.approveLandingCandidate(
+                            pid,
+                            candidate.id,
+                            candidate.candidateTreeSha.orEmpty(),
+                            candidate.policyRevision,
+                        )
+                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { failureReason(err) }
+                }
+            },
+            onDecline = projectId?.let { pid ->
+                { candidate ->
+                    try {
+                        val updated = projectApi.declineLandingCandidate(pid, candidate.id)
+                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { failureReason(err) }
+                }
+            },
+            onCancel = projectId?.let { pid ->
+                { candidate ->
+                    try {
+                        val updated = projectApi.cancelLandingCandidate(pid, candidate.id)
+                        if (updated != null) candidates = candidates + (updated.id to updated)
+                        null
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (err: Exception) { failureReason(err) }
+                }
+            },
+        )
+    }
+}
 
 /**
  * Inline Live Landing Card rendered directly under a Coordinator's `landing_submit_candidate` tool
