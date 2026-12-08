@@ -57,7 +57,7 @@ struct SessionRowIconsView: View {
             Image(systemName: icon.symbol)
                 .font(.orbitMeta)
                 .foregroundStyle(icon.tone == .error ? Color.red : Color.secondary)
-                .help(icon.tip)
+                .orbitTooltip(icon.tip, delay: OrbitTooltipDefaults.textDelay)
                 .accessibilityLabel(icon.tip)
         }
     }

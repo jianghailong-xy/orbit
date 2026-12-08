@@ -178,7 +178,7 @@ struct CollapsedRailSectionItem: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(row.section.title)
+        .orbitTooltip(row.section.title, side: .trailing)
         .accessibilityIdentifier("rail-\(row.section.rawValue)")
         .accessibilityLabel(row.waiting > 0 ? "\(row.section.title), \(row.waiting) waiting on you" : row.section.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -228,7 +228,7 @@ struct CollapsedRailWorkspaceItem: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(tooltip)
+        .orbitTooltip(tooltip, side: .trailing)
         .accessibilityLabel(tooltip)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

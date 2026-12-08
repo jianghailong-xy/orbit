@@ -1266,7 +1266,7 @@ struct AccountFooter: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .onHover { hovering = $0 }
-            .help(collapsed ? (display ?? "Account") : "")
+            .orbitTooltip(collapsed ? (display ?? "Account") : "", side: .trailing)
         }
         .padding(OrbitTokens.Space.sidebarInset)
     }

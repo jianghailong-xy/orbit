@@ -256,7 +256,7 @@ struct ConsoleView: View {
                         sessionMenu(session)
                             .macPlainMenu()
                             .modifier(MacSessionHeaderActionChrome())
-                            .help("More actions")
+                            .orbitTooltip("More actions", side: .bottom, align: .end)
                         // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
                         // session can't be shared (docs/share-links-design.md §3).
                         if session.effectiveLifecycleState != .trash {

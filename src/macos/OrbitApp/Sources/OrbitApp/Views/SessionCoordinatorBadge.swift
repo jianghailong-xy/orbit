@@ -17,8 +17,8 @@ struct SessionCoordinatorBadge: View {
                 .background(OrbitTokens.Palette.brandTint, in: Capsule())
                 .overlay(Capsule().strokeBorder(OrbitTokens.Palette.brandBorder, lineWidth: 1))
                 .fixedSize(horizontal: true, vertical: false)
-                .help(session.projectTitle.map { "Coordinates \($0)" }
-                    ?? "Coordinates a project")
+                .orbitTooltip(session.projectTitle.map { "Coordinates \($0)" }
+                    ?? "Coordinates a project", delay: OrbitTooltipDefaults.textDelay)
                 .accessibilityLabel("Project coordinator")
             #else
             Text("Coordinator")
@@ -28,8 +28,8 @@ struct SessionCoordinatorBadge: View {
                 .padding(.vertical, 1)
                 .background(.secondary.opacity(0.14), in: Capsule())
                 .fixedSize(horizontal: true, vertical: false)
-                .help(session.projectTitle.map { "Coordinates \($0)" }
-                    ?? "Coordinates a project")
+                .orbitTooltip(session.projectTitle.map { "Coordinates \($0)" }
+                    ?? "Coordinates a project", delay: OrbitTooltipDefaults.textDelay)
                 .accessibilityLabel("Project coordinator")
             #endif
         }

@@ -2639,7 +2639,8 @@ struct AgentSessionRow: View {
                         Text(line.text).font(.orbitListSubtitle)
                             .foregroundStyle(lineColor(line.tone)).lineLimit(1)
                             // A full runner, run or batch: which one, and how its slots are taken.
-                            .help(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "")
+                            .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
+                                          delay: OrbitTooltipDefaults.textDelay)
                         if !rowMarks.isEmpty {
                             Spacer(minLength: 4)
                             SessionMarkPills(marks: rowMarks)
@@ -2822,7 +2823,7 @@ struct StatusGlyphView: View {
             }
         }
         .frame(width: box, height: box)
-        .help(glyph.label)
+        .orbitTooltip(glyph.label, delay: OrbitTooltipDefaults.textDelay)
         .accessibilityLabel(glyph.label)
     }
     private var color: Color {
