@@ -994,6 +994,23 @@ struct ComposerView: View {
         #endif
     }
 
+    /// Stop's mark — what Send turns into while a turn runs. On the Mac the same 32pt brand disc as
+    /// Send (web `.composer-send` with `StopSquareIcon`), with a white rounded square; on iOS the
+    /// filled stop-circle glyph.
+    @ViewBuilder private var stopGlyph: some View {
+        #if os(macOS)
+        RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+            .fill(.white)
+            .frame(width: 10, height: 10)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(OrbitTokens.Palette.brand))
+        #else
+        Image(systemName: "stop.circle.fill")
+            .font(sendGlyphFont)
+            .foregroundStyle(Color.accentColor)
+        #endif
+    }
+
     /// Send, or Stop while a turn runs — the toolbar's right end, in a 32pt frame so its centre sits
     /// on the card's corner centre whatever size the glyph is on this platform.
     @ViewBuilder
@@ -1008,14 +1025,13 @@ struct ComposerView: View {
         // used to never appear.
         if showsInterrupt {
             Button { Task { await console.interrupt() } } label: {
-                Image(systemName: "stop.circle.fill")
-                    .font(sendGlyphFont)
-                    .foregroundStyle(Color.accentColor)
+                stopGlyph
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Stop the current turn")
+            .accessibilityLabel("Stop")
         } else {
             // With something typed while a turn generates, Send steers — the message joins
             // the turn that is running. "Stop this and do THIS instead" is the other intent
@@ -1027,7 +1043,7 @@ struct ComposerView: View {
             // Send. There, Send is the only button while a turn runs — and its meaning is
             // steer/queue into THAT turn, not stop it; Stop stays the empty-draft morph
             // (`showsInterrupt`).
-            #if !os(iOS)
+            #if os(macOS)
             if ComposerLogic.offersInterruptAndSend(
                 session: app.session(id: console.sessionID),
                 stream: console.state.status,
@@ -1037,10 +1053,11 @@ struct ComposerView: View {
                 replying: console.replyContext != nil,
                 busy: console.sending) {
                 Button { Task { await console.interruptAndSend() } } label: {
-                    Image(systemName: "stop.circle")
-                        .font(sendGlyphFont)
-                        .foregroundStyle(Color.secondary)
+                    RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+                        .fill(OrbitTokens.Palette.text2)
+                        .frame(width: 10, height: 10)
                         .frame(width: 32, height: 32)
+                        .overlay(Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -3027,12 +3044,10 @@ private struct UsageRing: View {
     }
 }
 
+#if !os(macOS)
 // The send/stop glyph is the composer's primary action, so on iOS it's sized up to read as the CTA
-// against the smaller, secondary `+`. macOS keeps the tighter `.title2` — the desktop bar stays compact.
-#if os(iOS)
+// against the smaller, secondary `+`. On macOS both states draw the web's 32pt disc directly.
 private let sendGlyphFont: Font = .title
-#else
-private let sendGlyphFont: Font = .title2
 #endif
 
 // The `+` add-menu glyph. On iOS it's bumped up from the 15pt row-scale `.orbitGlyph` to `.title3`
