@@ -5142,46 +5142,6 @@ export function WorkspaceView({
     titleBarIntegrationQ.data,
     titleBarPromotionQ.data,
   );
-  // Esc folds the column too, unless focus is in a field, a dialog or a menu, which own the key.
-  // With the settings column over it, Esc is the settings column's: it closes that, and the project column
-  // underneath comes back.
-  useEffect(() => {
-    if (!projectColumnOpen && !settingsColumnShown) return;
-    // An HTML file over the column answers Esc itself (below).
-    if (htmlColumnShown) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-      const focused = document.activeElement;
-      if (focused instanceof HTMLElement && (focused.isContentEditable ||
-        focused.closest('input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))) return;
-      if (settingsColumnShown) {
-        setSettingsOpen(false);
-        return;
-      }
-      // The docked task's own Esc closes it, and the project column under it comes back.
-      if (taskColumnShown) return;
-      setProjectColumnFolded(true);
-      setProjectColumnOnDemand(false);
-      localStorage.setItem(PROJECT_COLUMN_FOLDED_KEY, '1');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [projectColumnOpen, settingsColumnShown, taskColumnShown, htmlColumnShown]);
-  // Esc in an HTML file's column steps back once: out of Expand, then the file closes (the column under it,
-  // if any, comes back). Focus inside the frame is the page's own, so the key does not reach here then.
-  useEffect(() => {
-    if (!htmlColumnShown) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-      const focused = document.activeElement;
-      if (focused instanceof HTMLElement && (focused.isContentEditable ||
-        focused.closest('input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))) return;
-      if (htmlExpanded) setHtmlExpanded(false);
-      else closeHtmlFile();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [htmlColumnShown, htmlExpanded]);
   // Tell the docked task which project column it stands in for, so its head can lead back to it.
   const foldProjectColumnRef = useRef(foldProjectColumn);
   foldProjectColumnRef.current = foldProjectColumn;
