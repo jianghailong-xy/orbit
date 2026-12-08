@@ -269,77 +269,82 @@ struct MacWikiActivityPage: View {
                 } else {
                     ForEach(Array(content.recentRows.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { Divider().overlay(OrbitTokens.Palette.borderSubtle).padding(.horizontal, 18) }
-                        switch row {
-                        case .op(let item):
-                            let ended = item.status == .retired || item.status == .superseded || item.status == .rejected
-                            let marked = item.appliedByMode != nil && !ended && (item.trust == .auto || item.trust == .unreviewed)
-                            MacWikiHoverRow(verticalPadding: 9, horizontalPadding: 18) {
-                                if let id = item.entryId { actions.openEntry(id) }
-                            } label: {
-                                HStack(alignment: .top, spacing: 10) {
-                                    if let fresh = isNew(item.at) {
-                                        Circle()
-                                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
-                                            .frame(width: 7, height: 7)
-                                            .padding(.top, 5)
-                                    }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(WikiLogic.changeVerb(item))
-                                                .font(.orbitLabel.weight(.semibold))
-                                                .foregroundStyle(OrbitTokens.Palette.text2)
-                                            if marked, let trust = item.trust {
-                                                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
-                                            }
-                                            Spacer(minLength: 8)
-                                            if let at = item.at, let rel = RelativeTime.format(at, now: now) {
-                                                Text(rel).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
-                                            }
-                                        }
-                                        Text(item.title ?? "—")
-                                            .font(.orbitListTitle)
-                                            .strikethrough(ended)
-                                            .foregroundStyle(ended ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
-                                            .lineLimit(1)
-                                        if let note = WikiLogic.changeNote(item), !note.isEmpty {
-                                            Text(note).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
-                                        }
-                                    }
-                                }
+                        recentRowView(row)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func recentRowView(_ row: WikiModeLogic.RecentRow) -> some View {
+        switch row {
+        case .op(let item):
+            let ended = item.status == .retired || item.status == .superseded || item.status == .rejected
+            let marked = item.appliedByMode != nil && !ended && (item.trust == .auto || item.trust == .unreviewed)
+            MacWikiHoverRow(verticalPadding: 9, horizontalPadding: 18) {
+                if let id = item.entryId { actions.openEntry(id) }
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    if let fresh = isNew(item.at) {
+                        Circle()
+                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
+                            .frame(width: 7, height: 7)
+                            .padding(.top, 5)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(WikiLogic.changeVerb(item))
+                                .font(.orbitLabel.weight(.semibold))
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                            if marked, let trust = item.trust {
+                                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
                             }
-                            .disabled(item.entryId == nil)
-                        case .run(let changesetId, let origin, let at, let items):
-                            let summary = content.run(changesetId).map(WikiModeLogic.runSummary)
-                            let line = ([WikiModeCopy.appliedChanges(summary?.applied ?? items.count)]
-                                + (summary.map(WikiModeLogic.runCounts) ?? [])).joined(separator: " · ")
-                            MacWikiHoverRow(verticalPadding: 9, horizontalPadding: 18) {
-                                actions.openRun(changesetId)
-                            } label: {
-                                HStack(alignment: .top, spacing: 10) {
-                                    if let fresh = isNew(at) {
-                                        Circle()
-                                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
-                                            .frame(width: 7, height: 7)
-                                            .padding(.top, 5)
-                                    }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(WikiModeCopy.originWord(origin))
-                                                .font(.orbitListTitle.weight(.semibold))
-                                                .foregroundStyle(OrbitTokens.Palette.text1)
-                                            Spacer(minLength: 8)
-                                            if let at, let rel = RelativeTime.format(at, now: now) {
-                                                Text(rel).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
-                                            }
-                                        }
-                                        Text(line)
-                                            .font(.orbitNote)
-                                            .foregroundStyle(OrbitTokens.Palette.text2)
-                                            .lineLimit(1)
-                                    }
-                                }
+                            Spacer(minLength: 8)
+                            if let at = item.at, let rel = RelativeTime.format(at, now: now) {
+                                Text(rel).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                             }
                         }
+                        Text(item.title ?? "—")
+                            .font(.orbitListTitle)
+                            .strikethrough(ended)
+                            .foregroundStyle(ended ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                        if let note = WikiLogic.changeNote(item), !note.isEmpty {
+                            Text(note).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .disabled(item.entryId == nil)
+        case .run(let changesetId, let origin, let at, let items):
+            let summary = content.run(changesetId).map(WikiModeLogic.runSummary)
+            let line = ([WikiModeCopy.appliedChanges(summary?.applied ?? items.count)]
+                + (summary.map(WikiModeLogic.runCounts) ?? [])).joined(separator: " · ")
+            MacWikiHoverRow(verticalPadding: 9, horizontalPadding: 18) {
+                actions.openRun(changesetId)
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    if let fresh = isNew(at) {
+                        Circle()
+                            .fill(fresh ? OrbitTokens.Palette.brand : OrbitTokens.Palette.dotIdle)
+                            .frame(width: 7, height: 7)
+                            .padding(.top, 5)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(WikiModeCopy.originWord(origin))
+                                .font(.orbitListTitle.weight(.semibold))
+                                .foregroundStyle(OrbitTokens.Palette.text1)
+                            Spacer(minLength: 8)
+                            if let at, let rel = RelativeTime.format(at, now: now) {
+                                Text(rel).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+                            }
+                        }
+                        Text(line)
+                            .font(.orbitNote)
+                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .lineLimit(1)
                     }
                 }
             }
@@ -930,23 +935,7 @@ struct MacWikiRunDrawer: View {
                                 }
                                 Divider().overlay(OrbitTokens.Palette.borderSubtle)
                                 ForEach(open ? rows : Array(rows.prefix(Self.shownPerGroup))) { row in
-                                    MacWikiHoverRow(verticalPadding: 7, horizontalPadding: 6) {
-                                        if let id = row.entryId { actions.openEntry(id) }
-                                    } label: {
-                                        HStack(spacing: 8) {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(row.title).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
-                                                if !row.summary.isEmpty {
-                                                    Text(row.summary).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(1)
-                                                }
-                                            }
-                                            Spacer(minLength: 8)
-                                            if let trust = row.trust, trust != .unknown {
-                                                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
-                                            }
-                                        }
-                                    }
-                                    .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+                                    runRowView(row)
                                 }
                                 if rows.count > Self.shownPerGroup {
                                     Button(open ? WikiModeCopy.showLess : WikiModeCopy.showMore(rows.count - Self.shownPerGroup)) {
@@ -962,6 +951,26 @@ struct MacWikiRunDrawer: View {
             }
         }
         .background(OrbitTokens.Palette.bgBase)
+    }
+
+    private func runRowView(_ row: WikiModeLogic.RunRow) -> some View {
+        MacWikiHoverRow(verticalPadding: 7, horizontalPadding: 6) {
+            if let id = row.entryId { actions.openEntry(id) }
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
+                    if !row.summary.isEmpty {
+                        Text(row.summary).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text2).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let trust = row.trust, trust != .unknown {
+                    WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
     }
 }
 

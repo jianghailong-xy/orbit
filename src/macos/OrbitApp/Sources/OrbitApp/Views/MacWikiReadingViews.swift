@@ -631,37 +631,7 @@ struct MacWikiDocPage: View {
             .padding(.top, 8)
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
             ForEach(all ? group.entries : Array(group.entries.prefix(cap)), id: \.id) { entry in
-                let gone = entry.status == .rejected || entry.status == .retired || entry.status == .superseded
-                let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc) : summaries[PublicID.storageKey(entry.id)]
-                MacWikiHoverRow(verticalPadding: 7, horizontalPadding: 6) {
-                    actions.openEntry(entry.id)
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(entry.title)
-                                .font(.orbitListTitle)
-                                .strikethrough(gone)
-                                .foregroundStyle(gone ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
-                                .lineLimit(1)
-                            Text((entry.notes ?? []).map(WikiDocCopy.noteLabel).joined())
-                                .font(.orbitBadge)
-                                .foregroundStyle(OrbitTokens.Palette.brand)
-                            Spacer(minLength: 8)
-                            if gone, let status = entry.status {
-                                WikiBadge(text: WikiCopy.statusLabel(status), tone: .muted)
-                            } else if let trust = entry.trust, trust != .unknown {
-                                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
-                            }
-                        }
-                        if let line, !line.isEmpty {
-                            Text(line)
-                                .font(.orbitNote)
-                                .foregroundStyle(OrbitTokens.Palette.text2)
-                                .lineLimit(1)
-                        }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+                docEntryRow(entry)
             }
             if group.entries.count > cap && !all {
                 Button(WikiArticleCopy.showMore(group.entries.count - cap)) { expanded.insert(group.title) }
@@ -669,6 +639,40 @@ struct MacWikiDocPage: View {
                     .padding(.top, 2)
             }
         }
+    }
+
+    private func docEntryRow(_ entry: WikiDocViaEntry) -> some View {
+        let gone = entry.status == .rejected || entry.status == .retired || entry.status == .superseded
+        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc) : summaries[PublicID.storageKey(entry.id)]
+        return MacWikiHoverRow(verticalPadding: 7, horizontalPadding: 6) {
+            actions.openEntry(entry.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(entry.title)
+                        .font(.orbitListTitle)
+                        .strikethrough(gone)
+                        .foregroundStyle(gone ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    Text((entry.notes ?? []).map(WikiDocCopy.noteLabel).joined())
+                        .font(.orbitBadge)
+                        .foregroundStyle(OrbitTokens.Palette.brand)
+                    Spacer(minLength: 8)
+                    if gone, let status = entry.status {
+                        WikiBadge(text: WikiCopy.statusLabel(status), tone: .muted)
+                    } else if let trust = entry.trust, trust != .unknown {
+                        WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                    }
+                }
+                if let line, !line.isEmpty {
+                    Text(line)
+                        .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
     }
 }
 

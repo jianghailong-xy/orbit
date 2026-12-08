@@ -136,13 +136,21 @@ struct MacWikiHoverRow<Content: View>: View {
     var verticalPadding: CGFloat = 10
     var horizontalPadding: CGFloat = 18
     let action: () -> Void
-    @ViewBuilder let content: () -> Content
+    @ViewBuilder let label: () -> Content
 
     @State private var hovering = false
 
+    init(verticalPadding: CGFloat = 10, horizontalPadding: CGFloat = 18,
+         action: @escaping () -> Void, @ViewBuilder label: @escaping () -> Content) {
+        self.verticalPadding = verticalPadding
+        self.horizontalPadding = horizontalPadding
+        self.action = action
+        self.label = label
+    }
+
     var body: some View {
         Button(action: action) {
-            content()
+            label()
                 .padding(.horizontal, horizontalPadding)
                 .padding(.vertical, verticalPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
