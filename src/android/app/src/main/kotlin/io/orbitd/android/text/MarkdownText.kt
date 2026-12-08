@@ -246,11 +246,24 @@ private fun inlineNodes(nodes: List<Node>, open: (String) -> Unit): AnnotatedStr
     } }
 }
 
+private val inlineOnlyParser: Parser = Parser.builder()
+    .enabledBlockTypes(emptySet())
+    .extensions(listOf(StrikethroughExtension.create(), AutolinkExtension.create()))
+    .build()
+
 /** A Markdown source as one styled text — each block's inline content, a blank line between — for a preview that is cut by lines and
  * ends in an ellipsis, which a column of blocks cannot do. */
 @Composable
 internal fun markdownInline(source: String, open: (String) -> Unit = {}): AnnotatedString {
     val nodes = remember(source) { markdownParser.parse(mendCjkMarkdown(source)).children() }
+    val parts = nodes.map { inlineNodes(listOf(it), open) }
+    return remember(parts) { buildAnnotatedString { parts.forEachIndexed { i, part -> if (i > 0) append("\n\n"); append(part) } } }
+}
+
+/** Inline-only Markdown (code spans, emphasis, strikethrough, links) with line breaks kept (iOS `BilingualEnglishView.inline`). */
+@Composable
+internal fun markdownInlineOnly(source: String, open: (String) -> Unit = {}): AnnotatedString {
+    val nodes = remember(source) { inlineOnlyParser.parse(mendCjkMarkdown(source)).children() }
     val parts = nodes.map { inlineNodes(listOf(it), open) }
     return remember(parts) { buildAnnotatedString { parts.forEachIndexed { i, part -> if (i > 0) append("\n\n"); append(part) } } }
 }

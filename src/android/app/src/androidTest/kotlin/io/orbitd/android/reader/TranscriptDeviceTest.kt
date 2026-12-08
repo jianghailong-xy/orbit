@@ -199,7 +199,7 @@ class TranscriptDeviceTest {
         capture("a06c-engine-rows")
         // A workflow's progress and an agent row that opens to what it did (baseline, A06-6).
         list.performScrollToNode(hasText("Review the reader increments"))
-        tap(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:15")))
+        tap(hasTestTag("tool-row") and hasParent(hasTestTag("event:15")))
         list.performScrollToNode(hasText("design:sticky-header"))
         compose.onNodeWithText("12 tool calls · 17m").assertExists()
         tap(hasText("design:sticky-header") and hasClickAction())
@@ -399,10 +399,14 @@ class TranscriptDeviceTest {
         awaitText("Latest answer 9999", true)
         scrollHistory()
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("event:9982"))
-        compose.onNode(hasText("Copy message") and hasAnyAncestor(hasTestTag("event:9982"))).performClick()
+        compose.runOnUiThread {
+            compose.onNodeWithTag("event:9982").fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+                .first { it.label == "Copy message" }.action()
+        }
         val directCopy = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         compose.waitUntil(10_000) { directCopy.primaryClip?.getItemAt(0)?.text?.count { it == '\n' } == 161 }
-        compose.onNode(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:9982"))).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:9982"))).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Loading messages…").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("View all 162 lines"))
         compose.onNodeWithText("View all 162 lines").performClick()
@@ -513,7 +517,7 @@ class TranscriptDeviceTest {
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("steps:99982"))
         compose.onNode(hasTestTag("steps-line") and hasAnyAncestor(hasTestTag("steps:99982"))).performClick()
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasTestTag("event:99982"))
-        compose.onNode(hasText("Show input and output") and hasAnyAncestor(hasTestTag("event:99982"))).performClick()
+        compose.onNode(hasTestTag("tool-row") and hasParent(hasTestTag("event:99982"))).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("View full output").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("transcript-list").performScrollToNode(hasText("View full output"))
         compose.onNodeWithText("View full output").performClick()

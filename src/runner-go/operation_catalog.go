@@ -5656,9 +5656,9 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"sandbox_list": {
 		Object:          objectSandbox,
-		Intent:          "List the account's sandboxes, running and stopped.",
-		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for.",
-		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure and mount when present.",
+		Intent:          "List or search the account's sandboxes (paginated, filterable by query, state or mine).",
+		SuccessEvidence: "Each sandbox with its purpose, state, disk used, purge date and the session it runs for, plus total and nextCursor.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, purpose, state, stopsAt, purgeAt, failure, seedFailure and mount when present, plus total and nextCursor.",
 	},
 	"sandbox_mount":   {Object: objectSandbox, Intent: "Mount this session's worktree in a running sandbox.", SuccessEvidence: "The mount is ready after its tree is loaded.", Returns: "The mount id, mode, unwatched count and any clock or permission notes."},
 	"sandbox_unmount": {Object: objectSandbox, Intent: "End a sandbox's worktree mount.", SuccessEvidence: "The supervisor confirmed unmount.", Returns: "The id of the mount that ended."},

@@ -200,17 +200,10 @@ describe('BootGate on a session reload', () => {
     expect(app()).not.toBeNull();
   });
 
-  it('warms Scheduled runs for a scheduled run, the whole flat read that page makes', async () => {
+  it('warms the workspace\'s own list for a scheduled run, without reading scheduled=1', async () => {
     h.filed = { runSource: 'SCHEDULE', folderId: null };
-    h.held = 'scheduled=1';
-    await boot(`/sessions/${h.sessionId}`, { mounts: false });
-    await advance(1000);
-    expect(app()).toBeNull();
-    expect(h.listReads).toEqual([`/sessions?runnerId=R1&workspaceId=${h.workspaceId}&view=open&scheduled=1`]);
-
-    await act(async () => h.release());
-    await advance(10);
-    expect(app()).not.toBeNull();
+    await boot(`/sessions/${h.sessionId}`);
+    expect(h.listReads).toEqual([`/sessions?runnerId=R1&workspaceId=${h.workspaceId}&view=open&limit=40`]);
   });
 
   it('warms the workspace\'s own list for a session in no folder', async () => {

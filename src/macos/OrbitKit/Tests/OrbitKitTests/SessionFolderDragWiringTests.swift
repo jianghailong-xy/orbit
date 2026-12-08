@@ -82,7 +82,7 @@ final class SessionFolderDragWiringTests: XCTestCase {
         XCTAssertTrue(back.contains(".modifier(noFolderDropTarget)"), "the back button means No Folder")
         let title = try slice(page, from: "private var title: some View {", to: "\n    }")
         XCTAssertTrue(title.contains(".modifier(noFolderDropTarget)"), "and so does the title")
-        XCTAssertTrue(page.contains("NoFolderDropTarget(enabled: !address.isScheduledRuns"))
+        XCTAssertTrue(page.contains("NoFolderDropTarget(enabled: true"))
         XCTAssertTrue(page.contains("content.sessionFolderDropTarget(folderID: nil,"))
     }
 

@@ -1,0 +1,305 @@
+#if os(macOS)
+import SwiftUI
+import OrbitKit
+
+/// macOS's collapsed sidebar icon rail, mirroring the web's `.app-nav.collapsed .tp-rail`:
+/// the fixed top navigation icons (Projects, Tasks, Scheduled, Wiki, Drive) with amber needs-you
+/// badges, a short divider, scrollable circular workspace monogram avatars with activity/attention
+/// marks, and the account avatar pinned to the foot. Shown on the leading edge of the detail pane
+/// whenever the `NavigationSplitView` sidebar is collapsed outside Settings.
+struct CollapsedSidebarRail: View {
+    @Environment(AppModel.self) private var model
+    let isAdmin: Bool
+    /// The workspace whose settings its avatar's right-click menu opened.
+    @State private var editingWorkspace: Agent?
+
+    private var selectedProjectID: String? {
+        guard model.selectedSection == .agents, let address = model.projectSessionsColumnDestination else { return nil }
+        let key = PublicID.storageKey(address.projectID)
+        return model.projects?.projects.first { PublicID.storageKey($0.id) == key }?.id ?? address.projectID
+    }
+
+    private var currentSelection: SidebarSelection {
+        SidebarLogic.selection(
+            section: model.selectedSection,
+            agentID: model.selectedAgentID,
+            machineDraftRunnerID: model.machineDraftRunnerID,
+            projectID: selectedProjectID,
+            guestSessionID: model.guestSessionID,
+            drivePlace: .drive
+        )
+    }
+
+    var body: some View {
+        let agents = model.agents
+        let sections = AgentListLogic.sidebarSections(
+            AppSection.workSections,
+            wiki: model.wiki?.shown == true,
+            projectsWaiting: model.projects?.needsYouCount ?? 0,
+            wikiWaiting: model.wiki?.waiting ?? 0,
+            scheduled: model.scheduled.map { !$0.unsupported } ?? false,
+            scheduledNeedsYou: model.scheduled?.needsYouCount ?? 0,
+            drive: model.drive?.shown == true
+        )
+        let workspaces = agents?.orderedItems ?? []
+        let shortcutIndex = model.agentShortcutIndex
+        let selection = currentSelection
+        let activeSection = CollapsedRailLogic.selectedSection(for: selection)
+        let activeAgentID = CollapsedRailLogic.selectedAgentID(for: selection)
+
+        VStack(spacing: 0) {
+            // Clear the window's top titlebar band (where the traffic lights sit on the rail's canvas),
+            // aligning the top of the rail with the expanded sidebar's `SidebarBrandRow`.
+            Color.clear
+                .frame(height: OrbitTokens.Sidebar.brandHeight)
+            ScrollView(.vertical) {
+                VStack(spacing: 4) {
+                    ForEach(sections) { row in
+                        let selected = activeSection == row.section
+                        CollapsedRailSectionItem(row: row, selected: selected) {
+                            if row.section == .drive { model.drive?.place = .drive }
+                            model.selectedSection = row.section
+                        }
+                    }
+
+                    if !workspaces.isEmpty {
+                        Rectangle()
+                            .fill(OrbitTokens.Palette.borderSubtle)
+                            .frame(width: OrbitTokens.Sidebar.railDividerWidth, height: 1)
+                            .padding(.vertical, 4)
+                    }
+
+                    ForEach(workspaces) { agent in
+                        let runnerLabel = agents?.runnerLabel(agent.runnerId) ?? ""
+                        let managed = ManagedRunnerLogic.row(runnerID: agent.runnerId,
+                                                             status: model.managedRunner?.status)
+                        let mark = CollapsedRailLogic.workspaceMark(
+                            managed: managed,
+                            offline: agents?.runnerIsOffline(agent.runnerId) ?? false,
+                            running: model.runningWorkspaceIDs.contains(agent.id),
+                            diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
+                            needsYou: model.agentNeedsYou[agent.id] ?? 0
+                        )
+                        let tooltip = CollapsedRailLogic.workspaceTooltip(
+                            name: agent.name,
+                            runnerLabel: runnerLabel,
+                            shortcut: shortcutIndex[agent.id]
+                        )
+                        CollapsedRailWorkspaceItem(
+                            name: agent.name,
+                            runnerLabel: runnerLabel,
+                            selected: activeAgentID == agent.id,
+                            mark: mark,
+                            tooltip: tooltip
+                        ) {
+                            openWorkspace(agent.id)
+                        }
+                        .accessibilityIdentifier("rail-workspace-\(agent.id)")
+                        .contextMenu { workspaceMenu(agent) }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            }
+            .scrollIndicators(.never)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(width: OrbitTokens.Sidebar.collapsedWidth)
+        .frame(maxHeight: .infinity)
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+                AccountFooter(isAdmin: isAdmin, collapsed: true)
+            }
+            .background(OrbitTokens.Palette.canvas)
+        }
+        .sheet(item: $editingWorkspace) { agent in
+            if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
+        }
+        // If the app launches with the sidebar already collapsed, `SectionSidebar` may not mount
+        // until expanded — ensure the rail's own data loads immediately.
+        .task { if model.agents?.items.isEmpty ?? true { await model.loadAgentsThenLand() } }
+        .task { if model.wiki?.spaces.isEmpty ?? true { await model.wiki?.loadSpaces() } }
+        .task { if model.projects?.projects.isEmpty ?? true { await model.projects?.load() } }
+        .task { if model.drive?.shown != true { await model.drive?.loadCapabilities() } }
+        .task { await model.scheduled?.load() }
+    }
+
+    private func openWorkspace(_ id: String) {
+        if model.selectedAgentID == id, model.projectSessionsColumn != nil { model.leaveProjectSessions() }
+        if model.selectedAgentID == id, model.folderColumn != nil { model.leaveFolder() }
+        model.openAgent(id)
+    }
+
+    @ViewBuilder
+    private func workspaceMenu(_ agent: Agent) -> some View {
+        Button("New Session") {
+            openWorkspace(agent.id)
+            model.newSessionInCurrentAgent()
+        }
+        Button("Open Sessions") { openWorkspace(agent.id) }
+        Divider()
+        Button("Workspace Settings…") { editingWorkspace = agent }
+        if let path = agent.workDir {
+            Button("Copy Path") { PlatformPasteboard.copyString(path) }
+        }
+        if let runnerID = agent.runnerId {
+            Button("Show Machine") { model.route(to: .runner(runnerID)) }
+        }
+    }
+}
+
+/// One fixed section icon button in the collapsed rail (`.tp-rail-item`), with its top-right amber
+/// needs-you badge when items wait on the user.
+struct CollapsedRailSectionItem: View {
+    let row: SidebarSectionRow
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Image(systemName: row.section.systemImage)
+                    .font(.orbitSidebarIcon)
+                    .foregroundStyle(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+            }
+            .frame(width: OrbitTokens.Sidebar.railItemSize, height: OrbitTokens.Sidebar.railItemSize)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.railItem, style: .continuous)
+                    .fill(selected ? OrbitTokens.Palette.brandTint
+                          : hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+            )
+            .overlay(alignment: .topTrailing) {
+                if row.waiting > 0 {
+                    CollapsedRailNeedsYouBadge(count: row.waiting)
+                        .padding(.top, 1)
+                        .padding(.trailing, 1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(row.section.title)
+        .accessibilityIdentifier("rail-\(row.section.rawValue)")
+        .accessibilityLabel(row.waiting > 0 ? "\(row.section.title), \(row.waiting) waiting on you" : row.section.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// One workspace monogram avatar button in the collapsed rail (`.tp-rail-item` + `.tp-rail-avatar`),
+/// with its top-right amber needs-you pill and bottom-right activity/exceptional mark.
+struct CollapsedRailWorkspaceItem: View {
+    let name: String
+    let runnerLabel: String
+    let selected: Bool
+    let mark: CollapsedRailWorkspaceMark
+    let tooltip: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(selected ? OrbitTokens.Palette.brand : OrbitTokens.Palette.bgHoverStrong)
+                    .frame(width: OrbitTokens.Sidebar.railAvatarSize, height: OrbitTokens.Sidebar.railAvatarSize)
+                    .overlay(
+                        Text(CollapsedRailLogic.monogram(for: name))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(selected ? Color.white : OrbitTokens.Palette.text2)
+                    )
+            }
+            .frame(width: OrbitTokens.Sidebar.railItemSize, height: OrbitTokens.Sidebar.railItemSize)
+            .background(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.railItem, style: .continuous)
+                    .fill(selected ? OrbitTokens.Palette.brandTint
+                          : hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+            )
+            .overlay(alignment: .topTrailing) {
+                if let count = mark.needsYou {
+                    CollapsedRailNeedsYouBadge(count: count)
+                        .padding(.top, 1)
+                        .padding(.trailing, 1)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                cornerMark
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(tooltip)
+        .accessibilityLabel(tooltip)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var cornerMark: some View {
+        switch mark.corner {
+        case .running:
+            // Calm static brand-blue dot (web `.app-nav.collapsed .tp-rail-running::after`),
+            // cut out cleanly from the avatar with a canvas ring.
+            Circle()
+                .fill(OrbitTokens.Palette.brand)
+                .frame(width: 6, height: 6)
+                .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
+                .padding(.trailing, 4)
+                .padding(.bottom, 4)
+                .accessibilityLabel("Session running")
+        case .offline:
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(2)
+                .background(OrbitTokens.Palette.canvas, in: Circle())
+                .padding(.trailing, 1)
+                .padding(.bottom, 1)
+                .accessibilityLabel(runnerLabel.isEmpty ? "Runner offline" : "\(runnerLabel) is offline")
+        case .diskHeld:
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(OrbitTokens.Palette.warningSolid)
+                .background(OrbitTokens.Palette.canvas, in: Circle())
+                .padding(.trailing, 2)
+                .padding(.bottom, 2)
+                .accessibilityLabel(QueuedDiskLow.title)
+        case .managed(let tone):
+            let fill: Color = {
+                switch tone {
+                case .attention: return OrbitTokens.Palette.warningSolid
+                case .ready: return OrbitTokens.Palette.successSolid
+                case .progress, .idle: return OrbitTokens.Palette.text4
+                }
+            }()
+            Circle()
+                .fill(fill)
+                .frame(width: 8, height: 8)
+                .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
+                .padding(.trailing, 3)
+                .padding(.bottom, 3)
+        case nil:
+            EmptyView()
+        }
+    }
+}
+
+/// Solid amber count pill tucked into a collapsed rail item's top-right corner (`.tp-rail-badge.needs-you`).
+struct CollapsedRailNeedsYouBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.system(size: 11, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(OrbitTokens.Palette.warningSolid, in: Capsule())
+            .accessibilityLabel("\(count) waiting on you")
+    }
+}
+#endif

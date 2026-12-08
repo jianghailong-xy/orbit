@@ -314,7 +314,25 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     // their 10dp inset (a highlighted thinking row keeps the inset so its tint frames it). None of the three adds vertical padding:
     // the list's 12dp between rows is iOS's 6 + 6 (`rowInsets`).
     val bare = userBubble || plainReply || event.type == "thinking"
-    Column(Modifier.fillMaxWidth().background(bg).padding(horizontal = if (userBubble || plainReply || event.type == "thinking" && !highlighted) 0.dp else 10.dp,
+    if (tool && questions.isEmpty()) {
+        ToolCardView(
+            row = row,
+            shown = shown,
+            result = result,
+            resultText = resultText,
+            isError = isError,
+            model = model,
+            live = live,
+            open = open,
+            highlighted = highlighted,
+            detailOnly = detailOnly,
+            loading = loading,
+            error = error,
+            onLoadFull = { loadFull() },
+            onCopy = { loadFull(copy = true) },
+            onOpenChildren = { childrenOpen = true },
+        )
+    } else Column(Modifier.fillMaxWidth().background(bg).padding(horizontal = if (userBubble || plainReply || event.type == "thinking" && !highlighted) 0.dp else 10.dp,
         vertical = if (bare) 0.dp else 10.dp).testTag(row.key)
         .then(if (plainReply) Modifier.semantics { customActions = listOf(CustomAccessibilityAction("Copy message") { loadFull(copy = true); true }) }
             else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -424,66 +442,6 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             } else QuestionFoldedLines(questions, outcome, Modifier.clickable(onClickLabel = "Show options") { questionOpen = true })
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (error) TextButton(onClick = { loadFull(reveal = false) }) { Text("Couldn't load full output · Retry") }
-        } else if (tool) {
-            val liveOutput = live?.toolOutputs?.get(event.toolId())?.string("content")
-            // The call returned the moment its work started, so its own "Complete" would sit on work just begun.
-            val taskRunning = taskKind != null && activity?.isRunning(event.toolId()) == true
-            // Workflow progress rows open these same agents; the rest stay ordinary nested records.
-            val shownAgents = progress?.agents.orEmpty().mapNotNull { it.transcriptKey }.toSet()
-            val nested = row.children.filter { !(it.event.type == "tool_use" && it.event.toolId() in shownAgents) }
-            // A06-17: folded and still running, a background task's card says what its sub-agent is on right now (iOS ea175e5af).
-            // Once the sub-agent has relayed something, that line takes the progress line's place; until then the progress line stays.
-            val liveLine = if (taskKind != null && !expanded && (taskRunning || result == null)) SubagentLiveLine.of(nested) else null
-            if (taskKind == "Workflow") TaskProgressCopy.workflowTitle(shown.fields["input"], resultText, progress)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            if (!detailOnly) {
-                Text(when { isError -> "Failed"; taskRunning -> "Running"; result != null || event.type == "tool_result" -> "Complete"; else -> "Awaiting result" },
-                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { expanded = !expanded; if (expanded && (shown.truncated || result?.truncated == true)) loadFull() }) {
-                    Text(if (expanded) "Hide input and output" else "Show input and output")
-                }
-                if (liveLine != null) Text(liveLine, Modifier.testTag("subagent-live-line"), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                else if (taskRunning) progress?.let(TaskProgressCopy::trayLine)?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-            // The owner's "Chat about this" reply to one of Orbit's own cards: their message, drawn as their turns are, under the
-            // call rather than left inside its output (web `OwnerChatBubble`, OrbitKit `OwnerChatReply`).
-            if (!detailOnly) ownerChatWords(row)?.let { words ->
-                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp).testTag("owner-chat-reply"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("You", style = MaterialTheme.typography.labelMedium)
-                    MarkdownText(words, open = open)
-                }
-            }
-            if (expanded || detailOnly) {
-                // A workflow opens to its progress, its script folded under it; a sub-agent's totals close its transcript.
-                if (taskKind == "Workflow" && progress != null) TaskProgressView(progress, row) { card ->
-                    TranscriptRowView(card, model, live, open, detailOnly = true)
-                }
-                val script = ((shown.fields["input"] as? JsonObject)?.get("script") as? JsonPrimitive)?.contentOrNull
-                if (taskKind == "Workflow" && script != null) {
-                    var scriptOpen by rememberSaveable(row.key) { mutableStateOf(false) }
-                    TextButton(onClick = { scriptOpen = !scriptOpen }) { Text((if (scriptOpen) "▾ " else "▸ ") + "Workflow script") }
-                    if (scriptOpen) CodeText(script, "js")
-                } else shown.fields["input"]?.let { input -> Text("Input", style = MaterialTheme.typography.labelMedium); CodeText(input.toString(), "json") }
-                if (taskKind != null && taskKind != "Workflow" && progress != null) TaskProgressView(progress)
-                // A launch receipt says only that the work started: hidden once the progress speaks for the work,
-                // and always for an agent's ack. A workflow before any progress keeps it.
-                val receipt = !isError && resultText != null && (if (taskKind == "Workflow") BackgroundReceipt.workflow(resultText) != null
-                    else taskKind != null && BackgroundReceipt.agentId(resultText) != null)
-                val output = (if (receipt && (progress != null || taskKind != "Workflow")) null else resultText)
-                    ?: (if (result == null) contentText(shown.fields["content"]) ?: shown.fields.string("result") ?: liveOutput else null)
-                output?.let { Text("Output", style = MaterialTheme.typography.labelMedium); CodeText(it) }
-                contentImages((result ?: shown).fields["content"]).forEach { TranscriptImage(it, "Tool result image") }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (error) TextButton(onClick = { loadFull() }) { Text("Couldn't load full output · Retry") }
-                if (nested.isNotEmpty()) {
-                    Text("${nested.size} subagent records", style = MaterialTheme.typography.labelMedium)
-                    nested.take(4).forEach { child -> TranscriptRowView(child, model, live, open) }
-                    if (nested.size > 4) TextButton(onClick = { childrenOpen = true }) { Text("Open subagent transcript") }
-                }
-            } else liveOutput?.let { Text(it.takeLast(240), maxLines = 3, style = MaterialTheme.typography.bodySmall) }
         } else if (event.type in setOf("error", "notice", "diagnostic", "auto_retry", "auth_settled")) {
             EngineLine(shown)
             if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
@@ -534,7 +492,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                     MarkdownText(extras?.filter?.invoke(body) ?: body, open = open, tail = replyTail.takeIf { english == null })
                     extras?.below?.invoke(body)
                 }
-                english?.let { BilingualEnglish(it, collapsible = event.type == "assistant", tail = replyTail) }
+                english?.let { BilingualEnglish(it, collapsible = event.type == "assistant", tail = replyTail, open = open) }
             } }
             val doors = console?.composer
             val toggle = { shownOriginals?.toggle(translationKey) ?: Unit }

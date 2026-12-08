@@ -122,11 +122,9 @@ public enum AccountHealth {
     static func stamp(_ date: Date, now: Date?, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let time = DateFormatter()
-        time.locale = Locale(identifier: "en_US_POSIX"); time.timeZone = timeZone; time.dateFormat = "HH:mm"
-        if let now, calendar.isDate(date, inSameDayAs: now) { return time.string(from: date) }
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX"); day.timeZone = timeZone; day.dateFormat = "MMM d, HH:mm"
-        return day.string(from: date)
+        if let now, calendar.isDate(date, inSameDayAs: now) {
+            return RelativeTime.formatDate(date, format: "HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
+        }
+        return RelativeTime.formatDate(date, format: "MMM d, HH:mm", locale: "en_US_POSIX", timeZone: timeZone)
     }
 }

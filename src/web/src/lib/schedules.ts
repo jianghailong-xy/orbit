@@ -136,9 +136,7 @@ export function useScheduledNeedsCount(): number {
 }
 
 /**
- * A run's session, reached from the schedule's history: the ordinary session page. Its workspace's list goes to
- * the Scheduled runs folder, the one list that holds it (owner 2026-11-19), from the run's own session, not the
- * address (owner 2026-11-25).
+ * A run's session, reached from the schedule's history: the ordinary session page.
  */
 export function scheduleRunSessionPath(run: Pick<ScheduleRunView, 'sessionId'>): string | null {
   if (!run.sessionId) return null;

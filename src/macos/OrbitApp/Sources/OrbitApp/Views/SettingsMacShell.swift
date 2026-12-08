@@ -62,7 +62,8 @@ struct SettingsMacSidebar: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(OrbitTokens.Palette.canvas)
+        .ignoresSafeArea(.container, edges: .top)
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .sheet(isPresented: $addingRunner) { AddRunnerSheet() }
         .task { await model.runners?.load() }
         .task { await model.agents?.loadOwnKeys() }
@@ -250,7 +251,7 @@ struct SettingsMacContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
-        .padding(.top, 16).padding(.bottom, 6)
+        .padding(.top, 28).padding(.bottom, 6)
     }
 }
 

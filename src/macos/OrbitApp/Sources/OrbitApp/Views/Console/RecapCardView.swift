@@ -26,7 +26,12 @@ struct RecapCardView: View {
             .accessibilityLabel([RecapCard.word, card.when, card.text].compactMap { $0 }.joined(separator: ", "))
             .overlay(alignment: Alignment(horizontal: .trailing, vertical: .lastTextBaseline)) { hide }
             .font(.orbitSubtext)
+            .lineSpacing(ProseLayout.recapLineSpacing)
+            #if os(macOS)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            #else
             .foregroundStyle(.secondary)
+            #endif
             // One hover region over the whole row, as the message bubble's meta has: without it `.onHover`
             // fires only over the drawn glyphs, and the reach for × would cross a dead gap.
             .contentShape(Rectangle())
