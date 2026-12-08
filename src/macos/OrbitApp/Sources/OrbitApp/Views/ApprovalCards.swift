@@ -3891,7 +3891,8 @@ struct StartProjectCard: View {
                     }
                     Text(StartProject.barCaption(opensCoordinator: opensCoordinator, startsNow: plan.startsNow,
                                                  criteria: criteria.count,
-                                                 seal: CriteriaDecisions.shortSeal(request.criteriaDigest)))
+                                                 seal: CriteriaDecisions.shortSeal(request.criteriaDigest),
+                                                 sealsPolicy: draft.usesLandingPolicy))
                         .font(.orbitMeta).foregroundStyle(.secondary)
                         .multilineTextAlignment(compact ? .center : .trailing)
                         .frame(maxWidth: .infinity, alignment: compact ? .center : .trailing)
@@ -4079,13 +4080,21 @@ struct StartProjectCard: View {
             Text(StartProject.comesToYou)
                 .font(.orbitMeta.weight(.semibold)).foregroundStyle(Color.blue)
                 .textCase(.uppercase)
-            ForEach(items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "person.fill").font(.orbitMeta).foregroundStyle(Color.blue)
-                    (Text(item.text)
-                        + Text(verbatim: item.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
-                        .font(.orbitSubtext)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            if draft.usesLandingPolicy {
+                Text(StartPolicyCopy.comesToYouBody)
+                    .font(.orbitSubtext)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("start-comes-to-you-policy")
+            } else {
+                ForEach(items) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: "person.fill").font(.orbitMeta).foregroundStyle(Color.blue)
+                        (Text(item.text)
+                            + Text(verbatim: item.detail.map { " · \($0)" } ?? "").foregroundStyle(.secondary))
+                            .font(.orbitSubtext)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         }
@@ -4147,6 +4156,43 @@ struct StartProjectCard: View {
             editorHint(draft.deliveryHint)
         case .mainBranch:
             mainBranchEditor(editable: editable)
+        case .intoMain:
+            choice(StartPolicyCopy.automaticWhenPolicyPasses, hint: LandingSettingsCopy.authorityAutomaticHint,
+                   chosen: draft.landingAuthority == .automatic, editable: editable) {
+                update { $0.landingAuthority = .automatic }
+            }
+            choice(StartPolicyCopy.askMeBeforeMerging, hint: LandingSettingsCopy.authorityAskMeHint,
+                   chosen: draft.landingAuthority == .askOwner, editable: editable) {
+                update { $0.landingAuthority = .askOwner }
+            }
+        case .landingPolicy:
+            // Verified Repo Wiki badge lives strictly inside the expanded in-place editor
+            // (docs/design/start-card-system.md §5; agent-first-landing.md §11.2).
+            if draft.verifiedWikiCount > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkle")
+                        .font(.orbitMeta.weight(.semibold))
+                    Text(StartPolicyCopy.groundedInWiki(draft.verifiedWikiCount))
+                        .font(.orbitMeta.weight(.semibold))
+                }
+                .foregroundStyle(Color.purple)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.purple.opacity(0.10), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.purple.opacity(0.25), lineWidth: 1))
+                .accessibilityIdentifier("start-landing-policy-wiki-badge")
+            }
+            TextEditor(text: Binding(
+                get: { draft.landingPolicyText },
+                set: { value in update { $0.landingPolicyText = value } }))
+                .font(.orbitSubtext)
+                .frame(minHeight: 96)
+                .padding(6)
+                .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1))
+                .disabled(!editable)
+                .accessibilityIdentifier("start-landing-policy-editor")
+            editorHint(draft.landingPolicyIsCustom ? StartPolicyCopy.customHint : StartPolicyCopy.proposedHint)
         case .landingCheck where draft.line == .main:
             editorHint(LandingCheckCopy.main)
         case .landingCheck:

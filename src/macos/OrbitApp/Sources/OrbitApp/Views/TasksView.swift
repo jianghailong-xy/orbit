@@ -2780,43 +2780,7 @@ private struct TaskDetailContent: View {
         return Section {
             Text(TaskDetailCopy.inputsHint).font(.orbitSubtext).foregroundStyle(.secondary)
             ForEach(inputs) { input in
-                HStack(spacing: 10) {
-                    if input.isImage {
-                        HStack(spacing: 10) {
-                            TaskInputThumbnail(input: input)
-                                .imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) },
-                                          sourceID: input.id, ns: previewNS)
-                            inputMeta(input)
-                            Spacer(minLength: 8)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }
-                        .accessibilityAddTraits(.isButton)
-                    } else {
-                        TaskInputThumbnail(input: input)
-                        inputMeta(input)
-                        Spacer(minLength: 8)
-                    }
-                    Button { inputToRemove = input } label: {
-                        Image(systemName: "trash")
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Remove input")
-                    .disabled(tasks.isMutating(task.id))
-                    // On the row's own button, so the panel opens against it rather than at the top
-                    // of the page.
-                    .orbitConfirmation({ _ in TaskDetailCopy.removeInputTitle },
-                                        isPresented: inputToRemovePresented,
-                                        presenting: inputToRemove) { input in
-                        Button(TaskDetailCopy.remove, role: .destructive) {
-                            Task { await tasks.removeInput(taskID, inputID: input.id) }
-                        }
-                        Button("Cancel", role: .cancel) { }
-                    } message: { _ in
-                        Text(TaskDetailCopy.removeInputDetail)
-                    }
-                }
+                inputListRow(input, task: task, inputs: inputs, inSheet: inSheet, previewNS: previewNS)
             }
             Button { addFile() } label: {
                 Label(TaskDetailCopy.addFile, systemImage: "paperclip")
@@ -2824,6 +2788,47 @@ private struct TaskDetailContent: View {
             .disabled(tasks.isMutating(task.id))
         } header: {
             sectionHeader(TaskDetailCopy.inputsHeading, detail: "\(inputs.count)")
+        }
+    }
+
+    private func inputListRow(_ input: TaskInput, task: TaskItem, inputs: [TaskInput],
+                              inSheet: Bool, previewNS: Namespace.ID) -> some View {
+        HStack(spacing: 10) {
+            if input.isImage {
+                HStack(spacing: 10) {
+                    TaskInputThumbnail(input: input)
+                        .imageTap({ openInputPreview(input, in: inputs, inSheet: inSheet) },
+                                  sourceID: input.id, ns: previewNS)
+                    inputMeta(input)
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { openInputPreview(input, in: inputs, inSheet: inSheet) }
+                .accessibilityAddTraits(.isButton)
+            } else {
+                TaskInputThumbnail(input: input)
+                inputMeta(input)
+                Spacer(minLength: 8)
+            }
+            Button { inputToRemove = input } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Remove input")
+            .disabled(tasks.isMutating(task.id))
+            // On the row's own button, so the panel opens against it rather than at the top
+            // of the page.
+            .orbitConfirmation({ _ in TaskDetailCopy.removeInputTitle },
+                                isPresented: inputToRemovePresented,
+                                presenting: inputToRemove) { input in
+                Button(TaskDetailCopy.remove, role: .destructive) {
+                    Task { await tasks.removeInput(taskID, inputID: input.id) }
+                }
+                Button("Cancel", role: .cancel) { }
+            } message: { _ in
+                Text(TaskDetailCopy.removeInputDetail)
+            }
         }
     }
 

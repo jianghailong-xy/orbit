@@ -406,8 +406,13 @@ struct ToolCardView: View {
         guard card.status == .ok else { return nil }
         return WikiChatLogic.draftID(toolName: card.name, command: card.input["command"]?.stringValue, result: result)
     }
+    private var landingCandidateCall: LandingCandidateCall? {
+        guard LandingCandidateCall.isToolName(card.name) else { return nil }
+        return LandingCandidateCall.parse(name: card.name, input: card.input, result: result)
+    }
     private var needsWholeResult: Bool {
         card.name == "mcp__orbit__session_create"
+            || LandingCandidateCall.isToolName(card.name)
             || WikiChatLogic.isDraftingCall(card.name, command: card.input["command"]?.stringValue)
     }
     private var resolutionKey: ToolPayloadResolutionKey {
@@ -419,6 +424,8 @@ struct ToolCardView: View {
         Group {
             if let payload = sessionCreate {
                 SessionCreateCardView(payload: payload).orbitCardWidth()
+            } else if let landingCall = landingCandidateCall {
+                InlineLandingCandidateCardView(call: landingCall)
             } else if let draft = wikiDraftID {
                 WikiDraftCardSlot(draftID: draft)
             } else if card.resultTruncated, needsWholeResult, fullResult == nil {

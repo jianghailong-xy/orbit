@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import OrbitKit
 
-/// Drives the Agents section: its Workspace list plus edit/delete. macOS keeps the historical
-/// runner grouping; iOS follows the web's workspace order and shows Runner as row metadata.
+/// Drives the Agents section: its Workspace list plus edit/delete. Both macOS and iOS follow the
+/// web's flat workspace order and show Runner as row metadata.
 /// Owned by `AppModel` so the list and the edit form share it. Runner names are best-effort.
 @MainActor
 @Observable
